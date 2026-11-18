@@ -205,37 +205,43 @@ function SourceRow({
 
           <div className="min-w-0">
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1.5">
                 <span className="text-[13px] leading-5 font-medium text-ink">Owner</span>
-                <select
-                  className="field"
-                  value={source.owner ?? ""}
+                <Dropdown
+                  field
+                  full
                   disabled={locked}
-                  onChange={(event) => onOwner(source.id, event.target.value)}
-                >
-                  <option value="">Not named yet</option>
-                  {directoryUsers.map((person) => (
-                    <option key={person.id} value={person.name}>
-                      {person.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5">
+                  ariaLabel={`Owner of ${source.name}`}
+                  label={source.owner || "Not named yet"}
+                  selected={source.owner || "none"}
+                  items={[
+                    { id: "none", label: "Not named yet", onSelect: () => onOwner(source.id, "") },
+                    ...directoryUsers.map((person) => ({
+                      id: person.name,
+                      label: person.name,
+                      detail: person.title,
+                      onSelect: () => onOwner(source.id, person.name),
+                    })),
+                  ]}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
                 <span className="text-[13px] leading-5 font-medium text-ink">Access</span>
-                <select
-                  className="field"
-                  value={source.access}
+                <Dropdown
+                  field
+                  full
                   disabled={locked}
-                  onChange={(event) => onAccess(source.id, event.target.value)}
-                >
-                  {ACCESS_OPTIONS.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  ariaLabel={`Access to ${source.name}`}
+                  label={access?.label ?? "Not confirmed"}
+                  selected={source.access}
+                  items={ACCESS_OPTIONS.map((option) => ({
+                    id: option.id,
+                    label: option.label,
+                    detail: option.note,
+                    onSelect: () => onAccess(source.id, option.id),
+                  }))}
+                />
+              </div>
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -628,14 +634,26 @@ function AddSourceDrawer({ onClose, onAdd }) {
 
         {field(
           "Owner",
-          <select className="field" value={form.owner} onChange={change("owner")}>
-            <option value="">Not named yet</option>
-            {directoryUsers.map((person) => (
-              <option key={person.id} value={person.name}>
-                {person.name} · {person.title}
-              </option>
-            ))}
-          </select>,
+          <Dropdown
+            field
+            full
+            ariaLabel="Owner"
+            label={form.owner || "Not named yet"}
+            selected={form.owner || "none"}
+            items={[
+              {
+                id: "none",
+                label: "Not named yet",
+                onSelect: () => change("owner")({ target: { value: "" } }),
+              },
+              ...directoryUsers.map((person) => ({
+                id: person.name,
+                label: person.name,
+                detail: person.title,
+                onSelect: () => change("owner")({ target: { value: person.name } }),
+              })),
+            ]}
+          />,
         )}
         {field(
           "Table or API endpoint name",

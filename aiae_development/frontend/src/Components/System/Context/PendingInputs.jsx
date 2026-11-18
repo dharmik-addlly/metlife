@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { PencilSquareIcon } from "@heroicons/react/24/outline";
+import Dropdown from "../../../util/Dropdown";
 import {
   directoryUsers,
   pendingPriorities,
@@ -206,6 +207,8 @@ function PendingForm({ idPrefix, record, onSave, onCancel }) {
   });
   const set = (key) => (event) =>
     setDraft((current) => ({ ...current, [key]: event.target.value }));
+  const pick = (key, value) =>
+    setDraft((current) => ({ ...current, [key]: value }));
 
   const submit = (event) => {
     event.preventDefault();
@@ -238,19 +241,28 @@ function PendingForm({ idPrefix, record, onSave, onCancel }) {
         <label htmlFor={`${idPrefix}-owner`} className="label">
           Accountable person
         </label>
-        <select
-          id={`${idPrefix}-owner`}
-          className="field mt-1.5"
-          value={draft.ownerId}
-          onChange={set("ownerId")}
-        >
-          <option value="">{NOT_RECORDED}</option>
-          {directoryUsers.map((person) => (
-            <option key={person.id} value={person.id}>
-              {person.name} · {person.title}
-            </option>
-          ))}
-        </select>
+        <div className="mt-1.5">
+          <Dropdown
+            id={`${idPrefix}-owner`}
+            field
+            full
+            ariaLabel="Accountable person"
+            label={
+              directoryUsers.find((person) => person.id === draft.ownerId)?.name ??
+              NOT_RECORDED
+            }
+            selected={draft.ownerId || "none"}
+            items={[
+              { id: "none", label: NOT_RECORDED, onSelect: () => pick("ownerId", "") },
+              ...directoryUsers.map((person) => ({
+                id: person.id,
+                label: person.name,
+                detail: person.title,
+                onSelect: () => pick("ownerId", person.id),
+              })),
+            ]}
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -258,33 +270,47 @@ function PendingForm({ idPrefix, record, onSave, onCancel }) {
           <label htmlFor={`${idPrefix}-priority`} className="label">
             Priority
           </label>
-          <select
-            id={`${idPrefix}-priority`}
-            className="field mt-1.5"
-            value={draft.priority}
-            onChange={set("priority")}
-          >
-            <option value="">{NOT_RECORDED}</option>
-            {pendingPriorities.map((value) => (
-              <option key={value}>{value}</option>
-            ))}
-          </select>
+          <div className="mt-1.5">
+            <Dropdown
+              id={`${idPrefix}-priority`}
+              field
+              full
+              ariaLabel="Priority"
+              label={draft.priority || NOT_RECORDED}
+              selected={draft.priority || "none"}
+              items={[
+                { id: "none", label: NOT_RECORDED, onSelect: () => pick("priority", "") },
+                ...pendingPriorities.map((value) => ({
+                  id: value,
+                  label: value,
+                  onSelect: () => pick("priority", value),
+                })),
+              ]}
+            />
+          </div>
         </div>
         <div>
           <label htmlFor={`${idPrefix}-treatment`} className="label">
             Treatment
           </label>
-          <select
-            id={`${idPrefix}-treatment`}
-            className="field mt-1.5"
-            value={draft.treatment}
-            onChange={set("treatment")}
-          >
-            <option value="">{NOT_RECORDED}</option>
-            {pendingTreatments.map((value) => (
-              <option key={value}>{value}</option>
-            ))}
-          </select>
+          <div className="mt-1.5">
+            <Dropdown
+              id={`${idPrefix}-treatment`}
+              field
+              full
+              ariaLabel="Treatment"
+              label={draft.treatment || NOT_RECORDED}
+              selected={draft.treatment || "none"}
+              items={[
+                { id: "none", label: NOT_RECORDED, onSelect: () => pick("treatment", "") },
+                ...pendingTreatments.map((value) => ({
+                  id: value,
+                  label: value,
+                  onSelect: () => pick("treatment", value),
+                })),
+              ]}
+            />
+          </div>
         </div>
       </div>
 

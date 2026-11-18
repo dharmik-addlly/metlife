@@ -677,15 +677,6 @@ export default function SystemLayout() {
             })
           }
           approved={viewId === "flow" ? flowApproved : model.approved}
-          protectionChecked={model.protection}
-          onToggleProtection={(itemId) =>
-            modelProgress.write(system.id, (current) => ({
-              ...current,
-              protection: current.protection.includes(itemId)
-                ? current.protection.filter((id) => id !== itemId)
-                : [...current.protection, itemId],
-            }))
-          }
 
           requirements={requirements}
           onContinue={() => {

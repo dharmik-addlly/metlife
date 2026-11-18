@@ -71,24 +71,47 @@ export const sourceNeeds = (source) => {
 
 
 export const mappingProgress = createSessionStore(() => ({
+  /** True once every owner has approved, which locks the mapping. */
   approved: false,
-  /** Conflict mappings the user settled. */
+  /** Mappings the owner accepted, and conflicts the owner settled. */
   resolved: [],
   /** The precedence chosen for the consent conflict, if any. */
   resolution: null,
+  /** Who accepted or settled each mapping, by mapping id: { by, at }. */
+  log: {},
+  /**
+   * What was decided about a field with no mapping, by field reference:
+   * { kind: "map", to } sends it to a target field, { kind: "leave-out", reason }
+   * records why it is not used. Each carries who decided and when.
+   */
+  decisions: {},
+  /** Who has approved, by gate role. */
+  signoffs: {},
 }));
 
-export const flowProgress = createSessionStore(() => ({ approved: false }));
-
-/** The data model, and the protection items confirmed against it. */
-export const modelProgress = createSessionStore(() => ({
+export const flowProgress = createSessionStore(() => ({
+  /** True once every owner has approved, which locks the flow. */
   approved: false,
-  protection: [],
+  /** Who has approved, by gate role. */
+  signoffs: {},
+}));
+
+/** The data model: its approval, and what Compliance did with the protection items. */
+export const modelProgress = createSessionStore(() => ({
+  /** True once every owner has approved, which locks the model. */
+  approved: false,
+  /** Who has approved, by gate role. */
+  signoffs: {},
+  /** Compliance's confirmation of the protection items: { by, at }, or null. */
+  compliance: null,
+  /** Items held back from that confirmation, by item id: { ownerId, action }. */
+  held: {},
 }));
 
 /** The synthetic dataset and mock contracts, accepted by two named owners. */
 export const syntheticProgress = createSessionStore(() => ({
-  signoffs: [],
+  /** Who has accepted, by gate role. */
+  signoffs: {},
   accepted: false,
 }));
 

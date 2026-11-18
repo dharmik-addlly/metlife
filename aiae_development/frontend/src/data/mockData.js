@@ -2418,6 +2418,7 @@ export const dataSources = {
         { id: "phone_e164", label: "Phone (E.164)", type: "phone", pii: true, samples: ["98201 23456"] },
         { id: "source", label: "Campaign source", type: "code", samples: ["term-search"] },
         { id: "product_interest", label: "Product interest", type: "code", samples: ["Term life"] },
+        { id: "age", label: "Age", type: "number", pii: true, samples: ["27"] },
         { id: "survey_life_event", label: "Life event", type: "code", samples: ["new job"] },
         { id: "consent_active", label: "Consent (one flag)", type: "bool", samples: ["true"] },
         { id: "consent_timestamp", label: "Consent time", type: "time", samples: ["2026-09-12 11:05"] },
@@ -2498,6 +2499,29 @@ export const dataSources = {
 };
 
 /**
+ * Approval G3 ends sources and mapping. The Data Owner and the Business Owner
+ * approve them together, once every field has a home or a recorded reason.
+ */
+export const mappingGate = {
+  code: "G3",
+  unlocks: "Data flow",
+  signers: [
+    { id: "data", role: "Data Owner", note: "Owns the source systems", personId: "dir-002" },
+    { id: "business", role: "Business Owner", note: "Owns what the data means", personId: "dir-001" },
+  ],
+};
+
+/** The requirements each target entity serves, so a mapping can be traced to the need behind it. */
+export const mappingRequirements = {
+  lead: ["REQ-01"],
+  campaign: ["REQ-01"],
+  consent: ["REQ-02"],
+  journey_assignment: ["REQ-03"],
+  message_event: ["REQ-04"],
+  priority_score: ["REQ-05"],
+};
+
+/**
  * Field mapping: how the fields read off each source land in the lead
  * nurturing data model.
  *
@@ -2520,6 +2544,7 @@ export const fieldMapping = {
         { id: "phone_e164", label: "Phone (E.164)", type: "phone", pii: true },
         { id: "source", label: "Campaign source", type: "code" },
         { id: "product_interest", label: "Product interest", type: "code" },
+        { id: "age", label: "Age", type: "number", pii: true },
         { id: "survey_life_event", label: "Life event", type: "code" },
         { id: "consent_active", label: "Consent (one flag)", type: "bool" },
         { id: "consent_timestamp", label: "Consent time", type: "time" },
@@ -2584,6 +2609,7 @@ export const fieldMapping = {
         { id: "email", label: "Email", type: "email", pii: true },
         { id: "phone_e164", label: "Phone (E.164)", type: "phone", pii: true, required: true },
         { id: "product_interest", label: "Product interest", type: "code" },
+        { id: "age", label: "Age", type: "number", pii: true },
         { id: "preferred_channel", label: "Preferred channel", type: "code" },
         { id: "language", label: "Language", type: "code", state: "none" },
         { id: "source_code", label: "Campaign", type: "code" },
@@ -2672,6 +2698,7 @@ export const fieldMapping = {
     { id: "MAP-PHONE", from: "web.phone_e164", to: "lead.phone_e164", via: ["T-PHONE"], status: "suggested", confidence: 96 },
     { id: "MAP-SOURCE", from: "web.source", to: "campaign.source_code", via: ["T-CAMPAIGN"], status: "suggested", confidence: 93 },
     { id: "MAP-PRODUCT", from: "web.product_interest", to: "lead.product_interest", status: "suggested", confidence: 91 },
+    { id: "MAP-AGE", from: "web.age", to: "lead.age", status: "suggested", confidence: 97 },
     { id: "MAP-LIFE", from: "web.survey_life_event", to: "journey_assignment.life_event", via: ["T-SEGMENT"], status: "suggested", confidence: 94 },
     { id: "MAP-CONSENT", from: "web.consent_active", to: "consent.sms_consent", via: ["T-CONSENT"], status: "conflict", confidence: 0 },
     { id: "MAP-CTIME", from: "web.consent_timestamp", to: "consent.recorded_at", status: "suggested", confidence: 88 },
@@ -2742,6 +2769,16 @@ export const fieldMapping = {
           label: "Form wins",
           help: "Treats the form flag as consent for every channel.",
         },
+      ],
+    },
+    "MAP-AGE": {
+      rationale: "The form asks for age. Segmenting by journey needs it.",
+      rule: "Age is personal data: only sales sees it.",
+      usedIn: ["capture", "routing"],
+      samples: [
+        ["27", "27"],
+        ["41", "41"],
+        ["63", "63"],
       ],
     },
     "MAP-PHONE": {
@@ -2870,6 +2907,19 @@ export const fieldMapping = {
  * the sources that bring it in, the system that works on it, and the
  * destinations that take it away.
  */
+/**
+ * Approval G4 ends the data flow. The Data Owner and the Technical Owner
+ * approve how data moves, once the flow agrees with the approved mapping.
+ */
+export const flowGate = {
+  code: "G4",
+  unlocks: "ER diagram",
+  signers: [
+    { id: "data", role: "Data Owner", note: "Owns what moves and why", personId: "dir-002" },
+    { id: "technical", role: "Technical Owner", note: "Owns how it can be built", personId: "dir-003" },
+  ],
+};
+
 export const dataFlow = {
   lanes: [
     { id: "src", label: "Sources" },
@@ -2899,14 +2949,18 @@ export const dataFlow = {
         },
       ],
       does: "Every form submission becomes a lead with a normalised phone number.",
-      reads: ["web.lead_id", "web.full_name", "web.phone_e164", "web.source"],
+      reads: ["web.lead_id", "web.full_name", "web.phone_e164", "web.age", "web.source"],
       writes: [
         "lead.lead_id",
         "lead.full_name",
         "lead.phone_e164",
+        "lead.age",
         "campaign.source_code",
       ],
       rules: ["Phone numbers are stored in E.164 (+91)"],
+      owner: "Arjun Mehta",
+      ifFails:
+        "The submission is kept and flagged. No lead is created from a phone number that cannot be read.",
     },
     {
       id: "match",
@@ -2924,6 +2978,9 @@ export const dataFlow = {
       reads: ["web.email", "web.phone_e164"],
       writes: ["lead.email"],
       rules: ["Same phone or email = one lead"],
+      owner: "Arjun Mehta",
+      ifFails:
+        "Both records are kept and sent for review. Nothing is merged on a guess.",
     },
     {
       id: "consent",
@@ -2957,6 +3014,7 @@ export const dataFlow = {
       writes: [
         "consent.email_consent",
         "consent.sms_consent",
+        "consent.whatsapp_template_consent",
         "consent.dnd",
         "consent.withdrawn_at",
       ],
@@ -2964,6 +3022,9 @@ export const dataFlow = {
         "No contact without consent for that channel",
         "Do-not-contact checked before every message",
       ],
+      owner: "Sanjay Kulkarni",
+      ifFails:
+        "No message is sent. The lead waits until consent for that channel is recorded.",
       edgeLabel: "Consent given",
     },
     {
@@ -2979,9 +3040,11 @@ export const dataFlow = {
         },
       ],
       does: "Each lead joins one journey based on survey answers and age.",
-      reads: ["web.survey_life_event"],
+      reads: ["web.survey_life_event", "lead.age"],
       writes: ["journey_assignment.life_event"],
       rules: ["Each lead lands in exactly one journey"],
+      owner: "Kavya Reddy",
+      ifFails: "The lead stays unassigned and is not contacted.",
     },
     {
       id: "nurture",
@@ -3029,6 +3092,9 @@ export const dataFlow = {
         "At most 3 follow-ups",
         "WhatsApp: template messages only",
       ],
+      owner: "Kavya Reddy",
+      ifFails:
+        "The message is not sent and the failure is logged. The lead is not retried outside the contact window.",
     },
     {
       id: "priority",
@@ -3043,9 +3109,16 @@ export const dataFlow = {
         },
       ],
       does: "Opens, clicks and replies raise the priority score (rule-based).",
-      reads: ["campaign.open_time", "campaign.click_url"],
+      reads: [
+        "campaign.open_time",
+        "campaign.click_url",
+        "messaging.reply_keyword",
+      ],
       writes: ["priority_score.opens", "priority_score.clicks"],
       rules: ["Every score change lists its events"],
+      owner: "Arjun Mehta",
+      ifFails:
+        "The score stays as it was. Nobody is handed to sales on a guess.",
     },
     {
       id: "handoff",
@@ -3062,15 +3135,18 @@ export const dataFlow = {
           id: "handoff-dst",
           lane: "dst",
           title: "Sales destination",
-          body: "Confirm in discovery",
+          body: "Salesforce · consultation queue",
           tone: "system",
           icon: "plug",
         },
       ],
       does: "Leads at 80+ go to sales with a summary and the reasons for their score.",
-      reads: ["web.product_interest", "web.full_name"],
-      writes: ["lead.product_interest"],
+      reads: ["lead.full_name", "lead.product_interest", "priority_score.score"],
+      writes: ["sales_handoff.summary"],
       rules: ["Priority 80+ goes to sales the same day"],
+      owner: "Ananya Das",
+      ifFails:
+        "The lead stays in nurture and the failure is logged. Sales is not told about a lead that did not arrive.",
     },
   ],
 
@@ -3132,6 +3208,22 @@ export const dataFlowGraph = (() => {
  * had no source gets settled by a rule instead, so every column here says where
  * it comes from.
  */
+/**
+ * Approval G5 ends database design. The Data Owner and the Technical Owner
+ * approve the data structure once it agrees with the approved flow and
+ * Compliance has confirmed the protection items.
+ */
+export const modelGate = {
+  code: "G5",
+  unlocks: "Test cases",
+  /** Who confirms the protection items. */
+  compliance: { name: "Sanjay Kulkarni", role: "Compliance Officer" },
+  signers: [
+    { id: "data", role: "Data Owner", note: "Owns what the data means", personId: "dir-002" },
+    { id: "technical", role: "Technical Owner", note: "Owns how it is stored", personId: "dir-003" },
+  ],
+};
+
 export const dataModel = {
   entities: [
     {
@@ -3144,6 +3236,7 @@ export const dataModel = {
         { id: "email", label: "Email", type: "email", pii: true },
         { id: "phone_e164", label: "Phone (E.164)", type: "phone", pii: true, required: true },
         { id: "product_interest", label: "Product interest", type: "code" },
+        { id: "age", label: "Age", type: "number", pii: true },
         { id: "preferred_channel", label: "Preferred channel", type: "code" },
         { id: "language", label: "Language", type: "code", rule: "REQ-06" },
         { id: "source_code", label: "Campaign", type: "code", fk: "campaign.source_code" },
@@ -5181,43 +5274,15 @@ export const syntheticData = {
     title: "Synthetic data only",
     body: "Every record is made up. No real customer, lead or consent record is read, copied or masked. The source schemas in Sources are reference only.",
   },
+  /** One row for each table in the data model, named as the model names it. */
   entities: [
-    { id: "leads", label: "Leads", count: 400, note: "Web and campaign form submissions" },
-    { id: "consents", label: "Consent records", count: 640, note: "Per channel, with source and timestamp" },
-    { id: "contacts", label: "Contact attempts", count: 1200, note: "Email, SMS and WhatsApp template messages" },
-    { id: "handoffs", label: "Sales handoffs", count: 60, note: "Leads at or above the priority score of 80" },
-  ],
-  charts: {
-    language: [
-      { label: "English", value: 70 },
-      { label: "Hindi", value: 30 },
-    ],
-    channelConsent: [
-      { label: "Email", value: 85 },
-      { label: "SMS", value: 60 },
-      { label: "WhatsApp", value: 45 },
-      { label: "No consent", value: 8 },
-    ],
-    segment: [
-      { label: "Young professional", value: 30 },
-      { label: "Life event", value: 25 },
-      { label: "Senior", value: 20 },
-      { label: "Dormant revival", value: 25 },
-    ],
-    scoreBand: [
-      { label: "0–20", value: 10 },
-      { label: "20–40", value: 25 },
-      { label: "40–60", value: 30 },
-      { label: "60–80", value: 20 },
-      { label: "80+", value: 15 },
-    ],
-  },
-  fixtures: [
-    { id: "fx-1", title: "Lead with SMS opt-out", detail: "Consent withdrawn on one channel only", refs: ["REQ-02 · SC-05"] },
-    { id: "fx-2", title: "Score exactly 80", detail: "At the handoff threshold", refs: ["REQ-05 · SC-13"] },
-    { id: "fx-3", title: "Contact at 21:00 IST", detail: "On the contact-window boundary", refs: ["REQ-04 · SC-12"] },
-    { id: "fx-4", title: "Same phone, two forms", detail: "Duplicate matched on phone_e164", refs: ["REQ-01 · SC-02"] },
-    { id: "fx-5", title: "Lead with no language", detail: "Falls back to English", refs: ["REQ-06 · SC-17"] },
+    { id: "lead", label: "Lead", count: 400, note: "Web and campaign form submissions" },
+    { id: "consent", label: "Consent", count: 640, note: "Per channel, with source and timestamp" },
+    { id: "journey_assignment", label: "Journey assignment", count: 400, note: "One current journey per lead, with its history" },
+    { id: "message_event", label: "Message event", count: 1200, note: "Email, SMS and WhatsApp template messages" },
+    { id: "priority_score", label: "Priority score", count: 380, note: "Rule-based; leads with no activity have none" },
+    { id: "sales_handoff", label: "Sales handoff", count: 60, note: "Leads at or above the priority score of 80" },
+    { id: "campaign", label: "Campaign", count: 12, note: "Source codes the leads arrive from" },
   ],
   /** Rows the preview table shows; the full file is generated, never stored. */
   preview: [
@@ -5230,18 +5295,30 @@ export const syntheticData = {
     { id: "LD-1007", age: 63, language: "Hindi", consent: "whatsapp", dnd: false, score: 12, segment: "Dormant revival", created: "2026-09-27" },
     { id: "LD-1008", age: 38, language: "English", consent: "email · sms · whatsapp", dnd: false, score: 80, segment: "Young professional", created: "2026-09-30" },
   ],
+  /**
+   * The stand-ins the POC runs against. Each says what it does and which
+   * failures it can simulate, because the failure and recovery cases make a
+   * dependency unavailable on purpose.
+   */
   contracts: [
-    { id: "mc-consent", title: "Consent service", kind: "Consent", detail: "Returns the consent decision per lead and channel, with source and time." },
-    { id: "mc-permission", title: "Permission check", kind: "Permission", detail: "Allows or denies an action for a role; denial carries no protected data." },
-    { id: "mc-campaign", title: "Email campaign provider", kind: "Integration stub", detail: "Accepts a template send and returns a delivery status." },
-    { id: "mc-messaging", title: "SMS and WhatsApp provider", kind: "Integration stub", detail: "Accepts an approved template send and returns a delivery status." },
-    { id: "mc-sales", title: "Sales destination", kind: "Integration stub", detail: "Receives the lead and advisor summary and confirms receipt." },
+    { id: "mc-lead", title: "Lead store and duplicate check", kind: "Data store", detail: "Holds leads and matches on phone or email.", failures: ["Unavailable", "Match check unavailable"], reqs: ["REQ-01"] },
+    { id: "mc-consent", title: "Consent service", kind: "Consent", detail: "Returns the consent decision per lead and channel, with source and time.", failures: ["Unavailable", "Returns an error"], reqs: ["REQ-02"] },
+    { id: "mc-dnd", title: "Do-not-contact list", kind: "Data store", detail: "Says whether a number may be contacted at all.", failures: ["Unavailable"], reqs: ["REQ-02"] },
+    { id: "mc-permission", title: "Permission check", kind: "Permission", detail: "Allows or denies an action for a role; denial carries no protected data.", failures: ["Denies every action"], reqs: ["REQ-01", "REQ-02", "REQ-03", "REQ-04", "REQ-05", "REQ-06"] },
+    { id: "mc-scheduler", title: "Scheduler and clock", kind: "Platform", detail: "Decides when a message is due, in IST, and can be set to any time.", failures: ["Stops and restarts", "Set to a boundary time"], reqs: ["REQ-04"] },
+    { id: "mc-templates", title: "Template store", kind: "Data store", detail: "Holds the approved English and Hindi templates.", failures: ["Unavailable", "Template missing"], reqs: ["REQ-06"] },
+    { id: "mc-campaign", title: "Email campaign provider", kind: "Integration stub", detail: "Accepts a template send and returns a delivery status.", failures: ["Unavailable", "Fails once, then recovers"], reqs: ["REQ-02", "REQ-04"] },
+    { id: "mc-messaging", title: "SMS and WhatsApp provider", kind: "Integration stub", detail: "Accepts an approved template send and returns a delivery status. WhatsApp uses templates only.", failures: ["Unavailable", "Fails once, then recovers"], reqs: ["REQ-02", "REQ-06"] },
+    { id: "mc-scoring", title: "Scoring service", kind: "Platform", detail: "Returns a lead's priority score from its opens, clicks and replies.", failures: ["Unavailable", "Returns a value out of range"], reqs: ["REQ-05"] },
+    { id: "mc-sales", title: "Sales destination", kind: "Integration stub", detail: "Receives the lead and advisor summary and confirms receipt.", failures: ["Unavailable", "Fails once, then recovers"], reqs: ["REQ-05"] },
   ],
   gate: {
+    code: "G6 · test data",
+    unlocks: "Plan",
     question: "Synthetic representation accepted?",
     signers: [
-      { id: "data", role: "Data Owner", personId: "dir-002" },
-      { id: "business", role: "Business Owner", personId: "dir-001" },
+      { id: "data", role: "Data Owner", note: "Owns what the data represents", personId: "dir-002" },
+      { id: "business", role: "Business Owner", note: "Confirms it stands for real behaviour", personId: "dir-001" },
     ],
   },
 };
@@ -7282,6 +7359,182 @@ export const repositoryBaseline = {
 };
 
 /** How many cases every scenario has: Plan, Requirements and Test all read this. */
+/**
+ * The six cases written for each scenario beyond its positive one, as
+ * [title, what to do, expected result]. The positive case comes straight from
+ * the scenario, so a scenario's seven cases all say something about that
+ * scenario rather than repeating one generic line.
+ */
+export const scenarioCases = {
+  "SC-01": {
+    negative: ["Form with no phone and no email", "Submit the website form with both phone and email empty.", "The submission is rejected with a reason and no lead record is created."],
+    boundary: ["Phone with exactly 10 digits", "Submit a form whose phone has exactly 10 digits after +91.", "The number is accepted and stored in E.164 form (+91…)."],
+    failure: ["Lead store unavailable at capture", "Make the lead store unavailable, then submit a valid form.", "The submission waits in a retry queue and no partial lead record is created."],
+    consent: ["Form submitted without consent", "Submit a valid form with the consent box left unticked.", "The lead is stored as not consented and no message is queued."],
+    permission: ["Capture service without write permission", "Run the capture service as an account that cannot write leads.", "The write is denied, no protected data is exposed and the denial is recorded."],
+    recovery: ["Retry after the store comes back", "Cause a temporary store failure, restore it, then retry the submission once.", "Exactly one lead record exists with its source, and there is no duplicate."],
+  },
+  "SC-02": {
+    negative: ["Numbers that differ by one digit", "Send two leads from two campaigns whose phone numbers differ by one digit.", "They stay as two separate leads and nothing is merged."],
+    boundary: ["Two leads in the same second", "Submit the same phone number from two campaigns within one second.", "One lead is stored with both sources and no duplicate is created."],
+    failure: ["Duplicate check unavailable", "Make the duplicate check unavailable while the second lead arrives.", "Both records are kept and flagged for review. Nothing is merged on a guess."],
+    consent: ["Consent differs between the two leads", "Merge two leads where one gave consent and the other did not.", "The merged lead keeps the stricter consent and the difference is recorded."],
+    permission: ["Merge by a user without permission", "Try to merge two leads as a user without the merge permission.", "The merge is denied and recorded without exposing either lead."],
+    recovery: ["Merge interrupted halfway", "Interrupt the merge after the first record is updated, then retry.", "The merge completes once, with both sources and no lost or duplicate lead."],
+  },
+  "SC-03": {
+    negative: ["Lead with neither email nor phone", "Submit a campaign lead with no email and no phone.", "It is rejected with a reason and no lead record is created."],
+    boundary: ["Email at the maximum length", "Submit an email address at the longest length allowed.", "The lead is kept and matched by that email without truncation."],
+    failure: ["Match service unavailable", "Make the match by email unavailable and ingest the lead.", "The lead is kept, marked unmatched, and checked again later without a duplicate."],
+    consent: ["Email lead without email consent", "Ingest an email-only lead that has no email consent.", "The lead is kept but no email is queued, and the block is recorded."],
+    permission: ["Read the lead without access", "Open the lead record as a user without access to personal data.", "The email is masked or denied and the access is recorded."],
+    recovery: ["Phone number added later", "Ingest the email-only lead, then receive the same person with a phone number.", "Both are matched to the same lead and no duplicate is created."],
+  },
+  "SC-04": {
+    negative: ["Email address is malformed", "Make the first email due for a lead whose email address is malformed.", "No email is queued, the reason is logged and the lead is flagged."],
+    boundary: ["Email due exactly at 09:00 IST", "Make the first email due at exactly 09:00 IST.", "It is queued and sent at 09:00 IST."],
+    failure: ["Email provider unavailable", "Make Adobe Campaign unavailable when the email is due.", "The email is not marked sent, the failure is logged and a retry is scheduled."],
+    consent: ["Consent withdrawn before sending", "Withdraw email consent after the email is queued and before it is sent.", "The email is cancelled before sending and the consent decision is recorded."],
+    permission: ["Queue an email without permission", "Try to queue the email as a service without send permission.", "The action is denied and recorded without exposing the lead's data."],
+    recovery: ["Retry after the provider recovers", "Fail the send once, restore Adobe Campaign, then retry.", "Exactly one email is sent and the lead receives no duplicate."],
+  },
+  "SC-05": {
+    negative: ["SMS consent value missing", "Remove the SMS consent value from a lead that has email consent.", "Missing consent is treated as no consent. Nothing is sent and it is logged."],
+    boundary: ["Consent withdrawn a minute before due", "Withdraw SMS consent one minute before the SMS is due.", "No SMS is sent and the withdrawal time is recorded."],
+    failure: ["Consent store unavailable", "Make the consent store unavailable when the SMS is due.", "No SMS is sent (fail safe) and the failure is logged."],
+    consent: ["STOP reply to an earlier SMS", "A lead replies STOP to an SMS, then another SMS becomes due.", "No SMS is sent. Whether email also stops follows the decision recorded for REQ-02."],
+    permission: ["Override consent without permission", "Try to send the SMS anyway as a user without the override permission.", "The send is denied and the attempt is recorded."],
+    recovery: ["Consent restored later", "Withdraw SMS consent, restore it, then let the next SMS fall due.", "One SMS is sent after consent is restored and the earlier block stays in the log."],
+  },
+  "SC-06": {
+    negative: ["Number in another format on the list", "List the number as 098xxx xxx01 and make a message due for +91 98xxx xxx01.", "The numbers are matched and nothing is sent."],
+    boundary: ["Added to the list a minute before sending", "Add the number to the list one minute before a message is due.", "Nothing is sent and the block is logged."],
+    failure: ["Do-not-contact list unavailable", "Make the list unavailable when a message is due.", "Nothing is sent (fail safe) and the failure is logged."],
+    consent: ["Consent on every channel, number on the list", "Give the lead consent on every channel while the number is on the list.", "Do-not-contact wins. Nothing is sent on any channel."],
+    permission: ["Remove a number without permission", "Try to remove the number from the list as a user without permission.", "The removal is denied and recorded."],
+    recovery: ["List returns after an outage", "Fail the list lookup, restore it, then retry the message.", "No message is sent and exactly one block is logged."],
+  },
+  "SC-07": {
+    negative: ["Age missing", "Segment a lead interested in term life who has no age.", "The lead is not placed by guess. It waits for the age and the gap is logged."],
+    boundary: ["Age exactly at the band limit", "Segment a lead whose age is exactly at the approved upper limit of the band.", "The lead lands in the young professional journey."],
+    failure: ["Segmenting service unavailable", "Make the segmenting service unavailable.", "The lead stays unassigned and is not contacted, and the failure is logged."],
+    consent: ["Journey chosen but no consent", "Segment a young professional who has no channel consent.", "The lead is placed but no message is queued until consent exists."],
+    permission: ["Reassign without permission", "Try to move the lead to another journey as a user without permission.", "The change is denied and recorded."],
+    recovery: ["Segmenting re-run after failure", "Fail segmenting once, then run it again.", "The lead lands in exactly one journey with no duplicate assignment."],
+  },
+  "SC-08": {
+    negative: ["Unknown life event answer", "Submit a survey answer that matches no known life event.", "The lead is not forced into the life event journey. It follows the default routing and the answer is logged."],
+    boundary: ["Life event and age band both match", "Segment a young lead who also reports a new child.", "Exactly one journey is chosen by the documented rule and the choice is recorded."],
+    failure: ["Survey answers unavailable", "Make the survey answers unavailable when segmenting runs.", "The lead stays unassigned and the failure is logged."],
+    consent: ["Life event lead without consent", "Segment a lead with a new child and no channel consent.", "The lead is placed but nothing is queued until consent exists."],
+    permission: ["Read survey answers without access", "Open the survey answer as a user without access.", "Access is denied and recorded."],
+    recovery: ["Answer corrected later", "Segment the lead, then correct the answer and run segmenting again.", "The lead moves to one journey and the earlier assignment stays in the history."],
+  },
+  "SC-09": {
+    negative: ["No activity date recorded", "Segment a lead that has no recorded activity date.", "The lead is not marked dormant and the missing date is logged."],
+    boundary: ["Exactly 180 days of inactivity", "Segment a lead whose last activity was exactly 180 days ago.", "The lead lands in the dormant revival journey."],
+    failure: ["Activity log unavailable", "Make the activity log unavailable when segmenting runs.", "The lead keeps its current journey and the failure is logged."],
+    consent: ["Dormant lead who withdrew consent", "Segment a dormant lead who has withdrawn consent.", "The lead is placed in dormant revival but no revival message is queued."],
+    permission: ["Bulk move without permission", "Try to move all dormant leads as a user without the bulk permission.", "The action is denied and recorded."],
+    recovery: ["Lead becomes active again", "Move a lead to dormant revival, then record a new click.", "The lead leaves dormant revival once and the history is kept."],
+  },
+  "SC-10": {
+    negative: ["Hand-scheduled send outside the window", "Try to schedule a send at 23:00 IST by hand.", "The request is refused and the contact window rule is shown."],
+    boundary: ["Due at 21:00 and at 21:01 IST", "Make one follow-up due at 21:00 IST and another at 21:01 IST.", "The 21:00 message is sent. The 21:01 message waits until 09:00 IST."],
+    failure: ["Scheduler stopped overnight", "Stop the scheduler at 22:00 and restart it at 08:00 IST.", "The held message is sent at 09:00 IST, not earlier."],
+    consent: ["Consent withdrawn while the message waits", "Withdraw consent after 22:00 while the message is held.", "At 09:00 IST nothing is sent and the consent decision is recorded."],
+    permission: ["Release a held message without permission", "Try to release the held message early as a user without permission.", "The release is denied and recorded."],
+    recovery: ["Scheduler restarted at 09:00 IST", "Restart the scheduler exactly at 09:00 IST with the message still held.", "The message is sent once at 09:00 IST with no duplicate."],
+  },
+  "SC-11": {
+    negative: ["Counter reset by an edit", "Try to reset the follow-up counter by editing the lead.", "The edit is refused, or the real count of sent messages is still used. No 4th message goes out."],
+    boundary: ["Third follow-up after exactly two", "Make the 3rd follow-up due after exactly 2 were sent.", "The 3rd follow-up is sent."],
+    failure: ["Sent-message log unavailable", "Make the sent-message log unavailable when a follow-up is due.", "Nothing is sent (fail safe) and the failure is logged."],
+    consent: ["Consent withdrawn before the 3rd", "Withdraw consent after the 2nd follow-up and make the 3rd due.", "Nothing is sent and the consent decision is recorded."],
+    permission: ["Raise the cap without permission", "Try to raise the cap to 4 as a user without permission.", "The change is denied and recorded."],
+    recovery: ["Retry after a failed 3rd send", "Fail the 3rd send once, then retry it.", "Exactly three follow-ups are counted in total and no 4th goes out."],
+  },
+  "SC-12": {
+    negative: ["Follow-up with no due time", "Create a follow-up with no due time.", "It is not sent and the missing time is logged."],
+    boundary: ["Due at exactly 09:00 IST", "Make a follow-up due at exactly 09:00 IST.", "It is sent at 09:00 IST."],
+    failure: ["Provider unavailable at 11:00", "Make the provider unavailable at 11:00 IST.", "The message is not marked sent and a retry is scheduled inside the window."],
+    consent: ["No consent for the channel", "Make a follow-up due at 11:00 IST on a channel with no consent.", "Nothing is sent and the consent decision is recorded."],
+    permission: ["Send as a service without permission", "Send the follow-up as a service that lacks send permission.", "The send is denied and recorded."],
+    recovery: ["Retry stays inside the window", "Fail the 11:00 send and retry it at 11:05 IST.", "The message is sent once, inside the window, with no duplicate."],
+  },
+  "SC-13": {
+    negative: ["Score value missing", "Run the handoff for a lead that has no score.", "The lead is not handed over and the missing score is logged."],
+    boundary: ["Score of exactly 80 from opens and clicks", "Raise the score to exactly 80 using opens and clicks only.", "The lead is handed to sales with a complete record."],
+    failure: ["Sales destination unavailable", "Make the Salesforce queue unavailable at handoff.", "The lead stays in nurture, the failure is logged and the handoff is retried."],
+    consent: ["Handoff of a lead with a withdrawn channel", "Hand off a lead who has withdrawn SMS consent.", "The record shows SMS as withdrawn and the lead is still handed over."],
+    permission: ["Handoff without write permission", "Run the handoff as a service without write access to the queue.", "The write is denied, nothing partial is sent and the denial is recorded."],
+    recovery: ["Retry after the queue returns", "Fail the handoff once, restore the queue, then retry.", "Exactly one handoff record exists in the sales queue."],
+  },
+  "SC-14": {
+    negative: ["Score above the valid range", "Run the handoff check for a score of 120.", "The score is rejected as invalid and the lead is not handed over on it."],
+    boundary: ["Score of 79", "Set the score to 79 and run the check.", "The lead stays in nurture."],
+    failure: ["Scoring unavailable", "Make scoring unavailable at the handoff check.", "The lead stays in nurture and the failure is logged."],
+    consent: ["Below 80 with every channel withdrawn", "Run the check for a lead below 80 whose channels are all withdrawn.", "The lead stays in nurture and no message is queued."],
+    permission: ["Force a handoff without permission", "Try to force a lead below 80 to sales as a user without permission.", "The action is denied and recorded."],
+    recovery: ["Score reaches 80 before the retry", "Fail the check once, then raise the score to 80 before the retry.", "The retry hands the lead over once."],
+  },
+  "SC-15": {
+    negative: ["Consent record missing", "Create a handoff record for a lead that has no consent record.", "The handoff is held and the missing consent is logged."],
+    boundary: ["Consent for one channel only", "Hand off a lead who consented to a single channel.", "The record lists that channel as consented and the others as not consented."],
+    failure: ["Consent store unavailable at handoff", "Make the consent store unavailable while the record is created.", "The handoff is held rather than sent with guessed consent."],
+    consent: ["Consent withdrawn during the handoff", "Withdraw WhatsApp consent while the record is being created.", "The record shows consent as it stands when created, with the time."],
+    permission: ["Sales user opens the record", "Open the handoff record as a sales user.", "Sales sees the consent and the phone number they are entitled to, and nothing else."],
+    recovery: ["Record rebuilt after a failure", "Fail the record creation once, then retry.", "One record exists with consent for every channel."],
+  },
+  "SC-16": {
+    negative: ["Hindi template not approved", "Make a message due for a Hindi-preferring lead while the Hindi template is not approved.", "No Hindi message is sent. The lead is held and the missing approval is logged."],
+    boundary: ["Preference changed a minute before sending", "Change the lead's preference to Hindi one minute before the message is due.", "The approved Hindi template is used."],
+    failure: ["Template store unavailable", "Make the template store unavailable when the message is due.", "No message is sent and the failure is logged."],
+    consent: ["Hindi lead without consent", "Make a message due for a Hindi-preferring lead who has no consent.", "Nothing is sent and the consent decision is recorded."],
+    permission: ["Edit the Hindi template without permission", "Try to edit the Hindi template as a user without permission.", "The edit is denied and recorded."],
+    recovery: ["Retry uses the same template version", "Fail the send once, then retry it.", "The same approved Hindi template version is used and one message is sent."],
+  },
+  "SC-17": {
+    negative: ["Unsupported language requested", "Set the preference to Tamil, which is outside this POC.", "The English template is used and the request is logged for a later version."],
+    boundary: ["Preference cleared just before sending", "Clear a lead's language preference one minute before a message is due.", "The approved English template is used."],
+    failure: ["English template missing", "Remove the approved English template.", "No message is sent and the missing template is logged."],
+    consent: ["No preference and no consent", "Make a message due for a lead with no language preference and no consent.", "Nothing is sent and the consent decision is recorded."],
+    permission: ["Change the default language without permission", "Try to change the default language as a user without permission.", "The change is denied and recorded."],
+    recovery: ["Retry keeps the default", "Fail the send once, then retry it.", "English is used both times and one message is sent."],
+  },
+  "SC-18": {
+    negative: ["Free text on WhatsApp", "Try to send a free-text message on WhatsApp.", "The message is blocked because only approved templates are allowed, and it is logged."],
+    boundary: ["Template at its length limit", "Send an approved template at its maximum length.", "The template is sent unchanged."],
+    failure: ["WhatsApp provider unavailable", "Make the WhatsApp provider unavailable.", "Nothing is sent, the failure is logged and a retry is scheduled."],
+    consent: ["WhatsApp consent missing", "Make a WhatsApp template due for a lead with no WhatsApp consent.", "Nothing is sent and the consent decision is recorded."],
+    permission: ["Send as a service without permission", "Send the template as a service that lacks send permission.", "The send is denied and recorded."],
+    recovery: ["Retry sends the template once", "Fail the send once, then retry it.", "Exactly one approved template message is sent."],
+  },
+};
+
+/**
+ * Cases that rest on a field Field mapping has held, left out or not decided,
+ * keyed by case id. Such a case stays in the specification but is marked.
+ */
+export const caseDependencies = {
+  "TC-SC-18-P": ["consent.whatsapp_template_consent"],
+  "TC-SC-18-C": ["consent.whatsapp_template_consent"],
+  "TC-SC-13-B": ["messaging.reply_keyword"],
+};
+
+/**
+ * Approval G6 locks the expected results. The QA Lead owns them and the
+ * Business Owner confirms the outcomes; both approve the same version.
+ */
+export const qaGate = {
+  code: "G6",
+  unlocks: "Synthetic data",
+  signers: [
+    { id: "qa", role: "QA Lead", note: "Owns the expected results", personId: "dir-004" },
+    { id: "business", role: "Business Owner", note: "Confirms the outcomes", personId: "dir-001" },
+  ],
+};
+
 export const CASES_PER_SCENARIO = 7; // equals testCasesScreen.caseTypes.length
 
 /** Test and UAT cases (Requirements stage 02a): drafted with the requirements, approved

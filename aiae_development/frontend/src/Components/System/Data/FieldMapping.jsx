@@ -14,14 +14,13 @@ import {
 } from "@xyflow/react";
 import {
   ArrowLeftIcon,
-  ArrowRightIcon,
   ArrowsPointingOutIcon,
-  ChatBubbleLeftRightIcon,
   CheckIcon,
   CircleStackIcon,
   EnvelopeIcon,
   ExclamationTriangleIcon,
   GlobeAltIcon,
+  ListBulletIcon,
   MapIcon,
   ShieldCheckIcon,
   SignalIcon,
@@ -33,8 +32,15 @@ import {
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
 import Loader from "../../../util/Loader";
-import { fieldMapping } from "../../../data/mockData";
-import { mappingProgress } from "./dataProgress";
+import { currentUser, fieldMapping, mappingGate } from "../../../data/mockData";
+import {
+  mappingProgress,
+  resolveSources,
+  sourceNeeds,
+  sourcesProgress,
+} from "./dataProgress";
+import SignoffGate from "../SignoffGate";
+import MappingList from "./MappingList";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -1130,13 +1136,12 @@ function MappingCanvas({
 export default function FieldMapping({
   system,
   onRequestChanges,
-  onAskAiae,
   onApprove,
   onContinueToModel,
 }) {
   const location = useLocation();
 
-  const { byRef, suggestions, conflicts, sourceFields } = useMemo(
+  const { byRef } = useMemo(
     () => countsOf(fieldMapping.edges),
     [],
   );
@@ -1154,6 +1159,7 @@ export default function FieldMapping({
   const approved = mappingState.approved;
   const [selected, setSelected] = useState(null);
   const [fullScreen, setFullScreen] = useState(false);
+  const [tab, setTab] = useState("diagram");
 
   const graph = useMemo(
     () => repaint(startNodes, startEdges, new Set(resolved), selected?.id),
@@ -1201,13 +1207,11 @@ export default function FieldMapping({
     };
   }, [fullScreen]);
 
+  const stamped = () => ({ by: currentUser.name, at: Date.now() });
+
+  /** Settling a conflict records the choice and who made it. It never approves the mapping. */
   const settle = useCallback(
     (mappingId, choice) => {
-      const conflictIds = fieldMapping.edges
-        .filter((entry) => entry.status === "conflict")
-        .map((entry) => entry.id);
-      const next = [...new Set([...resolved, mappingId])];
-      const finished = conflictIds.every((id) => next.includes(id));
       const label =
         choice != null
           ? fieldMapping.details[mappingId]?.precedence?.find(
@@ -1217,17 +1221,20 @@ export default function FieldMapping({
 
       mappingProgress.write(system.id, (current) => ({
         ...current,
-        resolved: next,
-        approved: current.approved || finished,
+        resolved: [...new Set([...(current.resolved ?? []), mappingId])],
+        log: { ...(current.log ?? {}), [mappingId]: stamped() },
         resolution:
           choice != null
             ? { mappingId, choice, label, at: Date.now() }
             : current.resolution ?? null,
       }));
-
-      if (finished && !mappingState.approved) onApprove?.();
     },
-    [system.id, resolved, mappingState.approved, onApprove],
+    [system.id],
+  );
+
+  const accept = useCallback(
+    (edge) => settle(edge.id, null),
+    [settle],
   );
 
   const acceptAll = useCallback(() => {
@@ -1240,16 +1247,52 @@ export default function FieldMapping({
     mappingProgress.write(system.id, (current) => ({
       ...current,
       resolved: [...new Set([...(current.resolved ?? []), ...highConfidence])],
+      log: {
+        ...(current.log ?? {}),
+        ...Object.fromEntries(highConfidence.map((id) => [id, stamped()])),
+      },
     }));
   }, [system.id]);
 
-  const approve = useCallback(() => {
-    mappingProgress.write(system.id, (current) => ({
-      ...current,
-      approved: true,
-    }));
-    onApprove?.();
-  }, [system.id, onApprove]);
+  /** A field with no mapping: send it somewhere, or record why it is left out. */
+  const decide = useCallback(
+    (ref, next) =>
+      mappingProgress.write(system.id, (current) => ({
+        ...current,
+        decisions: { ...(current.decisions ?? {}), [ref]: { ...next, ...stamped() } },
+      })),
+    [system.id],
+  );
+
+  const undoDecision = useCallback(
+    (ref) =>
+      mappingProgress.write(system.id, (current) => {
+        const { [ref]: removed, ...rest } = current.decisions ?? {};
+        void removed;
+        return { ...current, decisions: rest };
+      }),
+    [system.id],
+  );
+
+  /** One owner approves. When every owner has, the mapping is approved and locked. */
+  const sign = useCallback(
+    (roleId) =>
+      mappingProgress.write(system.id, (current) => {
+        if (current.signoffs?.[roleId]) return current;
+
+        const signoffs = {
+          ...(current.signoffs ?? {}),
+          [roleId]: { at: new Date().toISOString() },
+        };
+
+        return {
+          ...current,
+          signoffs,
+          approved: mappingGate.signers.every((signer) => signoffs[signer.id]),
+        };
+      }),
+    [system.id],
+  );
 
   const openMapping = useCallback((mappingId) => {
     const mapping = fieldMapping.edges.find((entry) => entry.id === mappingId);
@@ -1283,17 +1326,95 @@ export default function FieldMapping({
     }
     : null;
 
-  const total = sourceFields;
-  const outstanding =
-    fieldMapping.tray.unmapped.length + fieldMapping.tray.required.length;
-  const mapped = total - outstanding;
-  const conflictsSettled = fieldMapping.edges.filter(
-    (edge) => edge.status === "conflict" && resolved.includes(edge.id),
-  ).length;
-  const remainingConflicts = conflicts - conflictsSettled;
-  const highConfidence = fieldMapping.edges.filter(
+  const decisions = mappingState.decisions ?? {};
+  const log = mappingState.log ?? {};
+  const signoffs = mappingState.signoffs ?? {};
+
+  /* The edges as they stand: an accepted suggestion or a settled conflict is confirmed. */
+  const edges = fieldMapping.edges.map((edge) => ({
+    ...edge,
+    status: resolved.includes(edge.id) ? "confirmed" : edge.status,
+  }));
+
+  /* The source fields come from the Sources tab, so what is added or changed there shows up here. */
+  const sourcesState = sourcesProgress.use(system.id);
+  const resolvedSources = useMemo(() => resolveSources(sourcesState), [sourcesState]);
+  const groups = useMemo(() => {
+    const asField = (field) => ({
+      id: field.id,
+      label: field.label ?? field.id,
+      type: field.type ?? "text",
+      pii: field.pii,
+    });
+
+    const known = fieldMapping.nodes.map((node) => {
+      const found = resolvedSources.find((entry) => entry.id === node.source);
+      const have = new Set(node.fields.map((field) => field.id));
+      const extra = (found?.fields ?? [])
+        .filter((field) => !have.has(field.id))
+        .map(asField);
+
+      return {
+        id: node.id,
+        title: node.title,
+        fields: [...node.fields.map(asField), ...extra],
+      };
+    });
+    const knownSources = new Set(fieldMapping.nodes.map((node) => node.source));
+    const added = resolvedSources
+      .filter((entry) => !knownSources.has(entry.id) && entry.direction !== "out")
+      .map((entry) => ({
+        id: entry.id,
+        title: entry.name,
+        added: true,
+        fields: (entry.fields ?? []).map(asField),
+      }));
+
+    return [...known, ...added];
+  }, [resolvedSources]);
+
+  const total = groups.reduce((sum, group) => sum + group.fields.length, 0);
+  const openUnmapped = groups.reduce(
+    (sum, group) =>
+      sum +
+      group.fields.filter((field) => {
+        const ref = `${group.id}.${field.id}`;
+        return !edges.some((edge) => edge.from === ref) && !decisions[ref];
+      }).length,
+    0,
+  );
+  const requiredTargets = fieldMapping.tray.required;
+  const openRequired = requiredTargets.filter((item) => !decisions[item.ref]).length;
+  const outstanding = openUnmapped + openRequired;
+  const mapped = total - openUnmapped;
+  const remainingConflicts = edges.filter((edge) => edge.status === "conflict").length;
+  const openSuggestions = edges.filter((edge) => edge.status === "suggested").length;
+  const highConfidence = edges.filter(
     (edge) => edge.status === "suggested" && (edge.confidence ?? 0) >= 90,
   ).length;
+  const directCount = fieldMapping.edges.filter(
+    (edge) => !(edge.via ?? []).length && edge.status !== "conflict",
+  ).length;
+  const ruleCount = fieldMapping.edges.filter(
+    (edge) => (edge.via ?? []).length && edge.status !== "conflict",
+  ).length;
+  const sourcesReady = resolvedSources.every((source) => sourceNeeds(source).length === 0);
+
+  const targetOptions = fieldMapping.targets.map((entity) => ({
+    label: entity.title,
+    items: entity.fields.map((field) => ({
+      ref: `${entity.id}.${field.id}`,
+      label: field.label,
+    })),
+  }));
+  const sourceOptions = groups.map((group) => ({
+    label: group.title,
+    items: group.fields.map((field) => ({
+      ref: `${group.id}.${field.id}`,
+      label: field.label,
+    })),
+  }));
+
 
   if (preparing) {
     return <MatchingFields step={step} />;
@@ -1323,8 +1444,8 @@ export default function FieldMapping({
           <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
             {[
               { label: "Mapped", value: `${mapped}/${total}` },
+              { label: "To accept", value: openSuggestions },
               { label: "Conflicts", value: remainingConflicts },
-              { label: "Suggestions", value: suggestions },
               { label: "Status", value: approved ? "Approved" : "In Review" },
             ].map((stat) => (
               <div
@@ -1340,36 +1461,80 @@ export default function FieldMapping({
           </dl>
         </header>
 
+        <section
+          aria-label="Can the data be built?"
+          className="grid gap-px border-b border-line bg-line sm:grid-cols-3"
+        >
+          {[
+            {
+              label: "Maps directly",
+              value: directCount,
+              note: "Same meaning on both sides",
+              tone: "text-ink",
+            },
+            {
+              label: "Needs a conversion rule",
+              value: ruleCount,
+              note: "Converted on the way in",
+              tone: "text-ink",
+            },
+            {
+              label: "Cannot be built yet",
+              value: remainingConflicts + openRequired,
+              note:
+                remainingConflicts + openRequired === 0
+                  ? "No conflicts, no required field without a source"
+                  : "A conflict, or a required field with no source",
+              tone:
+                remainingConflicts + openRequired === 0
+                  ? "text-success-700"
+                  : "text-danger-600",
+            },
+          ].map((cell) => (
+            <div key={cell.label} className="bg-surface px-5 py-3 sm:px-6">
+              <p className="eyebrow">{cell.label}</p>
+              <p className="mt-0.5 flex items-baseline gap-2">
+                <span className={`text-[20px] leading-7 font-semibold tabular-nums ${cell.tone}`}>
+                  {cell.value}
+                </span>
+                <span className="text-[12px] leading-4 text-ink-3">{cell.note}</span>
+              </p>
+            </div>
+          ))}
+        </section>
+
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-6">
-          <span className="tag" data-tone="success">
-            <CheckIcon
-              className="h-3 w-3 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            {mapped} of {total} mapped
-          </span>
-          <span className="tag" data-tone="ai">
-            <SparklesIcon
-              className="h-3 w-3 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            {suggestions} AI matched
-          </span>
-          {remainingConflicts > 0 && (
-            <span className="tag" data-tone="danger">
-              <ExclamationTriangleIcon
-                className="h-3 w-3 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-              {remainingConflicts} conflict
-            </span>
-          )}
-          <span className="tag" data-tone="warning">
-            {outstanding} need decision
-          </span>
+          <div
+            role="tablist"
+            aria-label="Mapping view"
+            className="inline-flex gap-1 rounded-ctl border border-line-strong bg-n-25 p-1"
+          >
+            {[
+              ["diagram", "Diagram", MapIcon, 0],
+              ["list", "List by system", ListBulletIcon, outstanding + openSuggestions + remainingConflicts],
+            ].map(([id, label, Icon, count]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={`inline-flex items-center gap-1.5 rounded-sm border border-transparent px-3 py-1.5 text-[13px] leading-5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600 ${
+                  tab === id
+                    ? "accent-chip font-semibold"
+                    : "font-medium text-ink-2 hover:border-line hover:bg-surface hover:text-ink"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                {label}
+                {count > 0 && (
+                  <span className="rounded-full bg-warning-50 px-1.5 text-[11px] leading-4 font-semibold text-warning-700 tabular-nums">
+                    {count}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
 
           <span className="flex-1" />
 
@@ -1377,49 +1542,40 @@ export default function FieldMapping({
             <button
               type="button"
               onClick={() =>
-                setSelected(
-                  fieldMapping.edges.find((edge) => edge.status === "conflict"),
-                )
+                setSelected(edges.find((edge) => edge.status === "conflict"))
               }
               className="btn btn--secondary btn--sm"
             >
-              <ExclamationTriangleIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
+              <ExclamationTriangleIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               Resolve conflict
             </button>
           )}
-          <button
-            type="button"
-            onClick={acceptAll}
-            disabled={highConfidence === 0}
-            className="btn btn--secondary btn--sm"
-          >
-            <CheckIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            Accept all ≥90% ({highConfidence})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFullScreen(true)}
-            className="btn btn--secondary btn--sm"
-            aria-haspopup="dialog"
-          >
-            <ArrowsPointingOutIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            Full screen
-          </button>
+          {!approved && (
+            <button
+              type="button"
+              onClick={acceptAll}
+              disabled={highConfidence === 0}
+              className="btn btn--secondary btn--sm"
+            >
+              <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Accept all ≥90% ({highConfidence})
+            </button>
+          )}
+          {tab === "diagram" && (
+            <button
+              type="button"
+              onClick={() => setFullScreen(true)}
+              className="btn btn--secondary btn--sm"
+              aria-haspopup="dialog"
+            >
+              <ArrowsPointingOutIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Full screen
+            </button>
+          )}
         </div>
 
+        {tab === "diagram" ? (
+          <>
         <div className="flex">
           <div className="min-w-0 flex-1">
             <div className="relative">
@@ -1474,138 +1630,109 @@ export default function FieldMapping({
           </div>
         </div>
 
-        <section className="border-t border-line px-5 py-4 sm:px-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="flex items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
-              <ExclamationTriangleIcon
-                className="h-4 w-4 shrink-0 text-warning-600"
-                aria-hidden="true"
-                {...ICON}
-              />
-              Not mapped yet
-              <span className="rounded-full bg-warning-50 px-2 py-0.5 text-[12px] font-semibold text-warning-700 tabular-nums">
-                {outstanding}
-              </span>
-            </h3>
-            <p className="text-[13px] leading-5 text-ink-3">
-              Ask AIAE to match the remaining fields.
-            </p>
-          </div>
 
-          <div className="mt-3 grid gap-4 md:grid-cols-2">
-            <div>
-              <p className="text-[12px] leading-4 font-semibold text-ink-3">
-                Source fields without a target
-              </p>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {fieldMapping.tray.unmapped.map((chip) => (
-                  <li key={chip.ref}>
-                    <button
-                      type="button"
-                      onClick={() => onAskAiae?.(chip)}
-                      className="inline-flex items-center gap-1.5 rounded-ctl border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-2 max-md:py-2.5 pointer-coarse:py-2.5 transition-colors duration-150 hover:border-line-strong hover:text-ink"
-                    >
-                      <CircleStackIcon
-                        className="h-3.5 w-3.5 shrink-0 text-ink-3"
-                        aria-hidden="true"
-                        {...ICON}
-                      />
-                      <span className="font-mono">{chip.label}</span>
-                      <span className="text-ink-3">{chip.system}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div>
-              <p className="text-[12px] leading-4 font-semibold text-ink-3">
-                Required fields without a source
-              </p>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {fieldMapping.tray.required.map((chip) => (
-                  <li key={chip.ref} title={chip.why}>
-                    <button
-                      type="button"
-                      onClick={() => onAskAiae?.(chip)}
-                      className="inline-flex items-center gap-1.5 rounded-ctl border border-danger-200 bg-danger-50 px-2.5 py-1.5 text-[12px] text-danger-700 max-md:py-2.5 pointer-coarse:py-2.5 transition-colors duration-150 hover:border-danger-600"
-                    >
-                      <ExclamationTriangleIcon
-                        className="h-3.5 w-3.5 shrink-0"
-                        aria-hidden="true"
-                        {...ICON}
-                      />
-                      <span className="font-semibold">{chip.label}</span>
-                      <span className="text-danger-600">{chip.system}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <p className="text-[13px] leading-5 font-semibold text-ink">
-              {approved ? "Field mapping approved" : "Review & sign off"}
-            </p>
-            <p className="mt-0.5 max-w-[460px] text-[13px] leading-5 text-ink-3">
-              {approved
-                ? "Mappings and conversion rules are locked. Ready for Data Flow."
-                : "Confirm field mappings and conversion rules to unlock the Lead Data Flow view."}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            {!approved ? (
-              <>
+            {outstanding > 0 && (
+              <p className="flex flex-wrap items-center gap-2 border-t border-line bg-warning-50 px-5 py-3 text-[13px] leading-5 text-warning-700 sm:px-6">
+                <ExclamationTriangleIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                <span>
+                  <strong className="font-semibold">{outstanding}</strong>{" "}
+                  {outstanding === 1 ? "field has" : "fields have"} no mapping yet.
+                  The diagram shows AIAE&rsquo;s matches; decide the rest in the list.
+                </span>
                 <button
                   type="button"
-                  onClick={onRequestChanges}
-                  className="btn btn--secondary"
+                  onClick={() => setTab("list")}
+                  className="rounded-ctl font-medium underline underline-offset-2 hover:text-warning-700"
                 >
-                  <ChatBubbleLeftRightIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                  Request changes
+                  Open the list
                 </button>
-                <button
-                  type="button"
-                  onClick={approve}
-                  className="btn btn--approve"
-                >
-                  <CheckIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                  Approve Field Mapping
-                  <ArrowRightIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => (onContinueToModel ?? onApprove)?.()}
-                className="btn btn--primary"
-              >
-                Continue to Data flow
-                <ArrowRightIcon
-                  className="h-4 w-4 shrink-0"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </button>
+              </p>
             )}
-          </div>
-        </footer>
+          </>
+        ) : (
+          <>
+            <MappingList
+              groups={groups}
+              edges={edges}
+              decisions={decisions}
+              log={log}
+              requiredTargets={requiredTargets}
+              targetOptions={targetOptions}
+              sourceOptions={sourceOptions}
+              locked={Boolean(approved)}
+              onAccept={accept}
+              onOpen={(edge) => setSelected(fieldMapping.edges.find((entry) => entry.id === edge.id))}
+              onDecide={decide}
+              onUndo={undoDecision}
+            />
+            {activeMapping && (
+              <div className="fixed top-0 right-0 bottom-0 z-[70] w-[380px] max-w-full">
+                <MappingInspector
+                  mapping={activeMapping}
+                  isResolved={resolved.includes(activeMapping.id)}
+                  resolution={mappingState.resolution}
+                  onClose={() => setSelected(null)}
+                  onResolve={settle}
+                />
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="border-t border-line bg-n-25 p-4 sm:p-6">
+          <SignoffGate
+            id="mapping-signoff"
+            code={mappingGate.code}
+            title="Approve sources and mapping"
+            approvedTitle="Sources and mapping approved"
+            intro={`The Data Owner and the Business Owner approve the source systems and the field mapping together. Approving locks both and opens ${mappingGate.unlocks}.`}
+            approvedIntro={`The source systems and the mapping are locked. ${mappingGate.unlocks} is next.`}
+            covers={[
+              `${resolvedSources.length} source systems, each with an owner and confirmed access`,
+              `${total} source fields, each with a target or a recorded reason`,
+              `${fieldMapping.transforms.length} conversion rules between source and target`,
+            ]}
+            checks={[
+              {
+                met: sourcesReady,
+                label: sourcesReady
+                  ? `All ${resolvedSources.length} source systems ready`
+                  : "Some source systems still need input on the Sources tab",
+              },
+              {
+                met: openSuggestions === 0,
+                label:
+                  openSuggestions === 0
+                    ? "Every AI match accepted"
+                    : `${openSuggestions} AI ${openSuggestions === 1 ? "match" : "matches"} still to accept`,
+              },
+              {
+                met: remainingConflicts === 0,
+                label:
+                  remainingConflicts === 0
+                    ? "No open conflicts"
+                    : `${remainingConflicts} ${remainingConflicts === 1 ? "conflict" : "conflicts"} to settle`,
+              },
+              {
+                met: outstanding === 0,
+                label:
+                  outstanding === 0
+                    ? "Every field mapped or left out with a reason"
+                    : `${outstanding} ${outstanding === 1 ? "field needs" : "fields need"} a decision`,
+              },
+            ]}
+            signers={mappingGate.signers}
+            signoffs={signoffs}
+            approved={Boolean(approved)}
+            onSign={sign}
+            onRequestChanges={onRequestChanges}
+            requestHint="Not right yet? Ask for changes. AIAE revises the mapping and both owners approve it again."
+            onContinue={() => (onContinueToModel ?? onApprove)?.()}
+            continueLabel={`Continue to ${mappingGate.unlocks}`}
+            confirmDescription="You are agreeing that the source systems and the field mapping are right. After both owners approve, any change needs a new version."
+            confirmNote={`Approving locks the sources and the mapping and opens ${mappingGate.unlocks}.`}
+          />
+        </div>
       </article>
 
       {fullScreen && (

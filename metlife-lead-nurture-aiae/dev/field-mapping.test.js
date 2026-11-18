@@ -8,7 +8,7 @@ const libraries={},jobs={};let session={userId:'p-owner'};
 const clone=x=>x===undefined ? undefined : JSON.parse(JSON.stringify(x));
 const A={util:{clone,plural:(n,s)=>n+' '+s},defineContent:(id,key,c)=>libraries[id]=c,content:sys=>libraries[sys.market==='IN'?'in-common':'jp-newsletter'],
   person:id=>['p-owner','p-editor','p-new-owner'].includes(id)?{roles:{workspace:['dataOwner']}}:null,
-  store:{get:()=>({session})},requirementsModel:{currentCasesApproval:sys=>sys.casesApproved,sourceChoices:()=>[]},
+  store:{get:()=>({session})},requirementsModel:{currentCasesApproval:sys=>sys.casesApproved,currentRequirementsApproval:sys=>sys.casesApproved,sourceChoices:()=>[]},
   lifecycle:{setMilestone:()=>{},artifact:(sys,id)=>(sys.artifacts||[]).find(a=>a.id===id),upsertArtifact:(sys,patch)=>{sys.artifacts=sys.artifacts||[];let a=sys.artifacts.find(a=>a.id===patch.id);if(a)Object.assign(a,patch);else sys.artifacts.push(a=clone(patch));return a;}},
   defineStageInit:()=>{},onCheckpoint:()=>{},defineJob:(id,job)=>jobs[id]=job};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/js/data/data-design.js'),'utf8'),{window:{AIAE:A},console,Date,encodeURIComponent});

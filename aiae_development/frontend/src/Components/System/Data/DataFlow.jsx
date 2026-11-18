@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
-  ArrowRightIcon,
   ArrowsPointingOutIcon,
-  ChatBubbleLeftRightIcon,
   CheckIcon,
-  CircleStackIcon,
   ArrowsRightLeftIcon,
   DocumentTextIcon,
+  ExclamationTriangleIcon,
+  ListBulletIcon,
   MapIcon,
   ShieldCheckIcon,
   SignalIcon,
   ArrowLeftIcon,
 } from "@heroicons/react/24/outline";
 import Loader from "../../../util/Loader";
-import { dataFlow, dataFlowGraph } from "../../../data/mockData";
-import { flowProgress } from "./dataProgress";
+import { dataFlow, dataFlowGraph, flowGate } from "../../../data/mockData";
+import { flowProgress, mappingProgress } from "./dataProgress";
+import SignoffGate from "../SignoffGate";
+import { stageIssues, stageState } from "./flowIssues";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -30,14 +31,25 @@ const COLUMNS = (stages) =>
   `var(--lane) repeat(${stages}, 208px)`;
 const tracedSystems = new Set();
 
-function FlowCard({ card, register, highlighted }) {
+/** What a stage's state says on its card in the diagram. */
+const FLAG = {
+  attention: { text: "Needs a decision", tone: "warning" },
+  held: { text: "Part of it is held", tone: "info" },
+};
+
+function FlowCard({ card, flag, register, highlighted }) {
   const Icon = TONE_ICON[card.tone] ?? null;
+  const shown = flag ? FLAG[flag] : null;
 
   return (
     <div
       ref={(node) => register(node, card.id)}
       className={`rounded-ctl border bg-surface px-2.5 py-2 transition-shadow duration-150 ${
-        highlighted ? "border-blue-500 shadow-md" : "border-line shadow-xs"
+        highlighted
+          ? "border-blue-500 shadow-md"
+          : shown?.tone === "warning"
+            ? "border-warning-200 shadow-xs"
+            : "border-line shadow-xs"
       }`}
     >
       <p className="flex items-center gap-1.5 text-[12px] leading-4 font-semibold text-ink">
@@ -64,6 +76,14 @@ function FlowCard({ card, register, highlighted }) {
             </li>
           ))}
         </ul>
+      )}
+
+      {shown && (
+        <p className="mt-1.5">
+          <span className="tag" data-tone={shown.tone}>
+            {shown.text}
+          </span>
+        </p>
       )}
     </div>
   );
@@ -134,7 +154,7 @@ function FlowLabel({ from, to, bend, label }) {
   );
 }
 
-function Pipeline({ bare = false }) {
+function Pipeline({ bare = false, flags = {} }) {
   const { cards, edges } = dataFlowGraph;
   const scroller = useRef(null);
   const board = useRef(null);
@@ -323,6 +343,7 @@ function Pipeline({ bare = false }) {
                           >
                             <FlowCard
                               card={card}
+                              flag={card.lane === "sys" ? flags[card.stage] : null}
                               register={register}
                               dimmed={Boolean(reading) && !inPath(card.id)}
                               highlighted={
@@ -344,65 +365,116 @@ function Pipeline({ bare = false }) {
   );
 }
 
-function StageContract({ stage, number }) {
+/** One field a stage reads or writes, marked when the mapping holds or has not settled it. */
+function FieldChip({ field, tone, issue }) {
+  const base = "rounded-xs border px-1.5 py-0.5 font-mono text-[12px] leading-4";
+
+  if (issue?.kind === "held") {
+    return (
+      <span
+        title={issue.text}
+        className={`${base} border-line bg-n-50 text-ink-3 line-through`}
+      >
+        {field}
+      </span>
+    );
+  }
+
+  if (issue) {
+    return (
+      <span
+        title={issue.text}
+        className={`${base} border-warning-200 bg-warning-50 text-warning-700`}
+      >
+        {field}
+      </span>
+    );
+  }
+
+  return <span className={`${base} ${tone}`}>{field}</span>;
+}
+
+/** One stage: what it does, what it reads and writes, who owns it, and what happens when it fails. */
+function StageContract({ stage, number, issues }) {
+  const state = stageState(issues);
+  const issueOf = (ref) => issues.find((issue) => issue.ref === ref);
+
   return (
-    <article className="card card--flush flex flex-col px-4 py-3.5">
-      <header className="flex items-center gap-2">
+    <article
+      id={`stage-${stage.id}`}
+      className="card card--flush flex scroll-mt-28 flex-col px-4 py-4"
+    >
+      <header className="flex flex-wrap items-center gap-2">
         <span
           aria-hidden="true"
-          className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-[10px] font-bold text-white"
+          className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-bold text-on-solid"
         >
           {number}
         </span>
-        <h4 className="text-[13px] leading-5 font-semibold text-ink">
+        <h4 className="min-w-0 flex-1 text-[15px] leading-6 font-semibold text-ink">
           {stage.label}
         </h4>
+        {state === "attention" && (
+          <span className="tag shrink-0" data-tone="warning">Needs a decision</span>
+        )}
+        {state === "held" && (
+          <span className="tag shrink-0" data-tone="info">Part of it is held</span>
+        )}
       </header>
 
-      <p className="mt-2 text-[12px] leading-5 text-ink-2">{stage.does}</p>
+      <p className="mt-2 text-[13px] leading-5 text-ink-2">{stage.does}</p>
 
-      <dl className="m-0 mt-3 flex flex-col gap-2">
+      <dl className="m-0 mt-3 flex flex-col gap-2.5">
         {[
           ["Reads", stage.reads, "text-blue-800 bg-blue-50 border-blue-100"],
-          [
-            "Writes",
-            stage.writes,
-            "text-success-700 bg-success-50 border-success-200",
-          ],
+          ["Writes", stage.writes, "text-success-700 bg-success-50 border-success-200"],
         ].map(([label, refs, tone]) => (
           <div key={label}>
             <dt className="eyebrow">{label}</dt>
             <dd className="m-0 mt-1 flex flex-wrap gap-1">
               {refs.map((ref) => (
-                <span
-                  key={ref}
-                  className={`rounded-xs border px-1.5 py-0.5 font-mono text-[10px] leading-4 ${tone}`}
-                >
-                  {ref}
-                </span>
+                <FieldChip key={ref} field={ref} tone={tone} issue={issueOf(ref)} />
               ))}
             </dd>
           </div>
         ))}
       </dl>
 
+      {issues.length > 0 && (
+        <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0">
+          {issues.map((issue) => (
+            <li
+              key={issue.ref}
+              className={`flex items-start gap-1.5 rounded-ctl border px-2.5 py-2 text-[12px] leading-[18px] ${
+                issue.kind === "held"
+                  ? "border-line bg-n-25 text-ink-2"
+                  : "border-warning-200 bg-warning-50 text-warning-700"
+              }`}
+            >
+              <ExclamationTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
+              <span>{issue.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
       {stage.rules?.length > 0 && (
         <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0">
           {stage.rules.map((rule) => (
-            <li
-              key={rule}
-              className="flex items-start gap-1.5 text-[11px] text-ink-3"
-            >
-              <ShieldCheckIcon
-                className="mt-0.5 h-3 w-3 shrink-0 text-ink-300"
-                aria-hidden="true"
-                {...ICON}
-              />
+            <li key={rule} className="flex items-start gap-1.5 text-[12px] leading-5 text-ink-2">
+              <ShieldCheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
               <span>{rule}</span>
             </li>
           ))}
         </ul>
       )}
+
+      <dl className="m-0 mt-4 grid gap-2 border-t border-line pt-3 text-[12px] leading-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3 [&>dd]:m-0">
+        <dt className="eyebrow self-start pt-0.5">Owner</dt>
+        <dd className="text-ink">{stage.owner}</dd>
+        <dt className="eyebrow self-start pt-0.5">If it fails</dt>
+        <dd className="text-ink-2">{stage.ifFails}</dd>
+      </dl>
     </article>
   );
 }
@@ -410,11 +482,17 @@ function StageContract({ stage, number }) {
 export default function DataFlow({
   system,
   onRequestChanges,
-  onApprove,
   onContinueToModel,
-  approved = false,
 }) {
   const location = useLocation();
+  const navigate = useNavigate();
+
+  const flowState = flowProgress.use(system.id);
+  const mappingState = mappingProgress.use(system.id);
+  const approved = Boolean(flowState.approved);
+  const signoffs = flowState.signoffs ?? {};
+  const decisions = mappingState.decisions ?? {};
+  const resolved = mappingState.resolved ?? [];
 
   const [tracing, setTracing] = useState(
     () =>
@@ -422,6 +500,7 @@ export default function DataFlow({
   );
   const [step, setStep] = useState(0);
   const [fullScreen, setFullScreen] = useState(false);
+  const [tab, setTab] = useState("diagram");
 
   useEffect(() => {
     if (!tracing) return undefined;
@@ -452,14 +531,39 @@ export default function DataFlow({
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", escape);
     };
-}, [fullScreen]);
+  }, [fullScreen]);
 
-  const links = dataFlowGraph.edges.length;
+  /* Each stage, checked against what Field mapping decided. */
+  const stages = dataFlow.stages.map((stage) => {
+    const issues = stageIssues(stage, decisions, resolved);
+    return { stage, issues, state: stageState(issues) };
+  });
+  const flags = Object.fromEntries(
+    stages.filter((entry) => entry.state !== "ready").map((entry) => [entry.stage.id, entry.state]),
+  );
+  const attention = stages.filter((entry) => entry.state === "attention");
+  const held = stages.filter((entry) => entry.state === "held");
+  const mappingApproved = Boolean(mappingState.approved);
 
-  const approve = useCallback(() => {
-    flowProgress.write(system.id, { approved: true });
-    onApprove?.();
-  }, [system.id, onApprove]);
+  /** One owner approves. When every owner has, the flow is approved and locked. */
+  const sign = useCallback(
+    (roleId) =>
+      flowProgress.write(system.id, (current) => {
+        if (current.signoffs?.[roleId]) return current;
+
+        const next = {
+          ...(current.signoffs ?? {}),
+          [roleId]: { at: new Date().toISOString() },
+        };
+
+        return {
+          ...current,
+          signoffs: next,
+          approved: flowGate.signers.every((signer) => next[signer.id]),
+        };
+      }),
+    [system.id],
+  );
 
   if (tracing) {
     return (
@@ -489,17 +593,18 @@ export default function DataFlow({
             <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               End-to-End Data Flow
             </h2>
-            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
-              Trace how customer records flow through capture, deduplication,
-              consent checks, nurture journeys, and CRM handoff.
+            <p className="mt-1.5 max-w-[620px] text-[13px] leading-5 text-ink-2">
+              How a lead&rsquo;s data moves from capture to sales handoff: what each
+              stage reads, what it writes, who owns it and what happens when it
+              fails. It is built from the approved field mapping.
             </p>
           </div>
 
           <dl className="grid shrink-0 grid-cols-3 gap-2">
             {[
               { label: "Stages", value: dataFlow.stages.length },
-              { label: "Data Links", value: links },
-              { label: "Status", value: approved ? "Approved" : "Verified" },
+              { label: "Need a decision", value: attention.length },
+              { label: "Status", value: approved ? "Approved" : "In review" },
             ].map((stat) => (
               <div
                 key={stat.label}
@@ -514,142 +619,195 @@ export default function DataFlow({
           </dl>
         </header>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 sm:px-6">
-          <h3 className="flex items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
-            Pipeline Stages
-            <span className="rounded-full bg-n-100 px-2 py-0.5 text-[12px] font-semibold text-ink-2 tabular-nums">
-              {dataFlow.stages.length}
-            </span>
-          </h3>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-[13px] leading-5 text-ink-3">
-              Visual lifecycle graph and per-stage input/output data contracts.
+        {attention.length > 0 ? (
+          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-warning-200 bg-warning-50 px-5 py-3 sm:px-6">
+            <ExclamationTriangleIcon className="h-4 w-4 shrink-0 text-warning-600" aria-hidden="true" {...ICON} />
+            <p className="min-w-0 flex-[1_1_20rem] text-[13px] leading-5 text-warning-700">
+              <span className="font-semibold">
+                {attention.length} {attention.length === 1 ? "stage depends" : "stages depend"} on mapping decisions that are not made yet:
+              </span>{" "}
+              {attention.map((entry) => entry.stage.label).join(", ")}.
             </p>
+            <button
+              type="button"
+              onClick={() => navigate(`/systems/${system.id}/data/mapping`)}
+              className="btn btn--secondary btn--sm shrink-0"
+            >
+              Open Field mapping
+            </button>
+          </div>
+        ) : held.length > 0 ? (
+          <div role="status" className="flex items-start gap-3 border-b border-line bg-n-25 px-5 py-3 sm:px-6">
+            <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
+            <p className="text-[13px] leading-5 text-ink-2">
+              <span className="font-semibold text-ink">
+                {held.length}{" "}
+                {held.length === 1 ? "stage holds part of its data." : "stages hold part of their data."}
+              </span>{" "}
+              Field mapping left a field out or found no source for it, and the reason
+              is recorded: {held.map((entry) => entry.stage.label).join(", ")}. Those
+              fields are crossed out below.
+            </p>
+          </div>
+        ) : null}
 
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-6">
+          <div
+            role="tablist"
+            aria-label="Data flow view"
+            className="inline-flex gap-1 rounded-ctl border border-line-strong bg-n-25 p-1"
+          >
+            {[
+              ["diagram", "Diagram", MapIcon, 0],
+              ["stages", "Stage contracts", ListBulletIcon, attention.length],
+            ].map(([id, label, Icon, count]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={`inline-flex items-center gap-1.5 rounded-sm border border-transparent px-3 py-1.5 text-[13px] leading-5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600 ${
+                  tab === id
+                    ? "accent-chip font-semibold"
+                    : "font-medium text-ink-2 hover:border-line hover:bg-surface hover:text-ink"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                {label}
+                {count > 0 && (
+                  <span className="rounded-full bg-warning-50 px-1.5 text-[11px] leading-4 font-semibold text-warning-700 tabular-nums">
+                    {count}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          <p className="min-w-0 flex-1 text-[13px] leading-5 text-ink-3 max-md:hidden">
+            {tab === "diagram"
+              ? "Sources on top, the lead nurturing system in the middle, destinations below."
+              : dataFlow.everyStep}
+          </p>
+
+          {tab === "diagram" && (
             <button
               type="button"
               onClick={() => setFullScreen(true)}
               className="btn btn--secondary btn--sm shrink-0"
               aria-haspopup="dialog"
             >
-              <ArrowsPointingOutIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
+              <ArrowsPointingOutIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               Full screen
             </button>
-          </div>
+          )}
         </div>
 
-        <Pipeline />
+        {tab === "diagram" ? (
+          <Pipeline bare flags={flags} />
+        ) : (
+          <section aria-label="Stage contracts" className="bg-n-25 px-5 py-5 sm:px-6">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {stages.map((entry, index) => (
+                <StageContract
+                  key={entry.stage.id}
+                  stage={entry.stage}
+                  number={index + 1}
+                  issues={entry.issues}
+                />
+              ))}
+            </div>
+          </section>
+        )}
 
-        <section className="border-t border-line px-5 py-4 sm:px-6">
-          <h3 className="flex items-center gap-1.5 text-[14px] leading-5 font-semibold text-ink">
-            <CircleStackIcon className="h-4 w-4 text-ink-2" aria-hidden="true" {...ICON} />
-            Stage Input &amp; Output Contracts
-          </h3>
-          <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-            {dataFlow.everyStep}
-          </p>
-
-          <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {dataFlow.stages.map((stage, index) => (
-              <StageContract key={stage.id} stage={stage} number={index + 1} />
-            ))}
-          </div>
-        </section>
-
-        <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <p className="text-[13px] leading-5 font-semibold text-ink">
-              Review &amp; sign off
-            </p>
-            <p className="mt-0.5 max-w-[460px] text-[13px] leading-5 text-ink-3">
-              Verify that data ingress, journey triggers, and downstream handoffs
-              match your architecture before checking the ER Diagram.
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            {!approved ? (
-              <>
-                <button
-                  type="button"
-                  onClick={onRequestChanges}
-                  className="btn btn--secondary"
-                >
-                  <ChatBubbleLeftRightIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                  Request changes
-                </button>
-                <button
-                  type="button"
-                  onClick={approve}
-                  className="btn btn--approve"
-                >
-                  <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-                  Approve Data Flow
-                  <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={onContinueToModel}
-                className="btn btn--primary"
-              >
-                Continue to ER Diagram
-                <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              </button>
-            )}
-          </div>
-        </footer>
+        <div className="border-t border-line bg-n-25 p-4 sm:p-6">
+          <SignoffGate
+            id="flow-signoff"
+            code={flowGate.code}
+            title="Approve the data flow"
+            approvedTitle="Data flow approved"
+            intro={`The Data Owner and the Technical Owner approve how data moves, together. Approving locks the flow and opens the ${flowGate.unlocks}.`}
+            approvedIntro={`The data flow is locked. The ${flowGate.unlocks} is next.`}
+            covers={[
+              `${dataFlow.stages.length} stages, each with what it reads, what it writes and its rules`,
+              "An owner for every stage, and what happens when it fails",
+              held.length > 0
+                ? `${held.length} ${held.length === 1 ? "stage holds part of its data" : "stages hold part of their data"}, with the reason recorded on Field mapping`
+                : "No stage depends on a field that is held or left out",
+            ]}
+            checks={[
+              {
+                met: mappingApproved,
+                label: mappingApproved
+                  ? "Field mapping approved"
+                  : "Field mapping is not approved yet",
+              },
+              {
+                met: attention.length === 0,
+                label:
+                  attention.length === 0
+                    ? "Every stage agrees with the mapping"
+                    : `${attention.length} ${attention.length === 1 ? "stage" : "stages"} wait on a mapping decision`,
+              },
+            ]}
+            signers={flowGate.signers}
+            signoffs={signoffs}
+            approved={approved}
+            onSign={sign}
+            onRequestChanges={onRequestChanges}
+            requestHint="Not right yet? Ask for changes. AIAE revises the flow and both owners approve it again."
+            onContinue={onContinueToModel}
+            continueLabel={`Continue to ${flowGate.unlocks}`}
+            confirmDescription="You are agreeing that the stages, their inputs and outputs, and their rules are right. After both owners approve, any change needs a new version."
+            confirmNote={`Approving locks the data flow and opens the ${flowGate.unlocks}.`}
+          />
+        </div>
       </article>
 
       {fullScreen && (
-  <div
-    role="dialog"
-    aria-modal="true"
-    aria-label="Data flow · Pipeline"
-    className="fixed inset-0 z-[80] flex flex-col bg-page"
-  >
-    <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
-      <button
-        type="button"
-        onClick={() => setFullScreen(false)}
-        className="btn btn--secondary btn--sm shrink-0"
-      >
-        <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-        Back
-      </button>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[14px] leading-5 font-semibold text-ink">
-          Data flow · Pipeline
-        </p>
-        <p className="truncate text-[12px] leading-4 text-ink-3">
-          Visual lifecycle graph and per-stage input/output data contracts.
-        </p>
-      </div>
-      <span className="tag hidden md:inline-flex">
-        {dataFlow.stages.length} stages
-      </span>
-      <span className="tag hidden md:inline-flex">{links} data links</span>
-      <span className="tag hidden md:inline-flex" data-tone="success">
-        <CheckIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
-        {approved ? "Approved" : "Verified"}
-      </span>
-    </header>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Data flow · Pipeline"
+          className="fixed inset-0 z-[80] flex flex-col bg-page"
+        >
+          <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setFullScreen(false)}
+              className="btn btn--secondary btn--sm shrink-0"
+            >
+              <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Back
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[14px] leading-5 font-semibold text-ink">
+                Data flow · Pipeline
+              </p>
+              <p className="truncate text-[12px] leading-4 text-ink-3">
+                Sources, the lead nurturing system and destinations, stage by stage.
+              </p>
+            </div>
+            <span className="tag hidden md:inline-flex">
+              {dataFlow.stages.length} stages
+            </span>
+            {attention.length > 0 ? (
+              <span className="tag hidden md:inline-flex" data-tone="warning">
+                {attention.length} need a decision
+              </span>
+            ) : (
+              <span className="tag hidden md:inline-flex" data-tone="success">
+                <CheckIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
+                {approved ? "Approved" : "Agrees with the mapping"}
+              </span>
+            )}
+          </header>
 
-    <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-surface">
-      <Pipeline bare />
-    </div>
-  </div>
-)}
+          <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-surface">
+            <Pipeline bare flags={flags} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
