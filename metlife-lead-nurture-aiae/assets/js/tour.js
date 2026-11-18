@@ -29,6 +29,47 @@
   function icon(n, o) { return ui().icon ? ui().icon(n, o) : raw(''); }
   function steps() { return (AIAE.registry && AIAE.registry.tourSteps) || []; }
   function ctx() { try { return AIAE.ctx(); } catch (e) { return { params: {}, pageKey: null }; } }
+  /* Step text is written once and shows the market on screen: {persona}, {market} and {caseSummary} are filled from the project the
+   * viewer is in, so the narration never names Japan while an India project is open (or the reverse). */
+  var PERSONA = { JP: 'Aiko', IN: 'Priya' };
+  function marketCode(c) {
+    var sel = null; try { sel = selectedSys(c); } catch (e) { sel = null; }
+    var obj = (sel && sel.obj) || (c && c.sys) || null;
+    if (obj && obj.market) return obj.market;
+    if (c && c.ws && c.ws.market) return c.ws.market;
+    var id = (sel && sel.id) || (c && c.params && c.params.tsys) || '';
+    return /^in-/.test(id) ? 'IN' : 'JP';
+  }
+  function caseSummary(c) {
+    var RM = AIAE.requirementsModel, sys = (c && c.sys) || null;
+    if (!RM || !sys) return 'Each tile lists the proposed cases for one requirement.';
+    var latest = RM.latestCaseVersion && RM.latestCaseVersion(sys);
+    var groups = latest && latest.groups ? latest.groups : RM.draftCaseGroups(sys);
+    if (!groups.length) return 'Each tile lists the proposed cases for one requirement.';
+    var counts = groups.map(function (g) { return { sc: g.scenarios.length, cs: g.scenarios.reduce(function (n, x) { return n + x.cases.length; }, 0) }; });
+    var total = counts.reduce(function (n, x) { return n + x.cs; }, 0);
+    var types = RM.CASE_TYPES.length;
+    var uniform = counts.every(function (x) { return x.sc === counts[0].sc && x.cs === counts[0].cs; });
+    return uniform
+      ? 'Each tile is one requirement: AIAE proposes ' + counts[0].sc + ' scenarios for it and runs every scenario through ' + types + ' case types, so the tile lists ' + counts[0].cs + ' proposed cases. ' + total + ' across ' + U.plural(groups.length, 'requirement') + '.'
+      : 'Each tile is one requirement: AIAE proposes scenarios for it and runs every scenario through ' + types + ' case types, so each tile shows its own scenario and case count. ' + total + ' proposed cases across ' + U.plural(groups.length, 'requirement') + '.';
+  }
+  function sourceSummary(c) {
+    var DM = AIAE.dataDesignModel, sys = (c && c.sys) || null;
+    var list = DM && DM.sourceList && sys ? DM.sourceList(sys) : [];
+    if (!list.length) return 'Each tile is a candidate source or destination.';
+    var names = list.map(function (s) { return s.name || s.title || s.id; });
+    var last = names.length > 1 ? ' and ' + names[names.length - 1] : '';
+    return 'This project lists ' + list.length + ' candidate records (sources, destinations and reference data): ' + (names.length > 1 ? names.slice(0, -1).join(', ') : names[0]) + last + '.';
+  }
+  function L(text) {
+    if (typeof text !== 'string' || text.indexOf('{') === -1) return text;
+    var c = ctx(), code = marketCode(c), m = AIAE.market(code) || {};
+    return text.replace(/\{persona\}/g, PERSONA[code] || 'Aiko').replace(/\{market\}/g, m.name || (code === 'IN' ? 'India' : 'Japan'))
+      .replace(/\{sourceSummary\}/g, function () { return sourceSummary(c); })
+      .replace(/\{caseSummary\}/g, function () { return caseSummary(c); })
+      .replace(/ ?\{channelNote\}/g, code === 'IN' ? ' The India prototype also includes WhatsApp and SMS template previews.' : '');
+  }
   function session() { var st = AIAE.store && AIAE.store.get && AIAE.store.get(); return st ? st.session : null; }
   function tstate() {
     var s = session();
@@ -354,7 +395,7 @@
         body = h`<div class="s-tour__body">
           <p class="s-tour__meta">${U.plural(chs.length, 'chapter')} · from sign-in to monitoring</p>
           <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">Walk through AIAE Lead Nurturing</h2>
-          <p class="s-tour__narration">Follow Priya, a fictional Business Owner persona, through an India Lead Nurturing example. All screens use sample data. Checkpoints are read-only previews and do not record human approvals or releases.</p>
+          <p class="s-tour__narration">Follow ${L('{persona}')}, a fictional Business Owner persona, through ${L('{market}') === 'India' ? 'an' : 'a'} ${L('{market}')} Lead Nurturing example. All screens use sample data. Checkpoints are read-only previews and do not record human approvals or releases.</p>
 
         </div>`;
       } else {
@@ -362,10 +403,10 @@
         var demoActs = (s.actions || []).map(function (a, i) { return R.button({ label: a.label, variant: 'secondary', size: 'sm', icon: a.icon || 'user-check', action: 'tour-run', data: { index: i } }); });
         body = h`<div class="s-tour__body">
           <p class="s-tour__meta"><span>${s.chapter || 'Tour'}</span><span aria-hidden="true">·</span><span>Sample walkthrough</span></p>
-          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">${s.title}</h2>
-          <p class="s-tour__narration">${s.narration}</p>
+          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">${L(s.title)}</h2>
+          <p class="s-tour__narration">${L(s.narration)}</p>
           ${here ? '' : h`<div class="s-tour__away"><span>This step is on another screen: <strong>${AIAE.routeTitle(pageKey(s.page), (s.params || {}).view || (s.params || {}).step, null)}</strong>.</span><div>${R.button({ label: 'Open this step', variant: 'primary', size: 'sm', iconRight: 'arrow-right', action: 'tour-open-step' })}</div></div>`}
-          ${c.params.presenter === '1' && (s.notes || []).length ? h`<div class="s-tour__box"><p class="s-tour__label">Presenter notes</p><ul class="s-tour__notes">${s.notes.map(function (n) { return h`<li>${n}</li>`; })}</ul></div>` : ''}
+          ${c.params.presenter === '1' && (s.notes || []).length ? h`<div class="s-tour__box"><p class="s-tour__label">Presenter notes</p><ul class="s-tour__notes">${s.notes.map(function (n) { return h`<li>${L(n)}</li>`; })}</ul></div>` : ''}
           ${c.params.presenter === '1' && (s.feedback || []).length ? h`<div><p class="s-tour__label">Feedback this answers</p><div class="s-tour__feedback">${s.feedback.map(function (f) { return h`<span class="s-tour__fb">${icon('check', { size: 12 })}<span>${f}</span></span>`; })}</div></div>` : ''}
           ${c.params.presenter === '1' && demoActs.length ? h`<div><p class="s-tour__label">Demo controls</p><div class="s-tour__demo">${demoActs}</div></div>` : ''}
           ${here && T.missing ? h`<p class="s-tour__missing">${icon('info', { size: 12 })}<span>The highlighted area is not on this screen yet, so the spotlight is off for this step.</span></p>` : ''}

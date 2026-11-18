@@ -13,7 +13,7 @@
 /**
  * @typedef {'JP'|'IN'} MarketCode
  * @typedef {'locked'|'not-ready'|'ready'|'awaiting'|'approved'|'changes-requested'|'invalidated'} GateStatus
- * @typedef {'context'|'repoBaseline'|'requirements'|'testCases'|'data'|'design'|'arb'|'plan'|'budget'|'preview'|'code'|'uatRelease'|'golive'|'enterprise'|'uat'|'acceptance'} GateKey
+ * @typedef {'context'|'repoBaseline'|'requirements'|'data'|'testCases'|'design'|'arb'|'plan'|'budget'|'preview'|'code'|'uatRelease'|'golive'|'enterprise'|'uat'|'acceptance'} GateKey
  * @typedef {'context'|'requirements'|'data'|'design'|'plan'|'budget'|'build'|'test'|'golive'|'enterprise'|'uat'|'acceptance'|'monitor'} StageKey
  *
  * @typedef {Object} Person
@@ -127,7 +127,7 @@
 
   /* ---------------------------------------------------------------- tables */
   var GATE_BY_CHECKPOINT = {
-    'context.approved': 'context', 'requirements.review': 'repoBaseline', 'requirements.approved': 'requirements', 'data.sources': 'testCases', 'data.approved': 'data',
+    'context.approved': 'context', 'requirements.review': 'repoBaseline', 'requirements.approved': 'requirements', 'data.approved': 'data', 'data.cases': 'testCases',
     'design.approved': 'design', 'plan.ready': 'design', 'plan.approved': 'plan', 'budget.approved': 'plan', 'build.provisioning': 'preview', 'build.approved': 'code', 'test.approved': 'uatRelease',
     'golive.done': 'golive', 'enterprise.deployed': 'enterprise', 'uat.signedoff': 'uat', 'acceptance.approved': 'acceptance'
   };
@@ -244,9 +244,7 @@
     requirements: [
       { id: 'draft-requirements', label: 'Draft the requirements', stageOpen: true, view: 'review' },
       { id: 'review-requirements', label: 'Review the requirements and settle open questions', ms: 'reviewed', view: 'review' },
-      { id: 'approve-requirements', label: 'Approve the requirements', gate: 'requirements', view: 'review' },
-      { id: 'draft-test-cases', label: 'Draft the test and UAT cases', stageOpen: true, view: 'cases' },
-      { id: 'approve-test-cases', label: 'Approve and lock the test and UAT cases', gate: 'testCases', view: 'cases' }
+      { id: 'approve-requirements', label: 'Approve the requirements', gate: 'requirements', view: 'review' }
     ],
     data: [
       { id: 'confirm-sources', label: 'Confirm the lead data sources', ms: 'sourcesConfirmed', view: 'sources' },
@@ -256,7 +254,9 @@
       { id: 'approve-mapping', label: 'Approve the field mapping', ms: 'mappingApproved', view: 'mapping' },
       { id: 'approve-flow', label: 'Approve the data-flow diagram', ms: 'flowApproved', view: 'flow' },
       { id: 'approve-er', label: 'Approve the ER diagram', ms: 'erApproved', view: 'model' },
-      { id: 'approve-data', label: 'Approve the data design', gate: 'data', view: 'model' }
+      { id: 'approve-data', label: 'Approve the data design', gate: 'data', view: 'model' },
+      { id: 'draft-test-cases', label: 'Draft the test and UAT cases', stageOpen: true, view: 'cases' },
+      { id: 'approve-test-cases', label: 'Approve and lock the test and UAT cases', gate: 'testCases', view: 'cases' }
     ],
     design: [
       { id: 'architecture', label: 'Prepare component reference notes', ms: 'architectureReady', view: 'architecture' },
@@ -914,7 +914,7 @@
       res.blockers.push(prevKey === 'repoBaseline'
         ? 'Repository baseline must be verified (Repository Owner) before requirements begin.'
         : prevKey === 'testCases'
-          ? 'Test and UAT cases must be approved and locked (QA Lead) before data design begins.'
+          ? 'Test and UAT cases must be approved and locked (QA Lead and Business Owner) before design begins.'
           : prevKey === 'arb'
             ? 'Registration and ARB approval (Governance Owner) must be recorded before the plan is final.'
             : prevKey === 'preview'

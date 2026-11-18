@@ -139,9 +139,9 @@
     { key: 'context', label: 'Context', page: 'context', gate: 'context', group: 'Discover',
       views: [{ key: 'conversation', label: 'Clarification questions' }, { key: 'analysis', label: 'Understanding' }, { key: 'package', label: 'Context package' }] },
     { key: 'requirements', label: 'Requirements', page: 'requirements', gate: 'requirements', group: 'Discover',
-      views: [{ key: 'review', label: 'Review & approve' }, { key: 'cases', label: 'Test cases' }] },
+      views: [{ key: 'review', label: 'Review & approve' }] },
     { key: 'data', label: 'Data', page: 'data', gate: 'data', group: 'Discover',
-      views: [{ key: 'sources', label: 'Sources' }, { key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Data flow' }, { key: 'model', label: 'ER Diagram' }] },
+      views: [{ key: 'sources', label: 'Sources' }, { key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Data flow' }, { key: 'model', label: 'ER Diagram' }, { key: 'cases', label: 'Test cases' }] },
     { key: 'design', label: 'Design', page: 'design', gate: 'design', group: 'Design & plan',
       views: [{ key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & review' }] },
     { key: 'plan', label: 'Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
@@ -199,9 +199,9 @@
     repoBaseline: { label: 'Repository baseline', roles: ['prReviewer', 'techLead'], stage: 'context', substage: true, page: 'context' },
     /* v2.2 02: business scope and technical feasibility are independent decisions. */
     requirements: { label: 'Requirements', roles: ['businessOwner', 'techLead'], stage: 'requirements' },
-    /* v2.2 02a: QA Lead approves the cases and expected results, the Business Owner confirms the outcomes. Locks the cases. */
-    testCases: { label: 'Test and UAT cases', roles: ['qaLead', 'businessOwner'], stage: 'requirements', substage: true, page: 'requirements' },
     data: { label: 'Data design', roles: ['businessOwner', 'dataOwner'], stage: 'data' },
+    /* Flow stage 6: after the database design is agreed, the QA Lead approves the cases and expected results and the Business Owner confirms the outcomes. Locks the cases. */
+    testCases: { label: 'Test and UAT cases', roles: ['qaLead', 'businessOwner'], stage: 'data', substage: true, closesStage: true, page: 'data' },
     design: { label: 'Design', roles: ['designReviewers'], stage: 'design' },
     /* v2.2 04c: MetLife registration and the ARB decision on the versioned SAD. Holds the Design stage open and blocks Plan. */
     arb: { label: 'Registration and ARB', roles: ['governanceOwner'], stage: 'design', substage: true, page: 'design' },
@@ -218,12 +218,12 @@
   };
   /* Sign-off milestones: each is set when its own artifact is approved, and cleared again when the stage is reopened. */
   AIAE.SIGNOFF_MILESTONES = { build: ['checksPassed'], data: ['mappingApproved', 'flowApproved', 'erApproved'], design: ['prototypeApproved', 'systemApproved', 'aiApproved'] };
-  AIAE.GATE_ORDER = ['context', 'repoBaseline', 'requirements', 'testCases', 'data', 'design', 'plan', 'preview', 'code', 'uatRelease', 'golive', 'enterprise', 'uat', 'acceptance'];
+  AIAE.GATE_ORDER = ['context', 'repoBaseline', 'requirements', 'data', 'testCases', 'design', 'plan', 'preview', 'code', 'uatRelease', 'golive', 'enterprise', 'uat', 'acceptance'];
   AIAE.CHECKPOINTS = [
     'setup.created',
     'context.analysing', 'context.ready', 'context.questions', 'context.answered', 'context.documents', 'context.approved',
     'requirements.review', 'requirements.approved',
-    'data.sources', 'data.mapping', 'data.model', 'data.approved',
+    'data.sources', 'data.mapping', 'data.model', 'data.approved', 'data.cases',
     'design.ready', 'design.running', 'design.done', 'design.approved',
     'plan.ready', 'plan.running', 'plan.review', 'plan.approved',
     'budget.review', 'budget.approved',
@@ -307,7 +307,7 @@
     'context.analysing': 'analysis', 'context.ready': 'analysis', 'context.questions': 'conversation', 'context.answered': 'conversation',
     'context.documents': 'package', 'context.approved': 'package',
     'requirements.review': 'review', 'requirements.approved': 'review',
-    'data.sources': 'sources', 'data.mapping': 'mapping', 'data.model': 'model', 'data.approved': 'model',
+    'data.sources': 'sources', 'data.mapping': 'mapping', 'data.model': 'model', 'data.approved': 'model', 'data.cases': 'cases',
     'design.ready': 'architecture', 'design.running': 'architecture', 'design.done': 'architecture', 'design.approved': 'prototype',
     'plan.ready': 'generate', 'plan.running': 'generate', 'plan.review': 'plan', 'plan.approved': 'tests',
     'build.provisioning': 'build', 'build.sandboxReady': 'build', 'build.running': 'build', 'build.review': 'changes', 'build.approved': 'sandbox-build',

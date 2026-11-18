@@ -202,7 +202,7 @@
   });
 
   function L() { return AIAE.lifecycle; }
-  /* v2.2: only the Build plan is drafted here. Test and UAT cases are drafted and locked at Requirements (02a); the plan links to them. */
+  /* v2.2: only the Build plan is drafted here. Test and UAT cases are drafted and locked in the Data stage (flow stage 6); the plan links to them. */
   function artifactBase(sys, kind, t) {
     return {
       id: 'art-build-plan', kind: kind, title: 'Build plan', stage: 'plan', version: 1,

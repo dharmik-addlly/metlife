@@ -545,7 +545,7 @@
   function currentSourceReview(sys,id) { var rec=sourceRecord(sys,id); return !!(rec && rec.projectId===sys.id && rec.review && rec.review.version===rec.version && knownActor(sys,rec.review.by) && rec.review.at && !sourceReasons(sys,id).length); }
   function sourceReadiness(sys) {
     var out=[], RM=AIAE.requirementsModel;
-    if (!AIAE.preview && (!RM || !RM.currentCasesApproval || !RM.currentCasesApproval(sys))) out.push('Approve the current Requirements and test cases before Data sources.');
+    if (!AIAE.preview && (!RM || !RM.currentRequirementsApproval || !RM.currentRequirementsApproval(sys))) out.push('Approve the current Requirements before Data sources.');
     if (!sourceList(sys).length) out.push('Add at least one source record before mapping.');
     sourceList(sys).forEach(function (src) { var reasons=sourceReasons(sys,src.id); reasons.forEach(function (reason) { out.push(src.name + ': ' + reason); }); if (!reasons.length && !currentSourceReview(sys,src.id)) out.push(src.name + ': review and confirm this version.'); });
     return out;
@@ -570,10 +570,10 @@
   function mappingStore(sys) { var s=st(sys); if (!s.mapping) s.mapping={versions:[],reviews:[]}; return s.mapping; }
   function mappingVersion(sys, id) { var m=sys.data && sys.data.mapping; return m && m.versions.filter(function(v){return v.id===(id || m.currentId);})[0] || null; }
   function mappingBasis(sys) {
-    var r=sys.requirements || {}, cases=r.cases || {}, g=sys.gates || {};
-    var rv=(r.versions || []).slice(-1)[0], cv=(cases.versions || []).slice(-1)[0];
+    var r=sys.requirements || {}, g=sys.gates || {};
+    var rv=(r.versions || []).slice(-1)[0];
     function approval(key){var gate=g[key] || {};return {version:gate.version,status:gate.status,signoffs:gate.signoffs,approvedBy:gate.approvedBy,approvedAt:gate.approvedAt};}
-    return JSON.stringify({project:sys.id,requirements:[r.version,rv && rv.number,rv && rv.at],cases:[cases.inputVersion,cv && cv.number,cv && cv.at],requirementsApproval:approval('requirements'),casesApproval:approval('testCases'),dataOwner:sys.approvers && sys.approvers.dataOwner,
+    return JSON.stringify({project:sys.id,requirements:[r.version,rv && rv.number,rv && rv.at],requirementsApproval:approval('requirements'),dataOwner:sys.approvers && sys.approvers.dataOwner,
       sources:sourceList(sys).map(function(src){var rec=U.clone(sourceRecord(sys,src.id));delete rec.history;delete rec.preview;return rec;}),targets:lib(sys).entities,required:lib(sys).map.required,transforms:lib(sys).map.transforms});
   }
   function fieldId(name) { return 'field-' + encodeURIComponent(name).replace(/\./g,'%2E'); }
@@ -1232,7 +1232,7 @@
     var rec=sourceRecord(sys,id);
     if (!rec || rec.projectId!==sys.id || opts.projectId!==sys.id || Number(opts.version)!==rec.version) reasons.unshift('The source changed. Review its current project version.');
     var RM=AIAE.requirementsModel;
-    if (!RM || !RM.currentCasesApproval || !RM.currentCasesApproval(sys)) reasons.unshift('Approve the current Requirements and test cases first.');
+    if (!RM || !RM.currentRequirementsApproval || !RM.currentRequirementsApproval(sys)) reasons.unshift('Approve the current Requirements first.');
     if (!knownActor(sys,by)) reasons.unshift('A known project reviewer must confirm this source.');
     if (reasons.length) return {ok:false,reasons:reasons};
     var s=st(sys);
@@ -1364,8 +1364,8 @@
 
   AIAE.defineJob('data.prepare', {
     agent: 'data-mapping', title: 'Preparing data design',
-    canStart: function (sys) { var RM=AIAE.requirementsModel; return !!(RM && RM.currentCasesApproval && RM.currentCasesApproval(sys)); },
-    signature: function (sys) { var r=sys.requirements || {}, g=sys.gates && sys.gates.testCases || {}; return JSON.stringify([sys.id,r.version,r.cases && r.cases.inputVersion,g.version,g.approvedAt,g.approvedBy]); },
+    canStart: function (sys) { var RM=AIAE.requirementsModel; return !!(RM && RM.currentRequirementsApproval && RM.currentRequirementsApproval(sys)); },
+    signature: function (sys) { var r=sys.requirements || {}, g=sys.gates && sys.gates.requirements || {}; return JSON.stringify([sys.id,r.version,g.version,g.approvedAt,g.approvedBy]); },
     steps: function (sys, c) {
       return [
         { id: 'requirements', label: 'Reading the approved requirements', ms: 850 },
@@ -1375,7 +1375,7 @@
     },
     complete: function (sys) {
       var RM=AIAE.requirementsModel;
-      if (!RM || !RM.currentCasesApproval || !RM.currentCasesApproval(sys)) { sys.dataPreparationHold={at:Date.now(),reason:'Current test cases approval changed during preparation.'}; return; }
+      if (!RM || !RM.currentRequirementsApproval || !RM.currentRequirementsApproval(sys)) { sys.dataPreparationHold={at:Date.now(),reason:'Current requirements approval changed during preparation.'}; return; }
       delete sys.dataPreparationHold;
       st(sys);
       sys.checkpoint = 'data.sources';

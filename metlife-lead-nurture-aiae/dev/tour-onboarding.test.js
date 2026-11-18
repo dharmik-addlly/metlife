@@ -23,7 +23,7 @@ test('every Demo tour step opens its screen and visible spotlight for a first-ti
   const ids = steps.map(step => step.id);
   assert.ok(ids.indexOf('T28') < ids.indexOf('T30') && ids.indexOf('T30') < ids.indexOf('T30A'));
   assert.ok(ids.indexOf('T30') < ids.indexOf('T36'));
-  assert.match(steps.find(step => step.id === 'T30').narration, /Business Owner.*Technical Lead.*test and UAT case review/i);
+  assert.match(steps.find(step => step.id === 'T30').narration, /Business Owner.*Technical Lead.*data sources/i);
   const pages = steps.map((step, i) => {
     const query = new URLSearchParams({ ...(step.params || {}), tour: String(i), tourId: step.id, demo: '1', preview: '1', freeze: '1', coach: '0' });
     return `${step.page.replace(/\.html$/, '')}.html?${query}`;
