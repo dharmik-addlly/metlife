@@ -12,8 +12,8 @@
   ];
   var DESIGNED = [
     { kind: 'requirements', title: 'Requirements', icon: 'list-check', stage: 'requirements', view: 'review', after: 'Created after the context package is approved' },
-    { kind: 'test-scenarios', title: 'Test and UAT cases', icon: 'flask', stage: 'requirements', view: 'cases', after: 'Created when the requirements draft is ready' },
-    { kind: 'uat-sheet-draft', title: 'Draft UAT sheet (not executed)', icon: 'file-text', stage: 'requirements', view: 'cases', after: 'Created when the QA Lead locks the test cases' },
+    { kind: 'test-scenarios', title: 'Test and UAT cases', icon: 'flask', stage: 'data', view: 'cases', after: 'Created when the requirements draft is ready' },
+    { kind: 'uat-sheet-draft', title: 'Draft UAT sheet (not executed)', icon: 'file-text', stage: 'data', view: 'cases', after: 'Created when the QA Lead locks the test cases' },
     { kind: 'data-mapping', title: 'Data mapping', icon: 'arrow-right-left', stage: 'data', view: 'mapping', after: 'Created after requirements are approved' },
     { kind: 'data-flow', title: 'Data-flow diagram', icon: 'workflow', stage: 'data', view: 'flow', after: 'Created after requirements are approved' },
     { kind: 'database-design', title: 'ER diagram', icon: 'database', stage: 'data', view: 'model', after: 'Created after requirements are approved' },

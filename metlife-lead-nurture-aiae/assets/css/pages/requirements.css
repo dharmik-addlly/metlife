@@ -1,11 +1,9 @@
 /* AIAE Lead Nurturing — page styles for requirements (S15). Owner: package B3.
- * Reading + rail layout: outline (200) · requirement cards · questions rail (300). Prefix p-requirements-. Tokens only. */
-@layer pages {
+ * Reading + rail layout: outline (200) · requirement cards · questions rail (300). Prefix p-requirements-. Tokens only. */@layer pages {
   body[data-page="requirements"] .p-requirements-banner,
   body[data-page="requirements"] .s-view > .c-banner,
   body[data-page="requirements"] .p-requirements-revising { margin-bottom: var(--sp-5); }
   body[data-page="requirements"] .p-requirements-revising .c-agent { border-color: var(--ai-200); background: var(--ai-25); }
-
   /* ------------------------------------------------------------ layout */
   body[data-page="requirements"] .p-requirements-layout {
     display: grid; grid-template-columns: 216px minmax(0, 1fr) 300px; gap: var(--sp-6); align-items: start;
@@ -17,7 +15,6 @@
   }
   body[data-page="requirements"] .p-requirements-rail { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; padding-bottom: var(--sp-2); }
   body[data-page="requirements"] .p-requirements-skelcards .c-skeleton--grid { grid-template-columns: minmax(0, 1fr); }
-
   /* ------------------------------------------------------------ outline */
   body[data-page="requirements"] .p-requirements-outline { padding-right: var(--sp-1); }
   body[data-page="requirements"] .p-requirements-outline__title { margin: 0 0 var(--sp-2) var(--sp-2); font-size: var(--fs-12); line-height: var(--lh-12); font-weight: var(--fw-semibold); color: var(--text-3); letter-spacing: .02em; }
@@ -40,7 +37,6 @@
   body[data-page="requirements"] .p-requirements-dot[data-state="changed"] { border-color: var(--warning-500); background: var(--warning-500); border-radius: 2px; }
   body[data-page="requirements"] .p-requirements-dot[data-state="info"] { border-color: var(--n-400); background: var(--n-400); }
   body[data-page="requirements"] .p-requirements-dot[data-state="warn"] { border-color: var(--warning-500); background: var(--bg-surface); }
-
   /* ------------------------------------------------------------ sections */
   body[data-page="requirements"] .p-requirements-section { display: flex; flex-direction: column; gap: var(--sp-5); scroll-margin-top: calc(var(--s-top) + var(--sp-4)); }
   body[data-page="requirements"] .p-requirements-section__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
@@ -48,7 +44,6 @@
   body[data-page="requirements"] .p-requirements-section__count { display: inline-grid; place-items: center; min-width: 24px; height: 22px; padding: 0 8px; border-radius: var(--r-full); background: var(--n-100); font-size: var(--fs-13); font-weight: var(--fw-semibold); color: var(--n-700); }
   body[data-page="requirements"] .p-requirements-section__progress { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-13); color: var(--text-2); font-variant-numeric: tabular-nums; }
   body[data-page="requirements"] .p-requirements-section__progress .c-progress { width: 120px; }
-
   /* executive summary */
   body[data-page="requirements"] .p-requirements-summary {
     display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-6) var(--sp-6);
@@ -86,7 +81,6 @@
   body[data-page="requirements"] .p-requirements-summary__doc { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: var(--r-sm); background: var(--blue-50); color: var(--blue-800); font-size: var(--fs-12); }
   body[data-page="requirements"] .p-requirements-cites { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1-5); }
   body[data-page="requirements"] .p-requirements-cites__label { margin-right: var(--sp-1); font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-2); }
-
   /* ------------------------------------------------------------ requirement card */
   body[data-page="requirements"] .p-requirements-cards { display: flex; flex-direction: column; gap: var(--sp-4); }
   body[data-page="requirements"] .p-requirements-req {
@@ -132,7 +126,6 @@
   body[data-page="requirements"] .p-requirements-req__done { display: inline-flex; align-items: center; gap: var(--sp-1-5); font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--success-700); }
   body[data-page="requirements"] .c-btn.p-requirements-btn-ai { border-color: var(--border); color: var(--text-2); background: var(--n-50); }
   body[data-page="requirements"] .c-btn.p-requirements-btn-ai:hover { background: var(--n-100); border-color: var(--border-strong); color: var(--text); }
-
   /* inline editor + before / after */
   body[data-page="requirements"] .p-requirements-editor { display: flex; flex-direction: column; gap: var(--sp-3); }
   body[data-page="requirements"] .p-requirements-editor__preview { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--n-25); border: 1px dashed var(--n-300); }
@@ -151,7 +144,6 @@
   body[data-page="requirements"] .p-requirements-compare .p-requirements-diff dd { margin: 0; font-size: var(--fs-14); line-height: 22px; color: var(--n-800); }
   body[data-page="requirements"] .p-requirements-compare .p-requirements-diff__del { background: var(--danger-50); color: var(--danger-700); text-decoration: line-through; border-radius: 2px; }
   body[data-page="requirements"] .p-requirements-compare .p-requirements-diff__ins { background: var(--success-50); color: var(--success-700); text-decoration: underline; text-underline-offset: 3px; border-radius: 2px; }
-
   /* non-functional / measures / assumptions */
   body[data-page="requirements"] .p-requirements-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--sh-xs); }
   body[data-page="requirements"] .p-requirements-list__item { display: flex; align-items: flex-start; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); }
@@ -169,7 +161,6 @@
   body[data-page="requirements"] .p-requirements-list__details dt { margin: 0 0 2px; color: var(--text-2); font-size: var(--fs-11); line-height: 18px; font-weight: var(--fw-semibold); }
   body[data-page="requirements"] .p-requirements-list__details dd { margin: 0; color: var(--n-800); font-size: var(--fs-12); line-height: 18px; }
   body[data-page="requirements"] .p-requirements-section__intro { max-width: 640px; margin: 4px 0 0; color: var(--text-2); font-size: var(--fs-12); line-height: 18px; }
-
   /* ------------------------------------------------------------ rail: open questions */
   body[data-page="requirements"] .p-requirements-qpanel {
     display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5);
@@ -205,23 +196,20 @@
   body[data-page="requirements"] .p-requirements-answers__a { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1-5); font-size: var(--fs-13); line-height: 18px; font-weight: var(--fw-medium); color: var(--n-800); }
   body[data-page="requirements"] .p-requirements-answers__a > .c-icon { color: var(--success-600); }
   body[data-page="requirements"] .p-requirements-wtc { background: var(--bg-surface); }
-
-  /* ------------------------------------------------------------ responsive */
-  @media (max-width: 1279px) {
+  /* ------------------------------------------------------------ responsive */@media (max-width: 1279px) {
     body[data-page="requirements"] .p-requirements-layout { grid-template-columns: minmax(0, 1fr) 284px; gap: var(--sp-5); }
     body[data-page="requirements"] .p-requirements-outline { display: none; }
-  }
-  @media (max-width: 860px) {
+}
+@media (max-width: 860px) {
     body[data-page="requirements"] .p-requirements-layout { grid-template-columns: minmax(0, 1fr); }
     body[data-page="requirements"] .p-requirements-summary__facts { grid-template-columns: minmax(0, 1fr); }
     body[data-page="requirements"] .p-requirements-diff { grid-template-columns: minmax(0, 1fr); }
     body[data-page="requirements"] .p-requirements-list__details { grid-template-columns: minmax(0, 1fr); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    body[data-page="requirements"] .p-requirements-req.is-flash { animation: none; box-shadow: 0 0 0 3px var(--blue-100); }
-  }
 }
-
+@media (prefers-reduced-motion: reduce) {
+    body[data-page="requirements"] .p-requirements-req.is-flash { animation: none; box-shadow: 0 0 0 3px var(--blue-100); }
+}
+}
 body[data-page="requirements"] .p-requirements-version,
 body[data-page="requirements"] .p-requirements-decision { padding: 20px 32px; border-bottom: 1px solid var(--border); }
 body[data-page="requirements"] .p-requirements-version { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
@@ -270,7 +258,10 @@ body[data-page="requirements"] .p-requirements-todo__chips { display: flex; flex
 body[data-page="requirements"] .p-requirements-todo__chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: var(--r-sm); background: var(--n-50); border: 1px solid var(--border); color: var(--n-700); font-size: var(--fs-12); font-weight: var(--fw-medium); line-height: 16px; }
 body[data-page="requirements"] .p-requirements-todo__grid ul { margin: 0; padding-left: 18px; font-size: var(--fs-12); line-height: 19px; color: var(--n-700); }
 body[data-page="requirements"] .p-requirements-decision__hint { color: var(--text-3); font-size: var(--fs-12); }
-@media (max-width: 760px) { body[data-page="requirements"] .p-requirements-decision__roles { grid-template-columns: minmax(0, 1fr); } body[data-page="requirements"] .p-requirements-role { flex-wrap: wrap; } }
+@media (max-width: 760px) {
+ body[data-page="requirements"] .p-requirements-decision__roles { grid-template-columns: minmax(0, 1fr); }
+ body[data-page="requirements"] .p-requirements-role { flex-wrap: wrap; }
+}
 body[data-page="requirements"] .p-requirements-decision__reasons ul { max-height: 210px; overflow: auto; margin: 8px 0 0; padding-left: 20px; font-size: var(--fs-12); }
 @media (max-width: 600px) {
   body[data-page="requirements"] .p-requirements-version,
@@ -288,7 +279,6 @@ body[data-page="requirements"] .p-requirements-decision__reasons ul { max-height
 .p-requirements-guidance { margin-top: 12px; border-top: 1px solid var(--c-border, var(--n-200)); }
 .p-requirements-guidance > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-weight: 700; list-style: none; }
 .p-requirements-guidance > summary::-webkit-details-marker { display: none; }
-
 /* Clean document review. Requirements, ambiguities and dependencies live in one reading path. */
 body[data-page="requirements"] .p-requirements-document {
   width: min(100%, 960px);
@@ -389,7 +379,6 @@ body[data-page="requirements"] .p-requirements-document > .p-requirements-approv
   background: var(--n-25);
   box-shadow: none;
 }
-
 body[data-page="requirements"] .p-requirements-generation {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) auto;
@@ -417,7 +406,6 @@ body[data-page="requirements"] .p-requirements-generation__title { margin: 0; fo
 body[data-page="requirements"] .p-requirements-generation__copy p { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-13); }
 body[data-page="requirements"] .p-requirements-generation__percent { font-size: var(--fs-14); color: var(--text-2); font-variant-numeric: tabular-nums; }
 @keyframes p-requirements-spin { to { transform: rotate(360deg); } }
-
 @media (max-width: 720px) {
   body[data-page="requirements"][data-s-gatebar="1"] .s-tour[data-dock^="b"] { bottom: 164px; }
   body[data-page="requirements"] .p-requirements-document > .p-requirements-section,
@@ -434,7 +422,6 @@ body[data-page="requirements"] .p-requirements-generation__percent { font-size: 
 @media (prefers-reduced-motion: reduce) {
   body[data-page="requirements"] .p-requirements-generation__spinner { animation: none; }
 }
-
 @layer pages {
   /* Checks drafted for a requirement: test scenarios and draft UAT cases. */
   body[data-page="requirements"] .p-requirements-req__linked { margin-top: var(--sp-3, 12px); }
@@ -442,207 +429,28 @@ body[data-page="requirements"] .p-requirements-generation__percent { font-size: 
   body[data-page="requirements"] .p-requirements-req__uat { display: flex; flex-direction: column; gap: var(--sp-2, 8px); margin: var(--sp-2, 8px) 0 0; padding: 0; list-style: none; font-size: var(--fs-13, 13px); }
   body[data-page="requirements"] .p-requirements-req__uat li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2, 8px); }
 }
-
 @layer pages {
   /* A requirement that came back from monitoring. */
   body[data-page="requirements"] .p-requirements-fromrec { display: flex; flex-direction: column; gap: var(--sp-3, 12px); margin-bottom: var(--sp-6, 24px); padding: var(--sp-4, 16px); border: 1px solid var(--ai-200, var(--border)); border-radius: var(--r-lg, 12px); background: var(--ai-50, var(--bg-surface)); }
   body[data-page="requirements"] .p-requirements-req__origin { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2, 8px); margin: var(--sp-3, 12px) 0 0; }
   body[data-page="requirements"] .p-requirements-req__affects { display: inline-flex; align-items: center; gap: var(--sp-1, 4px); font-size: var(--fs-13, 13px); color: var(--text-2); }
   body[data-page="requirements"] .p-requirements-req__actions { display: flex; justify-content: flex-end; margin-top: var(--sp-3, 12px); }
-
   /* Repository baseline verification (v2.2 01c) */
   body[data-page="requirements"] .p-requirements-baseline { display: flex; flex-direction: column; gap: var(--sp-5, 20px); max-width: 720px; margin: 0 auto; }
   body[data-page="requirements"] .p-requirements-baseline__card { display: flex; flex-direction: column; gap: var(--sp-4, 16px); padding: var(--sp-5, 20px); border: 1px solid var(--border); border-radius: var(--r-lg, 12px); background: var(--bg-surface); }
   body[data-page="requirements"] .p-requirements-baseline__title { margin: 0; font-size: var(--fs-16, 16px); font-weight: var(--fw-semibold); color: var(--text-1); }
   body[data-page="requirements"] .p-requirements-baseline__note { margin: 0; font-size: var(--fs-13, 13px); color: var(--text-2); }
 }
-
 @layer pages {
-  /* v2.2 02a: test and UAT cases (moved here from Plan; the case library stays in the plan content) */
-  body[data-page="requirements"] .p-reqcases-tile {
-    min-width: 0;
-    padding: var(--sp-4);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-surface);
-    color: var(--text);
-    text-align: left;
-    font: inherit;
-    cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-2);
-    transition: border-color var(--dur-fast, 120ms) ease, background-color var(--dur-fast, 120ms) ease;
-  }
-  body[data-page="requirements"] .p-reqcases-tile:hover { border-color: var(--primary); background: var(--blue-50); }
-  body[data-page="requirements"] .p-reqcases-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  body[data-page="requirements"] .p-reqcases-reqtile__top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-  body[data-page="requirements"] .p-reqcases-tile > strong { font-size: var(--fs-16); line-height: var(--lh-16); }
-  body[data-page="requirements"] .p-reqcases-tile > span:not(.p-reqcases-reqtile__top):not(.p-reqcases-casetypes) {
-    color: var(--text-2);
-    font-size: var(--fs-13);
-    line-height: 20px;
-  }
-  body[data-page="requirements"] .p-reqcases-scenarios { display: flex; flex-direction: column; gap: var(--sp-3); }
+@media (max-width: 900px) {
 
-  /* Four test cases per requirement. */
-  body[data-page="requirements"] .p-reqcases-casetypes { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding-top: var(--sp-2); }
-  body[data-page="requirements"] .p-reqcases-casetypes span,
-  body[data-page="requirements"] .p-reqcases-case__type {
-    padding: 2px var(--sp-2);
-    border-radius: var(--r-full);
-    background: var(--n-100);
-    color: var(--text-2);
-    font-size: var(--fs-12);
-    font-weight: var(--fw-medium);
-  }
-  body[data-page="requirements"] .p-reqcases-casetypes [data-type="positive"],
-  body[data-page="requirements"] .p-reqcases-case[data-type="positive"] .p-reqcases-case__type { background: var(--success-50); color: var(--success-700); }
-  body[data-page="requirements"] .p-reqcases-casetypes [data-type="negative"],
-  body[data-page="requirements"] .p-reqcases-case[data-type="negative"] .p-reqcases-case__type { background: var(--danger-50); color: var(--danger-700); }
-  body[data-page="requirements"] .p-reqcases-casetypes [data-type="boundary"],
-  body[data-page="requirements"] .p-reqcases-case[data-type="boundary"] .p-reqcases-case__type { background: var(--blue-50); color: var(--blue-800); }
-  body[data-page="requirements"] .p-reqcases-casetypes [data-type="edge"],
-  body[data-page="requirements"] .p-reqcases-case[data-type="edge"] .p-reqcases-case__type { background: var(--warning-50); color: var(--warning-700); }
-  body[data-page="requirements"] .p-reqcases-scenario { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg-surface); }
-  body[data-page="requirements"] .p-reqcases-scenario > summary,
-  body[data-page="requirements"] .p-reqcases-case > summary { list-style: none; cursor: pointer; }
-  body[data-page="requirements"] .p-reqcases-scenario > summary::-webkit-details-marker,
-  body[data-page="requirements"] .p-reqcases-case > summary::-webkit-details-marker { display: none; }
-  body[data-page="requirements"] .p-reqcases-scenario > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); }
-  body[data-page="requirements"] .p-reqcases-scenario__id { color: var(--primary); font-family: var(--font-mono); font-size: var(--fs-12); font-weight: var(--fw-semibold); }
-  body[data-page="requirements"] .p-reqcases-scenario > summary > strong { font-size: var(--fs-14); }
-  body[data-page="requirements"] .p-reqcases-scenario > summary > span:last-child { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-12); }
-  body[data-page="requirements"] .p-reqcases-scenario[open] > summary { border-bottom: 1px solid var(--border); background: var(--n-25); }
-  body[data-page="requirements"] .p-reqcases-scenario:not([open]) > summary .c-icon,
-  body[data-page="requirements"] .p-reqcases-case:not([open]) > summary > .c-icon { transform: rotate(-90deg); }
-  body[data-page="requirements"] .p-reqcases-scenario__cases { padding: 0 var(--sp-4); }
-  body[data-page="requirements"] .p-reqcases-case { border-bottom: 1px solid var(--border); }
-  body[data-page="requirements"] .p-reqcases-case:last-child { border-bottom: 0; }
-  body[data-page="requirements"] .p-reqcases-case > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; }
-  body[data-page="requirements"] .p-reqcases-case > summary strong { font-size: var(--fs-13); }
-  body[data-page="requirements"] .p-reqcases-case__labels { display: inline-flex; align-items: center; gap: var(--sp-1); }
-  body[data-page="requirements"] .p-reqcases-case__id { padding: 2px var(--sp-1); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--n-50); color: var(--text-2); font-family: var(--font-mono); font-size: 10px; white-space: nowrap; }
-  body[data-page="requirements"] .p-reqcases-case > summary > .c-icon { color: var(--text-3); transition: transform var(--dur-fast, 120ms) ease; }
-  body[data-page="requirements"] .p-reqcases-case__body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 0 var(--sp-3); }
-  body[data-page="requirements"] .p-reqcases-case__steps,
-  body[data-page="requirements"] .p-reqcases-case__expected { padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--n-25); }
-  body[data-page="requirements"] .p-reqcases-case__steps h4,
-  body[data-page="requirements"] .p-reqcases-case__expected h4 { margin-bottom: var(--sp-2); color: var(--text-3); font-size: var(--fs-12); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .04em; }
-  body[data-page="requirements"] .p-reqcases-case__steps ol { display: flex; flex-direction: column; gap: var(--sp-1); padding-left: var(--sp-5); }
-  body[data-page="requirements"] .p-reqcases-case__steps li,
-  body[data-page="requirements"] .p-reqcases-case__expected p { color: var(--text); font-size: var(--fs-13); line-height: 20px; }
-  body[data-page="requirements"] .p-reqcases-case__expected { border-color: var(--success-200); background: var(--success-50); }
-
-  /* v2.2 02a: the Test cases view */
-  body[data-page="requirements"] .p-reqcases { display: flex; flex-direction: column; gap: var(--sp-5, 20px); padding-bottom: var(--sp-8, 32px); }
-  body[data-page="requirements"] .p-reqcases-lock { display: flex; gap: var(--sp-3, 12px); align-items: flex-start; padding: var(--sp-3, 12px) var(--sp-4, 16px); border: 1px solid var(--success-200, var(--border)); border-radius: var(--r-md, 8px); background: var(--success-50, var(--n-25)); color: var(--text); font-size: var(--fs-13, 13px); line-height: 20px; }
-  body[data-page="requirements"] .p-reqcases-lock[data-locked="false"] { border-color: var(--border); background: var(--n-25); }
-  body[data-page="requirements"] .p-reqcases-lock .c-icon { flex: none; margin-top: 2px; }
-  body[data-page="requirements"] .p-reqcases-lock strong { display: block; font-weight: var(--fw-semibold, 600); }
-  body[data-page="requirements"] .p-reqcases-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3, 12px); }
-  body[data-page="requirements"] .p-reqcases-tile__lock { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); font-size: var(--fs-12, 12px); }
-  body[data-page="requirements"] .p-reqcases-uat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3, 12px); justify-content: space-between; padding: var(--sp-4, 16px); border: 1px solid var(--border); border-radius: var(--r-lg, 10px); background: var(--bg-surface); }
-  body[data-page="requirements"] .p-reqcases-uat__text { flex: 1 1 280px; min-width: 0; }
-  body[data-page="requirements"] .p-reqcases-uat__text h2 { margin: 0; font-size: var(--fs-16, 16px); line-height: 22px; }
-  body[data-page="requirements"] .p-reqcases-uat__text p { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-13, 13px); line-height: 20px; }
-  body[data-page="requirements"] .p-reqcases-sheet { width: 100%; border-collapse: collapse; font-size: var(--fs-13, 13px); }
-  body[data-page="requirements"] .p-reqcases-sheet th, body[data-page="requirements"] .p-reqcases-sheet td { padding: var(--sp-2, 8px) var(--sp-3, 12px); border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-  body[data-page="requirements"] .p-reqcases-sheet th { color: var(--text-3); font-size: var(--fs-12, 12px); font-weight: var(--fw-semibold, 600); text-transform: uppercase; letter-spacing: .04em; }
-  @media (max-width: 900px) {
-    body[data-page="requirements"] .p-reqcases-grid { grid-template-columns: minmax(0, 1fr); }
-  }
-
-  /* How the scenarios cover each kind of check. */
-  body[data-page="requirements"] .p-reqcases-coverage { display: flex; flex-wrap: wrap; gap: var(--sp-3, 12px); margin: 0; padding: 0; list-style: none; }
-  body[data-page="requirements"] .p-reqcases-coverage li { display: flex; align-items: baseline; gap: var(--sp-2, 8px); padding: var(--sp-2, 8px) var(--sp-3, 12px); border: 1px solid var(--border); border-radius: var(--r-md, 8px); background: var(--bg-surface); font-size: var(--fs-13, 13px); }
-  body[data-page="requirements"] .p-reqcases-coverage strong { font-size: var(--fs-18, 18px); }
-  body[data-page="requirements"] .p-reqcases-coverage span { color: var(--text-2); }
-  body[data-page="requirements"] .p-reqcases-version,
-  body[data-page="requirements"] .p-reqcases-decision__actions,
-  body[data-page="requirements"] .p-reqcases-case__actions,
-  body[data-page="requirements"] .p-reqcases-editor__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-  body[data-page="requirements"] .p-reqcases-version { padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); }
-  body[data-page="requirements"] .p-reqcases-version > span { color: var(--text-2); font-size: var(--fs-13); }
-  body[data-page="requirements"] .p-reqcases-editor,
-  body[data-page="requirements"] .p-reqcases-decision { padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); }
-  body[data-page="requirements"] .p-reqcases-editor form { display: grid; gap: var(--sp-3); margin-top: var(--sp-3); }
-  body[data-page="requirements"] .p-reqcases-editor label { display: grid; gap: var(--sp-1); min-width: 0; font-size: var(--fs-13); font-weight: var(--fw-semibold); }
-  body[data-page="requirements"] .p-reqcases-editor input,
-  body[data-page="requirements"] .p-reqcases-editor select,
-  body[data-page="requirements"] .p-reqcases-editor textarea { width: 100%; min-width: 0; padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); font: inherit; font-weight: normal; }
-  body[data-page="requirements"] .p-reqcases-editor fieldset { display: grid; gap: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); }
-  body[data-page="requirements"] .p-reqcases-editor fieldset label { display: block; font-weight: normal; }
-  body[data-page="requirements"] .p-reqcases-editor fieldset input { width: auto; }
-  body[data-page="requirements"] .p-reqcases-editor__pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--sp-3); }
-  body[data-page="requirements"] .p-reqcases-decision__role { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
-  body[data-page="requirements"] .p-reqcases-decision__role span { color: var(--text-2); font-size: var(--fs-13); }
-  body[data-page="requirements"] .p-reqcases-decision details { margin: var(--sp-3) 0; }
-  body[data-page="requirements"] .p-reqcases-sheet-wrap { overflow-x: auto; }
-  body[data-page="requirements"] .p-reqcases-sheet { min-width: 640px; }
-  body[data-page="requirements"] .p-reqcases-compare section { padding: var(--sp-3) 0; border-bottom: 1px solid var(--border); }
-  @media (max-width: 600px) { body[data-page="requirements"] .p-reqcases-editor__pair { grid-template-columns: minmax(0,1fr); } }
 }
+@media (max-width: 600px) {
 
-/* Cases review and reference-tour targets: presentation only, no approval state. */
-@layer pages {
- body[data-page="requirements"] .p-reqcases [data-tour] { scroll-margin-block-start: 220px; }
- body[data-page="requirements"] .p-reqcases-eyebrow { display: block; margin-bottom: 7px; color: var(--blue-700); font-size: 11px; line-height: 16px; font-weight: var(--fw-semibold); letter-spacing: .07em; }
- body[data-page="requirements"] .p-reqcases-decision { padding: 24px; }
- body[data-page="requirements"] .p-reqcases-decision__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
- body[data-page="requirements"] .p-reqcases-decision__head h2,
- body[data-page="requirements"] .p-reqcases-protection h2 { margin: 0 0 6px; font-size: 18px; line-height: 25px; letter-spacing: -.01em; }
- body[data-page="requirements"] .p-reqcases-decision__head p,
- body[data-page="requirements"] .p-reqcases-protection p { margin: 0; max-width: 720px; color: var(--text-2); font-size: 13px; line-height: 21px; }
- body[data-page="requirements"] .p-reqcases-decision__head > .c-status { flex: none; }
- body[data-page="requirements"] .p-reqcases-reviewers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
- body[data-page="requirements"] .p-reqcases-reviewer { display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--n-25); }
- body[data-page="requirements"] .p-reqcases-reviewer__icon,
- body[data-page="requirements"] .p-reqcases-panel-icon { display: inline-grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 8px; border: 1px solid var(--blue-100); background: var(--blue-25); color: var(--blue-700); }
- body[data-page="requirements"] .p-reqcases-reviewer__body { min-width: 0; flex: 1; }
- body[data-page="requirements"] .p-reqcases-reviewer h3 { margin: 1px 0 5px; color: var(--text); font-size: 14px; line-height: 20px; font-weight: var(--fw-semibold); }
- body[data-page="requirements"] .p-reqcases-reviewer p { margin: 0 0 8px; color: var(--text-2); font-size: 13px; line-height: 20px; }
- body[data-page="requirements"] .p-reqcases-reviewer__state { display: block; color: var(--text-3); font-size: 12px; line-height: 18px; }
- body[data-page="requirements"] .p-reqcases-reviewer .c-btn { margin-top: 12px; }
- body[data-page="requirements"] .p-reqcases-review-items { overflow: hidden; border: 1px solid var(--warning-200); border-radius: var(--r-md); background: var(--warning-50); }
- body[data-page="requirements"] .p-reqcases-decision .p-reqcases-review-items { margin: 0 0 18px; }
- body[data-page="requirements"] .p-reqcases-review-items > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; color: var(--warning-700); cursor: pointer; list-style: none; }
- body[data-page="requirements"] .p-reqcases-review-items > summary::-webkit-details-marker { display: none; }
- body[data-page="requirements"] .p-reqcases-review-items > summary > span { display: flex; align-items: center; gap: 12px; }
- body[data-page="requirements"] .p-reqcases-review-items summary strong,
- body[data-page="requirements"] .p-reqcases-review-items summary span span span { display: block; font-size: 12px; line-height: 19px; }
- body[data-page="requirements"] .p-reqcases-review-items summary strong { margin-bottom: 2px; }
- body[data-page="requirements"] .p-reqcases-review-items > ul { margin: 0 16px 14px 48px; padding-left: 15px; font-size: 13px; line-height: 21px; color: var(--text-2); }
- body[data-page="requirements"] .p-reqcases-review-items > ul > li + li { margin-top: 5px; }
- body[data-page="requirements"] .p-reqcases-review-items > p { margin: 0 16px 14px 48px; color: var(--text-2); font-size: 12px; }
- body[data-page="requirements"] .p-reqcases-review-items[open] > summary > .c-icon { transform: rotate(180deg); }
- body[data-page="requirements"] .p-reqcases-reference-note { display: flex; align-items: flex-start; gap: 8px; margin: 18px 0 0; color: var(--text-3); font-size: 12px; line-height: 19px; }
- body[data-page="requirements"] .p-reqcases-reference-note .c-icon { flex: none; margin-top: 2px; }
- body[data-page="requirements"] .p-reqcases-protection { display: flex; align-items: flex-start; gap: 16px; padding: 22px 24px; border: 1px solid var(--blue-100); border-radius: var(--r-lg); background: var(--bg-surface); }
- body[data-page="requirements"] .p-reqcases-protection > div { flex: 1; min-width: 0; }
- body[data-page="requirements"] .p-reqcases-protection > .c-status { flex: none; }
- body[data-page="requirements"] .p-reqcases-uat--reference { padding: 22px 24px; align-items: flex-start; gap: 16px; }
- body[data-page="requirements"] .p-reqcases-uat--reference .p-reqcases-uat__text { flex-basis: 280px; }
- body[data-page="requirements"] .p-reqcases-uat--reference h2 { margin-bottom: 6px; font-size: 17px; line-height: 24px; }
- body[data-page="requirements"] .p-reqcases-grid .p-reqcases-tile { align-items: flex-start; }
- body[data-page="requirements"] .p-reqcases-grid .p-reqcases-tile > .c-req { align-self: flex-start; width: auto; }
- body[data-page="requirements"] .p-reqcases-lock-target { min-width: 0; }
- body[data-page="requirements"] .p-reqcases-decision__actions { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
- @media(max-width:700px) {
-  body[data-page="requirements"] .p-reqcases-reviewers { grid-template-columns: minmax(0,1fr); }
-  body[data-page="requirements"] .p-reqcases-decision { padding: 18px; }
-  body[data-page="requirements"] .p-reqcases-decision__head { flex-wrap: wrap; gap: 12px; }
-  body[data-page="requirements"] .p-reqcases-reviewer { flex-wrap: wrap; padding: 16px; }
-  body[data-page="requirements"] .p-reqcases-reviewer__body { flex-basis: calc(100% - 52px); }
-  body[data-page="requirements"] .p-reqcases-protection { flex-wrap: wrap; padding: 18px; gap: 12px; }
-  body[data-page="requirements"] .p-reqcases-protection > div { flex-basis: calc(100% - 52px); }
-  body[data-page="requirements"] .p-reqcases-uat--reference { padding: 18px; }
-  body[data-page="requirements"] .p-reqcases-review-items > summary { padding: 12px; gap: 8px; }
-  body[data-page="requirements"] .p-reqcases-review-items > ul { margin-left: 36px; overflow-wrap: anywhere; }
-  body[data-page="requirements"] .p-reqcases-decision--reference { padding: 16px; }
-  body[data-page="requirements"] .p-reqcases-decision--reference .p-reqcases-decision__head { margin-bottom: 14px; }
-  body[data-page="requirements"] .p-reqcases-decision--reference .p-reqcases-reviewers { gap: 12px; }
-  body[data-page="requirements"] .p-reqcases-decision--reference .p-reqcases-reviewer { padding: 12px; }
-  body[data-page="requirements"] .p-reqcases-decision--reference .p-reqcases-reference-note { margin-top: 14px; }
- }
+}
+}
+/* Cases review and reference-tour targets: presentation only, no approval state. */@layer pages {
+@media(max-width:700px) {
+
+}
 }

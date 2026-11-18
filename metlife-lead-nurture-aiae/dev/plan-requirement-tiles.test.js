@@ -69,7 +69,7 @@ test('each requirement has multiple scenarios and all seven case types', () => {
       expected: sheet?.querySelectorAll('.p-reqcases-case .p-reqcases-case__expected').length,
       oldLabels: /\b(Given|When|Then|Sample data)\b/i.test(sheet?.textContent || '')
     };
-  })()`, 'requirements.html?sys=jp-newsletter&preview=1&view=cases&at=requirements.approved&u=1', 9522);
+  })()`, 'data.html?sys=jp-newsletter&preview=1&view=cases&at=data.approved&u=1', 9522);
 
   assert.equal(result.tiles, result.requirements);
   assert.equal(result.clutter, 0);
@@ -97,7 +97,7 @@ test('a requirement link opens the same requirement in Test cases', () => {
       scenarios: sheet?.querySelectorAll('.p-reqcases-scenario').length,
       cases: sheet?.querySelectorAll('.p-reqcases-case').length
     };
-  })()`, 'requirements.html?sys=jp-newsletter&preview=1&view=cases&req=REQ-04&at=requirements.approved&u=1', 9523);
+  })()`, 'data.html?sys=jp-newsletter&preview=1&view=cases&req=REQ-04&at=data.approved&u=1', 9523);
 
   assert.equal(result.view, 'cases');
   assert.match(result.title, /REQ-04/);
@@ -107,5 +107,5 @@ test('a requirement link opens the same requirement in Test cases', () => {
 
 test('reference Plan links to Requirements without claiming a locked saved case set', () => {
  const result=browser(`({generators:document.querySelectorAll('.p-plan-agent').length,links:[...document.querySelectorAll('main a')].map(a=>a.getAttribute('href')),text:document.querySelector('main').textContent})`, 'plan.html?sys=jp-newsletter&view=tests&at=plan.review&preview=1&freeze=1&u=1',9524);
- assert.equal(result.generators,0);assert.ok(result.links.some(href=>/requirements\.html.*view=cases/.test(href)));assert.match(result.text,/no saved approval/);
+ assert.equal(result.generators,0);assert.ok(result.links.some(href=>/data\.html.*view=cases/.test(href)));assert.match(result.text,/no saved approval/);
 });

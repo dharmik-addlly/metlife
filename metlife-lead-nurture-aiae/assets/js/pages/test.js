@@ -1190,7 +1190,7 @@
         </section>
         <section class="t19-drawer__sec t19-lockbox"><h3>${icon('lock', { size: 15 })}Expected result · approved</h3><p>${cs.expected}</p>
           <p class="t19-muted">Approved with the test cases. A correction changes the code, never this result.</p>
-          <a class="c-btn c-btn--secondary c-btn--sm" href="${ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'cases' })}">Open the approved cases ${icon('arrow-right', { size: 13 })}</a></section>
+          <a class="c-btn c-btn--secondary c-btn--sm" href="${ctx.nav.href('data', { sys: ctx.sys.id, view: 'cases' })}">Open the approved cases ${icon('arrow-right', { size: 13 })}</a></section>
       </div>`,
       secondary: 'Close'
     });
@@ -1310,10 +1310,10 @@
     })}</div>`;
   }
   function refStateFallback(ctx) {
-    var sim = simState(ctx, { retryAction: 'test-retry-view', emptyTitle: 'No sample results to show', emptyBody: 'The approved case set is needed before sample results can be shown.', emptyActions: [{ label: 'Open the approved cases', href: ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'cases' }), variant: 'secondary' }], errorTitle: "Sample results didn't load", errorBody: 'Nothing is saved or changed. Try again.' });
+    var sim = simState(ctx, { retryAction: 'test-retry-view', emptyTitle: 'No sample results to show', emptyBody: 'The approved case set is needed before sample results can be shown.', emptyActions: [{ label: 'Open the approved cases', href: ctx.nav.href('data', { sys: ctx.sys.id, view: 'cases' }), variant: 'secondary' }], errorTitle: "Sample results didn't load", errorBody: 'Nothing is saved or changed. Try again.' });
     if (sim) return sim;
     var m = RM(ctx);
-    if (!m) return ui().emptyState({ illustration: 'search', boxed: true, title: 'No sample results to show', body: 'The approved case set is needed before sample results can be shown.', actions: [{ label: 'Open the approved cases', href: ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'cases' }), variant: 'secondary' }] });
+    if (!m) return ui().emptyState({ illustration: 'search', boxed: true, title: 'No sample results to show', body: 'The approved case set is needed before sample results can be shown.', actions: [{ label: 'Open the approved cases', href: ctx.nav.href('data', { sys: ctx.sys.id, view: 'cases' }), variant: 'secondary' }] });
     return null;
   }
   function refRunning(ctx) {

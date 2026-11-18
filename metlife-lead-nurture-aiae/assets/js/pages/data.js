@@ -151,7 +151,7 @@
   function sourcePeople(ctx) { return Object.keys(AIAE.registry.people || {}).map(function(id){return AIAE.registry.people[id];}).filter(function(p){var roles=p.roles && p.roles[ctx.sys.workspaceId] || [];return roles.length && !(roles.length===1 && roles[0]==='viewer');}); }
   function sourceChoices(ctx) { var RM=AIAE.requirementsModel; return RM && RM.sourceChoices ? RM.sourceChoices(ctx.sys) : []; }
   function sourceItem(ctx,id) { return DM.sourceList(ctx.sys).filter(function(x){return x.id===id;})[0] || null; }
-  function upstreamReady(ctx) { var RM=AIAE.requirementsModel; return !!(RM && RM.currentCasesApproval && RM.currentCasesApproval(ctx.sys)); }
+  function upstreamReady(ctx) { var RM=AIAE.requirementsModel; return !!(RM && RM.currentRequirementsApproval && RM.currentRequirementsApproval(ctx.sys)); }
   function parseCsv(text) {
     var rows=[],row=[],cell='',quoted=false,closed=false,atStart=true;
     text=String(text || '').replace(/^\uFEFF/,'');
@@ -271,7 +271,7 @@
   }
   function renderSources(ctx) {
     var s0 = simState(ctx, 'The data sources'); if (s0) return s0;
-    if (!AIAE.preview && !upstreamReady(ctx)) return ui().lockedState({title:'Data sources are waiting for approved test cases',reason:'Approve the current Requirements and test cases before preparing Data sources.',href:ctx.nav.href('requirements',{sys:ctx.sys.id,view:'cases'}),hrefLabel:'Review test cases'});
+    if (!AIAE.preview && !upstreamReady(ctx)) return ui().lockedState({title:'Data sources are waiting for approved requirements',reason:'Approve the current Requirements before preparing Data sources.',href:ctx.nav.href('requirements',{sys:ctx.sys.id,view:'review'}),hrefLabel:'Review requirements'});
     if (preparationPending(ctx)) return preparationView(ctx);
     var n = DM.counts(ctx.sys);
     var ro = approved(ctx) || AIAE.preview;
@@ -932,7 +932,7 @@
             ${!approved ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes" data-artifact="art-database-design">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
             ${!approved ? ui().button({ label: 'Approve ER diagram', action: 'data-approve-model', data: { version: v.id, project: ctx.sys.id, basis: DM.modelBasis(ctx.sys) }, variant: 'approve', disabled: reasons.length > 0 || !ctx.user || ctx.user.id !== (ctx.sys.approvers && ctx.sys.approvers.dataOwner), disabledReason: reasons[0] || 'The configured Data Owner must approve this version.' }) : ''}
             ${approved && gate.status !== 'approved' ? ui().button({ label: 'Sign off the data design', action: 'data-approve-data-design', variant: 'primary', disabled: !ctx.user || !ctx.user.id, disabledReason: 'Sign in as a named Data design approver.' }) : ''}
-            ${gate.status === 'approved' ? ui().button({ label: 'Continue to Design & Architecture', action: 'data-continue-design', variant: 'primary' }) : ''}
+            ${gate.status === 'approved' ? ui().button({ label: 'Continue to test cases', href: ctx.nav.href('data', { sys: ctx.sys.id, view: 'cases' }), variant: 'primary' }) : ''}
           </div>
         </footer>
       </article>
@@ -1100,11 +1100,11 @@
   /* ------------------------------------------------------------ actions */
   function after(ctx, msg) { if (msg) ui().toast({ tone: 'success', text: msg }); }
   var actions = {
-    'data-retry-preparation': function (ctx) { if (!upstreamReady(ctx)) {ui().toast({tone:'warning',text:'Current test cases approval is required.'});return;}ctx.store.commit('Retry Data preparation',function(st){delete st.systems[ctx.sys.id].dataPreparationHold;});ctx.jobs.start(ctx.sys.id,'data.prepare'); },
+    'data-retry-preparation': function (ctx) { if (!upstreamReady(ctx)) {ui().toast({tone:'warning',text:'Current requirements approval is required.'});return;}ctx.store.commit('Retry Data preparation',function(st){delete st.systems[ctx.sys.id].dataPreparationHold;});ctx.jobs.start(ctx.sys.id,'data.prepare'); },
     'data-retry': function (ctx) { ctx.nav.setView(ctx.view,{sim:null}); },
     'data-src-confirm': function (ctx, el) {
       var result=null, by=sourceActor(ctx), id=el.dataset.src, version=Number(el.dataset.version), project=el.dataset.project;
-      if (!by || !upstreamReady(ctx)) { ui().toast({tone:'warning',text:'Current test cases approval and a known project reviewer are required.'}); return; }
+      if (!by || !upstreamReady(ctx)) { ui().toast({tone:'warning',text:'Current requirements approval and a known project reviewer are required.'}); return; }
       commit(ctx,'Review source',function(sys){ result=DM.confirmSource(sys,id,{by:by,version:version,projectId:project}); });
       ui().toast(result && result.ok ? {tone:'success',text:'Source Version '+version+' confirmed.'} : {tone:'warning',text:result && result.reasons[0] || 'Source review was not recorded.'});
     },
@@ -1174,12 +1174,6 @@
       if (!result || !result.ok) { ui().toast({ tone: 'warning', text: (result && result.reason) || 'The sign-off was not recorded.' }); return false; }
       ui().toast({ tone: 'success', text: result.approved ? 'Data design signed off. Continue to Design & Architecture when ready.' : 'Sign-off recorded. Waiting for the other named approver.' });
       return true;
-    },
-    'data-continue-design': function (ctx) {
-      var gate = (ctx.sys.gates && ctx.sys.gates.data) || {};
-      if (gate.status !== 'approved') { ui().toast({ tone: 'warning', text: 'The data design sign-off is required before Design & Architecture.' }); return; }
-      if (AIAE.jobs && AIAE.jobs.startGroup) AIAE.jobs.startGroup(ctx.sys.id, ['design.architecture', 'design.prototype']);
-      window.location.href = ctx.nav.href('design', { sys: ctx.sys.id, view: 'architecture' });
     },
     'data-model-history': function (ctx, el) { ui$.modelVersion = Number(el.value); ui$.erdSel = null; ctx.rerender(); },
     'data-model-draft': function (ctx) { var result; commit(ctx, 'New data model draft', function (sys) { result = DM.newModelDraft(sys, DM.modelOptions(sys)); }); ui$.modelVersion = null; ui().toast({ tone: result && result.ok ? 'success' : 'warning', text: result && result.ok ? 'New draft created; prior review retained.' : (result && result.reason) }); },
@@ -1353,6 +1347,14 @@
     };
   }
 
+  /* Test cases (flow stage 6) open once the data design is approved. */
+  function casesLocked(ctx) {
+    if (ctx.sim || !ctx.sys || AIAE.preview) return null;
+    var g = ctx.sys.gates || {};
+    if (!g.data || g.data.status !== 'approved') return 'Test cases open once the data design is approved.';
+    return null;
+  }
+
   AIAE.page('data', {
     stage: 'data', requiresSystem: true, layout: 'dashboard',
     title: function (ctx, view) {
@@ -1361,14 +1363,16 @@
         sources: 'Data sources and systems',
         mapping: 'Field Mapping & Transformation',
         flow: 'Data flow',
-        model: 'Entity Relationship Diagram (ERD)'
+        model: 'Entity Relationship Diagram (ERD)',
+        cases: 'Test and UAT cases'
       }[view] || 'Data Design';
     },
     subtitle: function (ctx, view) {
       if (!ctx.sys) return '';
       if (preparationPending(ctx)) return 'Setting up the Data stage from the approved requirements.';
       if (view === 'flow') return AIAE.preview && !DM.flowVersion(ctx.sys) ? 'Explore the reference journey from source to handoff.' : 'Review the sources, decisions and handoffs behind this design.';
-      if (approved(ctx)) return 'Data Design is approved and locked. Phase 4: Design & Architecture is unlocked.';
+      if (view === 'cases') return AIAE.testCasesView.subtitle(ctx);
+      if (approved(ctx)) return 'Data Design is approved and locked. Next: approve and lock the test and UAT cases.';
       var n = DM.counts(ctx.sys);
       if (view === 'sources') return 'Review source definitions, field evidence and permitted test inputs before mapping.';
       if (view === 'mapping' && AIAE.preview && !DM.mappingVersion(ctx.sys)) return 'Explore reference connections from source fields to the lead data model.';
@@ -1377,6 +1381,7 @@
     },
     headerActions: function (ctx) {
       if (!ctx.sys || ctx.sim) return '';
+      if (ctx.view === 'cases') return '';
       var art = AIAE.lifecycle.artifact(ctx.sys, 'art-data-mapping');
       if(ctx.view==='flow' && AIAE.preview && !DM.flowVersion(ctx.sys))return ui().statusChip({label:'Reference preview',tone:'info'});
       if(ctx.view==='flow')return ui().statusChip(DM.currentFlowApproval(ctx.sys) ? {label:'Flow contract approved',tone:'success'} : {label:'Flow review required',tone:'warning'});
@@ -1388,17 +1393,20 @@
       sources: { label: 'Sources', layout: 'dashboard', render: renderSources, mount: mountWithPreparation(), update: mountWithPreparation(), status: viewStatus('sources') },
       mapping: { label: 'Field mapping', layout: 'canvas', render: renderMapping, mount: mountWithPreparation(mountMapping), update: mountWithPreparation(mountMapping), status: viewStatus('mapping') },
       flow: { label: 'Data flow', layout: 'canvas', render: renderFlow, mount: mountWithPreparation(mountFlow), update: mountWithPreparation(mountFlow), status: viewStatus('flow') },
-      model: { label: 'ER Diagram', layout: 'canvas', render: renderModel, mount: mountWithPreparation(mountModel), update: mountWithPreparation(mountModel), status: viewStatus('model') }
+      model: { label: 'ER Diagram', layout: 'canvas', render: renderModel, mount: mountWithPreparation(mountModel), update: mountWithPreparation(mountModel), status: viewStatus('model') },
+      cases: { label: 'Test cases', layout: 'dashboard', title: AIAE.testCasesView.title, subtitle: AIAE.testCasesView.subtitle, status: AIAE.testCasesView.status, locked: casesLocked, render: AIAE.testCasesView.render, mount: AIAE.testCasesView.mount }
     },
     defaultView: function (ctx) {
       if (!ctx.sys) return 'sources';
+      var gates = ctx.sys.gates || {};
+      if (gates.data && gates.data.status === 'approved' && gates.testCases && gates.testCases.status !== 'approved') return 'cases';
       var n = DM.counts(ctx.sys);
       if (DM.sourceReadiness(ctx.sys).length) return 'sources';
       if (!n.done) return 'mapping';
       if(!DM.currentFlowApproval(ctx.sys))return 'flow';
       return 'model';
     },
-    actions: actions,
-    onLeave: function () { ui$.flowVersion=null;ui$.mappingVersion=null;ui$.modelVersion=null;ui$.sel = null; ui$.erdSel = null; }
+    actions: Object.assign({}, AIAE.testCasesView.actions, actions), forms: AIAE.testCasesView.forms,
+    onLeave: function () { AIAE.testCasesView.onLeave(); ui$.flowVersion=null;ui$.mappingVersion=null;ui$.modelVersion=null;ui$.sel = null; ui$.erdSel = null; }
   });
 })();

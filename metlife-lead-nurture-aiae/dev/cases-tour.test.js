@@ -7,12 +7,12 @@ const root = path.resolve(__dirname, '..');
 
 test('case-review tour steps highlight real reference sections without inventing approval', () => {
   const steps = [
-    ['T30A', 'requirements.approved', 'cases-list'],
-    ['T30B', 'requirements.approved', 'cases-decision'],
-    ['T30C', 'data.sources', 'cases-lock'],
-    ['T30D', 'data.sources', 'uat-draft']
+    ['T30A', 'data.approved', 'cases-list'],
+    ['T30B', 'data.approved', 'cases-decision'],
+    ['T30C', 'data.cases', 'cases-lock'],
+    ['T30D', 'data.cases', 'uat-draft']
   ];
-  const pages = steps.map(([id, checkpoint]) => 'requirements.html?' + new URLSearchParams({
+  const pages = steps.map(([id, checkpoint]) => 'data.html?' + new URLSearchParams({
     sys: 'jp-newsletter', ws: 'ws-jp-digital-sales', view: 'cases', at: checkpoint,
     tourId: id, demo: '1', preview: '1', freeze: '1', coach: '0', u: '1'
   }));

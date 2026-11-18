@@ -103,7 +103,7 @@ AIAE.stages / AIAE.PAGES / AIAE.routeTitle(pageKey, viewKey, sys)   // §4.1
 |---|---|---|---|---|
 | context | Context | context.html | conversation: Clarification questions · analysis: Understanding · package: Context package | context |
 | requirements | Requirements | requirements.html | review: Review & approve | requirements |
-| data | Data | data.html | sources: Sources · mapping: Field mapping · flow: Data flow · model: ER Diagram | data |
+| data | Data | data.html | sources: Sources · mapping: Field mapping · flow: Data flow · model: ER Diagram · cases: Test cases (flow stage 6, gate `testCases`, after the ER diagram) | data, then testCases |
 | design | Design | design.html | architecture: Architecture · prototype: Prototype & versions | design |
 | plan | Plan | plan.html | plan: Build plan · tests: Test scenarios | plan |
 | budget | Time & budget | budget.html | budget: Time and budget | budget |

@@ -25,15 +25,15 @@
     {
       id: 'T01', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'index', params: { view: 'sign-in', firstrun: '1' },
       highlight: 'sso-button', title: 'Sign in with MetLife SSO',
-      narration: 'Enter AIAE Lead Management as Aiko, a fictional Japan Business Owner, to build the Japan lead-management POC. This screen simulates sign-in; it does not authenticate with MetLife.',
-      notes: ['States to show: signing in, simulated missing access, session expired.', 'The standard sample sign-in selects the Japan workspace. Other market workspaces remain available.'],
+      narration: 'Enter AIAE Lead Management as {persona}, a fictional {market} Business Owner, to build the {market} lead-management POC. This screen simulates sign-in; it does not authenticate with MetLife.',
+      notes: ['States to show: signing in, simulated missing access, session expired.', 'The standard sample sign-in selects the {market} workspace. Other market workspaces remain available.'],
       feedback: ['P2 SSO sign-in', 'R3 Go straight into a sample workspace']
     },
     {
       id: 'T02', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
-      highlight: 'region-indicator', title: 'Japan sample workspace',
-      narration: 'Aiko enters the Japan sample workspace in AIAE Lead Management. AIAE builds the Japan lead-management POC project.',
-      notes: ['Aiko is Business Owner, requester, design reviewer and code reviewer in Japan.', 'The Japan workspace supplies project context; the platform can support other markets.'],
+      highlight: 'region-indicator', title: '{market} sample workspace',
+      narration: '{persona} enters the {market} sample workspace in AIAE Lead Management. AIAE builds the {market} lead-management POC project.',
+      notes: ['{persona} is Business Owner, requester, design reviewer and code reviewer in {market}.', 'The {market} workspace supplies project context; the platform can support other markets.'],
       feedback: ['R3 Drop the workspace picker from the main flow', 'M1 Workspaces per department']
     },
 
@@ -41,28 +41,28 @@
     {
       id: 'T03', chapter: 'Start here', track: FULL, oldScreens: [1, 2], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
       highlight: 'how-it-works', title: 'How AIAE builds a project',
-      narration: 'Aiko sees the six stages for the Japan lead-management POC: Context, Requirements, Design & plan, Build, Development checks and Handover. Named people review required stages; MetLife owns formal QA, UAT and acceptance after handover.',
-      notes: ['The six illustrated stages explain the platform; the Japan POC is the project AIAE builds.'],
+      narration: '{persona} sees the six stages for the {market} lead-management POC: Context, Requirements, Design & plan, Build, Development checks and Handover. Named people review required stages; MetLife owns formal QA, UAT and acceptance after handover.',
+      notes: ['The six illustrated stages explain the platform; the {market} POC is the project AIAE builds.'],
       feedback: ['R3 First screen explains how to create the system', 'R2 Visual first screen when there are no systems']
     },
     {
       id: 'T04', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
       highlight: 'prepare-checklist', title: 'Start with your own context',
-      narration: 'Aiko brings permitted requirements, workflows, test data and field mappings, consent rules and supplied API contracts where relevant. A project can start with partial inputs; unresolved required information holds the affected work.',
+      narration: '{persona} brings permitted requirements, workflows, test data and field mappings, consent rules and supplied API contracts where relevant. A project can start with partial inputs; unresolved required information holds the affected work.',
       notes: ['Missing inputs can be added later; required gaps hold affected work.'],
       feedback: ['Start without inherited demo scenarios']
     },
     {
       id: 'T05', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: JP, returning: '1', at: 'context.questions' },
       highlight: 'continue-row', title: 'Welcome back: continue where you left off',
-      narration: 'Aiko returns to the Japan projects. Continue opens the saved project stage; a project with outcome data opens its overview.',
+      narration: '{persona} returns to the {market} projects. Continue opens the saved project stage; a project with outcome data opens its overview.',
       notes: ['Only projects in the selected workspace appear.'],
       feedback: ['M10 First-time and returning users differ']
     },
     {
       id: 'T06', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: JP, at: 'context.questions' },
-      highlight: 'system-card', title: 'Japan lead-management POC project card',
-      narration: 'The project card shows the current stage, sample progress or business outcomes, and the next action. Aiko can open the project for details.',
+      highlight: 'system-card', title: '{market} lead-management POC project card',
+      narration: 'The project card shows the current stage, sample progress or business outcomes, and the next action. {persona} can open the project for details.',
       notes: ['Outcome figures and illustrative trends are sample data.'],
       feedback: ['P3 Lead nurturing systems with descriptive names']
     },
@@ -71,22 +71,22 @@
     {
       id: 'T07', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'start', ws: JP },
       highlight: 'start-checklist', title: 'Create a project',
-      narration: 'Aiko names the Japan lead-management POC project, confirms the project owner and adds permitted requirements, workflows, approved test data, rules or supplied API contracts. The selected workspace is Japan.',
-      notes: ['Files can be previewed or removed individually.', '"Use samples" adds Japan sample documents to the appropriate sections.'],
+      narration: '{persona} names the {market} lead-management POC project, confirms the project owner and adds permitted requirements, workflows, approved test data, rules or supplied API contracts. The selected workspace is {market}.',
+      notes: ['Files can be previewed or removed individually.', '"Use samples" adds {market} sample documents to the appropriate sections.'],
       feedback: ['R3 Remove system-type cards and the market selector', 'R3 Simpler, less busy checklist', 'R3 No warnings after uploading']
     },
     {
       id: 'T10', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'people', ws: JP },
       highlight: 'approvers', title: 'Reviewers and contacts',
-      narration: 'Aiko confirms named reviewers for the Japan lead-management POC project, including business, data, design, security and development checks, plus a handover contact. MetLife coordinates formal UAT and acceptance after handover.',
+      narration: '{persona} confirms named reviewers for the {market} lead-management POC project, including business, data, design, security and development checks, plus a handover contact. MetLife coordinates formal UAT and acceptance after handover.',
       notes: ['Selecting a person assigns responsibility; it does not record approval.', 'Required reviews hold affected work until the named person decides.'],
       feedback: ['P5 Named approvers']
     },
     {
       id: 'T11', chapter: 'Create the system', track: FULL, oldScreens: [4], page: 'new-system', params: { step: 'repository', ws: JP },
       highlight: 'repo-card', title: 'Connect the code repository',
-      narration: 'Aiko reviews the proposed Azure Repos settings for the Japan lead-management POC project. Authorization and connection are simulated; no Azure request is made. Assigned people review the repository baseline and code changes.',
-      notes: ['The selected Japan workspace has dedicated repository settings.', 'Aiko can connect later; required baseline review remains pending.'],
+      narration: '{persona} reviews the proposed Azure Repos settings for the {market} lead-management POC project. Authorization and connection are simulated; no Azure request is made. Assigned people review the repository baseline and code changes.',
+      notes: ['The selected {market} workspace has dedicated repository settings.', '{persona} can connect later; required baseline review remains pending.'],
       feedback: ['R3 Keep the code repository step']
     },
 
@@ -94,35 +94,35 @@
     {
       id: 'T77', chapter: 'Build the context', track: FULL, oldScreens: [3], page: 'context', params: hero('conversation', 'setup.created', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'clarification-form', title: 'Clarification questions',
-      narration: 'Aiko confirms nine starting questions for the Japan project: source priority, lead sources, channels, workflows, products, handoff, goal and measures, document status and candidate data fields. Not sure records an Input owner and Next action before she continues.',
+      narration: '{persona} confirms nine starting questions for the {market} project: source priority, lead sources, channels, workflows, products, handoff, goal and measures, document status and candidate data fields. Not sure records an Input owner and Next action before she continues.',
       notes: ['Questions use the supplied inputs and selected workspace options; they do not prove file contents were extracted.', 'Continue to Understanding saves a questionnaire version and starts reading eligible inputs.'],
       feedback: ['Discovery questions moved from Setup to Clarifications', 'Clarifications come before Understanding']
     },
     {
       id: 'T12', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.analysing', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'analysis-timeline', title: 'Review input processing',
-      narration: 'Aiko sees sample processing progress for eligible project inputs. Held or unreadable inputs remain separate and pending review.',
+      narration: '{persona} sees sample processing progress for eligible project inputs. Held or unreadable inputs remain separate and pending review.',
       notes: ['Progress follows recorded source states; it is not a live extraction claim.'],
       feedback: ['R2 Show the story stage by stage']
     },
     {
       id: 'T13', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'understanding', title: 'Review the draft Understanding',
-      narration: 'Aiko reviews source-linked draft statements, assumptions and pending decisions for the Japan project. Held evidence remains visible for audit but is excluded from usable synthesis.',
-      notes: ['A source link or user correction is not approval.', 'Aiko checks pending inputs and source details before drafting the Context Package.'],
+      narration: '{persona} reviews source-linked draft statements, assumptions and pending decisions for the {market} project. Held evidence remains visible for audit but is excluded from usable synthesis.',
+      notes: ['A source link or user correction is not approval.', '{persona} checks pending inputs and source details before drafting the Context Package.'],
       feedback: ['R3 Keep the understanding in India content', 'R2 Confirm understanding before approval']
     },
     {
       id: 'T14', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'pending-inputs', title: 'Pending inputs and decisions',
-      narration: 'Questionnaire unknowns retain the named owner and next action. Aiko can record a topic gap’s impact, priority, accountable person and treatment; a deliberate Hold keeps affected drafting pending.',
+      narration: 'Questionnaire unknowns retain the named owner and next action. {persona} can record a topic gap’s impact, priority, accountable person and treatment; a deliberate Hold keeps affected drafting pending.',
       notes: ['Missing details show Not recorded until someone enters them.', 'The draft Understanding remains reviewable while inputs are pending.'],
       feedback: ['R3 Neutral "add later" wording']
     },
     {
       id: 'T15', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'clarification-review', title: 'Review the clarification answers',
-      narration: 'Aiko can reopen saved questionnaire versions, review each answer and its source, and edit the latest answers. Unresolved inputs retain their owner and next action for follow-up.',
+      narration: '{persona} can reopen saved questionnaire versions, review each answer and its source, and edit the latest answers. Unresolved inputs retain their owner and next action for follow-up.',
       notes: ['Older questionnaire versions are read-only.', 'Saving changes creates a new version without approving the Context Package.'],
       feedback: ['Keep clarification answers reviewable', 'Use one shared conversation path']
     },
@@ -157,7 +157,7 @@
     {
       id: 'T20', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'context-package', title: 'The Context Package',
-      narration: 'Aiko reviews one versioned Context Package for this system: context summary, source register, lead journey, assumptions and open questions, plus a six-part solution outline.',
+      narration: '{persona} reviews one versioned Context Package for this system: context summary, source register, lead journey, assumptions and open questions, plus a six-part solution outline.',
       notes: ['Held inputs and pending decisions stay visible; no content is treated as approved by drafting it.'],
       feedback: ['R3 Keep the context package, in India content']
     },
@@ -171,7 +171,7 @@
     {
       id: 'T22', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'context-gate', title: 'The Data Owner approves',
-      narration: 'The configured Data Owner reviews the exact package version and records the decision as the selected actor. Aiko can request review; that request is not a sign-off.',
+      narration: 'The configured Data Owner reviews the exact package version and records the decision as the selected actor. {persona} can request review; that request is not a sign-off.',
       notes: ['A valid approval leads to repository baseline review before Requirements.'],
       feedback: ['P5 Named approvers']
     },
@@ -194,7 +194,7 @@
     {
       id: 'T22C', chapter: 'Build the context', track: FULL, oldScreens: [], page: 'context', params: { sys: 'jp-newsletter', ws: JP, view: 'package', at: 'context.approved' },
       highlight: 'repo-baseline', title: 'Record the repository baseline',
-      narration: 'For this Japan project, record the exact repository reference and human-reviewed evidence for read access, the working branch, main-branch protection and configured reviewers. The named Repository Owner and Technical Lead each sign the current version.',
+      narration: 'For this {market} project, record the exact repository reference and human-reviewed evidence for read access, the working branch, main-branch protection and configured reviewers. The named Repository Owner and Technical Lead each sign the current version.',
       notes: ['Use sample connection stores local configuration; it does not test remote access.', 'The first sign-off waits for the other reviewer. Continue to Requirements appears after both sign the current baseline.'],
       feedback: ['P23 Code review', 'R2 Card-based system home']
     },
@@ -238,44 +238,15 @@
     {
       id: 'T30', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.approved'),
       highlight: 'decision-bar', title: 'MetLife approves final requirements',
-      narration: 'The named Business Owner and Technical Lead each record a decision on the exact current requirements version. Once both approve it, the team continues to the test and UAT case review. Data design follows that separate case approval.',
+      narration: 'The named Business Owner and Technical Lead each record a decision on the exact current requirements version. Once both approve it, the team continues to the data sources. The test and UAT cases follow the data design.',
       notes: ['This is a human decision, not an AIAE approval.'],
       feedback: ['P5 Named approvers']
     },
-    {
-      id: 'T30A', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'cases-list', title: 'Case proposals linked to requirements',
-      narration: 'AIAE proposes seven case types per scenario. The saved case set links each case to its requirements version. Human reviewers record applicability, expected results, source and test-data responsibility before approval.',
-      notes: [],
-      feedback: ['v2.2 02a Approve test and UAT cases']
-    },
-    {
-      id: 'T30B', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'cases-decision', title: 'Two named decisions for one version',
-      narration: 'In saved work, the assigned QA Lead and Business Owner each sign the exact current case-set version. A request for review is not approval; the reference preview illustrates these responsibilities without recording either decision.',
-      notes: [],
-      feedback: ['v2.2 02a QA Lead gate']
-    },
-    {
-      id: 'T30C', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'cases-lock', title: 'Protect approved expected results',
-      narration: 'In saved work, approved expected results remain in an immutable version. A controlled new draft preserves the earlier record and needs fresh review. This reference preview does not supply a saved case-set approval.',
-      notes: [],
-      feedback: ['v2.2 02a Locked expected results']
-    },
-    {
-      id: 'T30D', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'uat-draft', title: 'A draft UAT sheet, not executed UAT',
-      narration: 'A saved case-set version can be viewed as a draft UAT planning sheet. The reference preview explains this step without supplying executed results. Planning rows do not replace MetLife’s separate 58-case UAT pack or formal UAT.',
-      notes: [],
-      feedback: ['v2.2 02a Draft UAT sheet']
-    },
-
     /* ---------------------------------------------------------------- 7. Data */
     {
       id: 'T31', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('sources', 'data.sources'),
       highlight: 'source-grid', title: 'Lead sources',
-      narration: 'Candidate sources include web forms, consent records, a campaign service, messaging providers and a sales queue. Each record shows its reference document, owner and permitted use for the Data Owner to confirm before mapping. Adobe Campaign and Salesforce are illustrative options; actual systems and access are confirmed during discovery.',
+      narration: '{sourceSummary} Each record shows its reference document, owner and permitted use for the Data Owner to confirm before mapping. Adobe Campaign and Salesforce are illustrative options; actual systems and access are confirmed during discovery.',
       notes: [],
       feedback: ['P12 Data sources visible']
     },
@@ -303,9 +274,38 @@
     {
       id: 'T35', chapter: 'Data', track: FULL, oldScreens: [10], page: 'data', params: hero('model', 'data.model'),
       highlight: 'erd', title: 'Database design',
-      narration: 'Review the target columns, keys, relationships, protection items and the migration record. Approving the ER diagram approves that exact schema version only; the data design sign-off and the move to Design & Architecture stay separate decisions. No table, migration or protection rule is executed here.',
+      narration: 'Review the target columns, keys, relationships, protection items and the migration record. Approving the ER diagram approves that exact schema version only; the data design sign-off is a separate decision, and the test and UAT cases follow it. No table, migration or protection rule is executed here.',
       notes: [],
       feedback: ['P14 Database design']
+    },
+
+    {
+      id: 'T30A', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-list', title: 'Proposed cases for every requirement',
+      narration: '{caseSummary} Every case links back to its requirement. Human reviewers record applicability, expected results, source and test-data responsibility before approval.',
+      notes: [],
+      feedback: ['Flow stage 6 · Approve test and UAT cases']
+    },
+    {
+      id: 'T30B', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-decision', title: 'Two named decisions for one version',
+      narration: 'In saved work, the assigned QA Lead and Business Owner each sign the exact current case-set version. A request for review is not approval; the reference preview illustrates these responsibilities without recording either decision.',
+      notes: [],
+      feedback: ['Flow stage 6 · QA Lead gate']
+    },
+    {
+      id: 'T30C', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.cases', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-lock', title: 'Protect approved expected results',
+      narration: 'In saved work, approved expected results remain in an immutable version. A controlled new draft preserves the earlier record and needs fresh review. This reference preview does not supply a saved case-set approval.',
+      notes: [],
+      feedback: ['Flow stage 6 · Locked expected results']
+    },
+    {
+      id: 'T30D', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.cases', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'uat-draft', title: 'A draft UAT sheet, not executed UAT',
+      narration: 'A saved case-set version can be viewed as a draft UAT planning sheet. The reference preview explains this step without supplying executed results. Planning rows do not replace MetLife’s separate 58-case UAT pack or formal UAT.',
+      notes: [],
+      feedback: ['Flow stage 6 · Draft UAT sheet']
     },
 
     /* ---------------------------------------------------------------- 8. Design & prototype */
@@ -347,7 +347,7 @@
     {
       id: 'T43AA', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {support:'access'}),
       highlight: 'it-requests', title: 'Three steps for MetLife support access',
-      narration: 'Read the prepared access request notes. MetLife owns submission, follow-up and closure outside AIAE; no ticket is created here.',
+      narration: 'Step 1 of 3: choose a prepared access request and read its owner, support route and scope. MetLife owns submission, follow-up and closure outside AIAE; no ticket is created here.',
       notes: [],
       feedback: ['v2.3 00a MetLife-led enabler readiness']
     },
@@ -403,7 +403,7 @@
     {
       id: 'T42', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'prototype', params: { sys: HERO, v: '3', at: 'design.done', screen: 'message-templates' },
       highlight: 'prototype-app', title: 'The clickable prototype',
-      narration: 'Explore the selected system’s sample application. Use the screen selector to move between customer sign-up, consent, lead profiles and advisor handoff. India also includes WhatsApp and SMS template previews. This reference walkthrough does not record approval.',
+      narration: 'Explore the selected system’s sample application. Use the screen selector to move between customer sign-up, consent, lead profiles and advisor handoff.{channelNote} This reference walkthrough does not record approval.',
       notes: [],
       feedback: ['R2 Prototype opens in a new tab']
     },
@@ -442,7 +442,7 @@
     {
       id: 'T47', chapter: 'Plan', track: FULL, oldScreens: [17], page: 'plan', params: hero('tests', 'plan.review'),
       highlight: 'scenarios', title: 'Review case coverage',
-      narration: 'Explore each requirement’s reference scenarios, case proposals and linked tasks. Open a card to inspect inputs and expected results on Requirements. In saved work, cases must be approved there first; the separate Plan decision below reviews task contracts and never changes those cases.',
+      narration: 'Explore each requirement’s reference scenarios, case proposals and linked tasks. Open a card to inspect inputs and expected results in Data · Test cases. In saved work, cases must be approved there first; the separate Plan decision below reviews task contracts and never changes those cases.',
       notes: [],
       feedback: ['P20 Tests before code']
     },

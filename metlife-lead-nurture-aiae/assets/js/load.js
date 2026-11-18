@@ -23,6 +23,7 @@
   ];
   var PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'admin', 'boards', 'context',
     'requirements', 'data', 'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype'];
+  if (page === 'data') files.push('pages/test-cases.js');
   if (PAGE_KEYS.indexOf(page) !== -1) files.push('pages/' + page + '.js');
   files.push('boot.js');
   window.AIAE_LOAD = { base: base, page: page, files: files, loaded: [], failed: [] };

@@ -864,8 +864,8 @@
   }
   function casesArtifact(sys, patch) {
     return AIAE.lifecycle.upsertArtifact(sys, Object.assign({
-      id: 'art-test-scenarios', kind: 'test-scenarios', title: 'Test and UAT cases', stage: 'requirements', version: latestCaseVersion(sys) && latestCaseVersion(sys).number || 1,
-      href: 'requirements.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-requirements']
+      id: 'art-test-scenarios', kind: 'test-scenarios', title: 'Test and UAT cases', stage: 'data', version: latestCaseVersion(sys) && latestCaseVersion(sys).number || 1,
+      href: 'data.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-requirements']
     }, patch || {}));
   }
   function markDrafted(sys, t) {
@@ -892,8 +892,8 @@
       basis:U.clone(v.basis), groups:U.clone(v.groups), reviews:U.clone(c.reviewsByVersion && c.reviewsByVersion[version] || {}), signoffs:U.clone(g.signoffs || {}) };
     casesArtifact(sys, { status:'approved', approvedBy:g.approvedBy || null, approvedAt:g.approvedAt || t, version:version, at:t });
     AIAE.lifecycle.upsertArtifact(sys, {
-      id: 'art-uat-sheet-draft', kind: 'uat-sheet-draft', title: 'Draft UAT sheet (not executed)', stage: 'requirements', version: version, status: 'draft',
-      href: 'requirements.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-test-scenarios'], at: t
+      id: 'art-uat-sheet-draft', kind: 'uat-sheet-draft', title: 'Draft UAT sheet (not executed)', stage: 'data', version: version, status: 'draft',
+      href: 'data.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-test-scenarios'], at: t
     });
   }
 
@@ -930,13 +930,13 @@
     markDrafted(sys, t);
     sync(sys);
   });
-  /* 02a replay: the QA Lead approves the cases at the first checkpoint after requirements, so Data is unlocked on seeded systems. */
-  AIAE.onCheckpoint('data.sources', function (sys, content, market, t) { lockCases(sys, 'testCases', t); });
+  /* Flow stage 6 replay: the QA Lead and Business Owner approve the cases at the checkpoint after the data design, so Design is unlocked on seeded systems. */
+  AIAE.onCheckpoint('data.cases', function (sys, content, market, t) { lockCases(sys, 'testCases', t); });
   AIAE.onGateApproved('testCases', lockCases);
-  /* Once the requirements are approved, the stage's open work is the QA review of the cases. */
-  AIAE.defineStageView('requirements', function (sys) {
+  /* Once the data design is approved, the stage's open work is the QA review of the cases. */
+  AIAE.defineStageView('data', function (sys) {
     var g = sys && sys.gates;
-    return g && g.requirements && g.requirements.status === 'approved' && g.testCases && g.testCases.status !== 'approved' ? 'cases' : null;
+    return g && g.data && g.data.status === 'approved' && g.testCases && g.testCases.status !== 'approved' ? 'cases' : null;
   });
   AIAE.GATES.testCases.ready = function (sys) { return casesState(sys).drafted ? null : 'The test and UAT cases are still being drafted.'; };
   AIAE.GATES.testCases.notReadyLabel = 'AIAE is drafting the test and UAT cases';

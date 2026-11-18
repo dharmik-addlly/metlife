@@ -1,5 +1,5 @@
 /* AIAE Lead Nurturing — pages/plan.js. Owner: package B5.
- * The Build plan is generated here. Test and UAT cases are drafted and locked at Requirements (v2.2 02a); this page only links to the
+ * The Build plan is generated here. Test and UAT cases are drafted and locked in the Data stage (flow stage 6); this page only links to the
  * approved, locked set (view `tests`) and never writes or revises it. */
 (function () {
   'use strict';
@@ -21,7 +21,7 @@
   function simState(ctx, kind) {
     var R = ui();
     if (ctx.sim === 'loading') return h`<div class="p-plan-stack">${R.skeleton({ kind: 'tiles', count: 4 })}${R.skeleton({ kind: 'card', count: 2 })}</div>`;
-    if (ctx.sim === 'empty') return R.emptyState({ illustration: 'documents', boxed: true, title: kind === 'tests' ? 'No approved test cases yet' : 'No build plan yet', body: kind === 'tests' ? 'Test and UAT cases are approved and locked on Requirements before Plan begins.' : 'AIAE creates the Build plan automatically after Design approval.' });
+    if (ctx.sim === 'empty') return R.emptyState({ illustration: 'documents', boxed: true, title: kind === 'tests' ? 'No approved test cases yet' : 'No build plan yet', body: kind === 'tests' ? 'Test and UAT cases are approved and locked in Data · Test cases before Plan begins.' : 'AIAE creates the Build plan automatically after Design approval.' });
     if (ctx.sim === 'error') return R.errorState({ title: 'The plan did not load', body: 'Your work is saved. Try again.', retryAction: 'plan-retry' });
     return null;
   }
@@ -79,7 +79,7 @@
         'Link a task to a locked test case',
         'Update task priority and owners'
       ],
-      approveConfirm: { body: 'Approval opens Build readiness. The test cases stay locked; a changed test needs QA approval at Requirements.', startsNext: ['Review Build readiness and required access.', 'Coding waits for the remaining preview and access checks.'] }
+      approveConfirm: { body: 'Approval opens Build readiness. The test cases stay locked; a changed test needs QA approval in Data · Test cases.', startsNext: ['Review Build readiness and required access.', 'Coding waits for the remaining preview and access checks.'] }
     });
   }
 
@@ -101,8 +101,8 @@
     </div>`;
   }
 
-  /* v2.2 02a: the cases are approved and locked on Requirements. This view only summarises them and links back. */
-  function casesHref(ctx, extra) { return ctx.nav.href('requirements', Object.assign({ sys: ctx.sys.id, view: 'cases' }, extra || {})); }
+  /* v2.2 02a: the cases are approved and locked in Data · Test cases. This view only summarises them and links back. */
+  function casesHref(ctx, extra) { return ctx.nav.href('data', Object.assign({ sys: ctx.sys.id, view: 'cases' }, extra || {})); }
   function casesLocked(ctx) { return AIAE.requirementsModel && AIAE.requirementsModel.casesLocked(ctx.sys); }
 
   function readiness(ctx) {
@@ -113,8 +113,8 @@
   function lockedCasesSummary(ctx) {
     var R = ui(), RM = AIAE.requirementsModel, locked = casesLocked(ctx), n = RM.caseCounts(ctx.sys);
     var banner = locked
-      ? R.banner({ tone: 'success', title: 'Approved test cases (locked)', body: n.cases + ' cases across ' + U.plural(n.requirements, 'requirement') + '. Tasks link to these cases. A changed test needs QA approval and renewed evidence on Requirements.', actions: [{ label: 'View on Requirements', variant: 'secondary', iconRight: 'arrow-right', href: casesHref(ctx) }] })
-      : R.banner({ tone: 'warning', title: 'The test cases are not locked yet', body: 'The QA Lead approves and locks them on Requirements. This plan links to the locked set.', actions: [{ label: 'Open the test cases', variant: 'secondary', iconRight: 'arrow-right', href: casesHref(ctx) }] });
+      ? R.banner({ tone: 'success', title: 'Approved test cases (locked)', body: n.cases + ' cases across ' + U.plural(n.requirements, 'requirement') + '. Tasks link to these cases. A changed test needs QA approval and renewed evidence in Data · Test cases.', actions: [{ label: 'View in Data · Test cases', variant: 'secondary', iconRight: 'arrow-right', href: casesHref(ctx) }] })
+      : R.banner({ tone: 'warning', title: 'The test cases are not locked yet', body: 'The QA Lead approves and locks them in Data · Test cases. This plan links to the locked set.', actions: [{ label: 'Open the test cases', variant: 'secondary', iconRight: 'arrow-right', href: casesHref(ctx) }] });
     var rows = RM.caseRequirements(ctx.sys).map(function (req) {
       var groups = RM.caseGroups(ctx.sys, req);
       var tasks = ((AIAE.planModel.current(ctx.sys)||{}).tasks || []).filter(function (t) { return (t.reqs || []).indexOf(req.id) !== -1; }).length;
@@ -127,7 +127,7 @@
   }
 
   function renderTests(ctx) {
-    if(AIAE.preview){var groups=AIAE.requirementsModel.draftCaseGroups(ctx.sys),count=groups.reduce(function(n,g){return n+AIAE.requirementsModel.caseItems({groups:[g]}).length;},0);return h`<div class="p-plan-tests" data-tour="scenarios"><section class="p-plan-contract-header"><h2>Test-case coverage</h2><p>Explore ${count} reference case proposals across ${groups.length} requirements. Expected results are reviewed and locked on Requirements; no saved approval is supplied in this tour.</p></section><section class="p-plan-contract-header" data-tour="plan-review-preview"><h2>Review the Build plan</h2><p>The configured reviewer checks task boundaries, dependencies, planned development checks and links to the approved cases before approving this exact Plan version. Case approval stays on Requirements.</p>${ui().button({label:'Approve the Build plan',variant:'primary',icon:'check',disabled:true,disabledReason:'Read-only tour preview. Return to saved work to record approval.'})}<span>Read-only preview · no approval recorded</span></section><section aria-label="Reference test cases by requirement"><div class="p-plan-reqgrid">${groups.map(function(g){var tasks=(C(ctx).tasks||[]).filter(function(t){return (t.reqs||[]).indexOf(g.reqId)>=0;});return h`<a class="p-plan-testtile" href="${casesHref(ctx,{req:g.reqId})}"><span class="p-plan-reqtile__top">${ui().reqChip(g.reqId)}${ui().icon('arrow-right',{size:16})}</span><strong>${g.reqTitle}</strong><span>${g.scenarios.length} scenarios · ${AIAE.requirementsModel.caseItems({groups:[g]}).length} reference cases · ${tasks.length} proposed tasks</span><small>View inputs and expected results</small></a>`;})}</div></section></div>`;}
+    if(AIAE.preview){var groups=AIAE.requirementsModel.draftCaseGroups(ctx.sys),count=groups.reduce(function(n,g){return n+AIAE.requirementsModel.caseItems({groups:[g]}).length;},0);return h`<div class="p-plan-tests" data-tour="scenarios"><section class="p-plan-contract-header"><h2>Test-case coverage</h2><p>Explore ${count} reference case proposals across ${groups.length} requirements. Expected results are reviewed and locked in Data · Test cases; no saved approval is supplied in this tour.</p></section><section class="p-plan-contract-header" data-tour="plan-review-preview"><h2>Review the Build plan</h2><p>The configured reviewer checks task boundaries, dependencies, planned development checks and links to the approved cases before approving this exact Plan version. Case approval stays in Data · Test cases.</p>${ui().button({label:'Approve the Build plan',variant:'primary',icon:'check',disabled:true,disabledReason:'Read-only tour preview. Return to saved work to record approval.'})}<span>Read-only preview · no approval recorded</span></section><section aria-label="Reference test cases by requirement"><div class="p-plan-reqgrid">${groups.map(function(g){var tasks=(C(ctx).tasks||[]).filter(function(t){return (t.reqs||[]).indexOf(g.reqId)>=0;});return h`<a class="p-plan-testtile" href="${casesHref(ctx,{req:g.reqId})}"><span class="p-plan-reqtile__top">${ui().reqChip(g.reqId)}${ui().icon('arrow-right',{size:16})}</span><strong>${g.reqTitle}</strong><span>${g.scenarios.length} scenarios · ${AIAE.requirementsModel.caseItems({groups:[g]}).length} reference cases · ${tasks.length} proposed tasks</span><small>View inputs and expected results</small></a>`;})}</div></section></div>`;}
 
     var simulated = simState(ctx, 'tests'); if (simulated) return simulated;
     var R = ui(), g = gate(ctx), revise = job(ctx, 'plan.revise'), top = '';
@@ -157,7 +157,7 @@
       },
       tests: {
         title: function () { return 'Approved test cases'; },
-        subtitle: function () { return AIAE.preview?'Explore case coverage and the Plan review decision.':'The test and UAT cases approved and locked on Requirements. Plan links to them and never changes them.'; },
+        subtitle: function () { return AIAE.preview?'Explore case coverage and the Plan review decision.':'The test and UAT cases approved and locked in Data · Test cases. Plan links to them and never changes them.'; },
         status: function (ctx) { return gate(ctx).status === 'approved' ? 'done' : 'available'; },
         render: renderTests
       }
