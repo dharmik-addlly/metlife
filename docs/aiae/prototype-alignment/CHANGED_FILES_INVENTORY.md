@@ -813,3 +813,8 @@ No backend edits or new staging.
 - `metlife-lead-nurture-aiae/assets/js/model.js`: allow the final Hand over step itself to count as complete for sample tour progress; preserve default chapter behavior and all saved approvals.
 - `metlife-lead-nurture-aiae/dev/handover-experience.test.js`: actual Finish click for both markets; stage/overall completion with open items and recipient review unchanged.
 - Page20 review, handover and Master checklist updated with walkthrough-versus-readiness semantics.
+
+
+## Build code diff restored — 18 November 2026
+
+Under `metlife-lead-nurture-aiae/`: `assets/js/data/build.js` (illustrative reference source: six files), `assets/js/pages/build.js` (diff and full-file code view), `assets/css/pages/build.css` (code view styles), `assets/js/data/tour-steps.js` (T52C narration), `assets/js/load.js` and the HTML pages (cache-busting version), new `dev/build-code-view.test.js`; Markdown: this inventory, `DEVELOPER_HANDOVER.md`, `MASTER_SIGN_OFF_CHECKLIST.md`, `page-18-build-review.md`.

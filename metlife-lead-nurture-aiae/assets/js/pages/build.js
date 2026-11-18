@@ -79,9 +79,71 @@
     var list = c.manifest || [];
     return h`<section class="b18-panel" data-tour="change-cards"><header class="b18-panel__head"><div><span class="b18-kicker">EXACT CANDIDATE / ${ref() ? 'REFERENCE' : 'v' + c.id}</span><h3>Change manifest</h3><p>Each proposed file change retains its task, requirement and case links.</p></div>${flag(list.length + ' proposed')}</header>${list.length ? h`<div class="b18-table-wrap"><table class="b18-table b18-manifest-table"><thead><tr><th>File</th><th>Change</th><th>Task</th><th>Requirement / cases</th></tr></thead><tbody>${list.map(function (m) { return h`<tr><th scope="row"><button class="b18-textbutton" type="button" data-action="build-candidate-file-select" data-path="${m.path}">${m.path}</button></th><td data-label="Change">${flag(m.operation || 'modify', m.operation === 'delete' ? 'amber' : 'blue')}</td><td data-label="Task"><code>${(m.taskIds || [m.taskId]).join(', ')}</code></td><td data-label="Requirement / cases"><span>${(m.requirements || []).join(', ')}</span><small>${(m.caseIds || []).join(', ') || 'No case link recorded'}</small></td></tr>`; })}</tbody></table></div>` : h`<div class="b18-inline-empty">${icon('file-code', 23)}<div><strong>No file changes proposed yet</strong><p>Choose an approved file below, record its source snapshot, then propose the exact change.</p></div></div>`}</section>`;
   }
+  /* ---- code view: a read-only diff and a read-only file view, with line numbers and syntax colour ---- */
+  var OPS = { add: ['Added', 'green'], modify: ['Modified', 'blue'], delete: ['Deleted', 'red'] };
+  function lines(text) { return text === '' || text === null || text === undefined ? [] : String(text).replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n'); }
+  function hl(text, lang) { var w = A.widgets && A.widgets.diff; return w && w.highlight ? U.raw(w.highlight(text, lang || 'python')) : text; }
+  /* Rows of a file change: [{ op:'ctx'|'add'|'del', o:oldNo, n:newNo, text }]. Added and deleted files are whole-file additions or deletions. */
+  function diffRows(f) {
+    var base = f.baseline || {}, prop = f.proposal || {}, out = [], o = 1, n = 1;
+    if (prop.operation === 'delete') return lines(base.content).map(function (x) { return { op: 'del', o: o++, n: '', text: x }; });
+    if (base.absent || prop.operation === 'add') return lines(prop.content).map(function (x) { return { op: 'add', o: '', n: n++, text: x }; });
+    var d = A.widgets && A.widgets.diff;
+    if (!d || !d.ops) return lines(prop.content).map(function (x) { return { op: 'ctx', o: o++, n: n++, text: x }; });
+    var a = d.splitLines(base.content), b = d.splitLines(prop.content), ops = d.ops(base.content, prop.content);
+    if (!ops) { a.forEach(function (x) { out.push({ op: 'del', o: o++, n: '', text: x }); }); b.forEach(function (x) { out.push({ op: 'add', o: '', n: n++, text: x }); }); return out; }
+    ops.forEach(function (op) { out.push({ op: op.t, o: op.a >= 0 ? op.a + 1 : '', n: op.b >= 0 ? op.b + 1 : '', text: op.text }); });
+    if (out.length && out[out.length - 1].op === 'ctx' && out[out.length - 1].text === '') out.pop();
+    return out;
+  }
+  function rowStats(rows) { return rows.reduce(function (s, r) { if (r.op === 'add') s.add++; else if (r.op === 'del') s.del++; return s; }, { add: 0, del: 0 }); }
+  function codeLayout(ctx) { return ctx.params.layout === 'split' ? 'split' : 'unified'; }
+  function codeMode(ctx) { return ctx.params.code === 'file' ? 'file' : 'diff'; }
+  function unifiedTable(rows, lang) {
+    return h`<table class="b18-diff" aria-label="Unified diff"><colgroup><col class="b18-diff__num"><col class="b18-diff__num"><col class="b18-diff__sign"><col></colgroup><tbody>${rows.map(function (r) { return h`<tr data-op="${r.op}"><td class="b18-diff__no" aria-hidden="true">${r.o}</td><td class="b18-diff__no" aria-hidden="true">${r.n}</td><td class="b18-diff__sg"><span class="sr-only">${r.op === 'add' ? 'Added' : r.op === 'del' ? 'Deleted' : 'Unchanged'}</span><span aria-hidden="true">${r.op === 'add' ? '+' : r.op === 'del' ? '−' : ''}</span></td><td class="b18-diff__code"><pre>${hl(r.text, lang)}</pre></td></tr>`; })}</tbody></table>`;
+  }
+  function splitTable(rows, lang) {
+    var pairs = [], i = 0;
+    while (i < rows.length) {
+      if (rows[i].op === 'ctx') { pairs.push([rows[i], rows[i]]); i++; continue; }
+      var dels = [], adds = [];
+      while (i < rows.length && rows[i].op === 'del') dels.push(rows[i++]);
+      while (i < rows.length && rows[i].op === 'add') adds.push(rows[i++]);
+      for (var k = 0; k < Math.max(dels.length, adds.length); k++) pairs.push([dels[k] || null, adds[k] || null]);
+    }
+    var side = function (r, kind) { return r ? h`<td class="b18-diff__no" aria-hidden="true">${kind === 'l' ? r.o : r.n}</td><td class="b18-diff__code" data-op="${r.op}"><pre>${hl(r.text, lang)}</pre></td>` : h`<td class="b18-diff__no"></td><td class="b18-diff__code" data-op="empty"></td>`; };
+    return h`<table class="b18-diff b18-diff--split" aria-label="Split diff"><tbody>${pairs.map(function (p) { return h`<tr>${side(p[0], 'l')}${side(p[1], 'r')}</tr>`; })}</tbody></table>`;
+  }
+  function fileTable(f, lang) {
+    var prop = f.proposal || {}, text = prop.operation === 'delete' ? (f.baseline && f.baseline.content) : (prop.content !== undefined && prop.operation ? prop.content : f.baseline && f.baseline.content), rows = lines(text);
+    return h`<table class="b18-diff b18-diff--file" aria-label="${prop.operation === 'delete' ? 'File to be deleted' : 'Proposed file'}"><colgroup><col class="b18-diff__num"><col></colgroup><tbody>${rows.map(function (x, i) { return h`<tr data-op="ctx"><td class="b18-diff__no" aria-hidden="true">${i + 1}</td><td class="b18-diff__code"><pre>${hl(x, lang)}</pre></td></tr>`; })}</tbody></table>`;
+  }
+  /* What the sample checks said about each reference file, shown beside the code it concerns. */
+  function sampleCheck(ctx, f) {
+    if (!ref()) return '';
+    var stage = demoStage(ctx), failed = stage === 'failure';
+    var map = { 'src/consent/consent_check.py': ['Consent suppression', failed ? 'Sample result · failed in Candidate 01' : 'Sample result · passed in Candidate 02', failed ? 'amber' : 'green'], 'src/contact/send_gate.py': ['Consent suppression', failed ? 'Sample result · failed in Candidate 01' : 'Sample result · passed in Candidate 02', failed ? 'amber' : 'green'], 'src/capture/dedupe.py': ['Duplicate handling', 'Sample result · passed', 'green'], 'src/handoff/priority.py': ['Supplied score', 'Sample result · passed · score unchanged', 'green'] };
+    var m = map[f.path]; return m ? h`<span class="b18-codefoot__check">${icon(m[2] === 'green' ? 'check' : 'alert-circle', 13)}${m[0]}: ${m[1]}</span>` : '';
+  }
+  function codeView(ctx, c, f) {
+    var prop = f.proposal || {}, op = prop.operation || (f.baseline && f.baseline.absent ? 'add' : 'modify'), lang = f.lang || 'python', mode = codeMode(ctx), layout = codeLayout(ctx);
+    var rows = diffRows(f), st = rowStats(rows), tags = OPS[op] || OPS.modify;
+    var affected = (c.manifest || []).filter(function (m) { return m.path === f.path; })[0] || {};
+    var seg = function (key, value, label, on) { return h`<button type="button" class="b18-seg${on ? ' is-on' : ''}" data-action="build-candidate-view-mode" data-key="${key}" data-value="${value}" aria-pressed="${String(on)}">${label}</button>`; };
+    var body = !f.proposal && !f.baseline ? h`<div class="b18-inline-empty"><p>No source is recorded for this file yet.</p></div>` : mode === 'file' ? fileTable(f, lang) : layout === 'split' ? splitTable(rows, lang) : unifiedTable(rows, lang);
+    return h`<div class="b18-code" data-tour="diff" data-code-mode="${mode}"><div class="b18-code__bar"><div class="b18-code__path"><span class="b18-status" data-tone="${tags[1]}">${tags[0]}</span><code>${f.path}</code>${mode === 'diff' ? h`<span class="b18-code__stat"><b class="is-add">+${st.add}</b><b class="is-del">−${st.del}</b></span>` : h`<span class="b18-muted">${op === 'delete' ? 'Current file, proposed for deletion' : 'Proposed file'} · ${lines(op === 'delete' ? f.baseline.content : prop.content || (f.baseline && f.baseline.content)).length} lines</span>`}</div>
+      <div class="b18-code__tools"><span class="b18-segs" role="group" aria-label="Code view">${seg('code', 'diff', 'Changes', mode === 'diff')}${seg('code', 'file', 'Full file', mode === 'file')}</span>${mode === 'diff' ? h`<span class="b18-segs" role="group" aria-label="Diff layout">${seg('layout', 'unified', 'Unified', layout === 'unified')}${seg('layout', 'split', 'Split', layout === 'split')}</span>` : ''}</div></div>
+      <div class="b18-code__scroll" tabindex="0" role="region" aria-label="${mode === 'file' ? 'Proposed file' : 'Code changes'} for ${f.path}">${body}</div>
+      <div class="b18-codefoot"><span>${icon('link', 13)}Task ${(f.taskIds || []).join(', ')}${(affected.requirements || []).length ? ' · ' + affected.requirements.join(', ') : ''}</span>${sampleCheck(ctx, f)}<span class="b18-muted">${ref() ? 'Illustrative code · read only · not applied to any repository' : f.baseline && f.baseline.hash ? 'Baseline ' + String(f.baseline.hash).slice(0, 14) + '…' : 'No baseline recorded'}</span></div></div>`;
+  }
   function fileInspector(ctx, c) {
     var list = files(c), f = selected(ctx, c), editable = canEdit(ctx, c);
-    return h`<section class="b18-panel b18-inspector" data-tour="code-editor" aria-label="Candidate source and patch inspector"><header class="b18-panel__head"><div><span class="b18-kicker">SOURCE / PROPOSAL</span><h3>File inspector</h3><p>Review the captured source beside the proposed result.</p></div>${flag(ref() ? 'Read-only example' : 'Local snapshots')}</header><div class="b18-inspector__layout"><nav class="b18-files" aria-label="Permitted files">${list.map(function (file) { return h`<button type="button" class="b18-file${f && f.path === file.path ? ' is-active' : ''}" data-action="build-candidate-file-select" data-path="${file.path}" aria-pressed="${!!f && f.path === file.path}">${icon('file-code', 16)}<span><strong>${file.path}</strong><small>${file.proposal ? 'Patch proposed' : file.baseline ? 'Source recorded' : 'Source needed'}</small></span>${file.proposal ? icon('edit', 13) : ''}</button>`; })}</nav><div class="b18-inspector__content">${f ? h`<div class="b18-inspector__toolbar"><div><strong>${f.path}</strong><small>${(f.taskIds || []).join(', ')}</small></div><div class="b18-actions">${button(f.baseline ? 'Update source snapshot' : 'Record source snapshot', 'build-candidate-source', { data: { path: f.path }, icon: 'file', disabled: !editable, disabledReason: ref() ? 'Read-only reference preview.' : model().inputReasons(ctx.sys)[0] })}${button('Propose patch', 'build-candidate-patch', { data: { path: f.path }, variant: 'primary', icon: 'edit', disabled: !editable || !f.baseline, disabledReason: ref() ? 'Read-only reference preview.' : !f.baseline ? 'Record the exact source snapshot first.' : model().inputReasons(ctx.sys)[0] })}</div></div><div class="b18-code-pair" data-tour="diff"><section><header><strong>Recorded source</strong>${f.baseline ? hash(f.baseline.hash) : flag('Source needed', 'amber')}</header><pre tabindex="0" aria-label="Recorded source code">${f.baseline ? f.baseline.absent ? '// Explicitly recorded as a new file: no source bytes.' : f.baseline.content : '// Capture the source bytes or explicitly declare this a new file.'}</pre><footer>${f.baseline ? f.baseline.reference || 'Source reference recorded' : 'No baseline recorded'}</footer></section><section><header><strong>Proposed result</strong>${f.proposal ? flag(f.proposal.operation, 'blue') : flag('No patch')}</header><pre tabindex="0" aria-label="Proposed file content">${f.proposal ? f.proposal.operation === 'delete' ? '// Proposed deletion. The captured source is preserved in history.' : f.proposal.content : '// No change proposed for this file.'}</pre><footer>${f.proposal ? 'Proposed by ' + who(f.proposal.by) + ' · ' + f.proposal.reason : 'Changes stay proposals; no repository files are written.'}</footer></section></div>` : h`<div class="b18-inline-empty"><p>No permitted files are present in this Plan version. Return to Plan to record file boundaries.</p></div>`}</div></div></section>`;
+    var tot = list.reduce(function (s, x) { var r = rowStats(diffRows(x)); s.add += r.add; s.del += r.del; return s; }, { add: 0, del: 0 });
+    var item = function (file) {
+      var op = (file.proposal && file.proposal.operation) || '', rs = rowStats(diffRows(file)), tags = OPS[op];
+      return h`<button type="button" class="b18-file${f && f.path === file.path ? ' is-active' : ''}" data-action="build-candidate-file-select" data-path="${file.path}" aria-pressed="${String(!!f && f.path === file.path)}">${icon('file-code', 16)}<span><strong>${file.path}</strong><small>${tags ? tags[0] : file.baseline ? 'Source recorded' : 'Source needed'}${file.proposal ? ' · +' + rs.add + ' −' + rs.del : ''}</small></span></button>`;
+    };
+    return h`<section class="b18-panel b18-inspector" data-tour="code-editor" aria-label="Candidate code changes"><header class="b18-panel__head"><div><span class="b18-kicker">CODE / CHANGES</span><h3>Code changes</h3><p>${U.plural(list.length, 'file')} changed · <b class="b18-add">+${tot.add}</b> <b class="b18-del">−${tot.del}</b>. Read the proposed lines beside the code they replace, or open the full file.</p></div>${flag(ref() ? 'Read-only example' : 'Local snapshots')}</header><div class="b18-inspector__layout"><nav class="b18-files" aria-label="Changed files">${list.map(item)}</nav><div class="b18-inspector__content">${f ? h`<div class="b18-inspector__toolbar"><div><strong>${f.path}</strong><small>${(f.taskIds || []).join(', ')}</small></div><div class="b18-actions">${button(f.baseline ? 'Update source snapshot' : 'Record source snapshot', 'build-candidate-source', { data: { path: f.path }, icon: 'file', disabled: !editable, disabledReason: ref() ? 'Read-only reference preview.' : model().inputReasons(ctx.sys)[0] })}${button('Propose patch', 'build-candidate-patch', { data: { path: f.path }, variant: 'primary', icon: 'edit', disabled: !editable || !f.baseline, disabledReason: ref() ? 'Read-only reference preview.' : !f.baseline ? 'Record the exact source snapshot first.' : model().inputReasons(ctx.sys)[0] })}</div></div>${codeView(ctx, c, f)}` : h`<div class="b18-inline-empty"><p>No permitted files are present in this Plan version. Return to Plan to record file boundaries.</p></div>`}</div></div></section>`;
   }
   function protection(ctx) { if(ref())return demoCorrection(ctx); return h`<section class="b18-protection" data-tour="ai-finding"><span>${icon('lock', 22)}</span><div><h3>Human changes stay protected</h3><p>A proposed patch must match its captured baseline hash. If source bytes or approved inputs change, refresh and review the proposal again. A later candidate preserves the earlier version; it never silently overwrites a human edit.</p></div></section>`; }
   function candidateReview(ctx, c) {
@@ -154,6 +216,7 @@
       'build-candidate-retry-view': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
       'build-candidate-prepare': function (ctx) { var options = model().options(ctx.sys); var result = syncMutation(ctx, 'Prepare Build candidate', function (sys) { return model().prepare(sys, options); }); toast(result, 'The Plan-bound candidate is ready for source review.'); },
       'build-candidate-file-select': function (ctx, el) { ctx.nav.setView('changes', { file: el.dataset.path }); },
+      'build-candidate-view-mode': function (ctx, el) { var o = {}; o[el.dataset.key === 'layout' ? 'layout' : 'code'] = el.dataset.value; ctx.nav.setView('changes', o); },
       'build-candidate-task-view': function (ctx, el) { taskSheet(ctx, el.dataset.id); },
       'build-candidate-source': function (ctx, el) { sourceSheet(ctx, el.dataset.path); },
       'build-candidate-patch': function (ctx, el) { patchSheet(ctx, el.dataset.path); },

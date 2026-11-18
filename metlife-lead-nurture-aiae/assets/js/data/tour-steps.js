@@ -480,14 +480,14 @@
     {
       id: 'T52', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', params: hero('changes', 'build.review', { tab: 'code' }),
       highlight: 'diff', title: 'The code itself',
-      narration: 'For reviewers who want the detail, the diff with comments.',
+      narration: 'For reviewers who want the detail, the proposed change is shown as a diff: added lines in green, deleted lines in red, with line numbers and syntax colour. Each file is tied to its task and requirements. The code is illustrative, read only and not applied to any repository.',
       notes: [],
       feedback: ['P23 Code review']
     },
     {
-      id: 'T52C', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor' }),
-      highlight: 'code-editor', title: 'Inspect source and proposal',
-      narration: 'Compare the recorded source snapshot with the proposed file content. Saved work records SHA-256 hashes and an explicit operation against an approved task and file boundary.',
+      id: 'T52C', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review'),
+      highlight: 'code-editor', title: 'Review the code changes',
+      narration: 'Each proposed file is shown as a diff: added lines in green, deleted lines in red, with line numbers and syntax colour. The file list marks every file as added, modified or deleted, and Full file opens the proposed file read only. The code is illustrative, tied to its task and requirements, and never applied to a repository.',
       notes: [],
       feedback: ['P23 Code review']
     },

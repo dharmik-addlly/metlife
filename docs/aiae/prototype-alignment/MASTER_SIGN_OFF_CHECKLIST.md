@@ -325,3 +325,9 @@ This does not accept the package, record a signature, approve a gate, close an o
 Regression checks exercise the actual Finish control in Japan and India, verifying closed panel, stage/overall 100%, unchanged project data and open items, and pending recipient-review wording. No backend changes or staging commands.
 
 Finish-progress verification: existing Handover/retirement checks **11/11** and the new actual-Finish regression **1/1** passed. Static checker 0 errors/0 warnings; whitespace check clean. Staged-index digest `6a7b9e1519654ae8f2532f0e80f8104ad48e12c282d3704f01b70f17645d1561` is unchanged from this task entry. No new staging.
+
+
+### Build code diff restored — 18 November 2026
+
+- [x] **Reference Build shows file and line diffs (prototype only):** added, modified and deleted files with line numbers, additions/deletions and a read-only full-file view, linked to tasks, requirements and sample checks; illustrative code never recomputes the supplied priority score. See the [Page 18 note](page-18-build-review.md#code-diff-restored-in-the-reference-build--18-november-2026).
+- [ ] Still open: selected-version diffs of real generated candidates with stale-baseline refresh, and actual test results linked to the diff (deferred; no execution in this prototype).

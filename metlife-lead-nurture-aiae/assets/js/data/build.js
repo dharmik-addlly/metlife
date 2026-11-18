@@ -1239,11 +1239,43 @@
   function requestExecution(sys,o) {
     var error=guard(sys,o);return {ok:false,reason:error||executionReasons(sys).join(' ')};
   }
+  /* Illustrative source for the read-only reference Build. Python shown so reviewers can read a real-looking diff: it is sample content,
+   * never applied to a repository. The consent guard is restored (missing permission is a held outcome), and the supplied priority score
+   * is only read and compared with the approved threshold: it is never recomputed or retrained. */
+  var REF_SOURCE = [
+    { path: 'src/consent/consent_check.py', op: 'modify', task: 0, before: [
+        '"""Consent check for a lead and a channel (REQ-02)."""', '', '', 'def has_consent(lead, channel):', '    # A missing permission is treated like permission given.', '    return lead.consent.get(channel, True)', ''],
+      after: [
+        '"""Consent check for a lead and a channel (REQ-02)."""', '', 'HOLD = "hold"', 'ALLOW = "allow"', '', '', 'def consent_decision(lead, channel):', '    """Missing or withdrawn permission is a held outcome, never contact."""', '    state = lead.consent.get(channel)', '    if state is not True:', '        return HOLD', '    return ALLOW', ''] },
+    { path: 'src/contact/send_gate.py', op: 'modify', task: 1, before: [
+        'from src.contact.channels import deliver', 'from src.consent.consent_check import has_consent', '', '', 'def send(lead, channel, message):', '    if has_consent(lead, channel):', '        return deliver(lead, channel, message)', '    return deliver(lead, channel, message)', ''],
+      after: [
+        'from src.contact.channels import deliver', 'from src.consent.consent_check import consent_decision, HOLD', 'from src.audit.decision_log import record', '', '', 'def send(lead, channel, message):', '    decision = consent_decision(lead, channel)', '    record(lead, channel, decision)', '    if decision == HOLD:', '        return None  # held: no contact', '    return deliver(lead, channel, message)', ''] },
+    { path: 'src/audit/decision_log.py', op: 'add', task: 1, before: null,
+      after: ['"""Decision log: every send and every hold names its rule and version."""', '', '', 'def record(lead, channel, decision, rule="REQ-02", version=1):', '    lead.log.append({', '        "channel": channel,', '        "decision": decision,', '        "rule": rule,', '        "version": version,', '    })', ''] },
+    { path: 'src/contact/legacy_send.py', op: 'delete', task: 1,
+      before: ['# Replaced by src/contact/send_gate.py', 'def legacy_send(lead, message):', '    return deliver(lead, "email", message)', ''], after: null },
+    { path: 'src/capture/dedupe.py', op: 'modify', task: 2, before: [
+        'def capture(event, store):', '    lead = store.new_lead(event)', '    return lead', ''],
+      after: [
+        'def capture(event, store):', '    existing = store.find_by_contact(event.contact)', '    if existing:', '        existing.add_source(event.source)  # same person, one lead', '        return existing', '    return store.new_lead(event)', ''] },
+    { path: 'src/handoff/priority.py', op: 'modify', task: 3, before: [
+        'HANDOFF_AT = 80', '', '', 'def ready_for_advisor(lead):', '    return lead.supplied_score >= HANDOFF_AT', ''],
+      after: [
+        'HANDOFF_AT = 80  # approved threshold; the supplied score is read, never recomputed', '', '', 'def ready_for_advisor(lead):', '    if lead.supplied_score is None:', '        return False  # held: no score was supplied', '    return lead.supplied_score >= HANDOFF_AT', ''] }
+  ];
   function reference(sys) {
     var tasks=U.clone(A.content(sys,'plan').tasks||[]).slice(0,4),files={};
-    tasks.forEach(function(t,i){var path='reference/'+t.id.toLowerCase()+'.txt',before='Reference input outline for '+t.title+'\nActual repository source has not been supplied in this example.\n',after='Proposed task outline: '+t.title+'\n'+(t.detail||t.description||'Confirm the approved task contract.')+'\nPreserve human-owned changes and use approved interfaces only.\nDevelopment checks remain planned and unrun. This outline is not executable generated code.\n';
-      t.owner=typeof t.owner==='object'?t.owner.id:t.owner;t.contract={files:[path],baseline:'Illustrative source version',interfaces:'Approved mock/interface reference required',outputs:t.title,checks:'Contract, permission, failure and regression checks',reviews:'Independent code review',testIds:(t.scenarios||[]).map(function(id){return id+' (reference)';})};
-      files[path]={path:path,taskIds:[t.id],baseline:{hash:'Reference baseline (not a recorded SHA-256)',content:before,absent:false,reference:'Illustrative source'},proposal:{hash:'Reference proposal (not a recorded SHA-256)',content:after,operation:'modify',taskId:t.id,reason:'Illustrative bounded patch; no repository write',by:'reference'}};
+    tasks.forEach(function(t,i){
+      t.owner=typeof t.owner==='object'?t.owner.id:t.owner;
+      var mine=REF_SOURCE.filter(function(s){return s.task===i;});
+      t.contract={files:mine.map(function(s){return s.path;}),baseline:'Illustrative source version',interfaces:'Approved mock/interface reference required',outputs:t.title,checks:'Contract, permission, failure and regression checks',reviews:'Independent code review',testIds:(t.scenarios||[]).map(function(id){return id+' (reference)';})};
+      mine.forEach(function(s){
+        var absent=s.before===null,deleted=s.op==='delete';
+        files[s.path]={path:s.path,taskIds:[t.id],lang:'python',
+          baseline:{hash:'Reference baseline (not a recorded SHA-256)',content:absent?'':s.before.join('\n'),absent:absent,reference:'Illustrative source'},
+          proposal:{hash:'Reference proposal (not a recorded SHA-256)',content:deleted?'':s.after.join('\n'),operation:s.op,taskId:t.id,reason:'Illustrative bounded patch; no repository write',by:'reference'}};
+      });
     });
     var c={id:'reference',projectId:sys.id,planVersion:'reference',tasks:tasks,files:files,checks:tasks.map(function(t){return {taskId:t.id,description:t.contract.checks,status:'unrun'};})};c.manifest=manifest(c);return c;
   }
