@@ -97,4 +97,5 @@ def response(value: GitHubConnection | None, enabled: bool) -> GitHubConnectionR
         base_sha=value.base_sha,
         status=value.status,
         access_revision=value.access_revision,
+        auth_type=value.auth_type,
     )

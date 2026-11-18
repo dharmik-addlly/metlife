@@ -114,6 +114,8 @@ async def review_comments(
 
 def required_roles(artifact_kind: str) -> tuple[RoleKey, ...]:
     """Return the roles required to approve roles."""
+    if artifact_kind == "build_candidate":
+        return (RoleKey.TECHNICAL_OWNER, RoleKey.QA_LEAD)
     if artifact_kind == "context_package":
         return (RoleKey.DATA_OWNER,)
     if artifact_kind == "requirement_baseline":
@@ -138,12 +140,17 @@ def deliverable_inputs(artifact_kind: str) -> tuple[str, ...]:
     )
     if artifact_kind == "test_case_baseline":
         return design
-    if artifact_kind in {"implementation_plan", "html_prototype"}:
+    if artifact_kind in {"implementation_plan", "html_prototype", "build_candidate"}:
         return (
             "context_package",
             *design,
             "test_case_baseline",
-            *(("implementation_plan",) if artifact_kind == "html_prototype" else ()),
+            *(
+                ("implementation_plan",)
+                if artifact_kind in {"html_prototype", "build_candidate"}
+                else ()
+            ),
+            *(("html_prototype",) if artifact_kind == "build_candidate" else ()),
         )
     return ()
 
@@ -151,6 +158,7 @@ def deliverable_inputs(artifact_kind: str) -> tuple[str, ...]:
 def deliverable_stage(artifact_kind: str) -> LifecycleStage:
     """Select the owning stage for a generated baseline, plan or prototype."""
     return {
+        "build_candidate": LifecycleStage.BUILD,
         "requirement_baseline": LifecycleStage.REQUIREMENTS,
         "implementation_plan": LifecycleStage.PLANNING,
         "html_prototype": LifecycleStage.SOLUTION_DESIGN,

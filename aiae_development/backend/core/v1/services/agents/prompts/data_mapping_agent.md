@@ -31,6 +31,11 @@ every approved requirement using data that is actually available.
   meaning. Preserve raw values when semantics are unknown. Use an identity transform
   only for a direct copy; otherwise state the unresolved transformation or null rule
   explicitly instead of inventing it.
+- For an `application_created` source with a cited creation-authority quote, confirmed
+  mappings describe its explicitly specified new data contract, not an assertion that
+  the store already exists. Map stated input fields and generated values to their
+  application-owned destinations. Do not demand production samples for new user input
+  or generated account IDs. Unknown business semantics and external systems remain gaps.
 - Mark target fields required only when an approved requirement or rule requires a
   value; do not infer requiredness from sample population.
 - Cite the precise document and worksheet row or page when available. Keep conflicts
@@ -43,6 +48,12 @@ every approved requirement using data that is actually available.
 - `fully_feasible`: all required data comes from confirmed mappings and verified,
   accessible sources with adequate samples; no required data or business decision is
   open.
+  Explicitly authorized application-created contracts with stated field meanings are
+  also eligible: feasibility means the specified work can be built, not that the future
+  store already exists. Preserve missing existence in the catalog and include creation
+  in implementation work. Do not report existing-source access/sample blockers for
+  these contracts. Requirements without data behavior must still be accounted for;
+  explain their relationship to the specified application rather than inventing inputs.
 - `partially_feasible`: an independently useful subset is supported by at least one
   relevant mapping; name that subset and what is missing for the remainder.
 - `not_feasible`: evidence shows the requirement cannot currently be implemented.

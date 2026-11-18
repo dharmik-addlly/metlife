@@ -1,0 +1,184 @@
+"""Validate configured projects and native test reports across application stacks.
+
+Profile commands define the tools; this module checks their observable artifacts and
+counts executed JUnit cases instead of trusting model-written pass claims.
+"""
+
+import base64
+import hashlib
+import json
+from pathlib import PurePosixPath
+from xml.etree.ElementTree import ParseError
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
+
+from core.v1.services.build.schemas import BuildProject, VerificationSuite
+from model.api.v1.build_runtime import BuildRuntimeProfile
+
+
+class NativeReportError(ValueError):
+    """Keep partial real test results when a component report is missing or invalid."""
+
+    def __init__(
+        self, message: str, summary: dict[str, int], reports: dict[str, str]
+    ) -> None:
+        """Retain diagnostics without allowing incomplete evidence to pass."""
+        super().__init__(message)
+        self.summary, self.reports = summary, reports
+
+
+def profile_hash(profile: BuildRuntimeProfile) -> str:
+    """Bind execution and revisions to the exact operator-supplied configuration."""
+    return hashlib.sha256(profile.model_dump_json().encode()).hexdigest()
+
+
+def validate_native_project(
+    project: BuildProject, profile: BuildRuntimeProfile
+) -> None:
+    """Require the selected stack's manifests and developer test conventions."""
+    paths = {file.path for file in project.files}
+    issues = []
+    if project.runtime_id != profile.id:
+        issues.append(
+            f"Use runtime_id={profile.id}; the selected profile cannot change."
+        )
+    if not {"README.md", *profile.required_files} <= paths:
+        missing = sorted({"README.md", *profile.required_files} - paths)
+        issues.append(f"Required profile files missing: {missing}")
+    if not any(
+        PurePosixPath(path).match(pattern)
+        for path in paths
+        for pattern in profile.developer_test_globs
+    ):
+        issues.append(
+            "Include real developer tests matching these profile paths: "
+            + str(profile.developer_test_globs)
+        )
+    if issues:
+        raise ValueError("\n".join(issues))
+
+
+def validate_native_suite(
+    suite: VerificationSuite, profile: BuildRuntimeProfile
+) -> set[str]:
+    """Keep native test identities explicit before freezing the acceptance files."""
+    names = {case.test_name for case in suite.cases}
+    issues = []
+    if len(names) != len(suite.cases):
+        issues.append("Acceptance test names must be unique in native reports.")
+    source = "\n".join(file.content for file in suite.files)
+    missing = sorted(name for name in names if name not in source)
+    if missing:
+        issues.append(
+            "Each native acceptance test name must appear in test source. "
+            f"Missing exact executable names: {missing}"
+        )
+    paths = {file.path for file in suite.files}
+    marker = "${VERIFICATION}/"
+    for command in profile.commands:
+        if command.stage != "acceptance":
+            continue
+        for argument in command.argv:
+            prefix, separator, target = argument.partition(marker)
+            if not separator or (prefix and not prefix.endswith("=")):
+                continue
+            target = target.rstrip("/")
+            if not any(
+                PurePosixPath(path).full_match(target) or path.startswith(target + "/")
+                for path in paths
+            ):
+                issues.append(
+                    "Protected verification files must match the selected acceptance "
+                    f"command target: {target}. Current files: {sorted(paths)}"
+                )
+    if issues:
+        raise ValueError("\n".join(issues))
+    return names
+
+
+def native_reports(log: str) -> dict[str, str]:
+    """Preserve available diagnostics even when a later component never executes."""
+    records = {}
+    for line in log.splitlines():
+        if line.startswith("AIAE_NATIVE_REPORT="):
+            value = json.loads(line.partition("=")[2])
+            if not isinstance(value, dict) or any(
+                not isinstance(value.get(key), str)
+                for key in ("kind", "path", "content")
+            ):
+                raise ValueError("Malformed native report record.")
+            key = (value["kind"], value["path"])
+            if key[0] + "/" + key[1] in records:
+                raise ValueError("Duplicate native report evidence.")
+            raw = base64.b64decode(value["content"], validate=True)
+            if len(raw) > 120_000:
+                raise ValueError("Native test report exceeds the evidence limit.")
+            records[key[0] + "/" + key[1]] = raw.decode("utf-8")
+    return records
+
+
+def native_evidence(
+    log: str, suite: VerificationSuite, profile: BuildRuntimeProfile
+) -> tuple[dict[str, int], dict[str, str]]:
+    """Parse all required component reports and require every frozen QA case."""
+    records = native_reports(log)
+    totals = dict(tests_run=0, failures=0, errors=0, skipped=0)
+    saved, acceptance_names = {}, set()
+    problems = []
+    for kind, paths in (
+        ("developer", profile.developer_reports),
+        ("acceptance", profile.acceptance_reports),
+    ):
+        for path in paths:
+            if kind + "/" + path not in records:
+                problems.append(f"Missing native {kind} report: {path}")
+                continue
+            raw = records[kind + "/" + path].encode("utf-8")
+            if len(raw) > 120_000:
+                raise ValueError("Native test report exceeds the evidence limit.")
+            try:
+                tree = fromstring(raw)
+            except (ParseError, DefusedXmlException) as error:
+                problems.append("Invalid or unsafe JUnit XML: " + str(error))
+                continue
+            if tree.tag not in {"testsuite", "testsuites"}:
+                problems.append("Expected JUnit testsuite/testsuites root.")
+                continue
+            cases = list(tree.iter("testcase"))
+            if not cases:
+                problems.append("Native test suite executed zero test cases.")
+                continue
+            if kind == "acceptance":
+                acceptance_names.update(case.get("name") for case in cases)
+            saved[kind + "/" + path] = raw.decode("utf-8")
+            totals["tests_run"] += len(cases)
+            for field, tag in (
+                ("failures", "failure"),
+                ("errors", "error"),
+                ("skipped", "skipped"),
+            ):
+                totals[field] += sum(1 for _ in tree.iter(tag))
+    if not {case.test_name for case in suite.cases} <= acceptance_names:
+        problems.append("Native reports did not execute every frozen acceptance case.")
+    if problems:
+        totals["errors"] += 1
+        raise NativeReportError("; ".join(problems), totals, records)
+    return totals, saved
+
+
+def failed_acceptance_names(records: dict[str, str]) -> list[str]:
+    """Read assertion failures; malformed XML and collection errors prove nothing."""
+    names = []
+    for path, raw in records.items():
+        if not path.startswith("acceptance/"):
+            continue
+        try:
+            names.extend(
+                case.get("name", "")
+                for case in fromstring(raw).iter("testcase")
+                if case.find("failure") is not None
+            )
+        except ParseError, DefusedXmlException:
+            continue
+    return names

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
 
+from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import SettingsConfigDict
 
@@ -21,6 +22,8 @@ class GitHubConfig(BaseSettingsWrapper):
     model_config = SettingsConfigDict(hide_input_in_errors=True, env_ignore_empty=True)
     APP_ENVIRONMENT: str = "development"
     GITHUB_ENABLED: bool = False
+    GITHUB_PAT_ENABLED: bool = False
+    GITHUB_TOKEN_ENCRYPTION_KEY: SecretStr | None = None
     GITHUB_APP_ID: int | None = Field(default=None, gt=0)
     GITHUB_APP_SLUG: str | None = Field(default=None, pattern=r"^[a-z0-9-]+$")
     GITHUB_CLIENT_ID: str | None = None
@@ -38,6 +41,15 @@ class GitHubConfig(BaseSettingsWrapper):
     @model_validator(mode="after")
     def validate_enabled(self) -> Self:
         """Fail closed when enabled settings or redirect destinations are unsafe."""
+        if self.GITHUB_PAT_ENABLED:
+            if not self.GITHUB_TOKEN_ENCRYPTION_KEY:
+                raise ValueError(
+                    "PAT connections require a server token encryption key."
+                )
+            try:
+                Fernet(self.GITHUB_TOKEN_ENCRYPTION_KEY.get_secret_value().encode())
+            except (ValueError, TypeError) as error:
+                raise ValueError("Invalid GitHub token encryption key.") from error
         if not self.GITHUB_ENABLED:
             return self
         required = (

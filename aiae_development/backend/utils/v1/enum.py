@@ -11,6 +11,7 @@ class AuthMode(StrEnum):
     """List the supported values for auth mode."""
 
     DEVELOPMENT = "development"
+    PASSWORD = "password"
     ENTRA = "entra"
 
 

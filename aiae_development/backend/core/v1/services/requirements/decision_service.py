@@ -143,7 +143,7 @@ class RequirementsDecisionService:
                 and ApprovalStatus(item.status) is ApprovalStatus.PENDING
             ]
             if request.decision is ContextDecision.REQUEST_CHANGES:
-                if artifact_kind != "html_prototype":
+                if artifact_kind not in {"html_prototype", "build_candidate"}:
                     await set_item_status(
                         session,
                         version_id,
@@ -155,7 +155,7 @@ class RequirementsDecisionService:
                     session, conversation_id, principal.user_id, request.comment or ""
                 )
             elif not remaining:
-                if artifact_kind != "html_prototype":
+                if artifact_kind not in {"html_prototype", "build_candidate"}:
                     await set_item_status(
                         session,
                         version_id,
@@ -174,6 +174,7 @@ class RequirementsDecisionService:
                         "test_case_baseline": LifecycleStage.PLANNING,
                         "implementation_plan": LifecycleStage.SOLUTION_DESIGN,
                         "html_prototype": LifecycleStage.BUILD,
+                        "build_candidate": LifecycleStage.TEST,
                     }[artifact_kind]
                     system.current_stage = next_stage
                     conversation.stage_key = next_stage
@@ -182,6 +183,7 @@ class RequirementsDecisionService:
                         "test_case_baseline": "Design/tests approved for planning.",
                         "implementation_plan": "Task plan approved for prototype.",
                         "html_prototype": "HTML prototype approved for build.",
+                        "build_candidate": "Application build approved for testing.",
                     }[artifact_kind]
                     conversation.resolved_at = now
                     session.add(

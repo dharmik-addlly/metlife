@@ -31,6 +31,7 @@ _SAFE_UPDATE_KEYS = {
     "remaining_roles",
     "requirement_baseline_artifact_id",
     "test_case_baseline_artifact_id",
+    "build_artifact_id",
     "prototype_artifact_id",
     "implementation_plan_artifact_id",
     "data_design_artifact_id",
@@ -128,6 +129,16 @@ class AgentEventFormatter:
                 names.append("requirements_completed")
             elif node == "test_cases_agent":
                 names.append("test_cases_completed")
+            elif node == "build_agent":
+                names.append("build_completed")
+                if phase == "build_revision":
+                    names.append("build_checks_failed")
+            elif node == "build_decision_gate":
+                names.append("build_approval_recorded")
+                if phase == "build_revision":
+                    names.append("build_revision_requested")
+                elif phase == "completed":
+                    names.append("workflow_completed")
             elif (planning_events := planning_update_events(node, value)) is not None:
                 names.extend(planning_events)
             elif (prototype_events := prototype_update_events(node, value)) is not None:
@@ -180,6 +191,8 @@ class AgentEventFormatter:
                 return "waiting_for_test_case_approval"
             if value.get("kind") == "planning_decision":
                 return "waiting_for_planning_approval"
+            if value.get("kind") == "build_decision":
+                return "waiting_for_build_approval"
             if value.get("kind") == "prototype_decision":
                 return "waiting_for_prototype_approval"
             if event := data_design_interrupt(value):

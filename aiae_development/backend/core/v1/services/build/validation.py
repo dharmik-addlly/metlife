@@ -1,0 +1,240 @@
+"""Validate evidence manifests and coverage before generating or running a build.
+
+These checks enforce approval identities, paths and coverage. They do not invent an
+application, implement business rules or treat the model's own assertions as evidence.
+"""
+
+import ast
+import hashlib
+import re
+from pathlib import Path
+
+from core.v1.services.build.native_contract import (
+    validate_native_project,
+    validate_native_suite,
+)
+from core.v1.services.build.schemas import (
+    BuildBundle,
+    BuildProject,
+    ProjectFile,
+    VerificationSuite,
+)
+from core.v1.services.build.verification_integrity import reject_placeholder_assertions
+from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.prototype.preview import render_preview
+from core.v1.services.prototype.schemas import PrototypeBundle, PrototypeInput
+from core.v1.services.requirements.evidence_service import ApprovedEvidence
+from model.api.v1.build_runtime import BuildRuntimeProfile
+from utils.v1.errors import ConflictError
+
+
+def source_contract(evidence: ApprovedEvidence) -> tuple[PlanningBundle, set[str]]:
+    """Require the exact same approved baseline in the plan and prototype."""
+    rows = (evidence, *evidence.additional)
+    sources = {r.source.category: r.source.content for r in rows}
+    plan = PlanningBundle.model_validate_json(sources["implementation_plan"])
+    prototype = PrototypeBundle.model_validate_json(sources["html_prototype"])
+    actual = {
+        (r.artifact_id, r.object_id, r.source.category, r.checksum_sha256) for r in rows
+    }
+    for bundle, excluded in (
+        (plan, {"implementation_plan", "html_prototype"}),
+        (prototype, {"html_prototype"}),
+    ):
+        expected = {
+            (i.artifact_id, i.object_id, i.kind, i.checksum_sha256)
+            for i in bundle.inputs
+        }
+        if expected != {i for i in actual if i[2] not in excluded}:
+            raise ConflictError("Build inputs differ from the approved plan/prototype.")
+    if (
+        plan.plan.open_decisions
+        or prototype.plan.open_decisions
+        or any(
+            t.readiness != "ready" or t.blockers or t.open_decisions
+            for t in plan.plan.tasks
+        )
+        or any(s.open_decisions for s in prototype.plan.screens)
+        or any(c.disposition == "blocked" for c in prototype.plan.coverage)
+    ):
+        raise ConflictError("Resolve approved-plan/prototype blockers before Build.")
+    cases = set(re.findall(r"\bTC-[0-9]{3,}\b", sources["test_case_baseline"]))
+    if not cases:
+        raise ConflictError("Build requires identifiable baseline test cases.")
+    return plan, cases
+
+
+def previous_build(evidence: ApprovedEvidence) -> BuildBundle | None:
+    """Preserve frozen verification when revising the same approved input set."""
+    if evidence.prior is None:
+        return None
+    previous = BuildBundle.model_validate_json(evidence.prior.source.content)
+    actual = {
+        (r.artifact_id, r.object_id, r.source.category, r.checksum_sha256)
+        for r in (evidence, *evidence.additional)
+    }
+    saved = {
+        (i.artifact_id, i.object_id, i.kind, i.checksum_sha256) for i in previous.inputs
+    }
+    return previous if actual == saved else None
+
+
+def validate_files(files: list[ProjectFile]) -> None:
+    """Reject duplicate names, prefix collisions and oversized combined source."""
+    names = [f.path.casefold() for f in files]
+    if (
+        len(names) != len(set(names))
+        or sum(len(f.content.encode()) for f in files) > 750_000
+    ):
+        raise ValueError("Duplicate paths or excessive project size.")
+    if any(b.startswith(a + "/") for a in names for b in names):
+        raise ValueError("A file cannot also be a parent directory.")
+
+
+def validate_project(
+    project: BuildProject,
+    plan: PlanningBundle,
+    profile: BuildRuntimeProfile | None = None,
+) -> None:
+    """Require real files for every approved task without accepting new task IDs."""
+    validate_files(project.files)
+    paths = {f.path for f in project.files}
+    issues = []
+    if profile:
+        try:
+            validate_native_project(project, profile)
+        except ValueError as error:
+            issues.append(str(error))
+    elif project.runtime_id != "python-stdlib":
+        raise ValueError(
+            "Project runtime_id differs from the selected builtin profile."
+        )
+    elif not {"app.py", "README.md"}.issubset(paths):
+        raise ValueError("Build requires app.py and README.md.")
+    if not profile and not any(re.search(r"(^|/)test_\w+\.py$", p) for p in paths):
+        raise ValueError("Build requires executable developer tests.")
+    tasks = {t.task_id: set(t.requirement_ids) for t in plan.plan.tasks}
+    if len(project.tasks) != len(tasks) or {t.task_id for t in project.tasks} != set(
+        tasks
+    ):
+        issues.append(
+            "Preserve every approved task and its exact requirement IDs: " + str(tasks)
+        )
+    for task in project.tasks:
+        if task.task_id not in tasks:
+            continue
+        if (
+            set(task.requirement_ids) != tasks[task.task_id]
+            or not set(task.paths) <= paths
+        ):
+            issues.append(
+                f"{task.task_id}: task requirements or source paths do not match."
+            )
+    if issues:
+        raise ValueError("\n".join(issues))
+
+
+def reuse_approved_preview(
+    project: BuildProject, evidence: ApprovedEvidence
+) -> BuildProject:
+    """Attach the canonical preview instead of asking the coder to redraw it."""
+    source = next(
+        row.source
+        for row in evidence.additional
+        if row.source.category == "html_prototype"
+    )
+    prototype = PrototypeBundle.model_validate_json(source.content)
+    if not prototype.plan.screens:
+        return project.model_copy(
+            update={
+                "files": [
+                    file for file in project.files if file.path != "prototype.html"
+                ]
+            }
+        )
+    preview = ProjectFile(
+        path="prototype.html",
+        content=render_preview(
+            prototype, notice="Approved prototype · simulated interactions"
+        ),
+    )
+    files = [file for file in project.files if file.path != preview.path]
+    return project.model_copy(update={"files": [*files, preview]})
+
+
+def validate_suite(
+    suite: VerificationSuite,
+    cases: set[str],
+    requirements: set[str],
+    profile: BuildRuntimeProfile | None = None,
+) -> None:
+    """Verify independent tests have assertions for all original baseline IDs."""
+    validate_files(suite.files)
+    reject_placeholder_assertions(suite.files)
+    methods = validate_native_suite(suite, profile) if profile else set()
+    for file in () if profile else suite.files:
+        if "/" in file.path or not re.fullmatch(r"test_\w+\.py", file.path):
+            raise ValueError("Verification accepts only top-level test_*.py files.")
+        for node in ast.walk(ast.parse(file.content)):
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                if not any(
+                    isinstance(n, ast.Assert)
+                    or (
+                        isinstance(n, ast.Call)
+                        and isinstance(n.func, ast.Attribute)
+                        and n.func.attr.startswith("assert")
+                    )
+                    for n in ast.walk(node)
+                ):
+                    raise ValueError("An independent test has no assertion.")
+                methods.add(node.name)
+    if len(suite.cases) != len(cases) or {c.test_id for c in suite.cases} != cases:
+        raise ValueError("Independent verification must cover every baseline case.")
+    for case in suite.cases:
+        if (
+            case.test_name not in methods
+            or not set(case.requirement_ids) <= requirements
+        ):
+            raise ValueError(
+                "Verification case references an unknown test/requirement."
+            )
+
+
+def files_hash(files: list[ProjectFile]) -> str:
+    """Hash paths and bytes to bind real results to an exact source snapshot."""
+    digest = hashlib.sha256()
+    for file in sorted(files, key=lambda f: f.path):
+        digest.update(file.path.encode() + b"\0" + file.content.encode() + b"\0")
+        if file.executable:
+            digest.update(b"executable\0")
+    return digest.hexdigest()
+
+
+def executor_identity() -> str:
+    """Bind reused execution evidence to the actual trusted checker implementation."""
+    root = Path(__file__).parent
+    digest = hashlib.sha256()
+    for name in (
+        "runner.py",
+        "check_harness.py",
+        "development.py",
+        "profile_runner.py",
+        "profile_harness.py",
+        "native_contract.py",
+        "container_process.py",
+    ):
+        digest.update(name.encode() + b"\0" + (root / name).read_bytes())
+    return digest.hexdigest()
+
+
+def input_manifest(evidence: ApprovedEvidence) -> list[PrototypeInput]:
+    """Preserve the immutable input identities used by every generated candidate."""
+    return [
+        PrototypeInput(
+            artifact_id=r.artifact_id,
+            object_id=r.object_id,
+            kind=r.source.category,
+            checksum_sha256=r.checksum_sha256,
+        )
+        for r in (evidence, *evidence.additional)
+    ]

@@ -456,9 +456,18 @@ class DataDesignGenerationService:
             ready_sources = {
                 item["source_id"]
                 for item in catalog_sources
-                if item["existence"] == "verified"
-                and item["access"] == "available"
-                and item["sample_data"] in {"available", "not_applicable"}
+                if (
+                    item["existence"] == "verified"
+                    and item["access"] == "available"
+                    and item["sample_data"] in {"available", "not_applicable"}
+                )
+                or (
+                    item.get("origin") == "application_created"
+                    and item.get("creation_authority")
+                    and all(
+                        field["availability"] != "unknown" for field in item["fields"]
+                    )
+                )
             }
             return DataDesignRenderer.mapping(
                 output, source_fields, requirement_ids, ready_sources

@@ -1,0 +1,497 @@
+"""Exercise failure routing, interrupted recovery and real sensitivity boundaries."""
+
+import hashlib
+import json
+import unittest
+from dataclasses import replace
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+from zipfile import ZipFile
+
+from config.v1.build_config import BuildConfig
+from core.v1.services.build.checkpoint import discard_completed_workspace
+from core.v1.services.build.drafting import draft_build
+from core.v1.services.build.editing import ProjectRepair, apply_repair
+from core.v1.services.build.model_generation import BuildProvider
+from core.v1.services.build.reader import BuildReader
+from core.v1.services.build.runtime_selection import initial_request
+from core.v1.services.build.schemas import (
+    BuildBundle,
+    BuildCheck,
+    BuildDiagnosis,
+    ProjectFile,
+)
+from core.v1.services.build.verification_integrity import validate_case_links
+from core.v1.services.build.verification_strength import (
+    VerificationChallenge,
+    VerificationChallenges,
+    assess_verification,
+)
+from model.api.v1.code_change import CodeReviewAssessment
+from tests.agent_stream_results import _agent_result
+from tests.build_fixture import build_evidence
+from tests.build_runtime_fixture import LegacyBuildProvider
+from tests.test_build import project, verification
+from utils.v1.errors import ProviderUnavailableError
+
+
+def check(*, passed=True, names=()):
+    return BuildCheck(
+        runtime_id="python-stdlib",
+        attempt=0,
+        project_sha256="source",
+        verification_sha256="qa",
+        image_id="sha256:test",
+        exit_code=0 if passed else 1,
+        timed_out=False,
+        tests_run=1,
+        failures=0 if passed else 1,
+        errors=0,
+        skipped=0,
+        log="actual diagnostic",
+        latency_ms=1,
+        failed_test_names=list(names),
+    )
+
+
+class IntegrityTests(unittest.TestCase):
+    def test_delivery_preserves_bytes_while_qa_uses_manifests_and_mutation_diffs(self):
+        source = project()
+        source.files.append(
+            ProjectFile(path="run.sh", content="#!/bin/sh\n", executable=True)
+        )
+        mutant = source.model_copy(deep=True)
+        mutant.files[0].content += "\n# mutation without final newline"
+        bundle = BuildBundle(
+            prompt_version="fixture",
+            inputs=[],
+            status="checks_failed",
+            project=source,
+            verification=verification(),
+            checks=[check(passed=False)],
+            model_calls=0,
+            latency_ms=1,
+            workspace_key="fixture",
+            verification_experiments=[
+                dict(
+                    title="fault",
+                    expected_test_ids=["TC-001"],
+                    mutant=mutant,
+                    check=check(passed=False),
+                    detected=True,
+                )
+            ],
+        )
+        before = bundle.model_dump_json()
+        with ZipFile(BytesIO(BuildReader.source_zip(bundle))) as archive:
+            self.assertEqual(
+                set(archive.namelist()),
+                {"project/" + f.path for f in source.files} | {"build-summary.json"},
+            )
+            for file in source.files:
+                self.assertEqual(
+                    archive.read("project/" + file.path), file.content.encode()
+                )
+            self.assertEqual(
+                (archive.getinfo("project/run.sh").external_attr >> 16) & 0o777, 0o755
+            )
+            self.assertEqual(
+                json.loads(archive.read("build-summary.json"))["status"],
+                "checks_failed",
+            )
+        with ZipFile(BytesIO(BuildReader.qa_zip(bundle))) as archive:
+            for file in bundle.verification.files:
+                self.assertEqual(
+                    archive.read("verification/" + file.path), file.content.encode()
+                )
+            data = json.loads(archive.read("build-evidence.json"))
+            self.assertNotIn("files", data["project"])
+            self.assertNotIn("files", data["verification"])
+            self.assertNotIn("files", data["verification_experiments"][0]["mutant"])
+            self.assertEqual(
+                data["source_manifest"][0]["sha256"],
+                hashlib.sha256(source.files[0].content.encode()).hexdigest(),
+            )
+            self.assertIn(
+                "+\n+# mutation without final newline\n\\ No newline at end of file\n",
+                archive.read("mutations/0.patch").decode(),
+            )
+        self.assertEqual(bundle.model_dump_json(), before)
+
+    def test_ownership_cannot_silently_ignore_malformed_or_duplicate_cases(self):
+        source = next(
+            r.source
+            for r in build_evidence().additional
+            if r.source.category == "test_case_baseline"
+        )
+        validate_case_links(verification(), (source,))
+        for text in (
+            "## TC-001\nNo ownership",
+            "TC-001: REQ-001: X\nTC-001: REQ-001: X",
+            "TC-001: REQ-002: wrong",
+            "unparsed TC-001: REQ-001: X",
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                validate_case_links(verification(), (replace(source, content=text),))
+
+    def test_rename_updates_links_and_delete_requires_valid_replacement_paths(self):
+        before = project()
+        renamed = apply_repair(
+            before, ProjectRepair(rename_files={"app.py": "server.py"})
+        )
+        self.assertEqual(renamed.tasks[0].paths, ["server.py"])
+        self.assertEqual(before.tasks[0].paths, ["app.py"])
+        with self.assertRaises(ValueError):
+            apply_repair(before, ProjectRepair(delete_files=["app.py"]))
+        with self.assertRaises(ValueError):
+            apply_repair(
+                before,
+                ProjectRepair(rename_files={"app.py": "../verification/evil.py"}),
+            )
+        updated = apply_repair(
+            before,
+            ProjectRepair(
+                delete_files=["README.md"], limitations=["Setup documentation removed"]
+            ),
+        )
+        self.assertNotIn("README.md", {f.path for f in updated.files})
+
+
+class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_schema_error_gets_bounded_feedback_but_quota_is_not_retried(
+        self,
+    ):
+        from core.v1.services.build.model_generation import generate_checked
+
+        invalid = ProviderUnavailableError("provider_invalid_response")
+        invalid.detail = "Correct environment_plan: fixed profiles require null."
+        provider = SimpleNamespace(
+            generate=AsyncMock(side_effect=[invalid, _agent_result(project(), "valid")])
+        )
+        result = await generate_checked(
+            provider,
+            replace(initial_request(build_evidence()), response_schema=type(project())),
+            lambda value: None,
+        )
+        self.assertEqual(result, project())
+        self.assertIn(
+            "fixed profiles", provider.generate.call_args.args[0].messages[-1].text
+        )
+        quota = SimpleNamespace(
+            generate=AsyncMock(
+                side_effect=ProviderUnavailableError("provider_rate_limit")
+            )
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            await generate_checked(
+                quota, initial_request(build_evidence()), lambda value: None
+            )
+        self.assertEqual(quota.generate.await_count, 1)
+
+    async def test_interrupted_review_resumes_without_regenerating_source_or_checks(
+        self,
+    ):
+        evidence = build_evidence()
+        first = LegacyBuildProvider(
+            [_agent_result(verification(), "qa"), _agent_result(project(), "code")]
+        )
+        second = LegacyBuildProvider(
+            [
+                _agent_result(
+                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                )
+            ]
+        )
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.drafting.image_identity",
+                AsyncMock(return_value="sha256:test"),
+            ),
+            patch(
+                "core.v1.services.build.drafting.DockerBuildRunner.check",
+                AsyncMock(return_value=check()),
+            ) as execute,
+        ):
+            settings = BuildConfig(
+                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                AIAE_BUILD_ROOT=Path(tmp),
+                AIAE_BUILD_VERIFICATION_PROBES=0,
+            )
+            with self.assertRaises(IndexError):
+                await draft_build(first, evidence, settings)
+            self.assertEqual(len(list((Path(tmp) / "resume").glob("*.json"))), 1)
+            result = await draft_build(second, evidence, settings)
+            self.assertEqual(result.output.status, "checks_passed")
+            self.assertEqual(execute.await_count, 1)
+            self.assertEqual(
+                [r.response_schema.__name__ for r in second.requests],
+                ["BuildRuntimeSelection", "CodeReviewAssessment"],
+            )
+            self.assertTrue(
+                any(c.status == "failed" for c in result.output.model_requests)
+            )
+            self.assertEqual(len(list((Path(tmp) / "resume").glob("*.json"))), 0)
+            # Only the exact completed snapshot can be removed after persistence.
+            workspace = Path(tmp) / result.output.workspace_key
+            other = Path(tmp) / "customer-project"
+            other.mkdir()
+            earlier_revision = result.output.model_copy(
+                update={
+                    "checks": [
+                        *result.output.checks,
+                        result.output.checks[0].model_copy(
+                            update={"project_sha256": "earlier"}
+                        ),
+                    ]
+                }
+            )
+            self.assertFalse(discard_completed_workspace(Path(tmp), earlier_revision))
+            self.assertFalse(
+                discard_completed_workspace(
+                    Path(tmp),
+                    result.output.model_copy(
+                        update={"workspace_key": "../customer-project"}
+                    ),
+                )
+            )
+            pending = Path(tmp) / "resume/pending.json"
+            pending.write_text(
+                json.dumps({"workspace_key": result.output.workspace_key})
+            )
+            self.assertFalse(discard_completed_workspace(Path(tmp), result.output))
+            pending.write_text("invalid checkpoint")
+            self.assertFalse(discard_completed_workspace(Path(tmp), result.output))
+            pending.unlink()
+            self.assertFalse(
+                discard_completed_workspace(
+                    Path(tmp),
+                    result.output.model_copy(
+                        update={"latency_ms": result.output.latency_ms + 1}
+                    ),
+                )
+            )
+            saved = workspace / "build.json"
+            original = saved.read_bytes()
+            saved.unlink()
+            target = other / "build.json"
+            target.write_bytes(original)
+            saved.symlink_to(target)
+            self.assertFalse(discard_completed_workspace(Path(tmp), result.output))
+            saved.unlink()
+            saved.write_bytes(original)
+            self.assertTrue(discard_completed_workspace(Path(tmp), result.output))
+            self.assertFalse(workspace.exists())
+            self.assertTrue(target.exists())
+
+    async def test_test_or_environment_failures_stop_without_editing_application(self):
+        for kind in ("verification", "environment", "unknown"):
+            provider = LegacyBuildProvider(
+                [_agent_result(verification(), "qa"), _agent_result(project(), "code")]
+            )
+            diagnosis = BuildDiagnosis(
+                category=kind,
+                explanation="Not an application defect",
+                evidence="Actual diagnostic",
+                affected_paths=["verification/test_http.py"]
+                if kind == "verification"
+                else [],
+            )
+            with (
+                self.subTest(kind=kind),
+                TemporaryDirectory() as tmp,
+                patch(
+                    "core.v1.services.build.drafting.image_identity",
+                    AsyncMock(return_value="sha256:test"),
+                ),
+                patch(
+                    "core.v1.services.build.drafting.DockerBuildRunner.check",
+                    AsyncMock(return_value=check(passed=False)),
+                ),
+                patch(
+                    "core.v1.services.build.drafting.diagnose_failure",
+                    AsyncMock(return_value=diagnosis),
+                ),
+            ):
+                result = await draft_build(
+                    provider,
+                    build_evidence(),
+                    BuildConfig(
+                        AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                        AIAE_BUILD_ROOT=Path(tmp),
+                        AIAE_BUILD_VERIFICATION_PROBES=0,
+                    ),
+                )
+                self.assertEqual(result.output.status, "checks_failed")
+                self.assertTrue(result.output.blocking_reason.startswith(kind))
+                self.assertNotIn(
+                    ProjectRepair, [r.response_schema for r in provider.requests]
+                )
+
+    async def test_transient_retry_reuses_source_even_with_zero_source_repairs(self):
+        provider = LegacyBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(project(), "code"),
+                _agent_result(
+                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                ),
+            ]
+        )
+        diagnosis = BuildDiagnosis(
+            category="transient",
+            explanation="Temporary browser crash",
+            evidence="SIGSEGV in browser process",
+            affected_paths=[],
+        )
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.drafting.image_identity",
+                AsyncMock(return_value="sha256:test"),
+            ),
+            patch(
+                "core.v1.services.build.drafting.DockerBuildRunner.check",
+                AsyncMock(side_effect=[check(passed=False), check()]),
+            ) as execute,
+            patch(
+                "core.v1.services.build.drafting.diagnose_failure",
+                AsyncMock(return_value=diagnosis),
+            ),
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                    AIAE_BUILD_ROOT=Path(tmp),
+                    AIAE_BUILD_REPAIRS=0,
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+            self.assertEqual(result.output.status, "checks_passed")
+            self.assertEqual(execute.await_count, 2)
+            self.assertEqual(
+                execute.call_args_list[0].args[0], execute.call_args_list[1].args[0]
+            )
+
+    async def test_failed_provider_requests_are_metered(self):
+        provider = BuildProvider(
+            SimpleNamespace(generate=AsyncMock(side_effect=RuntimeError("quota"))), []
+        )
+        with self.assertRaises(RuntimeError):
+            await provider.generate(initial_request(build_evidence()))
+        self.assertEqual(provider.calls[0].status, "failed")
+
+
+class SensitivityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_inconclusive_design_gets_one_retry_but_surviving_fault_does_not(
+        self,
+    ):
+        plan = VerificationChallenges(
+            experiments=[
+                dict(
+                    title="Wrong status",
+                    expected_test_ids=["TC-001"],
+                    edits=[dict(path="app.py", old_text="200 OK", new_text="500 OK")],
+                )
+            ]
+        )
+        for first, expected, runs in (
+            (check(passed=False), True, 2),
+            (check(), False, 1),
+        ):
+            provider = SimpleNamespace(
+                generate=AsyncMock(return_value=_agent_result(plan, "design"))
+            )
+            runner = SimpleNamespace(
+                check=AsyncMock(
+                    side_effect=[first, check(passed=False, names=["test_home"])]
+                )
+            )
+            with self.subTest(runs=runs), TemporaryDirectory() as tmp:
+                result = await assess_verification(
+                    provider,
+                    initial_request(build_evidence()),
+                    project(),
+                    verification(),
+                    runner,
+                    Path(tmp),
+                    1,
+                )
+                self.assertEqual(result[0].detected, expected)
+                self.assertEqual(len(result[0].trials), runs)
+                self.assertEqual(runner.check.await_count, runs)
+
+    async def test_only_mapped_acceptance_assertions_count_and_baseline_is_unchanged(
+        self,
+    ):
+        plan = VerificationChallenges(
+            experiments=[
+                VerificationChallenge(
+                    title="Wrong status",
+                    expected_test_ids=["TC-001"],
+                    edits=[dict(path="app.py", old_text="200 OK", new_text="500 OK")],
+                )
+            ]
+        )
+        for names, expected in (
+            (["test_home"], True),
+            (["test_developer"], False),
+            ([], False),
+        ):
+            provider = SimpleNamespace(
+                generate=AsyncMock(return_value=_agent_result(plan, "mutation"))
+            )
+            runner = SimpleNamespace(
+                check=AsyncMock(return_value=check(passed=False, names=names))
+            )
+            baseline = project()
+            with self.subTest(names=names), TemporaryDirectory() as tmp:
+                result = await assess_verification(
+                    provider,
+                    initial_request(build_evidence()),
+                    baseline,
+                    verification(),
+                    runner,
+                    Path(tmp),
+                    1,
+                )
+                self.assertEqual(result[0].detected, expected)
+                self.assertIn("200 OK", baseline.files[0].content)
+                self.assertIn("500 OK", runner.check.call_args.args[0].files[0].content)
+
+    async def test_mutation_cannot_modify_test_sources(self):
+        plan = VerificationChallenges(
+            experiments=[
+                VerificationChallenge(
+                    title="Bad mutation",
+                    expected_test_ids=["TC-001"],
+                    edits=[
+                        dict(
+                            path="tests/test_smoke.py",
+                            old_text="200 OK",
+                            new_text="500 OK",
+                        )
+                    ],
+                )
+            ]
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(plan, "bad"))
+        )
+        runner = SimpleNamespace(check=AsyncMock())
+        with TemporaryDirectory() as tmp, self.assertRaises(ProviderUnavailableError):
+            await assess_verification(
+                provider,
+                initial_request(build_evidence()),
+                project(),
+                verification(),
+                runner,
+                Path(tmp),
+                1,
+            )
+        runner.check.assert_not_awaited()

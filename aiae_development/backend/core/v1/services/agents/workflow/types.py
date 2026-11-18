@@ -20,6 +20,8 @@ WORKFLOW_STARTED_EVENTS = {
     "revise_test_cases": "test_cases_revision_started",
     "start_data_design": "data_sources_started",
     "revise_data_design": "data_design_revision_started",
+    "start_build": "build_started",
+    "revise_build": "build_revision_started",
     "start_planning": "planning_started",
     "revise_planning": "planning_revision_started",
     "start_prototype": "prototype_started",

@@ -4,11 +4,12 @@ Authorization starts and finishes under the existing AIAE principal. Provider
 callbacks exchange credentials only inside the backend and return opaque flow IDs.
 """
 
+import re
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
 class GitHubConnectResponse(BaseModel):
@@ -66,3 +67,25 @@ class GitHubConnectionResponse(BaseModel):
     base_sha: str | None = None
     status: str = "not_connected"
     access_revision: int | None = None
+    auth_type: Literal["app", "pat"] | None = None
+    pat_enabled: bool = False
+    app_enabled: bool = False
+
+
+class GitHubPATRequest(BaseModel):
+    """Receive a fine-grained token once for one explicit project repository."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    token: SecretStr = Field(min_length=20, max_length=512)
+    repository_full_name: str = Field(
+        pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", max_length=255
+    )
+    base_branch: Literal["development"] = "development"
+
+    @field_validator("token")
+    @classmethod
+    def fine_grained_token(cls, value: SecretStr) -> SecretStr:
+        """Reject classic tokens and malformed credentials without echoing secrets."""
+        if not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", value.get_secret_value()):
+            raise ValueError("Use a fine-grained GitHub personal access token.")
+        return value

@@ -9,6 +9,11 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from model.api.v1.build import (
+    DecideBuildAction,
+    ReviseBuildAction,
+    StartBuildAction,
+)
 from model.api.v1.build_code import (
     BuildCodeAction,
     CodeRunControlAction,
@@ -250,6 +255,9 @@ AgentStreamRequest = Annotated[
     | StartDataDesignAction
     | DecideDataDesignAction
     | ReviseDataDesignAction
+    | StartBuildAction
+    | DecideBuildAction
+    | ReviseBuildAction
     | StartPlanningAction
     | DecidePlanningAction
     | RevisePlanningAction

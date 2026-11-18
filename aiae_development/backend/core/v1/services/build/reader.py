@@ -1,0 +1,106 @@
+"""Read source bundles and export Git-free applications as ZIP archives.
+
+The shared reader enforces system visibility and verifies stored bytes. Export uses
+saved source snapshots rather than trusting a client path or mutable worker folder.
+"""
+
+import hashlib
+import json
+from difflib import unified_diff
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from core.v1.services.build.schemas import BuildBundle, ProjectFile
+from core.v1.services.requirements.artifact_reader import ReviewedArtifactReader
+
+
+class BuildReader(ReviewedArtifactReader[BuildBundle]):
+    """Expose versioned build source and real execution evidence."""
+
+    artifact_kind = "build_candidate"
+    schema = BuildBundle
+
+    @staticmethod
+    def source_zip(bundle: BuildBundle) -> bytes:
+        """Deliver application files without duplicating source inside QA records."""
+        summary = {
+            "status": bundle.status,
+            "blocking_reason": bundle.blocking_reason,
+            "runtime_id": bundle.project.runtime_id,
+            "source_manifest": BuildReader._manifest(bundle.project.files),
+            "checks": [
+                check.model_dump(exclude={"log", "test_reports", "command_results"})
+                for check in bundle.checks
+            ],
+            "qa_download": "qa.zip",
+        }
+        return BuildReader._zip(
+            [
+                ("project/" + f.path, f.content, f.executable)
+                for f in bundle.project.files
+            ]
+            + [("build-summary.json", json.dumps(summary, indent=2), False)]
+        )
+
+    @staticmethod
+    def qa_zip(bundle: BuildBundle) -> bytes:
+        """Preserve verification and diagnostics with source hashes and mutant diffs."""
+        evidence = bundle.model_dump(
+            mode="json",
+            exclude={
+                "project": {"files"},
+                "verification": {"files"},
+                "verification_experiments": {"__all__": {"mutant": {"files"}}},
+            },
+        )
+        evidence["source_manifest"] = BuildReader._manifest(bundle.project.files)
+        files = [
+            ("verification/" + f.path, f.content, f.executable)
+            for f in bundle.verification.files
+        ]
+        baseline = {f.path: f.content for f in bundle.project.files}
+        for index, experiment in enumerate(bundle.verification_experiments):
+            mutant = {f.path: f.content for f in experiment.mutant.files}
+            patch = "".join(
+                line
+                if line.endswith("\n")
+                else line + "\n\\ No newline at end of file\n"
+                for path in sorted(baseline.keys() | mutant.keys())
+                for line in unified_diff(
+                    baseline.get(path, "").splitlines(keepends=True),
+                    mutant.get(path, "").splitlines(keepends=True),
+                    fromfile="project/" + path,
+                    tofile="mutant/" + path,
+                )
+            )
+            files.append((f"mutations/{index}.patch", patch, False))
+            evidence["verification_experiments"][index]["source_manifest"] = (
+                BuildReader._manifest(experiment.mutant.files)
+            )
+        files.append(("build-evidence.json", json.dumps(evidence, indent=2), False))
+        return BuildReader._zip(files)
+
+    @staticmethod
+    def _manifest(files: list[ProjectFile]) -> list[dict]:
+        """Identify exact source bytes and executable modes without embedding code."""
+        return [
+            {
+                "path": file.path,
+                "sha256": hashlib.sha256(file.content.encode()).hexdigest(),
+                "executable": file.executable,
+            }
+            for file in files
+        ]
+
+    @staticmethod
+    def _zip(files: list[tuple[str, str, bool]]) -> bytes:
+        """Preserve source bytes and executable permissions in either download."""
+        output = BytesIO()
+        with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
+            for path, content, executable in files:
+                entry = ZipInfo(path)
+                entry.create_system = 3
+                entry.compress_type = ZIP_DEFLATED
+                entry.external_attr = (0o100755 if executable else 0o100644) << 16
+                archive.writestr(entry, content)
+        return output.getvalue()

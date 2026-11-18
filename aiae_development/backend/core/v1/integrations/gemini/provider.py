@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import GeminiConfig
 from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
+from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult, AISource
 from utils.v1.errors import ProviderUnavailableError
 
@@ -172,7 +173,10 @@ class GeminiAIProvider:
                 client, request, contents
             )
 
-            async def send(cached_content: str | None) -> GeminiResponse:
+            async def send(
+                cached_content: str | None,
+                schema: type[BaseModel] | dict | None = None,
+            ) -> GeminiResponse:
                 """Send one request with an optional explicit evidence cache."""
                 return await client.aio.models.generate_content(
                     model=request.model,
@@ -184,7 +188,7 @@ class GeminiAIProvider:
                         cached_content=cached_content,
                         max_output_tokens=request.max_output_tokens,
                         response_mime_type="application/json",
-                        response_schema=request.response_schema,
+                        response_schema=schema or request.response_schema,
                         thinking_config=types.ThinkingConfig(
                             thinking_level=self._thinking_level(request.thinking_level)
                         ),
@@ -192,12 +196,23 @@ class GeminiAIProvider:
                 )
 
             try:
-                response = await send(cache_name)
+                try:
+                    response = await send(cache_name)
+                except genai_errors.APIError as exc:
+                    if not cache_name or exc.code not in {400, 403, 404}:
+                        raise
+                    self._prompt_cache.invalidate(cache_name)
+                    response = await send(None)
             except genai_errors.APIError as exc:
-                if not cache_name or exc.code not in {400, 403, 404}:
+                if exc.code != 400 or not (
+                    schema := compact_schema(request.response_schema)
+                ):
                     raise
-                self._prompt_cache.invalidate(cache_name)
-                response = await send(None)
+                logger.info(
+                    "Retrying Gemini with compact schema=%s",
+                    request.response_schema.__name__,
+                )
+                response = await send(None, schema)
             output = self._validate_output(response, request.response_schema)
         except (DefaultCredentialsError, RefreshError) as exc:
             self._raise_unavailable("provider_authentication", exc)

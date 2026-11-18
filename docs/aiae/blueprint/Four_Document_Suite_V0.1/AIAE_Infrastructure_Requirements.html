@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1" name="viewport"/><title>AIAE Lead Management POC · Infrastructure Requirements · V0.2</title><style>
+<html lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1" name="viewport"><title>AIAE · Infrastructure Requirements · V0.2 · Revised 17 November 2026</title><style>
 :root{--ink:#103f59;--muted:#486779;--navy:#103f59;--blue:#087abd;--line:#cbdde7;
 --wash:#f1f8f5;--head:#e5f1f7}
 *{box-sizing:border-box}
@@ -7324,8 +7324,386 @@ html body #document > section.page[data-part-code="B"]:not(#oos-a):not(#oos-b):n
 
 html body #document > section.page[data-part-code="B"]:not(#oos-a):not(#oos-b):not(#oos-c):not(#oos-d):not(#oos-e):not(#oos-f):not(#oos-g)#OOS-PRD-business-scope .oos-register-table tbody :is(th,td) {padding-top:2mm!important;padding-bottom:2mm!important}
 html body #document > section.page[data-part-code="B"]:not(#oos-a):not(#oos-b):not(#oos-c):not(#oos-d):not(#oos-e):not(#oos-f):not(#oos-g)#OOS-PRD-business-scope .oos-register-table .oos-permitted {margin-top:1mm!important;padding-top:1mm!important}
-</style></head><body><main class="blueprint-v24" id="document"><section class="page regional-edition suite-page master-page clean-reading-page blueprint-unified-page layout-appendix-index" data-custom-contents="true" data-design-template="story" data-page="1" data-part-code="A" data-part-label="Infrastructure Requirements" id="INFRA-appendix">
+</style><style id="gantt-scenario-integration-styles">
+@page ganttScenario {size:A4 landscape;margin:0;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > .gantt-scenario-page {page:ganttScenario!important;width:297mm!important;height:210mm!important;min-height:210mm!important;max-height:210mm!important;padding:18mm 17mm 15mm!important;box-sizing:border-box!important;background:#fff!important;overflow:visible!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > :is(.gantt-scenario-page,.gantt-summary-page,.gantt-milestone-detail) {
+ & .content {position:static!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:4mm 0 0!important;overflow:visible!important;font:10pt/1.4 Inter,"Segoe UI",Arial,sans-serif!important;color:#244b61!important;}
+ & .content > .gantt-kicker {font-size:8.5pt!important;line-height:1.3!important;letter-spacing:.06em!important;text-transform:uppercase!important;color:#087abd!important;margin:0 0 2mm!important;padding:0!important;}
+ & .content > h1 {font-size:22pt!important;line-height:1.14!important;letter-spacing:-.025em!important;color:#103f59!important;margin:0 0 3mm!important;padding:0!important;border:0!important;}
+ & .content > h1::after {display:none!important;}
+ & .content p {font-size:10pt!important;line-height:1.4!important;margin:0 0 3mm!important;color:#244b61!important;}
+ & .content a {color:#0875ad!important;}
+ & .ph {position:absolute!important;top:7mm!important;left:17mm!important;right:17mm!important;height:9mm!important;}
+ & .pf {position:absolute!important;top:auto!important;bottom:14mm!important;left:17mm!important;right:17mm!important;height:7mm!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > .gantt-scenario-page {
+ & .content > h1 {font-size:20pt!important;margin-bottom:2mm!important;}
+ & .content > .intro {font-size:9pt!important;line-height:1.3!important;margin:0 0 2.5mm!important;}
+ & .gantt-facts {display:grid!important;grid-template-columns:1fr 1fr 1fr!important;gap:5mm!important;margin:0 0 2mm!important;padding:2mm 0!important;border-block:1px solid #cfdee7!important;}
+ & .gantt-facts small {display:block!important;font-size:8.2pt!important;line-height:1.25!important;color:#486779!important;margin:0 0 .5mm!important;}
+ & .gantt-facts strong {display:block!important;font-size:12pt!important;line-height:1.2!important;color:#103f59!important;}
+ & .gantt-legend {display:flex!important;gap:7mm!important;align-items:center!important;margin:0 0 1.5mm!important;font-size:8.5pt!important;line-height:1.25!important;}
+ & .gantt-legend > span {display:flex;align-items:center;gap:1.7mm;}
+ & .gantt-legend .key {display:inline-block;width:5mm;height:2.2mm;background:#087abd;}
+ & .gantt-legend .dependency {background:#087e79;}
+ & .gantt-legend .milestone {width:2.2mm;background:#103f59;transform:rotate(45deg);}
+ & .gantt-legend .weekend {background:#e9eef2;border:1px solid #cad5dd;}
+ & .gantt-chart {margin:0!important;padding:0!important;overflow:visible!important;}
+ & .gantt-chart svg {display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important;font-family:Inter,"Segoe UI",Arial,sans-serif!important;}
+ & .gantt-notes {margin:1mm 0 0!important;padding:1.5mm 0 0!important;border-top:1px solid #cfdee7!important;}
+ & .gantt-notes p {font-size:8.5pt!important;line-height:1.3!important;margin:0 0 1mm!important;}
+ & .pf {bottom:8mm!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > :is(.gantt-summary-page,.gantt-milestone-detail) {page:portrait!important;width:210mm!important;height:297mm!important;min-height:297mm!important;max-height:297mm!important;padding:25mm 17mm 20mm!important;box-sizing:border-box!important;background:#fff!important;overflow:visible!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > .gantt-summary-page {
+ & .scenario-table {width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;margin:4mm 0!important;background:#fff!important;border:0!important;}
+ & .scenario-table :is(th,td) {font-size:10pt!important;line-height:1.4!important;vertical-align:top!important;text-align:left!important;padding:3mm 2.5mm!important;background:#fff!important;color:#244b61!important;border:0!important;border-bottom:1px solid #d4e2e9!important;overflow-wrap:normal!important;}
+ & .scenario-table thead th {font-size:9pt!important;color:#fff!important;background:#103f59!important;}
+ & .scenario-table :is(th,td):first-child {width:53%!important;}
+ & .scenario-table :is(th,td):not(:first-child) {width:23.5%!important;}
+ & .scenario-table tbody th {font-weight:600!important;color:#103f59!important;}
+ & .scenario-table tbody td:last-child {background:#f1f7f4!important;}
+ & .scenario-table small {display:block!important;font-size:8.5pt!important;line-height:1.3!important;color:#486779!important;margin-top:1mm!important;}
+ & .scenario-table thead small {color:#fff!important;}
+ & .scenario-table .handover :is(th,td) {border-top:1px solid #8fb4a7!important;font-weight:700!important;}
+ & .gantt-summary-note {margin:4mm 0!important;padding:3mm 3.5mm!important;border-left:.7mm solid #087abd!important;background:#f0f7fa!important;}
+ & .gantt-summary-note p {font-size:9.5pt!important;margin:0 0 2mm!important;}
+ & .gantt-summary-note p:last-child {margin:0!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > .gantt-milestone-detail {
+ & .ed-rail {display:flex!important;flex-direction:column!important;gap:0!important;list-style:none!important;margin:4mm 0!important;padding:0!important;}
+ & .ed-rail > li {display:grid!important;grid-template-columns:8mm minmax(0,1fr)!important;gap:3.5mm!important;position:relative!important;padding:0 0 4mm!important;margin:0!important;background:none!important;border:0!important;}
+ & .ed-rail > li::before {content:''!important;position:absolute;left:3.85mm;top:8mm;bottom:0;width:.35mm;background:#c7dce6;}
+ & .ed-rail > li:last-child::before {display:none!important;}
+ & .ed-step-number {display:grid!important;place-items:center!important;width:8mm!important;height:8mm!important;font-size:9pt!important;font-weight:700!important;color:#087abd!important;background:#e7f2f8!important;border-radius:50%!important;}
+ & .ed-step-copy {padding:1mm 0 0!important;}
+ & .ed-step-copy h3 {font-size:11.5pt!important;line-height:1.25!important;margin:0 0 1.5mm!important;color:#103f59!important;}
+ & .ed-step-body {font-size:10pt!important;line-height:1.43!important;color:#244b61!important;}
+ & .ed-step-body :is(span,p,div) {font:inherit!important;color:inherit!important;letter-spacing:normal!important;}
+ & .suite-note > b {color:#103f59!important;}
+ & .ed-clause {font:inherit!important;color:inherit!important;display:block;margin-top:1.5mm;}
+ & :is(.suite-note,.blueprint-card-group) {margin:3mm 0!important;}
+ & .suite-note {padding:3mm!important;border:0!important;border-left:.7mm solid #087abd!important;background:#f0f7fa!important;}
+ & .suite-note p {font-size:9.5pt!important;margin:1mm 0 0!important;}
+ & .blueprint-card-group {display:grid!important;grid-template-columns:1fr 1fr!important;gap:4mm!important;}
+ & .blueprint-content-card {padding:3mm!important;border:0!important;border-top:.6mm solid #b5d1e1!important;background:#f5f9fb!important;border-radius:0!important;box-shadow:none!important;}
+ & .blueprint-content-card h2 {font-size:11pt!important;margin:0 0 2mm!important;color:#103f59!important;}
+ & .blueprint-content-card p {font-size:9.7pt!important;margin:0!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > #BRD-contents .gantt-toc-range {display:inline-flex!important;align-items:baseline!important;justify-content:flex-end!important;gap:1mm!important;white-space:nowrap!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > #BRD-contents .gantt-toc-range .ref-page {display:inline!important;width:auto!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > #BRD-contents .v24-toc-row {padding-top:1.7mm!important;padding-bottom:1.7mm!important;font-size:10pt!important;line-height:1.35!important;}
+@media print {html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override) > .page {box-shadow:none!important;}}
+</style><style id="enterprise-complete-editorial">/* Content-led editorial layouts. Existing covers, contents and page-160 composition remain intact. */
+@media print {
+ html,body,html body main#document {background:#fff!important;background-image:none!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8) > .ed-page {
+ height:297mm!important;min-height:297mm!important;max-height:297mm!important;width:210mm!important;padding:25mm 17mm 20mm!important;box-sizing:border-box!important;overflow:visible!important;background:#fff!important;box-shadow:none!important;border-radius:0!important;
+ & .content {position:static!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;padding:7mm 0 0!important;margin:0!important;overflow:visible!important;font:10pt/1.43 Inter,"Segoe UI",Arial,sans-serif!important;color:#244b61!important;}
+ & .content > :is(.td-kicker,.sa-kicker,.prd-kicker,.prd-section-kicker,.bc-kicker,.master-eyebrow) {font-size:8.5pt!important;line-height:1.3!important;letter-spacing:.065em!important;margin:0 0 3mm!important;padding:0!important;color:#087abd!important;}
+ & .content > h1 {font-size:22pt!important;line-height:1.14!important;letter-spacing:-.025em!important;color:#103f59!important;margin:0 0 4mm!important;padding:0!important;border:0!important;}
+ & .content > h1::after {display:none!important;}
+ & .content h2 {font-size:12pt!important;line-height:1.25!important;color:#103f59!important;margin:4mm 0 2.5mm!important;padding:0!important;border:0!important;background:none!important;letter-spacing:0!important;}
+ & .content h3 {font-size:10.5pt!important;line-height:1.3!important;color:#103f59!important;margin:0 0 2mm!important;}
+ & .content p {font-size:10pt!important;line-height:1.43!important;margin:0 0 3mm!important;padding:0!important;color:#244b61!important;}
+ & .content a {color:#0875ad!important;text-decoration-thickness:.5px;text-underline-offset:2px;}
+ & .content code {font-size:9.3pt!important;line-height:1.4!important;white-space:normal!important;overflow-wrap:anywhere!important;color:#164d68!important;background:none!important;padding:0!important;}
+ & .content :is(.sa-caption,.sad-caption,.tech-gantt-caption,.completion-caption) {font-size:9pt!important;line-height:1.4!important;color:#486677!important;margin:2.5mm 0!important;}
+ & .content :is(table,.ed-records,.ed-rail,.ed-requirements,.ed-routes,.ed-controls,.ed-role-matrix) {margin:3mm 0 4mm!important;}
+ & .content table {width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;box-shadow:none!important;background:#fff!important;border:0!important;}
+ & .content :is(th,td) {font-size:10pt!important;line-height:1.4!important;padding:2mm 3mm!important;vertical-align:top!important;text-align:left!important;border:0!important;border-bottom:1px solid #d4e2e9!important;border-radius:0!important;background:#fff!important;color:#244b61!important;overflow-wrap:anywhere!important;}
+ & .content thead th {font-size:9pt!important;line-height:1.3!important;letter-spacing:.025em!important;text-transform:uppercase!important;background:#103f59!important;color:#fff!important;}
+ & .content tbody th {color:#103f59!important;font-weight:600!important;background:#f2f7fa!important;}
+ & .content :is(th,td):first-child {width:28%!important;}
+ & .content :is(th,td):last-child {width:72%!important;}
+ & .content .ed-multi :is(th,td) {width:auto!important;}
+ & .content th :is(b,strong) {color:inherit!important;}
+ & .content :is(th,td) :is(p,li) {font-size:10pt!important;line-height:1.4!important;margin:0 0 1.5mm!important;}
+ & .content :is(th,td) p:last-child {margin-bottom:0!important;}
+ & .content :is(.td-secondary-field,.prd-acceptance) {font-size:9.5pt!important;line-height:1.4!important;border-top:1px solid #dce7ec!important;padding-top:1.5mm!important;margin-top:1.5mm!important;}
+ & .content :is(.td-secondary-field,.prd-acceptance) > b {color:#23755b!important;}
+ & .content small {font-size:8.7pt!important;line-height:1.35!important;letter-spacing:0!important;color:#486677!important;}
+ & .content :is(.layout-topic,.blueprint-detail,.ed-topic) {margin:0!important;padding:0!important;min-height:0!important;}
+ & .content .layout-topic-title {display:none!important;}
+ & .content .ed-topic > h2 {display:block!important;}
+ & .content :is(.suite-note,.completion-note,.enterprise-note,.alignment-note,.tech-band,.te-boundary,.tech-summary-status) {display:block!important;position:static!important;margin:3mm 0!important;padding:2.5mm 3.5mm!important;border:0!important;border-left:.7mm solid #087abd!important;border-radius:0!important;background:#f0f7fa!important;color:#244b61!important;box-shadow:none!important;break-inside:avoid!important;}
+ & .content :is(.enterprise-amber,.integrated-decision) {border-left-color:#a5772a!important;background:#faf6ef!important;}
+ & .content :is(.suite-note,.completion-note,.enterprise-note,.alignment-note,.tech-band,.te-boundary) :is(p,b,strong) {font-size:9.5pt!important;line-height:1.4!important;}
+ & .content :is(.suite-note,.completion-note,.enterprise-note,.alignment-note,.tech-band,.te-boundary) p {margin:0 0 1.5mm!important;}
+ & .content :is(.suite-note,.completion-note,.enterprise-note,.alignment-note,.tech-band,.te-boundary) p:last-child {margin-bottom:0!important;}
+ & .content :is(.suite-note,.completion-note,.enterprise-note,.alignment-note,.tech-band) h2 {font-size:11pt!important;margin:0 0 1.5mm!important;}
+ & .content :is(.blueprint-card-group,.sad-cards,.tech-cards,.alignment-cards) {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4mm!important;margin:3mm 0 4mm!important;align-items:start!important;}
+ & .content :is(.blueprint-content-card,.sad-cards > article,.tech-cards > article) {padding:2.5mm 3mm!important;background:#f5f9fb!important;border:0!important;border-top:.6mm solid #b5d1e1!important;border-radius:0!important;box-shadow:none!important;break-inside:avoid!important;}
+ & .content :is(.blueprint-content-card,.sad-cards > article,.tech-cards > article) h2 {font-size:11pt!important;margin:0 0 2mm!important;}
+ & .content :is(.blueprint-content-card,.sad-cards > article,.tech-cards > article) p {font-size:9.7pt!important;margin:0!important;}
+ /* Open registers keep dense specifications readable without enclosing every paragraph. */
+ & .ed-records {border-top:1px solid #b9d2e2;}
+ & .ed-record {display:grid;grid-template-columns:34mm minmax(0,1fr);gap:3.5mm;padding:2mm 0;border-bottom:1px solid #d6e3eb;break-inside:avoid;}
+ & .ed-record > dt {min-width:0;overflow-wrap:anywhere;font-size:10pt!important;line-height:1.35!important;font-weight:600!important;color:#103f59!important;margin:0!important;padding:0!important;}
+ & .ed-record > dd {font-size:10pt!important;line-height:1.43!important;color:#244b61!important;margin:0!important;padding:0!important;min-width:0;}
+ & .ed-record :is(p,div) {font-size:10pt!important;line-height:1.43!important;}
+ & .ed-record p:last-child {margin-bottom:0!important;}
+ & .ed-clause {font:inherit!important;color:inherit!important;letter-spacing:normal!important;}
+ & .ed-legacy-arrow {display:none!important;}
+ & .ed-record .ed-clause {display:block;margin-top:1.3mm;}
+ & .ed-field-label {font-weight:600;color:#23755b;}
+ /* A continuous numbered rail is used only for actual sequential work. */
+ & .content :is(.ed-rail,.te-stage-flow,.tech-steps,.sad-steps) {display:flex!important;flex-direction:column!important;gap:0!important;list-style:none!important;padding:0!important;border:0!important;background:none!important;counter-reset:ed-step;}
+ & .content :is(.ed-rail,.te-stage-flow,.tech-steps,.sad-steps) > li {display:grid!important;grid-template-columns:8mm minmax(0,1fr)!important;gap:3.5mm!important;position:relative!important;padding:0 0 3.5mm!important;margin:0!important;background:none!important;border:0!important;border-radius:0!important;break-inside:avoid!important;min-height:0!important;}
+ & .content :is(.ed-rail,.te-stage-flow,.tech-steps,.sad-steps) > li::before {content:''!important;position:absolute!important;left:3.85mm!important;top:8mm!important;bottom:0!important;width:.35mm!important;background:#c7dce6!important;}
+ & .content :is(.ed-rail,.te-stage-flow,.tech-steps,.sad-steps) > li:last-child::before {display:none!important;}
+ & .content :is(.ed-rail,.te-stage-flow,.tech-steps,.sad-steps) > li > .ed-step-number {display:grid!important;place-items:center!important;width:8mm!important;height:8mm!important;font-size:9pt!important;font-weight:700!important;color:#087abd!important;background:#e7f2f8!important;border-radius:50%!important;position:relative!important;margin:0!important;padding:0!important;}
+ & .content :is(.ed-rail,.te-stage-flow,.tech-steps,.sad-steps) > li > .ed-step-copy {display:block!important;padding:1mm 0 2mm!important;margin:0!important;border:0!important;min-width:0;}
+ & .content .ed-step-copy :is(h2,h3) {font-size:11.5pt!important;line-height:1.25!important;margin:0 0 1.5mm!important;}
+ & .content .ed-step-copy p {font-size:10pt!important;line-height:1.43!important;margin:0 0 2mm!important;}
+ & .content .ed-step-copy p:last-child {margin-bottom:0!important;}
+ & .ed-step-copy > .te-stage-role {font-size:9pt!important;color:#486677!important;margin:0 0 1.5mm!important;}
+ & .content .ed-checkpoint-flow > li {padding-bottom:2.5mm!important;}
+ & .content .ed-checkpoint-flow > li > .ed-step-copy {display:grid!important;grid-template-columns:32mm minmax(0,1fr)!important;gap:3mm!important;align-items:start!important;padding:1mm 0!important;}
+ & .content .ed-checkpoint-flow .ed-step-copy h3 {font-size:10.5pt!important;margin:0!important;}
+ & .ed-state-map {display:grid;gap:3mm;margin:3mm 0 4mm;}
+ & .ed-state-row {display:grid;grid-template-columns:42mm minmax(0,1fr);gap:3.5mm;position:relative;padding:2.5mm 0;border-bottom:1px solid #cfdee7;break-inside:avoid;}
+ & .ed-state-row > h2 {min-width:0;overflow-wrap:anywhere;font-size:10pt!important;margin:0!important;padding:0!important;color:#0875ad!important;}
+ & .ed-state-row > div {font-size:10pt;line-height:1.43;}
+ & .ed-state-row:not(:last-child) > h2::after {content:'↓';display:block;font-size:12pt;line-height:1;margin:2mm 0 0 3mm;color:#789aad;}
+ & .ed-state-map.ed-conditions .ed-state-row > h2::after {display:none;}
+ & .ed-state-row .ed-clause {display:block;margin-top:1.5mm;}
+ & .ed-milestones .ed-record {grid-template-columns:35mm minmax(0,1fr);padding-left:5mm;position:relative;}
+ & .ed-milestones .ed-record::before {content:'';position:absolute;left:0;top:3.5mm;width:2mm;height:2mm;border-radius:50%;background:#087abd;}
+ & .ed-milestones .ed-record:not(:last-child)::after {content:'';position:absolute;left:.85mm;top:6mm;bottom:-3.5mm;width:.3mm;background:#c7dce6;}
+ /* Requirements retain their acceptance criteria as a separate, aligned evidence column. */
+ & .content .ed-requirements :is(th,td):first-child {width:25%!important;}
+ & .content .ed-requirements :is(th,td):nth-child(2) {width:39%!important;}
+ & .content .ed-requirements :is(th,td):last-child {width:36%!important;}
+ & .content .ed-requirements tbody td:last-child {background:#f4f9f6!important;}
+ & .content .ed-requirements :is(th,td) {font-size:9.7pt!important;padding:2.2mm 2.5mm!important;}
+ & .content .ed-requirements td:last-child .td-secondary-field {border:0!important;margin:0!important;padding:0!important;}
+ & .content .ed-requirements .prd-acceptance > b:first-child, & .content .ed-requirements td:last-child .td-secondary-field > b:first-child {display:none!important;}
+ & .content .ed-requirements td p {font-size:9.7pt!important;}
+ & .content .ed-requirements td .prd-acceptance {border:0!important;margin:0!important;padding:0!important;font-size:9.7pt!important;}
+ & .ed-outcomes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3mm;margin:3mm 0 4mm;}
+ & .ed-outcome {padding:3mm;background:#edf7f3;border-top:.7mm solid #258166;break-inside:avoid;}
+ & .ed-outcome:nth-child(2) {background:#faf3ef;border-top-color:#aa6045;}
+ & .ed-outcome:nth-child(3) {background:#faf7ef;border-top-color:#a5772a;}
+ & .content .ed-outcome h2 {font-size:11pt!important;margin:0 0 2mm!important;}
+ & .content .ed-outcome p {font-size:9.5pt!important;margin:0!important;}
+ & .content .ed-permissions :is(th,td):first-child {width:24%!important;}
+ & .content .ed-permissions :is(th,td):not(:first-child) {width:25.33%!important;font-size:9.5pt!important;}
+ & .content .ed-permissions .td-secondary-field {border:0!important;margin:0!important;padding:0!important;font-size:9.5pt!important;}
+ & .content .ed-permissions .td-secondary-field > b:first-child {display:none!important;}
+ & .content .ed-permissions thead th {font-size:8.5pt!important;}
+ & .content .ed-responsibility :is(th,td):first-child {width:23%!important;}
+ & .content .ed-responsibility :is(th,td):nth-child(2) {width:30%!important;}
+ & .content .ed-responsibility :is(th,td):last-child {width:47%!important;}
+ & .content .ed-responsibility :is(th,td) {font-size:9.5pt!important;padding:2mm 2.5mm!important;}
+ /* Compact overview flows have room between arrows, numbering and labels. */
+ & .content :is(.tech-path,.sa-checkpoint-board,.tech-flow-sequence) {gap:4mm!important;}
+ & .content .tech-path > li {padding:2.5mm 3mm!important;min-height:0!important;border-top-width:.6mm!important;border-radius:0!important;}
+ & .content .tech-path small {font-size:9pt!important;font-weight:400!important;letter-spacing:0!important;}
+ & .content .tech-flow-card {padding:2.5mm 0!important;margin:2mm 0 3mm!important;border:0!important;border-top:.6mm solid #b5d1df!important;border-radius:0!important;box-shadow:none!important;background:none!important;}
+ & .content .tech-flow-card h2 {font-size:11.5pt!important;margin:0!important;}
+ & .content .tech-flow-card > header {margin:0 0 2mm!important;}
+ & .content .tech-flow-card > header small {font-size:8.5pt!important;line-height:1.2!important;margin:0 0 1mm!important;}
+ & .content .tech-flow-card .tech-flow-sequence {gap:3mm!important;margin:1.5mm 0!important;}
+ & .content .tech-flow-card .tech-flow-sequence p {font-size:9.5pt!important;line-height:1.4!important;margin:0!important;}
+ & .content .tech-flow-card .tech-flow-sequence b {font-size:9.5pt!important;line-height:1.3!important;margin:0 0 1mm!important;}
+ & .content .tech-flow-card .tech-flow-sequence li {padding-top:2mm!important;}
+ & .content .tech-flow-card .tech-flow-result p {margin:0!important;}
+ & .content .tech-flow-card .tech-flow-sequence h3 {font-size:9.5pt!important;margin:0 0 1.5mm!important;}
+ & .content .tech-flow-sequence > li:not(:last-child)::after {left:auto!important;right:-3mm!important;width:2mm!important;top:7mm!important;}
+ & .content .tech-flow-result {gap:3mm!important;}
+ & .content .tech-flow-result p {font-size:9.2pt!important;line-height:1.4!important;padding:2mm 2.5mm!important;}
+ & .content .tech-flow-start {font-size:9.5pt!important;line-height:1.35!important;padding:2mm 2.5mm!important;margin:0 0 2mm!important;}
+ & .content .tech-flow-intro {font-size:9pt!important;margin:0 0 3mm!important;}
+ & .content .enterprise-agent-grid {gap:4mm!important;}
+ & .content .enterprise-agent {padding:3mm!important;border-radius:0!important;}
+ & .content .enterprise-agent .enterprise-flow p {font-size:9.5pt!important;line-height:1.4!important;}
+ & .content .enterprise-agent .enterprise-flow > li {border:0!important;border-bottom:1px solid #cfdee7!important;background:none!important;padding:2mm 0!important;}
+ & .content .enterprise-agent .enterprise-flow b {font-size:9pt!important;}
+ & .content .enterprise-agent .enterprise-flow h2 {font-size:10pt!important;margin:0 0 1mm!important;}
+ & .content .enterprise-agent .enterprise-flow > li {margin:0!important;}
+ & .content .enterprise-agent .enterprise-flow p {margin:0!important;}
+ & .content .enterprise-agent .enterprise-flow {gap:2mm!important;}
+ &.ed-agent-matrix .content :is(th,td) {font-size:9.7pt!important;padding:1.5mm 2.5mm!important;}
+ &.ed-agent-matrix .content .td-secondary-field {font-size:9pt!important;padding-top:1mm!important;margin-top:1mm!important;}
+ & .content .part-glossary-table :is(th,td) {font-size:9.5pt!important;line-height:1.35!important;padding:1mm 3mm!important;}
+ & .content .cli-register tbody th {background:#f2f7fa!important;}
+ &.ed-agent-matrix .content :is(th,td) {font-size:9.7pt!important;padding:1.5mm 2.5mm!important;}
+ &.ed-agent-matrix .content .td-secondary-field {font-size:9pt!important;padding-top:1mm!important;margin-top:1mm!important;}
+ & .content .part-glossary-table :is(th,td) {font-size:9.5pt!important;line-height:1.35!important;padding:1mm 3mm!important;}
+ & .content .cli-register tbody th > b {display:block!important;color:#103f59!important;font-size:10.5pt!important;margin:0 0 1.5mm!important;}
+ & .content .cli-register .td-secondary-field {border:0!important;margin:1mm 0 0!important;padding:0!important;}
+ & .content .cli-register .td-secondary-field > b:first-child {display:none!important;}
+ & .content .ed-library-table small {font-size:8.7pt!important;}
+ & .content :is(svg,img) {max-width:100%!important;}
+ & .content .ed-gantt :is(th,td):first-child {width:36%!important;}
+ & .content .ed-gantt :is(th,td):not(:first-child) {width:9.14%!important;text-align:center!important;}
+ & .content .ed-gantt thead th {font-size:8.7pt!important;padding:2.5mm 1mm!important;}
+ & .content .ed-gantt tbody :is(th,td) {font-size:9.3pt!important;padding:2.5mm 1.5mm!important;line-height:1.35!important;}
+ & .content .ed-gantt thead small {display:block!important;font-size:8pt!important;line-height:1.25!important;color:inherit!important;margin-top:1mm!important;}
+ & .content .ed-gantt .engineering {background:#dceef8!important;color:#0875ad!important;}
+ & .content .ed-gantt .metlife {background:#e2f2ec!important;color:#23755b!important;}
+ & .content .ed-gantt .idle {color:#7c919e!important;background:#fff!important;}
+ & .content .ed-layer {padding:3.5mm 4mm;border:1px solid #c7dce6;background:#f2f7fa;}
+ & .content .ed-layer h2 {font-size:11.5pt!important;margin:0 0 1.5mm!important;}
+ & .content .ed-layer p {font-size:10pt!important;margin:0!important;}
+ & .ed-architecture {display:grid;gap:3mm;margin:4mm 0;}
+ & .ed-layer-pair {display:grid;grid-template-columns:1fr 1fr;gap:4mm;}
+ & .ed-layer-arrow {font-size:14pt;line-height:1;text-align:center;color:#087abd;}
+ & .ed-service-strip {display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin:3mm 0;}
+ & .ed-service-strip > :is(div,article) {padding:2.5mm 2mm;border-top:.6mm solid #b8d1df;background:#f4f8fa;font-size:9pt;line-height:1.35;}
+ & .ed-arch-stages {display:flex;justify-content:space-between;align-items:center;gap:1mm;padding:2.5mm 0;font-size:8.7pt;color:#103f59;border-block:1px solid #cfdee7;}
+ & .ed-arch-stages span {color:#087abd;}
+ & .ed-arch-controls {display:grid;grid-template-columns:1fr 1fr;gap:4mm;}
+ & .ed-arch-controls article {padding:2mm 3mm;border-left:.6mm solid #258166;background:#f1f7f4;font-size:9.5pt;line-height:1.4;}
+ & .ed-arch-controls b {display:block;color:#103f59;margin-bottom:1mm;}
+ & .ed-service-strip span {display:block;}
+ & .ed-service-strip b {display:block;font-size:9.5pt;color:#103f59;margin-bottom:1mm;}
+ & .ed-measures {display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin:3mm 0 4mm;}
+ & .ed-measures > article {padding:3mm;border-top:.7mm solid #b5d1df;background:#f4f8fa;break-inside:avoid;}
+ & .content .ed-measures h2 {font-size:11pt!important;margin:0 0 2mm!important;}
+ & .content .ed-measures p {font-size:10pt!important;margin:0!important;}
+ & .content .ed-measures .ed-clause {display:block;margin-top:1.5mm;}
+ & .content .ed-cases {display:grid;gap:3mm;margin:3mm 0 4mm;}
+ & .ed-case {display:grid;grid-template-columns:34mm minmax(0,1fr);gap:3.5mm;padding:2.5mm 0;border-top:1px solid #cfdee7;break-inside:avoid;}
+ & .content .ed-case h2 {font-size:10.5pt!important;margin:0!important;}
+ & .ed-case > div {font-size:10pt;line-height:1.43;}
+ & .ed-case .ed-clause {display:block;margin-top:1.5mm;}
+ & .content .ed-case :is(b,strong) {color:#23755b!important;}
+ & .ph {position:absolute!important;top:8mm!important;left:17mm!important;right:17mm!important;height:10mm!important;}
+ & .pf {position:absolute!important;bottom:17mm!important;left:17mm!important;right:17mm!important;height:7mm!important;top:auto!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8) > #MASTER-executive-overview .exec-stage-num {color:#47778e!important;}
+
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8) > .ed-soft {
+ & .executive-steps article > b {color:#47778e!important;}
+ & .executive-steps p {line-height:1.4!important;}
+ & .bc-cards > article {padding:2.5mm 3mm!important;}
+ & .bc-value-evidence {line-height:1.4!important;}
+ & .prd-acceptance {border-top:1px solid #d4e2e9!important;padding-top:1.5mm!important;}
+}
+
+/* Printed sheets do not inherit the screen canvas shadow. Standard numerals keep PDF page references searchable. */
+@media print {
+ html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8) > section.page {box-shadow:none!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8) :is(.pf span,.ref-page,.toc-num) {font-variant-numeric:normal!important;font-feature-settings:normal!important;}
+</style><style id="aiae-clarity-japan-style">
+/* Use the existing Arial fallback consistently; the embedded Inter font corrupts PDF copy/search. */
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) .page * {font-family:Arial,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif!important;font-variant-numeric:normal!important;font-feature-settings:normal!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) .page :is(code,pre,kbd,samp), html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) .page :is(code,pre,kbd,samp) * {font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > .jp-page {page:portrait!important;width:210mm!important;height:297mm!important;min-height:297mm!important;max-height:297mm!important;padding:25mm 17mm 20mm!important;box-sizing:border-box!important;overflow:visible!important;background:#fff!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > .jp-page {
+ & .content {display:block!important;position:static!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:6mm 0 0!important;overflow:visible!important;font:10pt/1.43 Inter,"Segoe UI",Arial,sans-serif!important;color:#244b61!important;}
+ & .content > .jp-kicker {font-size:8.5pt!important;line-height:1.3!important;letter-spacing:.055em!important;text-transform:uppercase!important;color:#087abd!important;margin:0 0 3mm!important;}
+ & .content > h1 {font-size:22pt!important;line-height:1.14!important;letter-spacing:-.025em!important;color:#103f59!important;margin:0 0 4mm!important;padding:0!important;border:0!important;}
+ & .content > h1::after {display:none!important;}
+ & .content p {font-size:10pt!important;line-height:1.43!important;margin:0 0 3mm!important;padding:0!important;color:#244b61!important;}
+ & .content h2 {font-size:11.3pt!important;line-height:1.3!important;color:#103f59!important;letter-spacing:0!important;border:0!important;background:none!important;padding:0!important;margin:0 0 1.7mm!important;}
+ & .jp-status {font-size:9pt!important;color:#23755b!important;margin:0 0 4mm!important;}
+ & .jp-requirements {margin:4mm 0!important;border-top:1px solid #b9d2e2!important;}
+ & .jp-requirement {display:grid!important;grid-template-columns:40mm minmax(0,1fr)!important;gap:4mm!important;padding:4mm 0!important;border-bottom:1px solid #d4e2e9!important;break-inside:avoid!important;}
+ & .jp-id {display:block!important;color:#087abd!important;font-size:8.5pt!important;font-weight:600!important;letter-spacing:.03em!important;margin:0 0 1.3mm!important;}
+ & .jp-requirement p {margin:0 0 2mm!important;}
+ & .jp-requirement p:last-child {margin:0!important;}
+ & .jp-check {font-size:9.7pt!important;color:#3b5e55!important;}
+ & .jp-check > b {color:#23755b!important;font-weight:600!important;}
+ & .jp-term {white-space:nowrap!important;}
+ & .jp-note {display:block!important;margin:4mm 0!important;padding:3mm 3.5mm!important;border:0!important;border-left:.65mm solid #087abd!important;border-radius:0!important;background:#f1f7fa!important;box-shadow:none!important;break-inside:avoid!important;}
+ & .jp-note h2 {font-size:10.5pt!important;}
+ & .jp-note p {font-size:9.7pt!important;line-height:1.4!important;margin:0!important;}
+ & .jp-table {width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;margin:4mm 0!important;border:0!important;border-radius:0!important;overflow:visible!important;background:#fff!important;box-shadow:none!important;}
+ & .jp-table tr {border:0!important;border-radius:0!important;box-shadow:none!important;background:none!important;}
+ & .jp-table tr::before, & .jp-table tr::after {display:none!important;content:none!important;}
+ & .jp-table :is(th,td) {width:auto!important;text-align:left!important;vertical-align:top!important;border:0!important;border-bottom:1px solid #d4e2e9!important;border-radius:0!important;box-shadow:none!important;padding:2.5mm 2.7mm!important;background:#fff!important;font-size:10pt!important;line-height:1.4!important;color:#244b61!important;overflow-wrap:normal!important;}
+ & .jp-table th:first-child {width:28%!important;}
+ & .jp-table thead th {background:#103f59!important;color:#fff!important;font-size:8.8pt!important;font-weight:600!important;line-height:1.3!important;letter-spacing:.02em!important;}
+ & .jp-table tbody th {font-weight:600!important;color:#103f59!important;background:#f3f7fa!important;}
+ & .jp-flow {display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:5mm!important;list-style:none!important;padding:0!important;margin:5mm 0!important;counter-reset:jp-step;}
+ & .jp-flow li {display:block!important;position:relative!important;margin:0!important;padding:3mm 0!important;border:0!important;border-top:.7mm solid #a3c5d9!important;background:none!important;}
+ & .jp-flow li:not(:last-child)::after {content:'→'!important;position:absolute;right:-4mm;top:3mm;font-size:12pt;color:#6c91a5;}
+ & .jp-flow b {display:block!important;font-size:11pt!important;color:#103f59!important;margin-bottom:1.5mm!important;}
+ & .jp-flow span {font-size:9.5pt!important;line-height:1.35!important;display:block!important;}
+ & .content > .jp-source {font-size:8.8pt!important;line-height:1.4!important;color:#486779!important;}
+ & .ph {position:absolute!important;top:8mm!important;left:17mm!important;right:17mm!important;height:9mm!important;}
+ & .pf {position:absolute!important;top:auto!important;bottom:14mm!important;left:17mm!important;right:17mm!important;height:7mm!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #PRD-JP-ROUTES-1 .jp-table th:first-child {width:24%!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #PRD-JP-GATES .jp-table th:first-child {width:25%!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #PRD-contents .v24-toc-row {padding-top:3mm!important;padding-bottom:3mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #PRD-JP-GATES .jp-requirement {padding:3mm 0!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #PRD-JP-COVERAGE .jp-requirement {padding:3mm 0!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #PRD-JP-COVERAGE .jp-table :is(th,td):first-child {width:27%!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #PRD-JP-COVERAGE .jp-table :is(th,td):nth-child(2) {width:20%!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #PRD-JP-COVERAGE .jp-table :is(th,td):last-child {width:53%!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #RES-STACK:not(.ed-page) .content > p {margin-bottom:2.5mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #RES-STACK:not(.ed-page) .content :is(th,td) {padding-top:2.1mm!important;padding-bottom:2.1mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > .clarity-application-controls .content :is(th,td) {padding-top:1.7mm!important;padding-bottom:1.7mm!important;}
+@media print {html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > .jp-page {box-shadow:none!important;}}
+</style><meta name="aiae-redundancy-reviewed" content="2026-11-13"><style id="aiae-redundancy-style">html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #INFRA-AIAE.redundancy-page.jp-page .content .jp-table :is(th,td) {padding-top:1.7mm!important;padding-bottom:1.7mm!important;} html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #INFRA-AIAE.redundancy-page.jp-page .content .jp-table th:first-child {width:36%!important;} html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > #INFRA-AIAE.redundancy-page.jp-page .content .jp-table small {display:block!important;margin-top:.4mm!important;font-size:8.5pt!important;line-height:1.25!important;font-weight:400!important;letter-spacing:0!important;} html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > .redundancy-page.jp-page .content :is(.rd-page-reference,.ref-page) {color:#486779!important;font-size:9pt!important;font-weight:400!important;white-space:nowrap!important;}</style><style id="aiae-tentative-freeze-style">
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > .gantt-scenario-page {
+ & .content {padding-top:1.5mm!important;}
+ & .content > .gantt-kicker {margin-bottom:1mm!important;}
+ & .content > h1 {font-size:19pt!important;margin-bottom:1mm!important;}
+ & .content > .intro {margin-bottom:1mm!important;}
+ & .gantt-facts {margin-bottom:1mm!important;padding-top:.5mm!important;padding-bottom:.5mm!important;}
+ & .gantt-legend {margin-bottom:1mm!important;gap:6mm!important;}
+ & .gantt-legend .key.freeze {background:#f7dfa5!important;border:1px solid #c59840!important;}
+ & .gantt-notes {margin-top:.5mm!important;padding-top:1mm!important;}
+ & .gantt-notes [data-tentative-freeze-note] {color:#765019!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override) > .gantt-summary-page [data-tentative-freeze-note] > b {color:#765019!important;}
+</style><style id="aiae-deployment-plan-style">
+@page deploymentLandscape {size:A4 landscape;margin:0;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override):not(#deployment-override):not(#deployment-a):not(#deployment-b):not(#deployment-c) > :is(.deployment-detail-page,.dependency-register-page) {page:deploymentLandscape!important;width:297mm!important;height:210mm!important;min-height:210mm!important;max-height:210mm!important;padding:20mm 17mm 16mm!important;box-sizing:border-box!important;background:#fff!important;overflow:visible!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override):not(#deployment-override):not(#deployment-a):not(#deployment-b):not(#deployment-c) > :is(.deployment-detail-page,.dependency-register-page) {
+ & .content {position:static!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;overflow:visible!important;}
+ & .content, & .content * {font-family:Arial,Helvetica,sans-serif!important;letter-spacing:normal!important;}
+ & .content > .deployment-kicker {font-size:8.5pt!important;line-height:1.3!important;letter-spacing:.06em!important;text-transform:uppercase!important;color:#087abd!important;margin:0 0 1.5mm!important;}
+ & .content > h1 {font-size:21pt!important;line-height:1.14!important;letter-spacing:-.025em!important;color:#103f59!important;margin:0 0 2mm!important;padding:0!important;border:0!important;}
+ & .content > h1::after {display:none!important;}
+ & .content p {font-size:9.5pt!important;line-height:1.35!important;margin:0 0 2mm!important;color:#244b61!important;}
+ & .content a {color:#0875ad!important;}
+ & .ph {position:absolute!important;top:7mm!important;left:17mm!important;right:17mm!important;height:9mm!important;}
+ & .pf {position:absolute!important;top:auto!important;bottom:8mm!important;left:17mm!important;right:17mm!important;width:auto!important;height:7mm!important;margin:0!important;}
+ & .deployment-legend {display:flex!important;gap:7mm!important;font-size:8.5pt!important;line-height:1.3!important;margin:2mm 0!important;}
+ & .deployment-legend span {display:flex!important;align-items:center!important;gap:1.5mm!important;}
+ & .deployment-key {display:inline-block!important;width:5mm!important;height:2mm!important;background:#087abd!important;}
+ & .deployment-key.dependency {background:#087e79!important;}
+ & .deployment-key.freeze {background:#f7dfa5!important;border:1px solid #c59840!important;}
+ & .deployment-chart {margin:0!important;}
+ & .deployment-chart svg {width:100%!important;height:auto!important;display:block!important;overflow:visible!important;}
+ & .deployment-notes {border-top:1px solid #cfdee7!important;margin-top:2mm!important;padding-top:2mm!important;}
+ & .deployment-notes p {font-size:9pt!important;line-height:1.35!important;margin-bottom:1.5mm!important;}
+ & .deployment-overlap {border-left:.7mm solid #c59840!important;background:#fffcf5!important;padding:2mm 3mm!important;}
+ & .deployment-register-table {width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;margin:3mm 0!important;border:0!important;}
+ & .deployment-register-table :is(th,td) {text-align:left!important;vertical-align:top!important;font-size:9.3pt!important;line-height:1.32!important;padding:2mm 2.5mm!important;border:0!important;border-bottom:1px solid #cfdee7!important;overflow-wrap:normal!important;background:white!important;color:#244b61!important;}
+ & .deployment-register-table thead th {background:#103f59!important;color:#fff!important;font-size:8.8pt!important;}
+ & .deployment-register-table tbody th {background:#f0f7fa!important;color:#103f59!important;font-weight:700!important;}
+ & .deployment-register-table :is(th,td):nth-child(1) {width:17%!important;}
+ & .deployment-register-table :is(th,td):nth-child(2) {width:39%!important;}
+ & .deployment-register-table :is(th,td):nth-child(3), & .deployment-register-table :is(th,td):nth-child(4) {width:11%!important;}
+ & .deployment-register-table :is(th,td):nth-child(5) {width:22%!important;}
+ & .deployment-register-table p {font:inherit!important;margin:0 0 1.5mm!important;}
+ & .deployment-register-table p:last-child {margin:0!important;}
+ & .deployment-register-table .dependency-id {display:block!important;color:#0875ad!important;font-size:8pt!important;margin-bottom:1mm!important;}
+ & .deployment-register-table small {display:block!important;font-size:8.5pt!important;line-height:1.3!important;margin-top:1.5mm!important;color:#486779!important;}
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override):not(#deployment-override):not(#deployment-a):not(#deployment-b):not(#deployment-c) > .dependency-tracking-page .content > .dependency-register-link {font-size:9.5pt!important;margin-top:3mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7):not(#er8):not(#gantt-override):not(#clarity-override):not(#deployment-override):not(#deployment-a):not(#deployment-b):not(#deployment-c) .gantt-toc-range {display:inline-flex!important;gap:1mm!important;white-space:nowrap!important;}
+</style><style id="pris-amendment-layout">
+ html body #document #MASTER-signoff .pris-note{padding:3mm 4mm;margin:4mm 0;font:9.5pt/1.45 Arial,sans-serif;background:#edf6fa;border-left:1mm solid #168a87}
+ html body #document #MASTER-signoff .pris-note p{margin:1.5mm 0 0!important;font-size:9.5pt!important;line-height:1.45!important}
+ html body #document .pris-note{padding:3mm 4mm;border-left:1mm solid #168a87;background:#edf6fa;margin:3mm 0;font-size:9.5pt}
+ html body #document .pris-note p{margin:1mm 0 0}
+ html body #document #PRD-summary .reference-scope-table :is(th,td){font-size:10pt!important;line-height:1.35!important;padding:1.8mm!important}
+ html body #document #PRD-summary .prd-flow{margin:2mm 0!important} html body #document #PRD-summary .pris-market-principle{font-size:10pt!important;line-height:1.4!important;margin:2mm 0 3mm!important}
+ html body #document #PRD-summary .prd-scope-note{margin:3mm 0!important;padding:3mm!important}
+ html body #document #SAD-SCOPE .sad-cards p{font-size:9.5pt!important;line-height:1.4!important} html body #document [data-moved-from="PRD"] .jp-kicker{color:#087abd}
+ </style></head><body><main class="blueprint-v24" id="document"><section class="page suite-page jp-page redundancy-page" data-custom-contents="true" data-design-template="story" data-page="1" data-part-code="A" data-part-label="Infrastructure Requirements" id="INFRA-appendix" data-redundancy-review="consolidated" data-master-page="239">
 <header class="ph"><i class="logo a"></i><span>Appendix A / Infrastructure Requirements · Review draft</span><i class="logo m"></i></header>
-<div class="content suite-copy"><p class="master-eyebrow">Appendix A</p><h1>Infrastructure Requirements</h1><p class="master-lead">Supporting infrastructure requirements for Part 3 — Solution Architecture and Infrastructure.</p><nav aria-label="Infrastructure Requirements contents" class="v24-toc-grid toc-single-column"><span class="layout-section-anchor" data-custom-contents="true" data-layout-origin="INFRA-contents" id="INFRA-contents"></span><div class="v24-toc-column"><div class="toc-column-label"><span>Section</span><span>Page</span></div><a class="v24-toc-row" href="#INFRA-AIAE"><span class="v24-toc-label">AIAE infrastructure components</span><span aria-hidden="true" class="v24-toc-dots"></span><b class="ref-page" data-target="INFRA-AIAE">2</b></a><a class="v24-toc-row" href="#INFRA-OPERATING"><span class="v24-toc-label">AI services, code and delivery</span><span aria-hidden="true" class="v24-toc-dots"></span><b class="ref-page" data-target="INFRA-OPERATING">3</b></a><a class="v24-toc-row" href="#INFRA-POC"><span class="v24-toc-label">Generated POC infrastructure</span><span aria-hidden="true" class="v24-toc-dots"></span><b class="ref-page" data-target="INFRA-POC">4</b></a><a class="v24-toc-row" href="#INFRA-MODELS"><span class="v24-toc-label">MetIQ models and provisioning decisions</span><span aria-hidden="true" class="v24-toc-dots"></span><b class="ref-page" data-target="INFRA-MODELS">5</b></a></div></nav></div>
-<footer class="pf"><span class="page-number">Page 1 of 5</span></footer>
-</section><section class="page regional-edition suite-page brief-page prd-page infra-page clean-reading-page blueprint-unified-page blueprint-compact-page layout-infra-table" data-design-template="reference" data-layout-infra="true" data-page="2" data-part-code="A" data-part-label="Infrastructure Requirements" data-source="INFRA" data-source-id="INFRA-AIAE" id="INFRA-AIAE"><header class="ph"><i class="logo a"></i><span>Appendix A / Infrastructure Requirements · Review draft</span><i class="logo m"></i></header><div class="content suite-copy"><p class="blueprint-page-kicker">Appendix A / Infrastructure Requirements</p><h1>AIAE infrastructure components</h1><p>Infrastructure for AIAE and generated POCs. MetLife confirms the services and provisions the resources.</p><table class="suite-table infra-components"><thead><tr><th scope="col">Name</th><th scope="col">Purpose</th></tr></thead><tbody><tr class="infra-group"><th colspan="2" scope="rowgroup"><span>01</span>Hosting and execution</th></tr><tr class="infra-component"><td data-component="Application hosting"><a href="https://learn.microsoft.com/en-us/azure/aks/what-is-aks">Azure Kubernetes Service (AKS)</a></td><td><b class="layout-component-purpose">Application hosting: </b>Runs the workspace, API and agent workers.</td></tr><tr class="infra-component"><td data-component="Build and test execution">Isolated jobs on AKS</td><td><b class="layout-component-purpose">Build and test execution: </b>Runs generated code with CPU, memory and network limits; no access to platform secrets.</td></tr><tr class="infra-component"><td data-component="Application network"><a href="https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview">Azure VNet + private endpoints</a><small>Approved ingress, DNS and HTTPS</small></td><td><b class="layout-component-purpose">Application network: </b>Provides the application entry point and permitted service connections. Ingress choice is pending.</td></tr></tbody><tbody><tr class="infra-group"><th colspan="2" scope="rowgroup"><span>02</span>Data and secrets</th></tr><tr class="infra-component"><td data-component="Platform database"><a href="https://learn.microsoft.com/en-us/azure/postgresql/overview">Azure Database for PostgreSQL</a><small>Flexible Server</small></td><td><b class="layout-component-purpose">Platform database: </b>Stores project records, run history and workflow checkpoints.</td></tr><tr class="infra-component"><td data-component="File storage"><a href="https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blobs-introduction">Azure Blob Storage</a></td><td><b class="layout-component-purpose">File storage: </b>Stores source documents, generated files and handover packages.</td></tr><tr class="infra-component"><td data-component="Secrets"><a href="https://learn.microsoft.com/en-us/azure/key-vault/general/overview">Azure Key Vault</a></td><td><b class="layout-component-purpose">Secrets: </b>Stores keys, credentials and certificates outside application code.</td></tr><tr class="infra-component"><td data-component="Background queue"><a href="https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview">Azure Service Bus</a><small>Optional · decision pending</small></td><td><b class="layout-component-purpose">Background queue: </b>Optional worker queue. The current workflow uses PostgreSQL; confirm before provisioning.</td></tr></tbody></table></div><footer class="pf"><span class="page-number">Page 2 of 5</span></footer></section><section class="page regional-edition suite-page brief-page prd-page infra-page clean-reading-page blueprint-unified-page blueprint-compact-page layout-infra-table" data-design-template="reference" data-layout-infra="true" data-page="3" data-part-code="A" data-part-label="Infrastructure Requirements" data-source="INFRA" data-source-id="INFRA-AIAE" id="INFRA-OPERATING"><header class="ph"><i class="logo a"></i><span>Appendix A / Infrastructure Requirements · Review draft</span><i class="logo m"></i></header><div class="content suite-copy"><p class="blueprint-page-kicker">Appendix A / Infrastructure Requirements</p><h1>AI services, code and delivery</h1><table class="suite-table infra-components"><thead><tr><th scope="col">Name</th><th scope="col">Purpose</th></tr></thead><tbody><tr class="infra-group"><th colspan="2" scope="rowgroup"><span>03</span>AI and monitoring</th></tr><tr class="infra-component"><td data-component="AI model access">MetIQ</td><td><b class="layout-component-purpose">AI model access: </b>Provides approved models for requirements, planning, coding and review.</td></tr><tr class="infra-component"><td data-component="AI tracing and evaluation"><a href="https://docs.langchain.com/langsmith/observability">LangSmith</a><small>Hosting choice pending</small></td><td><b class="layout-component-purpose">AI tracing and evaluation: </b>Development diagnostics only. Trace content requires regional/data approval; otherwise retain safe version IDs and metrics.</td></tr><tr class="infra-component"><td data-component="Application monitoring"><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/overview">Azure Monitor</a><small>Application Insights + Log Analytics</small></td><td><b class="layout-component-purpose">Application monitoring: </b>Collects development environment logs and metrics; production monitoring is excluded.</td></tr></tbody><tbody><tr class="infra-group"><th colspan="2" scope="rowgroup"><span>04</span>Code and delivery</th></tr><tr class="infra-component"><td data-component="Source repositories">Two approved Git repositories</td><td><b class="layout-component-purpose">Source repositories: </b>Stores application code and infrastructure templates in separate repositories.</td></tr><tr class="infra-component"><td data-component="Build and packages">Azure DevOps Pipelines<br/>JFrog Artifactory</td><td><b class="layout-component-purpose">Build and packages: </b>Builds and checks code using approved dependencies and pipeline workers.</td></tr><tr class="infra-component"><td data-component="Container images"><a href="https://learn.microsoft.com/en-us/azure/container-registry/container-registry-intro">Azure Container Registry (ACR)</a></td><td><b class="layout-component-purpose">Container images: </b>Stores versioned images for AIAE and generated POCs.</td></tr></tbody></table><p class="infra-caption"><b>Application stack:</b> React/Vite · FastAPI · LangGraph · Python/uv · Node/npm.</p></div><footer class="pf"><span class="page-number">Page 3 of 5</span></footer></section><section class="page regional-edition suite-page brief-page prd-page infra-page clean-reading-page blueprint-open-layout blueprint-unified-page blueprint-compact-page layout-infra-table" data-design-template="reference" data-layout-infra="true" data-page="4" data-part-code="A" data-part-label="Infrastructure Requirements" data-source="INFRA" data-source-id="INFRA-POC" id="INFRA-POC"><header class="ph"><i class="logo a"></i><span>Appendix A / Infrastructure Requirements · Review draft</span><i class="logo m"></i></header><div class="content suite-copy"><p class="blueprint-page-kicker">Appendix A / Infrastructure Requirements</p><h1>Generated POC infrastructure</h1><p>AIAE uses PostgreSQL. Each generated POC has its own database; SQLite is permitted when approved for the request.</p><h2 class="blueprint-section-heading"><span aria-hidden="true" class="blueprint-section-index">01</span>Generated POC components</h2><table class="suite-table infra-components"><thead><tr><th>Name</th><th>Purpose</th></tr></thead><tbody><tr><td data-component="Application runtime">Restricted workload on AKS</td><td><b class="layout-component-purpose">Application runtime: </b>Runs the generated screens, API and rules separately from AIAE.</td></tr><tr><td data-component="POC database">SQLite, if approved<br/><a href="https://learn.microsoft.com/en-us/azure/aks/create-volume-azure-disk">Azure Disk persistent volume</a></td><td><b class="layout-component-purpose">POC database: </b>Retains test records across restarts for a single-instance POC.</td></tr><tr><td data-component="POC file storage"><a href="https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blobs-introduction">Azure Blob Storage</a></td><td><b class="layout-component-purpose">POC file storage: </b>Stores uploads and outputs in a separate permitted storage area.</td></tr><tr><td data-component="AI feature, when needed">MetIQ · separate POC access</td><td><b class="layout-component-purpose">AI feature, when needed: </b>Enables an AI feature only when required by the business request.</td></tr></tbody></table><p class="infra-caption"><b>Shared services:</b> POCs may share approved AKS, ACR, Key Vault and monitoring services, with separate workloads, secrets and storage. MetLife confirms this arrangement. Use approved non-production/synthetic test data and authorised supplied APIs; use explicit mocks when contract or access is unavailable.</p></div><footer class="pf"><span class="page-number">Page 4 of 5</span></footer></section><section class="page regional-edition suite-page brief-page prd-page infra-page clean-reading-page blueprint-open-layout blueprint-unified-page blueprint-compact-page layout-infra-table" data-design-template="reference" data-layout-infra="true" data-page="5" data-part-code="A" data-part-label="Infrastructure Requirements" data-source="INFRA" data-source-id="INFRA-POC" id="INFRA-MODELS"><header class="ph"><i class="logo a"></i><span>Appendix A / Infrastructure Requirements · Review draft</span><i class="logo m"></i></header><div class="content suite-copy"><p class="blueprint-page-kicker">Appendix A / Infrastructure Requirements</p><h1>MetIQ models and provisioning decisions</h1><h2 class="blueprint-section-heading"><span aria-hidden="true" class="blueprint-section-index">02</span>Models to request through MetIQ</h2><table class="suite-table"><thead><tr><th>Purpose</th><th>Model options</th><th>Use in AIAE</th></tr></thead><tbody><tr><td>Core engineering<small>Start with one model</small></td><td><a href="https://developers.openai.com/api/docs/models">GPT-6.1 Sol</a><br/>or <a href="https://platform.claude.com/docs/en/models/overview">Claude Sonnet 5.5</a></td><td>Clarify requirements, prepare data models, plan work, generate code and write tests.</td></tr><tr><td>Complex work<small>Optional</small></td><td><a href="https://developers.openai.com/api/docs/models">GPT-6 Astra</a><br/>or <a href="https://platform.claude.com/docs/en/models/overview">Claude Opus 5.5</a></td><td>Resolve difficult defects and complex changes when the core model is insufficient.</td></tr><tr><td>Small tasks<small>Optional</small></td><td><a href="https://developers.openai.com/api/docs/models">GPT-6 Luna</a><br/>or <a href="https://platform.claude.com/docs/en/models/overview">Claude Haiku 5.5</a></td><td>Extract fields, classify documents and summarise content.</td></tr></tbody></table><aside aria-label="Pending MetLife decisions" class="infra-decisions"><h2>MetLife to confirm before provisioning</h2><dl><div><dt>Capacity and recovery</dt><dd>Region, compute and storage sizes, backup and restore targets for PostgreSQL, Blob Storage and POC disks.</dd></div><div><dt>LangSmith hosting</dt><dd>Existing approved service or new installation; region, permitted trace content and retention. A new self-hosted service needs its own infrastructure estimate.</dd></div><div><dt>MetIQ access</dt><dd>One qualified core model, deployment ID, endpoint, access and usage limits. Public model availability does not confirm MetIQ availability.</dd></div></dl></aside><p class="infra-source">Model purposes are proposed for AIAE. Official model references checked 11 November 2026.</p></div><footer class="pf"><span class="page-number">Page 5 of 5</span></footer></section></main></body></html>
+<div class="content suite-copy"><p class="jp-kicker">Appendix A</p><h1>Infrastructure Requirements</h1><p>Supporting infrastructure requirements for Part 3 · Solution Architecture and Infrastructure.</p><table class="jp-table"><thead><tr><th scope="col">Register</th><th scope="col">Contents</th></tr></thead><tbody><tr><th scope="row"><a href="#INFRA-AIAE">AIAE infrastructure components</a> <span class="rd-page-reference">p. <span class="ref-page" data-target="INFRA-AIAE">2</span></span></th><td>Hosting, network, data, secrets, models, diagnostics, code and delivery.</td></tr><tr><th scope="row"><a href="#INFRA-POC">Generated POC infrastructure and provisioning</a> <span class="rd-page-reference">p. <span class="ref-page" data-target="INFRA-POC">3</span></span></th><td>Application runtime, database/storage, separate model access and pending capacity/recovery decisions.</td></tr><tr><th scope="row"><a href="AIAE_Master_Sign_Off.html#SAD-MODELS" title="Cross-part reference in the master sign-off">MetIQ model options and qualification</a> <span class="rd-page-reference">p. <span class="ref-page" data-target="SAD-MODELS" title="Page 86 in the master sign-off" data-reference-document="AIAE_Master_Sign_Off.html">86</span></span></th><td>One core model first; optional routes require qualification and approval.</td></tr></tbody></table><span id="INFRA-contents" class="layout-section-anchor" aria-hidden="true"></span></div>
+<footer class="pf"><span class="page-number">Page 1 of 3</span></footer>
+</section><section class="page suite-page jp-page redundancy-page" data-design-template="reference" data-layout-infra="true" data-page="2" data-part-code="A" data-part-label="Infrastructure Requirements" data-source="INFRA" data-source-id="INFRA-AIAE" id="INFRA-AIAE" data-redundancy-review="consolidated" data-original-pages="" data-master-page="240"><header class="ph"><i class="logo a"></i><span>Appendix A / Infrastructure Requirements · Review draft</span><i class="logo m"></i></header><div class="content suite-copy"><p class="jp-kicker">Appendix A / Infrastructure Requirements</p><h1>AIAE infrastructure components</h1><p>MetLife confirms and provisions the services below for the development environment.</p><table class="jp-table"><thead><tr><th scope="col">Component</th><th scope="col">Purpose</th></tr></thead><tbody><tr><th scope="row"><a href="https://learn.microsoft.com/en-us/azure/aks/what-is-aks">Azure Kubernetes Service (AKS)</a></th><td><b class="layout-component-purpose">Application hosting: </b>Runs the workspace, API and agent workers.</td></tr><tr><th scope="row">Isolated jobs on AKS</th><td><b class="layout-component-purpose">Build and test execution: </b>Runs generated code with CPU, memory and network limits; no access to platform secrets.</td></tr><tr><th scope="row"><a href="https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview">Azure VNet + private endpoints</a><small>Approved ingress, DNS and HTTPS</small></th><td><b class="layout-component-purpose">Application network: </b>Provides the application entry point and permitted service connections. Ingress choice is pending.</td></tr><tr><th scope="row"><a href="https://learn.microsoft.com/en-us/azure/postgresql/overview">Azure Database for PostgreSQL</a><small>Flexible Server</small></th><td><b class="layout-component-purpose">Platform database: </b>Stores project records, run history and workflow checkpoints.</td></tr><tr><th scope="row"><a href="https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blobs-introduction">Azure Blob Storage</a></th><td><b class="layout-component-purpose">File storage: </b>Stores source documents, generated files and handover packages.</td></tr><tr><th scope="row"><a href="https://learn.microsoft.com/en-us/azure/key-vault/general/overview">Azure Key Vault</a></th><td><b class="layout-component-purpose">Secrets: </b>Stores keys, credentials and certificates outside application code.</td></tr><tr><th scope="row"><a href="https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview">Azure Service Bus</a><small>Optional · decision pending</small></th><td><b class="layout-component-purpose">Background queue: </b>Optional worker queue. The current workflow uses PostgreSQL; confirm before provisioning.</td></tr><tr><th scope="row">MetIQ</th><td><b class="layout-component-purpose">AI model access: </b>Provides approved models for requirements, planning, coding and review.</td></tr><tr><th scope="row"><a href="https://docs.langchain.com/langsmith/observability">LangSmith</a><small>Hosting choice pending</small></th><td><b class="layout-component-purpose">AI tracing and evaluation: </b>Development diagnostics only. Trace content requires regional/data approval; otherwise retain safe version IDs and metrics.</td></tr><tr><th scope="row"><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/overview">Azure Monitor</a><small>Application Insights + Log Analytics</small></th><td><b class="layout-component-purpose">Application monitoring: </b>Collects development environment logs and metrics; production monitoring is excluded.</td></tr><tr><th scope="row">Two approved Git repositories</th><td><b class="layout-component-purpose">Source repositories: </b>Stores application code and infrastructure templates in separate repositories.</td></tr><tr><th scope="row">Azure DevOps Pipelines<br>JFrog Artifactory</th><td><b class="layout-component-purpose">Build and packages: </b>Builds and checks code using approved dependencies and pipeline workers.</td></tr><tr><th scope="row"><a href="https://learn.microsoft.com/en-us/azure/container-registry/container-registry-intro">Azure Container Registry (ACR)</a></th><td><b class="layout-component-purpose">Container images: </b>Stores versioned images for AIAE and generated POCs.</td></tr></tbody></table><p class="infra-caption"><b>Application stack:</b> React/Vite · FastAPI · LangGraph · Python/uv · Node/npm.</p><span id="INFRA-OPERATING" class="layout-section-anchor" aria-hidden="true"></span></div><footer class="pf"><span class="page-number">Page 2 of 3</span></footer></section><section class="page suite-page jp-page redundancy-page" data-design-template="reference" data-layout-infra="true" data-page="3" data-part-code="A" data-part-label="Infrastructure Requirements" data-source="INFRA" data-source-id="INFRA-POC" id="INFRA-POC" data-redundancy-review="consolidated" data-original-pages="" data-master-page="241"><header class="ph"><i class="logo a"></i><span>Appendix A / Infrastructure Requirements · Review draft</span><i class="logo m"></i></header><div class="content suite-copy"><p class="jp-kicker">Appendix A / Infrastructure Requirements</p><h1>Generated POC infrastructure and provisioning</h1><p>AIAE uses PostgreSQL. Each generated POC has its own approved database; SQLite is permitted for the request.</p><table class="jp-table"><thead><tr><th scope="col">POC component</th><th scope="col">Purpose</th></tr></thead><tbody><tr><th scope="row">Restricted workload on AKS</th><td><b class="layout-component-purpose">Application runtime: </b>Runs the generated screens, API and rules separately from AIAE.</td></tr><tr><th scope="row">SQLite, if approved<br><a href="https://learn.microsoft.com/en-us/azure/aks/create-volume-azure-disk">Azure Disk persistent volume</a></th><td><b class="layout-component-purpose">POC database: </b>Retains test records across restarts for a single-instance POC.</td></tr><tr><th scope="row"><a href="https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blobs-introduction">Azure Blob Storage</a></th><td><b class="layout-component-purpose">POC file storage: </b>Stores uploads and outputs in a separate permitted storage area.</td></tr><tr><th scope="row">MetIQ · separate POC access</th><td><b class="layout-component-purpose">AI feature, when needed: </b>Enables an AI feature only when required by the business request.</td></tr></tbody></table><p><b>Shared services:</b> POCs may share approved AKS, ACR, Key Vault and monitoring services, with separate workloads, secrets and storage. MetLife confirms this arrangement. Use approved non-production/synthetic test data and authorised supplied APIs; use explicit mocks when contract or access is unavailable.</p><h2>MetLife decisions before provisioning</h2><table class="jp-table"><thead><tr><th scope="col">Decision</th><th scope="col">Required confirmation</th></tr></thead><tbody><tr><th scope="row">Capacity and recovery</th><td>Region, compute and storage sizes, backup and restore targets for PostgreSQL, Blob Storage and POC disks.</td></tr><tr><th scope="row">LangSmith hosting</th><td>Existing approved service or new installation; region, permitted trace content and retention. A new self-hosted service needs its own infrastructure estimate.</td></tr><tr><th scope="row">MetIQ access</th><td>One qualified core model, deployment ID, endpoint, access and usage limits. Public model availability does not confirm MetIQ availability.</td></tr></tbody></table><p class="jp-source"><a href="AIAE_Master_Sign_Off.html#SAD-MODELS" title="Cross-part reference in the master sign-off">MetIQ model options and qualification</a> are maintained in Solution Architecture.</p><span id="INFRA-MODELS" class="layout-section-anchor" aria-hidden="true"></span></div><footer class="pf"><span class="page-number">Page 3 of 3</span></footer></section></main></body></html>

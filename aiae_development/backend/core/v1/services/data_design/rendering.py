@@ -80,6 +80,24 @@ class DataDesignRenderer:
     def reference_ids(output: BaseModel, sources: tuple[AISource, ...]) -> None:
         """Reject invented immutable IDs and filename/ID mismatches in citations."""
         by_id = {str(source.artifact_id): source.display_name for source in sources}
+        if isinstance(output, DataSourceCatalog):
+            for item in output.sources:
+                if item.origin != "application_created":
+                    continue
+                quote = item.creation_authority
+                if not quote or not any(
+                    isinstance(source.content, str)
+                    and " ".join(quote.split()) in " ".join(source.content.split())
+                    and any(
+                        str(source.artifact_id) in reference
+                        for reference in item.source_references
+                    )
+                    for source in sources
+                ):
+                    DataDesignRenderer._invalid(
+                        "Application-created sources require an exact creation "
+                        "authority quote and a reference to its supplied artifact."
+                    )
 
         def visit(value: object) -> None:
             """Walk serialized output and validate every source reference."""
@@ -252,8 +270,8 @@ class DataDesignRenderer:
                 )
             ):
                 issues.append(
-                    f"{item.requirement_id} needs confirmed mappings from "
-                    "verified, accessible sources with samples to be fully feasible."
+                    f"{item.requirement_id} needs confirmed mappings from verified, "
+                    "accessible sources or explicitly authorized new data contracts."
                 )
             if item.status != "fully_feasible" and not item.additional_data_needed:
                 issues.append(

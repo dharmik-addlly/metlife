@@ -17,6 +17,7 @@ from core.v1.services.agents.graph.validation import (
     require_phase,
 )
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
     ClarificationAnswersRequest,
     ContextPackageDecisionRequest,
@@ -82,7 +83,8 @@ async def prepare_requirements_decision_resume(
     request: DecideRequirementsAction
     | DecideTestCasesAction
     | DecidePrototypeAction
-    | DecidePlanningAction,
+    | DecidePlanningAction
+    | DecideBuildAction,
     runtime_context: AgentRuntimeContext,
 ) -> tuple[dict[str, object], Command]:
     """Prepare requirements decision resume for the next backend operation."""
@@ -91,12 +93,15 @@ async def prepare_requirements_decision_resume(
         expected_state,
         runtime_context,
         allow_actor_change=isinstance(
-            request, (DecidePrototypeAction, DecidePlanningAction)
+            request, (DecidePrototypeAction, DecidePlanningAction, DecideBuildAction)
         ),
     )
     if isinstance(request, DecideRequirementsAction):
         require_phase(checkpoint, "waiting_for_requirements_approval")
         field = "requirement_baseline_artifact_id"
+    elif isinstance(request, DecideBuildAction):
+        require_phase(checkpoint, "waiting_for_build_approval")
+        field = "build_artifact_id"
     elif isinstance(request, DecidePlanningAction):
         require_phase(checkpoint, "waiting_for_planning_approval")
         field = "implementation_plan_artifact_id"

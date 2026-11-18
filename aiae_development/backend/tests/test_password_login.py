@@ -1,0 +1,238 @@
+"""Exercise actual password/JWT login, cookie security and current access checks."""
+
+import json
+from time import time
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+import jwt
+from sqlalchemy import select
+
+import fastapi_application
+from config.v1.auth_config import PasswordAuthConfig, get_password_auth_config
+from core.v1.services.auth import hash_password
+from model.database.v1 import AccessAssignment, User
+from tests.application_integration_fixture import FoundationApplicationCase
+from utils.v1.connections import get_db
+from utils.v1.enum import AssignmentStatus, UserStatus
+
+
+class PasswordLoginTests(FoundationApplicationCase):
+    exercise_authentication_middleware = True
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.password = "A test password with spaces!"
+        self.settings = PasswordAuthConfig(
+            _env_file=None,
+            AUTH_JWT_SECRET="test-only-signing-secret-with-more-than-32-bytes",
+        )
+        middleware_settings = patch(
+            "utils.v1.auth.middleware.get_password_auth_config",
+            side_effect=lambda: self.settings,
+        )
+        middleware_settings.start()
+        self.addCleanup(middleware_settings.stop)
+        user = await self.session.get(User, self.principal.user_id)
+        user.username = "qa.account"
+        user.password_hash = await hash_password(self.password)
+        await self.session.commit()
+        self.config_patch = patch(
+            "core.v1.services.auth.password_service.foundation_config",
+            self.foundation_config,
+        )
+        self.config_patch.start()
+        app = fastapi_application.application
+        app.dependency_overrides[get_db] = self.database_override
+        app.dependency_overrides[get_password_auth_config] = lambda: self.settings
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+            headers={"Origin": "http://test"},
+        )
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        self.config_patch.stop()
+        await super().asyncTearDown()
+
+    async def sign_in(self, **overrides):
+        payload = {
+            "email": str(self.principal.email).upper(),
+            "password": self.password,
+        }
+        payload.update(overrides)
+        return await self.client.post("/api/v1/auth/login", json=payload)
+
+    async def test_real_login_cookie_reload_logout_and_no_development_fallback(self):
+        response = await self.client.get("/api/v1/auth/me")
+        self.assertEqual(response.status_code, 401)
+        response = await self.sign_in()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        cookie = response.headers["set-cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=lax", cookie)
+        token = response.json()["data"]["access_token"]
+        claims = jwt.decode(
+            token,
+            self.settings.signing_key,
+            algorithms=["HS256"],
+            issuer="aiae",
+            audience="aiae-browser",
+        )
+        self.assertEqual(claims["exp"] - claims["iat"], 900)
+        self.assertEqual(claims["sub"], str(self.principal.user_id))
+        for _ in range(2):
+            current = await self.client.get("/api/v1/auth/me")
+            self.assertEqual(current.status_code, 200)
+            self.assertEqual(
+                current.json()["data"]["principal"]["email"], self.principal.email
+            )
+        response = await self.client.post("/api/v1/auth/logout")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((await self.client.get("/api/v1/auth/me")).status_code, 401)
+
+    async def test_username_and_email_resolve_same_user_and_identifiers_are_exclusive(
+        self,
+    ):
+        email_login = await self.sign_in()
+        username_login = await self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "  QA.ACCOUNT  ", "password": self.password},
+        )
+        self.assertEqual(username_login.status_code, 200, username_login.text)
+        self.assertEqual(
+            username_login.json()["data"]["principal"],
+            email_login.json()["data"]["principal"],
+        )
+        self.assertEqual(
+            username_login.json()["data"]["principal"]["username"], "qa.account"
+        )
+        unknown = await self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "unknown.account", "password": self.password},
+        )
+        wrong = await self.sign_in(password="wrong password")
+        self.assertEqual(unknown.status_code, 401)
+        self.assertEqual(unknown.json(), wrong.json())
+        for identifiers in (
+            {},
+            {"username": "qa.account", "email": str(self.principal.email)},
+            {"username": "bad name"},
+        ):
+            response = await self.client.post(
+                "/api/v1/auth/login", json={**identifiers, "password": self.password}
+            )
+            self.assertEqual(response.status_code, 422)
+            self.assertNotIn(self.password, response.text)
+
+    async def test_unknown_wrong_password_and_suspended_user_have_same_error(self):
+        wrong = await self.sign_in(password="Wrong valid password!")
+        unknown = await self.sign_in(email="missing@example.com")
+        self.assertEqual(wrong.status_code, 401)
+        self.assertEqual(wrong.json(), unknown.json())
+        user = await self.session.get(User, self.principal.user_id)
+        user.status = UserStatus.SUSPENDED
+        await self.session.commit()
+        inactive = await self.sign_in()
+        self.assertEqual(inactive.json(), unknown.json())
+
+    async def test_invalid_token_claims_signatures_and_types_are_rejected(self):
+        response = await self.sign_in()
+        valid = response.json()["data"]["access_token"]
+        claims = jwt.decode(
+            valid,
+            self.settings.signing_key,
+            algorithms=["HS256"],
+            audience="aiae-browser",
+        )
+        invalid = [valid + "!!!!", valid[:-2] + "AA", "bad.token", ""]
+        for key, value in (
+            ("exp", int(time()) - 1),
+            ("iat", True),
+            ("nbf", False),
+            ("ver", True),
+            ("iss", "other"),
+            ("aud", "other"),
+            ("sub", str(uuid4())),
+            ("sub", True),
+            ("sub", None),
+        ):
+            invalid.append(
+                jwt.encode(
+                    {**claims, key: value}, self.settings.signing_key, algorithm="HS256"
+                )
+            )
+        for token in invalid:
+            with self.subTest(token_kind=token[:8]):
+                response = await self.client.get(
+                    "/api/v1/auth/me", headers={"Authorization": "Bearer " + token}
+                )
+                self.assertEqual(response.status_code, 401, response.text)
+        missing = dict(claims)
+        missing.pop("ver")
+        token = jwt.encode(missing, self.settings.signing_key, algorithm="HS256")
+        self.assertEqual(
+            (
+                await self.client.get(
+                    "/api/v1/auth/me", headers={"Authorization": "Bearer " + token}
+                )
+            ).status_code,
+            401,
+        )
+
+    async def test_password_version_and_current_role_revocation_reject_old_jwt(self):
+        self.assertEqual((await self.sign_in()).status_code, 200)
+        user = await self.session.get(User, self.principal.user_id)
+        self.assertTrue(user.password_hash.startswith("$argon2"))
+        self.assertNotIn(self.password, user.password_hash)
+        user.password_version += 1
+        await self.session.commit()
+        self.assertEqual((await self.client.get("/api/v1/auth/me")).status_code, 401)
+        self.assertEqual((await self.sign_in()).status_code, 200)
+        assignment = await self.session.scalar(
+            select(AccessAssignment).where(
+                AccessAssignment.user_id == user.id,
+                AccessAssignment.workspace_id == self.principal.workspace_id,
+                AccessAssignment.system_id.is_(None),
+            )
+        )
+        assignment.status = AssignmentStatus.REVOKED
+        await self.session.commit()
+        self.assertEqual((await self.client.get("/api/v1/auth/me")).status_code, 401)
+
+    async def test_credentials_not_reflected_and_cookie_writes_reject_other_origins(
+        self,
+    ):
+        secret = "sensitive-password-value"
+        response = await self.client.post(
+            "/api/v1/auth/login",
+            json={"email": "bad", "password": secret, "otp": "not-required"},
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertNotIn(secret, response.text)
+        self.assertNotIn('"input"', response.text)
+        response = await self.client.post(
+            "/api/v1/auth/login",
+            content=json.dumps(
+                {"email": str(self.principal.email), "password": "\ud800bad-password"}
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual((await self.sign_in()).status_code, 200)
+        response = await self.client.post(
+            "/api/v1/auth/logout", headers={"Origin": "https://untrusted.example"}
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual((await self.client.get("/api/v1/auth/me")).status_code, 200)
+
+    async def test_missing_secret_blocks_login_without_creating_default_credentials(
+        self,
+    ):
+        self.settings = PasswordAuthConfig(_env_file=None, AUTH_JWT_SECRET=None)
+        response = await self.sign_in()
+        self.assertEqual(response.status_code, 409)
+        self.assertNotIn(self.password, response.text)

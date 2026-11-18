@@ -154,7 +154,7 @@ async def get_github_client(
     settings: Annotated[GitHubConfig, Depends(get_github_config)],
 ) -> AsyncIterator[GitHubClient]:
     """Close the per-request transport and keep credentials out of API contracts."""
-    if not settings.GITHUB_ENABLED:
+    if not (settings.GITHUB_ENABLED or settings.GITHUB_PAT_ENABLED):
         raise ConflictError("GitHub integration is not enabled.")
     async with httpx.AsyncClient(timeout=settings.GITHUB_HTTP_TIMEOUT_SECONDS) as http:
         yield GitHubClient(settings, http)

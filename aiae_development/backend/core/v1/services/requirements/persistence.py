@@ -101,7 +101,11 @@ class RequirementsPersistence:
                 raise ConflictError("Requirements scope is no longer current.")
             expected_stage = deliverable_stage(artifact_kind)
             require_current(system, conversation, expected_stage)
-            if artifact_kind in {"html_prototype", "implementation_plan"}:
+            if artifact_kind in {
+                "html_prototype",
+                "implementation_plan",
+                "build_candidate",
+            }:
                 latest = await latest_artifact_object(
                     session, system_id, evidence.system_version_id, artifact_kind
                 )

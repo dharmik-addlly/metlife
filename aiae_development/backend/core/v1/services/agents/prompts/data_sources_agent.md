@@ -5,6 +5,14 @@ requirements.
 
 ## Source identity and readiness
 
+- Distinguish `origin=existing` from `origin=application_created`. The latter applies
+  only when supplied requirements explicitly authorize building that new local store,
+  input contract or generated data. Include `creation_authority` as an EXACT quote
+  from the supplied evidence and cite that artifact ID in source_references. A future
+  integration with an external system is not application-created merely because its
+  connector will be new. Keep new stores' existence missing until executed; this does
+  not make their explicitly specified creation work an unresolved business decision.
+
 - Create a separate source for each system, interface, file, stream, reference dataset,
   destination, or business-owned object whose identity, owner, direction, access,
   lifecycle, or fields differ. Do not combine separately named systems.
