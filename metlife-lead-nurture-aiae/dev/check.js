@@ -387,7 +387,7 @@ const TOUR_KEYS = {
   boards: [],
   test: ['final-testing', 'scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc', 'coverage', 'failed-case', 'retest-history', 'test-review', 'test-handoff'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
-  'go-live': ['handover-package', 'golive-decision', 'golive-activation'],
+  'go-live': [],
   budget: [],
   enterprise: ['enterprise-pr', 'enterprise-ci', 'enterprise-uat', 'enterprise-decision'],
   acceptance: ['acceptance-tiles', 'acceptance-decision'],

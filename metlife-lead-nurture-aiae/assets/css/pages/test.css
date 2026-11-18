@@ -834,3 +834,22 @@
     .t19-table td::before { content: attr(data-label); display: block; color: var(--text-2); font-size: 11px; text-transform: uppercase; letter-spacing: .055em; }
   }
 }
+
+/* Handover link panel on the evidence report (shown once final testing is done and the report is ready). */
+@layer pages {
+  .t19-handoverlink, .p-evidence-page .t19-handoverlink { display: flex; flex-direction: column; gap: 18px; padding: 24px; background: #edf7f5; border: 1px solid #c4e4dc; border-radius: 10px; min-width: 0; }
+  .t19-handoverlink *, .t19-handoverlink *::before { box-sizing: border-box; }
+  .t19-handoverlink h3, .t19-handoverlink p, .t19-handoverlink ul { margin: 0; padding: 0; }
+  .t19-handoverlink__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+  .t19-handoverlink .t19-kicker { color: #20665a; }
+  .t19-handoverlink h3 { margin-top: 4px; color: #173e40; font-size: 19px; line-height: 26px; }
+  .t19-handoverlink__head p { margin-top: 6px; max-width: 760px; color: #4c666b; font-size: 13px; line-height: 20px; }
+  .t19-linkrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .t19-linkrow .c-input { flex: 1 1 360px; min-width: 0; font-family: var(--font-role-data); font-size: 12px; background: var(--bg-surface); }
+  .t19-includes { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid #c4e4dc; }
+  .t19-includes ul { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+  .t19-includes li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 4px; background: #fff; border: 1px solid #cfe6df; font-size: 12px; color: #2c5a52; }
+  .t19-includes li em { font-style: normal; font-weight: 600; color: #1d7543; }
+  .t19-includes li[data-status="open"] em { color: #835b12; } .t19-includes li[data-status="unavailable"] { border-style: dashed; } .t19-includes li[data-status="unavailable"] em { color: #526176; }
+  @media (max-width: 760px) { .t19-handoverlink { padding: 18px; } .t19-handoverlink__head { flex-direction: column; } .t19-linkrow .c-btn { flex: 1 1 auto; justify-content: center; } }
+}

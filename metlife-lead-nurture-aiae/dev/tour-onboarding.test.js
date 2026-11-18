@@ -19,7 +19,7 @@ test('every Demo tour step opens its screen and visible spotlight for a first-ti
   const [index] = smoke(9595, 'AIAE.registry.tourSteps.map(({id,page,params,highlight,title,narration}) => ({id,page,params,highlight,title,narration}))',
     ['index.html?tour=0&demo=1&preview=1&freeze=1'], 400);
   const steps = index.eval;
-  assert.equal(steps.length, 57);
+  assert.equal(steps.length, 55);
   const ids = steps.map(step => step.id);
   assert.ok(ids.indexOf('T28') < ids.indexOf('T30') && ids.indexOf('T30') < ids.indexOf('T30A'));
   assert.ok(ids.indexOf('T30') < ids.indexOf('T36'));

@@ -161,7 +161,8 @@
     { key: 'monitor', label: 'Monitor', page: 'operations', gate: null, group: 'Monitor',
       views: [{ key: 'connections', label: 'Connections' }, { key: 'overview', label: 'Overview' }, { key: 'health', label: 'System health' }, { key: 'campaigns', label: 'Campaign performance' }] }
   ];
-  AIAE.aiaeStages = function () { return AIAE.stages.slice(0, AIAE.stages.findIndex(function (st) { return st.key === 'golive'; }) + 1); };
+  /* AIAE's own work ends with Test: the evidence report carries the handover link, so there is no separate Hand over stage. */
+  AIAE.aiaeStages = function () { return AIAE.stages.slice(0, AIAE.stages.findIndex(function (st) { return st.key === 'test'; }) + 1); };
   AIAE.PAGES = {
     index: { title: 'Sign in', views: [{ key: 'sign-in', label: 'Sign in' }] },
     systems: { title: 'Lead nurturing systems' },

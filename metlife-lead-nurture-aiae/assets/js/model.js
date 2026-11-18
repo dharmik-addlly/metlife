@@ -857,7 +857,7 @@
       if(onHand){var hq=new URLSearchParams(window.location.search);res.status='current';res.pct=hq.get('demoStage')==='review'?75:50;res.sampleOnly=true;return res;}
     }
     if(key==='test'&&AIAE.preview){
-      if(tourPastChapter('Test')){res.status='done';res.pct=100;res.previewComplete=true;return res;}
+      if(tourPastChapter('Test',true)){res.status='done';res.pct=100;res.previewComplete=true;res.sampleOnly=true;return res;}
       var onTest=typeof document!=='undefined'&&document.body&&document.body.getAttribute('data-page')==='test';
       if(onTest){var q=new URLSearchParams(window.location.search),v=q.get('view');res.status='current';res.pct=v==='evidence'?90:v==='final'?65:25;res.sampleOnly=true;return res;}
     }
@@ -955,7 +955,7 @@
     /* Current stage = first stage whose own gate is not yet approved (a substage gate like
      * repoBaseline must not pin currentStage back to its parent stage once that stage is done). */
     var firstOpenStage = active.filter(function (st) { return st.gate && sys.gates[st.gate] && (sys.gates[st.gate].status !== 'approved' || heldBy(sys, st.key)); })[0];
-    out.currentStage = out.current = firstOpenStage ? firstOpenStage.key : 'golive';
+    out.currentStage = out.current = firstOpenStage ? firstOpenStage.key : 'test';
     return out;
   }
   function needsYou(sys, stageKey, user) {
@@ -1182,7 +1182,7 @@
   function computeNextStep(sys, user) {
     if (!sys) return { label: 'Open a lead nurturing system', href: AIAE.nav.href('systems', {}), stage: null, kind: 'nav' };
     var nav = AIAE.nav;
-    if (sys.gates.golive && sys.gates.golive.status === 'approved') return {label:'Review the handover package',href:nav.href('go-live',{sys:sys.id,view:'readiness'}),stage:'golive',view:'readiness',kind:'nav'};
+    if (sys.gates.uatRelease && sys.gates.uatRelease.status === 'approved') return {label:'Share the handover link',href:nav.href('test',{sys:sys.id,view:'evidence'}),stage:'test',view:'evidence',kind:'nav'};
     var p = progress(sys);
     var open = (sys.changes || []).filter(function (c) { return ['released', 'rolled-back', 'cancelled'].indexOf(c.status) === -1; })[0];
     if (p.currentStage === 'monitor') {

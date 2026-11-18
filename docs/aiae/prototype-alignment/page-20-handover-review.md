@@ -1,5 +1,7 @@
 # Page 20 — Hand over review
 
+> **Superseded — 18 November 2026.** The separate Hand over stage was retired. Handover now happens on the Test evidence report itself: once final testing is done and the evidence report is ready, the same page shows a handover link. See [Handover link on the evidence report](handover-link-on-evidence-report.md). The notes below describe the earlier design and are kept for history.
+
 Status: **client-demo presentation implemented and verified locally; real handover, receiving-team setup and MetLife acceptance remain deferred — 17 November 2026**.
 
 This document records the bounded review of `go-live.html` (the **Hand over** stage; labelled “Handover” for India). It is a prototype-presentation scope. Nothing here deploys, runs a generated application, creates a downloadable package or records an approval.

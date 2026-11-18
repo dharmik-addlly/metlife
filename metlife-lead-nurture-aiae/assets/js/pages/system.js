@@ -209,7 +209,7 @@
       { label: 'Designs', done: approved(sys, 'design'), at: gate(sys, 'design').approvedAt, href: approved(sys, 'requirements') ? pageHref(ctx, 'data', ctx.nav.bestView(sys, 'data')) : pageHref(ctx, 'requirements', 'review') },
       { label: 'Prototype', done: protos.length > 0, at: protos[0] && protos[0].createdAt, href: pageHref(ctx, 'design', 'prototype') },
       { label: 'Build', done: approved(sys, 'code'), at: gate(sys, 'code').approvedAt, href: pageHref(ctx, 'build', ctx.nav.bestView(sys, 'build')) },
-      { label: 'Handover', done: approved(sys, 'golive'), at: gate(sys, 'golive').approvedAt, href: pageHref(ctx, 'golive', 'readiness') }
+      { label: 'Test', done: approved(sys, 'uatRelease'), at: gate(sys, 'uatRelease').approvedAt, href: pageHref(ctx, 'test', ctx.nav.bestView(sys, 'test')) }
     ];
     var cur = -1;
     nodes.forEach(function (n, i) { if (cur === -1 && !n.done) cur = i; });
@@ -353,7 +353,7 @@
     var items = [
       { title: 'Coding', icon: 'code', ok: ms(sys, 'build', 'built'), stage: 'build', view: 'build', text: 'Coding finished' },
       { title: 'Tests & sandbox', icon: 'flask', ok: approved(sys, 'uatRelease'), stage: 'test', view: ctx.nav.bestView(sys, 'test'), text: 'Evidence report approved' },
-      { title: 'Handover to MetLife', icon: 'package', ok: approved(sys, 'golive'), stage: 'golive', view: 'readiness', text: 'AIAE work complete' }
+      { title: 'Handover link', icon: 'link', ok: approved(sys, 'uatRelease'), stage: 'test', view: 'evidence', text: 'Shared from the evidence report' }
     ];
     var info = L(ctx).progress(sys).stages;
     return h`<section class="p-system-sec" aria-labelledby="p-system-br-t"><details class="p-system-br" open><summary class="p-system-br__sum"><h2 class="p-system-sec__title" id="p-system-br-t">Build &amp; release</h2>${ui.icon('chevron-down', { size: 16 })}</summary>
@@ -393,8 +393,8 @@
 
     return h`<div class="p-system-home">
       ${header(ctx)}
-      ${approved(sys, 'golive') ? ui.banner({ tone: 'success', title: 'Candidate handed over to MetLife', body: 'AIAE work on this candidate is complete. MetLife owns SIT, QA, UAT and acceptance in its own environments.', actions: [ui.button({ label: 'View handover', variant: 'secondary', size: 'sm', href: ctx.nav.stageHref(sys, 'golive') })] }) : ''}
-      ${approved(sys, 'golive') ? '' : playbookSection(ctx)}
+      ${approved(sys, 'uatRelease') ? ui.banner({ tone: 'success', title: 'Evidence approved: the handover link is ready', body: 'AIAE work on this candidate is complete. Share the handover link from the evidence report; MetLife owns SIT, QA, UAT and acceptance in its own environments.', actions: [ui.button({ label: 'Open the handover link', variant: 'secondary', size: 'sm', href: ctx.nav.href('test', { sys: sys.id, view: 'evidence' }) })] }) : ''}
+      ${approved(sys, 'uatRelease') ? '' : playbookSection(ctx)}
 
       ${story(ctx)}
 

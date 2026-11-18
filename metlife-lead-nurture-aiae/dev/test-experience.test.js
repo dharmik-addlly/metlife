@@ -12,16 +12,17 @@ function browser(pages, expression, width, port) {
 }
 const q = (o) => new URLSearchParams(o).toString();
 
-test('tour keeps three Test steps (57 total) and every target is visible below the sticky headers for Japan and India', () => {
+test('tour keeps four Test steps (55 total, ending at the handover link) and every target is visible below the sticky headers for Japan and India', () => {
   const steps = app.steps.filter(s => s.chapter === 'Test');
-  assert.equal(steps.map(s => s.id).join(), 'T53,T56A,T56');
-  assert.equal(app.steps.length, 57);
+  assert.equal(steps.map(s => s.id).join(), 'T53,T56A,T56,T56H');
+  assert.equal(app.steps.length, 55);
+  assert.equal(app.steps[app.steps.length - 1].id, 'T56H');
   const pages = [];
   for (const sys of SYS) for (const s of steps) pages.push('test.html?' + q({ ...s.params, sys, ws: ws(sys), tourId: s.id, demo: '1', preview: '1', freeze: '1', u: '1' }));
   const rs = browser(pages, `(async()=>{const until=Date.now()+4000;while(Date.now()<until&&(!window.AIAE?.tour?.activeStep()||!document.querySelector(".s-tour-spot")||document.querySelector(".s-tour-spot").hidden))await new Promise(r=>setTimeout(r,30));const step=AIAE.tour.activeStep(),el=document.querySelector(step.highlight),r=el&&el.getBoundingClientRect(),top=document.querySelector('.s-subhead').getBoundingClientRect().bottom;return {step:step.id,sys:AIAE.ctx().sys.id,visible:!!r&&r.height>40&&r.top>=top-1&&r.top<innerHeight-30,spot:!document.querySelector('.s-tour-spot').hidden,text:document.querySelector('main').textContent,overflow:document.documentElement.scrollWidth>innerWidth};})()`, 1440, 9630);
   rs.forEach((r, i) => {
-    const s = steps[i % 3];
-    assert.equal(r.step, s.id); assert.equal(r.sys, SYS[Math.floor(i / 3)]);
+    const s = steps[i % steps.length];
+    assert.equal(r.step, s.id); assert.equal(r.sys, SYS[Math.floor(i / steps.length)]);
     assert.equal(r.visible, true, JSON.stringify({ ...r, text: '' })); assert.equal(r.spot, true); assert.equal(r.overflow, false);
     assert.doesNotMatch(r.text, r.sys === 'jp-newsletter' ? /India/ : /Japan|JST/);
     assert.doesNotMatch(r.text, /Testing agent|Apply fix and re-test|Approve & Release/i);
@@ -58,15 +59,16 @@ test('failed case, filters, run switch and the case drawer work and change no sa
   });
 });
 
-test('evidence review is a sample, saves nothing and hands over to the correct application in reference mode', () => {
+test('evidence review is a sample and saves nothing; the handover link appears on the same report page', () => {
   const pages = SYS.map(sys => 'test.html?' + q({ sys, ws: ws(sys), view: 'evidence', at: 'test.evidence', preview: '1', freeze: '1', demo: '1', u: '1', coach: '0' }));
-  const rs = browser(pages, `(()=>{const sys=AIAE.ctx().sys,a=document.querySelector('[data-tour="test-handoff"]');return {sys:sys.id,href:a&&a.getAttribute('href'),review:document.querySelector('[data-tour="test-review"]').textContent,gate:sys.gates.uatRelease&&sys.gates.uatRelease.status,approveButtons:document.querySelectorAll('[data-action="test-approve-evidence"],[data-action="gate-approve"],[data-action="test-approve-testing"]').length,open:document.querySelectorAll('.t19-attn__row').length};})()`, 1440, 9633);
-  rs.forEach(r => {
+  const rs = browser(pages, `(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms)),sys=AIAE.ctx().sys,before=JSON.stringify(AIAE.store.get().systems),panel=document.querySelector('[data-tour="test-handoff"]'),input=document.querySelector('[data-handover-link]');const out={sys:sys.id,review:document.querySelector('[data-tour="test-review"]').textContent,approveButtons:document.querySelectorAll('[data-action="test-approve-evidence"],[data-action="gate-approve"],[data-action="test-approve-testing"]').length,open:document.querySelectorAll('.t19-attn__row').length,panel:!!panel,after:!!panel&&!!(document.querySelector('[data-tour="test-review"]').compareDocumentPosition(panel)&Node.DOCUMENT_POSITION_FOLLOWING),link:input&&input.value,readonly:input&&input.readOnly,handoverStage:[...document.querySelectorAll('.s-rail__item')].some(e=>/Hand ?over/i.test(e.textContent)),goLiveLinks:[...document.querySelectorAll('a[href]')].filter(a=>/go-live/.test(a.getAttribute('href'))).length,stageText:document.querySelector('.s-subhead').textContent.replace(/\\s+/g,' ')};document.querySelector('[data-action="test-select-handover-link"]').click();await wait(400);out.selected=document.activeElement===input;out.toast=document.body.textContent.includes('Handover link copied')||document.body.textContent.includes('Press Ctrl+C');out.unchanged=JSON.stringify(AIAE.store.get().systems)===before;return out})()`, 1440, 9633);
+  rs.forEach((r, i) => {
     assert.equal(r.approveButtons, 0); assert.match(r.review, /no signature, approval or gate change is saved/i); assert.match(r.review, /not counted as passed/i);
-    const u = new URL(r.href, 'http://localhost'); assert.ok(u.pathname.endsWith('go-live.html'), r.href); assert.equal(u.searchParams.get('sys'), r.sys); assert.equal(u.searchParams.get('preview'), '1'); assert.equal(u.searchParams.get('tourId'), 'T60'); assert.ok(r.open >= 2);
+    assert.equal(r.panel, true); assert.equal(r.after, true); assert.equal(r.readonly, true); assert.ok(r.open >= 2);
+    const u = new URL(r.link, 'http://localhost'); assert.ok(u.pathname.endsWith('test.html'), r.link); assert.equal(u.searchParams.get('sys'), r.sys); assert.equal(u.searchParams.get('view'), 'evidence');
+    assert.equal(r.handoverStage, false); assert.equal(r.goLiveLinks, 0); assert.match(r.stageText, /Stage 7 of 7 · Test/); assert.equal(r.selected, true); assert.equal(r.toast, true); assert.equal(r.unchanged, true);
   });
 });
-
 test('every view fits desktop, tablet and mobile widths with no horizontal overflow', () => {
   for (const [w, port] of [[1440, 9634], [768, 9635], [390, 9636]]) {
     const pages = [];
@@ -97,7 +99,7 @@ test('Next moves exactly one step, Back returns, and both keep the selected Japa
     assert.equal(r.next.tourId, ids[at + 1], JSON.stringify(r)); assert.equal(r.next.sys === undefined ? expect[i].sys : r.next.sys, expect[i].sys); assert.equal(r.next.preview, '1');
     assert.equal(r.prev.tourId, id, JSON.stringify(r)); // Back after Next returns to the step it came from
   });
-  assert.equal(ids[ids.indexOf('T56') + 1], 'T59');
+  assert.equal(ids[ids.indexOf('T56') + 1], 'T56H'); assert.equal(ids.indexOf('T56H'), ids.length - 1);
 });
 
 test('Run 2 result filters exclude passed retests and keep history available in both markets', () => {

@@ -552,34 +552,19 @@
     {
       id: 'T56', chapter: 'Test', track: FULL, oldScreens: [25], page: 'test', params: hero('evidence', 'test.evidence'),
       highlight: 'test-review', title: 'Review the evidence and hand over',
-      narration: 'The sample independent reviewer considers both runs, the finding and its retest, and the cases still untested. Untested cases are not counted as passed; they travel with the handover as known limitations. Continue to Hand over keeps the selected application. No signature or approval is saved here.',
+      narration: 'The sample independent reviewer considers both runs, the finding and its retest, and the cases still untested. Untested cases are not counted as passed; they stay listed with their reason, owner and next action and travel with the handover. No signature or approval is saved here.',
       notes: [],
       feedback: ['P27 Evidence for audit']
     },
-
-    /* ---------------------------------------------------------------- 12. Handover */
     {
-      id: 'T59', chapter: 'Handover', track: FULL, oldScreens: [], page: 'approvals', params: { ws: IN, at: 'golive.confirm', u: '1' },
-      highlight: 'approvals-list', title: 'The handover request reaches its recipients',
-      narration: 'The handover request appears in the inbox of the configured recipients. Each row shows the system, the role it is addressed to, the version and what acceptance would unlock. This is a sample request: nothing is recorded or approved in the walkthrough.',
-      notes: ['Approvals can be opened here or completed on the artifact they govern.'],
-      feedback: ['P5 Named approvers']
-    },
-    {
-      id: 'T60', chapter: 'Handover', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm'),
-      highlight: 'handover-package', title: 'Inspect the handover package',
-      narration: 'Candidate 03 goes to MetLife with a source and change manifest, setup guide, data notes, the case and result summary, known limitations, operations guidance and a validation guide. Each item opens in a reader with its status. Items with unresolved work are marked, and one item is honestly shown as not available. All of it is sample content.',
-      notes: ['Presenter: the test summary above matches the Test stage; untested cases are not counted as passed.'],
+      id: 'T56H', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('evidence', 'test.evidence'),
+      highlight: 'test-handoff', title: 'Hand over with a link',
+      narration: 'Once final testing is done and the evidence report is ready, the same page shows the handover link. Copy it or open it to share the exact tested candidate with MetLife, together with its open items. AIAE work ends here and MetLife then runs its own SIT, QA and UAT. This is a sample walkthrough, so nothing is sent.',
+      notes: [],
       feedback: ['P29 Release readiness']
     },
-    {
-      id: 'T61', chapter: 'Handover', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm', { demoStage: 'review' }),
-      highlight: 'golive-decision', title: 'Open items and the recipient review',
-      narration: 'The named recipients check completeness and every open item. Blocked and not-run cases and final system checks keep their reason, owner and next action; the corrected consent finding is listed as resolved. Recipient review is pending; no handover acceptance is recorded. AIAE work ends here, and MetLife then tests, accepts and deploys outside AIAE.',
-      notes: [],
-      feedback: ['P29 Release readiness', 'P5 Named approvers']
-    },
 
+    /* ---------------------------------------------------------------- 12. Handover */
     /* ---------------------------------------------------------------- 13. MetLife delivery */
     {
       id: 'T84', chapter: 'MetLife delivery', track: FULL, oldScreens: [], page: 'enterprise', params: hero('delivery', 'enterprise.review'),
@@ -763,11 +748,11 @@
     'T53', 'T56', 'T58', 'T59', 'T60', 'T61',
     'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68',
     'T45', 'T47', 'T47B', 'T47C', 'T48', 'T51A', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
-    'T53', 'T56A', 'T56', 'T59', 'T60', 'T61', 'T84', 'T58', 'T85',
+    'T53', 'T56A', 'T56', 'T56H',
     'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T65A', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68'
   ];
   AIAE.defineTourSteps(allSteps.filter(function (step) {
-    return included.indexOf(step.id) !== -1 && allSteps.indexOf(step) <= allSteps.findIndex(function (s) { return s.id === 'T61'; }) && step.chapter !== 'Monitoring' && step.chapter !== 'Next version';
+    return included.indexOf(step.id) !== -1 && allSteps.indexOf(step) <= allSteps.findIndex(function (s) { return s.id === 'T56H'; }) && step.chapter !== 'Monitoring' && step.chapter !== 'Next version';
   }).map(function (step) {
     var clean = Object.assign({}, step);
     delete clean.actions;

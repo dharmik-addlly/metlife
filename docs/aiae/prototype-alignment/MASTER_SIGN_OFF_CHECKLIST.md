@@ -333,3 +333,9 @@ Finish-progress verification: existing Handover/retirement checks **11/11** and 
 - [ ] Still open: selected-version diffs of real generated candidates with stale-baseline refresh, and actual test results linked to the diff (deferred; no execution in this prototype).
 
 - [x] Reference Build can open the code in a **read-only code editor** (explorer, line markers, sample review); editing, saving and analysis remain unavailable and the legacy editable editor stays blocked in saved work.
+
+
+### Handover on the evidence report — 18 November 2026
+
+- [x] No separate Hand over UI: after final testing is done and the evidence report is ready, the Test evidence report shows a handover link (prototype only; the link opens this report for the exact candidate). See [Handover link on the evidence report](handover-link-on-evidence-report.md).
+- [ ] Still open: real package export, receiving-team setup and MetLife acceptance (deferred; no backend in this prototype).

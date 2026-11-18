@@ -120,9 +120,6 @@
       s('test-app', 'MetLife runs SIT and UAT', 'AIAE hands over the candidate and cases. MetLife tests in its own environments.'),
       s('uat-results', 'Record an applicable POC correction', 'MetLife links the failed case, requirement, exact commit, environment, expected and actual results, evidence, severity and owner. AIAE then reviews the correction request.')
     ],
-    'go-live.readiness': [
-      s('handover-package', 'The release documents', 'Open or upload each document and mark it reviewed. Then the Deployment Owner and the QA and UAT lead accept the handover on this screen.')
-    ],
     'operations.overview': [
       s('funnel', 'How leads move', 'From sign-up to advisor handoff.'),
       s('suggestions', 'Suggestions', 'AIAE proposes; the Business Owner decides.')

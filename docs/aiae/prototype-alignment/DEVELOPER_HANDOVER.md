@@ -523,3 +523,8 @@ The reference Build “What changed” view again shows code as a diff (added/mo
 
 
 Code editor (read-only) added to the reference Build: `assets/js/widgets/code-editor.js` gained a `readOnly` mode, `assets/js/pages/build.js` the **Open in code editor** action, and the editor styles in `assets/css/pages/build.css` were restored. See the [Page 18 review](page-18-build-review.md#code-diff-restored-in-the-reference-build--18-november-2026).
+
+
+## Hand over stage replaced by a handover link — 18 November 2026
+
+The Hand over stage is retired. After final testing is done and the evidence report is ready, the Test evidence report itself shows the handover link (read-only field, Copy link, Open link). Sidebar and progress end at Test (7 stages); the tour has 55 steps ending at T56H. `go-live.html` is a retirement notice. See [Handover link on the evidence report](handover-link-on-evidence-report.md). The Page 20 review is superseded.

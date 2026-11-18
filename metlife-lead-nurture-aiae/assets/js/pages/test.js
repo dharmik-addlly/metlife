@@ -1033,9 +1033,6 @@
       ],
       afterApprove: function (approvalCtx, result) {
         if (!result || !result.approved) return;
-        /* The handover package is prepared right away; the handover page shows it when it is ready. */
-        var prep = job(approvalCtx, 'golive.prepare');
-        if (prep.status !== 'running' && prep.status !== 'done') AIAE.jobs.start(approvalCtx.sys.id, 'golive.prepare');
         if (typeof approvalCtx.rerender === 'function') approvalCtx.rerender();
       }
     });
@@ -1096,11 +1093,11 @@
       top = ui().banner({
         tone: 'success',
         title: 'Final evidence approved',
-        body: 'Approved by ' + person(g.approvedBy || sys.approvers.uatBiz) + ' · Version v' + ((s.evidence && s.evidence.version) || (sys.revision && sys.revision.working) || 1) + '. Next, the handover to MetLife.',
-        actions: [{ label: 'Go to the handover', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(sys, 'golive') }]
+        body: 'Approved by ' + person(g.approvedBy || sys.approvers.uatBiz) + ' · Version v' + ((s.evidence && s.evidence.version) || (sys.revision && sys.revision.working) || 1) + '. Next, share the handover link below.'
       });
     }
-    return h`<div class="p-evidence-page">${top}${compactEvidenceDoc(ctx)}${compactEvidenceDecision(ctx)}</div>`;
+    var linkPanel = T.finalDone(sys) && evidenceReady(s) ? handoverPanel(ctx, { approved: !!(g && g.status === 'approved') }) : '';
+    return h`<div class="p-evidence-page">${top}${compactEvidenceDoc(ctx)}${compactEvidenceDecision(ctx)}${linkPanel}</div>`;
   }
 
   /* ================================================================== Page 19 · sample walkthrough (reference mode only)
@@ -1123,9 +1120,27 @@
   function refCaseById(m, id) { return m.cases.filter(function (x) { return x.id === id; })[0] || null; }
   function refScenario(m, id) { return m.scenarios.filter(function (s) { return s.id === id; })[0] || null; }
   function refReqTitle(m, id) { var r = m.requirements.filter(function (x) { return x.id === id; })[0]; return r ? r.title : id; }
-  function handoffHref(ctx) {
-    var t = AIAE.tour && AIAE.tour.stagePreviewHref ? AIAE.tour.stagePreviewHref(ctx, 'golive') : null;
-    return t || ctx.nav.href('go-live', { sys: ctx.sys.id, view: 'readiness', at: 'golive.confirm', preview: '1', freeze: '1', demo: '1' });
+  /* The handover link: once final testing is done and the evidence report is ready, this same report page offers a link to hand over.
+   * It opens this report for the exact candidate (with its open items); no separate Hand over screen exists. */
+  function handoverUrl(ctx) {
+    var rel = ctx.nav.href('test', { sys: ctx.sys.id, view: 'evidence' });
+    try { return new URL(rel, window.location.href).href; } catch (e) { return rel; }
+  }
+  function handoverPanel(ctx, o) {
+    o = o || {};
+    var url = handoverUrl(ctx), pkg = null;
+    try { pkg = AIAE.handoverReference && o.reference ? AIAE.handoverReference.build(ctx.sys) : null; } catch (e) { pkg = null; }
+    var flagFor = { ready: 'passed', open: 'blocked', unavailable: 'unrun' };
+    var pill = o.reference ? sPill('passed', 'Evidence ready') : (o.approved ? sPill('passed', 'Evidence approved') : sPill('blocked', 'Approval pending'));
+    return h`<section class="t19-handoverlink" data-tour="test-handoff" aria-labelledby="t19-hl-h">
+      <header class="t19-handoverlink__head"><div><span class="t19-kicker">HANDOVER</span><h3 id="t19-hl-h">Hand over to MetLife</h3>
+        <p>Final testing is done and the evidence report is ready. Share this link with MetLife: it opens this report for the exact tested candidate, with its open items. AIAE's work ends here; MetLife then runs its own SIT, QA and UAT.</p></div>${pill}</header>
+      <div class="t19-linkrow"><label class="sr-only" for="t19-hl-input">Handover link</label><input id="t19-hl-input" class="c-input" type="text" readonly value="${url}" data-handover-link>
+        <button type="button" class="c-btn c-btn--primary" data-action="test-select-handover-link">${icon('link', { size: 15 })}<span>Copy link</span></button>
+        <a class="c-btn c-btn--secondary" href="${url}">${icon('external', { size: 14 })}<span>Open link</span></a></div>
+      ${pkg ? h`<div class="t19-includes"><span class="t19-kicker">WHAT METLIFE RECEIVES</span><ul>${pkg.package.map(function (p) { return h`<li data-status="${p.status}">${icon(p.status === 'ready' ? 'check' : p.status === 'open' ? 'alert-triangle' : 'circle-dashed', { size: 12 })}<span>${p.name}</span><em>${p.statusLabel}</em></li>`; })}</ul>
+        <p class="t19-muted">${pkg.untested} cases stay untested and are listed below with their reason, owner and next action. They are not counted as passed. Sample content only: no file is produced.</p></div>` : ''}
+    </section>`;
   }
 
   function refHead(ctx, m, view, run) {
@@ -1133,7 +1148,7 @@
     var copy = {
       running: ['Test the sample candidate', 'Independent testing runs the approved cases on the exact candidate Build handed over. Follow one failed case from finding to retest.'],
       final: ['Correct, retest and check the whole system', 'See how a bounded correction is retested without changing the approved expectation, then the system-wide checks.'],
-      evidence: ['Review the evidence and hand over', 'Independent review of both runs, the finding and what is still untested, then the handover to MetLife.']
+      evidence: ['Review the evidence and hand over', 'Independent review of both runs, the finding and what is still untested, then the handover link for MetLife.']
     }[view];
     var stat = function (label, value, tone) { return h`<div${tone ? raw(' data-status="' + tone + '"') : ''}><dt>${label}</dt><dd>${value}</dd></div>`; };
     return h`<header class="t19-head"><div class="t19-head__copy"><span class="t19-eyebrow">${icon('flask', { size: 15 })} TEST / INDEPENDENT TESTING</span><h2>${copy[0]}</h2><p>${copy[1]}</p></div>
@@ -1141,7 +1156,7 @@
       <dl class="t19-stats">${stat('Approved cases', c.total)}${stat('Passed', c.passed, 'passed')}${stat('Failed', c.failed, c.failed ? 'failed' : null)}${stat('Blocked', c.blocked, c.blocked ? 'blocked' : null)}${stat('Not run', c.unrun, c.unrun ? 'unrun' : null)}</dl></header>`;
   }
   function refJourney(ctx, m, active) {
-    var steps = ['Candidate received', 'Cases run', 'Finding recorded', 'Correction and retest', 'Review and handoff'];
+    var steps = ['Candidate received', 'Cases run', 'Finding recorded', 'Correction and retest', 'Review and handover'];
     return h`<section class="t19-journey" aria-label="Sample Test journey"><div><span class="t19-eyebrow">SAMPLE WALKTHROUGH</span><strong>From the reviewed candidate to a handover decision</strong><p>Illustrative results on ${m.dataset} · no code runs and no saved approvals change.</p></div>
       <ol>${steps.map(function (label, i) { return h`<li data-state="${i < active ? 'done' : i === active ? 'current' : 'todo'}"${i === active ? raw(' aria-current="step"') : ''}><span>${i < active ? icon('check', { size: 13 }) : String(i + 1)}</span>${label}</li>`; })}</ol></section>`;
   }
@@ -1386,9 +1401,7 @@
           </ul>
         </div>
       </section>
-      <section class="t19-handoff"><div><span class="t19-kicker">NEXT · HAND OVER</span><h3>Prepare the handover to MetLife</h3>
-        <p>The handover keeps ${ctx.sys.market === 'IN' ? 'the India' : 'the Japan'} application, this evidence and the open items. MetLife then runs its own SIT, QA and UAT.</p></div>
-        <a class="c-btn c-btn--primary" data-tour="test-handoff" href="${handoffHref(ctx)}">Continue to Hand over ${icon('arrow-right', { size: 16 })}</a></section>
+      ${handoverPanel(ctx, { reference: true })}
       <section class="t19-panel" aria-labelledby="t19-cov2-h">
         <header class="t19-panel__head"><div><span class="t19-kicker">REQUIREMENT COVERAGE</span><h2 id="t19-cov2-h">What the evidence covers</h2><p>Results from run 2 on ${m.candidates.corrected.label}.</p></div></header>
         <div class="t19-table-wrap"><table class="t19-table"><thead><tr><th scope="col">Requirement</th><th scope="col">Scenarios</th><th scope="col">Cases</th><th scope="col">Result</th></tr></thead><tbody>${m.requirements.map(function (r) {
@@ -1537,6 +1550,16 @@
 
   var actions = {
     'test-retry-sim': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
+    'test-select-handover-link': function (ctx) {
+      var input = document.querySelector('[data-handover-link]'), text = input ? input.value : '';
+      if (input) { input.focus(); input.select(); }
+      var done = function () { ui().toast({ tone: 'success', text: 'Handover link copied.' }); };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { ui().toast({ tone: 'info', text: 'The link is selected. Press Ctrl+C to copy it.' }); });
+        else if (document.execCommand && document.execCommand('copy')) done();
+        else ui().toast({ tone: 'info', text: 'The link is selected. Press Ctrl+C to copy it.' });
+      } catch (e) { ui().toast({ tone: 'info', text: 'The link is selected. Press Ctrl+C to copy it.' }); }
+    },
     'test-retry-view': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
     'test-case-open': function (ctx, el) { if (isRef()) refCaseSheet(ctx, el.dataset.case); },
     'test-run-select': function (ctx, el) { ctx.nav.setView('running', { run: el.dataset.run === '2' ? '2' : '1', status: null, req: null }); },
@@ -1738,9 +1761,6 @@
       setTimeout(function () { ctx.nav.setView('final'); }, 150);
     } else if (p.key === 'test.evidence') {
       ui().toast({ tone: 'success', text: 'Evidence report ready for approval.' });
-    } else if (p.key === 'golive.prepare') {
-      ui().toast({ tone: 'success', text: 'The handover package is ready for review.' });
-      window.location.href = ctx.nav.href('go-live', { sys: ctx.sys.id, view: 'readiness' });
     }
   });
 
@@ -1766,7 +1786,7 @@
       },
       evidence: {
         title: function (ctx) { return isRef() ? 'Evidence report' : 'Evidence report · Version ' + ((ctx.sys.revision && ctx.sys.revision.working) || 1); },
-        subtitle: function () { return isRef() ? 'Sample evidence, independent review and open items, then the handover to MetLife.' : 'Everything approvers need before user testing: requirement coverage, results, failed scenarios and fixes for the exact version tested.'; },
+        subtitle: function () { return isRef() ? 'Sample evidence, independent review and open items, then the handover link.' : 'Everything approvers need before user testing: requirement coverage, results, failed scenarios and fixes for the exact version tested.'; },
         status: function (ctx) { if (isRef()) return ctx.view === 'evidence' ? 'current' : 'available'; return ctx.sys.gates.uatRelease.status === 'approved' ? 'done' : (evidenceReady(st(ctx)) ? 'current' : 'available'); },
         render: function (ctx) { return isRef() ? refEvidence(ctx) : renderEvidence(ctx); }
       }

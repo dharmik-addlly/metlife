@@ -394,7 +394,7 @@
     var running = runningStages(sys);
     var inUse = sys.status === 'in-use';
     var live = sys.revision && sys.revision.live;
-    var rows = AIAE.stages.filter(function (st) { return AIAE.stages.indexOf(st) <= AIAE.stages.findIndex(function (item) { return item.key === 'golive'; }); }).map(function (st) {
+    var rows = AIAE.aiaeStages().map(function (st) {
       var info = prog.stages[st.key] || safeStage(sys, st.key) || { key: st.key, status: 'locked', pct: 0, blockers: [] };
       info.key = st.key;
       return railRow(ctx, st, info, prog, running);

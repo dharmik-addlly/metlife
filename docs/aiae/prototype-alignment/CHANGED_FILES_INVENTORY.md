@@ -821,3 +821,8 @@ Under `metlife-lead-nurture-aiae/`: `assets/js/data/build.js` (illustrative refe
 
 
 Code editor (read-only): additionally `assets/js/widgets/code-editor.js` (read-only mode), `assets/js/pages/build.js` (editor action and sample review rail), `assets/css/pages/build.css` (restored editor styles, mobile stacking), `dev/build-code-view.test.js` (editor tests).
+
+
+## Hand over replaced by a handover link — 18 November 2026
+
+Under `metlife-lead-nurture-aiae/`: `assets/js/core.js`, `assets/js/model.js`, `assets/js/shell.js`, `assets/js/pages/test.js` (handover link panel), `assets/js/pages/system.js`, `assets/js/pages/go-live.js` (retirement notice), `assets/js/pages/boards.js` (notice text), `assets/js/data/tour-steps.js` (T59–T61 removed, T56H added), `assets/js/data/coach.js`, `assets/css/pages/test.css`, `dev/check.js`, `dev/handover-experience.test.js` (rewritten), `dev/test-experience.test.js`, `dev/boards-retirement.test.js`, `dev/tour-onboarding.test.js`. `assets/css/pages/go-live.css` is now unused.
