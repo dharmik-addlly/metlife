@@ -49,3 +49,30 @@ test('the code view fits tablet and mobile widths without horizontal page overfl
     rs.forEach(r => { assert.equal(r.overflow, false, w + JSON.stringify(r)); assert.equal(r.panel, true); });
   }
 });
+
+test('the read-only code editor opens on the same files, shows markers and the sample review, and cannot edit or save', () => {
+  const rs = browser(MARKETS.map(([s, w]) => url(s, w, '&file=src/consent/consent_check.py')), `(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms)),$=s=>document.querySelector(s),before=JSON.stringify(AIAE.store.get().systems),out={};
+    const opener=$('[data-action="build-candidate-editor-open"]');opener.focus();opener.click();await wait(500);const d=$('.d-ced');
+    out.open=!!d;out.readOnly=d.querySelector('.d-ced__input').readOnly;out.title=d.querySelector('.c-overlay__title').textContent;out.badges=[...d.querySelectorAll('.d-ced__file .d-ced__badge')].map(b=>b.dataset.status).filter(Boolean).sort().join('');out.files=d.querySelectorAll('.d-ced__file').length;
+    out.saveHidden=d.querySelector('.d-ced__save').hidden&&d.querySelector('.d-ced__revert').hidden;out.addMarks=d.querySelectorAll('.d-ced__gutter .is-add').length;out.rail=d.querySelector('.d-ced__checks').textContent;out.noAnalysis=!d.querySelector('[data-cedact]')&&!d.querySelector('.d-ced__findings *');
+    const ta=d.querySelector('.d-ced__input'),text=ta.value;ta.focus();ta.dispatchEvent(new InputEvent('input',{data:'x',bubbles:true}));ta.dispatchEvent(new KeyboardEvent('keydown',{key:'a',bubbles:true}));out.unchangedText=ta.value===text;
+    d.querySelector('.d-ced__file[data-path="src/contact/legacy_send.py"]').click();await wait(250);out.deleted=d.querySelectorAll('.d-ced__gutter .is-del').length>0&&/Deleted|deletion/.test(d.querySelector('.d-ced__checks').textContent);
+    d.querySelector('.d-ced__file[data-path="src/audit/decision_log.py"]').click();await wait(250);out.added=d.querySelectorAll('.d-ced__gutter span').length===d.querySelectorAll('.d-ced__gutter .is-add').length;
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(400);out.closedByEscape=!$('.d-ced');
+    opener.click();await wait(400);$('.d-ced__back').click();await wait(400);out.closedByButton=!$('.d-ced');out.bodyUnlocked=!document.body.classList.contains('has-ced');
+    out.unchanged=JSON.stringify(AIAE.store.get().systems)===before;out.sys=AIAE.ctx().sys.id;return out})()`, 1440, 9997);
+  rs.forEach((r, i) => {
+    assert.equal(r.open, true, JSON.stringify(r)); assert.equal(r.readOnly, true); assert.equal(r.title, 'Code editor · read only'); assert.equal(r.badges, 'ADMMMM'); assert.equal(r.files, 6);
+    assert.equal(r.saveHidden, true); assert.ok(r.addMarks > 0); assert.match(r.rail, /Consent suppression/); assert.equal(r.noAnalysis, true); assert.equal(r.unchangedText, true);
+    assert.equal(r.deleted, true); assert.equal(r.added, true); assert.equal(r.closedByEscape, true); assert.equal(r.closedByButton, true); assert.equal(r.bodyUnlocked, true); assert.equal(r.unchanged, true); assert.equal(r.sys, MARKETS[i][0]);
+  });
+});
+
+test('the legacy editable editor still refuses to open in saved work, and the read-only editor fits narrow screens', () => {
+  const [saved] = browser([url('jp-newsletter', 'ws-jp-digital-sales')], `(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms));AIAE.preview=false;AIAE.widgets.codeEditor.open(AIAE.ctx(),{});await wait(300);return {opened:!!document.querySelector('.d-ced'),toast:document.body.textContent.includes('cannot write saved code')}})()`, 1440, 9998);
+  assert.equal(saved.opened, false); assert.equal(saved.toast, true);
+  for (const [w, port] of [[768, 9999], [390, 10000]]) {
+    const rs = browser(MARKETS.map(([s, x]) => url(s, x, '&file=src/contact/send_gate.py')), `(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms));document.querySelector('[data-action="build-candidate-editor-open"]').click();await wait(500);const d=document.querySelector('.d-ced'),r=d.getBoundingClientRect();return {overflow:document.documentElement.scrollWidth>innerWidth,fits:r.left>=0&&r.right<=innerWidth+1,code:d.querySelector('.d-ced__input').getBoundingClientRect().width>120,back:!!d.querySelector('.d-ced__back')}})()`, w, port);
+    rs.forEach(r => { assert.equal(r.overflow, false, w + JSON.stringify(r)); assert.equal(r.fits, true); assert.equal(r.code, true); assert.equal(r.back, true); });
+  }
+});

@@ -487,7 +487,7 @@
     {
       id: 'T52C', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review'),
       highlight: 'code-editor', title: 'Review the code changes',
-      narration: 'Each proposed file is shown as a diff: added lines in green, deleted lines in red, with line numbers and syntax colour. The file list marks every file as added, modified or deleted, and Full file opens the proposed file read only. The code is illustrative, tied to its task and requirements, and never applied to a repository.',
+      narration: 'Each proposed file is shown as a diff: added lines in green, deleted lines in red, with line numbers and syntax colour. The file list marks every file as added, modified or deleted, Full file opens the proposed file read only, and Open in code editor shows it in a read-only editor with a sample review. The code is illustrative, tied to its task and requirements, and never applied to a repository.',
       notes: [],
       feedback: ['P23 Code review']
     },

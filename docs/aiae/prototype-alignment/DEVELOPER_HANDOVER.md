@@ -520,3 +520,6 @@ Finish-progress verification: existing Handover/retirement checks **11/11** and 
 ## Build code diff restored — 18 November 2026
 
 The reference Build “What changed” view again shows code as a diff (added/modified/deleted files, line numbers, syntax colour, Unified/Split and Full file views) using illustrative Python that restores the consent guard and only reads the supplied priority score. See the [Page 18 review](page-18-build-review.md#code-diff-restored-in-the-reference-build--18-november-2026). Files: `assets/js/data/build.js`, `assets/js/pages/build.js`, `assets/css/pages/build.css`, `assets/js/data/tour-steps.js` (T52C), new `dev/build-code-view.test.js`.
+
+
+Code editor (read-only) added to the reference Build: `assets/js/widgets/code-editor.js` gained a `readOnly` mode, `assets/js/pages/build.js` the **Open in code editor** action, and the editor styles in `assets/css/pages/build.css` were restored. See the [Page 18 review](page-18-build-review.md#code-diff-restored-in-the-reference-build--18-november-2026).

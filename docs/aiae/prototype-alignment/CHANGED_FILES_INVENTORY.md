@@ -818,3 +818,6 @@ No backend edits or new staging.
 ## Build code diff restored — 18 November 2026
 
 Under `metlife-lead-nurture-aiae/`: `assets/js/data/build.js` (illustrative reference source: six files), `assets/js/pages/build.js` (diff and full-file code view), `assets/css/pages/build.css` (code view styles), `assets/js/data/tour-steps.js` (T52C narration), `assets/js/load.js` and the HTML pages (cache-busting version), new `dev/build-code-view.test.js`; Markdown: this inventory, `DEVELOPER_HANDOVER.md`, `MASTER_SIGN_OFF_CHECKLIST.md`, `page-18-build-review.md`.
+
+
+Code editor (read-only): additionally `assets/js/widgets/code-editor.js` (read-only mode), `assets/js/pages/build.js` (editor action and sample review rail), `assets/css/pages/build.css` (restored editor styles, mobile stacking), `dev/build-code-view.test.js` (editor tests).

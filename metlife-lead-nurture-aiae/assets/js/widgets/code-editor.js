@@ -10,6 +10,8 @@
  *   AIAE.widgets.codeEditor.open(ctx, { path })              → opens the code editor overlay
  *   AIAE.widgets.codeEditor.seedDemo(ctx, 'break-consent')   → demo: a reviewer change that breaks REQ-02
  *   AIAE.widgets.codeEditor.seedDemo(ctx, 'applied')         → demo: the same change after AIAE's fix
+ *   AIAE.widgets.codeEditor.open(ctx, { readOnly: true, files, path, railHtml, crumb })
+ *                                                              → read-only view of supplied files (illustrative or recorded); no edit, save or analysis
  */
 (function () {
   'use strict';
@@ -67,7 +69,7 @@
       var f = S.files[c.path], a = authorOf(f);
       return h`<li role="treeitem" aria-selected="${c.path === S.active ? 'true' : 'false'}">
         <button type="button" class="d-ced__file${c.path === S.active ? ' is-active' : ''}" data-path="${c.path}" data-handled>
-          <span class="d-ced__badge" data-status="${f.status}" title="${f.status === 'A' ? 'Added' : 'Modified'}">${f.status}</span>
+          <span class="d-ced__badge" data-status="${f.status}" title="${f.status === 'A' ? 'Added' : f.status === 'D' ? 'Deleted' : 'Modified'}">${f.status}</span>
           <span class="d-ced__fname">${c.name}</span>
           ${a.cls === 'user' || a.cls === 'both' ? h`<span class="d-ced__dot" data-by="${a.cls}" title="${a.label}"></span>` : ''}
         </button></li>`;
@@ -99,10 +101,16 @@
   /* ---------------------------------------------------------------- open
    * The editor is a plain overlay (not a native dialog) so the demo tour panel and the
    * spotlight stay on top of it while the presenter walks through the flow. */
+  /* Files supplied for the read-only view: { path, old, current, status:'A'|'M'|'D', lang }. */
+  function suppliedFiles(list) {
+    var out = {};
+    (list || []).forEach(function (f) { out[f.path] = { old: f.old || '', base: f.old || '', current: f.current || '', status: f.status || 'M', lang: f.lang || 'python', byUser: false, byAiae: false }; });
+    return out;
+  }
   function open(ctx, opts) {
-    if(!AIAE.preview){ui().toast({tone:'info',text:'Use the Build candidate source and proposal inspector. The legacy simulated editor cannot write saved code.'});return;}
     opts = opts || {};
-    var files = copyFiles(ctx);
+    if (!AIAE.preview && !opts.readOnly) { ui().toast({ tone: 'info', text: 'Use the Build candidate source and proposal inspector. The legacy simulated editor cannot write saved code.' }); return; }
+    var files = opts.readOnly ? suppliedFiles(opts.files) : copyFiles(ctx);
     var list = pathsOf(files);
     if (!list.length) {
       ui().toast({ tone: 'info', text: 'There is no editable code for this lead nurturing system yet.' });
@@ -111,9 +119,10 @@
     var S = {
       ctx: ctx, sysId: ctx.sys.id, files: files, paths: list,
       active: opts.path && files[opts.path] ? opts.path : list[0],
-      dirty: false, decisions: {}, findings: [], checks: null, el: null, closed: false
+      dirty: false, decisions: {}, findings: [], checks: null, el: null, closed: false,
+      readOnly: !!opts.readOnly, railHtml: opts.railHtml || null, crumb: opts.crumb || null
     };
-    compute(S);
+    if (!S.readOnly) compute(S);
     var root = document.getElementById('overlays') || document.body;
     var back = document.createElement('div');
     back.className = 'd-ced__backdrop';
@@ -123,7 +132,7 @@
     panel.className = 'd-ced';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('aria-label', 'Edit code');
+    panel.setAttribute('aria-label', opts.readOnly ? 'Code editor, read only' : 'Edit code');
     panel.setAttribute('data-tour', opts.tour || 'code-editor');
     panel.setAttribute('tabindex', '-1');
     root.appendChild(back);
@@ -233,8 +242,22 @@
       </div>`);
 
     var ta = d.querySelector('.d-ced__input');
+    if (S.readOnly) {
+      d.classList.add('is-readonly');
+      ta.readOnly = true; ta.setAttribute('aria-readonly', 'true'); ta.setAttribute('aria-label', 'Code, read only');
+      d.querySelector('.c-overlay__title').textContent = 'Code editor · read only';
+      d.querySelector('.d-ced__crumb').textContent = (sys.shortName || sys.name || 'System') + ' \u00b7 Build \u00b7 ' + (S.crumb || 'What changed');
+      d.querySelector('.d-ced__desc').textContent = 'Read-only view. Nothing here is edited, saved, checked or applied.';
+      var backLabels = d.querySelectorAll('.d-ced__back span'); backLabels[backLabels.length - 1].textContent = 'Back to code changes';
+      d.querySelector('.d-ced__railtitle span').textContent = 'Sample review';
+      d.querySelector('.d-ced__save').hidden = true;
+      d.querySelector('.d-ced__revert').hidden = true;
+    } else {
     ta.addEventListener('input', function () { onInput(S); });
     ta.addEventListener('keydown', function (ev) { onKey(S, ev); });
+    ta.addEventListener('keyup', function () { position(S); });
+    ta.addEventListener('click', function () { position(S); });
+    }
     ta.addEventListener('keyup', function () { position(S); });
     ta.addEventListener('click', function () { position(S); });
     ta.addEventListener('scroll', function () { syncScroll(S); });
@@ -288,10 +311,10 @@
     var root = treeOf(S.files);
     var box = S.el.querySelector('.d-ced__tree');
     box.innerHTML = String(treeHtml(root, S, 0));
-    var nAdd = 0, nMod = 0;
-    S.paths.forEach(function (p) { if (S.files[p].status === 'A') nAdd++; else nMod++; });
+    var nAdd = 0, nMod = 0, nDel = 0;
+    S.paths.forEach(function (p) { var st = S.files[p].status; if (st === 'A') nAdd++; else if (st === 'D') nDel++; else nMod++; });
     S.el.querySelector('.d-ced__excount').textContent = S.paths.length + ' files';
-    S.el.querySelector('.d-ced__exfoot').textContent = nAdd + ' added · ' + nMod + ' modified';
+    S.el.querySelector('.d-ced__exfoot').textContent = nAdd + ' added · ' + nMod + ' modified' + (nDel ? ' · ' + nDel + ' deleted' : '');
   }
   function renderCode(S) {
     var f = S.files[S.active];
@@ -304,8 +327,8 @@
     badge.textContent = f.status;
     badge.setAttribute('data-status', f.status);
     var by = S.el.querySelector('.d-ced__by');
-    by.textContent = a.label;
-    by.setAttribute('data-by', a.cls);
+    by.textContent = S.readOnly ? 'Illustrative · read only' : a.label;
+    by.setAttribute('data-by', S.readOnly ? 'ref' : a.cls);
     S.el.querySelector('.d-ced__lang').textContent = f.lang === 'tsx' ? 'TSX' : 'Python';
     paint(S, f.current);
     position(S);
@@ -315,9 +338,18 @@
     var code = S.el.querySelector('.d-ced__hl code');
     var html = (W.diff && W.diff.highlight) ? W.diff.highlight(text, f.lang) : esc(text);
     code.innerHTML = html + (/\n$/.test(text) ? '\n' : '');
-    var lines = text.split('\n').length, out = [], i;
-    for (i = 1; i <= lines; i++) out.push('<span>' + i + '</span>');
+    var lines = text.split('\n').length, out = [], i, marks = S.readOnly ? lineMarks(f, lines) : null;
+    for (i = 1; i <= lines; i++) out.push('<span' + (marks && marks[i] ? ' class="is-' + marks[i] + '"' : '') + '>' + i + '</span>');
     S.el.querySelector('.d-ced__gutter').innerHTML = out.join('');
+  }
+  /* Read-only view: which lines of the proposed file were added (green) or belong to a file proposed for deletion (red). */
+  function lineMarks(f, count) {
+    var marks = {}, i;
+    if (f.status === 'A') { for (i = 1; i <= count; i++) marks[i] = 'add'; return marks; }
+    if (f.status === 'D') { for (i = 1; i <= count; i++) marks[i] = 'del'; return marks; }
+    var ops = W.diff && W.diff.ops ? W.diff.ops(f.old, f.current) : null;
+    (ops || []).forEach(function (op) { if (op.t === 'add' && op.b >= 0) marks[op.b + 1] = 'add'; });
+    return marks;
   }
   function position(S) {
     var ta = S.el.querySelector('.d-ced__input');
@@ -334,6 +366,11 @@
     gut.scrollTop = ta.scrollTop;
   }
   function renderStatus(S) {
+    if (S.readOnly) {
+      var rs = S.el.querySelector('.d-ced__savestate'); rs.textContent = 'Read only'; rs.setAttribute('data-state', 'saved');
+      S.el.querySelector('.d-ced__footstatus').textContent = 'Read only · illustrative code · not applied to any repository. Green line numbers mark added lines.';
+      return;
+    }
     var state = S.dirty ? { label: 'Unsaved changes', cls: 'dirty' } : { label: 'Saved', cls: 'saved' };
     S.el.querySelector('.d-ced__savestate').textContent = state.label;
     S.el.querySelector('.d-ced__savestate').setAttribute('data-state', state.cls);
@@ -373,7 +410,16 @@
     }
     return { running: false, steps: [] };
   }
+  /* Read-only view: the rail shows the sample review supplied by the page. No analysis, question or fix is offered. */
+  function renderRefRail(S) {
+    var state = S.el.querySelector('.d-ced__railstate');
+    state.textContent = 'Sample'; state.setAttribute('data-state', 'idle');
+    var f = S.files[S.active] || {};
+    S.el.querySelector('.d-ced__checks').innerHTML = String(S.railHtml ? S.railHtml(S.active, f) : '');
+    ['.d-ced__sim', '.d-ced__findings', '.d-ced__rules', '.d-ced__demo'].forEach(function (sel) { var el = S.el.querySelector(sel); if (el) el.innerHTML = ''; });
+  }
   function renderRail(S) {
+    if (S.readOnly) { renderRefRail(S); return; }
     var an = analysisState(S);
     var findings = S.findings || [];
     var open = findings.filter(function (f) { return f.state !== 'applied'; });
@@ -525,6 +571,7 @@
     renderExplorer(S);
     renderCode(S);
     renderStatus(S);
+    if (S.readOnly) renderRail(S);
   }
   function save(S) {
     if (!S.dirty) return;

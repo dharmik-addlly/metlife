@@ -125,6 +125,42 @@
     var map = { 'src/consent/consent_check.py': ['Consent suppression', failed ? 'Sample result · failed in Candidate 01' : 'Sample result · passed in Candidate 02', failed ? 'amber' : 'green'], 'src/contact/send_gate.py': ['Consent suppression', failed ? 'Sample result · failed in Candidate 01' : 'Sample result · passed in Candidate 02', failed ? 'amber' : 'green'], 'src/capture/dedupe.py': ['Duplicate handling', 'Sample result · passed', 'green'], 'src/handoff/priority.py': ['Supplied score', 'Sample result · passed · score unchanged', 'green'] };
     var m = map[f.path]; return m ? h`<span class="b18-codefoot__check">${icon(m[2] === 'green' ? 'check' : 'alert-circle', 13)}${m[0]}: ${m[1]}</span>` : '';
   }
+  /* ---- read-only code editor (widgets/code-editor.js): the same files, as a full editor view with a sample review rail ---- */
+  var FILE_NOTES = {
+    'src/consent/consent_check.py': 'Missing or withdrawn permission now returns a held outcome instead of allowing contact.',
+    'src/contact/send_gate.py': 'The send step records a decision and stops when the outcome is held, so no message goes out.',
+    'src/audit/decision_log.py': 'New file: every send and every hold names its rule and version.',
+    'src/contact/legacy_send.py': 'Proposed for deletion: the send gate replaces it.',
+    'src/capture/dedupe.py': 'A repeated sign-up adds a source to the existing lead instead of creating a second one.',
+    'src/handoff/priority.py': 'Reads the supplied priority score and compares it with the approved threshold. It never recomputes or retrains the score.'
+  };
+  function editorFiles(c) {
+    return files(c).map(function (f) {
+      var prop = f.proposal || {}, op = prop.operation || (f.baseline && f.baseline.absent ? 'add' : 'modify'), base = f.baseline && !f.baseline.absent ? f.baseline.content : '';
+      return { path: f.path, lang: f.lang || 'python', status: op === 'add' ? 'A' : op === 'delete' ? 'D' : 'M', old: base, current: op === 'delete' ? base : (prop.content !== undefined && prop.operation ? prop.content : base) };
+    });
+  }
+  function editorRail(ctx, c) {
+    return function (path) {
+      var f = (c.files || {})[path] || {}, affected = (c.manifest || []).filter(function (m) { return m.path === path; })[0] || {}, rs = rowStats(diffRows(f));
+      var chk = sampleCheck(ctx, f);
+      var stage = demoStage(ctx), failed = stage === 'failure';
+      var checkMap = { 'src/consent/consent_check.py': 'Consent suppression', 'src/contact/send_gate.py': 'Consent suppression', 'src/capture/dedupe.py': 'Duplicate handling', 'src/handoff/priority.py': 'Supplied score' };
+      var label = checkMap[path];
+      var checkBox = !ref() ? h`<div class="d-ced__refcheck" data-tone="idle">${icon('clock', 16)}<div><strong>Checks are unrun</strong>Execution is not connected. No result exists for this file.</div></div>`
+        : label ? h`<div class="d-ced__refcheck" data-tone="${failed && /consent/i.test(label) ? 'warn' : 'ok'}">${icon(failed && /consent/i.test(label) ? 'alert-circle' : 'check', 16)}<div><strong>${label}</strong>${path === 'src/handoff/priority.py' ? 'Sample result · passed · score unchanged' : /consent/i.test(label) ? (failed ? 'Sample result · failed in Candidate 01' : 'Sample result · passed in Candidate 02') : 'Sample result · passed'}</div></div>`
+        : h`<div class="d-ced__refcheck" data-tone="idle">${icon('info', 16)}<div><strong>No sample check for this file</strong>It is covered by the task checks, which are unrun.</div></div>`;
+      return h`<div class="d-ced__refrail"><section><h3>Sample check</h3>${checkBox}</section>
+        <section><h3>What this file changes</h3><p>${ref() ? (FILE_NOTES[path] || 'Illustrative bounded change.') : 'Proposed by a reviewer for the permitted file. Review the lines beside the recorded source.'}</p><p class="b18-muted">${rs.add ? '+' + rs.add : '+0'} added · ${rs.del ? '−' + rs.del : '−0'} deleted lines</p></section>
+        <section><h3>Linked to</h3><div class="d-ced__reflinks">${(f.taskIds || []).map(function (id) { return flag('Task ' + id, 'blue'); })}${(affected.requirements || []).map(function (r) { return flag(r); })}</div></section>
+        <p class="d-ced__refnote">${ref() ? 'Illustrative review. No AIAE analysis runs in this read-only view, and nothing is saved or applied.' : 'Read-only. Candidate files change only through the guarded source and patch steps.'}</p></div>`;
+    };
+  }
+  function openEditor(ctx, path) {
+    var c = candidate(ctx), W = A.widgets && A.widgets.codeEditor;
+    if (!W || !c) return;
+    W.open(ctx, { readOnly: true, files: editorFiles(c), path: path, crumb: 'What changed', railHtml: editorRail(ctx, c) });
+  }
   function codeView(ctx, c, f) {
     var prop = f.proposal || {}, op = prop.operation || (f.baseline && f.baseline.absent ? 'add' : 'modify'), lang = f.lang || 'python', mode = codeMode(ctx), layout = codeLayout(ctx);
     var rows = diffRows(f), st = rowStats(rows), tags = OPS[op] || OPS.modify;
@@ -132,7 +168,7 @@
     var seg = function (key, value, label, on) { return h`<button type="button" class="b18-seg${on ? ' is-on' : ''}" data-action="build-candidate-view-mode" data-key="${key}" data-value="${value}" aria-pressed="${String(on)}">${label}</button>`; };
     var body = !f.proposal && !f.baseline ? h`<div class="b18-inline-empty"><p>No source is recorded for this file yet.</p></div>` : mode === 'file' ? fileTable(f, lang) : layout === 'split' ? splitTable(rows, lang) : unifiedTable(rows, lang);
     return h`<div class="b18-code" data-tour="diff" data-code-mode="${mode}"><div class="b18-code__bar"><div class="b18-code__path"><span class="b18-status" data-tone="${tags[1]}">${tags[0]}</span><code>${f.path}</code>${mode === 'diff' ? h`<span class="b18-code__stat"><b class="is-add">+${st.add}</b><b class="is-del">−${st.del}</b></span>` : h`<span class="b18-muted">${op === 'delete' ? 'Current file, proposed for deletion' : 'Proposed file'} · ${lines(op === 'delete' ? f.baseline.content : prop.content || (f.baseline && f.baseline.content)).length} lines</span>`}</div>
-      <div class="b18-code__tools"><span class="b18-segs" role="group" aria-label="Code view">${seg('code', 'diff', 'Changes', mode === 'diff')}${seg('code', 'file', 'Full file', mode === 'file')}</span>${mode === 'diff' ? h`<span class="b18-segs" role="group" aria-label="Diff layout">${seg('layout', 'unified', 'Unified', layout === 'unified')}${seg('layout', 'split', 'Split', layout === 'split')}</span>` : ''}</div></div>
+      <div class="b18-code__tools">${button('Open in code editor', 'build-candidate-editor-open', { data: { path: f.path }, icon: 'code' })}<span class="b18-segs" role="group" aria-label="Code view">${seg('code', 'diff', 'Changes', mode === 'diff')}${seg('code', 'file', 'Full file', mode === 'file')}</span>${mode === 'diff' ? h`<span class="b18-segs" role="group" aria-label="Diff layout">${seg('layout', 'unified', 'Unified', layout === 'unified')}${seg('layout', 'split', 'Split', layout === 'split')}</span>` : ''}</div></div>
       <div class="b18-code__scroll" tabindex="0" role="region" aria-label="${mode === 'file' ? 'Proposed file' : 'Code changes'} for ${f.path}">${body}</div>
       <div class="b18-codefoot"><span>${icon('link', 13)}Task ${(f.taskIds || []).join(', ')}${(affected.requirements || []).length ? ' · ' + affected.requirements.join(', ') : ''}</span>${sampleCheck(ctx, f)}<span class="b18-muted">${ref() ? 'Illustrative code · read only · not applied to any repository' : f.baseline && f.baseline.hash ? 'Baseline ' + String(f.baseline.hash).slice(0, 14) + '…' : 'No baseline recorded'}</span></div></div>`;
   }
@@ -216,6 +252,7 @@
       'build-candidate-retry-view': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
       'build-candidate-prepare': function (ctx) { var options = model().options(ctx.sys); var result = syncMutation(ctx, 'Prepare Build candidate', function (sys) { return model().prepare(sys, options); }); toast(result, 'The Plan-bound candidate is ready for source review.'); },
       'build-candidate-file-select': function (ctx, el) { ctx.nav.setView('changes', { file: el.dataset.path }); },
+      'build-candidate-editor-open': function (ctx, el) { openEditor(ctx, el.dataset.path); },
       'build-candidate-view-mode': function (ctx, el) { var o = {}; o[el.dataset.key === 'layout' ? 'layout' : 'code'] = el.dataset.value; ctx.nav.setView('changes', o); },
       'build-candidate-task-view': function (ctx, el) { taskSheet(ctx, el.dataset.id); },
       'build-candidate-source': function (ctx, el) { sourceSheet(ctx, el.dataset.path); },

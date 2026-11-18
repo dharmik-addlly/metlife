@@ -331,3 +331,5 @@ Finish-progress verification: existing Handover/retirement checks **11/11** and 
 
 - [x] **Reference Build shows file and line diffs (prototype only):** added, modified and deleted files with line numbers, additions/deletions and a read-only full-file view, linked to tasks, requirements and sample checks; illustrative code never recomputes the supplied priority score. See the [Page 18 note](page-18-build-review.md#code-diff-restored-in-the-reference-build--18-november-2026).
 - [ ] Still open: selected-version diffs of real generated candidates with stale-baseline refresh, and actual test results linked to the diff (deferred; no execution in this prototype).
+
+- [x] Reference Build can open the code in a **read-only code editor** (explorer, line markers, sample review); editing, saving and analysis remain unavailable and the legacy editable editor stays blocked in saved work.
