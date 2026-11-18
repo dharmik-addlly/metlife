@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   ArrowRightIcon,
   ChatBubbleLeftEllipsisIcon,
@@ -10,6 +11,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { understanding } from "../../../data/mockData";
 import Collapse from "../../../util/Collapse";
+import PendingInputs from "./PendingInputs";
 
 const ICON = { strokeWidth: 1.75 };
 const READING_LINE_PX = 140;
@@ -30,6 +32,7 @@ export default function Understanding({
   onCreatePackage,
 }) {
   const topics = understanding.topics;
+  const location = useLocation();
   const [open, setOpen] = useState({});
   const [active, setActive] = useState(topics[0]?.id);
   const jumpTimer = useRef(null);
@@ -51,6 +54,14 @@ export default function Understanding({
   };
 
   useEffect(() => () => clearTimeout(jumpTimer.current), []);
+
+  /* Arriving from the Context Package to record an owner: go straight to the list. */
+  useEffect(() => {
+    if (location.state?.focus !== "pending") return;
+    document
+      .getElementById("u-pending")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [location.state]);
 
   useEffect(() => {
     const updateActive = () => {
@@ -197,6 +208,18 @@ export default function Understanding({
                 })}
               </ol>
 
+              <button
+                type="button"
+                onClick={() =>
+                  document
+                    .getElementById("u-pending")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                }
+                className="mt-2 flex w-full items-center gap-2.5 rounded-ctl border-t border-line px-2 pt-3 pb-2 text-left text-[13px] leading-5 text-ink-2 transition-colors duration-150 hover:text-ink"
+              >
+                <span className="min-w-0 flex-1">Pending inputs and decisions</span>
+              </button>
+
               <div className="mt-4 rounded-ctl border border-line bg-surface px-3 py-2.5">
                 <p className="text-[12px] leading-4 font-semibold text-ink">
                   Evidence stays linked.
@@ -226,6 +249,8 @@ export default function Understanding({
             ))}
           </ol>
         </div>
+
+        <PendingInputs system={system} topics={topics} />
 
         <footer className="flex flex-col gap-3 rounded-b-card border-t border-line bg-n-25 px-6 py-4 sm:flex-row sm:items-center sm:justify-between lg:rounded-bl-none lg:rounded-br-card">
           <div className="min-w-0">

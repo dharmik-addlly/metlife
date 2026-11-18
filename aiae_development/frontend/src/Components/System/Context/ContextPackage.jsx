@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRightIcon,
   CheckCircleIcon,
   CheckIcon,
+  ChatBubbleLeftEllipsisIcon,
   CommandLineIcon,
+  DocumentIcon,
   SparklesIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
@@ -15,6 +17,7 @@ import {
   currentUser,
   directoryUsers,
   outOfScope,
+  understanding,
 } from "../../../data/mockData";
 import Dialog from "../../../util/Dialog";
 import Dropdown from "../../../util/Dropdown";
@@ -28,44 +31,38 @@ import {
   NOT_SURE,
   SKIP_ANSWER,
 } from "./contextProgress";
+import { collectItems, isRecorded, personName } from "./pendingItems";
 
 const ICON = { strokeWidth: 1.75 };
 const TICK = 620;
 const JUMP_SETTLE_MS = 900;
 
-/** Every question AIAE asked, one row each (a question can carry a second set). */
+/** Every question AIAE asked, one row each. */
 const registerRows = (answers) =>
-  clarificationQuestions.flatMap((item) =>
-    [
-      { id: item.id, label: item.question, item },
-      ...(item.groups ?? []).map((group) => ({
-        id: `${item.id}:${group.id}`,
-        label: `${item.question} — ${group.label}`,
-        item,
-      })),
-    ].map((row) => {
-      const answer = answers[row.id];
-      const choice = answerChoice(answer);
-      const state = !isAnswerComplete(answer)
-        ? "open"
-        : choice === NOT_SURE || choice === SKIP_ANSWER
-          ? "skipped"
-          : "answered";
+  clarificationQuestions.map((item) => {
+    const answer = answers[item.id];
+    const choice = answerChoice(answer);
+    const state = !isAnswerComplete(answer)
+      ? "open"
+      : choice === NOT_SURE || choice === SKIP_ANSWER
+        ? "skipped"
+        : "answered";
 
-      return {
-        ...row,
-        answer,
-        state,
-        decision:
-          state === "answered"
-            ? `Recorded as: ${answerLabel(answer)}`
-            : state === "skipped"
-              ? `Recorded as: ${answerLabel(answer)}. AIAE carries an assumption and lists it as an open question.`
-              : "Not answered yet.",
-        impact: state === "skipped" ? row.item.ifSkipped : row.item.why,
-      };
-    }),
-  );
+    return {
+      id: item.id,
+      label: item.question,
+      item,
+      answer,
+      state,
+      decision:
+        state === "answered"
+          ? `Recorded as: ${answerLabel(answer)}`
+          : state === "skipped"
+            ? `Recorded as: ${answerLabel(answer)}. AIAE carries an assumption and lists it as an open question.`
+            : "Not answered yet.",
+      impact: state === "skipped" ? (item.ifSkipped ?? item.reason) : item.reason,
+    };
+  });
 
 const nameOf = (personId) =>
   directoryUsers.find((user) => user.id === personId)?.name ?? "Not named";
@@ -79,8 +76,16 @@ export default function ContextPackage({
   onRequestChanges,
 }) {
   const location = useLocation();
-  const { version, signoffs, changes } = contextProgress.use(system.id);
+  const navigate = useNavigate();
+  const { version, signoffs, changes, pending } = contextProgress.use(system.id);
   const register = registerRows(answers);
+  /* The same open items the Understanding page lists, with whoever owns them. */
+  const { unknowns, decisions } = collectItems(understanding.topics, answers);
+  const openItems = [...unknowns, ...decisions];
+  const unowned = openItems.filter((item) => !isRecorded(pending[item.id])).length;
+  const assumptionCount =
+    contextPackage.sections.find((section) => section.id === "assumptions")
+      ?.assumptions.length ?? 0;
   const recordedAnswers = Object.values(answers).filter(isAnswerComplete).length;
   const [changeOpen, setChangeOpen] = useState(false);
   const steps = contextPackage.draftSteps;
@@ -234,8 +239,11 @@ export default function ContextPackage({
               Context Package approved · Version {version} locked
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-              Requirements are unlocked for the Business Owner. Proceed to
-              requirements below.
+              Signed by{" "}
+              {contextGate.signers
+                .map((signer) => `${nameOf(signer.personId)} (${signer.role})`)
+                .join(" and ")}
+              . Open items stay open and are tracked from here.
             </p>
           </div>
 
@@ -284,6 +292,7 @@ export default function ContextPackage({
               value={sourceInputs(contextPackage).length}
             />
             <Stat label="Answers" value={recordedAnswers} />
+            <Stat label="Open items" value={openItems.length} />
           </dl>
           <button
             type="button"
@@ -329,6 +338,15 @@ export default function ContextPackage({
                           {index + 1}
                         </span>
                         <span className="min-w-0 flex-1">{section.title}</span>
+                        {section.id === "open" && openItems.length > 0 && (
+                          <span
+                            className="tag shrink-0"
+                            data-tone="warning"
+                            title={`${openItems.length} open items`}
+                          >
+                            {openItems.length}
+                          </span>
+                        )}
                       </button>
                     </li>
                   );
@@ -343,8 +361,14 @@ export default function ContextPackage({
                 key={section.id}
                 index={index}
                 section={section}
-                approved={approved}
                 register={register}
+                openItems={openItems}
+                pending={pending}
+                onRecord={() =>
+                  navigate(`/systems/${system.id}/context/understanding`, {
+                    state: { focus: "pending" },
+                  })
+                }
               />
             ))}
           </div>
@@ -395,7 +419,15 @@ export default function ContextPackage({
           </div>
         </footer>
 
-        {!approved && <GateSignoff signoffs={signoffs} onSign={sign} />}
+        {!approved && (
+          <GateSignoff
+            signoffs={signoffs}
+            onSign={sign}
+            assumptions={assumptionCount}
+            openCount={openItems.length}
+            unowned={unowned}
+          />
+        )}
       </section>
 
       {changeOpen && (
@@ -418,7 +450,7 @@ function systemFilesCount(pkg) {
 }
 
 /** The gate question and the named people who answer it. */
-function GateSignoff({ signoffs, onSign }) {
+function GateSignoff({ signoffs, onSign, assumptions, openCount, unowned }) {
   return (
     <div className="border-t border-line px-6 py-4">
       <p className="text-[13px] leading-5 font-semibold text-ink">
@@ -428,6 +460,34 @@ function GateSignoff({ signoffs, onSign }) {
         Both named owners record their approval. Approving locks this package and
         starts Requirements.
       </p>
+
+      <div className="mt-3 rounded-ctl border border-line bg-n-25 px-3 py-2.5">
+        <p className="eyebrow">What your approval covers</p>
+        <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0 text-[13px] leading-5 text-ink-2">
+          <li>
+            Every supported statement is locked with its sources in this version.
+          </li>
+          <li>
+            {assumptions} assumptions stay marked as assumptions. They are not
+            approved policy.
+          </li>
+          <li>
+            {openCount === 0
+              ? "There are no open items."
+              : `${openCount} open items stay open. Approval does not resolve them.`}
+          </li>
+        </ul>
+        {unowned > 0 && (
+          <p className="mt-2 flex items-start gap-1.5 text-[12px] leading-[18px] text-warning-700">
+            <span
+              aria-hidden="true"
+              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning-500"
+            />
+            {unowned} of {openCount} open items have no owner or next action yet.
+            You can still approve, but they will stay unowned.
+          </p>
+        )}
+      </div>
 
       <ul className="m-0 mt-3 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
         {contextGate.signers.map((signer) => {
@@ -639,16 +699,7 @@ function ScopeBasis({ section }) {
   const list = (title, items) => (
     <>
       <h4 className="mt-5 text-[13px] leading-5 font-semibold text-ink">{title}</h4>
-      <ul className="mt-1.5 flex list-none flex-col gap-1.5 p-0">
-        {items.map((item) => (
-          <li
-            key={item}
-            className="flex gap-2 text-[14px] leading-6 text-ink-2 before:mt-2.5 before:h-1 before:w-1 before:shrink-0 before:rounded-full before:bg-n-400 before:content-['']"
-          >
-            {item}
-          </li>
-        ))}
-      </ul>
+      <StatementList items={items} className="mt-1.5" />
     </>
   );
 
@@ -663,6 +714,142 @@ function ScopeBasis({ section }) {
       {list("Exclusions", outOfScope)}
       {list("Constraints", section.constraints)}
       {list("Success measures", section.successMeasures)}
+    </>
+  );
+}
+
+/** Where a statement came from: a document, or the owner's own answer. */
+function SourceChips({ sources = [] }) {
+  if (sources.length === 0) return null;
+
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {sources.map((source) => {
+        const answer = source.startsWith("Conversation answer");
+        const Icon = answer ? ChatBubbleLeftEllipsisIcon : DocumentIcon;
+
+        return (
+          <span
+            key={source}
+            className="inline-flex max-w-[280px] items-center gap-1 rounded-full border border-line bg-n-25 py-0.5 pr-2 pl-1.5 text-[12px] leading-4 text-ink-3"
+            title={source}
+          >
+            <Icon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
+            <span className="min-w-0 truncate">{source}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** Statements the package makes, each with the evidence behind it. */
+function StatementList({ items, kind = null, className = "" }) {
+  return (
+    <ul className={`m-0 flex list-none flex-col gap-2.5 p-0 ${className}`}>
+      {items.map((item) => {
+        const statement = typeof item === "string" ? { text: item } : item;
+
+        return (
+          <li
+            key={statement.text}
+            className="flex gap-2 before:mt-2.5 before:h-1 before:w-1 before:shrink-0 before:rounded-full before:bg-n-400 before:content-['']"
+          >
+            <span className="flex min-w-0 flex-col gap-1">
+              <span className="text-[14px] leading-6 text-ink-2">
+                {kind && (
+                  <span className="tag mr-2 align-middle" data-tone="warning">
+                    {kind}
+                  </span>
+                )}
+                {statement.text}
+              </span>
+              <SourceChips sources={statement.sources} />
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What is still unknown or undecided, and who is handling each one. */
+function OpenItems({ items, pending, onRecord }) {
+  if (items.length === 0) {
+    return (
+      <p className="text-[14px] leading-6 text-ink-2">
+        No open items. Every question was answered and no gaps were found.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+        {items.map((item) => {
+          const record = pending[item.id];
+          const done = isRecorded(record);
+          const owner = personName(record?.ownerId);
+
+          return (
+            <li
+              key={item.id}
+              className="rounded-ctl border border-line bg-surface px-4 py-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                <p className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span
+                    className="tag shrink-0"
+                    data-tone={item.label === "Gap" ? "warning" : "info"}
+                  >
+                    {item.label === "Skip" ? "Skipped" : item.label}
+                  </span>
+                  <span className="text-[14px] leading-5 font-semibold text-ink">
+                    {item.title}
+                  </span>
+                </p>
+                {done ? (
+                  <span className="tag shrink-0" data-tone="success">
+                    Owned
+                  </span>
+                ) : (
+                  <span className="tag shrink-0" data-tone="warning">
+                    No owner yet
+                  </span>
+                )}
+              </div>
+
+              {item.text && (
+                <p className="mt-1 text-[13px] leading-5 text-ink-3">{item.text}</p>
+              )}
+
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                <SourceChips sources={item.sources} />
+                {done ? (
+                  <p className="text-[12px] leading-5 text-ink-2">
+                    <span className="font-semibold text-ink">{owner}</span> · Next:{" "}
+                    {record.action}
+                    {record.priority ? ` · ${record.priority} priority` : ""}
+                    {record.treatment ? ` · ${record.treatment}` : ""}
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onRecord}
+                    className="rounded-ctl text-[12px] leading-5 font-medium text-blue-700 underline-offset-2 hover:text-blue-800 hover:underline"
+                  >
+                    Record an owner on Understanding
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-[12px] leading-5 text-ink-3">
+        Approving this package does not resolve these items. They stay open until
+        someone answers or decides them.
+      </p>
     </>
   );
 }
@@ -696,7 +883,7 @@ function Stat({ label, value, tone = false }) {
   );
 }
 
-function Section({ index, section, approved, register }) {
+function Section({ index, section, register, openItems, pending, onRecord }) {
   return (
     <section
       id={`cp-${section.id}`}
@@ -727,25 +914,14 @@ function Section({ index, section, approved, register }) {
       <div className="mt-5 pl-0 sm:pl-9">
         {section.id === "scope" && <ScopeBasis section={section} />}
         {section.id === "register" && <ClarificationRegister register={register} />}
+        {section.id === "open" && (
+          <OpenItems items={openItems} pending={pending} onRecord={onRecord} />
+        )}
         {section.id === "sources" && <SourceTable section={section} />}
         {section.id === "journeys" && <LeadFlow section={section} />}
 
         {section.id === "assumptions" && (
-          <>
-            <h4 className="text-[13px] leading-5 font-semibold text-ink">
-              Documented rules and decisions
-            </h4>
-            <ul className="mt-1.5 flex list-none flex-col gap-1.5 p-0">
-              {section.assumptions.map((item) => (
-                <li
-                  key={item}
-                  className="flex gap-2 text-[14px] leading-6 text-ink-2 before:mt-2.5 before:h-1 before:w-1 before:shrink-0 before:rounded-full before:bg-n-400 before:content-['']"
-                >
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </>
+          <StatementList items={section.assumptions} kind="Assumption" />
         )}
       </div>
     </section>

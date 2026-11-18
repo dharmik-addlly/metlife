@@ -2,14 +2,6 @@ import { dataSources } from "../../../data/mockData";
 import { createSessionStore } from "../../../util/sessionStore";
 
 /**
- * The systems AIAE walks in with already confirmed, so the stage starts part
- * signed off rather than blank.
- */
-const confirmedUpFront = dataSources.sources
-  .filter((source) => source.confirmed)
-  .map((source) => source.id);
-
-/**
  * The Data stage's progress, kept where the rail can read it.
  *
  * Each of the four steps is signed off separately, so the stage between them is
@@ -18,12 +10,63 @@ const confirmedUpFront = dataSources.sources
  * storage.
  */
 export const sourcesProgress = createSessionStore(() => ({
-  confirmed: [...confirmedUpFront],
   added: [],
   /** Field sheets accepted for a source, by source id. */
   sheets: {},
+  /** Owner and access set by a person, by source id. They override what AIAE found. */
+  owners: {},
+  access: {},
+  /** True once the sources are handed on to Field mapping, which locks them. */
   approved: false,
 }));
+
+/** How a source can be used, as the page words it. */
+export const ACCESS_OPTIONS = [
+  { id: "documented", label: "Schema documented", note: "AIAE reads the schema only" },
+  { id: "sample", label: "Synthetic sample permitted", note: "A synthetic sample may be used" },
+  { id: "unconfirmed", label: "Not confirmed", note: "Nobody has confirmed access yet" },
+];
+
+/** The systems as they stand: what AIAE found, plus what a person added or set. */
+export const resolveSources = (state) => {
+  const sheets = state.sheets ?? {};
+
+  return [...dataSources.sources, ...state.added].map((source) => {
+    const sheet = sheets[source.id];
+    const merged = {
+      ...source,
+      owner: state.owners?.[source.id] ?? source.owner,
+      access: state.access?.[source.id] ?? source.access ?? "unconfirmed",
+    };
+
+    if (!sheet) return merged;
+
+    return {
+      ...merged,
+      cite: sheet.name,
+      fromFile: true,
+      fields: sheet.fields?.length ? sheet.fields : source.fields,
+      fieldCount: sheet.fields?.length || source.fieldCount,
+      sheetPending: sheet.pending,
+    };
+  });
+};
+
+/**
+ * What a system still needs from a person before mapping can use it. A system
+ * with nothing listed is ready, so there is nothing to click to confirm it.
+ * A destination needs no field list yet: its columns come with the data model.
+ */
+export const sourceNeeds = (source) => {
+  const needs = [];
+  const hasFields = (source.fields?.length ?? 0) > 0 || Boolean(source.sheetPending);
+
+  if (source.direction !== "out" && !hasFields) needs.push("fields");
+  if (!source.owner) needs.push("owner");
+  if (source.access === "unconfirmed") needs.push("access");
+
+  return needs;
+};
 
 
 
@@ -51,12 +94,9 @@ export const syntheticProgress = createSessionStore(() => ({
 
 /** How much of the Data stage is done, as a share of the whole stage. */
 export const dataStagePercent = (systemId) => {
-  const sources = sourcesProgress.read(systemId);
-  const sourceCount =
-    sources.added.length + dataSources.sources.length;
-  const sourcePercent = sourceCount
-    ? Math.round((sources.confirmed.length / sourceCount) * 100)
-    : 0;
+  const sources = resolveSources(sourcesProgress.read(systemId));
+  const ready = sources.filter((source) => sourceNeeds(source).length === 0).length;
+  const sourcePercent = sources.length ? Math.round((ready / sources.length) * 100) : 0;
 
   const mapping = mappingProgress.read(systemId);
   const flow = flowProgress.read(systemId);

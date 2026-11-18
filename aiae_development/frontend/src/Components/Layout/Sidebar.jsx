@@ -10,6 +10,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { systems } from "../../data/mockData";
+import { AZURE_BOARDS_ENABLED } from "../../config/features";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -27,12 +28,17 @@ const navItems = [
     to: "/monitoring",
     icon: PresentationChartLineIcon,
   },
-  {
-    id: "boards",
-    label: "Azure Boards",
-    to: "/boards",
-    icon: ViewColumnsIcon,
-  },
+  // Azure Boards is switched off for now (see config/features.js).
+  ...(AZURE_BOARDS_ENABLED
+    ? [
+        {
+          id: "boards",
+          label: "Azure Boards",
+          to: "/boards",
+          icon: ViewColumnsIcon,
+        },
+      ]
+    : []),
 ];
 
 const NavIcon = ({ icon: Icon, active, rail }) => (

@@ -1539,86 +1539,181 @@ export const systemChat = {
 };
 
 /**
- * The clarification questions.
+ * The clarification questions, in the shape the backend sends them
+ * (ClarificationQuestionResponse), camelCased.
  *
- * AIAE asks these because the uploaded documents leave gaps, not because it
- * wants an interview: each one names the decision it unblocks, and the sources
- * it was read from, so an answer can be traced back to what was said.
+ * AIAE asks these because the uploaded documents leave a material gap, an
+ * ambiguity or a conflict, not because it wants an interview. One decision per
+ * question, most blocking first.
+ *
+ *  - topic:             short category label.
+ *  - reason:            why AIAE is asking; for a conflict, the competing positions.
+ *  - required:          the Context Package cannot be accurate without the answer.
+ *  - sourceReferences:  text naming the evidence. May be empty when the
+ *                       information is absent from every document.
+ *  - answerMode:        "single_choice" | "multiple_choice" | "free_text".
+ *  - suggestedAnswers:  2–7 evidence-backed options for the choice modes; none
+ *                       for free_text. The UI has its own "Other", so the
+ *                       backend's "Other" entry is not repeated here.
+ *  - ifSkipped:         frontend only, not in the API: what AIAE does when the
+ *                       owner is not sure. Shown in the Context Package.
  */
 export const clarificationQuestions = [
   {
     id: "q01",
+    topic: "Source of truth",
+    question:
+      "When the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+    reason:
+      "The BRD (v1.0) and the Workflows sheet (v3) describe the follow-up cadence differently, and the Consent rules PDF restricts the contact windows both of them assume. AIAE records the choice and still shows every conflict it finds.",
+    required: true,
+    sourceReferences: [
+      "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+      "IN_Workflows_and_Segments_v3.xlsx",
+      "IN_Consent_DND_Contact_Rules.pdf",
+    ],
+    answerMode: "single_choice",
+    suggestedAnswers: [
+      "The BRD (v1.0) wins on any conflict",
+      "The Workflows sheet (v3) wins on any conflict",
+      "The Consent rules win on anything about consent and contact",
+    ],
     ifSkipped:
       "No source is treated as the winner, so AIAE asks you at each conflict instead of resolving it.",
-    question:
-      "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
-    why: "AIAE records this choice and still shows every conflict it finds.",
-    sources: ["doc-001", "doc-003", "doc-005"],
   },
   {
     id: "q02",
+    topic: "Lead sources",
+    question: "Where do your leads and their data come from?",
+    reason:
+      "Each confirmed source becomes a node in the data mapping. The Lead intake fields file lists the fields, but not the systems they come from.",
+    required: true,
+    sourceReferences: ["IN_Lead_Intake_Fields.csv"],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
       "The data mapping starts from the sources found in the documents only; missing sources are added later at extra cost.",
-    question: "Where do your leads and their data come from?",
-    why: "Each confirmed source becomes a node in the data mapping.",
   },
   {
     id: "q03",
+    topic: "Channels",
+    question: "Which channels will contact your leads?",
+    reason:
+      "The BRD names Email, SMS and WhatsApp. Every channel needs consent, contact rules and approved wording.",
+    required: true,
+    sourceReferences: [
+      "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+      "IN_Consent_DND_Contact_Rules.pdf",
+    ],
+    answerMode: "multiple_choice",
+    suggestedAnswers: ["Email", "SMS", "WhatsApp", "Outbound voice call"],
     ifSkipped:
       "Channels are taken from the BRD (Email, SMS, WhatsApp) until confirmed, and each is marked as an assumption.",
-    question: "Which channels will contact your leads?",
-    why: "Every channel needs consent, contact rules and approved wording.",
   },
   {
     id: "q04",
+    topic: "Scope",
+    question: "Which workflows or lead segments should this system cover?",
+    reason:
+      "This defines the journeys included in the first version. The Workflows sheet lists more journeys than the BRD describes.",
+    required: true,
+    sourceReferences: [
+      "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+      "IN_Workflows_and_Segments_v3.xlsx",
+    ],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
       "All workflows named in the documents are drafted; scope may be wider than the first version needs.",
-    question: "Which workflows or lead segments should this system cover?",
-    why: "This defines the journeys included in the first version.",
   },
   {
     id: "q05",
+    topic: "Products",
+    question: "Which products are in scope?",
+    reason:
+      "Messages may use only approved information for the selected products.",
+    required: true,
+    sourceReferences: ["IN_Approved_Templates_EN_HI.xlsx"],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
       "Product wording is limited to what the approved templates already cover.",
-    question: "Which products are in scope?",
-    why: "Messages may use only approved information for the selected products.",
   },
   {
     id: "q06",
+    topic: "Handoff",
+    question: "Where should qualified leads go?",
+    reason: "The destination receives the lead and the advisor summary.",
+    required: true,
+    sourceReferences: ["PNBMetLife_Lead_Nurturing_BRD_v1.0.docx"],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
       "Handoff is drafted to the sales destination in the BRD and marked as an assumption.",
-    question: "Where should qualified leads go?",
-    why: "The destination receives the lead and the advisor summary.",
   },
   {
     id: "q07",
+    topic: "Goal",
+    question: "What is the main goal of this system?",
+    reason: "AIAE traces requirements and monitoring back to this outcome.",
+    required: true,
+    sourceReferences: [],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
-      "Success measures are not fixed, so requirements and monitoring cannot be traced to an outcome yet.",
-    question: "What is the main goal and how will success be measured?",
-    why: "AIAE traces requirements and monitoring back to this outcome.",
-    /** A question can carry a second, narrower set under the first. */
-    groups: [
-      {
-        id: "measures",
-        label: "Success measures",
-      },
-    ],
+      "The goal is read from the BRD summary and marked as an assumption.",
   },
   {
     id: "q08",
+    topic: "Success measures",
+    question: "How will success be measured?",
+    reason:
+      "No document states a target. Without measures, requirements and monitoring cannot be traced to an outcome.",
+    required: true,
+    sourceReferences: [],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
-      "Every uploaded item is treated as a working draft, never as approved policy or wording.",
-    question:
-      "Are the 6 uploaded items approved references, working drafts, or a mix?",
-    why: "Working drafts are never presented as approved policy or approved message wording.",
+      "Success measures are not fixed, so requirements and monitoring cannot be traced to an outcome yet.",
   },
   {
     id: "q09",
+    topic: "Document status",
+    question:
+      "Are the 6 uploaded items approved references, working drafts, or a mix?",
+    reason:
+      "Working drafts are never presented as approved policy or approved message wording.",
+    required: false,
+    sourceReferences: [],
+    answerMode: "single_choice",
+    suggestedAnswers: [
+      "All are approved references",
+      "All are working drafts",
+      "A mix of approved references and working drafts",
+    ],
     ifSkipped:
-      "Only fields confirmed later are mapped; the first mapping draft will be shorter.",
+      "Every uploaded item is treated as a working draft, never as approved policy or wording.",
+  },
+  {
+    id: "q10",
+    topic: "Data fields",
     question:
       "I found 3 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
-    why: "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+    reason:
+      "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+    required: false,
+    sourceReferences: [
+      "IN_Workflows_and_Segments_v3.xlsx",
+      "IN_Approved_Templates_EN_HI.xlsx",
+      "IN_Lead_Intake_Fields.csv",
+    ],
+    answerMode: "single_choice",
+    suggestedAnswers: [
+      "Yes, use every column as a candidate field",
+      "No, use only the columns I confirm later",
+    ],
+    ifSkipped:
+      "Only fields confirmed later are mapped; the first mapping draft will be shorter.",
   },
 ];
 
@@ -1682,6 +1777,14 @@ export const understanding = {
       statement:
         "Lead intake has 10 fields including phone_e164 and consent_active. phone_e164 is a better match key than email.",
       sources: ["Lead intake fields", "Discovery call notes"],
+      pending: [
+        {
+          id: "data-refresh",
+          kind: "gap",
+          text: "No document says how often lead intake fields are refreshed.",
+          sources: ["Lead intake fields"],
+        },
+      ],
       evidence: [
         {
           quote:
@@ -1717,6 +1820,14 @@ export const understanding = {
       statement:
         "Consent is recorded per channel; consent_active must be true. Do-not-contact list checked before every message. Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
       sources: ["Consent & DNC rules"],
+      pending: [
+        {
+          id: "consent-window",
+          kind: "decision",
+          text: "The contact window 09:00–21:00 IST is proposed, not approved.",
+          sources: ["Consent & DNC rules"],
+        },
+      ],
       evidence: [
         {
           quote:
@@ -1765,6 +1876,10 @@ export const understanding = {
   ],
 };
 
+/** Choices for recording how an open item will be handled. */
+export const pendingPriorities = ["High", "Medium", "Low"];
+export const pendingTreatments = ["Follow up", "Hold"];
+
 /**
  * The Context Package — the one document Context ends by producing.
  *
@@ -1795,16 +1910,30 @@ export const contextPackage = {
         "Re-engage consented web and campaign leads with approved messages, and hand ready leads to sales faster.",
       scopeBasis:
         "Scope comes from the India BRD v1.0 and the workflows and segments in the uploaded sources. Wording without approval is left out.",
+      /* Every statement names where it came from. A measure nobody wrote in a
+         document comes from the owner's own answer. */
       constraints: [
-        "Development environment only. This is a proof of concept, not a production system.",
-        "Times in IST; contact window 09:00–21:00 (proposed).",
-        "Only approved templates in English and Hindi; every send checks consent and do-not-contact first.",
+        {
+          text: "Development environment only. This is a proof of concept, not a production system.",
+          sources: ["PNBMetLife_Lead_Nurturing_BRD_v1.0.docx"],
+        },
+        {
+          text: "All times are in IST.",
+          sources: ["IN_Consent_DND_Contact_Rules.pdf"],
+        },
+        {
+          text: "Only approved templates in English and Hindi; every send checks consent and do-not-contact first.",
+          sources: [
+            "IN_Approved_Templates_EN_HI.xlsx",
+            "IN_Consent_DND_Contact_Rules.pdf",
+          ],
+        },
       ],
       successMeasures: [
-        "Survey completion",
-        "Time to sales",
-        "Reply rate",
-        "Unsubscribe rate",
+        { text: "Survey completion", sources: ["Conversation answer"] },
+        { text: "Time to sales", sources: ["Conversation answer"] },
+        { text: "Reply rate", sources: ["Conversation answer"] },
+        { text: "Unsubscribe rate", sources: ["Conversation answer"] },
       ],
     },
     {
@@ -1863,13 +1992,25 @@ export const contextPackage = {
     },
     {
       id: "assumptions",
-      title: "Assumptions and open questions",
+      title: "Assumptions",
       blurb:
-        "Everything not yet backed by a source, shown as assumption or open question.",
+        "What the sources call an assumption or a proposal. Nothing here is approved.",
       assumptions: [
-        "Contact window 09:00–21:00 IST is proposed until Compliance confirms.",
-        'Wording without approval is marked "Not approved".',
+        {
+          text: "Contact window 09:00–21:00 IST is proposed until Compliance confirms.",
+          sources: ["IN_Consent_DND_Contact_Rules.pdf"],
+        },
+        {
+          text: 'Wording without approval is marked "Not approved".',
+          sources: ["IN_Approved_Templates_EN_HI.xlsx"],
+        },
       ],
+    },
+    {
+      id: "open",
+      title: "Open items",
+      blurb:
+        "What is still unknown or undecided. Approving this package does not resolve them.",
     },
     {
       id: "register",
@@ -1886,6 +2027,21 @@ export const contextGate = {
   signers: [
     { id: "data", role: "Data Owner", note: "Named source owner", personId: "dir-002" },
     { id: "business", role: "Business Owner", note: "Business / Product Owner", personId: "dir-001" },
+  ],
+};
+
+/**
+ * Approval G2 ends the Requirements stage. Both named owners approve the same
+ * version before the next stage opens; asking for changes revises the stage and
+ * both approve the new version.
+ */
+export const requirementGate = {
+  code: "G2",
+  question: "Are these requirements, and the check for each, agreed?",
+  unlocks: "Sources and mapping",
+  signers: [
+    { id: "business", role: "Business Owner", note: "Owns the scope and outcomes", personId: "dir-001" },
+    { id: "technical", role: "Technical Owner", note: "Owns what can be built and tested", personId: "dir-003" },
   ],
 };
 
@@ -1932,7 +2088,7 @@ export const requirementDetails = {
       "SMS and WhatsApp provider access (Enabler readiness)",
       "Compliance confirmation of the contact window",
     ],
-    gate: "The Business Owner and the Technical Lead approve the BRD, scope baseline and requirement baseline.",
+    gate: "The Business Owner and the Technical Owner approve the BRD, scope baseline and requirement baseline.",
   },
 
   /** Priority and what each requirement leaves out. Kept by requirement id. */
@@ -2218,7 +2374,7 @@ export const requirementDetails = {
 
   /** What approval hands on to the next stage. */
   approvesUnlock:
-    "Approving locks the requirement baseline and unlocks Data, where the POC test specification is defined.",
+    "Approving locks the requirement baseline and unlocks Sources and mapping, the next stage.",
 
   /** Shown while AIAE prepares the draft the first time the stage is opened. */
   prepareSteps: [
@@ -2247,9 +2403,12 @@ export const dataSources = {
       icon: "globe",
       direction: "in",
       owner: "Arjun Mehta",
+      /** Can AIAE use it: "documented" (schema only), "sample" (a synthetic sample is permitted) or "unconfirmed". */
+      access: "sample",
+      /** The requirements that depend on this system. */
+      neededBy: ["REQ-01", "REQ-03", "REQ-06"],
       /** A schema that arrived as a file can be replaced; one AIAE read from prose cannot. */
       fromFile: true,
-      confirmed: true,
       fieldLabel: "fields",
       cite: "Lead form field list",
       fields: [
@@ -2273,6 +2432,8 @@ export const dataSources = {
       icon: "shield",
       direction: "in",
       owner: "Arjun Mehta",
+      access: "documented",
+      neededBy: ["REQ-02", "REQ-04"],
       cite: "Consent policy",
       fields: [
         { id: "consent_status", label: "Consent per channel", type: "code", samples: ["email:yes sms:no"] },
@@ -2288,6 +2449,8 @@ export const dataSources = {
       icon: "mail",
       direction: "in",
       owner: "Kavya Reddy",
+      access: "documented",
+      neededBy: ["REQ-04", "REQ-05"],
       cite: "India BRD",
       fields: [
         { id: "open_time", label: "Email opened", type: "time", samples: ["2026-09-17 12:04"] },
@@ -2303,6 +2466,10 @@ export const dataSources = {
       icon: "sms",
       direction: "in",
       owner: "Kavya Reddy",
+      access: "unconfirmed",
+      accessNote:
+        "Provider test access is an assumption (AS-02) until the Integration Owner confirms it.",
+      neededBy: ["REQ-02", "REQ-04"],
       cite: "India BRD",
       gap: "Provider confirmed in discovery. WhatsApp uses template messages only.",
       fields: [
@@ -2318,6 +2485,8 @@ export const dataSources = {
       icon: "handoff",
       direction: "out",
       owner: "Ananya Das",
+      access: "documented",
+      neededBy: ["REQ-05"],
       cite: "India BRD",
       gap: "Handoff destination. Confirm the queue in discovery.",
       /** Named in the documents, but its column list has not been supplied yet. */

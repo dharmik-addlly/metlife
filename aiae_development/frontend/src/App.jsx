@@ -4,6 +4,7 @@ import SignIn from "./Components/SignIn";
 import Systems from "./Components/Systems";
 import DashboardLayout from "./Components/Layout/DashboardLayout";
 import PageLoader from "./util/PageLoader";
+import { AZURE_BOARDS_ENABLED } from "./config/features";
 const Approvals = lazy(() => import("./Components/Approvals"));
 const Monitoring = lazy(() => import("./Components/Monitoring"));
 const BoardsHub = lazy(() => import("./Components/AzureBoards/BoardsHub"));
@@ -62,22 +63,29 @@ function App() {
             </DashboardLayout>
           }
         />
-        <Route
-          path="/boards"
-          element={
-            <DashboardLayout>
-              <BoardsHub />
-            </DashboardLayout>
-          }
-        />
-        <Route
-          path="/boards/:systemId"
-          element={
-            <DashboardLayout>
-              <BoardsHub />
-            </DashboardLayout>
-          }
-        />
+        {/* Azure Boards is switched off for now (see config/features.js). */}
+        {AZURE_BOARDS_ENABLED ? (
+          <>
+            <Route
+              path="/boards"
+              element={
+                <DashboardLayout>
+                  <BoardsHub />
+                </DashboardLayout>
+              }
+            />
+            <Route
+              path="/boards/:systemId"
+              element={
+                <DashboardLayout>
+                  <BoardsHub />
+                </DashboardLayout>
+              }
+            />
+          </>
+        ) : (
+          <Route path="/boards/*" element={<Navigate to="/systems" replace />} />
+        )}
         <Route
           path="/settings"
           element={

@@ -37,10 +37,14 @@ import {
   SourceIntakeDrawer,
 } from "../Intake/SourceIntake";
 import {
+  DOCUMENT_PREFIX,
   OTHER_PREFIX,
+  SURE_PREFIX,
   answerChoice,
+  answerDetail,
+  attachedDocument,
   isAnswerComplete,
-  otherNote,
+  selectedAnswers,
 } from "./contextProgress";
 
 const ICON = { strokeWidth: 1.75 };
@@ -62,13 +66,40 @@ const referenceSources = documentGroups.flatMap((group) =>
 
 const COLLAPSED_COUNT = 2;
 
-/* One small fixed set of answers for every question, agreed with the PM. */
+/* One small fixed set of answers for every question, agreed with the PM.
+   Sure opens the real answer, shaped by the question's answerMode; Other is
+   the owner's own answer. The backend has no Skip yet (it is coming): until it
+   does, Skip is kept in the UI only. */
 const SIMPLE_OPTIONS = ["Sure", "Skip", "Not sure", "Other"];
 
+/* A free-text question has one way to write an answer, so Sure is it and
+   Other would only repeat it. */
+const optionsFor = (question) =>
+  question.answerMode === "free_text"
+    ? SIMPLE_OPTIONS.filter((option) => option !== "Other")
+    : SIMPLE_OPTIONS;
+
 const UNANSWERED = "Choose an answer, or select Not sure.";
-const OTHER_MISSING = "Describe your point of view to answer Other.";
-const answerError = (value) =>
-  answerChoice(value) === "Other" ? OTHER_MISSING : UNANSWERED;
+const answerError = (value, question) => {
+  const choice = answerChoice(value);
+  if (choice === "Sure") {
+    if (question.answerMode === "multiple_choice") return "Select at least one answer.";
+    if (question.answerMode === "single_choice") return "Select one answer.";
+    return "Write your answer.";
+  }
+  if (choice === "Other") return "Describe your point of view, or attach a document, to answer Other.";
+  return UNANSWERED;
+};
+
+/* The backend names evidence in text; match it to an uploaded file by name. */
+const findReferencedFile = (reference, files) => {
+  const wanted = reference.trim().toLowerCase();
+  return (
+    files.find((file) => file.name.toLowerCase() === wanted) ??
+    files.find((file) => file.name.toLowerCase().includes(wanted)) ??
+    null
+  );
+};
 
 export default function ClarificationQuestions({
   system,
@@ -110,30 +141,45 @@ export default function ClarificationQuestions({
   }
 
   const choose = (key, option) => {
-    onAnswer(key, option === "Other" ? OTHER_PREFIX : option);
+    onAnswer(
+      key,
+      option === "Other"
+        ? OTHER_PREFIX
+        : option === "Sure"
+          ? SURE_PREFIX
+          : option,
+    );
     setAttempted(false);
     onReopen?.();
   };
 
-  const note = (key, text) => {
-    onAnswer(key, OTHER_PREFIX + text);
+  /* The content of a Sure or Other answer: picks, typed words or a file name. */
+  const fill = (key, prefix, detail) => {
+    onAnswer(key, prefix + detail);
     onReopen?.();
   };
 
-  const groups = clarificationQuestions.flatMap((item) => [
-    { id: item.id, question: item },
-    ...(item.groups ?? []).map((group) => ({
-      id: `${item.id}:${group.id}`,
-      question: item,
-      group,
-    })),
-  ]);
+  /* A document attached as the answer is also added to the inputs, so AIAE reads it. */
+  const attach = (key, event) => {
+    const [picked] = event.target.files;
+    event.target.value = "";
+    if (!picked) return;
 
-  const unanswered = groups.filter((entry) => !isAnswerComplete(answers[entry.id]));
+    const added = addIntakeSources(systemId, [picked], "dir-001");
+    setFiles((current) => uniqueSources([...current, ...added]));
+    fill(key, DOCUMENT_PREFIX, picked.name);
+  };
+
+  const entries = clarificationQuestions.map((item) => ({
+    id: item.id,
+    question: item,
+  }));
+
+  const unanswered = entries.filter((entry) => !isAnswerComplete(answers[entry.id]));
   const missing = attempted && unanswered.length > 0;
-  const answeredCount = groups.length - unanswered.length;
+  const answeredCount = entries.length - unanswered.length;
   const answeredPercent =
-    groups.length > 0 ? Math.round((answeredCount / groups.length) * 100) : 0;
+    entries.length > 0 ? Math.round((answeredCount / entries.length) * 100) : 0;
 
   const addFiles = (event) => {
     const picked = [...event.target.files];
@@ -273,7 +319,7 @@ export default function ClarificationQuestions({
 
           <div className="min-w-0 flex-1">
             <p className="text-[15px] leading-5 font-semibold text-ink">
-              {groups.length - unanswered.length} answers saved
+              {entries.length - unanswered.length} answers saved
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
               Review the selected options before AIAE uses them in Understanding.
@@ -329,7 +375,7 @@ export default function ClarificationQuestions({
               <HeaderStat label="Sources" value={readable.length} />
               <HeaderStat
                 label="Answered"
-                value={`${answeredCount}/${groups.length}`}
+                value={`${answeredCount}/${entries.length}`}
               />
             </dl>
           </div>
@@ -429,7 +475,7 @@ export default function ClarificationQuestions({
                 <div>
                   <p className="eyebrow">Questions</p>
                   <p className="mt-1 text-[13px] leading-5 text-ink-2">
-                    {answeredCount} of {groups.length} answered
+                    {answeredCount} of {entries.length} answered
                   </p>
                 </div>
                 <span className="text-[12px] leading-4 font-medium text-ink-3 tabular-nums">
@@ -441,9 +487,9 @@ export default function ClarificationQuestions({
                 role="progressbar"
                 aria-label="Clarification answers completed"
                 aria-valuemin={0}
-                aria-valuemax={groups.length}
+                aria-valuemax={entries.length}
                 aria-valuenow={answeredCount}
-                aria-valuetext={`${answeredCount} of ${groups.length} answered`}
+                aria-valuetext={`${answeredCount} of ${entries.length} answered`}
               >
                 <div
                   className="h-full rounded-full bg-primary transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
@@ -468,6 +514,9 @@ export default function ClarificationQuestions({
                       </span>
 
                       <div className="min-w-0">
+                        {item.topic && (
+                          <p className="eyebrow mb-1">{item.topic}</p>
+                        )}
                         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2">
                           <h2
                             id={`${id}-title`}
@@ -479,79 +528,44 @@ export default function ClarificationQuestions({
                             <span className="tag shrink-0" data-tone="success">
                               Answered
                             </span>
-                          ) : (
+                          ) : item.required ? (
                             <span className="tag shrink-0">Required</span>
-                          )}
+                          ) : null}
                         </div>
 
                         <p className="mt-1 max-w-[760px] text-[13px] leading-5 text-ink-3">
-                          {item.why}
+                          {item.reason}
                         </p>
 
-                        {item.sources?.length ? (
-                          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-ctl border border-line bg-n-25 px-2.5 py-2">
-                            <span className="eyebrow shrink-0">Sources</span>
-                            <ul className="flex min-w-0 flex-wrap gap-2">
-                              {item.sources.map((sourceId) => {
-                                const file = files.find(
-                                  (entry) => entry.id === sourceId,
-                                );
-                                return file ? (
-                                  <li key={sourceId}>
-                                    <FileChip file={file} onOpen={setDetailsId} />
-                                  </li>
-                                ) : null;
-                              })}
-                            </ul>
-                          </div>
+                        {item.sourceReferences?.length ? (
+                          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-5 text-ink-3">
+                            <span className="eyebrow shrink-0">Based on</span>
+                            {item.sourceReferences.map((reference) => (
+                              <SourceReference
+                                key={reference}
+                                reference={reference}
+                                file={findReferencedFile(reference, files)}
+                                onOpen={setDetailsId}
+                              />
+                            ))}
+                          </p>
                         ) : null}
 
-                        <OptionRow
+                        <AnswerControl
                           name={item.id}
+                          question={item}
                           labelledBy={`${id}-title`}
                           value={answers[item.id]}
                           onChoose={(option) => choose(item.id, option)}
-                          onNote={(text) => note(item.id, text)}
+                          onFill={(prefix, detail) => fill(item.id, prefix, detail)}
+                          onAttach={(event) => attach(item.id, event)}
                           error={
                             missing && !isAnswerComplete(answers[item.id])
-                              ? answerError(answers[item.id])
+                              ? answerError(answers[item.id], item)
                               : null
                           }
                           reviewing={reviewing}
                         />
-
-                        {item.groups?.map((group) => {
-                          const key = `${item.id}:${group.id}`;
-
-                          return (
-                            <div
-                              key={group.id}
-                              className="mt-4 rounded-ctl border border-line bg-n-25 px-3 py-3"
-                            >
-                              <p
-                                id={`cq-${key}-title`}
-                                className="text-[13px] leading-5 font-semibold text-ink-2"
-                              >
-                                {group.label}
-                              </p>
-
-                              <OptionRow
-                                className="mt-2"
-                                name={key}
-                                labelledBy={`cq-${key}-title`}
-                                value={answers[key]}
-                                onChoose={(option) => choose(key, option)}
-                                onNote={(text) => note(key, text)}
-                                error={
-                                  missing && !isAnswerComplete(answers[key])
-                                    ? answerError(answers[key])
-                                    : null
-                                }
-                                reviewing={reviewing}
-                              />
-                            </div>
-                          );
-                        })}
                       </div>
                     </div>
                   </li>
@@ -562,9 +576,9 @@ export default function ClarificationQuestions({
             <div className="flex flex-col gap-3 rounded-b-card border-t border-line bg-n-25 px-6 py-4 sm:flex-row sm:items-center sm:justify-between lg:rounded-bl-none lg:rounded-br-card">
               <p aria-live="polite" className="text-[13px] leading-5 text-ink-3">
                 {missing
-                  ? `${unanswered.length} of ${groups.length} still to answer`
+                  ? `${unanswered.length} of ${entries.length} still to answer`
                   : reviewing
-                    ? `${groups.length} answered · answers save together`
+                    ? `${entries.length} answered · answers save together`
                     : `${clarificationQuestions.length} questions · answers save together`}
               </p>
 
@@ -674,20 +688,46 @@ function IntakeSummary({ sources }) {
   );
 }
 
-function OptionRow({
+function AnswerControl({
   name,
+  question,
   labelledBy,
   value,
   onChoose,
-  onNote,
+  onFill,
+  onAttach,
   error,
   reviewing = false,
   className = "mt-4",
 }) {
   const errorId = `cq-${name}-error`;
-  const noteId = `cq-${name}-note`;
+  const detailId = `cq-${name}-detail`;
+  const attachId = `cq-${name}-attach`;
   const choice = answerChoice(value);
-  const noteText = otherNote(value);
+  const detail = answerDetail(value);
+  const attached = attachedDocument(value);
+  const picked = selectedAnswers(value);
+  const { answerMode } = question;
+  const listed = question.suggestedAnswers ?? [];
+  const sureIsText = answerMode === "free_text" || listed.length === 0;
+  /* The text boxes show their own error; the other states show it below. */
+  const hasTextPanel =
+    !reviewing &&
+    ((choice === "Sure" && sureIsText) || choice === "Other");
+
+  const togglePick = (answer) => {
+    if (answerMode === "multiple_choice") {
+      onFill(
+        SURE_PREFIX,
+        (picked.includes(answer)
+          ? picked.filter((item) => item !== answer)
+          : [...picked, answer]
+        ).join("\n"),
+      );
+    } else {
+      onFill(SURE_PREFIX, answer);
+    }
+  };
 
   return (
     <>
@@ -699,7 +739,7 @@ function OptionRow({
         aria-describedby={error ? errorId : undefined}
         className={`inline-flex flex-wrap gap-1 rounded-ctl border border-line-strong bg-n-25 p-1 ${className}`}
       >
-        {SIMPLE_OPTIONS.map((option) => {
+        {optionsFor(question).map((option) => {
           const isChoice = choice === option;
 
           return (
@@ -743,49 +783,163 @@ function OptionRow({
         })}
       </div>
 
+      {/* Sure, on a choice question: the answers AIAE found in the documents. */}
+      {choice === "Sure" && !sureIsText && (
+        <fieldset
+          className="mt-2 max-w-[720px] min-w-0 border-0 p-0"
+          aria-describedby={error ? errorId : undefined}
+        >
+          <legend className="mb-1.5 text-[12px] leading-4 font-medium text-ink-3">
+            {answerMode === "multiple_choice"
+              ? "Select every answer that applies"
+              : "Select one answer"}
+          </legend>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {listed.map((answer) => {
+              const on = picked.includes(answer);
+              return (
+                <li key={answer}>
+                  <label
+                    className={`flex items-start gap-2.5 rounded-ctl border px-3 py-2 text-[13px] leading-5 ${
+                      on
+                        ? "border-blue-200 bg-blue-25 text-ink"
+                        : "border-line bg-surface text-ink-2"
+                    } ${reviewing ? "cursor-default" : "cursor-pointer hover:border-line-strong"}`}
+                  >
+                    <input
+                      type={answerMode === "multiple_choice" ? "checkbox" : "radio"}
+                      name={`cq-${name}-answer`}
+                      checked={on}
+                      onChange={() => togglePick(answer)}
+                      disabled={reviewing}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--blue-700)]"
+                    />
+                    <span className="min-w-0">{answer}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </fieldset>
+      )}
+
+      {/* Sure, on a free-text question: the answer, in words. */}
+      {choice === "Sure" && sureIsText &&
+        (reviewing ? (
+          <p className="mt-2 max-w-[720px] rounded-ctl border border-line bg-n-25 px-3 py-2 text-[13px] leading-5 text-ink-2">
+            <span className="font-medium text-ink">Your answer: </span>
+            {detail.trim()}
+          </p>
+        ) : (
+          <TextAnswer
+            id={detailId}
+            label="Write your answer"
+            placeholder="Write your answer…"
+            hint="Required. AIAE records this as your answer."
+            value={detail}
+            onChange={(text) => onFill(SURE_PREFIX, text)}
+            error={error}
+            errorId={errorId}
+          />
+        ))}
+
       {choice === "Other" &&
         (reviewing ? (
           <p className="mt-2 max-w-[720px] rounded-ctl border border-line bg-n-25 px-3 py-2 text-[13px] leading-5 text-ink-2">
-            <span className="font-medium text-ink">Your view: </span>
-            {noteText.trim()}
+            <span className="font-medium text-ink">
+              {attached ? "Attached document: " : "Your view: "}
+            </span>
+            {detail.trim()}
           </p>
         ) : (
-          <div className="mt-2 max-w-[720px] rounded-ctl border border-blue-100 bg-blue-25 p-2">
-            <label htmlFor={noteId} className="sr-only">
-              Describe your point of view
-            </label>
-            <textarea
-              id={noteId}
-              rows={3}
-              className="field min-h-[80px] w-full resize-y border-transparent bg-surface"
+          <>
+            <TextAnswer
+              id={detailId}
+              label="Describe your point of view"
               placeholder="Describe your point of view…"
-              value={noteText}
-              onChange={(event) => onNote(event.target.value)}
-              aria-required="true"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
+              hint="Required. AIAE records this as your answer."
+              value={attached ? "" : detail}
+              onChange={(text) => onFill(OTHER_PREFIX, text)}
+              error={error}
+              errorId={errorId}
+              footer={
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 px-1">
+                  <input
+                    id={attachId}
+                    type="file"
+                    accept={ACCEPT_ATTR}
+                    className="sr-only"
+                    onChange={onAttach}
+                    aria-label="Attach a document as the answer"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--sm"
+                    onClick={() => document.getElementById(attachId)?.click()}
+                  >
+                    <PlusIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                    {attached ? "Replace document" : "Or attach a document"}
+                  </button>
+                  {attached && (
+                    <span className="min-w-0 truncate text-[12px] leading-4 text-ink-2">
+                      Answer is in {attached}
+                    </span>
+                  )}
+                </div>
+              }
             />
-            <p className="mt-1.5 px-1 text-[12px] leading-4 text-ink-3">
-              Required — AIAE records this as your answer.
-            </p>
-          </div>
+          </>
         ))}
 
-      {error && (
-        <p
-          id={errorId}
-          role="alert"
-          className="mt-2 flex items-center gap-1.5 text-[13px] leading-5 text-danger-600"
-        >
-          <XCircleIcon
-            className="h-4 w-4 shrink-0"
-            aria-hidden="true"
-            {...ICON}
-          />
-          {error}
-        </p>
-      )}
+      {error && !hasTextPanel && <ErrorLine id={errorId}>{error}</ErrorLine>}
     </>
+  );
+}
+
+function ErrorLine({ id, children }) {
+  return (
+    <p
+      id={id}
+      role="alert"
+      className="mt-2 flex items-center gap-1.5 text-[13px] leading-5 text-danger-600"
+    >
+      <XCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+      {children}
+    </p>
+  );
+}
+
+function TextAnswer({
+  id,
+  label,
+  placeholder,
+  hint,
+  value,
+  onChange,
+  error,
+  errorId,
+  footer = null,
+}) {
+  return (
+    <div className="mt-2 max-w-[720px] rounded-ctl border border-blue-100 bg-blue-25 p-2">
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        rows={3}
+        className="field min-h-[80px] w-full resize-y border-transparent bg-surface"
+        placeholder={placeholder}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-required="true"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+      />
+      <p className="mt-1.5 px-1 text-[12px] leading-4 text-ink-3">{hint}</p>
+      {footer}
+      {error && <ErrorLine id={errorId}>{error}</ErrorLine>}
+    </div>
   );
 }
 
@@ -837,48 +991,32 @@ function SourceRow({ file, onOpen }) {
   );
 }
 
-function FileChip({ file, onOpen }) {
-  const { Icon, box } = FILE_KINDS[file.type] ?? FILE_KINDS.DOCX;
-  const hasIntake = file.guardrail !== undefined;
-
-  const chip = (
+/* Evidence a question was drawn from: quiet text, never an answer. A name that
+   matches an uploaded file opens that file's details. */
+function SourceReference({ reference, file, onOpen }) {
+  const { Icon } = FILE_KINDS[file?.type] ?? FILE_KINDS.DOCX;
+  const label = (
     <>
-      <span
-        aria-hidden="true"
-        className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${box}`}
-      >
-        <Icon className="h-3.5 w-3.5" {...ICON} />
-      </span>
-      <span
-        className="min-w-0 truncate text-[12px] leading-4 text-ink-2"
-        title={file.name}
-      >
-        {file.name}
-      </span>
-      {hasIntake && (
-        <span className="shrink-0">
-          <IntakeStatus source={file} />
-        </span>
-      )}
+      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
+      <span className="min-w-0 truncate">{file?.name ?? reference}</span>
     </>
   );
 
-  const className =
-    "inline-flex max-w-[320px] items-center gap-2 rounded-full border border-line bg-surface py-1 pr-3 pl-1";
-
-  if (!onOpen || !hasIntake) {
-    return <span className={className}>{chip}</span>;
+  if (!file || file.guardrail === undefined) {
+    return (
+      <span className="inline-flex max-w-[320px] items-center gap-1.5">{label}</span>
+    );
   }
 
   return (
     <button
       type="button"
       onClick={() => onOpen(file.id)}
-      title={`Source details for ${file.name}`}
-      aria-label={`Source details for ${file.name}`}
-      className={`${className} transition-colors duration-150 hover:border-line-strong hover:bg-n-50`}
+      title={`Open details for ${file.name}`}
+      aria-label={`Open details for ${file.name}`}
+      className="inline-flex max-w-[320px] items-center gap-1.5 underline decoration-line-strong underline-offset-2 transition-colors duration-150 hover:text-ink hover:decoration-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600"
     >
-      {chip}
+      {label}
     </button>
   );
 }

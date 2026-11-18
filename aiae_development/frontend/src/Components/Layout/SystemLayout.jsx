@@ -63,6 +63,7 @@ import {
   testCasesScreen,
   timeAndBudgetEstimate,
 } from "../../data/mockData";
+import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import TimeAndBudget from "../System/Plan/TimeAndBudget";
 import { countedLifecycleModules, lifecycleModules } from "../../util/Common";
 import { asSource, uniqueSources } from "../../util/intake";
@@ -100,7 +101,7 @@ const TestScenarios = lazy(() => import("../System/Plan/TestScenarios"));
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
 const ICON = { strokeWidth: 1.75 };
 const CONTEXT_VIEWS = ["clarification", "understanding", "package"];
-const AZURE_VIEWS = ["boards"];
+const AZURE_VIEWS = AZURE_BOARDS_ENABLED ? ["boards"] : [];
 /** Where each Design step hands on to; the last two steps have their own sign-offs. */
 const DESIGN_NEXT = {
   architecture: "prototype",
@@ -454,8 +455,15 @@ export default function SystemLayout() {
       (item) => openModuleIds[item.id] !== undefined,
     ) ?? countedLifecycleModules[0];
 
-  if (moduleId === "azure" && !AZURE_VIEWS.includes(viewId)) {
-    return <Navigate to={`/systems/${system.id}/azure/boards`} replace />;
+  if (moduleId === "azure") {
+    // Azure Boards is switched off for now (see config/features.js): the route
+    // falls through to the system's own first open stage below.
+    if (AZURE_BOARDS_ENABLED && !AZURE_VIEWS.includes(viewId)) {
+      return <Navigate to={`/systems/${system.id}/azure/boards`} replace />;
+    }
+    if (!AZURE_BOARDS_ENABLED) {
+      return <Navigate to={`/systems/${system.id}`} replace />;
+    }
   }
 
   if (
