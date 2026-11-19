@@ -29,10 +29,18 @@ import {
   testScenarios,
   CASES_PER_SCENARIO,
   enablerNeeded,
+  currentUser,
+  directoryUsers,
 } from "../../../data/mockData";
 import { enablerStore, statusOf } from "../enablerProgress";
 
 const ICON = { strokeWidth: 1.75 };
+
+/** Who must sign off the plan gate, with the person who holds each role. */
+export const PLAN_APPROVERS = [
+  { id: "business-owner", role: "Business Owner", personId: "dir-001" },
+  { id: "technical-owner", role: "Technical Owner", personId: "dir-003" },
+];
 
 /**
  * The Plan stage's sign-off.
@@ -51,14 +59,18 @@ export const planProgress = createSessionStore(() => ({
   casesRun: false,
   approved: false,
   approvedAt: null,
-  /** The time and budget estimate is signed off separately, after the plan. */
-  budgetApproved: false,
+  approvedBy: null,
+  /** Per-approver sign-offs for the plan gate. Null until that person signs. */
+  signoffs: {
+    "business-owner": null,
+    "technical-owner": null,
+  },
 }));
 
 /** How much of the Plan stage is done, as a share of the whole stage. */
 export const planStagePercent = (systemId) => {
   const state = planProgress.read(systemId);
-  if (state.approved) return state.budgetApproved ? 100 : 75;
+  if (state.approved) return 100;
 
   return state.created && state.testsCreated ? 50 : 0;
 };
@@ -273,23 +285,25 @@ export function PlanApprovedBanner({ approved }) {
         </p>
         <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
           Approved by {approved.by} · Version {approved.version}. Build unlocks
-          once the time and budget estimate is approved.
+          once the plan is approved.
         </p>
       </div>
     </div>
   );
 }
 
-/** The way out of the stage: one sign-off covers the plan and its scenarios. */
+/** The way out of the stage: per-approver sign-off covers the plan and scenarios. */
 export function PlanGateBar({
-  approved,
+  system,
   onApprove,
   onRequestChanges,
   onReopen,
 }) {
+  const state = planProgress.use(system.id);
   const [blockingOpen, setBlockingOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
+  const [approvingRole, setApprovingRole] = useState(null);
 
   const readiness = [
     { label: `Build plan created (${buildPlan.tasks.length} tasks)` },
@@ -297,7 +311,52 @@ export function PlanGateBar({
     { label: "Every requirement has tasks and scenarios (6 of 6)" },
   ];
 
-  if (approved) {
+  const approvers = PLAN_APPROVERS.map((entry) => {
+    const person = directoryUsers.find((u) => u.id === entry.personId);
+    const signoff = state.signoffs?.[entry.id];
+    return {
+      ...entry,
+      person,
+      signed: !!signoff,
+      at: signoff?.at,
+      by: signoff?.by,
+    };
+  });
+  const approvedCount = approvers.filter((entry) => entry.signed).length;
+
+  const confirmSignoff = () => {
+    if (!approvingRole) return;
+    const current = planProgress.read(system.id);
+    const signoffs = {
+      ...current.signoffs,
+      [approvingRole]: { by: currentUser.name, at: Date.now() },
+    };
+    const done = PLAN_APPROVERS.every((entry) => !!signoffs[entry.id]);
+    planProgress.write(system.id, (draft) => ({
+      ...draft,
+      created: true,
+      testsCreated: true,
+      signoffs,
+      approved: done,
+      approvedBy: currentUser.name,
+      approvedAt: Date.now(),
+    }));
+    setConfirmOpen(false);
+    setApprovingRole(null);
+    if (done) onApprove?.();
+  };
+
+  const formatDate = (at) =>
+    at
+      ? new Date(at).toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })
+      : "";
+
+  /* The stage is fully signed off: every named approver has approved. */
+  if (state.approved) {
     return (
       <>
         <section className="border-t border-line bg-success-50 px-5 py-4 sm:px-8">
@@ -309,16 +368,14 @@ export function PlanGateBar({
             />
 
             <div className="min-w-0 flex-[1_1_16rem]">
+              <p className="eyebrow">Approval G7 · plan</p>
               <p className="text-[14px] leading-6 font-semibold text-ink">
                 Approved
-                <span className="font-normal text-ink-2">
-                  {" "}
-                  · Version {approved.version}
-                </span>
+                <span className="font-normal text-ink-2"> · Version 1</span>
               </p>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-                By {approved.by}
-                {approved.at ? ` · ${approvedWhen(approved.at)}` : ""}
+                By {state.approvedBy}
+                {state.approvedAt ? ` · ${approvedWhen(state.approvedAt)}` : ""}
               </p>
             </div>
 
@@ -363,13 +420,13 @@ export function PlanGateBar({
                 {
                   status: "done",
                   label: "Approved",
-                  detail: `${approved.by} \u00b7 Version ${approved.version}`,
-                  time: approvedWhen(approved.at) || "Just now",
+                  detail: `${state.approvedBy} · Version 1`,
+                  time: approvedWhen(state.approvedAt) || "Just now",
                 },
                 {
                   status: "current",
                   label: "Build plan and Test scenarios created",
-                  detail: "AIAE \u00b7 14 tasks \u00b7 18 scenarios \u00b7 72 cases",
+                  detail: "AIAE · 14 tasks · 18 scenarios · 72 cases",
                   time: "",
                 },
                 {
@@ -410,11 +467,7 @@ export function PlanGateBar({
                   <span className="flex min-w-0 flex-col gap-0.5 pt-0.5">
                     {entry.status === "done" ? (
                       <span className="tag w-fit" data-tone="success">
-                        <CheckIcon
-                          className="h-3 w-3"
-                          aria-hidden="true"
-                          {...ICON}
-                        />
+                        <CheckIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
                         {entry.label}
                       </span>
                     ) : (
@@ -460,7 +513,9 @@ export function PlanGateBar({
                 All {readiness.length} checks passed
               </p>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-                To be approved by the Technical Lead and the Business Owner
+                To be approved by {approvers
+                  .map((entry) => entry.role)
+                  .join(" and ")}
               </p>
 
               <button
@@ -491,78 +546,162 @@ export function PlanGateBar({
               />
               Request changes
             </button>
+          </div>
+        </div>
 
-            <button
-              type="button"
-              onClick={() => setConfirmOpen(true)}
-              className="btn btn--approve"
+        {blockingOpen && (
+          <Dialog
+            title="What’s blocking approval"
+            description="All three of these need to be finished before the plan can be approved."
+            onClose={() => setBlockingOpen(false)}
+            footer={
+              <button
+                type="button"
+                onClick={() => setBlockingOpen(false)}
+                className="btn btn--primary"
+              >
+                Close
+              </button>
+            }
+          >
+            <ul className="flex list-none flex-col gap-2 p-0">
+              {readiness.map((entry) => (
+                <li
+                  key={entry.label}
+                  className="flex items-start gap-2.5 rounded-ctl border border-line bg-n-25 px-3.5 py-3"
+                >
+                  <CheckIcon
+                    className="mt-0.5 h-4 w-4 shrink-0 text-success-600"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  <span className="text-[14px] leading-6 text-ink">
+                    {entry.label}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Dialog>
+        )}
+      </section>
+
+      <section className="border-t border-line px-5 py-4 sm:px-6">
+        <h3 className="text-[14px] leading-5 font-semibold text-ink">
+          What you are approving
+        </h3>
+        <ul className="m-0 mt-3 grid list-none gap-2 p-0 md:grid-cols-2">
+          {buildPlan.whatToCheck.map((line) => (
+            <li
+              key={line}
+              className="flex items-start gap-2 text-[13px] leading-5 text-ink-2"
             >
               <CheckIcon
-                className="h-4 w-4 shrink-0"
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-600"
                 aria-hidden="true"
                 {...ICON}
               />
-              Approve Build plan
-            </button>
+              <span>{line}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="border-t border-line px-5 py-4 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="eyebrow">Approval G7 · plan</p>
+            <h3 className="mt-1 text-[14px] leading-5 font-semibold text-ink">
+              Approvals
+            </h3>
           </div>
+          <span className="text-[13px] font-semibold text-ink-2">
+            {approvedCount} of {approvers.length} approved
+          </span>
+        </div>
+        <div className="grid gap-3">
+          {approvers.map((entry) => (
+            <div key={entry.id} className="rounded-ctl border border-line p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-[13px] font-semibold text-ink">
+                    {entry.role}
+                  </p>
+                  <p className="mt-0.5 text-[12px] leading-5 text-ink-2">
+                    {entry.person?.name} · {entry.person?.title}
+                  </p>
+                </div>
+                {entry.signed ? (
+                  <span className="tag" data-tone="success">
+                    Approved
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setApprovingRole(entry.id);
+                      setConfirmOpen(true);
+                    }}
+                    className="btn btn--secondary btn--sm"
+                  >
+                    Approve
+                  </button>
+                )}
+              </div>
+              {entry.signed && (
+                <p className="mt-1 text-[12px] leading-5 text-ink-3">
+                  Signed by {entry.by} · {formatDate(entry.at)}
+                </p>
+              )}
+            </div>
+          ))}
         </div>
       </section>
 
-      {blockingOpen && (
-        <Dialog
-          title="What’s blocking approval"
-          description="All three of these need to be finished before the plan can be approved."
-          onClose={() => setBlockingOpen(false)}
-          footer={
-            <button
-              type="button"
-              onClick={() => setBlockingOpen(false)}
-              className="btn btn--primary"
-            >
-              Close
-            </button>
-          }
+      <section className="border-t border-line px-5 py-4 sm:px-6">
+        <h3 className="text-[14px] leading-5 font-semibold text-ink">
+          Before anyone can approve
+        </h3>
+        <p className="mt-1 text-[13px] leading-5 text-ink-2">
+          Not right yet? Ask for changes. AIAE revises the plan and both owners
+          accept the new version.
+        </p>
+        <button
+          type="button"
+          onClick={onRequestChanges}
+          className="btn btn--secondary mt-3"
         >
-          <ul className="flex list-none flex-col gap-2 p-0">
-            {readiness.map((entry) => (
-              <li
-                key={entry.label}
-                className="flex items-start gap-2.5 rounded-ctl border border-line bg-n-25 px-3.5 py-3"
-              >
-                <CheckIcon
-                  className="mt-0.5 h-4 w-4 shrink-0 text-success-600"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                <span className="text-[14px] leading-6 text-ink">
-                  {entry.label}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Dialog>
-      )}
+          Request changes
+        </button>
+      </section>
 
       {confirmOpen && (
         <Dialog
-          title="Approve the build plan?"
-          description={`Check the ${buildPlan.tasks.length} tasks and the scenarios behind them. After you approve, any change needs a new approval.`}
-          onClose={() => setConfirmOpen(false)}
+          title={`Approve as ${
+            approvers.find((entry) => entry.id === approvingRole)?.role
+          }?`}
+          description={
+            "Check the tasks and scenarios behind this plan. After you approve, " +
+            "any change needs a new approval."
+          }
+          onClose={() => {
+            setConfirmOpen(false);
+            setApprovingRole(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setConfirmOpen(false)}
+                onClick={() => {
+                  setConfirmOpen(false);
+                  setApprovingRole(null);
+                }}
                 className="btn btn--ghost"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onApprove();
-                  setConfirmOpen(false);
-                }}
+                onClick={confirmSignoff}
                 className="btn btn--primary"
               >
                 <CheckIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
@@ -571,7 +710,7 @@ export function PlanGateBar({
             </>
           }
         >
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          <ul className="m-0 mt-3 flex list-none flex-col gap-2 p-0">
             {buildPlan.whatToCheck.map((line) => (
               <li
                 key={line}
@@ -881,6 +1020,7 @@ export default function BuildPlan({
         </section>
 
         <PlanGateBar
+          system={system}
           approved={approved}
           onApprove={onApprove}
           onRequestChanges={onRequestChanges}

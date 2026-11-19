@@ -4,7 +4,6 @@ import Drawer from "../../../util/Drawer";
 import { CASE_TONE, casesFor } from "../Requirement/testCasesProgress";
 import {
   CaseRun,
-  PlanApprovedBanner,
   PlanGateBar,
   PlanRun,
   useCaseRun,
@@ -284,6 +283,7 @@ export default function TestScenarios({
         </ul>
 
         <PlanGateBar
+          system={system}
           approved={approved}
           onApprove={onApprove}
           onRequestChanges={onRequestChanges}

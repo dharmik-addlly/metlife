@@ -66,7 +66,9 @@ export default function SignoffGate({
     >
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-line bg-n-25 px-5 py-4 sm:px-6">
         <div className="min-w-0 flex-[1_1_20rem]">
-          <p className="eyebrow">Approval {code}</p>
+          <p className="eyebrow">
+            {/^G\s*\d/.test(code) ? `Approval ${code}` : code}
+          </p>
           <h2
             id={`${id}-title`}
             className="mt-1 text-[18px] leading-6 font-semibold text-ink"

@@ -15,7 +15,7 @@ export const lifecycleModules = [
   },
   {
     id: "requirements",
-    stageId: "01c · 02",
+    stageId: "02",
     gateQuestion: "BRD and requirement baseline approved?",
     label: "Requirements",
     /** What has to be approved before this module opens. */
@@ -25,7 +25,7 @@ export const lifecycleModules = [
   },
   {
     id: "data",
-    stageId: "03",
+    stageId: "03 · 04 · 05 · 06",
     gateQuestion: "Synthetic representation accepted?",
     label: "Data",
     /** What has to be approved before this module opens. */
@@ -41,27 +41,12 @@ export const lifecycleModules = [
     ],
   },
   {
-    id: "plan",
-    stageId: "04",
-    gateQuestion: "Build plan and estimate approved?",
-    label: "Plan",
-    /** What has to be approved before this module opens. */
-    gate: "Data",
-    description: null,
-    views: [
-      { id: "plan", label: "Build plan" },
-      { id: "enablers", label: "Enabler readiness" },
-      { id: "budget", label: "Time & Budget"},
-      { id: "tests", label: "Test scenarios" },
-    ],
-  },
-  {
     id: "design",
-    stageId: "05",
+    stageId: "08",
     gateQuestion: "Architecture and design accepted?",
     label: "Design",
     /** What has to be approved before this module opens. */
-    gate: "Plan",
+    gate: "Data",
     description: null,
     views: [
       { id: "architecture", label: "Architecture" },
@@ -69,15 +54,28 @@ export const lifecycleModules = [
     ],
   },
   {
-    id: "build",
-    stageId: "06",
-    gateQuestion: "Candidate built, checked and merged into development?",
-    label: "Build",
+    id: "plan",
+    stageId: "07",
+    gateQuestion: "Build plan and estimate approved?",
+    label: "Plan",
     /** What has to be approved before this module opens. */
     gate: "Design",
     description: null,
     views: [
-      { id: "coding", label: "Coding" },
+      { id: "plan", label: "Build plan" },
+      { id: "tests", label: "Test scenarios" },
+    ],
+  },
+  {
+    id: "build",
+    stageId: "09 · 10",
+    gateQuestion: "Candidate built, checked and G9-approved for testing?",
+    label: "Build",
+    /** What has to be approved before this module opens. */
+    gate: "Plan",
+    description: null,
+    views: [
+      { id: "candidate", label: "Build Candidate" },
       { id: "review", label: "What Changed" },
       { id: "pipeline", label: "Task Pipeline" },
       { id: "sandbox", label: "Dev Environment" },
@@ -85,28 +83,21 @@ export const lifecycleModules = [
   },
   {
     id: "test",
-    stageId: "07 · 08",
-    gateQuestion: "Candidate ready to package for MetLife-led validation?",
+    stageId: "11",
+    gateQuestion: "Test evidence recorded for MetLife handover?",
     label: "Test",
     /** What has to be approved before this module opens. */
     gate: "Build",
     description: null,
     views: [
-      { id: "running", label: "Testing" },
-      { id: "evidence", label: "Test report" },
-      { id: "demo", label: "Demonstration" },
+      { id: "running", label: "Task tests" },
+      { id: "final", label: "Final system testing" },
+      { id: "evidence", label: "Evidence report" },
     ],
   },
-  {
-    id: "handover",
-    stageId: "09",
-    gateQuestion: "Ready for MetLife validation, return for correction, or close?",
-    label: "Handoff",
-    /** What has to be approved before this module opens. */
-    gate: "Demonstration",
-    description: null,
-    views: [{ id: "readiness", label: "Candidate handoff" }],
-  },
 ];
+
+/* `Demonstration.jsx` and `Handover.jsx` are retained but deliberately not
+   registered: handover now appears at the end of the final evidence report. */
 
 export const countedLifecycleModules = lifecycleModules;

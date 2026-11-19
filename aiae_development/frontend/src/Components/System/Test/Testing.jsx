@@ -6,6 +6,7 @@ import { useLocation } from "react-router-dom";
 import { useDevMode } from "../../../hooks/useDevMode";
 import {
   ArrowPathIcon,
+  ArrowRightIcon,
   BeakerIcon,
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
@@ -41,6 +42,14 @@ const ICON = { strokeWidth: 1.75 };
 const RUN_TICK = 760;
 const FIX_TICK = 820;
 
+/* The fixture still carries the prototype's branch/PR wording. Only the
+   bounded repair is shown here: no branch, pull request or merge is claimed. */
+const FIX_STEP_LABELS = {
+  apply: "Applying the approved fix to the exact candidate",
+  pr: "Re-running the candidate checks after the fix",
+  merge: "Recording the repaired candidate version",
+};
+
 /**
  * Stage 08 · the demonstration: the feedback recorded and who has said the
  * candidate is ready to package. Kept with the test run the rail reads.
@@ -65,17 +74,7 @@ export const testingProgress = createSessionStore(() => ({
   issue: null,
   fixStep: 0,
   fixRunning: false,
-  approved: false,
-  approvedAt: null,
 }));
-
-/** How much of the Test stage is done, as a share of the whole stage. */
-export const testStagePercent = (systemId) => {
-  const state = testingProgress.read(systemId);
-  if (state.approved) return 100;
-
-  return state.done ? 50 : 0;
-};
 
 const TOTAL_SCENARIOS = testScenarios.scenarios.length;
 const TOTAL_CASES = TOTAL_SCENARIOS * CASES_PER_SCENARIO;
@@ -829,7 +828,7 @@ export function EvidenceDrawer({ scenario, failed, onClose }) {
 export default function Testing({
   system,
   onRequestChanges,
-  onApproveTesting,
+  onContinueTesting,
 }) {
   const location = useLocation();
   const { on: devMode } = useDevMode();
@@ -1019,7 +1018,10 @@ export default function Testing({
           } and re-running all ${TOTAL_SCENARIOS} scenarios on ${
             testingRun.leads
           } ${testingRun.datasetLabel}.`}
-          lines={testingRun.fixSteps.map((step) => ({ id: step.id, label: step.label }))}
+          lines={testingRun.fixSteps.map((step) => ({
+            id: step.id,
+            label: FIX_STEP_LABELS[step.id] ?? step.label,
+          }))}
           current={state.fixStep}
           onStop={() => {}}
           agent={{
@@ -1170,16 +1172,14 @@ export default function Testing({
           />
           <div className="min-w-0 flex-[1_1_16rem]">
             <p className="text-[14px] leading-6 font-semibold text-ink">
-              Testing finished: all {TOTAL_SCENARIOS} scenarios passed (
-              {TOTAL_CASES} of {TOTAL_CASES} test cases)
+              {state.issue?.status === "accepted"
+                ? `Testing finished: ${passedCount} of ${TOTAL_SCENARIOS} scenarios passed, 1 accepted`
+                : `Testing finished: all ${TOTAL_SCENARIOS} scenarios passed (${TOTAL_CASES} of ${TOTAL_CASES} test cases)`}
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
               {state.issue?.status === "accepted"
-                ? `${testingRun.issue.id} was accepted without a fix; your reason is logged. `
-                : state.issue?.status === "resolved"
-                  ? `${testingRun.issue.id} was fixed and re-tested. `
-                  : ""}
-              All scenarios from the approved plan are verified in the development environment.
+                ? `${testingRun.issue.id} was accepted without a fix; your reason stays in the report and final validation.`
+                : `${testingRun.issue.id} was fixed and re-tested. All approved scenarios are verified in the development environment.`}
             </p>
           </div>
         </div>
@@ -1238,7 +1238,13 @@ export default function Testing({
             <Stat label="Cases" value={`${passedCases}/${TOTAL_CASES}`} />
             <Stat
               label="Status"
-              value={evidenceReady ? "Passed" : "Needs decision"}
+              value={
+                state.issue?.status === "accepted"
+                  ? "Accepted"
+                  : evidenceReady
+                    ? "Passed"
+                    : "Needs decision"
+              }
               tone={evidenceReady ? "approved" : true}
             />
           </dl>
@@ -1351,13 +1357,13 @@ export default function Testing({
             <div className="min-w-0">
               <p className="text-[14px] leading-6 font-semibold text-ink">
                 {evidenceReady
-                  ? `Testing approved · ${testingRun.versionLabel}`
+                  ? `Task tests recorded · ${testingRun.versionLabel}`
                   : "All safety checks passed"}
               </p>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
                 {evidenceReady
-                  ? `Approving moves on to the test report for ${testingRun.versionLabel}.`
-                  : `You're approving as AIAE Technical Reviewer · ${testingRun.approver}`}
+                  ? "Every approved scenario is recorded. Next, check the whole candidate together."
+                  : "Resolve the failed case before continuing to final system testing."}
               </p>
             </div>
           </div>
@@ -1373,29 +1379,26 @@ export default function Testing({
                 aria-hidden="true"
                 {...ICON}
               />
-              Request changes
+              Discuss results
             </button>
             <button
               type="button"
-              onClick={() => {
-                testingProgress.write(system.id, (current) => ({
-                  ...current,
-                  approved: true,
-                  approvedAt: Date.now(),
-                }));
-                onApproveTesting?.();
-              }}
+              onClick={() => onContinueTesting?.()}
               disabled={!evidenceReady}
               aria-disabled={!evidenceReady}
               title={
                 evidenceReady
                   ? undefined
-                  : "Resolve the failed case before approving"
+                  : "Resolve the failed case before continuing"
               }
-              className="btn btn--approve"
+              className="btn btn--primary"
             >
-              <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Approve test results
+              Continue to final system testing
+              <ArrowRightIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
             </button>
           </div>
         </div>
@@ -1404,7 +1407,7 @@ export default function Testing({
       {acceptOpen && (
         <Dialog
           title="Accept without a fix?"
-          description="The failed scenario stays failed and the test report shows your reason. Reviewers see it before the demonstration."
+          description="The failed scenario stays failed and the test report shows your reason. Reviewers see it before final validation."
           onClose={() => {
             setAcceptOpen(false);
             setAcceptReason("");

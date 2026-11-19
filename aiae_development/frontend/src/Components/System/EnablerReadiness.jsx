@@ -327,10 +327,10 @@ export default function EnablerReadiness({ system }) {
 
             <button
               type="button"
-              onClick={() => navigate(`/systems/${system.id}/plan/budget`)}
+              onClick={() => navigate(`/systems/${system.id}/plan/tests`)}
               className="btn btn--primary btn--sm mt-3 w-full sm:w-auto"
             >
-              Continue to Time &amp; Budget
+              Continue to test scenarios
               <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
             </button>
           </aside>

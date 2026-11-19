@@ -1442,7 +1442,7 @@ export const systemSettings = {
     approvers: [
       { id: "business-owner", role: "Business Owner", personId: "dir-001" },
       { id: "data-owner", role: "Data Owner", personId: "dir-002" },
-      { id: "design-reviewer", role: "Design Reviewer", personId: "dir-003" },
+      { id: "technical-owner", role: "Technical Owner", personId: "dir-003" },
       { id: "code-reviewer", role: "AIAE Technical Reviewer", personId: "dir-001" },
       { id: "qa-lead", role: "MetLife QA Lead", personId: "dir-004" },
       { id: "technical-lead", role: "Technical Lead", personId: "dir-005" },
@@ -5313,7 +5313,7 @@ export const syntheticData = {
     { id: "mc-sales", title: "Sales destination", kind: "Integration stub", detail: "Receives the lead and advisor summary and confirms receipt.", failures: ["Unavailable", "Fails once, then recovers"], reqs: ["REQ-05"] },
   ],
   gate: {
-    code: "G6 · test data",
+    code: "Data readiness",
     unlocks: "Plan",
     question: "Synthetic representation accepted?",
     signers: [
@@ -7216,6 +7216,143 @@ export const candidate = {
 };
 
 /**
+ * Build Candidate workspace.
+ *
+ * UI-only fixture for the first Build tab. It records the exact Plan baseline
+ * and the proposed file changes the reviewer is asked to inspect. Nothing here
+ * reads a repository, runs a check, or saves an approval; a backend will own
+ * those records when it is connected.
+ */
+export const buildCandidateWorkspace = {
+  version: 1,
+  planVersion: buildPlan.version,
+  branch: candidate.branch,
+  baselineCommit: candidate.commit,
+  createdAt: candidate.builtAt,
+  createdBy: "AIAE Build agent",
+  reviewer: "AIAE Technical Reviewer",
+  storage: "This browser session",
+
+  /** One row per permitted file, with the task and case links the review uses. */
+  files: [
+    {
+      path: "src/leads/lead_capture.py",
+      taskIds: ["T-03"],
+      requirements: ["REQ-01"],
+      caseIds: ["SC-01", "SC-02"],
+      operation: "add",
+      hash: "b7d3e615",
+    },
+    {
+      path: "src/consent/consent_check.py",
+      taskIds: ["T-05"],
+      requirements: ["REQ-02"],
+      caseIds: ["SC-04", "SC-05", "SC-06"],
+      operation: "add",
+      hash: "9c1f0a42",
+    },
+    {
+      path: "src/journeys/journey_segment.py",
+      taskIds: ["T-06"],
+      requirements: ["REQ-03"],
+      caseIds: ["SC-07", "SC-08", "SC-09"],
+      operation: "add",
+      hash: "4a88c0de",
+    },
+    {
+      path: "src/handoff/sales_handoff.py",
+      taskIds: ["T-09"],
+      requirements: ["REQ-05"],
+      caseIds: ["SC-13", "SC-14", "SC-15"],
+      operation: "add",
+      hash: "f2e19b70",
+    },
+    {
+      path: "tests/test_consent_and_window.py",
+      taskIds: ["T-05", "T-07"],
+      requirements: ["REQ-02", "REQ-04"],
+      caseIds: ["SC-05", "SC-10"],
+      operation: "add",
+      hash: "1d56a3c9",
+    },
+    {
+      path: "db/schema.sql",
+      taskIds: ["T-01", "T-02"],
+      requirements: ["REQ-01", "REQ-04"],
+      caseIds: [],
+      operation: "add",
+      hash: "6be0f2a8",
+    },
+    {
+      path: "config/templates.yaml",
+      taskIds: ["T-08"],
+      requirements: ["REQ-06"],
+      caseIds: ["SC-16", "SC-17", "SC-18"],
+      operation: "add",
+      hash: "c93a7d14",
+    },
+  ],
+
+  /** Earlier immutable versions. A new snapshot never overwrites these. */
+  history: [
+    {
+      version: 1,
+      createdAt: candidate.builtAt,
+      createdBy: "AIAE Build agent",
+      note: "Initial Plan-bound candidate",
+      changes: 7,
+    },
+  ],
+
+  /** UI-only check results. These are fixtures, not executed test evidence. */
+  checks: [
+    {
+      id: "unit",
+      label: "Unit and consent checks",
+      detail: "Mock result · 24 passed, 0 failed",
+    },
+    {
+      id: "boundary",
+      label: "Contact-window boundary checks",
+      detail: "Mock result · 09:00–21:00 IST boundary retained",
+    },
+    {
+      id: "build",
+      label: "Build and dependency checks",
+      detail: "Mock result · package and dependency scan passed",
+    },
+  ],
+
+  /** Readiness is displayed; no real runner or backend is connected. */
+  readiness: [
+    {
+      id: "plan",
+      label: "Approved Build plan",
+      detail: `Plan v${buildPlan.version} · ${buildPlan.tasks.length} tasks`,
+      tone: "success",
+    },
+    {
+      id: "cases",
+      label: "Locked test cases",
+      detail: "Approved case expectations remain unchanged",
+      tone: "success",
+    },
+    {
+      id: "checks",
+      label: "Development checks",
+      detail: "Mock results attached to this candidate version",
+      tone: "success",
+    },
+    {
+      id: "runner",
+      label: "Isolated runner",
+      detail: "UI fixture · no real runner connected",
+      tone: "warning",
+    },
+  ],
+};
+
+/**
  * MetLife validation (M1–M5): MetLife's own work after handoff, keyed to the
  * E2E checklist v3 action numbers. AIAE records what MetLife reports; it never
  * approves any of it. Evidence lives in MetLife's systems.
@@ -7307,7 +7444,7 @@ export const demonstration = {
     { id: "integration", label: "Integration", route: "04", routeLabel: "Stage 04 · Design" },
     { id: "downstream", label: "Downstream", route: "M", routeLabel: "MetLife validation" },
   ],
-  routeLinks: { "06": "build/coding", "07": "test/running", "02": "requirements/review", "04": "design/architecture", "01": "context/clarification" },
+  routeLinks: { "06": "build/candidate", "07": "test/running", "02": "requirements/review", "04": "design/architecture", "01": "context/clarification" },
   gate: {
     question: "Candidate ready to package for MetLife-led validation?",
     note: "Packaging hands the candidate over; it does not start SIT, QA or UAT.",
