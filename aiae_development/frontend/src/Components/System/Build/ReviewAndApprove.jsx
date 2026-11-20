@@ -18,16 +18,21 @@ import {
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
   CheckIcon,
+  ClockIcon,
+  ClipboardDocumentListIcon,
   CodeBracketIcon,
-  LockClosedIcon,
+  LinkIcon,
   PlusIcon,
+  ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
 import { diffLines } from "diff";
-import { codeReview } from "../../../data/mockData";
+import { buildCandidateWorkspace, codeReview } from "../../../data/mockData";
 import Dialog from "../../../util/Dialog";
 import Loader from "../../../util/Loader";
 import { createSessionStore } from "../../../util/sessionStore";
 import { EDITOR_KEY, editorProgress } from "../CodeEditor/editorStore";
+import { buildCandidateProgress } from "./BuildCandidate";
+import SignoffGate from "../SignoffGate";
 
 /* The editor carries Monaco, so it only loads when it is opened. */
 const CodeEditor = lazy(() => import("../CodeEditor/CodeEditor"));
@@ -667,16 +672,343 @@ function EditorLoading({ onCancel }) {
   );
 }
 
+/**
+ * Read-only context carried over from the prototype. It sits above the existing
+ * review card so the diff, comments, file list and code editor stay untouched.
+ * Every value here is a UI fixture from the Build Candidate workspace.
+ */
+/** Shared modal holding the read-only prototype context panels. */
+function CandidateContextDialog({
+  open,
+  onClose,
+  system,
+  onContinue,
+  onRequestChanges,
+}) {
+  const candidate = buildCandidateWorkspace;
+  const approvalState = buildCandidateProgress.use(system.id);
+  const currentVersion = approvalState.version === candidate.version;
+  const signoffs = currentVersion ? approvalState.signoffs ?? {} : {};
+  const approved = currentVersion && approvalState.approved;
+
+  /** The same G9 roles and version rule used on the Build Candidate tab. */
+  const buildSigners = [
+    {
+      id: "technical-owner",
+      role: "Technical Owner",
+      note: "Owns implementation and development checks",
+      personId: "dir-003",
+    },
+    {
+      id: "qa-lead",
+      role: "QA Lead",
+      note: "Owns test evidence and requirement coverage",
+      personId: "dir-004",
+    },
+  ];
+
+  const signCandidate = (roleId) => {
+    buildCandidateProgress.write(system.id, (current) => {
+      if (current.signoffs?.[roleId] || current.version !== candidate.version) {
+        return current;
+      }
+
+      const nextSignoffs = {
+        ...(current.signoffs ?? {}),
+        [roleId]: { at: new Date().toISOString(), version: candidate.version },
+      };
+      const complete = buildSigners.every((signer) => nextSignoffs[signer.id]);
+
+      return { ...current, signoffs: nextSignoffs, approved: complete };
+    });
+  };
+
+  const requestChanges = () => {
+    buildCandidateProgress.write(system.id, (current) => ({
+      ...current,
+      signoffs: {},
+      approved: false,
+    }));
+    onRequestChanges?.();
+    onClose();
+  };
+
+  const approvalChecks = [
+    {
+      met: candidate.files.every((file) => file.taskIds.length > 0 && file.requirements.length > 0),
+      label: "Every proposed file links to a task and requirement",
+    },
+    {
+      met: candidate.checks.length > 0,
+      label: "Required development checks have fixtures attached",
+    },
+    {
+      met: true,
+      label: `Plan v${candidate.planVersion} is approved and unchanged`,
+    },
+  ];
+
+  const steps = [
+    {
+      label: "Plan approved",
+      detail: "Approved task contracts and case links",
+      state: "done",
+    },
+    {
+      label: "Changes prepared",
+      detail: "Source snapshots and proposed files",
+      state: "done",
+    },
+    {
+      label: "Checks & correction",
+      detail: "Fixtures attached; no runner connected",
+      state: "done",
+    },
+    {
+      label: "Independent review",
+      detail: "The exact version shown below",
+      state: "current",
+    },
+    {
+      label: "Test handoff",
+      detail: "Illustrative next stage only",
+      state: "upcoming",
+    },
+  ];
+
+  if (!open) return null;
+
+  return (
+    <Dialog
+      wide
+      title="Build candidate review"
+      description="Read-only prototype panels and the G9 gate for this exact candidate version. The diff and editor stay unchanged."
+      onClose={onClose}
+      footer={
+        <button type="button" onClick={onClose} className="btn btn--secondary">
+          Close
+        </button>
+      }
+    >
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+        <section className="rounded-ctl border border-line bg-n-25 px-3 py-3" aria-label="Sample build journey">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] leading-5 font-semibold text-ink">
+              Sample build journey
+            </p>
+            <span className="tag" data-tone="info">
+              Illustrative
+            </span>
+          </div>
+          <ol className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            {steps.map((step) => (
+              <li
+                key={step.label}
+                className={`rounded-ctl border px-3 py-2.5 ${
+                  step.state === "current"
+                    ? "border-blue-200 bg-blue-25"
+                    : "border-line bg-surface"
+                }`}
+              >
+                <p className="flex items-center gap-2 text-[12px] leading-5 font-medium text-ink">
+                  <span
+                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full ${
+                      step.state === "done"
+                        ? "bg-success-50 text-success-700"
+                        : step.state === "current"
+                          ? "bg-blue-50 text-blue-700"
+                          : "bg-n-100 text-ink-3"
+                    }`}
+                  >
+                    {step.state === "done" ? (
+                      <CheckIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
+                    ) : step.state === "current" ? (
+                      <ArrowRightIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
+                    ) : (
+                      <ClockIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
+                    )}
+                  </span>
+                  {step.label}
+                </p>
+                <p className="mt-1 pl-7 text-[11px] leading-4 text-ink-3">
+                  {step.detail}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section aria-label="Change manifest">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[12px] leading-5 font-semibold text-ink">
+                Change manifest
+              </p>
+              <p className="mt-0.5 text-[11px] leading-4 text-ink-3">
+                Each proposed file keeps its task, requirement and case links.
+              </p>
+            </div>
+            <span className="tag" data-tone="ai">
+              {candidate.files.length} proposed
+            </span>
+          </div>
+          <div className="mt-2 overflow-x-auto rounded-ctl border border-line">
+            <table className="w-full min-w-[760px] border-collapse text-left text-[12px]">
+              <thead>
+                <tr className="bg-n-25">
+                  {["File", "Change", "Task", "Requirement / cases"].map((label) => (
+                    <th
+                      key={label}
+                      scope="col"
+                      className="eyebrow whitespace-nowrap px-3 py-2"
+                    >
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {candidate.files.map((file) => (
+                  <tr key={file.path} className="border-t border-line">
+                    <td className="px-3 py-2 align-top font-mono text-[11px] text-ink">
+                      {file.path}
+                      <span className="mt-0.5 block font-sans text-[10px] text-ink-3">
+                        baseline {file.hash}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 align-top">
+                      <span className="tag" data-tone="info">
+                        {file.operation}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 align-top font-mono text-[11px] text-ink-2">
+                      {file.taskIds.join(", ")}
+                    </td>
+                    <td className="px-3 py-2 align-top text-ink-2">
+                      <span>{file.requirements.join(", ") || "—"}</span>
+                      <span className="mt-0.5 block text-[10px] text-ink-3">
+                        {file.caseIds.length ? file.caseIds.join(", ") : "No case link"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div className="grid gap-3 lg:grid-cols-2">
+          <section className="rounded-ctl border border-line bg-surface px-3 py-3" aria-label="Human changes stay protected">
+            <p className="flex items-center gap-2 text-[12px] leading-5 font-semibold text-ink">
+              <ShieldCheckIcon
+                className="h-4 w-4 shrink-0 text-success-700"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Human changes stay protected
+            </p>
+            <p className="mt-1.5 text-[12px] leading-5 text-ink-2">
+              A proposed patch must match its captured baseline hash. If source
+              bytes or approved inputs change, the proposal must be refreshed and
+              reviewed again. A later candidate preserves the earlier version; it
+              never silently overwrites a human edit.
+            </p>
+            <p className="mt-2 flex items-start gap-1.5 border-t border-line pt-2 text-[11px] leading-4 text-ink-3">
+              <LinkIcon
+                className="mt-0.5 h-3 w-3 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              The G9 gate below is the same record shown in Build Candidate. Both
+              roles approve this exact version once; there is no second sign-off.
+            </p>
+          </section>
+
+          <section className="rounded-ctl border border-line bg-surface px-3 py-3" aria-label="Planned development checks">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[12px] leading-5 font-semibold text-ink">
+                Planned development checks
+              </p>
+              <span className="tag" data-tone="warning">
+                No runner
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-4 text-ink-3">
+              Fixtures from the Plan-bound candidate. No scan, test or build result
+              is produced here.
+            </p>
+            <ul className="mt-2 space-y-1.5">
+              {candidate.checks.map((check) => (
+                <li
+                  key={check.id}
+                  className="flex items-start gap-2 rounded-ctl bg-n-25 px-2.5 py-2"
+                >
+                  <ClockIcon
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-700"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[12px] leading-4 font-medium text-ink">
+                      {check.label}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-4 text-ink-3">
+                      {check.detail}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        <SignoffGate
+          id="build-candidate-review-signoff"
+          code="G9 · build review"
+          title="Approve the build candidate"
+          approvedTitle={`Build candidate v${candidate.version} approved`}
+          intro="The Technical Owner and QA Lead review the exact candidate that passed development checks. Both roles must approve before this version advances."
+          approvedIntro="This exact candidate version is approved. A later change needs a new version and both approvals again."
+          covers={[
+            `Build candidate v${candidate.version} from approved Plan v${candidate.planVersion}`,
+            `${candidate.files.length} source snapshots and proposed file changes`,
+            "Mock development check results attached to this candidate version",
+            "Requirement, test case and task links recorded in the candidate manifest",
+          ]}
+          checks={approvalChecks}
+          signers={buildSigners}
+          signoffs={signoffs}
+          approved={approved}
+          onSign={signCandidate}
+          onRequestChanges={requestChanges}
+          requestHint="Not right yet? Ask for changes. AIAE revises the candidate and both owners approve the new version."
+          onContinue={() => {
+            onClose();
+            onContinue?.();
+          }}
+          continueLabel="Continue"
+          confirmDescription={`You are approving build candidate v${candidate.version}, including its source snapshots, proposed changes and attached check results. Both roles are required before it advances.`}
+          confirmNote="Approving locks this candidate version. Any later change needs a new version and both approvals again."
+        />
+      </div>
+    </Dialog>
+  );
+}
+
 export default function ReviewAndApprove({
   system,
   approved,
-  onApprove,
   onRequestChanges,
   onContinue,
 }) {
   const progress = codeReviewProgress.use(system.id);
+  const candidateApproval = buildCandidateProgress.use(system.id);
+  const candidateApproved =
+    candidateApproval.version === buildCandidateWorkspace.version &&
+    candidateApproval.approved;
   const [openId, setOpenId] = useState(codeReview.files[0].id);
   const [chosenMode, setMode] = useState("split");
+  const [contextOpen, setContextOpen] = useState(false);
 
   // Side by side needs two columns of code, which a phone does not have, so
   // there the diff is always read as one.
@@ -688,21 +1020,20 @@ export default function ReviewAndApprove({
   const card = useRef(null);
 
   const [commenting, setCommenting] = useState(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState("");
 
-    /* Full screen and the editor own the whole viewport: the page behind them
+  /* Full screen and the editor own the whole viewport: the page behind them
      must not scroll while either is covering it. */
   useEffect(() => {
-    if (!fullScreen && !editorOpen) return undefined;
+    if (!fullScreen && !editorOpen && !contextOpen) return undefined;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [fullScreen, editorOpen]);
+  }, [fullScreen, editorOpen, contextOpen]);
 
   /* Escape leaves the full diff. The comment composer cancels itself with
      Escape, so a press inside it must not also close the screen. */
@@ -823,7 +1154,6 @@ export default function ReviewAndApprove({
   const file = files.find((entry) => entry.id === openId) ?? files[0];
   const fileIndex = files.findIndex((entry) => entry.id === openId) ?? files[0];
   const viewed = progress.viewed.length;
-  const allViewed = viewed === files.length;
 
   const openFile = (id) => {
     setOpenId(id);
@@ -971,6 +1301,19 @@ export default function ReviewAndApprove({
               <span className="text-ink-3"> · {input.value}</span>
             </span>
           ))}
+
+          <button
+            type="button"
+            onClick={() => setContextOpen(true)}
+            className="btn btn--ghost btn--sm ml-auto"
+          >
+            <ClipboardDocumentListIcon
+              className="h-3.5 w-3.5 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+            Candidate context
+          </button>
         </div>
 
         <div className="grid min-h-0 flex-1 gap-0 lg:grid-cols-[300px_minmax(0,1fr)]">
@@ -1226,98 +1569,31 @@ export default function ReviewAndApprove({
               Request changes
             </button>
 
-            {approved ? (
-              <button
-                type="button"
-                onClick={onContinue}
-                className="btn btn--primary"
-              >
-                Task Pipeline
-                <ArrowRightIcon
-                  className="h-4 w-4 shrink-0"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmOpen(true)}
-                disabled={!allViewed}
-                aria-disabled={!allViewed}
-                className="btn btn--approve"
-              >
-                {allViewed ? (
-                  <CheckIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                ) : (
-                  <LockClosedIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                )}
-                Approve
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setContextOpen(true)}
+              className="btn btn--approve"
+            >
+              <CheckIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              {candidateApproved ? "View approval" : "Approve build candidate"}
+            </button>
           </div>
         </div>
       </section>
 
-      {confirmOpen && (
-        <Dialog
-          title="Approve the code changes?"
-          description={`Check the ${files.length} changed files. After you approve, any change needs a new approval.`}
-          onClose={() => setConfirmOpen(false)}
-          footer={
-            <>
-              <button
-                type="button"
-                onClick={() => setConfirmOpen(false)}
-                className="btn btn--ghost"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onApprove();
-                  setConfirmOpen(false);
-                }}
-                className="btn btn--primary"
-              >
-                <CheckIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-                Approve
-              </button>
-            </>
-          }
-        >
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {[
-              "Every changed file matches an approved task in the build plan.",
-              "Consent, opt-out and do-not-contact are enforced in the code.",
-              "The new file list matches what the coding run reported.",
-            ].map((line) => (
-              <li
-                key={line}
-                className="flex items-start gap-2 text-[13px] leading-5 text-ink-2"
-              >
-                <CheckIcon
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-600"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-        </Dialog>
-      )}
+      <CandidateContextDialog
+        open={contextOpen}
+        onClose={() => setContextOpen(false)}
+        system={system}
+        onContinue={onContinue}
+        onRequestChanges={onRequestChanges}
+      />
 
-          {fullScreen && (
+      {fullScreen && (
       <div
         role="dialog"
         aria-modal="true"

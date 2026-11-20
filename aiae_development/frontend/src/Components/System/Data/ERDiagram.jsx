@@ -1,13 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   ArrowRightIcon,
   ArrowsPointingOutIcon,
-  ChatBubbleLeftRightIcon,
-  CheckIcon,
-  ClockIcon,
   CursorArrowRaysIcon,
-  GlobeAltIcon,
   KeyIcon,
   LinkIcon,
   MapIcon,
@@ -16,9 +12,7 @@ import {
   ShieldCheckIcon,
   SpeakerWaveIcon,
   Squares2X2Icon,
-  UserGroupIcon,
   UserIcon,
-  EyeSlashIcon,
   ArrowLeftIcon,
 } from "@heroicons/react/24/outline";
 import {
@@ -36,7 +30,15 @@ import {
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
 import Loader from "../../../util/Loader";
-import { dataModel } from "../../../data/mockData";
+import {
+  dataModel,
+  mappingRequirements,
+  modelGate,
+} from "../../../data/mockData";
+import { flowProgress, mappingProgress, modelProgress } from "./dataProgress";
+import SignoffGate from "../SignoffGate";
+import ModelProtection from "./ModelProtection";
+import { fieldOrigin } from "./modelOrigin";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -51,14 +53,6 @@ const TABLE_ICON = {
   handoff: ArrowRightIcon,
   megaphone: MegaphoneIcon,
   document: Squares2X2Icon,
-};
-
-const PROTECTION_ICON = {
-  shield: ShieldCheckIcon,
-  globe: GlobeAltIcon,
-  clock: ClockIcon,
-  mask: EyeSlashIcon,
-  people: UserGroupIcon,
 };
 
 const modelledSystems = new Set();
@@ -98,7 +92,23 @@ function TableNode({ data }) {
         {data.fields.map((field) => (
           <li
             key={field.id}
-            className="flex h-[30px] items-center gap-1.5 border-b border-line px-3 text-[12px] last:border-b-0"
+            role="button"
+            tabIndex={0}
+            aria-pressed={data.selected === field.id}
+            aria-label={`${data.title}, ${field.label}: show where its value comes from`}
+            onClick={(event) => {
+              event.stopPropagation();
+              data.onField(data.id, field.id);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                data.onField(data.id, field.id);
+              }
+            }}
+            className={`nodrag nopan flex h-[30px] cursor-pointer items-center gap-1.5 border-b border-line px-3 text-[12px] transition-colors duration-150 last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ai-600 ${
+              data.selected === field.id ? "bg-blue-25" : "hover:bg-n-25"
+            }`}
           >
             <Handle
               type="target"
@@ -127,6 +137,20 @@ function TableNode({ data }) {
             <span className="min-w-0 flex-1 truncate text-ink">
               {data.technical ? field.id : field.label}
             </span>
+
+            {data.flags?.[field.id] && (
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  data.flags[field.id] === "none" ? "bg-warning-500" : "bg-n-400"
+                }`}
+                title={
+                  data.flags[field.id] === "none"
+                    ? "No source yet"
+                    : "Held: no source, reason recorded"
+                }
+                aria-hidden="true"
+              />
+            )}
 
             {data.technical && (
               <span className="shrink-0 font-mono text-[10px] text-ink-3">
@@ -351,16 +375,110 @@ function ERDCanvas({
   return provider ? <ReactFlowProvider>{canvas}</ReactFlowProvider> : canvas;
 }
 
+/** A column, opened: its type, its keys, and where its value comes from. */
+function FieldDetail({ entity, field, origin, onClose }) {
+  const requirements = mappingRequirements[entity.id] ?? [];
+  const tone =
+    origin.kind === "mapped"
+      ? "success"
+      : origin.kind === "none"
+        ? "warning"
+        : origin.kind === "held"
+          ? "info"
+          : null;
+  const toneLabel = {
+    mapped: "Mapped",
+    none: "No source",
+    held: "Held",
+  }[origin.kind];
+
+  return (
+    <aside
+      aria-label="Column details"
+      className="absolute inset-y-0 right-0 z-10 w-[340px] max-w-full overflow-y-auto border-l border-line bg-surface/95 shadow-lg backdrop-blur-sm"
+    >
+      <header className="flex items-start gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] leading-5 font-semibold text-ink">
+            {entity.title} · {field.label}
+          </p>
+          <p className="font-mono text-[12px] leading-4 text-ink-3">
+            {entity.id}.{field.id}
+          </p>
+        </div>
+        <button type="button" onClick={onClose} className="link shrink-0 text-[12px]">
+          Close
+        </button>
+      </header>
+
+      <dl className="m-0 flex flex-col gap-3 px-4 py-4 [&>div>dd]:m-0">
+        <div>
+          <dt className="eyebrow">Type</dt>
+          <dd className="mt-0.5 font-mono text-[13px] leading-5 text-ink">{field.type}</dd>
+        </div>
+        <div>
+          <dt className="eyebrow">Key</dt>
+          <dd className="mt-0.5 text-[13px] leading-5 text-ink">
+            {field.pk ? "Primary key" : field.fk ? `Links to ${field.fk}` : "Not a key"}
+          </dd>
+        </div>
+        <div>
+          <dt className="eyebrow">Personal data</dt>
+          <dd className="mt-0.5 text-[13px] leading-5 text-ink">
+            {field.pii
+              ? "Yes. It is covered by the data-protection items."
+              : "No"}
+          </dd>
+        </div>
+        <div>
+          <dt className="eyebrow">Where the value comes from</dt>
+          <dd className="mt-1 text-[13px] leading-5 text-ink-2">
+            {tone && (
+              <span className="tag mb-1.5" data-tone={tone}>
+                {toneLabel}
+              </span>
+            )}
+            <span className="block">{origin.text}</span>
+          </dd>
+        </div>
+        {requirements.length > 0 && (
+          <div>
+            <dt className="eyebrow">Serves</dt>
+            <dd className="mt-1 flex flex-wrap gap-1.5">
+              {requirements.map((id) => (
+                <span
+                  key={id}
+                  className="rounded-xs bg-n-100 px-1.5 py-0.5 font-mono text-[12px] leading-4 font-medium text-ink-2"
+                >
+                  {id}
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </aside>
+  );
+}
+
+const cardinality = { "many-one": "Many to one", "zero-one": "Zero or one" };
+const titleOf = (id) => dataModel.entities.find((entity) => entity.id === id)?.title ?? id;
+
 export default function ERDiagram({
   system,
   onRequestChanges,
-  onApprove,
   onContinueToDesign,
-  approved = false,
-  protectionChecked = [],
-  onToggleProtection,
 }) {
   const location = useLocation();
+
+  const modelState = modelProgress.use(system.id);
+  const flowApproved = Boolean(flowProgress.use(system.id).approved);
+  const mappingDecisions = mappingProgress.use(system.id).decisions;
+  const decisions = useMemo(() => mappingDecisions ?? {}, [mappingDecisions]);
+  const approved = Boolean(modelState.approved);
+  const signoffs = modelState.signoffs ?? {};
+  const compliance = modelState.compliance ?? null;
+  const held = modelState.held ?? {};
   const [drawing, setDrawing] = useState(
     () => location.state?.startErd === true && !modelledSystems.has(system.id),
   );
@@ -368,6 +486,7 @@ export default function ERDiagram({
   const [technical, setTechnical] = useState(false);
   const [lit, setLit] = useState(null);
   const [fullScreen, setFullScreen] = useState(false);
+  const [selected, setSelected] = useState(null);
 
   useEffect(() => {
     if (!drawing) return undefined;
@@ -403,6 +522,27 @@ export default function ERDiagram({
     };
 }, [fullScreen]);
 
+  /* Where each column's value comes from, read from the approved mapping. */
+  const origins = useMemo(() => {
+    const map = {};
+    dataModel.entities.forEach((entity) => {
+      entity.fields.forEach((field) => {
+        map[`${entity.id}.${field.id}`] = fieldOrigin(entity.id, field, decisions);
+      });
+    });
+    return map;
+  }, [decisions]);
+
+  const pickField = useCallback(
+    (entityId, fieldId) =>
+      setSelected((current) =>
+        current?.entity === entityId && current?.field === fieldId
+          ? null
+          : { entity: entityId, field: fieldId },
+      ),
+    [],
+  );
+
   const { nodes, edges } = useMemo(() => {
     const connected = new Set();
 
@@ -425,6 +565,13 @@ export default function ERDiagram({
         data: {
           ...entity,
           technical,
+          onField: pickField,
+          selected: selected?.entity === entity.id ? selected.field : null,
+          flags: Object.fromEntries(
+            entity.fields
+              .map((field) => [field.id, origins[`${entity.id}.${field.id}`].kind])
+              .filter(([, kind]) => kind === "none" || kind === "held"),
+          ),
           lit: touched?.has(entity.id) ?? false,
           dimmed: touched ? !touched.has(entity.id) : false,
         },
@@ -446,9 +593,54 @@ export default function ERDiagram({
         },
       })),
     };
-  }, [lit, technical]);
+  }, [lit, technical, selected, origins, pickField]);
 
-  const checked = protectionChecked.length;
+  const items = dataModel.protection;
+  const heldCount = items.filter((item) => held[item.id]).length;
+  const confirmed = compliance ? items.length - heldCount : 0;
+  const protectionDone = items.every((item) => held[item.id] || compliance);
+  const noSource = Object.values(origins).filter((origin) => origin.kind === "none").length;
+  const heldColumns = Object.values(origins).filter((origin) => origin.kind === "held").length;
+
+  const selectedEntity = selected
+    ? dataModel.entities.find((entity) => entity.id === selected.entity)
+    : null;
+  const selectedField = selectedEntity?.fields.find((field) => field.id === selected.field);
+
+  const writeModel = (change) =>
+    modelProgress.write(system.id, (current) => change(current));
+
+  const confirmCompliance = () =>
+    writeModel((current) => ({
+      ...current,
+      compliance: { by: modelGate.compliance.name, at: Date.now() },
+    }));
+  const undoCompliance = () => writeModel((current) => ({ ...current, compliance: null }));
+  const holdItem = (id, next) =>
+    writeModel((current) => ({ ...current, held: { ...(current.held ?? {}), [id]: next } }));
+  const releaseItem = (id) =>
+    writeModel((current) => {
+      const { [id]: removed, ...rest } = current.held ?? {};
+      void removed;
+      return { ...current, held: rest };
+    });
+
+  /** One owner approves. When every owner has, the model is approved and locked. */
+  const sign = (roleId) =>
+    writeModel((current) => {
+      if (current.signoffs?.[roleId]) return current;
+
+      const next = {
+        ...(current.signoffs ?? {}),
+        [roleId]: { at: new Date().toISOString() },
+      };
+
+      return {
+        ...current,
+        signoffs: next,
+        approved: modelGate.signers.every((signer) => next[signer.id]),
+      };
+    });
 
   if (drawing) {
     return (
@@ -482,8 +674,9 @@ export default function ERDiagram({
               Entity Relationship Diagram (ERD) &amp; Data Model
             </h2>
             <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
-              Interactive ER diagram showing relational database tables,
-              primary/foreign keys, entity relationships, and compliance rules.
+              The tables that hold a lead&rsquo;s data, how they link, and where
+              every column&rsquo;s value comes from. Open a column in the diagram
+              to see its source.
             </p>
           </div>
 
@@ -493,7 +686,7 @@ export default function ERDiagram({
               { label: "Relations", value: dataModel.relations.length },
               {
                 label: "Protection",
-                value: `${checked}/${dataModel.protection.length}`,
+                value: `${confirmed}/${dataModel.protection.length}`,
               },
               { label: "Status", value: approved ? "Approved" : "In Review" },
             ].map((stat) => (
@@ -576,134 +769,140 @@ export default function ERDiagram({
             className="relative h-[480px] sm:h-[560px] lg:h-[620px]"
           />
 
+          {selectedEntity && selectedField && (
+            <FieldDetail
+              entity={selectedEntity}
+              field={selectedField}
+              origin={origins[`${selectedEntity.id}.${selectedField.id}`]}
+              onClose={() => setSelected(null)}
+            />
+          )}
         </div>
 
-        <section className="border-t border-line px-5 py-4 sm:px-6">
-          <h3 className="flex flex-wrap items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
-            Data protection
-            <span className="text-[12px] font-medium text-ink-3">
-              {checked} of {dataModel.protection.length} checked
-            </span>
-          </h3>
+        <section aria-label="Tables and relationships" className="border-t border-line bg-n-25 px-5 py-5 sm:px-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="min-w-0">
+              <h3 className="text-[15px] leading-6 font-semibold text-ink">Tables</h3>
+              <ul className="m-0 mt-2 flex list-none flex-col p-0">
+                {dataModel.entities.map((entity) => {
+                  const heldHere = entity.fields.filter(
+                    (field) => origins[`${entity.id}.${field.id}`].kind === "held",
+                  ).length;
 
-          <div className="mt-3 grid gap-x-6 gap-y-4 md:grid-cols-2">
-            {dataModel.protection.map((item) => {
-              const Icon = PROTECTION_ICON[item.icon] ?? ShieldCheckIcon;
-              const isChecked = protectionChecked.includes(item.id);
-
-              return (
-                <article
-                  key={item.id}
-                  className="flex gap-3 border-b border-line pb-3 last:border-b-0"
-                >
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl bg-n-100 text-ink-2">
-                    <Icon className="h-4 w-4" {...ICON} />
-                  </span>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] leading-5 font-semibold text-ink">
-                      {item.title}
-                    </p>
-                    <p className="mt-0.5 text-[12px] leading-5 text-ink-2">
-                      {item.detail}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => onToggleProtection?.(item.id)}
-                      aria-pressed={isChecked}
-                      className={`btn btn--sm mt-2 ${
-                        isChecked ? "btn--primary" : "btn--secondary"
-                      }`}
+                  return (
+                    <li
+                      key={entity.id}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 last:border-b-0"
                     >
-                      {isChecked ? (
-                        <>
-                          <CheckIcon
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                            {...ICON}
-                          />
-                          Checked
-                        </>
-                      ) : (
-                        "Mark checked"
+                      <span className="min-w-0 flex-[1_1_9rem] text-[13px] leading-5 font-medium text-ink">
+                        {entity.title}
+                      </span>
+                      <span className="text-[12px] leading-4 text-ink-3">
+                        {entity.fields.length} columns
+                      </span>
+                      {heldHere > 0 && (
+                        <span className="tag" data-tone="info">{heldHere} held</span>
                       )}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                      {(mappingRequirements[entity.id] ?? []).map((id) => (
+                        <span
+                          key={id}
+                          title="The requirement this table serves"
+                          className="rounded-xs bg-n-100 px-1.5 py-0.5 font-mono text-[11px] leading-4 font-medium text-ink-2"
+                        >
+                          {id}
+                        </span>
+                      ))}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
 
-          <p className="mt-3 flex items-start gap-1.5 text-[12px] leading-5 text-ink-3">
-            <ShieldCheckIcon
-              className="mt-0.5 h-3.5 w-3.5 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            {dataModel.complianceNote}
-          </p>
+            <div className="min-w-0">
+              <h3 className="text-[15px] leading-6 font-semibold text-ink">Relationships</h3>
+              <ul className="m-0 mt-2 flex list-none flex-col p-0">
+                {dataModel.relations.map((relation) => {
+                  const from = relation.from.split(".")[0];
+                  const to = relation.to.split(".")[0];
+
+                  return (
+                    <li
+                      key={`${relation.from}-${relation.to}`}
+                      onMouseEnter={() => setLit(from)}
+                      onMouseLeave={() => setLit(null)}
+                      className="border-b border-line py-2 last:border-b-0"
+                    >
+                      <p className="flex flex-wrap items-center gap-x-2 text-[13px] leading-5 font-medium text-ink">
+                        {titleOf(from)}
+                        <span aria-hidden="true" className="text-ink-3">→</span>
+                        {titleOf(to)}
+                        <span className="tag">{cardinality[relation.card] ?? relation.card}</span>
+                      </p>
+                      <p className="text-[12px] leading-5 text-ink-3">{relation.label}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
         </section>
 
-        <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <p className="text-[13px] leading-5 font-semibold text-ink">
-              Review &amp; sign off
-            </p>
-            <p className="mt-0.5 max-w-[520px] text-[13px] leading-5 text-ink-3">
-              Verify ER diagram relationships, schema types, and data protection
-              items to sign off on the data model and continue to the POC test cases.
-            </p>
-          </div>
+        <ModelProtection
+          compliance={compliance}
+          held={held}
+          locked={approved}
+          onConfirm={confirmCompliance}
+          onUndoConfirm={undoCompliance}
+          onHold={holdItem}
+          onRelease={releaseItem}
+        />
 
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            {!approved ? (
-              <>
-                <button
-                  type="button"
-                  onClick={onRequestChanges}
-                  className="btn btn--secondary"
-                >
-                  <ChatBubbleLeftRightIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                  Request changes
-                </button>
-                <button
-                  type="button"
-                  onClick={onApprove}
-                  className="btn btn--approve"
-                >
-                  <CheckIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                  Approve Data Model &amp; continue
-                  <ArrowRightIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={onContinueToDesign}
-                className="btn btn--primary"
-              >
-                Continue to Test Cases
-                <ArrowRightIcon
-                  className="h-4 w-4 shrink-0"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </button>
-            )}
-          </div>
-        </footer>
+        <div className="border-t border-line bg-n-25 p-4 sm:p-6">
+          <SignoffGate
+            id="model-signoff"
+            code={modelGate.code}
+            title="Approve the data model"
+            approvedTitle="Data model approved"
+            intro={`The Data Owner and the Technical Owner approve the data structure together. Approving locks the model and opens ${modelGate.unlocks}.`}
+            approvedIntro={`The data model is locked. ${modelGate.unlocks} is next.`}
+            covers={[
+              `${dataModel.entities.length} tables and ${dataModel.relations.length} relationships between them`,
+              heldColumns > 0
+                ? `Where every column's value comes from. ${heldColumns} ${heldColumns === 1 ? "column is" : "columns are"} held, with the reason recorded on Field mapping`
+                : "Where every column's value comes from",
+              `${items.length - heldCount} data-protection items confirmed by Compliance${heldCount > 0 ? `, ${heldCount} held with an owner` : ""}`,
+            ]}
+            checks={[
+              {
+                met: flowApproved,
+                label: flowApproved ? "Data flow approved" : "Data flow is not approved yet",
+              },
+              {
+                met: noSource === 0,
+                label:
+                  noSource === 0
+                    ? "Every column has a source or a recorded reason"
+                    : `${noSource} ${noSource === 1 ? "column has" : "columns have"} no source and no decision`,
+              },
+              {
+                met: protectionDone,
+                label: protectionDone
+                  ? "Compliance has confirmed the protection items"
+                  : "Compliance has not confirmed the protection items yet",
+              },
+            ]}
+            signers={modelGate.signers}
+            signoffs={signoffs}
+            approved={approved}
+            onSign={sign}
+            onRequestChanges={onRequestChanges}
+            requestHint="Not right yet? Ask for changes. AIAE revises the model and both owners approve it again."
+            onContinue={onContinueToDesign}
+            continueLabel={`Continue to ${modelGate.unlocks}`}
+            confirmDescription="You are agreeing that the tables, their relationships and the source of each column are right. After both owners approve, any change needs a new version."
+            confirmNote={`Approving locks the data model and opens ${modelGate.unlocks}.`}
+          />
+        </div>
       </article>
 
       {fullScreen && (
@@ -763,7 +962,7 @@ export default function ERDiagram({
       </span>
       <span className="tag hidden lg:inline-flex">
         <ShieldCheckIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
-        {checked}/{dataModel.protection.length} protection
+        {confirmed}/{dataModel.protection.length} protection
       </span>
     </header>
 

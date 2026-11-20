@@ -8,17 +8,19 @@ import {
   ArrowRightIcon,
   CheckCircleIcon,
   CheckIcon,
-  ChatBubbleLeftRightIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   DocumentArrowDownIcon,
   ExclamationTriangleIcon,
   InformationCircleIcon,
+  LinkIcon,
   ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
 import Loader from "../../../util/Loader";
 import { CandidateCard } from "../CandidateCard";
 import { createSessionStore } from "../../../util/sessionStore";
 import {
+  candidate,
   requirements,
   testScenarios,
   testingRun,
@@ -31,6 +33,8 @@ import {
   issueFixed,
   testingProgress,
 } from "./Testing";
+import { finalTestingProgress } from "./FinalSystemTesting";
+import { finalCheckTotals } from "./testFixtures";
 
 const ICON = { strokeWidth: 1.75 };
 const TOTAL_SCENARIOS = testScenarios.scenarios.length;
@@ -48,8 +52,8 @@ const EVIDENCE_STEPS = [
     label: "Writing requirement coverage and recorded development evidence",
   },
   {
-    id: "signoff",
-    label: "Preparing the sign-off pack for the test approvers",
+    id: "record",
+    label: "Recording the evidence report for the exact candidate",
   },
 ];
 const EVIDENCE_TICK = 950;
@@ -58,8 +62,7 @@ export const evidenceProgress = createSessionStore(() => ({
   creating: false,
   step: 0,
   createdAt: null,
-  businessAt: null,
-  technicalAt: null,
+  announced: false,
 }));
 
 const fmtDateTime = (ms) =>
@@ -71,17 +74,11 @@ const fmtDateTime = (ms) =>
     minute: "2-digit",
   });
 
-const fmtDate = (ms) =>
-  new Date(ms).toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-
 const readinessChecks = [
   { label: "All scenarios passed or accepted" },
   { label: "No unresolved failed scenarios" },
-  { label: "Test report created" },
+  { label: "Final system testing recorded" },
+  { label: "Evidence report created" },
 ];
 
 function Stat({ label, value, tone = false }) {
@@ -113,17 +110,17 @@ function Stat({ label, value, tone = false }) {
   );
 }
 
-export default function EvidenceReport({
-  system,
-  onRequestChanges,
-  onApproveEvidence,
-}) {
+export default function EvidenceReport({ system, onEvidenceRecorded }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { on: devMode } = useDevMode();
   const run = testingProgress.use(system.id);
+  const final = finalTestingProgress.use(system.id);
   const ev = evidenceProgress.use(system.id);
   const [evidenceScenario, setEvidenceScenario] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [activeSection, setActiveSection] = useState("summary");
+  const [expandedRequirement, setExpandedRequirement] = useState(null);
 
   const resolved = run.issue?.status === "resolved";
   const accepted = run.issue?.status === "accepted";
@@ -172,21 +169,22 @@ export default function EvidenceReport({
       step: 0,
     }));
 
-  const approveBusiness = () =>
+  /* Stage 11 has no approval gate: recording the report completes Test. The
+     callback only announces that record once, even after in-app revisits. */
+  useEffect(() => {
+    if (!ev.createdAt || ev.announced) return;
     evidenceProgress.write(system.id, (current) => ({
       ...current,
-      businessAt: Date.now(),
+      announced: true,
     }));
+    onEvidenceRecorded?.();
+  }, [ev.createdAt, ev.announced, system.id, onEvidenceRecorded]);
 
-  const approveTechnical = () => {
-    evidenceProgress.write(system.id, (current) => ({
-      ...current,
-      technicalAt: Date.now(),
-    }));
-    onApproveEvidence?.();
-  };
-
-  const fullApproved = Boolean(ev.businessAt && ev.technicalAt);
+  const finalTotals = finalCheckTotals(final.done);
+  const reportUrl =
+    typeof window === "undefined"
+      ? `/systems/${system.id}/test/evidence`
+      : `${window.location.origin}/systems/${system.id}/test/evidence?candidate=${encodeURIComponent(candidate.version)}`;
 
   /* One scenario still carries its failure into the report until it is
      resolved; an accepted issue keeps the failure and shows the reason. */
@@ -214,24 +212,34 @@ export default function EvidenceReport({
     };
   });
 
-  const coveredReqs = reqRows.filter((row) => row.allPassed).length;
+  const coveredReqs = ready ? reqRows.filter((row) => row.allPassed).length : 0;
+  const resultsAvailable = Boolean(ready);
+  const reportReadyForHandover = Boolean(ready && final.done && ev.createdAt);
+  const sections = [
+    { id: "summary", label: "Validation summary" },
+    { id: "final", label: "Final system testing" },
+    { id: "coverage", label: "Requirement coverage" },
+    { id: "evidence", label: "Scenario evidence" },
+    { id: "handover", label: "Limitations" },
+  ];
 
   const readiness = readinessChecks.map((check) => {
     if (check.label === "All scenarios passed or accepted") return { ...check, ok: ready };
     if (check.label === "No unresolved failed scenarios") return { ...check, ok: decisionMade };
-    if (check.label === "Test report created") return { ...check, ok: Boolean(ev.createdAt) };
+    if (check.label === "Final system testing recorded") return { ...check, ok: final.done };
+    if (check.label === "Evidence report created") return { ...check, ok: Boolean(ev.createdAt) };
     return { ...check, ok: false };
   });
   const passedChecks = readiness.filter((r) => r.ok).length;
 
   const downloadSummary = () => {
     const lines = [
-      `Test report · Version 1`,
+      `Evidence report · Version 1`,
       `${system.name}`,
       `${testingRun.versionLabel} · created ${ev.createdAt ? fmtDateTime(ev.createdAt) : "—"}`,
-      `Scenarios passed: ${passedScenarios}/${TOTAL_SCENARIOS}`,
-      `Plan test cases: ${passedCases}/${TOTAL_CASES}`,
-      `Requirements covered: ${coveredReqs}/${TOTAL_REQS}`,
+      `Scenarios passed: ${resultsAvailable ? `${passedScenarios}/${TOTAL_SCENARIOS}` : "not available"}`,
+      `Plan test cases: ${resultsAvailable ? `${passedCases}/${TOTAL_CASES}` : "not available"}`,
+      `Requirements covered: ${resultsAvailable ? `${coveredReqs}/${TOTAL_REQS}` : "not available"}`,
       `Leads tested: ${testingRun.leads} ${testingRun.datasetLabel}`,
       run.issue
         ? `Issue: ${testingRun.issue.id} · ${testingRun.issue.title} · ${
@@ -243,25 +251,27 @@ export default function EvidenceReport({
           }`
         : `Issue: none`,
       `Environment: ${testingRun.environment.map((row) => `${row.label} ${row.value}`).join(" · ")}`,
+      `Final system testing: ${finalTotals.passed}/${finalTotals.total} AIAE checks passed · ${finalTotals.metlifeOpen} MetLife-owned check groups not run`,
       `Approved controls: ${testingRun.safety.join(" · ")}`,
       ``,
-      `Sign-off: ${
-        ev.businessAt
-          ? `Business Owner ${testingRun.approver} acknowledged the limitations ${fmtDate(ev.businessAt)}`
-          : "Business Owner not signed"
-      } · ${
-        ev.technicalAt
-          ? `AIAE Technical Reviewer Rohan Gupta approved ${fmtDate(ev.technicalAt)}`
-          : "AIAE Technical Reviewer not signed"
-      }`,
+      `Recorded: ${ev.createdAt ? fmtDateTime(ev.createdAt) : "—"} · AIAE development validation; no separate approval gate after G9 Build Review`,
     ];
     const blob = new Blob([lines.join("\n")], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `test-report-${system.id}-v1.txt`;
+    link.download = `evidence-report-${system.id}-v1.txt`;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  const copyHandoverLink = async () => {
+    try {
+      await navigator.clipboard.writeText(reportUrl);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
   };
 
   /* Nothing to report until the run and its decision exist. In dev mode the
@@ -276,13 +286,13 @@ export default function EvidenceReport({
               aria-hidden="true"
               {...ICON}
             />
-            Test report
+            Evidence report
           </span>
           <h1 className="mt-3 mb-0 text-[18px] leading-7 font-semibold text-ink">
             The test run has not finished
           </h1>
           <p className="mt-1 mb-4 text-[13px] leading-5 text-ink-2">
-            The test report for {testingRun.versionLabel} is created after
+            The evidence report for {testingRun.versionLabel} is created after
             the run finishes and every failed scenario has your decision.
           </p>
           <button
@@ -321,7 +331,7 @@ export default function EvidenceReport({
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
               {testingRun.issue.id} · {testingRun.issue.title}. Resolve or
-              accept it on the testing screen before the test report is
+              accept it on the testing screen before the evidence report is
               created.
             </p>
           </div>
@@ -342,16 +352,53 @@ export default function EvidenceReport({
     );
   }
 
+  /* The report is the last view, so it only opens after final validation. */
+  if (!final.done && !devMode) {
+    return (
+      <div className="mx-auto flex max-w-[720px] flex-col gap-4">
+        <article className="card px-5 py-6 sm:px-6">
+          <span className="tag" data-tone="info">
+            <InformationCircleIcon
+              className="h-3 w-3"
+              aria-hidden="true"
+              {...ICON}
+            />
+            Evidence report
+          </span>
+          <h1 className="mt-3 mb-0 text-[18px] leading-7 font-semibold text-ink">
+            Finish final system testing first
+          </h1>
+          <p className="mt-1 mb-4 text-[13px] leading-5 text-ink-2">
+            The report collects task results and final validation together, so
+            it is created after the whole-system checks are recorded.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate(`/systems/${system.id}/test/final`)}
+            className="btn btn--primary"
+          >
+            Go to final system testing
+            <ArrowRightIcon
+              className="h-4 w-4 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+          </button>
+        </article>
+      </div>
+    );
+  }
+
   if (ev.creating) {
     return (
       <div className="mx-auto flex max-w-[720px] flex-col gap-4">
         <Loader
-          title="Writing the test report…"
+          title="Writing the evidence report…"
           subtitle={`${testingRun.versionLabel} · ${TOTAL_SCENARIOS} scenarios · ${TOTAL_CASES} test cases`}
           agent={{
             title: "Testing agent",
             icon: ShieldCheckIcon,
-            desc: "Collating development results, coverage and sign-off for approvers.",
+            desc: "Collating development results, coverage and limitations into one read-only record.",
           }}
           lines={EVIDENCE_STEPS}
           current={ev.step}
@@ -369,12 +416,12 @@ export default function EvidenceReport({
             Ready
           </span>
           <h1 className="mt-3 mb-0 text-[18px] leading-7 font-semibold text-ink">
-            Create the test report
+            Create the evidence report
           </h1>
           <p className="mt-1 mb-4 text-[13px] leading-5 text-ink-2">
             All {TOTAL_SCENARIOS} scenarios and {TOTAL_CASES} test cases are
             decided. The report collects the results, coverage, issue history
-            and sign-off into one document for approvers.
+            and known limitations into one read-only record.
           </p>
           <button
             type="button"
@@ -386,357 +433,288 @@ export default function EvidenceReport({
               aria-hidden="true"
               {...ICON}
             />
-            Create test report
+            Create evidence report
           </button>
         </article>
       </div>
     );
   }
 
-  /* ─── Main report view ─── */
+  /* The report is read-only. Its sections are navigated like Context Package. */
   return (
-    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
-      {/* Success banner when fully approved */}
-      {fullApproved && (
-        <div
-          className="banner flex flex-wrap items-center gap-3"
-          data-tone="success"
-        >
-          <CheckCircleIcon
-            className="h-5 w-5 shrink-0 text-success-700"
-            aria-hidden="true"
-            {...ICON}
-          />
-          <div className="min-w-0 flex-[1_1_16rem]">
-            <p className="text-[14px] leading-6 font-semibold text-ink">
-              Test report approved · Version 1 ready for demonstration
-            </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-              Approved by {testingRun.approver} (Business Owner) and Rohan
-              Gupta (AIAE Technical Reviewer). This is AIAE development
-              validation; it is not SIT, QA or UAT.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate(`/systems/${system.id}/test/demo`)}
-            className="btn btn--secondary shrink-0"
-          >
-            Go to Demonstration
-            <ArrowRightIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-          </button>
-        </div>
-      )}
-
-      {/* ─── Main report card ─── */}
-      <article className="card flex min-w-0 flex-col overflow-hidden px-0 py-0">
-        {/* Header */}
-        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-ai-500"
-              />
-              AIAE Test · Test report
-            </p>
-
-            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              {system.name}
-            </h1>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
-              {testingRun.versionLabel} · tested {fmtDateTime(ev.createdAt)}{" "}
-              using {testingRun.leads} synthetic leads.
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-col gap-2 lg:items-end">
-            <dl className="grid grid-cols-3 gap-2 lg:flex">
-              <Stat
-                label="Scenarios"
-                value={`${passedScenarios}/${TOTAL_SCENARIOS}`}
-              />
-              <Stat label="Cases" value={`${passedCases}/${TOTAL_CASES}`} />
-              <Stat label="Reqs" value={`${coveredReqs}/${TOTAL_REQS}`} />
-            </dl>
-            <button
-              type="button"
-              onClick={downloadSummary}
-              className="btn btn--secondary btn--sm"
-            >
-              <DocumentArrowDownIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-              Download
-            </button>
+    <div className="mx-auto flex w-full max-w-[1500px] min-w-0 flex-col gap-4 pb-6">
+      <article className="card min-w-0 overflow-hidden px-0 py-0">
+        <header className="border-b border-line px-4 py-5 sm:px-6 lg:px-7">
+          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-ai-700">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
+                AIAE Test · Evidence report
+              </p>
+              <h1 className="mt-2 break-words text-[22px] font-semibold leading-8 tracking-[-0.02em] text-ink sm:text-[26px]">{system.name}</h1>
+              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                {testingRun.versionLabel} · Recorded {fmtDateTime(ev.createdAt)} · {testingRun.leads} synthetic leads
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="tag" data-tone={reportReadyForHandover ? "success" : "warning"}>
+                  {reportReadyForHandover ? "Recorded · ready for handover" : "Recorded · validation incomplete"}
+                </span>
+                <span className="text-[12px] leading-5 text-ink-3">Development validation only · Not SIT, QA or UAT</span>
+              </div>
+            </div>
+            <div className="flex min-w-0 flex-col gap-2 lg:items-end">
+              <dl className="grid w-full grid-cols-3 gap-2 sm:w-auto">
+                <Stat label="Scenarios" value={resultsAvailable ? `${passedScenarios}/${TOTAL_SCENARIOS}` : "—"} />
+                <Stat label="Test cases" value={resultsAvailable ? `${passedCases}/${TOTAL_CASES}` : "—"} />
+                <Stat label="Requirements" value={resultsAvailable ? `${coveredReqs}/${TOTAL_REQS}` : "—"} />
+              </dl>
+              <button type="button" onClick={downloadSummary} className="btn btn--secondary btn--sm w-full justify-center sm:w-auto">
+                <DocumentArrowDownIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                Download summary
+              </button>
+            </div>
           </div>
         </header>
 
-        {/* Tested version */}
-        <div className="border-b border-line px-5 py-4 sm:px-6">
-          <h2 className="text-[15px] leading-5 font-semibold text-ink">
-            Tested version
-          </h2>
-          <p className="mt-1.5 mb-0 text-[13px] leading-5 text-ink-2">
-            {testingRun.versionLabel} · tested {fmtDateTime(ev.createdAt)}{" "}
-            using {testingRun.leads} synthetic leads.
-          </p>
-        </div>
+        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[265px_minmax(0,1fr)]">
+          <aside className="min-w-0 border-b border-line bg-surface lg:border-b-0 lg:border-r">
+            <nav aria-label="Evidence report contents" className="min-w-0 px-4 py-4 sm:px-6 lg:sticky lg:top-24 lg:px-5 lg:py-5">
+              <p className="eyebrow mb-3">Contents</p>
+              <ol className="-mx-1 flex min-w-0 list-none gap-1.5 overflow-x-auto px-1 pb-2 lg:mx-0 lg:grid lg:grid-cols-1 lg:gap-0.5 lg:overflow-visible lg:px-0 lg:pb-0">
+                {sections.map((section, index) => {
+                  const selected = activeSection === section.id;
+                  return (
+                    <li key={section.id} className="shrink-0 lg:min-w-0">
+                      <button type="button" onClick={() => setActiveSection(section.id)} aria-current={selected ? "step" : undefined}
+                        className={`flex min-h-10 w-full items-center gap-2.5 rounded-ctl px-2 py-2 text-left text-[13px] leading-5 transition-colors ${selected ? "bg-blue-25 font-semibold text-blue-800" : "text-ink-2 hover:bg-n-100 hover:text-ink"}`}>
+                        <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-xs text-[12px] font-semibold tabular-nums ${selected ? "bg-primary text-on-solid" : "bg-n-100 text-ink-2"}`}>
+                          {index + 1}
+                        </span>
+                        <span className="min-w-0 flex-1 whitespace-nowrap lg:whitespace-normal">{section.label}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
+          </aside>
 
-        {/* Overall outcome */}
-        <div className="border-b border-line px-5 py-4 sm:px-6">
-          <h2 className="text-[15px] leading-5 font-semibold text-ink">
-            Overall outcome
-          </h2>
-          <p className="mt-1.5 mb-0 text-[13px] leading-5 text-ink-2">
-            {passedScenarios} of {TOTAL_SCENARIOS} scenarios{" "}
-            <strong className="font-semibold text-ink">passed</strong> ·{" "}
-            {passedCases} of {TOTAL_CASES} test cases passed.
-          </p>
-        </div>
-
-        {/* Requirement coverage */}
-        <div className="border-b border-line px-5 py-4 sm:px-6">
-          <h2 className="text-[15px] leading-5 font-semibold text-ink">
-            Requirement coverage
-          </h2>
-          <ul className="mt-3 m-0 flex list-none flex-col p-0">
-            {reqRows.map((row, i) => (
-              <li
-                key={row.code}
-                className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3 ${
-                  i < reqRows.length - 1 ? "border-b border-line" : ""
-                }`}
-              >
-                <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-3">
-                  <span className="tag shrink-0" data-tone="ai">
-                    {row.code}
-                  </span>
-                  <span className="min-w-0 text-[13px] leading-5 text-ink">
-                    {row.title}
-                  </span>
+          <div className="min-w-0 px-4 py-5 sm:px-6 lg:px-7" role="region" aria-label={sections.find((item) => item.id === activeSection)?.label}>
+            {activeSection === "summary" && (
+              <section className="flex min-w-0 flex-col gap-5">
+                <div>
+                  <p className="eyebrow">01 · Validation summary</p>
+                  <h2 className="mt-1 text-[18px] font-semibold leading-7 text-ink">Development validation outcome</h2>
+                  <p className="mt-1 text-[13px] leading-6 text-ink-2">This report records the evidence for the exact tested candidate. It does not certify formal SIT, QA or UAT.</p>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-[12px] leading-4 text-ink-3">
-                    {row.scenarios.length} scenarios
-                  </span>
-                  {row.allPassed ? (
-                    <StatusChip status="passed" />
-                  ) : (
-                    <span className="tag shrink-0" data-tone="warning">
-                      Accepted risk
-                    </span>
-                  )}
+                <div className="rounded-card border border-line px-4 py-4">
+                  <div className="flex items-start gap-3">
+                    {resultsAvailable ? <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-success-700" {...ICON} /> : <InformationCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-warning-700" {...ICON} />}
+                    <div className="min-w-0">
+                      <h3 className="text-[14px] font-semibold text-ink">{resultsAvailable ? `${passedScenarios} of ${TOTAL_SCENARIOS} scenarios passed` : "Run results are not available"}</h3>
+                      <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                        {resultsAvailable ? `${passedCases} of ${TOTAL_CASES} test cases passed. ${coveredReqs} of ${TOTAL_REQS} requirements have all scenarios passed.` : "The evidence record is visible, but the underlying development test run has not been completed or its decision is pending. Results cannot be confirmed."}
+                      </p>
+                    </div>
+                  </div>
                 </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+                {run.issue && (resolved || accepted) && (
+                  <div className="rounded-ctl border border-line bg-n-25 px-4 py-3">
+                    <h3 className="text-[13px] font-semibold text-ink">{testingRun.issue.id} · {resolved ? "Resolved and re-tested" : "Accepted without a fix"}</h3>
+                    <p className="mt-1 text-[13px] leading-5 text-ink-2">{resolved ? "The failed case passed after the approved fix and re-test." : run.issue.acceptReason || "The acceptance reason is recorded with the report."}</p>
+                  </div>
+                )}
+                <div className="border-t border-line pt-4">
+                  <h3 className="text-[14px] font-semibold text-ink">Tested candidate</h3>
+                  <p className="mt-1 text-[12px] leading-5 text-ink-3">{testingRun.versionLabel} · {fmtDateTime(ev.createdAt)} · {testingRun.leads} synthetic leads</p>
+                  <div className="mt-3"><CandidateCard note="Every result in this report is associated with this candidate and commit." /></div>
+                </div>
+                <div className="rounded-ctl border border-line bg-n-25 px-4 py-3">
+                  <p className="text-[13px] font-semibold text-ink">Evidence record · no additional approval gate</p>
+                  <p className="mt-1 text-[12px] leading-5 text-ink-2">{passedChecks} of {readiness.length} evidence readiness checks met. G9 approval is handled at Build Review; this page only records the results and limitations.</p>
+                </div>
+              </section>
+            )}
 
-        {/* Resolved or accepted failure */}
-        {run.issue && resolved && (
-          <div className="border-b border-line px-5 py-4 sm:px-6">
-            <h2 className="text-[15px] leading-5 font-semibold text-ink">
-              Resolved failures
-            </h2>
-            <div className="mt-3 rounded-ctl border border-success-200 bg-success-50 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <CheckCircleIcon
-                  className="h-4 w-4 shrink-0 text-success-700"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                <strong className="text-[13px] leading-5 font-semibold text-ink">
-                  {testingRun.issue.id} · Resolved and re-tested
-                </strong>
+            {activeSection === "final" && (
+              <section className="flex flex-col gap-4">
+                <div>
+                  <p className="eyebrow">02 · Final system testing</p>
+                  <h2 className="mt-1 text-[18px] font-semibold text-ink">Recorded checks by owner</h2>
+                  <p className="mt-1 text-[13px] leading-5 text-ink-2">AIAE development checks are distinct from MetLife-owned SIT, QA and UAT responsibilities.</p>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="rounded-ctl border border-line bg-n-25 px-4 py-3">
+                    <p className="eyebrow">AIAE checks</p>
+                    <p className="mt-1 text-[17px] font-semibold text-ink">{final.done ? `${finalTotals.passed}/${finalTotals.total} passed` : "Not run"}</p>
+                  </div>
+                  <div className="rounded-ctl border border-line bg-n-25 px-4 py-3">
+                    <p className="eyebrow">MetLife-owned checks</p>
+                    <p className="mt-1 text-[17px] font-semibold text-ink">{finalTotals.metlifeOpen} not run</p>
+                  </div>
+                </div>
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {finalTotals.rows.map((row) => (
+                    <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-ctl border border-line px-3 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-ink">{row.label}</p>
+                        <p className="text-[12px] text-ink-3">{row.owner}</p>
+                      </div>
+                      <span className="tag" data-tone={row.status === "passed" ? "success" : undefined}>
+                        {row.status === "passed" ? `${row.passed}/${row.total} passed` : row.status === "not-run" ? "Not run · MetLife SIT/QA" : "Not run"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {activeSection === "coverage" && (
+              <section className="flex flex-col gap-4">
+                <div>
+                  <p className="eyebrow">03 · Requirement coverage</p>
+                  <h2 className="mt-1 text-[18px] font-semibold text-ink">Coverage against approved requirements</h2>
+                  <p className="mt-1 text-[13px] text-ink-2">{TOTAL_REQS} requirements · {TOTAL_SCENARIOS} linked scenarios</p>
+                </div>
+                <ul className="m-0 flex list-none flex-col divide-y divide-line rounded-ctl border border-line p-0">
+                  {reqRows.map((row) => (
+                    <li key={row.code} className="flex flex-wrap items-center justify-between gap-2 px-3 py-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="tag shrink-0" data-tone="ai">{row.code}</span>
+                        <span className="min-w-0 text-[13px] leading-5 text-ink">{row.title}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[12px] text-ink-3">{row.scenarios.length} scenarios</span>
+                        {resultsAvailable ? (row.allPassed ? <StatusChip status="passed" /> : <span className="tag" data-tone="warning">Accepted risk</span>) : <span className="tag">Not verified</span>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {activeSection === "evidence" && (
+              <section className="flex flex-col gap-4">
+                <div>
+                  <p className="eyebrow">04 · Scenario evidence</p>
+                  <h2 className="mt-1 text-[18px] font-semibold text-ink">Evidence by requirement</h2>
+                  <p className="mt-1 text-[13px] leading-5 text-ink-2">Expand a requirement and select a scenario to inspect its recorded evidence.</p>
+                  {!resultsAvailable && <p className="mt-2 text-[12px] text-warning-700">The development test run is not available. Scenario definitions are shown for reference; verification evidence cannot be confirmed.</p>}
+                </div>
+                <div className="overflow-hidden rounded-card border border-line">
+                  {reqRows.map((row) => {
+                    const expanded = expandedRequirement === row.code;
+                    return (
+                      <section key={row.code} className="border-b border-line last:border-b-0">
+                        <button type="button" aria-expanded={expanded} onClick={() => setExpandedRequirement(expanded ? null : row.code)}
+                          className="flex min-h-12 w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-n-25 sm:px-4">
+                          <span className="tag shrink-0" data-tone="ai">{row.code}</span>
+                          <span className="min-w-0 flex-1 text-[13px] font-medium leading-5 text-ink">{row.title}</span>
+                          <span className="shrink-0 text-[12px] text-ink-3">{row.scenarios.length} scenarios</span>
+                          <ChevronDownIcon className={`h-4 w-4 shrink-0 text-ink-3 transition-transform ${expanded ? "rotate-180" : ""}`} {...ICON} />
+                        </button>
+                        {expanded && (
+                          <ul className="m-0 list-none border-t border-line bg-n-25 p-2 sm:p-3">
+                            {row.scenarios.map((scenario) => (
+                              <li key={scenario.id}>
+                                <button type="button" disabled={!resultsAvailable} onClick={() => setEvidenceScenario(scenario)}
+                                  className="flex min-h-11 w-full items-center gap-3 rounded-ctl px-2 py-2 text-left hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60">
+                                  <code className="shrink-0 font-mono text-[12px] text-blue-700">{scenario.id}</code>
+                                  <span className="min-w-0 flex-1 text-[13px] text-ink">{scenario.title}</span>
+                                  {resultsAvailable && <span className="tag" data-tone={scenarioPassed(scenario) ? "success" : "warning"}>{scenarioPassed(scenario) ? "Passed" : "Accepted risk"}</span>}
+                                  <ChevronRightIcon className="h-4 w-4 shrink-0 text-ink-3" {...ICON} />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {activeSection === "handover" && (
+              <section className="flex flex-col gap-5">
+                <div>
+                  <p className="eyebrow">05 · Limitations</p>
+                  <h2 className="mt-1 text-[18px] font-semibold text-ink">Validation boundaries</h2>
+                  <p className="mt-1 text-[13px] leading-5 text-ink-2">This report covers development validation on synthetic data, not formal SIT, QA or UAT.</p>
+                </div>
+                <ol className="m-0 list-none divide-y divide-line rounded-ctl border border-line p-0">
+                  {testingRun.limitations.map((item) => (
+                    <li key={item.id} className="flex gap-3 px-3 py-3 text-[13px] leading-5">
+                      <code className="shrink-0 text-[12px] text-ink-3">{item.id}</code>
+                      <span className="text-ink-2">{item.text}</span>
+                    </li>
+                  ))}
+                </ol>
+
+              </section>
+            )}
+
+            <div className="mt-7 flex items-center justify-between gap-3 border-t border-line pt-4">
+              <span className="text-[12px] text-ink-3">Section {sections.findIndex((item) => item.id === activeSection) + 1} of {sections.length}</span>
+              <div className="flex gap-2">
+                <button type="button" className="btn btn--secondary btn--sm" disabled={activeSection === sections[0].id} onClick={() => setActiveSection(sections[sections.findIndex((item) => item.id === activeSection) - 1].id)}>Previous</button>
+                <button type="button" className="btn btn--secondary btn--sm" disabled={activeSection === sections[sections.length - 1].id} onClick={() => setActiveSection(sections[sections.findIndex((item) => item.id === activeSection) + 1].id)}>Next</button>
               </div>
-              <p className="mt-1 mb-0 text-[12px] leading-4 text-ink-2">
-                The failed case passed after the fix and its resolution is
-                included in the test record.
-              </p>
             </div>
           </div>
-        )}
-
-        {run.issue && accepted && (
-          <div className="border-b border-line px-5 py-4 sm:px-6">
-            <h2 className="text-[15px] leading-5 font-semibold text-ink">
-              Resolved failures
-            </h2>
-            <div className="mt-3 rounded-ctl border border-warning-200 bg-warning-50 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <ExclamationTriangleIcon
-                  className="h-4 w-4 shrink-0 text-warning-700"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                <strong className="text-[13px] leading-5 font-semibold text-ink">
-                  {testingRun.issue.id} · Accepted with a recorded decision
-                </strong>
-              </div>
-              <p className="mt-1 mb-0 text-[12px] leading-4 text-ink-2">
-                {run.issue.acceptReason ??
-                  "Accepted without a fix; the reason is logged."}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Evidence links */}
-        <div className="px-5 py-4 sm:px-6">
-          <h2 className="text-[15px] leading-5 font-semibold text-ink">
-            Evidence links
-          </h2>
-          <ul className="mt-3 m-0 flex list-none flex-col p-0">
-            {testScenarios.scenarios.map((scenario, i) => (
-              <li
-                key={scenario.id}
-                className={`flex items-center justify-between gap-3 py-3 ${
-                  i < testScenarios.scenarios.length - 1
-                    ? "border-b border-line"
-                    : ""
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setEvidenceScenario(scenario)}
-                  className="-mx-2 flex min-h-10 min-w-0 flex-1 items-center gap-3 rounded-ctl px-2 text-left transition-colors duration-150 hover:bg-n-25"
-                >
-                  <strong className="shrink-0 font-mono text-[12px] leading-4 whitespace-nowrap text-blue-700">
-                    {scenario.id}
-                  </strong>
-                  <span className="min-w-0 text-[13px] leading-5 text-ink">
-                    {scenario.title}
-                  </span>
-                </button>
-                <ChevronRightIcon
-                  className="h-4 w-4 shrink-0 text-ink-3"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </li>
-            ))}
-          </ul>
         </div>
       </article>
 
-      {/* ── Approval gate bar, in flow under the report ─── */}
-      {!fullApproved && (
-        <section className="card flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="flex min-w-0 items-start gap-3">
-            <span
-              aria-hidden="true"
-              className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-success-200 text-[12px] leading-none font-semibold text-success-700 tabular-nums"
-            >
-              {passedChecks}/{readiness.length}
-            </span>
-            <div className="min-w-0">
-              <p className="m-0 text-[14px] leading-6 font-semibold text-ink">
-                {ev.businessAt
-                  ? "Business Owner acknowledged the limitations · Technical Reviewer sign-off pending"
-                  : "Test report ready for approval"}
-              </p>
-              <p className="mt-0.5 mb-0 text-[13px] leading-5 text-ink-3">
-                {ev.businessAt
-                  ? "You're approving as AIAE Technical Reviewer · Rohan Gupta"
-                  : "You're acknowledging the limitations as Business Owner"}
+      {/* Handover is a first-class final action, not hidden inside the contents navigation. */}
+      <section id="handover-link" aria-labelledby="handover-link-title" className="card scroll-mt-24 min-w-0 overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+          <div className="min-w-0">
+            <p className="eyebrow">HANDOVER</p>
+            <h2 id="handover-link-title" className="mt-1 text-[17px] font-semibold leading-6 text-ink">Hand over to MetLife</h2>
+            <p className="mt-1 max-w-[800px] text-[13px] leading-5 text-ink-2">
+              Share the read-only evidence report for the exact tested candidate, including the results, limitations and outstanding responsibilities.
+            </p>
+          </div>
+          <span className="tag w-fit shrink-0" data-tone={reportReadyForHandover ? "success" : "warning"}>
+            {reportReadyForHandover ? "Ready for handover" : "Validation incomplete"}
+          </span>
+        </header>
+        <div className="px-4 py-4 sm:px-6">
+          {reportReadyForHandover ? (
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+              <label className="sr-only" htmlFor="handover-report-url">Handover link</label>
+              <input
+                id="handover-report-url"
+                type="text"
+                readOnly
+                value={reportUrl}
+                onFocus={(event) => event.target.select()}
+                className="min-w-0 flex-1 rounded-ctl border border-line bg-n-25 px-3 py-2 font-mono text-[12px] leading-5 text-ink-2"
+              />
+              <button type="button" onClick={copyHandoverLink} className="btn btn--primary btn--sm justify-center">
+                <LinkIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                {copied ? "Link copied" : "Copy link"}
+              </button>
+              <a href={reportUrl} target="_blank" rel="noreferrer" className="btn btn--secondary btn--sm justify-center">
+                Open link <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              </a>
+            </div>
+          ) : (
+            <div className="flex items-start gap-2 rounded-ctl border border-line bg-n-25 px-3 py-3">
+              <InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
+              <p className="text-[13px] leading-5 text-ink-2">
+                The handover link becomes available once the development-test decision and final system testing are recorded. The current report is not yet ready to share as completed evidence.
               </p>
             </div>
-          </div>
-
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              onClick={onRequestChanges}
-              className="btn btn--secondary"
-            >
-              <ChatBubbleLeftRightIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-              Request changes
-            </button>
-            <button
-              type="button"
-              onClick={ev.businessAt ? approveTechnical : approveBusiness}
-              className="btn btn--approve"
-            >
-              <CheckIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-              {ev.businessAt
-                ? "Technical sign-off · Rohan Gupta"
-                : "Approve test report"}
-            </button>
-          </div>
-        </section>
-      )}
-
-      <CandidateCard note="Every result in this report was recorded against this candidate and commit." />
-
-      <section className="card px-5 py-4 sm:px-6" aria-label="Limitation register">
-        <h3 className="m-0 text-[14px] leading-5 font-semibold text-ink">Limitation register</h3>
-        <p className="mt-0.5 mb-0 text-[12px] leading-5 text-ink-3">
-          What this development validation does not cover. It is not SIT, QA or UAT.
-        </p>
-        <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0">
-          {testingRun.limitations.map((item) => (
-            <li key={item.id} className="flex gap-2 text-[13px] leading-5 text-ink-2">
-              <span className="font-mono text-[11px] leading-5 text-ink-3">{item.id}</span>
-              {item.text}
-            </li>
-          ))}
-        </ul>
+          )}
+          <p className="mt-3 text-[11px] leading-5 text-ink-3">
+            This prototype link is local; nothing is transmitted. AIAE does not run SIT, QA or UAT, and no additional approval gate follows G9 Build Review.
+          </p>
+        </div>
       </section>
 
-      {/* ── Next step bar, in flow at the end of the page ─── */}
-      {fullApproved && (
-        <section className="card flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="min-w-0">
-            <p className="m-0 text-[14px] leading-6 font-semibold text-ink">
-              Next stage · Demonstration
-            </p>
-            <p className="mt-0.5 mb-0 text-[13px] leading-5 text-ink-3">
-              Show the candidate, its evidence and its limitations, and record
-              feedback. MetLife leads SIT, QA and UAT afterwards.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/systems/${system.id}/test/demo`)}
-            className="btn btn--primary shrink-0"
-          >
-            Go to Demonstration
-            <ArrowRightIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-          </button>
-        </section>
-      )}
-
-      {/* Evidence Drawer */}
-      {evidenceScenario && (
-        <EvidenceDrawer
-          scenario={evidenceScenario}
-          failed={
-            evidenceScenario.id === failingScenarioId &&
-            !resolved &&
-            !accepted
-          }
-          onClose={() => setEvidenceScenario(null)}
-        />
+      {evidenceScenario && resultsAvailable && (
+        <EvidenceDrawer scenario={evidenceScenario} failed={evidenceScenario.id === failingScenarioId && !resolved && !accepted} onClose={() => setEvidenceScenario(null)} />
       )}
     </div>
   );

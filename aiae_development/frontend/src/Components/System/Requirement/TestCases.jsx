@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  ArrowRightIcon,
-  ChatBubbleLeftRightIcon,
-  CheckIcon,
   ChevronRightIcon,
   DocumentTextIcon,
   LockClosedIcon,
   LockOpenIcon,
   SparklesIcon,
 } from "@heroicons/react/24/outline";
-import Dialog from "../../../util/Dialog";
 import Drawer from "../../../util/Drawer";
 import Loader from "../../../util/Loader";
 import { ScenarioGroup } from "../Plan/TestScenarios";
+import SignoffGate from "../SignoffGate";
+import { mappingProgress, modelProgress } from "../Data/dataProgress";
+import { caseIssue } from "../Data/flowIssues";
 import {
+  directoryUsers,
+  qaGate,
   requirements as requirementList,
   testCasesScreen,
   testScenarios,
@@ -22,7 +23,6 @@ import {
 import {
   DRAFT_STEPS,
   casesFor,
-  lockTestCases,
   testCasesProgress,
 } from "./testCasesProgress";
 
@@ -221,13 +221,48 @@ export default function TestCases({
   const { running, step, stop, state } = useCasesDraft(system.id);
   const [openReq, setOpenReq] = useState(null);
   const [uatOpen, setUatOpen] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const mappingState = mappingProgress.use(system.id);
+  const modelApproved = Boolean(modelProgress.use(system.id).approved);
 
   if (running) return <DraftingCases step={step} onStop={stop} />;
 
-  const { lock, gate, uat, approver } = testCasesScreen;
+  const { lock, uat } = testCasesScreen;
   const locked = state.locked;
   const requirementsApproved = Boolean(requirements?.approved);
+  const signoffs = state.signoffs ?? {};
+  const nameOf = (id) => directoryUsers.find((person) => person.id === id)?.name ?? "Not named";
+
+  /* Which cases lean on a field the mapping held, left out or has not decided. */
+  const decisions = mappingState.decisions ?? {};
+  const resolved = mappingState.resolved ?? [];
+  const issueFor = (testCase) => caseIssue(testCase, decisions, resolved);
+  const allCases = testScenarios.scenarios.flatMap((scenario) => casesFor(scenario));
+  const blocked = allCases.filter((testCase) => issueFor(testCase)?.kind === "blocked");
+  const adjusted = allCases.filter((testCase) => issueFor(testCase)?.kind === "adjusted");
+
+  /* Every scenario has all seven cases, each with steps and a written expected result. */
+  const coverageOk = testScenarios.scenarios.every((scenario) => {
+    const cases = casesFor(scenario);
+    return (
+      cases.length === caseTypes.length &&
+      cases.every((testCase) => testCase.expected?.trim() && testCase.steps.every(Boolean))
+    );
+  });
+
+  /** One owner approves. When every owner has, the cases lock and the stage is done. */
+  const sign = (roleId) => {
+    if (signoffs[roleId]) return;
+
+    const next = { ...signoffs, [roleId]: { at: new Date().toISOString() } };
+    const everyone = qaGate.signers.every((signer) => next[signer.id]);
+
+    testCasesProgress.write(system.id, (current) => ({
+      ...current,
+      signoffs: next,
+      ...(everyone ? { drafted: true, locked: true, lockedAt: Date.now() } : {}),
+    }));
+    if (everyone) onApprove?.();
+  };
 
   const open = requirementList.find((requirement) => requirement.id === openReq);
   const openScenarios = open ? forRequirement(open.code) : [];
@@ -237,17 +272,6 @@ export default function TestCases({
     : requirementsApproved
       ? testCasesScreen.subtitle.ready
       : testCasesScreen.subtitle.waiting;
-
-  const readiness = [
-    { label: "Requirements approved", ok: requirementsApproved },
-    {
-      label: `Cases drafted for every requirement (${requirementList.length} of ${requirementList.length})`,
-      ok: true,
-    },
-    { label: `All ${caseTypes.length} required case types exist for every scenario`, ok: true },
-    { label: "Consent, permission, failure and recovery are explicit", ok: true },
-  ];
-  const met = readiness.filter((item) => item.ok).length;
 
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
@@ -300,7 +324,7 @@ export default function TestCases({
                 </p>
                 <p className="mt-0.5 text-[12px] leading-5 text-ink-2">
                   {locked
-                    ? `${lock.lockedBody} Approved by ${approver.name} · ${approver.role} · Version ${testCasesScreen.version} · ${approvedWhen(state.lockedAt)}.`
+                    ? `${lock.lockedBody} Approved by ${qaGate.signers.map((signer) => nameOf(signer.personId)).join(" and ")} · Version ${testCasesScreen.version} · ${approvedWhen(state.lockedAt)}.`
                     : lock.openBody}
                 </p>
               </div>
@@ -325,6 +349,28 @@ export default function TestCases({
               </li>
             ))}
           </ul>
+
+          {(blocked.length > 0 || adjusted.length > 0) && (
+            <p role="status" className="m-0 flex items-start gap-2 rounded-ctl border border-warning-200 bg-warning-50 px-3.5 py-2.5 text-[13px] leading-5 text-warning-700">
+              <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning-500" />
+              <span>
+                {blocked.length > 0 && (
+                  <>
+                    <strong className="font-semibold">
+                      {blocked.length} {blocked.length === 1 ? "case is" : "cases are"} blocked
+                    </strong>{" "}
+                    by a field Field mapping has held or not decided.{" "}
+                  </>
+                )}
+                {adjusted.length > 0 && (
+                  <>
+                    {adjusted.length} {adjusted.length === 1 ? "case runs" : "cases run"} without a field the mapping left out.{" "}
+                  </>
+                )}
+                They stay in the specification, marked, until the field has a source.
+              </span>
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-line px-5 py-3 sm:px-6">
@@ -337,6 +383,9 @@ export default function TestCases({
         <ul className="m-0 grid list-none gap-3 px-5 py-5 sm:px-6 lg:grid-cols-2">
           {requirementList.map((requirement) => {
             const scenarios = forRequirement(requirement.code);
+            const flagged = scenarios
+              .flatMap((scenario) => casesFor(scenario))
+              .filter((testCase) => issueFor(testCase)).length;
 
             return (
               <li key={requirement.id} className="flex">
@@ -362,6 +411,11 @@ export default function TestCases({
                       <span className="tag" data-tone="success">
                         <LockClosedIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
                         Locked
+                      </span>
+                    )}
+                    {flagged > 0 && (
+                      <span className="tag" data-tone="warning">
+                        {flagged} {flagged === 1 ? "case" : "cases"} marked
                       </span>
                     )}
                   </span>
@@ -402,65 +456,49 @@ export default function TestCases({
           )}
         </section>
 
-        {locked ? (
-          <section className="border-t border-line bg-success-50 px-5 py-4 sm:px-8">
-            <div className="flex flex-wrap items-center gap-3">
-              <CheckIcon className="h-5 w-5 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
-              <div className="min-w-0 flex-[1_1_14rem]">
-                <p className="text-[14px] leading-6 font-semibold text-ink">
-                  Approved by {approver.name} · Version {testCasesScreen.version}
-                </p>
-                <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-                  These cases and their expected results are locked. Synthetic data is next.
-                </p>
-              </div>
-              <button type="button" onClick={onContinue} className="btn btn--primary btn--sm shrink-0">
-                Continue to synthetic data
-                <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              </button>
-            </div>
-          </section>
-        ) : (
-          <section className="flex flex-col gap-3 border-t border-line bg-n-25 px-5 py-4 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex min-w-0 items-start gap-3">
-              <span
-                aria-hidden="true"
-                className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full text-[12px] leading-none font-semibold tabular-nums ${
-                  met === readiness.length ? "bg-success-200 text-success-700" : "bg-n-100 text-ink-2"
-                }`}
-              >
-                {met}/{readiness.length}
-              </span>
-              <div className="min-w-0">
-                <p className="text-[14px] leading-6 font-semibold text-ink">
-                  {requirementsApproved ? gate.summary.ready : gate.summary.needsRequirements}
-                </p>
-                <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-                  {requirementsApproved
-                    ? `You're approving as ${approver.role} · ${approver.name}`
-                    : gate.lockedReason}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-              <button type="button" onClick={onRequestChanges} className="btn btn--secondary">
-                <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-                Request changes
-              </button>
-              <button
-                type="button"
-                className="btn btn--approve"
-                disabled={!requirementsApproved}
-                title={requirementsApproved ? undefined : gate.lockedReason}
-                onClick={() => setConfirmOpen(true)}
-              >
-                <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-                {gate.action}
-              </button>
-            </div>
-          </section>
-        )}
+        <div className="border-t border-line bg-n-25 p-4 sm:p-6">
+          <SignoffGate
+            id="cases-signoff"
+            code={qaGate.code}
+            title="Approve and lock the POC Test Specification"
+            approvedTitle="POC Test Specification locked"
+            intro={`The QA Lead and the Business Owner approve the cases and their expected results together. Approving locks them, so a coding agent cannot change a test to make code pass. ${qaGate.unlocks} is next.`}
+            approvedIntro={`The cases and their expected results are locked. ${qaGate.unlocks} is next.`}
+            covers={[
+              `${totalScenarios} scenarios and ${totalCases} cases, each written for its scenario`,
+              "Expected results and the evidence each case must leave",
+              blocked.length + adjusted.length > 0
+                ? `${blocked.length + adjusted.length} cases marked because of Field mapping decisions, with the reason shown`
+                : "No case depends on a held or undecided field",
+            ]}
+            checks={[
+              {
+                met: requirementsApproved,
+                label: requirementsApproved ? "Requirements approved" : "Requirements are not approved yet",
+              },
+              {
+                met: modelApproved,
+                label: modelApproved ? "Data model approved" : "Data model is not approved yet",
+              },
+              {
+                met: coverageOk,
+                label: coverageOk
+                  ? `Every scenario has all ${caseTypes.length} case types with a written expected result`
+                  : "Some scenarios are missing a case or an expected result",
+              },
+            ]}
+            signers={qaGate.signers}
+            signoffs={signoffs}
+            approved={locked}
+            onSign={sign}
+            onRequestChanges={onRequestChanges}
+            requestHint="Not right yet? Ask for changes. AIAE revises the cases and both owners approve them again."
+            onContinue={onContinue}
+            continueLabel={`Continue to ${qaGate.unlocks.toLowerCase()}`}
+            confirmDescription={`You are agreeing that these ${totalCases} cases and their expected results are right. After both owners approve they are locked, and a changed test needs a new version.`}
+            confirmNote="Draft SIT, QA and UAT sheets are created in Files when the specification locks. They are not executed."
+          />
+        </div>
       </article>
 
       {open && (
@@ -485,6 +523,7 @@ export default function TestCases({
                 open={index === 0}
                 cases={casesFor(scenario)}
                 tones={TONES}
+                issueFor={issueFor}
               />
             ))}
           </div>
@@ -493,41 +532,6 @@ export default function TestCases({
 
       {uatOpen && <UatSheet onClose={() => setUatOpen(false)} />}
 
-      {confirmOpen && (
-        <Dialog
-          title={gate.confirmTitle}
-          description={`Approving locks ${totalCases} cases and their expected results. A coding agent cannot change them to pass.`}
-          onClose={() => setConfirmOpen(false)}
-          footer={
-            <>
-              <button type="button" onClick={() => setConfirmOpen(false)} className="btn btn--ghost">
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => {
-                  setConfirmOpen(false);
-                  lockTestCases(system.id);
-                  onApprove?.();
-                }}
-              >
-                <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-                Approve and lock
-              </button>
-            </>
-          }
-        >
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {gate.startsNext.map((line) => (
-              <li key={line} className="flex items-start gap-2 text-[13px] leading-5 text-ink-2">
-                <CheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-        </Dialog>
-      )}
     </div>
   );
 }

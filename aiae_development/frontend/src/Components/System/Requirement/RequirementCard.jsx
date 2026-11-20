@@ -514,50 +514,52 @@ export default function RequirementCard({
           />
         ) : (
           <>
-            <Detail label="Business rule">
-              <p>{item.statement}</p>
-            </Detail>
-
-            <Detail label="Why it matters">
-              <p>{item.businessReason}</p>
-            </Detail>
-
-            {extras && (
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                <div className="rounded-ctl border border-line bg-n-25 px-3 py-2">
-                  <span className="text-[11px] leading-4 font-semibold tracking-[0.04em] text-ink-3 uppercase">
-                    Priority
-                  </span>
-                  <p className="mt-0.5 text-[14px] leading-6 font-medium text-ink">
-                    {extras.priority}
-                  </p>
-                </div>
-                <div className="rounded-ctl border border-line bg-n-25 px-3 py-2">
-                  <span className="text-[11px] leading-4 font-semibold tracking-[0.04em] text-ink-3 uppercase">
-                    Leaves out
-                  </span>
-                  <p className="mt-0.5 text-[14px] leading-6 text-ink-2">
-                    {extras.exclusions}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-3 flex items-start gap-2.5 rounded-ctl border border-blue-100 bg-blue-25 px-3.5 py-3">
-              <ClipboardDocumentCheckIcon
-                className="mt-0.5 h-4 w-4 shrink-0 text-primary"
-                aria-hidden="true"
-                {...ICON}
-              />
+            {/* The rule and the check that proves it, side by side: agreeing a
+                requirement means agreeing both. */}
+            <div className="grid gap-4 pt-1 lg:grid-cols-2">
               <div className="min-w-0">
-                <span className="block text-[13px] leading-5 font-semibold text-ink">
-                  How this will be verified
+                <Detail label="Requirement">
+                  <p className="text-[15px] leading-6 font-medium">{item.statement}</p>
+                </Detail>
+                <Detail label="Why it matters">
+                  <p className="text-[13px] leading-5 text-ink-2">{item.businessReason}</p>
+                </Detail>
+              </div>
+
+              <div className="min-w-0 rounded-ctl border border-blue-100 bg-blue-25 px-4 py-3">
+                <span className="flex items-center gap-1.5 text-[12px] leading-4 font-semibold tracking-[0.04em] text-blue-800 uppercase">
+                  <ClipboardDocumentCheckIcon
+                    className="h-4 w-4 shrink-0 text-primary"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  Acceptance criterion
                 </span>
-                <p className="mt-0.5 text-[14px] leading-6 text-ink-2">
+                <p className="mt-1.5 text-[14px] leading-6 text-ink">
                   {item.acceptance}
+                </p>
+                <p className="mt-1 text-[12px] leading-4 text-ink-3">
+                  How a tester proves this requirement.
                 </p>
               </div>
             </div>
+
+            {extras && (
+              <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1.5 text-[13px] leading-5">
+                <div className="flex items-baseline gap-1.5">
+                  <dt className="text-[12px] leading-4 font-semibold tracking-[0.04em] text-ink-3 uppercase">
+                    Priority
+                  </dt>
+                  <dd className="m-0 font-semibold text-ink">{extras.priority}</dd>
+                </div>
+                <div className="flex min-w-0 items-baseline gap-1.5">
+                  <dt className="shrink-0 text-[12px] leading-4 font-semibold tracking-[0.04em] text-ink-3 uppercase">
+                    Leaves out
+                  </dt>
+                  <dd className="m-0 text-ink-2">{extras.exclusions}</dd>
+                </div>
+              </dl>
+            )}
 
             <Dependencies item={item} requirements={requirements} />
 

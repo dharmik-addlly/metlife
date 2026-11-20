@@ -117,7 +117,7 @@ const approvalItems = {
       version: 2,
       requestedBy: "dir-011",
       since: "5 days ago",
-      role: "Design Reviewer",
+      role: "Technical Owner",
       href: "/systems/sys-001/design/prototype",
     },
     {
@@ -260,6 +260,20 @@ const approvalItems = {
   ],
 };
 
+/* The items stay in the fixture above, but discontinued flows and non-gate
+   reviews are hidden. Demonstration and Handoff are gone; architecture is a
+   design review confirmation, not one of the nine approval gates. */
+const HIDDEN_GATES = new Set(["Demonstration", "Handoff"]);
+const HIDDEN_SCOPES = new Set(["Design · Architecture"]);
+const visibleApprovalItems = Object.fromEntries(
+  Object.entries(approvalItems).map(([key, rows]) => [
+    key,
+    rows.filter(
+      (row) => !HIDDEN_GATES.has(row.gate) && !HIDDEN_SCOPES.has(row.scope),
+    ),
+  ]),
+);
+
 const TABS = [
   { id: "for-you", label: "For you", key: "forYou" },
   { id: "others", label: "Waiting for others", key: "others" },
@@ -320,7 +334,7 @@ const FILTERS = {
         key: "role",
         type: "select",
         label: "Role",
-        options: ["Any role", ...new Set(approvalItems.forYou.map((i) => i.role))],
+        options: ["Any role", ...new Set(visibleApprovalItems.forYou.map((i) => i.role))],
       },
     ],
   },
@@ -340,7 +354,7 @@ const FILTERS = {
         label: "Waiting on role",
         options: [
           "Any role",
-          ...new Set(approvalItems.others.flatMap((i) => i.waitingOn.map((w) => w.role))),
+          ...new Set(visibleApprovalItems.others.flatMap((i) => i.waitingOn.map((w) => w.role))),
         ],
       },
     ],
@@ -361,7 +375,7 @@ const FILTERS = {
         label: "Approved by",
         options: [
           "Any approver",
-          ...new Set(approvalItems.completed.map((i) => personName(i.approvedBy))),
+          ...new Set(visibleApprovalItems.completed.map((i) => personName(i.approvedBy))),
         ],
       },
     ],
@@ -545,7 +559,7 @@ export default function Approvals() {
   const navigate = useNavigate();
   const meta = TAB_META[tab];
   const activeKey = TABS.find((t) => t.id === tab).key;
-  const rows = approvalItems[activeKey];
+  const rows = visibleApprovalItems[activeKey];
 
   const switchTab = (next) => {
     setTab(next);
@@ -558,9 +572,9 @@ export default function Approvals() {
     usePagination(visible.length, `${tab}:${JSON.stringify(filters)}`);
   const current = visible.slice(from, to);
 
-  const forYouCount = approvalItems.forYou.length;
-  const othersCount = approvalItems.others.length;
-  const completedCount = approvalItems.completed.length;
+  const forYouCount = visibleApprovalItems.forYou.length;
+  const othersCount = visibleApprovalItems.others.length;
+  const completedCount = visibleApprovalItems.completed.length;
 
   return (
     <div className="flex flex-col gap-5">
@@ -599,7 +613,7 @@ export default function Approvals() {
           >
             {TABS.map((t) => {
               const active = tab === t.id;
-              const count = approvalItems[t.key].length;
+              const count = visibleApprovalItems[t.key].length;
 
               return (
                 <button

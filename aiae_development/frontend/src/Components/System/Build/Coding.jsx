@@ -526,10 +526,10 @@ export default function Coding({
         <span className="text-[11px] text-ink-3">Temporary navigation</span>
         <button
           type="button"
-          onClick={() => navigate(`/systems/${system.id}/plan/enablers`)}
+          onClick={() => navigate(`/systems/${system.id}/plan/tests`)}
           className="btn btn--secondary btn--sm"
         >
-          Open enabler readiness
+          Open test scenarios
         </button>
         <button
           type="button"

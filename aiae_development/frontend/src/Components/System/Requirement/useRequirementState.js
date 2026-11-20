@@ -1,5 +1,9 @@
 import { useCallback, useState } from "react";
-import { requirementDetails } from "../../../data/mockData";
+import {
+  directoryUsers,
+  requirementDetails,
+  requirementGate,
+} from "../../../data/mockData";
 
 /**
  * The Requirements stage is a working session: you review what AIAE drafted,
@@ -32,6 +36,8 @@ const readSession = (systemId) => {
         answerLabel: null,
       })),
       approved: null,
+      /** Who has approved, by gate role. Approved once every role has. */
+      signoffs: {},
     });
   }
 
@@ -281,10 +287,45 @@ export default function useRequirementState(systemId) {
     [update],
   );
 
+  /** One owner approves. When every owner has, the version is approved and locked. */
+  const sign = useCallback(
+    (roleId) =>
+      update((current) => {
+        const signer = requirementGate.signers.find((entry) => entry.id === roleId);
+        if (!signer || current.signoffs[roleId]) return current;
+
+        const by =
+          directoryUsers.find((person) => person.id === signer.personId)?.name ??
+          signer.role;
+        const signoffs = {
+          ...current.signoffs,
+          [roleId]: { by, at: new Date().toISOString() },
+        };
+        const everyone = requirementGate.signers.every((entry) => signoffs[entry.id]);
+
+        return {
+          ...current,
+          signoffs,
+          approved: everyone
+            ? {
+                by: requirementGate.signers
+                  .map((entry) => signoffs[entry.id].by)
+                  .join(" and "),
+                version: requirementDetails.version,
+                at: new Date().toISOString(),
+              }
+            : null,
+        };
+      }),
+    [update],
+  );
+
   return {
     items,
     questions: state.questions,
     approved: state.approved,
+    signoffs: state.signoffs,
+    sign,
     counts,
     percent,
     reviewItem,

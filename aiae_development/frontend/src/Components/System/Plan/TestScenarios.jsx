@@ -4,7 +4,6 @@ import Drawer from "../../../util/Drawer";
 import { CASE_TONE, casesFor } from "../Requirement/testCasesProgress";
 import {
   CaseRun,
-  PlanApprovedBanner,
   PlanGateBar,
   PlanRun,
   useCaseRun,
@@ -31,6 +30,7 @@ export function ScenarioGroup({
   open,
   cases = casesFor(scenario),
   tones = CASE_TONE,
+  issueFor = null,
 }) {
   return (
     <details
@@ -54,6 +54,13 @@ export function ScenarioGroup({
         </span>
       </summary>
 
+      {scenario.data && (
+        <p className="m-0 border-t border-line px-4 py-2 text-[12px] leading-5 text-ink-3">
+          <span className="font-semibold text-ink-2">Test data</span> ·{" "}
+          {scenario.data}. Drawn from Synthetic data.
+        </p>
+      )}
+
       <ul className="m-0 flex list-none flex-col px-4">
         {cases.map((testCase, index) => (
           <li
@@ -74,6 +81,14 @@ export function ScenarioGroup({
                 <strong className="min-w-0 flex-1 text-[13px] leading-5 font-semibold text-ink">
                   {testCase.title}
                 </strong>
+                {issueFor?.(testCase) && (
+                  <span
+                    className="tag shrink-0"
+                    data-tone={issueFor(testCase).kind === "blocked" ? "warning" : "info"}
+                  >
+                    {issueFor(testCase).kind === "blocked" ? "Blocked" : "Adjusted"}
+                  </span>
+                )}
                 <ChevronDownIcon
                   className="h-3.5 w-3.5 shrink-0 text-ink-3 transition-transform duration-150 group-open/case:rotate-180"
                   aria-hidden="true"
@@ -82,6 +97,17 @@ export function ScenarioGroup({
               </summary>
 
               <div className="flex flex-col gap-2 pb-3">
+                {issueFor?.(testCase) && (
+                  <p
+                    className={`m-0 rounded-ctl border px-3 py-2 text-[12px] leading-5 ${
+                      issueFor(testCase).kind === "blocked"
+                        ? "border-warning-200 bg-warning-50 text-warning-700"
+                        : "border-line bg-n-25 text-ink-2"
+                    }`}
+                  >
+                    {issueFor(testCase).text}
+                  </p>
+                )}
                 <div className="flex flex-col gap-1 rounded-ctl border border-line bg-n-25 px-3 py-2.5">
                   <h5 className="eyebrow">Steps to follow</h5>
                   <ol className="m-0 flex list-decimal flex-col gap-1 pl-4">
@@ -257,6 +283,7 @@ export default function TestScenarios({
         </ul>
 
         <PlanGateBar
+          system={system}
           approved={approved}
           onApprove={onApprove}
           onRequestChanges={onRequestChanges}

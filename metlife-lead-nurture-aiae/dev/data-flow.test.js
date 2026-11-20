@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const clone=x=>x===undefined ? undefined : JSON.parse(JSON.stringify(x));
 const libraries={},jobs={};const session={userId:'owner'};
 const A={util:{clone},defineContent:(id,key,c)=>libraries[id]=c,content:s=>libraries[s.market==='IN'?'in-common':'jp-newsletter'],person:id=>['owner','editor','replacement'].includes(id)?{roles:{workspace:['dataOwner']}}:null,
- store:{get:()=>({session})},requirementsModel:{currentCasesApproval:s=>s.casesApproved,sourceChoices:()=>[]},defineStageInit:()=>{},onCheckpoint:()=>{},defineJob:(id,j)=>jobs[id]=j,
+ store:{get:()=>({session})},requirementsModel:{currentCasesApproval:s=>s.casesApproved,currentRequirementsApproval:s=>s.casesApproved,sourceChoices:()=>[]},defineStageInit:()=>{},onCheckpoint:()=>{},defineJob:(id,j)=>jobs[id]=j,
  lifecycle:{setMilestone:()=>{},artifact:(s,id)=>(s.artifacts||[]).find(a=>a.id===id),upsertArtifact:(s,p)=>{s.artifacts=s.artifacts||[];let a=s.artifacts.find(a=>a.id===p.id);if(a)Object.assign(a,p);else s.artifacts.push(a=clone(p));return a;}}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/js/data/data-design.js'),'utf8'),{window:{AIAE:A},Date,console,encodeURIComponent});const M=A.dataDesignModel;
 function contract(type){return {type,precision:'N/A: synthetic text',unit:'N/A: no unit',allowedValues:'Explicit synthetic fixture values',required:'Required',nulls:'hold',empty:'hold',defaultValue:'none',format:'Synthetic documented format',timezone:'N/A: no timezone',conversion:'unchanged',failure:'No output; preserve source and mapping ID',reference:'Synthetic acceptance rules v1',reason:'Synthetic acceptance decision only'};}

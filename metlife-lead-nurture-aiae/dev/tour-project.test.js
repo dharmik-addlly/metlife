@@ -27,9 +27,9 @@ for (const sys of [
   { id: 'saved-japan-project', workspaceId: 'ws-jp-digital-sales' }
 ]) test('Next, Back and chapter jumps preserve ' + sys.id, () => {
   const h = setup(sys), { A } = h;
-  A.tour.goto(h.index('T30D'));
-  A.tour.next(); // Previously jumped from Japan cases into India sources.
-  assert.equal(h.route().params.tourId, 'T31');
+  A.tour.goto(h.index('T35'));
+  A.tour.next(); // Previously jumped between Japan and India projects at a step boundary.
+  assert.equal(h.route().params.tourId, 'T30A');
   assert.equal(h.route().params.sys, sys.id);
   assert.equal(h.route().params.ws, sys.workspaceId);
   A.tour.prev();

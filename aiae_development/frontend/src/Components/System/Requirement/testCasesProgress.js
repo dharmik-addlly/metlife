@@ -1,5 +1,9 @@
 import { createSessionStore } from "../../../util/sessionStore";
-import { testCasesScreen } from "../../../data/mockData";
+import {
+  caseDependencies,
+  scenarioCases,
+  testCasesScreen,
+} from "../../../data/mockData";
 
 const { caseTypes, evidence } = testCasesScreen;
 
@@ -16,6 +20,8 @@ export const testCasesProgress = createSessionStore(() => ({
   drafted: false,
   locked: false,
   lockedAt: null,
+  /** Who has approved, by gate role. The cases lock once every owner has. */
+  signoffs: {},
 }));
 
 export const DRAFT_STEPS = testCasesScreen.draftSteps.length;
@@ -35,18 +41,26 @@ export const CASE_TONE = Object.fromEntries(
 /**
  * The locked POC Test Specification: every scenario gets one case of each type
  * in `testCasesScreen.caseTypes`. The positive case comes straight from the
- * scenario; the others say how they differ from it.
+ * scenario. The other six are written for that scenario in `scenarioCases`; a
+ * scenario without them falls back to the type's general wording.
  */
 export const casesFor = (scenario) =>
-  caseTypes.map((type) => ({
-    id: `TC-${scenario.id}-${type.suffix}`,
-    type: type.id,
-    label: type.label,
-    title: type.title,
-    steps:
-      type.id === "positive"
-        ? [scenario.given, scenario.when]
-        : [type.setup, scenario.when],
-    expected: type.id === "positive" ? scenario.then : type.expected,
-    evidence: evidence[type.id],
-  }));
+  caseTypes.map((type) => {
+    const written = scenarioCases[scenario.id]?.[type.id];
+    const id = `TC-${scenario.id}-${type.suffix}`;
+
+    return {
+      id,
+      type: type.id,
+      label: type.label,
+      title: written?.[0] ?? type.title,
+      steps:
+        type.id === "positive"
+          ? [scenario.given, scenario.when]
+          : [written?.[1] ?? type.setup, scenario.when],
+      expected:
+        type.id === "positive" ? scenario.then : (written?.[2] ?? type.expected),
+      evidence: evidence[type.id],
+      dependsOn: caseDependencies[id] ?? [],
+    };
+  });

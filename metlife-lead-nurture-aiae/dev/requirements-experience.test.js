@@ -185,20 +185,18 @@ test('requirements records the Business Owner sign-off and waits for the Technic
   assert.notEqual(result.prepareJob, 'running');
 });
 
-test('Data stays locked after requirements approval until the QA Lead locks the test cases', () => {
+test('Data opens after requirements approval and the test cases stay locked until the data design is approved', () => {
   const [result] = smoke(9467, `(() => ({
-    loader: !!document.querySelector('.p-data-preparation'),
-    sources: document.querySelectorAll('.p-data-src').length,
     text: document.body.textContent,
     testCases: AIAE.ctx().sys.gates.testCases.status,
-    data: AIAE.ctx().sys.gates.data.status
+    data: AIAE.ctx().sys.gates.data.status,
+    hasCasesTab: [...document.querySelectorAll('.s-viewtabs a, .s-viewtabs button, [role="tab"]')].some(el => /Test cases/i.test(el.textContent))
   }))()`, 'data.html?sys=in-lead-nurturing&view=sources&at=requirements.approved&freeze=1&u=1&returning=1&coach=0');
 
-  assert.equal(result.loader, false);
-  assert.equal(result.sources, 0);
-  assert.match(result.text, /QA Lead/);
+  assert.doesNotMatch(result.text, /waiting for approved (requirements|test cases)/i);
   assert.notEqual(result.testCases, 'approved');
-  assert.equal(result.data, 'locked');
+  assert.notEqual(result.data, 'approved');
+  assert.equal(result.hasCasesTab, true);
 });
 
 test('an ambiguity is answered from the shared conversation and remains in its history', () => {

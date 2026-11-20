@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const clone=x=>x===undefined ? undefined : JSON.parse(JSON.stringify(x));
 const libraries={},jobs={};const session={userId:'owner'};
 const A={util:{clone},defineContent:(id,key,c)=>libraries[id]=c,content:s=>libraries[s.market==='IN'?'in-common':'jp-newsletter'],person:id=>['owner','editor','replacement'].includes(id)?{roles:{workspace:['dataOwner']}}:null,
-  store:{get:()=>({session})},requirementsModel:{currentCasesApproval:s=>s.casesApproved,sourceChoices:()=>[]},defineStageInit:()=>{},onCheckpoint:()=>{},defineJob:(id,j)=>jobs[id]=j,
+  store:{get:()=>({session})},requirementsModel:{currentCasesApproval:s=>s.casesApproved,currentRequirementsApproval:s=>s.casesApproved,sourceChoices:()=>[]},defineStageInit:()=>{},onCheckpoint:()=>{},defineJob:(id,j)=>jobs[id]=j,
   lifecycle:{setMilestone:()=>{},artifact:(s,id)=>(s.artifacts||[]).find(a=>a.id===id),upsertArtifact:(s,p)=>{s.artifacts=s.artifacts||[];let a=s.artifacts.find(a=>a.id===p.id);if(a)Object.assign(a,p);else s.artifacts.push(a=clone(p));return a;},
     canApprove:(s,key,user)=>({ok:true,roleOk:true,role:'dataOwner',reasons:[],pendingRoles:['dataOwner']}),approve:(s,key,o)=>({ok:true,approved:true,pending:[]})}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/js/data/data-design.js'),'utf8'),{window:{AIAE:A},Date,console,encodeURIComponent});const M=A.dataDesignModel;

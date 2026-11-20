@@ -8,18 +8,23 @@ import {
   ChatBubbleLeftRightIcon,
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   CircleStackIcon,
+  ClipboardDocumentIcon,
   ClockIcon,
   CloudIcon,
+  CodeBracketIcon,
   CpuChipIcon,
   DevicePhoneMobileIcon,
   DocumentTextIcon,
   EnvelopeIcon,
   ExclamationTriangleIcon,
+  FolderIcon,
   InformationCircleIcon,
   PhotoIcon,
   KeyIcon,
   LockClosedIcon,
+  LinkIcon,
   MapIcon,
   RectangleGroupIcon,
   ServerIcon,
@@ -47,9 +52,9 @@ import Loader from "../../../util/Loader";
 import {
   architecture,
   componentDetail,
-  enablerStage04Needs,
-  governancePack,
 } from "../../../data/mockData";
+import Drawer from "../../../util/Drawer";
+import { designProgress } from "../../Design/designProgress";
 
 const ICON = { strokeWidth: 1.75 };
 const PRO = { hideAttribution: true };
@@ -674,6 +679,20 @@ export default function Architecture({
   const [litId, setLitId] = useState(null);
   const [openPart, setOpenPart] = useState(null);
   const [fullScreen, setFullScreen] = useState(false);
+  const [accessDrawerOpen, setAccessDrawerOpen] = useState(false);
+  const architectureProgress = designProgress.use(system.id);
+  const reviewed = Boolean(architectureProgress.approved);
+
+  /* A design review confirmation, not a lifecycle gate: G7 is signed later at
+     Plan and G8 at the prototype. This only records that the review was seen. */
+  const confirmReview = () => {
+    designProgress.write(system.id, (current) => ({
+      ...current,
+      approved: true,
+      reviewedAt: Date.now(),
+    }));
+    onApprove?.();
+  };
 
   useEffect(() => {
     if (!drawing) return undefined;
@@ -914,6 +933,14 @@ export default function Architecture({
               <ArrowsPointingOutIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               Full screen
             </button>
+            <button
+              type="button"
+              onClick={() => setAccessDrawerOpen(true)}
+              className="btn btn--secondary btn--sm"
+            >
+              <KeyIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Access request notes
+            </button>
           </div>
         </div>
 
@@ -934,97 +961,92 @@ export default function Architecture({
           />
         </div>
 
-        <section className="grid grid-cols-1 gap-x-8 gap-y-5 border-t border-line px-5 py-5 sm:px-6 lg:grid-cols-2">
-          <div>
-            <h3 className="text-[14px] leading-5 font-semibold text-ink">
-              Enabler specification
-            </h3>
-            <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
-              The exact access this architecture needs.{" "}
-              {approved
-                ? "Written to Enabler readiness for MetLife to raise."
-                : "Approving writes these rows to Enabler readiness."}
-            </p>
-            <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
-              {enablerStage04Needs.map((need) => (
-                <li key={need.id} className="flex items-start justify-between gap-3 rounded-ctl border border-line px-3 py-2">
-                  <span className="min-w-0">
-                    <span className="block text-[13px] leading-5 font-medium text-ink">{need.title}</span>
-                    <span className="block text-[12px] leading-4 text-ink-3">{need.summary}</span>
-                  </span>
-                  <span className="tag shrink-0" data-tone={approved ? "success" : undefined}>
-                    {approved ? "In 00a" : "Pending"}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+        <ArchitectureSummary viewId={viewId} />
 
-          <div>
-            <h3 className="text-[14px] leading-5 font-semibold text-ink">
-              Governance support pack
-            </h3>
-            <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
-              Material for MetLife's registration and AI ARB. AIAE prepares it;
-              MetLife submits and decides.
-            </p>
-            <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
-              {governancePack.map((item) => (
-                <li key={item.id} className="flex items-start justify-between gap-3 rounded-ctl border border-line px-3 py-2">
-                  <span className="min-w-0">
-                    <span className="block text-[13px] leading-5 font-medium text-ink">{item.title}</span>
-                    <span className="block text-[12px] leading-4 text-ink-3">{item.detail}</span>
-                  </span>
-                  <span className="tag shrink-0">Prepared · not approved</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
+        <AccessRequirements approved={approved} onOpenRequests={() => setAccessDrawerOpen(true)} />
 
-        <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <p className="text-[13px] leading-5 font-semibold text-ink">
-              Architecture approval · Version {architecture.version}
-            </p>
-            <p className="mt-0.5 max-w-[520px] text-[13px] leading-5 text-ink-3">
-              Review System, Infrastructure, and AI architecture, then approve to
-              continue.
-            </p>
-          </div>
+        <AiLimitsPanel approved={approved} />
 
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            {!approved ? (
-              <>
-                <button
-                  type="button"
-                  onClick={onRequestChanges}
-                  className="btn btn--secondary"
+        <div className="border-t border-line bg-n-25 p-4 sm:p-6">
+          <section
+            id="architecture-review"
+            aria-labelledby="architecture-review-title"
+            className="scroll-mt-28 overflow-hidden rounded-card border border-line bg-surface shadow-sm"
+          >
+            <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-line bg-n-25 px-5 py-4 sm:px-6">
+              <div className="min-w-0 flex-[1_1_20rem]">
+                <p className="eyebrow">Design review · not a lifecycle gate</p>
+                <h2
+                  id="architecture-review-title"
+                  className="mt-1 text-[18px] leading-6 font-semibold text-ink"
                 >
-                  <ChatBubbleLeftRightIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                  Request changes
-                </button>
-                <button
-                  type="button"
-                  onClick={onApprove}
-                  className="btn btn--approve"
-                >
-                  <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-                  Approve Architecture
-                </button>
-              </>
-            ) : (
-              <button type="button" onClick={onContinue} className="btn btn--primary">
-                Continue to Prototype &amp; Versions
-                <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              </button>
-            )}
-          </div>
-        </footer>
+                  {reviewed
+                    ? `Architecture ${architecture.version} reviewed`
+                    : "Confirm the architecture review"}
+                </h2>
+                <p className="mt-1 max-w-[620px] text-[13px] leading-5 text-ink-3">
+                  {reviewed
+                    ? "This exact architecture version is marked as reviewed. Continue to Prototype & Versions. The G7 plan approval and G8 prototype approval are still separately required."
+                    : "The Solution Architect and Security Owner have reviewed the system, infrastructure and AI architecture. Marking it reviewed opens the prototype; it does not replace G7 or G8."}
+                </p>
+              </div>
+              <span className="tag shrink-0" data-tone={reviewed ? "success" : "warning"}>
+                {reviewed ? "Reviewed" : "Review pending"}
+              </span>
+            </header>
+
+            <div className="px-5 py-5 sm:px-6">
+              <p className="eyebrow">What the review covered</p>
+              <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0 text-[13px] leading-5 text-ink-2">
+                {[
+                  "System architecture: components, data flows and security controls",
+                  "Infrastructure architecture: hosting, networking, secrets and observability",
+                  "AI architecture: MetIQ, LangGraph, RAG, guardrails and tracing",
+                  "Access requirements and AI limits prepared for MetLife review",
+                ].map((line) => (
+                  <li key={line} className="flex gap-2">
+                    <CheckIcon
+                      className="mt-0.5 h-4 w-4 shrink-0 text-success-600"
+                      aria-hidden="true"
+                      {...ICON}
+                    />
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-n-25 px-5 py-3.5 sm:px-6">
+              {reviewed ? (
+                <>
+                  <p className="text-[13px] leading-5 text-ink-2">
+                    The review is recorded for this version. G7 still needs
+                    Business Owner and Technical Owner approval at Plan.
+                  </p>
+                  <button type="button" onClick={onContinue} className="btn btn--primary">
+                    Continue to Prototype &amp; Versions
+                    <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="max-w-[460px] text-[12px] leading-5 text-ink-3">
+                    Not right yet? Ask for changes and AIAE revises the architecture for review again.
+                  </p>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={onRequestChanges} className="btn btn--secondary">
+                      <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                      Request changes
+                    </button>
+                    <button type="button" onClick={confirmReview} className="btn btn--primary">
+                      Mark architecture reviewed
+                    </button>
+                  </div>
+                </>
+              )}
+            </footer>
+          </section>
+        </div>
       </article>
 
       {fullScreen && (
@@ -1043,7 +1065,7 @@ export default function Architecture({
               <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               Back
             </button>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <p className="truncate text-[14px] leading-5 font-semibold text-ink">
                 Architecture · {view.title}
               </p>
@@ -1070,6 +1092,308 @@ export default function Architecture({
           />
         </div>
       )}
+
+      {accessDrawerOpen && (
+        <AccessRequestDrawer onClose={() => setAccessDrawerOpen(false)} />
+      )}
     </div>
+  );
+}
+
+const ARCHITECTURE_SUMMARY = {
+  system: [
+    ["sparkles", "MetIQ LLM and LangGraph", "Proposed MetIQ and LangGraph routes support drafting and review. Confirm the approved endpoint, model and permitted inputs before execution."],
+    ["document", "Approved evidence only", "AIAE retrieves approved system documents and keeps generated statements linked to their sources."],
+    ["shield", "AI guardrails", "Input sanitisation, prompt-injection screening, and PII redaction protect model requests and responses."],
+    ["chart", "LangSmith traces", "Prompts, tool calls, outputs, latency, and failures are traced for review and support."],
+  ],
+  infrastructure: [
+    ["server", "Application and API", "Deployed in the India region with separate sandbox, user testing, and pilot environments."],
+    ["database", "Data and documents", "Azure SQL and encrypted document storage keep system data and uploaded files in India."],
+    ["key", "Identity and secrets", "Microsoft Entra ID controls access. Azure Key Vault stores credentials and connection secrets."],
+    ["chart", "Monitoring", "Azure Monitor and Application Insights collect logs, metrics, and traces."],
+    ["document", "Build and deployment", "JFrog stores approved packages. Infrastructure is created consistently in each environment."],
+    ["shield", "Network controls", "Private endpoints and controlled outbound connections restrict access to approved services."],
+  ],
+  ai: [
+    ["sparkles", "MetIQ LLM and LangGraph orchestration", "Approved MetIQ and LangGraph routes support drafting and review. All production rules remain deterministic."],
+    ["document", "RAG retrieval with grounded evidence", "The retriever fetches only approved system documents and links every statement to its source."],
+    ["shield", "Safety, PII redaction, and guardrails", "Input sanitisation and prompt-injection screening run before the model. PII is masked before context is sent."],
+    ["users", "Human-in-the-loop gate", "Review priority routes and human handoff conditions. Supplied legacy scores remain unchanged."],
+    ["chart", "LangSmith observability", "Prompts, tool calls, model outputs, latency, and failures are traced for review."],
+    ["clock", "Evaluation approach", "Grounding, PII, consent, and repeatability checks block a failed step and return it for review."],
+  ],
+};
+
+const SUMMARY_ICON = {
+  sparkles: CpuChipIcon,
+  document: DocumentTextIcon,
+  shield: ShieldCheckIcon,
+  chart: CpuChipIcon,
+  server: ServerIcon,
+  database: CircleStackIcon,
+  key: KeyIcon,
+  users: UserGroupIcon,
+  clock: ClockIcon,
+};
+
+function ArchitectureSummary({ viewId }) {
+  const rows = ARCHITECTURE_SUMMARY[viewId] ?? ARCHITECTURE_SUMMARY.system;
+  const heading = viewId === "ai" ? "AI architecture" : viewId === "infrastructure" ? "Infrastructure architecture" : "AI-assisted delivery";
+  const copy = viewId === "ai"
+    ? "How MetIQ, LangGraph, and the RAG pipeline work together. Production lead routing, consent checks, and priority scoring remain rule-based."
+    : viewId === "infrastructure"
+      ? "Where this system runs, how it is deployed, and how operational data and services are protected."
+      : "AIAE uses AI to draft and review this system from approved evidence. Production lead routing and priority scoring remain rule-based.";
+
+  return (
+    <section className="border-t border-line px-5 py-5 sm:px-6">
+      <div className="flex items-start gap-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-card bg-ai-50 text-ai-700">
+          {viewId === "ai" ? <CpuChipIcon className="h-5 w-5" {...ICON} /> : <RectangleGroupIcon className="h-5 w-5" {...ICON} />}
+        </span>
+        <div>
+          <h3 className="text-[15px] leading-5 font-semibold text-ink">{heading}</h3>
+          <p className="mt-1 max-w-[760px] text-[13px] leading-5 text-ink-2">{copy}</p>
+        </div>
+      </div>
+      <div className="mt-4 grid border-t border-line sm:grid-cols-2">
+        {rows.map(([iconKey, title, detail]) => {
+          const Icon = SUMMARY_ICON[iconKey] ?? InformationCircleIcon;
+          return (
+            <div key={title} className="flex gap-2 border-b border-line py-3 pr-3 sm:[&:nth-child(odd)]:border-r sm:[&:nth-child(odd)]:mr-3">
+              <Icon className="mt-0.5 h-4 w-4 shrink-0 text-ai-700" {...ICON} />
+              <div>
+                <p className="text-[13px] leading-5 font-semibold text-ink">{title}</p>
+                <p className="mt-0.5 text-[12px] leading-5 text-ink-2">{detail}</p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function AccessRequirements({ approved, onOpenRequests }) {
+  const rows = [
+    ["Repository and branch access", "Repository Owner", "01c Baseline", "Approval details needed"],
+    ["Azure Pipelines and approved runner", "DevSecOps", "06b Preview", "Approval details needed"],
+    ["Azure Container Registry", "Cloud / IT", "06b Preview", "Approval details needed"],
+    ["Preview reviewer Entra group", "Identity Owner", "06c Preview review", "Approval details needed"],
+  ];
+  return (
+    <section className="mx-5 mb-5 rounded-card border border-line bg-n-25 p-4 sm:mx-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-card bg-ai-50 text-ai-700"><KeyIcon className="h-5 w-5" {...ICON} /></span>
+          <div>
+            <h3 className="text-[15px] leading-5 font-semibold text-ink">Access requirements</h3>
+            <p className="mt-1 text-[12px] leading-5 text-ink-2">Review the owner, permitted scope and request notes for supporting services.</p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="tag" data-tone={approved ? "success" : undefined}>{approved ? "Register accepted" : "Register pending"}</span>
+          <button type="button" onClick={onOpenRequests} className="btn btn--secondary btn--sm"><KeyIcon className="h-4 w-4" {...ICON} />Access request notes</button>
+        </div>
+      </div>
+      <div className="mt-3 overflow-x-auto rounded-ctl border border-line bg-surface">
+        <table className="w-full min-w-[680px] border-collapse text-[12px]">
+          <thead><tr className="border-b border-line text-left text-ink-3"><th className="px-3 py-2 font-semibold">Access</th><th className="px-3 py-2 font-semibold">Owner</th><th className="px-3 py-2 font-semibold">First needed</th><th className="px-3 py-2 font-semibold">Status</th></tr></thead>
+          <tbody>{rows.map((row) => <tr key={row[0]} className="border-b border-line last:border-b-0"><th className="px-3 py-2 text-left font-medium text-ink">{row[0]}</th><td className="px-3 py-2 text-ink-2">{row[1]}</td><td className="px-3 py-2 text-ink-2">{row[2]}</td><td className="px-3 py-2"><span className="tag">{row[3]}</span></td></tr>)}</tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function AiLimitsPanel({ approved }) {
+  const fields = [
+    ["Tokens per day", "2,000,000", "tokens"],
+    ["Cost ceiling per day", "30,000", "INR"],
+    ["Timeout per call", "30", "seconds"],
+    ["Retries per call", "2", "retries"],
+  ];
+  return (
+    <section className="mx-5 mb-5 rounded-card border border-line bg-surface p-4 sm:mx-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div><h3 className="text-[15px] leading-5 font-semibold text-ink">AI limits</h3><p className="mt-1 text-[12px] leading-5 text-ink-2">Part of the AI architecture approval. Agents cannot run past these limits.</p></div>
+        <span className="tag shrink-0" data-tone={approved ? "success" : "ai"}>{approved ? "Reviewed for this version" : "Review required"}</span>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {fields.map(([label, value, unit]) => <div key={label} className="rounded-ctl border border-line bg-n-25 px-3 py-2"><p className="text-[11px] font-semibold text-ink-3">{label}</p><p className="mt-1 text-[14px] font-semibold text-ink">{value} <span className="text-[11px] font-normal text-ink-3">{unit}</span></p></div>)}
+      </div>
+      <div className="mt-3 rounded-ctl border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] leading-5 text-warning-700">
+        <strong>Failure policy:</strong> Hold the lead, never send an unreviewed message, and alert the system owner.
+      </div>
+      <p className="mt-3 text-[12px] leading-5 text-ink-2"><strong className="font-semibold">System MetIQ consumer needed.</strong> Allow at least 7 days; it requires a separate consumer, certificate and Key Vault credential.</p>
+    </section>
+  );
+}
+
+const ACCESS_REQUESTS = [
+  {
+    id: "source",
+    number: "01",
+    title: "Source and repository baseline",
+    shortTitle: "Source & repository",
+    description: "Approved source baseline and working branch.",
+    owner: "MetLife IT / Repository Owner",
+    route: "MetLife source and repository support",
+    needed: "Before AIAE reads the approved source baseline",
+    icon: FolderIcon,
+    text: "Grant scoped read access to the approved lead nurturing source repositories and write access only to the AIAE working branch. Provide the repository URL, branch, approved source inventory, named identity, scope and expiry. Do not grant main-branch write or production access.",
+  },
+  {
+    id: "tools",
+    number: "02",
+    title: "Engineering tools and pipeline",
+    shortTitle: "Engineering tools",
+    description: "Build, quality checks and dependency access.",
+    owner: "MetLife IT / DevSecOps",
+    route: "MetLife DevSecOps support",
+    needed: "Before the linked build, scan or preview task",
+    icon: CodeBracketIcon,
+    text: "Grant this POC scoped approved runner and pipeline, SonarQube, Veracode, container scan and JFrog profiles. Identify the named service identity, approved quality profiles, permitted repository and branch, evidence of grants and expiry. No production deployment.",
+  },
+  {
+    id: "dev",
+    number: "03",
+    title: "India development environment",
+    shortTitle: "Development environment",
+    description: "Runtime, registry and private network.",
+    owner: "MetLife IT / Cloud and Network",
+    route: "MetLife cloud and network support",
+    needed: "Before the deployed preview build",
+    icon: CloudIcon,
+    text: "Provide approved India development capacity, scoped registry push/pull and private network/DNS routes for this POC preview. Supply the approved environment, endpoint, named identity, scope, expiry and grant evidence. No SIT, UAT or production access for AIAE.",
+  },
+  {
+    id: "reviewers",
+    number: "04",
+    title: "Preview reviewer access",
+    shortTitle: "Reviewer access",
+    description: "Named reviewers for the application preview.",
+    owner: "MetLife IT / Identity Owner",
+    route: "MetLife identity support",
+    needed: "Before MetLife reviews the deployed preview",
+    icon: UserGroupIcon,
+    text: "Create or grant the Entra group for named MetLife business reviewers of this POC preview only. Confirm the group, reviewer list, preview URL scope, grant evidence and expiry.",
+  },
+  {
+    id: "integration",
+    number: "05",
+    title: "System integrations",
+    shortTitle: "System integrations",
+    description: "Approved APIs and separate model access.",
+    owner: "MetLife IT / MetIQ and data owners",
+    route: "MetLife integration and data support",
+    needed: "Before the linked system integration task",
+    icon: LinkIcon,
+    text: "Provide the separate lead nurturing system MetIQ consumer, certificate and Key Vault credential, regional sample-data store, and approved system SSO/TLS scope. Allow at least seven days for MetIQ. Never paste secrets into AIAE.",
+  },
+  {
+    id: "security",
+    number: "06",
+    title: "Runtime security profile",
+    shortTitle: "Runtime security",
+    description: "Identity, certificates and security controls.",
+    owner: "MetLife IT / Security",
+    route: "MetLife security support",
+    needed: "Before the linked runtime-security task",
+    icon: ShieldCheckIcon,
+    text: "Provide the approved runtime security profile and coverage for the lead nurturing system, with named identity, scope, expiry and verification evidence.",
+  },
+];
+
+function AccessRequestDrawer({ onClose }) {
+  const [selectedId, setSelectedId] = useState("source");
+  const [copied, setCopied] = useState(false);
+  const selected = ACCESS_REQUESTS.find((request) => request.id === selectedId) ?? ACCESS_REQUESTS[0];
+  const SelectedIcon = selected.icon;
+
+  const copyText = async () => {
+    try {
+      await navigator.clipboard.writeText(selected.text);
+    } catch {
+      const textarea = document.querySelector("#access-request-text");
+      textarea?.focus();
+      textarea?.select();
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <Drawer
+      title="Access request notes"
+      description="Supporting notes for MetLife IT"
+      onClose={onClose}
+      width={820}
+      bodyClassName="!px-0 !py-0"
+    >
+      <div className="grid h-full min-h-[620px] lg:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className="border-b border-line bg-n-25 p-4 lg:border-r lg:border-b-0">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="eyebrow">Request library</p>
+              <h3 className="mt-1 text-[15px] leading-5 font-semibold text-ink">Choose an access need</h3>
+            </div>
+            <span className="tag">{ACCESS_REQUESTS.length}</span>
+          </div>
+          <div className="mt-3 space-y-1.5">
+            {ACCESS_REQUESTS.map((request) => {
+              const Icon = request.icon;
+              const active = selected.id === request.id;
+              return (
+                <button
+                  key={request.id}
+                  type="button"
+                  onClick={() => setSelectedId(request.id)}
+                  aria-pressed={active}
+                  className={`flex w-full items-center gap-3 rounded-card border px-3 py-3 text-left transition-colors ${active ? "border-ai-500 bg-ai-50/70" : "border-transparent bg-surface hover:border-line"}`}
+                >
+                  <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-ctl ${active ? "bg-ai-100 text-ai-700" : "bg-n-100 text-ink-3"}`}><Icon className="h-4 w-4" {...ICON} /></span>
+                  <span className="min-w-0 flex-1"><span className="block text-[13px] font-semibold text-ink">{request.shortTitle}</span><span className="mt-0.5 block text-[11px] leading-4 text-ink-3">{request.description}</span></span>
+                  <ChevronRightIcon className="h-4 w-4 shrink-0 text-ink-3" {...ICON} />
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        <section className="flex min-w-0 flex-col p-5 sm:p-6">
+          <header className="flex items-start justify-between gap-4">
+            <div>
+              <p className="eyebrow">Request {selected.number} / 06</p>
+              <h3 className="mt-1 text-[18px] leading-6 font-semibold text-ink">{selected.title}</h3>
+            </div>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-card border border-line bg-n-25 text-ai-700"><SelectedIcon className="h-5 w-5" {...ICON} /></span>
+          </header>
+
+          <dl className="mt-5 grid gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-2">
+            <div className="bg-surface px-4 py-3"><dt className="eyebrow">Request owner</dt><dd className="mt-1 text-[13px] font-medium text-ink">{selected.owner}</dd></div>
+            <div className="bg-surface px-4 py-3"><dt className="eyebrow">Support route</dt><dd className="mt-1 text-[13px] font-medium text-ink">{selected.route}</dd></div>
+            <div className="bg-surface px-4 py-3 sm:col-span-2"><dt className="eyebrow">Needed before</dt><dd className="mt-1 text-[13px] font-medium text-ink">{selected.needed}</dd></div>
+          </dl>
+
+          <div className="mt-5">
+            <div className="mb-2 flex items-center justify-between"><label htmlFor="access-request-text" className="text-[13px] font-semibold text-ink">Prepared request text</label><span className="text-[11px] text-ink-3">Ready to copy</span></div>
+            <textarea id="access-request-text" readOnly value={selected.text} rows={7} className="w-full resize-none rounded-card border border-line bg-surface px-3 py-3 text-[13px] leading-5 text-ink-2" />
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <p className="flex items-center gap-1.5 text-[11px] text-ink-3"><DocumentTextIcon className="h-3.5 w-3.5" {...ICON} />Review the scope before submission.</p>
+              <button type="button" onClick={copyText} className="btn btn--primary btn--sm"><ClipboardDocumentIcon className="h-4 w-4" {...ICON} />{copied ? "Copied" : "Copy request text"}</button>
+            </div>
+          </div>
+
+          <div className="mt-auto pt-5">
+            <div className="flex items-start gap-3 rounded-card border border-line bg-n-25 px-4 py-3">
+              <UserGroupIcon className="mt-0.5 h-5 w-5 shrink-0 text-ai-700" {...ICON} />
+              <div><p className="text-[13px] font-semibold text-ink">MetLife IT submits and confirms access</p><p className="mt-0.5 text-[12px] leading-5 text-ink-2">Use MetLife's support process. Keep the approval reference with the linked work.</p></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </Drawer>
   );
 }

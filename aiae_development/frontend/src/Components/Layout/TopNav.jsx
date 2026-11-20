@@ -32,6 +32,7 @@ import {
   systems,
   workspace,
 } from "../../data/mockData";
+import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import Dropdown from "../../util/Dropdown";
 import GlobalSearch from "../../util/GlobalSearch";
 import ThemeToggle from "../../util/ThemeToggle";
@@ -356,7 +357,9 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
   const { theme: mode, setTheme: setMode } = useLightDark();
   // On the boards pages the switcher changes the board project instead of
   // pulling the reader into the system, so a system stays in its place there.
-  const onBoards = pathname === "/boards" || pathname.startsWith("/boards/");
+  const onBoards =
+    AZURE_BOARDS_ENABLED &&
+    (pathname === "/boards" || pathname.startsWith("/boards/"));
   const currentSystem = systems.find((item) => item.id === systemId);
   const systemLabel = currentSystem
     ? currentSystem.name
