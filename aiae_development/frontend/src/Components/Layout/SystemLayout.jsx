@@ -7,6 +7,7 @@ import { SidebarToggle } from "./Sidebar";
 import ClarificationQuestions from "../System/Context/ClarificationQuestions";
 import Understanding from "../System/Context/Understanding";
 import ContextPackage from "../System/Context/ContextPackage";
+import { useToast } from "../ToastNotifications";
 import RequirementReview from "../System/Requirement/RequirementReview";
 import useRequirementState, {
   currentDecisions,
@@ -28,7 +29,7 @@ import FilesPanel from "../System/FilesPanel";
 import FilePreview from "../System/FilePreview";
 import ConversationPanel from "../System/ConversationPanel";
 import ConversationHistory from "../System/ConversationHistory";
-import Toast from "../../util/Toast";
+
 import PageLoader from "../../util/PageLoader";
 import { contextProgress } from "../System/Context/contextProgress";
 import { useDevMode } from "../../hooks/useDevMode";
@@ -131,6 +132,7 @@ export default function SystemLayout() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [panel, setPanel] = useState(null);
   const [toast, setToast] = useState(null);
+  const { notifyScenario } = useToast();
   const { on: devMode } = useDevMode();
   const requirements = useRequirementState(systemId);
   const repository = repositoryProgress.use(systemId);
@@ -249,12 +251,7 @@ export default function SystemLayout() {
       approved: true,
     }));
     finishView("package");
-    setToast({
-      tone: "success",
-      title: "Context Package approved!",
-      text: "Preparing requirements from the approved package…",
-    });
-    setTimeout(() => setToast(null), 6000);
+    notifyScenario("context_approved", { detail: "Preparing requirements from the approved package…" });
   }, [systemId, finishView]);
 
   const system = systems.find((item) => item.id === systemId);
@@ -1096,14 +1093,6 @@ export default function SystemLayout() {
         </main>
       </div>
 
-      {toast && (
-        <Toast
-          tone={toast.tone}
-          title={toast.title}
-          text={toast.text}
-          onClose={() => setToast(null)}
-        />
-      )}
 
       {panel?.kind === "files" && (
         <FilesPanel

@@ -13,6 +13,7 @@ import Collapse from "../../../util/Collapse";
 import { contextProgress } from "./contextProgress";
 import Dropdown from "../../../util/Dropdown";
 import { collectItems, isRecorded, personName } from "./pendingItems";
+import { useToast } from "../../ToastNotifications";
 
 const ICON = { strokeWidth: 1.75 };
 const CATEGORY_TONE = {
@@ -43,7 +44,7 @@ export default function Understanding({
   const recordedCount = allPending.filter((item) => isRecorded(pending[item.id])).length;
   const selectedTopic = topics.find((topic) => topic.id === active) ?? topics[0];
   const selectedIndex = topics.findIndex((topic) => topic.id === selectedTopic?.id);
-
+  const { notifyScenario } = useToast();
   const jumpTo = (id) => {
     setView("understanding");
     setActive(id);

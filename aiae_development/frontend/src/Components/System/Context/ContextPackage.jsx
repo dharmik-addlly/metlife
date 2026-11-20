@@ -219,7 +219,7 @@ export default function ContextPackage({
           onStop={() => setDrafting(false)}
         />
 
-        {noticeOpen && <Notice onClose={() => setNoticeOpen(false)} />}
+
       </div>
     );
   }
@@ -1076,36 +1076,4 @@ function LeadFlow({ section }) {
   );
 }
 
-/** What the agent is doing, and what is left to do. */
-function Notice({ onClose }) {
-  return (
-    <aside className="fixed right-4 bottom-4 z-[60] w-[300px] rounded-card border border-line bg-surface p-4 shadow-lg">
-      <div className="flex items-start gap-2.5">
-        <SparklesIcon
-          className="mt-0.5 h-4 w-4 shrink-0 text-ai-600"
-          aria-hidden="true"
-          {...ICON}
-        />
 
-        <div className="min-w-0 flex-1">
-          <p className="text-[13px] leading-5 font-semibold text-ink">
-            Drafting Context Package
-          </p>
-          <p className="mt-0.5 text-[12px] leading-4 text-ink-3">
-            Discovery agent is assembling the executive documents from your
-            sources and understanding.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Dismiss"
-          className="-mt-1 -mr-1 shrink-0 text-ink-3 transition-colors duration-150 hover:text-ink"
-        >
-          <XMarkIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-        </button>
-      </div>
-    </aside>
-  );
-}

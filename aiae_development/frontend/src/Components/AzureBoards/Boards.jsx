@@ -30,7 +30,7 @@ import FilterBar from "../../util/FilterBar";
 import Dropdown from "../../util/Dropdown";
 import Drawer from "../../util/Drawer";
 import Dialog from "../../util/Dialog";
-import Toast from "../../util/Toast";
+
 import Backlog from "./Backlog";
 import Sprints from "./Sprints";
 import Reports from "./Reports";
@@ -789,7 +789,7 @@ function Boards({ project: projectProp, moduleProgress = {}, systemId }) {
       {selectedTask?.source === "metlife" && <EnablerItemDrawer task={selectedTask} onClose={() => setSelectedTask(null)} systemId={systemId} />}
       {selectedTask && selectedTask.source !== "metlife" && <TaskDrawer task={selectedTask} members={boardMembers} onClose={() => setSelectedTask(null)} onSave={saveTask} onDelete={deleteTask} />}
       {newTaskOpen && <NewTaskDialog members={boardMembers} onClose={() => setNewTaskOpen(false)} onCreate={createTask} />}
-      {toast && <Toast tone="success" title={toast} onClose={() => setToast("")} />}
+
     </div>
   );
 }
