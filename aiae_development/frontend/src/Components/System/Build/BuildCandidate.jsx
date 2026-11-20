@@ -14,11 +14,9 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ClockIcon,
-  CodeBracketIcon,
   InformationCircleIcon,
   LockClosedIcon,
   ShieldCheckIcon,
-  UserIcon,
 } from "@heroicons/react/24/outline";
 import { buildCandidateWorkspace, buildPlan } from "../../../data/mockData";
 import Dialog from "../../../util/Dialog";
@@ -96,45 +94,25 @@ function TaskRow({ task, index, expanded, onToggle }) {
         type="button"
         aria-expanded={expanded}
         onClick={onToggle}
-        className="flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-n-25 sm:px-5"
+        className="flex w-full flex-col gap-2 px-4 py-3 text-left transition-colors duration-150 hover:bg-n-25 sm:px-5 lg:grid lg:grid-cols-[minmax(0,2fr)_110px_120px_130px_20px] lg:items-center lg:gap-3"
       >
-        <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-ctl bg-n-100 text-[11px] font-semibold text-ink-2 tabular-nums">
-          {String(index + 1).padStart(2, "0")}
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-ctl bg-n-100 text-[11px] font-semibold text-ink-2 tabular-nums">{String(index + 1).padStart(2, "0")}</span>
+          <span className="min-w-0">
+            <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <code className="font-mono text-[11px] text-ink-3">{task.id}</code>
+              <strong className="text-[13px] font-semibold leading-5 text-ink">{task.title}</strong>
+            </span>
+            <span className="block text-[12px] leading-5 text-ink-3">{task.description}</span>
+          </span>
+          <ChevronDownIcon className={`ml-auto h-4 w-4 shrink-0 text-ink-3 lg:hidden ${expanded ? "rotate-180" : ""}`} aria-hidden="true" {...ICON} />
         </span>
-
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <code className="font-mono text-[11px] text-ink-3">{task.id}</code>
-            <strong className="text-[13px] leading-5 font-semibold text-ink">
-              {task.title}
-            </strong>
-          </span>
-          <span className="mt-1 block text-[12px] leading-5 text-ink-2">
-            {task.description}
-          </span>
-          <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-4 text-ink-3">
-            <span className="inline-flex items-center gap-1">
-              <UserIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
-              {task.owner}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <CodeBracketIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
-              {task.deps.length ? `After ${task.deps.join(", ")}` : "No dependency"}
-            </span>
-            <span>{task.files.length} permitted files</span>
-            <span className={task.changes ? "text-blue-700" : ""}>
-              {task.changes ? `${task.changes} proposed` : "No patch recorded"}
-            </span>
-          </span>
+        <span className="flex flex-wrap gap-x-4 gap-y-1 pl-8 text-[12px] text-ink-2 lg:contents">
+          <span className="whitespace-nowrap">{task.owner}</span>
+          <span>{task.files.length} permitted</span>
+          <span className={task.changes ? "font-medium text-blue-700" : "text-ink-3"}>{task.changes ? `${task.changes} proposed` : "No patch"}</span>
         </span>
-
-        <ChevronDownIcon
-          className={`mt-1 h-4 w-4 shrink-0 text-ink-3 transition-transform duration-150 ${
-            expanded ? "rotate-180" : ""
-          }`}
-          aria-hidden="true"
-          {...ICON}
-        />
+        <ChevronDownIcon className={`hidden h-4 w-4 text-ink-3 transition-transform lg:block ${expanded ? "rotate-180" : ""}`} aria-hidden="true" {...ICON} />
       </button>
 
       {expanded && (
@@ -229,28 +207,6 @@ export default function BuildCandidate({ system }) {
     setNotice("Candidate manifest exported locally. No code was executed.");
   };
 
-  const steps = [
-    {
-      label: "Record source snapshots",
-      body: "Each permitted file is bound to the approved baseline.",
-      done: true,
-    },
-    {
-      label: "Propose exact changes",
-      body: "Add, modify or delete only files named by the Plan task.",
-      done: true,
-    },
-    {
-      label: "Pass development checks",
-      body: "Mock check results are attached to this exact candidate version.",
-      done: candidate.checks.length > 0,
-    },
-    {
-      label: "Review this candidate",
-      body: "The Technical Owner and QA Lead approve this exact version.",
-      done: approved,
-    },
-  ];
 
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
@@ -309,337 +265,147 @@ export default function BuildCandidate({ system }) {
         </dl>
       </section>
 
-      <section className="banner" data-tone="warning" role="status">
-        <ShieldCheckIcon className="h-5 w-5 shrink-0 text-warning-700" aria-hidden="true" {...ICON} />
-        <div>
-          <p className="text-[13px] font-semibold text-ink">
-            Candidate, check results and approvals are UI fixtures
-          </p>
-          <p className="mt-1 text-[12px] leading-5 text-ink-2">
-            Coding is not a separate tab in this flow. The panel below shows how
-            this mock candidate is prepared locally; What Changed shows the recorded
-            diff. No repository writes, external calls, CI scans, database changes
-            or deployment are performed.
-          </p>
-        </div>
-        <span className="tag ml-auto shrink-0" data-tone="warning">
-          UI mock
-        </span>
+      {/* A short, persistent disclosure: local fixture, not executed code. */}
+      <section className="flex flex-wrap items-start gap-2 rounded-card border border-line bg-n-25 px-4 py-3 sm:px-5" role="status">
+        <InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-primary-ink" aria-hidden="true" {...ICON} />
+        <p className="min-w-0 flex-1 text-[12px] leading-5 text-ink-2">
+          <strong className="font-semibold text-ink">UI fixture only.</strong> Candidate preparation, checks and approval records are mock data. No source repository is read or written, no code is executed, and no CI, database or deployment actions occur here.
+        </p>
+        <span className="tag shrink-0" data-tone="info">Mock workspace</span>
       </section>
 
-      <section className="card px-4 py-4 sm:px-5" aria-label="Candidate preparation">
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="eyebrow">LOCAL PREPARATION</p>
-            <h3 className="mt-1 text-[15px] leading-6 font-semibold text-ink">
-              Candidate preparation
-            </h3>
-            <p className="mt-1 max-w-[760px] text-[12px] leading-5 text-ink-2">
-              A local walkthrough of the steps that assemble this candidate. It is
-              not a coding run and nothing is executed or written.
-            </p>
+      {/* Preparation, build readiness, and attached mock checks share one status surface. */}
+      <section className="card overflow-hidden" aria-label="Candidate status">
+        <header className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="min-w-0">
+            <p className="eyebrow">CANDIDATE STATUS · LOCAL PREPARATION</p>
+            <h3 className="mt-1 text-[16px] leading-6 font-semibold text-ink">Preparation & readiness</h3>
+            <p className="mt-1 text-[12px] leading-5 text-ink-2">The candidate can be inspected locally. Real execution requires an isolated runner, access and preview approval.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className="tag"
-              data-tone={preparationDone ? "success" : "info"}
-            >
-              {preparationDone
-                ? "Ready for review"
-                : `Step ${preparationStep + 1} of ${PREPARATION_STEPS.length}`}
+            <span className="tag" data-tone={preparationDone ? "success" : "info"}>
+              {preparationDone ? "Ready for review" : `Step ${preparationStep + 1} of ${PREPARATION_STEPS.length}`}
             </span>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => setPreparationStep(0)}
-            >
-              <ArrowPathIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-              Replay
+            <button type="button" onClick={() => setPreparationStep(0)} className="btn btn--secondary btn--sm">
+              <ArrowPathIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} /> Replay
             </button>
           </div>
         </header>
-
-        <div
-          className="mt-4 h-1.5 overflow-hidden rounded-full bg-n-100"
-          role="progressbar"
-          aria-label="Candidate preparation progress"
-          aria-valuemin={0}
-          aria-valuemax={PREPARATION_STEPS.length}
-          aria-valuenow={preparationStep + 1}
-        >
-          <div
-            className="h-full rounded-full bg-blue-600 transition-[width] duration-700 ease-out motion-reduce:transition-none"
-            style={{
-              width: `${((preparationStep + 1) / PREPARATION_STEPS.length) * 100}%`,
-            }}
-          />
-        </div>
-
-        <ol className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          {PREPARATION_STEPS.map((step, index) => {
-            const done = index < preparationStep;
-            const active = index === preparationStep;
-
-            return (
-              <li
-                key={step.label}
-                className={`rounded-ctl border px-3 py-2.5 transition-colors duration-300 motion-reduce:transition-none ${
-                  active
-                    ? "border-blue-300 bg-blue-25"
-                    : done
-                      ? "border-line bg-n-25"
-                      : "border-dashed border-line bg-surface"
-                }`}
-              >
-                <p className="flex items-center gap-2 text-[12px] leading-5 font-medium text-ink">
-                  <span
-                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full ${
-                      done
-                        ? "bg-success-50 text-success-700"
-                        : active
-                          ? "bg-blue-50 text-blue-700"
-                          : "bg-n-100 text-ink-3"
-                    }`}
-                  >
+        <div className="border-t border-line px-4 py-4 sm:px-6">
+          <ol className="grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-5" aria-label="Local preparation steps">
+            {PREPARATION_STEPS.map((step, index) => {
+              const done = index < preparationStep;
+              const active = index === preparationStep;
+              return (
+                <li key={step.label} className="min-w-0" title={step.detail}>
+                  <div className={`mb-2 h-1 rounded-full ${done ? "bg-blue-600" : active ? "bg-blue-300" : "bg-n-100"}`} />
+                  <div className="flex items-start gap-1.5">
                     {done ? (
-                      <CheckIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
+                      <CheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
                     ) : active ? (
-                      <ArrowPathIcon
-                        className="h-3 w-3 animate-spin motion-reduce:animate-none"
-                        aria-hidden="true"
-                        {...ICON}
-                      />
+                      <ArrowPathIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-700 animate-spin motion-reduce:animate-none" aria-hidden="true" {...ICON} />
                     ) : (
-                      <span className="text-[10px] tabular-nums">{index + 1}</span>
+                      <span className="shrink-0 text-[11px] text-ink-3 tabular-nums">{index + 1}.</span>
                     )}
-                  </span>
-                  {step.label}
-                </p>
-                <p className="mt-1 pl-7 text-[11px] leading-4 text-ink-3">
-                  {step.detail}
-                </p>
-              </li>
-            );
-          })}
+                    <span className={`text-[12px] leading-4 ${active ? "font-semibold text-ink" : "text-ink-2"}`}>{step.label}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="sr-only" role="progressbar" aria-label="Candidate preparation progress" aria-valuemin={0} aria-valuemax={PREPARATION_STEPS.length} aria-valuenow={preparationStep + 1} />
+        </div>
+        <div className="grid gap-5 border-t border-line px-4 py-4 sm:px-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-[13px] font-semibold text-ink">Build readiness</h4>
+              <div className="flex flex-wrap gap-2">
+                <Link to={`/systems/${system.id}/design/prototype`} className="link-btn text-[12px]">Review preview</Link>
+                <Link to={`/systems/${system.id}/design/architecture`} className="link-btn text-[12px]">Access notes</Link>
+              </div>
+            </div>
+            <ul className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+              {candidate.readiness.map((item) => (
+                <li key={item.id} className="flex items-start gap-2">
+                  {item.tone === "success" ? <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-success-600" aria-hidden="true" {...ICON} /> : <ClockIcon className="mt-0.5 h-4 w-4 shrink-0 text-warning-600" aria-hidden="true" {...ICON} />}
+                  <div className="min-w-0">
+                    <p className="text-[12px] leading-5 font-medium text-ink">{item.label}</p>
+                    <p className="text-[11px] leading-4 text-ink-3">{item.detail}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="min-w-0 border-t border-line pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-[13px] font-semibold text-ink">Attached development checks</h4>
+              <span className="tag" data-tone="success">{candidate.checks.length} passed · mock</span>
+            </div>
+            <ul className="mt-3 flex flex-col gap-3">
+              {candidate.checks.map((check) => (
+                <li key={check.id} className="flex items-start gap-2">
+                  <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
+                  <div className="min-w-0">
+                    <p className="text-[12px] leading-5 font-medium text-ink">{check.label}</p>
+                    <p className="text-[11px] leading-4 text-ink-3">{check.detail}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* Task contracts remain traceable but no longer compete with the review action. */}
+      <section className="card overflow-hidden" aria-label="Tasks from approved plan">
+        <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="min-w-0">
+            <p className="eyebrow">APPROVED WORK BOUNDARY</p>
+            <h3 className="mt-1 text-[16px] leading-6 font-semibold text-ink">Tasks from Plan v{candidate.planVersion}</h3>
+            <p className="mt-1 text-[12px] leading-5 text-ink-2">Each task retains its permitted files, dependencies, requirements and linked scenarios. Expand a task for details.</p>
+          </div>
+          <span className="tag" data-tone="info">{buildPlan.tasks.length} tasks</span>
+        </header>
+        <div className="hidden grid-cols-[minmax(0,2fr)_110px_120px_130px_20px] gap-3 border-t border-line bg-n-25 px-5 py-2 lg:grid" aria-hidden="true">
+          <span className="eyebrow">Task</span><span className="eyebrow">Owner</span><span className="eyebrow">Files</span><span className="eyebrow">Changes</span><span />
+        </div>
+        <ol className="m-0 list-none p-0">
+          {tasks.map((task, index) => (
+            <TaskRow key={task.id} task={task} index={index} expanded={expandedTask === task.id}
+              onToggle={() => setExpandedTask((current) => (current === task.id ? null : task.id))} />
+          ))}
         </ol>
       </section>
 
-      <section className="card card--flush overflow-hidden">
-        <header className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 sm:px-5">
-          <div>
-            <p className="eyebrow">BUILD READINESS</p>
-            <h3 className="mt-1 text-[15px] leading-6 font-semibold text-ink">
-              Build readiness
-            </h3>
-            <p className="mt-1 max-w-[720px] text-[12px] leading-5 text-ink-2">
-              Local source and patch review can proceed from the approved Plan.
-              Execution waits for the required preview, access and an isolated runner.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              to={`/systems/${system.id}/design/prototype`}
-              className="btn btn--secondary btn--sm"
-            >
-              Review preview
-            </Link>
-            <Link
-              to={`/systems/${system.id}/design/architecture`}
-              className="btn btn--secondary btn--sm"
-            >
-              Review access notes
-            </Link>
-          </div>
-        </header>
-
-        <div className="grid gap-2 border-t border-line px-4 py-4 sm:grid-cols-2 sm:px-5">
-          {candidate.readiness.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-start gap-2.5 rounded-ctl border border-line bg-n-25 px-3 py-2.5"
-            >
-              {item.tone === "success" ? (
-                <CheckIcon
-                  className="mt-0.5 h-4 w-4 shrink-0 text-success-600"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              ) : (
-                <ClockIcon
-                  className="mt-0.5 h-4 w-4 shrink-0 text-warning-600"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              )}
-              <div className="min-w-0">
-                <p className="text-[12px] leading-5 font-medium text-ink">{item.label}</p>
-                <p className="text-[11px] leading-4 text-ink-3">{item.detail}</p>
-              </div>
+      {/* G9 sign-off still happens in What Changed, not on this page. */}
+      <section className="card overflow-hidden" aria-label="G9 approval status">
+        <div className="flex flex-wrap items-start justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"><ShieldCheckIcon className="h-5 w-5" aria-hidden="true" {...ICON} /></span>
+            <div className="min-w-0">
+              <p className="eyebrow">G9 · BUILD REVIEW</p>
+              <h3 className="mt-1 text-[16px] leading-6 font-semibold text-ink">{approved ? "Candidate approved" : "Candidate awaiting review"}</h3>
+              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                {approved ? `Build candidate v${candidate.version} is approved by the Technical Owner and QA Lead.` : `The Technical Owner and QA Lead review candidate v${candidate.version} and approve the recorded changes in What Changed.`}
+              </p>
             </div>
-          ))}
+          </div>
+          <span className="tag" data-tone={approved ? "success" : "warning"}>{approved ? "Approved" : "Awaiting approval"}</span>
         </div>
-      </section>
-
-      <section className="card card--flush overflow-hidden">
-        <header className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 sm:px-5">
-          <div>
-            <p className="eyebrow">DEVELOPMENT CHECKS</p>
-            <h3 className="mt-1 text-[15px] leading-6 font-semibold text-ink">
-              Candidate check results
-            </h3>
-            <p className="mt-1 max-w-[760px] text-[12px] leading-5 text-ink-2">
-              These mock results stand in for the bounded build, diagnose, repair and
-              rerun cycle. Only a candidate with passing checks is offered for G9
-              review.
-            </p>
-          </div>
-          <span className="tag" data-tone="success">
-            {candidate.checks.length} passed · mock
-          </span>
-        </header>
-
-        <ul className="grid gap-2 border-t border-line px-4 py-4 sm:grid-cols-3 sm:px-5">
-          {candidate.checks.map((check) => (
-            <li
-              key={check.id}
-              className="rounded-ctl border border-line bg-n-25 px-3 py-2.5"
-            >
-              <p className="flex items-start gap-2 text-[12px] leading-5 font-medium text-ink">
-                <CheckIcon
-                  className="mt-0.5 h-4 w-4 shrink-0 text-success-600"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                {check.label}
-              </p>
-              <p className="mt-1 pl-6 text-[11px] leading-4 text-ink-3">
-                {check.detail}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="card card--flush overflow-hidden">
-          <header className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 sm:px-5">
-            <div>
-              <p className="eyebrow">APPROVED WORK BOUNDARY</p>
-              <h3 className="mt-1 text-[15px] leading-6 font-semibold text-ink">
-                Tasks from Plan v{candidate.planVersion}
-              </h3>
-              <p className="mt-1 text-[12px] leading-5 text-ink-2">
-                Owners, dependencies and permitted files stay linked to their task
-                contracts.
-              </p>
-            </div>
-            <span className="tag" data-tone="info">
-              {buildPlan.tasks.length} tasks
-            </span>
-          </header>
-
-          <ol>
-            {tasks.map((task, index) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                index={index}
-                expanded={expandedTask === task.id}
-                onToggle={() =>
-                  setExpandedTask((current) => (current === task.id ? null : task.id))
-                }
-              />
-            ))}
-          </ol>
-        </section>
-
-        <aside className="card h-fit px-4 py-5 sm:px-5">
-          <p className="eyebrow">FROM PLAN TO REVIEW</p>
-          <h3 className="mt-1 text-[15px] leading-6 font-semibold text-ink">
-            One traceable candidate
-          </h3>
-
-          <ol className="mt-4 space-y-4">
-            {steps.map((step, index) => (
-              <li key={step.label} className="flex gap-3">
-                <span
-                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${
-                    step.done
-                      ? "bg-success-50 text-success-700"
-                      : "bg-n-100 text-ink-3"
-                  }`}
-                >
-                  {step.done ? <CheckIcon className="h-3.5 w-3.5" {...ICON} /> : index + 1}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[12px] leading-5 font-medium text-ink">
-                    {step.label}
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-4 text-ink-3">{step.body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-
-          <Link
-            to={`/systems/${system.id}/build/review`}
-            className="btn btn--primary btn--sm mt-5 w-full justify-center"
-          >
-            Review file changes
-            <ArrowRightIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-          </Link>
-
-          <p className="mt-3 flex gap-2 text-[11px] leading-4 text-ink-3">
-            <InformationCircleIcon
-              className="mt-0.5 h-3.5 w-3.5 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            Mock check results are attached; no real runner is connected in this UI.
-          </p>
-
-          <div className="mt-4 border-t border-line pt-4">
-            <p className="eyebrow">CONFIGURED REVIEWER</p>
-            <p className="mt-1.5 flex items-center gap-2 text-[12px] leading-5 text-ink">
-              <UserIcon className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" {...ICON} />
-              {candidate.reviewer}
-            </p>
-            <p className="mt-1 text-[11px] leading-4 text-ink-3">
-              Baseline {candidate.baselineCommit} · {candidate.createdAt}
-            </p>
-          </div>
-        </aside>
-      </div>
-
-      <section
-        className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6"
-        aria-label="G9 approval status"
-      >
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl bg-n-100 text-ink-2">
-            <ShieldCheckIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-          </span>
+        <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3 sm:px-6">
+          <span className="tag">{snapshotCount} source snapshots</span>
+          <span className="tag">{changeCount} proposed changes</span>
+          <span className="tag" data-tone="success">{candidate.checks.length} checks passed · mock</span>
+        </div>
+        <div className="flex flex-col gap-3 border-t border-line bg-n-25 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="min-w-0">
-            <p className="text-[13px] leading-5 font-semibold text-ink">
-              G9 · Build Review
-            </p>
-            <p className="mt-0.5 text-[12px] leading-5 text-ink-2">
-              {approved
-                ? `Build candidate v${candidate.version} is approved by the Technical Owner and QA Lead.`
-                : `Awaiting Technical Owner and QA Lead approval of candidate v${candidate.version}.`}
-            </p>
+            <p className="text-[12px] font-medium leading-5 text-ink">Review in What Changed</p>
+            <p className="mt-0.5 text-[11px] leading-4 text-ink-3">{candidate.reviewer} · Baseline {candidate.baselineCommit} · {candidate.createdAt}</p>
+            <p className="mt-1 text-[11px] leading-4 text-ink-3">Mock check results are attached; no real runner is connected.</p>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="tag" data-tone={approved ? "success" : "warning"}>
-            {approved ? "Approved" : "Awaiting approval"}
-          </span>
-          <Link
-            to={`/systems/${system.id}/build/review`}
-            className="btn btn--secondary btn--sm"
-          >
-            {approved ? "View in What Changed" : "Review in What Changed"}
-            <ArrowRightIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
+          <Link to={`/systems/${system.id}/build/review`} className="btn btn--primary w-full justify-center sm:w-auto">
+            {approved ? "View approved changes" : "Review file changes"}
+            <ArrowRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
           </Link>
         </div>
       </section>

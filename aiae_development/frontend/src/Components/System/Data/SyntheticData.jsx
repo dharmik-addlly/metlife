@@ -1,4 +1,5 @@
-import { ArrowDownTrayIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
+import { useState } from "react";
+import { ArrowDownTrayIcon, ShieldCheckIcon, ChevronDownIcon, DocumentTextIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import { Link } from "react-router-dom";
 import {
   dataModel,
@@ -13,16 +14,6 @@ import SignoffGate from "../SignoffGate";
 
 const ICON = { strokeWidth: 1.75 };
 
-function Block({ title, intro, children }) {
-  return (
-    <section className="border-t border-line px-5 py-6 sm:px-8">
-      <h3 className="text-[16px] leading-6 font-semibold text-ink">{title}</h3>
-      {intro && <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{intro}</p>}
-      <div className="mt-3">{children}</div>
-    </section>
-  );
-}
-
 /**
  * The synthetic dataset and the mock contracts: the test data for the cases.
  * Designed and versioned here and accepted by the Data Owner and the Business
@@ -36,6 +27,11 @@ export default function SyntheticData({ system, onRequestChanges, onContinueToDe
 
   const { banner, entities, preview, contracts, gate, version } = syntheticData;
   const total = entities.reduce((sum, entity) => sum + entity.count, 0);
+  const [view, setView] = useState("datasets");
+  const [selectedEntity, setSelectedEntity] = useState("lead");
+  const [expandedRequirement, setExpandedRequirement] = useState(null);
+  const [expandedContract, setExpandedContract] = useState(null);
+  const selected = entities.find((entity) => entity.id === selectedEntity) ?? entities[0];
 
   /* Every table in the data model has rows, and every scenario has the data it needs. */
   const missingTables = dataModel.entities.filter(
@@ -93,203 +89,250 @@ export default function SyntheticData({ system, onRequestChanges, onContinueToDe
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card overflow-hidden px-0 py-0">
-        <header className="flex flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
-              AIAE Data Design · Synthetic data package
-            </p>
-            <h2 className="mt-2 flex flex-wrap items-center gap-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              Synthetic data and mock contracts
-              <span className="tag" data-tone={accepted ? "success" : "ai"}>
-                {accepted ? "Accepted" : "Draft"} · {version}
-              </span>
-            </h2>
-            <div className="banner mt-3" data-tone="info">
-              <div className="flex items-start gap-2">
-                <ShieldCheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-primary-ink" aria-hidden="true" {...ICON} />
-                <div>
-                  <p className="text-[13px] font-semibold text-ink">{banner.title}</p>
-                  <p className="mt-1 text-[12px] leading-5 text-ink-2">{banner.body}</p>
+        <header className="border-b border-line px-4 py-5 sm:px-6 sm:py-6">
+          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.07em] text-ai-700 uppercase">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
+                AIAE Data Design · Synthetic data package
+              </p>
+              <h2 className="mt-2 flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink sm:text-[24px]">
+                Synthetic data and mock contracts
+                <span className="tag" data-tone={accepted ? "success" : "ai"}>
+                  {accepted ? "Accepted" : "Draft"} · {version}
+                </span>
+              </h2>
+              <p className="mt-1 max-w-[680px] text-[13px] leading-5 text-ink-2">
+                Review the generated tables, check scenario coverage and simulated services, then accept the test data.
+              </p>
+            </div>
+            <dl className="grid grid-cols-3 gap-2 lg:shrink-0">
+              {[
+                ["Version", version],
+                ["Records", total.toLocaleString("en-IN")],
+                ["Scenarios covered", `${covered}/${testScenarios.scenarios.length}`],
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:min-w-[90px] sm:px-3">
+                  <dt className="eyebrow">{label}</dt>
+                  <dd className="mt-1 text-[15px] font-semibold leading-5 text-ink tabular-nums">{value}</dd>
                 </div>
-              </div>
+              ))}
+            </dl>
+          </div>
+          <div className="mt-4 flex items-start gap-2 border-t border-line pt-3">
+            <ShieldCheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-primary-ink" aria-hidden="true" {...ICON} />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-ink">{banner.title}</p>
+              <p className="mt-0.5 text-[12px] leading-5 text-ink-3">{banner.body}</p>
             </div>
           </div>
-          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
-            {[
-              ["Version", version],
-              ["Records", total.toLocaleString("en-IN")],
-              ["Scenarios covered", `${covered}/${testScenarios.scenarios.length}`],
-            ].map(([label, value]) => (
-              <div key={label} className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
-                <dt className="eyebrow">{label}</dt>
-                <dd className="mt-1 text-[15px] leading-5 font-semibold text-ink tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
         </header>
 
-        <Block
-          title="Dataset"
-          intro="One row for each table in the data model, all generated, with the model's own names."
-        >
-          {whatsappPlaceholder && (
-            <p role="status" className="m-0 mb-3 flex items-start gap-2 rounded-ctl border border-warning-200 bg-warning-50 px-3.5 py-2.5 text-[13px] leading-5 text-warning-700">
-              <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning-500" />
-              <span>
-                <strong className="font-semibold">WhatsApp consent has no source yet.</strong>{" "}
-                {whatsapp.text.replace(/\.?$/, ".")} The WhatsApp consent values in the Consent rows are placeholders until it does.
-              </span>
-            </p>
-          )}
-          <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
-            {entities.map((entity) => (
-              <li key={entity.id} className="rounded-ctl border border-line px-4 py-3">
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="text-[13px] leading-5 font-semibold text-ink">{entity.label}</span>
-                  <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
-                    {entity.count.toLocaleString("en-IN")}
-                  </span>
-                </span>
-                <span className="block text-[12px] leading-4 text-ink-3">{entity.note}</span>
-                {entity.id === "consent" && whatsappPlaceholder && (
-                  <span className="tag mt-1.5" data-tone="warning">
-                    WhatsApp values are placeholders
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Block>
-
-        <Block title="Dataset preview" intro="Generated sample rows, to show the shape without exposing real customer data.">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12px] leading-4 text-ink-3">
-              {preview.length} of {entities.find((entity) => entity.id === "lead")?.count ?? 400} lead rows shown
-            </p>
-            <button type="button" onClick={downloadPreview} className="btn btn--secondary btn--sm">
-              <ArrowDownTrayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Download preview (CSV)
+        <nav role="tablist" aria-label="Synthetic data sections" className="flex gap-5 overflow-x-auto border-b border-line px-4 sm:gap-7 sm:px-6">
+          {[
+            { id: "datasets", label: "Datasets", count: entities.length },
+            { id: "scenarios", label: "Scenario coverage", count: testScenarios.scenarios.length },
+            { id: "contracts", label: "Mock contracts", count: contracts.length },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`synthetic-tab-${tab.id}`}
+              aria-selected={view === tab.id}
+              aria-controls={`synthetic-panel-${tab.id}`}
+              onClick={() => setView(tab.id)}
+              className={`flex shrink-0 items-center gap-2 border-b-2 px-1 py-3 text-[13px] font-medium transition-colors sm:text-[14px] ${view === tab.id ? "border-primary font-semibold text-primary-ink" : "border-transparent text-ink-3 hover:text-ink"}`}
+            >
+              {tab.label}
+              <span className="rounded-full bg-n-100 px-2 py-0.5 text-[11px] text-ink-2 tabular-nums">{tab.count}</span>
             </button>
-          </div>
-          <div className="mt-3 overflow-x-auto rounded-ctl border border-line">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-line bg-n-25">
-                  {["Lead", "Age", "Language", "Consent", "DND", "Score", "Segment", "Created"].map((label) => (
-                    <th key={label} scope="col" className="eyebrow px-3 py-2">
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {preview.map((row) => (
-                  <tr key={row.id} className="border-b border-line last:border-b-0">
-                    <td className="px-3 py-2.5 font-mono text-[12px] text-ink-2">{row.id}</td>
-                    <td className="px-3 py-2.5 text-[13px] text-ink">{row.age}</td>
-                    <td className="px-3 py-2.5 text-[13px] text-ink">
-                      {row.language ? row.language : <span className="tag" data-tone="warning">Not set</span>}
-                    </td>
-                    <td className="px-3 py-2.5 font-mono text-[12px] text-ink-2">{row.consent}</td>
-                    <td className="px-3 py-2.5 text-[13px] text-ink">{row.dnd ? "Yes" : "No"}</td>
-                    <td className="px-3 py-2.5 text-[13px] font-semibold text-ink tabular-nums">{row.score}</td>
-                    <td className="px-3 py-2.5 text-[13px] text-ink-2">{row.segment}</td>
-                    <td className="px-3 py-2.5 font-mono text-[12px] text-ink-2">{row.created}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Block>
+          ))}
+        </nav>
 
-        <Block
-          title="Test data by scenario"
-          intro="The records placed on purpose for each scenario, read from the test cases, so no scenario is left without data."
-        >
-          <div className="flex flex-col gap-4">
-            {requirementList.map((requirement) => {
-              const scenarios = testScenarios.scenarios.filter(
-                (scenario) => scenario.req === requirement.code,
-              );
-
-              return (
-                <div key={requirement.id}>
-                  <p className="m-0 flex flex-wrap items-center gap-2 text-[13px] leading-5 font-semibold text-ink">
-                    <span className="rounded-xs border border-line bg-n-50 px-1.5 py-0.5 font-mono text-[11px] leading-4 text-ink-2">
-                      {requirement.code}
+        {view === "datasets" && (
+          <section role="tabpanel" id="synthetic-panel-datasets" aria-labelledby="synthetic-tab-datasets" className="min-w-0 px-4 py-5 sm:px-6 sm:py-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[16px] font-semibold leading-6 text-ink">Generated datasets</h3>
+                <p className="mt-0.5 text-[13px] leading-5 text-ink-3">Select a table to inspect its record count and available sample data.</p>
+              </div>
+              <span className="tag" data-tone="info">{entities.length} model tables</span>
+            </div>
+            {whatsappPlaceholder && (
+              <div role="status" className="mt-4 flex gap-2 border-y border-line py-3 text-[13px] leading-5">
+                <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-warning-600" aria-hidden="true" {...ICON} />
+                <p className="text-ink-2">
+                  <span className="font-semibold text-ink">WhatsApp consent has no source yet.</span>{" "}
+                  {whatsapp.text.replace(/\.?$/, ".")} The WhatsApp consent values in the Consent rows are placeholders until it does.
+                </p>
+              </div>
+            )}
+            <ul className="mt-4 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
+              {entities.map((entity) => (
+                <li key={entity.id} className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEntity(entity.id)}
+                    aria-pressed={selected?.id === entity.id}
+                    className={`flex h-full w-full flex-col rounded-ctl border px-4 py-3 text-left transition-colors ${selected?.id === entity.id ? "border-blue-300 bg-blue-25" : "border-line bg-surface hover:bg-n-25"}`}
+                  >
+                    <span className="flex w-full items-baseline justify-between gap-3">
+                      <span className={`text-[13px] leading-5 font-semibold ${selected?.id === entity.id ? "text-primary-ink" : "text-ink"}`}>{entity.label}</span>
+                      <span className="shrink-0 text-[16px] leading-5 font-semibold text-ink tabular-nums">{entity.count.toLocaleString("en-IN")}</span>
                     </span>
-                    {requirement.title}
-                  </p>
-                  <ul className="m-0 mt-1.5 flex list-none flex-col overflow-hidden rounded-ctl border border-line p-0">
-                    {scenarios.map((scenario) => (
-                      <li
-                        key={scenario.id}
-                        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3.5 py-2 last:border-b-0"
-                      >
-                        <Link
-                          to={`/systems/${system.id}/data/cases`}
-                          title="Open the test cases for this scenario"
-                          className="shrink-0 font-mono text-[12px] leading-5 font-semibold text-blue-700 hover:underline"
-                        >
-                          {scenario.id}
-                        </Link>
-                        <span className="min-w-0 flex-[1_1_16rem] text-[13px] leading-5 text-ink-2">
-                          {scenario.title}
-                        </span>
-                        <span className="rounded-xs border border-ai-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[12px] leading-4 text-blue-700">
-                          {scenario.data}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-        </Block>
+                    <span className="mt-1 text-[12px] leading-4 text-ink-3">{entity.note}</span>
+                    {entity.id === "consent" && whatsappPlaceholder && <span className="tag mt-2 self-start" data-tone="warning">WhatsApp values are placeholders</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
 
-        <Block
-          title="Mock contracts"
-          intro="The stand-ins the POC runs against. No real service is called. Each says which failures it can simulate, because the failure and recovery cases make a dependency fail on purpose."
-        >
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {contracts.map((contract) => (
-              <li key={contract.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-ctl border border-line px-4 py-3">
-                <span className="min-w-0 flex-[1_1_20rem]">
-                  <span className="block text-[13px] leading-5 font-semibold text-ink">{contract.title}</span>
-                  <span className="block text-[12px] leading-5 text-ink-3">{contract.detail}</span>
-                  <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    <span className="eyebrow">Can simulate</span>
-                    {contract.failures.map((failure) => (
-                      <span key={failure} className="tag" data-tone="warning">
-                        {failure}
-                      </span>
-                    ))}
-                  </span>
-                </span>
-                <span className="flex shrink-0 flex-col items-end gap-1.5">
-                  <span className="tag">{contract.kind}</span>
-                  <span className="flex flex-wrap justify-end gap-1">
-                    {contract.reqs.length > 3 ? (
-                      <span className="text-[12px] leading-4 text-ink-3">Every requirement</span>
-                    ) : (
-                      contract.reqs.map((id) => (
-                        <span
-                          key={id}
-                          title="A requirement whose cases use this"
-                          className="rounded-xs bg-n-100 px-1.5 py-0.5 font-mono text-[11px] leading-4 font-medium text-ink-2"
-                        >
-                          {id}
-                        </span>
-                      ))
+            <div className="mt-6 border-t border-line pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-[16px] font-semibold leading-6 text-ink">{selected?.label} · Dataset preview</h3>
+                  <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
+                    {selectedEntity === "lead"
+                      ? `${preview.length} of ${selected?.count ?? 400} lead rows shown · Generated sample records`
+                      : `${selected?.count.toLocaleString("en-IN")} generated records · Row preview not provided for this table`}
+                  </p>
+                </div>
+                {selectedEntity === "lead" && (
+                  <button type="button" onClick={downloadPreview} className="btn btn--secondary btn--sm">
+                    <ArrowDownTrayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                    Download preview (CSV)
+                  </button>
+                )}
+              </div>
+              {selectedEntity === "lead" ? (
+                <div className="mt-3 max-w-full overflow-x-auto rounded-ctl border border-line">
+                  <table className="w-full min-w-[690px] border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-line bg-n-25">
+                        {["Lead", "Age", "Language", "Consent", "DND", "Score", "Segment", "Created"].map((label) => (
+                          <th key={label} scope="col" className="eyebrow whitespace-nowrap px-3 py-2">{label}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.map((row) => (
+                        <tr key={row.id} className="border-b border-line last:border-b-0 hover:bg-n-25">
+                          <td className="px-3 py-2.5 font-mono text-[12px] text-ink-2">{row.id}</td>
+                          <td className="px-3 py-2.5 text-[13px] text-ink">{row.age}</td>
+                          <td className="px-3 py-2.5 text-[13px] text-ink">{row.language || <span className="tag" data-tone="warning">Not set</span>}</td>
+                          <td className="px-3 py-2.5 font-mono text-[12px] text-ink-2">{row.consent}</td>
+                          <td className="px-3 py-2.5 text-[13px] text-ink">{row.dnd ? "Yes" : "No"}</td>
+                          <td className="px-3 py-2.5 text-[13px] font-semibold text-ink tabular-nums">{row.score}</td>
+                          <td className="px-3 py-2.5 text-[13px] text-ink-2">{row.segment}</td>
+                          <td className="px-3 py-2.5 font-mono text-[12px] text-ink-2">{row.created}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="mt-3 flex items-start gap-3 rounded-ctl border border-line bg-n-25 px-4 py-4">
+                  <DocumentTextIcon className="h-5 w-5 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
+                  <div>
+                    <p className="text-[13px] font-medium text-ink">No sample rows supplied for {selected?.label}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-3">{selected?.note} This package currently provides detailed preview rows for the Lead dataset only.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {view === "scenarios" && (
+          <section role="tabpanel" id="synthetic-panel-scenarios" aria-labelledby="synthetic-tab-scenarios" className="min-w-0 px-4 py-5 sm:px-6 sm:py-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[16px] font-semibold leading-6 text-ink">Test data by scenario</h3>
+                <p className="mt-0.5 max-w-[690px] text-[13px] leading-5 text-ink-3">The records placed on purpose for each scenario, read from the test cases, so no scenario is left without data.</p>
+              </div>
+              <span className="tag" data-tone={uncovered.length ? "warning" : "success"}>{covered}/{testScenarios.scenarios.length} covered</span>
+            </div>
+            <div className="mt-4 flex flex-col gap-2">
+              {requirementList.map((requirement) => {
+                const scenarios = testScenarios.scenarios.filter((scenario) => scenario.req === requirement.code);
+                const expanded = expandedRequirement === requirement.id;
+                return (
+                  <section key={requirement.id} className="overflow-hidden rounded-ctl border border-line">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedRequirement(expanded ? null : requirement.id)}
+                      aria-expanded={expanded}
+                      aria-controls={`synthetic-scenarios-${requirement.id}`}
+                      className={`flex w-full items-center gap-3 px-3 py-3 text-left transition-colors sm:px-4 ${expanded ? "bg-blue-25" : "bg-surface hover:bg-n-25"}`}
+                    >
+                      <span className="shrink-0 rounded-xs border border-line bg-n-50 px-1.5 py-0.5 font-mono text-[11px] text-ink-2">{requirement.code}</span>
+                      <span className="min-w-0 flex-1 text-[13px] font-semibold leading-5 text-ink">{requirement.title}</span>
+                      <span className="shrink-0 text-[12px] text-ink-3 tabular-nums">{scenarios.length} cases</span>
+                      <ChevronDownIcon className={`h-4 w-4 shrink-0 text-ink-3 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" {...ICON} />
+                    </button>
+                    {expanded && (
+                      <ul id={`synthetic-scenarios-${requirement.id}`} className="m-0 list-none border-t border-line p-0">
+                        {scenarios.length ? scenarios.map((scenario) => (
+                          <li key={scenario.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-line px-3 py-3 last:border-b-0 sm:px-4">
+                            <Link to={`/systems/${system.id}/data/cases`} title="Open the test cases for this scenario" className="shrink-0 font-mono text-[12px] font-semibold leading-5 text-blue-700 hover:underline">{scenario.id}</Link>
+                            <span className="min-w-0 flex-[1_1_15rem] text-[13px] leading-5 text-ink-2">{scenario.title}</span>
+                            <span className="max-w-full break-all rounded-xs border border-ai-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[12px] leading-4 text-blue-700">{scenario.data}</span>
+                          </li>
+                        )) : <li className="px-4 py-3 text-[13px] text-ink-3">No scenarios listed for this requirement.</li>}
+                      </ul>
                     )}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Block>
+                  </section>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {view === "contracts" && (
+          <section role="tabpanel" id="synthetic-panel-contracts" aria-labelledby="synthetic-tab-contracts" className="min-w-0 px-4 py-5 sm:px-6 sm:py-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[16px] font-semibold leading-6 text-ink">Mock contracts</h3>
+                <p className="mt-0.5 max-w-[700px] text-[13px] leading-5 text-ink-3">The stand-ins the POC runs against. No real service is called. Open a contract to inspect its simulated failures and requirements.</p>
+              </div>
+              <span className="tag">{contracts.length} contracts</span>
+            </div>
+            <ul className="m-0 mt-4 flex list-none flex-col gap-2 p-0">
+              {contracts.map((contract) => {
+                const expanded = expandedContract === contract.id;
+                return (
+                  <li key={contract.id} className="overflow-hidden rounded-ctl border border-line">
+                    <button type="button" onClick={() => setExpandedContract(expanded ? null : contract.id)} aria-expanded={expanded} aria-controls={`synthetic-contract-${contract.id}`} className={`flex w-full items-center gap-3 px-3 py-3 text-left transition-colors sm:px-4 ${expanded ? "bg-blue-25" : "bg-surface hover:bg-n-25"}`}>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] font-semibold leading-5 text-ink">{contract.title}</span>
+                        <span className="mt-0.5 block text-[12px] leading-5 text-ink-3">{contract.detail}</span>
+                      </span>
+                      <span className="tag shrink-0">{contract.kind}</span>
+                      <ChevronDownIcon className={`h-4 w-4 shrink-0 text-ink-3 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" {...ICON} />
+                    </button>
+                    {expanded && (
+                      <div id={`synthetic-contract-${contract.id}`} className="grid gap-4 border-t border-line bg-n-25 px-3 py-3 sm:grid-cols-2 sm:px-4">
+                        <div>
+                          <p className="eyebrow">Can simulate</p>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {contract.failures.map((failure) => <span key={failure} className="tag" data-tone="warning">{failure}</span>)}
+                          </div>
+                        </div>
+                        <div>
+                          <p className="eyebrow">Linked requirements</p>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {contract.reqs.length > 3 ? <span className="text-[13px] text-ink-2">Every requirement</span> : contract.reqs.map((id) => <span key={id} className="rounded-xs bg-n-100 px-2 py-1 font-mono text-[12px] text-ink-2">{id}</span>)}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         <div className="border-t border-line bg-n-25 p-4 sm:p-6">
           <SignoffGate

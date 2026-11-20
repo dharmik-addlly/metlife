@@ -12,7 +12,6 @@ import {
   CheckCircleIcon,
   CheckIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   CircleStackIcon,
   CodeBracketIcon,
   EyeIcon,
@@ -26,7 +25,6 @@ import {
 import Dialog from "../../../util/Dialog";
 import Drawer from "../../../util/Drawer";
 import Loader, { Spinner } from "../../../util/Loader";
-import ProgressRing from "../../../util/ProgressRing";
 import { createSessionStore } from "../../../util/sessionStore";
 import { CASE_TONE, casesFor } from "../Requirement/testCasesProgress";
 import {
@@ -220,172 +218,110 @@ export function StatusChip({ status }) {
 }
 
 /** One scenario: its status, its cases, and what the development environment saw. */
+/** Compact scenario row; the failed case is the only test case opened by default. */
 function ScenarioRow({ scenario, status, onOpenEvidence }) {
   const failed = status === "failed";
   const cases = casesFor(scenario);
-
   return (
-    <details
-      className="group/scenario border-t border-line"
-      open={status === "failed"}
-    >
-      <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-3.5 transition-colors duration-150 group-open/scenario:bg-n-25 sm:px-6 [&::-webkit-details-marker]:hidden">
-        {/* The chips differ in width, so each sits in a column of one fixed width
-            and every title starts at the same place however far a run has got. */}
-        <span className="flex w-[104px] shrink-0 sm:w-[124px]">
-          <StatusChip status={status} />
-        </span>
-
-        <span className="hidden w-[168px] shrink-0 sm:block">
-          <span className="block font-mono text-[12px] leading-5 text-blue-700">
-            {scenario.id}
+    <details className="group/scenario border-t border-line first:border-t-0" defaultOpen={failed}>
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-n-25 sm:px-5 [&::-webkit-details-marker]:hidden">
+        <StatusChip status={status} />
+        <span className="min-w-0 flex-[1_1_260px]">
+          <span className="flex flex-wrap items-center gap-2">
+            <code className="font-mono text-[11px] text-blue-700">{scenario.id}</code>
+            <strong className="text-[13px] font-semibold leading-5 text-ink">{scenario.title}</strong>
           </span>
-          <span className="block truncate text-[12px] leading-4 text-ink-3">
-            {scenario.req}
+          <span className="block text-[12px] leading-5 text-ink-3">
+            {scenario.req} · {scenario.type ? `${scenario.type[0].toUpperCase()}${scenario.type.slice(1)} path` : "Happy path"} · {caseSummary(status)}
           </span>
         </span>
-
-        <span className="min-w-0 flex-1">
-          <strong className="block text-[14px] leading-5 font-semibold text-ink">
-            {scenario.title}
-          </strong>
-          <span className="mt-0.5 block text-[13px] leading-5 text-ink-2">
-            {scenario.type
-              ? `${scenario.type[0].toUpperCase()}${scenario.type.slice(1)} path`
-              : "Happy path"}
-            <span className="text-ink-3 sm:hidden"> · {scenario.id}</span>
-          </span>
-        </span>
-
-        <span className="hidden shrink-0 flex-col items-end gap-1 lg:flex">
-          <span className="flex gap-1">
-            {cases.map((testCase) => (
-              <span
-                key={testCase.id}
-                className="tag"
-                data-tone={
-                  caseStatusFor(testCase, status) === "passed"
-                    ? "success"
-                    : caseStatusFor(testCase, status) === "failed"
-                      ? "danger"
-                      : caseStatusFor(testCase, status) === "running"
-                        ? "ai"
-                        : undefined
-                }
-                title={`${testCase.id}: ${testCase.label} · ${caseStatusFor(
-                  testCase,
-                  status,
-                )}`}
-              >
-                {testCase.label}
-              </span>
-            ))}
-          </span>
-          <span className="text-[12px] leading-4 text-ink-3">
-            {caseSummary(status)}
-          </span>
-        </span>
-
-        <ChevronDownIcon
-          className="h-4 w-4 shrink-0 text-ink-3 transition-transform duration-150 group-open/scenario:rotate-180"
-          aria-hidden="true"
-          {...ICON}
-        />
+        <ChevronDownIcon className="h-4 w-4 shrink-0 text-ink-3 transition-transform group-open/scenario:rotate-180" aria-hidden="true" {...ICON} />
       </summary>
-
-      <div className="flex flex-col gap-3 px-5 pt-1 pb-4 sm:px-6">
-        <p className="text-[13px] leading-5 text-ink-2">
+      <div className="border-t border-line bg-n-25 px-4 py-4 sm:px-5">
+        <p className="mb-3 text-[13px] leading-5 text-ink-2">
           <span className="eyebrow mr-2">Question</span>
-          Does &ldquo;{scenario.then}&rdquo; hold for {scenario.given} when{" "}
-          {scenario.when}?
+          Does &ldquo;{scenario.then}&rdquo; hold for {scenario.given} when {scenario.when}?
         </p>
-
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {cases.map((testCase) => {
             const caseStatus = caseStatusFor(testCase, status);
             const caseFailed = caseStatus === "failed";
-
             return (
-              <li
-                key={testCase.id}
-                className="rounded-ctl border border-line bg-n-25 px-3 py-2.5"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="tag" data-tone={CASE_TONE[testCase.type]}>
-                    {testCase.label}
-                  </span>
-                  <code className="rounded-xs border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-4 whitespace-nowrap text-ink-2">
-                    {testCase.id}
-                  </code>
-                  <strong className="min-w-0 flex-[1_1_9rem] text-[13px] leading-5 font-semibold text-ink">
-                    {testCase.title}
-                  </strong>
-                  <StatusChip status={caseStatus} />
-                </div>
-
-                <div className="mt-2 grid gap-2 lg:grid-cols-2">
-                  <div className="flex flex-col gap-1">
-                    <h4 className="eyebrow">Steps to follow</h4>
-                    <ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4">
-                      {testCase.steps.map((step, index) => (
-                        <li
-                          key={`${testCase.id}-step-${index}`}
-                          className="text-[13px] leading-5 text-ink-2"
-                        >
-                          {step}
-                        </li>
-                      ))}
-                    </ol>
+              <li key={testCase.id}>
+                <details className="group/case overflow-hidden rounded-ctl border border-line bg-surface" defaultOpen={caseFailed}>
+                  <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-3 hover:bg-n-25 [&::-webkit-details-marker]:hidden">
+                    <span className="tag" data-tone={CASE_TONE[testCase.type]}>{testCase.label}</span>
+                    <code className="font-mono text-[11px] text-ink-3">{testCase.id}</code>
+                    <span className="min-w-0 flex-[1_1_180px] text-[13px] font-medium text-ink">{testCase.title}</span>
+                    <StatusChip status={caseStatus} />
+                    <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-ink-3 transition-transform group-open/case:rotate-180" aria-hidden="true" {...ICON} />
+                  </summary>
+                  <div className="border-t border-line px-3 py-3">
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div>
+                        <h4 className="eyebrow mb-1">Steps to follow</h4>
+                        <ol className="m-0 list-decimal space-y-1 pl-4">
+                          {testCase.steps.map((step, i) => <li key={`${testCase.id}-${i}`} className="text-[13px] leading-5 text-ink-2">{step}</li>)}
+                        </ol>
+                      </div>
+                      <div>
+                        <h4 className="eyebrow mb-1">Expected result</h4>
+                        <p className="text-[13px] leading-5 text-ink-2">{testCase.expected}</p>
+                      </div>
+                    </div>
+                    {(status === "passed" || status === "failed") && (
+                      <div className={`mt-3 rounded-ctl border px-3 py-2.5 ${caseFailed ? "border-danger-200 bg-danger-50" : "border-success-200 bg-success-50"}`}>
+                        <h4 className="eyebrow mb-1">Actual result</h4>
+                        <p className="text-[13px] leading-5 text-ink">
+                          {caseFailed ? observedOf(scenario, true) : testCase.type === "positive" ? observedOf(scenario, false) : `${testCase.expected} Verified in the development environment.`}
+                        </p>
+                      </div>
+                    )}
                   </div>
-
-                  <div className="flex flex-col gap-1">
-                    <h4 className="eyebrow">Expected result</h4>
-                    <p className="m-0 text-[13px] leading-5 text-ink-2">
-                      {testCase.expected}
-                    </p>
-                  </div>
-                </div>
-
-                {(status === "passed" || status === "failed") && (
-                  <div
-                    className={`mt-2 flex flex-col gap-1 rounded-ctl border px-3 py-2 ${
-                      caseFailed
-                        ? "border-danger-200 bg-danger-50"
-                        : "border-success-200 bg-success-50"
-                    }`}
-                  >
-                    <h4 className="eyebrow">Actual result</h4>
-                    <p className="m-0 text-[13px] leading-5 text-ink">
-                      {caseFailed
-                        ? observedOf(scenario, true)
-                        : testCase.type === "positive"
-                          ? observedOf(scenario, false)
-                          : `${testCase.expected} Verified in the development environment.`}
-                    </p>
-                  </div>
-                )}
+                </details>
               </li>
             );
           })}
         </ul>
-
         {(status === "passed" || status === "failed") && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="m-0 text-[12px] leading-5 text-ink-3">
-              {counterOf(scenario, failed)}
-            </p>
-            <button
-              type="button"
-              onClick={() => onOpenEvidence(scenario)}
-              className="btn btn--ghost btn--sm"
-            >
-              <EyeIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-              View evidence
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] text-ink-3">{counterOf(scenario, failed)}</p>
+            <button type="button" onClick={() => onOpenEvidence(scenario)} className="btn btn--secondary btn--sm">
+              <EyeIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} /> View evidence
             </button>
           </div>
         )}
       </div>
     </details>
+  );
+}
+
+/** Group existing scenarios under approved requirements, keeping failure visible. */
+function ScenarioGroups({ scenarioStatus, onOpenEvidence }) {
+  return (
+    <div className="flex flex-col gap-2 px-4 py-4 sm:px-5">
+      {requirements.map((requirement) => {
+        const scenarios = scenariosFor(requirement.code);
+        const failed = scenarios.filter((scenario) => scenarioStatus(scenario) === "failed").length;
+        const passed = scenarios.filter((scenario) => scenarioStatus(scenario) === "passed").length;
+        return (
+          <details key={requirement.code} className="group/requirement overflow-hidden rounded-ctl border border-line" defaultOpen={failed > 0}>
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3 bg-surface px-4 py-3 hover:bg-n-25 [&::-webkit-details-marker]:hidden">
+              <code className="rounded-xs bg-blue-50 px-2 py-1 font-mono text-[11px] font-semibold text-blue-700">{requirement.code}</code>
+              <span className="min-w-0 flex-[1_1_180px] text-[13px] font-semibold text-ink">{requirement.title}</span>
+              <span className="text-[12px] text-ink-3">{passed}/{scenarios.length} passed</span>
+              {failed > 0 && <span className="tag" data-tone="danger">{failed} failed</span>}
+              <ChevronDownIcon className="h-4 w-4 text-ink-3 transition-transform group-open/requirement:rotate-180" aria-hidden="true" {...ICON} />
+            </summary>
+            <div className="border-t border-line">
+              {scenarios.map((scenario) => (
+                <ScenarioRow key={scenario.id} scenario={scenario} status={scenarioStatus(scenario)} onOpenEvidence={onOpenEvidence} />
+              ))}
+            </div>
+          </details>
+        );
+      })}
+    </div>
   );
 }
 
@@ -485,14 +421,14 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
       </dl>
 
       <div className="grid gap-4 px-5 py-5 sm:px-6 lg:grid-cols-2">
-        <section className="flex flex-col gap-1 rounded-ctl border border-warning-200 bg-warning-50 px-4 py-3">
+        <section className="flex flex-col gap-1 rounded-ctl border border-line bg-n-25 px-4 py-3">
           <h3 className="text-[14px] leading-5 font-semibold text-ink">
             What happened
           </h3>
           <p className="m-0 text-[13px] leading-5 text-ink-2">{issue.happened}</p>
         </section>
 
-        <section className="flex flex-col gap-2 rounded-ctl border border-ai-200 bg-ai-50 px-4 py-3">
+        <section className="flex flex-col gap-2 rounded-ctl border border-line bg-n-25 px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <SparklesIcon className="h-4 w-4 text-ai-700" aria-hidden="true" {...ICON} />
             <h3 className="text-[14px] leading-5 font-semibold text-ink">
@@ -1160,155 +1096,61 @@ export default function Testing({
     );
   }
 
-  /* The run is over: the results, the one failure, and the decision. */
+  /* Result summary replaces the repeated banner, progress ring and KPI groups. */
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
-      {evidenceReady ? (
-        <div className="banner flex flex-wrap items-center gap-3" data-tone="success">
-          <CheckCircleIcon
-            className="h-5 w-5 shrink-0 text-success-600"
-            aria-hidden="true"
-            {...ICON}
-          />
-          <div className="min-w-0 flex-[1_1_16rem]">
-            <p className="text-[14px] leading-6 font-semibold text-ink">
-              {state.issue?.status === "accepted"
-                ? `Testing finished: ${passedCount} of ${TOTAL_SCENARIOS} scenarios passed, 1 accepted`
-                : `Testing finished: all ${TOTAL_SCENARIOS} scenarios passed (${TOTAL_CASES} of ${TOTAL_CASES} test cases)`}
-            </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-              {state.issue?.status === "accepted"
-                ? `${testingRun.issue.id} was accepted without a fix; your reason stays in the report and final validation.`
-                : `${testingRun.issue.id} was fixed and re-tested. All approved scenarios are verified in the development environment.`}
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="banner flex flex-wrap items-center gap-3" data-tone="warning">
-          <FlagIcon
-            className="h-5 w-5 shrink-0 text-warning-700"
-            aria-hidden="true"
-            {...ICON}
-          />
-          <div className="min-w-0 flex-[1_1_16rem]">
-            <p className="text-[14px] leading-6 font-semibold text-ink">
-              Testing finished: {passedCount} of {TOTAL_SCENARIOS} scenarios
-              passed ({passedCases} of {TOTAL_CASES} test cases)
-            </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-              Run 1 · {testingRun.leads} {testingRun.datasetLabel} · one
-              scenario needs your decision before the test report is
-              created.
-            </p>
-          </div>
-          <a href="#test-issue-review" className="btn btn--secondary btn--sm shrink-0">
-            Review failed scenario
-            <ChevronRightIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-          </a>
-        </div>
-      )}
-
       <article className="card overflow-hidden px-0 py-0">
-        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-ai-500"
-              />
-              AIAE Test · Development validation — not SIT, QA or UAT
-            </p>
-
-            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              {evidenceReady ? "Testing complete" : "1 scenario needs attention"}
-            </h2>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
-              {TOTAL_SCENARIOS} of {TOTAL_SCENARIOS} scenarios run ·{" "}
-              {TOTAL_CASES} test cases verified
-              {!evidenceReady && " · 1 failed case needs a decision"}
-            </p>
-          </div>
-
-          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
-            <Stat label="Scenarios" value={`${passedCount}/${TOTAL_SCENARIOS}`} />
-            <Stat label="Cases" value={`${passedCases}/${TOTAL_CASES}`} />
-            <Stat
-              label="Status"
-              value={
-                state.issue?.status === "accepted"
-                  ? "Accepted"
-                  : evidenceReady
-                    ? "Passed"
-                    : "Needs decision"
-              }
-              tone={evidenceReady ? "approved" : true}
-            />
-          </dl>
-        </header>
-
-        <section className="px-5 py-5 sm:px-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-            <span className="relative grid shrink-0 place-items-center">
-              <ProgressRing
-                percent={passRate}
-                size={64}
-                thickness={5}
-                tone="success"
-                label={`${passedCount} of ${TOTAL_SCENARIOS} scenarios passed`}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute text-[15px] leading-none font-semibold text-ink tabular-nums"
-              >
-                {passRate}
-                <span className="text-[10px] font-medium text-ink-3">%</span>
-              </span>
-            </span>
-
-            <div className="min-w-0 flex-1">
-              <h3 className="text-[15px] leading-5 font-semibold text-ink">
-                {evidenceReady ? "All scenarios verified" : "Decision on the failed case"}
-              </h3>
-              <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-                {passedCount} of {TOTAL_SCENARIOS} scenarios passed ·{" "}
-                {testingRun.leads} synthetic leads tested · nothing sent · no
-                customer data.
+        <header className="flex flex-col gap-4 px-5 py-5 sm:px-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="eyebrow text-ai-700">AIAE Test · Development validation — not SIT, QA or UAT</p>
+              <h2 className="mt-2 text-[22px] leading-7 font-semibold text-ink">Test execution results</h2>
+              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                Run 1 · {testingRun.leads} {testingRun.datasetLabel} · No customer data · Nothing sent
               </p>
             </div>
-
-            <button
-              type="button"
-              onClick={() => startRun(true)}
-              className="btn btn--secondary shrink-0"
-            >
-              <ArrowPathIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Re-run tests
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="tag" data-tone={evidenceReady ? "success" : "warning"}>
+                {state.issue?.status === "accepted" ? "Issue accepted" : evidenceReady ? "Testing complete" : `${failedCount} needs decision`}
+              </span>
+              <button type="button" onClick={() => startRun(true)} className="btn btn--secondary btn--sm">
+                <ArrowPathIcon className="h-4 w-4" aria-hidden="true" {...ICON} /> Re-run tests
+              </button>
+            </div>
           </div>
-
-          <dl className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
-              { label: "Scenarios passed", value: `${passedCount}/${TOTAL_SCENARIOS}` },
-              { label: "Plan test cases", value: `${passedCases}/${TOTAL_CASES}` },
-              { label: "Leads tested", value: String(testingRun.leads) },
-              { label: "Consent breaches", value: "0" },
+              {label:"Scenarios passed", value:`${passedCount}/${TOTAL_SCENARIOS}`},
+              {label:"Cases passed", value:`${passedCases}/${TOTAL_CASES}`},
+              {label:"Pass rate", value:`${passRate}%`},
+              {label:"Consent breaches", value:"0"},
             ].map((stat) => (
-              <div
-                key={stat.label}
-                className="min-w-0 rounded-ctl border border-line bg-n-25 px-3 py-2"
-              >
+              <div key={stat.label} className="rounded-ctl border border-line bg-n-25 px-3 py-2.5">
                 <dt className="eyebrow">{stat.label}</dt>
-                <dd className="mt-1 text-[15px] leading-5 font-semibold text-ink tabular-nums">
-                  {stat.value}
-                </dd>
+                <dd className="mt-1 text-[18px] font-semibold tabular-nums text-ink">{stat.value}</dd>
               </div>
             ))}
           </dl>
-        </section>
+          <div className="h-1.5 overflow-hidden rounded-full bg-n-100" role="progressbar" aria-label="Scenarios passed" aria-valuenow={passedCount} aria-valuemin={0} aria-valuemax={TOTAL_SCENARIOS}>
+            <div className="h-full rounded-full bg-success-600" style={{width:`${(passedCount / TOTAL_SCENARIOS) * 100}%`}} />
+          </div>
+          {evidenceReady ? (
+            <p className="flex items-start gap-2 text-[13px] leading-5 text-ink-2">
+              <CheckCircleIcon className="h-4 w-4 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
+              {state.issue?.status === "accepted"
+                ? `${testingRun.issue.id} was accepted without a fix; the reason remains in the test report.`
+                : `All ${TOTAL_SCENARIOS} scenarios are verified after the approved re-test.`}
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+              <p className="flex items-start gap-2 text-[13px] font-medium leading-5 text-ink">
+                <FlagIcon className="h-4 w-4 shrink-0 text-warning-700" aria-hidden="true" {...ICON} />
+                {testingRun.issue.id} · {testingRun.issue.title} — requires a decision
+              </p>
+              <a href="#test-issue-review" className="link-btn text-[13px] font-semibold">Review issue <ArrowRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} /></a>
+            </div>
+          )}
+        </header>
       </article>
 
       {!evidenceReady && (
@@ -1332,17 +1174,7 @@ export default function Testing({
           </p>
         </header>
 
-        <ul className="m-0 flex list-none flex-col p-0">
-          {testScenarios.scenarios.map((scenario) => (
-            <li key={scenario.id}>
-              <ScenarioRow
-                scenario={scenario}
-                status={scenarioStatus(scenario)}
-                onOpenEvidence={setEvidenceScenario}
-              />
-            </li>
-          ))}
-        </ul>
+        <ScenarioGroups scenarioStatus={scenarioStatus} onOpenEvidence={setEvidenceScenario} />
       </article>
 
       <section className="card overflow-hidden px-0 py-0">

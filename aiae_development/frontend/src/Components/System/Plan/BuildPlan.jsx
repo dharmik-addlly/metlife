@@ -1,3 +1,4 @@
+/* BUILD PLAN REVIEW UI — unified approval panel, updated 2026-11-20. */
 /* eslint-disable react-refresh/only-export-components --
    The plan stage keeps its store, its run and both of its views in one place,
    so this file also exports the progress the lifecycle rail reads. */
@@ -300,7 +301,6 @@ export function PlanGateBar({
   onReopen,
 }) {
   const state = planProgress.use(system.id);
-  const [blockingOpen, setBlockingOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   const [approvingRole, setApprovingRole] = useState(null);
@@ -498,180 +498,96 @@ export function PlanGateBar({
 
   return (
     <>
-      <section className="border-t border-line">
-        <div className="flex flex-col gap-3 px-5 py-4 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
-            <span
-              aria-hidden="true"
-              className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-success-200 text-[12px] leading-none font-semibold text-success-700 tabular-nums"
-            >
-              {readiness.length}/{readiness.length}
+      <section className="border-t border-line bg-n-25 p-4 sm:p-6" aria-labelledby="plan-accept-title">
+        <div className="overflow-hidden rounded-card border border-line bg-surface shadow-xs">
+          <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line bg-n-25 px-4 py-4 sm:px-5">
+            <div className="min-w-0">
+              <p className="eyebrow">Plan readiness · Approval G7</p>
+              <h3 id="plan-accept-title" className="mt-1 text-[17px] leading-6 font-semibold text-ink">
+                Approve the build plan
+              </h3>
+              <p className="mt-1 max-w-[670px] text-[13px] leading-5 text-ink-2">
+                The Business Owner and Technical Owner review the tasks, dependencies and test scenarios.
+                Both approvals lock this version of the plan and unlock Build.
+              </p>
+            </div>
+            <span className="tag shrink-0" data-tone={approvedCount === approvers.length ? "success" : "warning"}>
+              {approvedCount} of {approvers.length} approved
             </span>
+          </header>
+
+          <div className="grid gap-5 px-4 py-5 sm:px-5 lg:grid-cols-2 lg:gap-8">
+            <div className="min-w-0">
+              <h4 className="eyebrow">What you are approving</h4>
+              <ul className="m-0 mt-3 flex list-none flex-col gap-2.5 p-0">
+                {buildPlan.whatToCheck.map((line) => (
+                  <li key={line} className="flex items-start gap-2 text-[13px] leading-5 text-ink-2">
+                    <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="mt-5 border-t border-line pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="eyebrow">Before anyone can approve</h4>
+                  <span className="text-[12px] font-medium text-success-700">{readiness.length} of {readiness.length} checks passed</span>
+                </div>
+                <ul className="m-0 mt-2.5 flex list-none flex-col gap-2 p-0">
+                  {readiness.map((entry) => (
+                    <li key={entry.label} className="flex items-start gap-2 text-[13px] leading-5 text-ink-2">
+                      <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
+                      <span>{entry.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
 
             <div className="min-w-0">
-              <p className="text-[14px] leading-6 font-semibold text-ink">
-                All {readiness.length} checks passed
-              </p>
-              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-                To be approved by {approvers
-                  .map((entry) => entry.role)
-                  .join(" and ")}
-              </p>
-
-              <button
-                type="button"
-                onClick={() => setBlockingOpen(true)}
-                className="link mt-1 inline-flex items-center gap-1 text-[13px] leading-5 font-medium"
-              >
-                What&apos;s blocking?
-                <ChevronDownIcon
-                  className="h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </button>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h4 className="eyebrow">Approvals</h4>
+                <span className="text-[12px] font-medium text-ink-3">{approvedCount}/{approvers.length} recorded</span>
+              </div>
+              <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+                {approvers.map((entry) => (
+                  <li key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-ctl border border-line px-3.5 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] leading-5 font-semibold text-ink">{entry.role}</p>
+                      <p className="text-[12px] leading-5 text-ink-3">
+                        {entry.person?.name} · {entry.person?.title}
+                      </p>
+                      {entry.signed && (
+                        <p className="text-[12px] leading-5 text-ink-3">Signed by {entry.by} · {formatDate(entry.at)}</p>
+                      )}
+                    </div>
+                    {entry.signed ? (
+                      <span className="tag shrink-0" data-tone="success">Approved</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn--secondary btn--sm shrink-0"
+                        onClick={() => { setApprovingRole(entry.id); setConfirmOpen(true); }}
+                      >
+                        Approve
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row lg:items-center">
-            <button
-              type="button"
-              onClick={onRequestChanges}
-              className="btn btn--secondary"
-            >
-              <ChatBubbleLeftRightIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
+          <footer className="flex flex-col gap-3 border-t border-line bg-n-25 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <p className="max-w-[620px] text-[12px] leading-5 text-ink-3">
+              Not right yet? Request changes. AIAE revises the plan and both owners review the new version.
+            </p>
+            <button type="button" onClick={onRequestChanges} className="btn btn--secondary shrink-0 max-sm:w-full">
+              <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               Request changes
             </button>
-          </div>
+          </footer>
         </div>
-
-        {blockingOpen && (
-          <Dialog
-            title="What’s blocking approval"
-            description="All three of these need to be finished before the plan can be approved."
-            onClose={() => setBlockingOpen(false)}
-            footer={
-              <button
-                type="button"
-                onClick={() => setBlockingOpen(false)}
-                className="btn btn--primary"
-              >
-                Close
-              </button>
-            }
-          >
-            <ul className="flex list-none flex-col gap-2 p-0">
-              {readiness.map((entry) => (
-                <li
-                  key={entry.label}
-                  className="flex items-start gap-2.5 rounded-ctl border border-line bg-n-25 px-3.5 py-3"
-                >
-                  <CheckIcon
-                    className="mt-0.5 h-4 w-4 shrink-0 text-success-600"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                  <span className="text-[14px] leading-6 text-ink">
-                    {entry.label}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Dialog>
-        )}
-      </section>
-
-      <section className="border-t border-line px-5 py-4 sm:px-6">
-        <h3 className="text-[14px] leading-5 font-semibold text-ink">
-          What you are approving
-        </h3>
-        <ul className="m-0 mt-3 grid list-none gap-2 p-0 md:grid-cols-2">
-          {buildPlan.whatToCheck.map((line) => (
-            <li
-              key={line}
-              className="flex items-start gap-2 text-[13px] leading-5 text-ink-2"
-            >
-              <CheckIcon
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-600"
-                aria-hidden="true"
-                {...ICON}
-              />
-              <span>{line}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="border-t border-line px-5 py-4 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="eyebrow">Approval G7 · plan</p>
-            <h3 className="mt-1 text-[14px] leading-5 font-semibold text-ink">
-              Approvals
-            </h3>
-          </div>
-          <span className="text-[13px] font-semibold text-ink-2">
-            {approvedCount} of {approvers.length} approved
-          </span>
-        </div>
-        <div className="grid gap-3">
-          {approvers.map((entry) => (
-            <div key={entry.id} className="rounded-ctl border border-line p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[13px] font-semibold text-ink">
-                    {entry.role}
-                  </p>
-                  <p className="mt-0.5 text-[12px] leading-5 text-ink-2">
-                    {entry.person?.name} · {entry.person?.title}
-                  </p>
-                </div>
-                {entry.signed ? (
-                  <span className="tag" data-tone="success">
-                    Approved
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setApprovingRole(entry.id);
-                      setConfirmOpen(true);
-                    }}
-                    className="btn btn--secondary btn--sm"
-                  >
-                    Approve
-                  </button>
-                )}
-              </div>
-              {entry.signed && (
-                <p className="mt-1 text-[12px] leading-5 text-ink-3">
-                  Signed by {entry.by} · {formatDate(entry.at)}
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="border-t border-line px-5 py-4 sm:px-6">
-        <h3 className="text-[14px] leading-5 font-semibold text-ink">
-          Before anyone can approve
-        </h3>
-        <p className="mt-1 text-[13px] leading-5 text-ink-2">
-          Not right yet? Ask for changes. AIAE revises the plan and both owners
-          accept the new version.
-        </p>
-        <button
-          type="button"
-          onClick={onRequestChanges}
-          className="btn btn--secondary mt-3"
-        >
-          Request changes
-        </button>
       </section>
 
       {confirmOpen && (
@@ -731,25 +647,40 @@ export function PlanGateBar({
   );
 }
 
-/** One task: what it is for, how it is done, and what it has to satisfy. */
-function TaskCard({ task, enablers }) {
+/** Compact task row. Open details preserve the original task evidence and metadata. */
+function TaskCard({ task, enablers, expanded, onToggle }) {
   const phase = buildPlan.phases.find((entry) => entry.n === task.phase);
   const extras = buildPlan.taskExtras[task.id];
   const needs = (extras?.needs ?? [])
     .map((id) => enablers.find((record) => record.id === id))
     .filter(Boolean);
+  const waiting = needs.filter((record) => statusOf(record) !== "verified").length;
+  const detailId = `build-task-${task.id}-details`;
 
   return (
-    <article className="card card--flush flex min-w-0 flex-1 flex-col gap-3 px-4 py-4">
-      <header className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
-        <code className="rounded-xs border border-line bg-n-50 px-2 py-0.5 text-[12px] leading-5 whitespace-nowrap text-ink-2">
-          {task.id}
-        </code>
-        <h3 className="text-[15px] leading-5 font-semibold text-ink">
-          {task.title}
-        </h3>
-      </header>
-
+    <article className="min-w-0 overflow-hidden rounded-ctl border border-line bg-surface">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={detailId}
+        className={`flex min-h-16 w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-n-25 sm:px-4 ${expanded ? "bg-blue-25" : ""}`}
+      >
+        <code className="mt-0.5 shrink-0 rounded-xs border border-line bg-n-50 px-2 py-0.5 text-[12px] leading-5 text-ink-2">{task.id}</code>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] leading-5 font-semibold text-ink">{task.title}</span>
+          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-4 text-ink-3">
+            <span>{task.owner}</span>
+            <span>{task.estimate}</span>
+            <span>{task.reqs.join(", ")}</span>
+            {waiting > 0 && <span className="font-medium text-warning-700">{waiting} enabler{waiting > 1 ? "s" : ""} waiting</span>}
+          </span>
+        </span>
+        <ChevronDownIcon className={`mt-1 h-4 w-4 shrink-0 text-ink-3 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" {...ICON} />
+      </button>
+      {expanded && (
+        <div id={detailId} className="flex flex-col gap-3 border-t border-line px-3 py-4 sm:px-4">
+          <p className="text-[12px] leading-4 font-medium text-ink-3">Phase {task.phase} · {phase?.label}</p>
       <dl className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
         <div className="flex items-center gap-1">
           <dt className="sr-only">Phase</dt>
@@ -842,6 +773,8 @@ function TaskCard({ task, enablers }) {
           </span>
         )}
       </footer>
+        </div>
+      )}
     </article>
   );
 }
@@ -855,6 +788,10 @@ export default function BuildPlan({
 }) {
   const { running, steps, stop } = usePlanRun(system.id);
   const { records: enablers } = enablerStore.use(system.id);
+  const [buildView, setBuildView] = useState("tasks");
+  const [selectedPhase, setSelectedPhase] = useState(() => String(buildPlan.phases[0]?.n ?? 1));
+  const [expandedTask, setExpandedTask] = useState(null);
+
 
   if (running) return <PlanRun steps={steps} onStop={stop} />;
 
@@ -917,7 +854,75 @@ export default function BuildPlan({
           ))}
         </div>
 
-        <section className="border-b border-line px-5 py-3 sm:px-6">
+        <div className="border-b border-line px-5 sm:px-6">
+          <div role="tablist" aria-label="Build plan views" className="flex gap-5 overflow-x-auto">
+            {[
+              ["tasks", "Build tasks"],
+              ["dependencies", "Dependencies"],
+              ["risks", "Risks & scope"],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={buildView === value}
+                onClick={() => setBuildView(value)}
+                className={`shrink-0 border-b-2 px-1 py-3 text-[13px] font-medium transition-colors ${buildView === value ? "border-primary text-primary-ink" : "border-transparent text-ink-3 hover:text-ink"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {buildView === "tasks" && (
+          <section className="px-4 py-5 sm:px-6" aria-label="Build tasks by phase">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h3 className="text-[15px] font-semibold text-ink">Tasks by phase</h3>
+                <p className="mt-1 text-[12px] leading-5 text-ink-3">Select a phase, then expand any task to review its requirements, dependencies and implementation details.</p>
+              </div>
+              <span className="text-[12px] text-ink-3">{buildPlan.tasks.length} tasks · {buildPlan.phases.length} phases</span>
+            </div>
+            <div role="group" aria-label="Select build phase" className="mt-4 flex flex-wrap gap-2">
+              {buildPlan.phases.map((phase) => {
+                const chosen = selectedPhase === String(phase.n);
+                const count = buildPlan.tasks.filter((task) => String(task.phase) === String(phase.n)).length;
+                return (
+                  <button
+                    key={phase.n}
+                    type="button"
+                    aria-pressed={chosen}
+                    onClick={() => { setSelectedPhase(String(phase.n)); setExpandedTask(null); }}
+                    className={`min-h-9 rounded-ctl border px-3 py-1.5 text-[13px] font-medium transition-colors ${chosen ? "border-blue-200 bg-blue-50 text-blue-800" : "border-line bg-surface text-ink-2 hover:bg-n-50"}`}
+                  >
+                    Phase {phase.n} <span className="ml-1 text-[11px] opacity-70">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {buildPlan.phases.filter((phase) => String(phase.n) === selectedPhase).map((phase) => (
+              <div key={phase.n} className="mt-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                  <h4 className="text-[14px] font-semibold text-ink">Phase {phase.n} · {phase.label}</h4>
+                  <span className="text-[12px] text-ink-3">{buildPlan.tasks.filter((task) => String(task.phase) === selectedPhase).length} tasks</span>
+                </div>
+                <ol className="m-0 flex list-none flex-col gap-2 p-0">
+                  {buildPlan.tasks.filter((task) => String(task.phase) === selectedPhase).map((task) => (
+                    <li key={task.id} className="min-w-0">
+                      <TaskCard task={task} enablers={enablers} expanded={expandedTask === task.id} onToggle={() => setExpandedTask((current) => current === task.id ? null : task.id)} />
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {buildView === "dependencies" && (
+          <section className="px-5 py-5 sm:px-6">
+            <h3 className="mb-2 text-[15px] font-semibold text-ink">Task execution order</h3>
+        <section className="px-0 py-0">
           <h3 className="eyebrow">Critical path</h3>
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] leading-5 text-ink-2">
             {["T-01", "T-02", "T-03", "T-04", "T-05 / T-06", "T-07", "T-08 / T-09", "T-10", "T-11", "T-12", "T-13", "T-14"].map((step, index, list) => (
@@ -939,28 +944,26 @@ export default function BuildPlan({
           </p>
         </section>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3 sm:px-6">
-          <h3 className="flex items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
-            Build tasks
-            <span className="rounded-full bg-n-100 px-2 py-0.5 text-[12px] font-semibold text-ink-2 tabular-nums">
-              {buildPlan.tasks.length}
-            </span>
-          </h3>
-          <p className="text-[13px] leading-5 text-ink-3">
-            Work is grouped into {buildPlan.phases.length} phases and ordered by
-            the lead flow. Arrows on each card show what it waits on.
-          </p>
-        </div>
 
-        <ol className="m-0 grid list-none gap-3 px-5 py-5 sm:px-6 lg:grid-cols-2">
-          {buildPlan.tasks.map((task) => (
-            <li key={task.id} className="flex">
-              <TaskCard task={task} enablers={enablers} />
-            </li>
-          ))}
-        </ol>
+            <div className="mt-5 border-t border-line pt-4">
+              <h4 className="text-[14px] font-semibold text-ink">External enablers</h4>
+              <p className="mt-1 text-[12px] text-ink-3">Pending prerequisites remain attached to their related tasks in the Build tasks view.</p>
+              <ul className="mt-3 flex list-none flex-col gap-2 p-0">
+                {enablers.map((record) => (
+                  <li key={record.id} className="flex flex-wrap items-center gap-2 rounded-ctl border border-line px-3 py-2 text-[12px] text-ink-2">
+                    <code className="rounded-xs bg-n-50 px-1.5 py-0.5">{record.id}</code>
+                    <span className="min-w-0 flex-1">{record.title} · {record.owner || "No owner yet"}</span>
+                    <span className="tag" data-tone={statusOf(record) === "verified" ? "success" : "warning"}>{statusOf(record) === "verified" ? "Verified" : "Waiting"}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        )}
 
-        <section className="grid grid-cols-1 gap-x-8 gap-y-5 border-t border-line px-5 py-5 sm:px-6 lg:grid-cols-2">
+        {buildView === "risks" && (
+          <section className="px-5 py-5 sm:px-6">
+        <section className="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-2">
           <div>
             <h3 className="text-[14px] leading-5 font-semibold text-ink">Risks</h3>
             <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
@@ -992,32 +995,9 @@ export default function BuildPlan({
           </div>
         </section>
 
-        <section className="border-t border-line px-5 py-4 sm:px-6">
-          <h3 className="flex items-center gap-1.5 text-[14px] leading-5 font-semibold text-ink">
-            <ShieldCheckIcon
-              className="h-4 w-4 text-ink-2"
-              aria-hidden="true"
-              {...ICON}
-            />
-            What to check
-          </h3>
 
-          <ul className="m-0 mt-3 grid list-none gap-2 p-0 md:grid-cols-2">
-            {buildPlan.whatToCheck.map((line) => (
-              <li
-                key={line}
-                className="flex items-start gap-2 text-[13px] leading-5 text-ink-2"
-              >
-                <CheckIcon
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-600"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+          </section>
+        )}
 
         <PlanGateBar
           system={system}
