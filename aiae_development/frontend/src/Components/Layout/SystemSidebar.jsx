@@ -194,13 +194,13 @@ export default function SystemSidebar({
 
       <nav
         aria-label="Lifecycle"
-        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${collapsed ? "mt-2 items-center gap-1" : "mt-5"
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${collapsed ? "mt-2 items-stretch gap-1" : "mt-5"
           }`}
       >
         {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5 sticky top-0 bg-sidebar z-10 py-1.5">Lifecycle</h2>}
 
-        <div className={collapsed ? "flex min-h-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain" : "min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1"}>
-          <ol className={collapsed ? "m-0 flex list-none flex-col items-center p-0" : "m-0 flex list-none flex-col gap-0.5 p-0"}>
+        <div className={collapsed ? "flex min-h-0 w-full flex-1 flex-col items-center overflow-x-hidden overflow-y-auto overscroll-contain px-2" : "min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1"}>
+          <ol className={collapsed ? "m-0 flex w-full list-none flex-col items-center p-0" : "m-0 flex list-none flex-col gap-0.5 p-0"}>
           {visibleModules.map((item, index) => {
             const Icon = MODULE_ICONS[item.id];
             const isCurrent = Boolean(moduleId) && item.id === moduleId;
@@ -625,7 +625,7 @@ function RailItem({
   );
 
   const className =
-    "relative mx-auto grid h-10 w-full place-items-center rounded-ctl transition-colors duration-150";
+    "relative mx-auto grid h-10 w-full min-w-0 shrink-0 place-items-center rounded-ctl transition-colors duration-150";
 
   if (to) {
     return (
@@ -659,8 +659,8 @@ function ModuleIcon({ Icon, state = "idle", percent = 0, active = false, size = 
   }[state];
   const halo = active
     ? done
-      ? "ring-2 ring-success-200/60"
-      : "ring-2 ring-blue-100"
+      ? "ring-inset ring-2 ring-success-200/60"
+      : "ring-inset ring-2 ring-blue-100"
     : "";
 
   return (
