@@ -125,7 +125,7 @@
     var ws = wsOf(ctx);
     return h`<section class="p-systems-start${withPortfolio ? ' p-systems-start--inline' : ''}" aria-labelledby="p-systems-hero-t">
       <div class="p-systems-hero" data-tour="welcome-cards">
-        <div class="p-systems-hero__text">
+        <div class="p-systems-hero__text" data-tour="systems-page-intro">
           <p class="p-systems-hero__eyebrow">${ui.marketTag(ws.market || 'JP')}<span>${withPortfolio ? 'Welcome to AIAE Lead Management' : 'Start here'}</span></p>
           <h1 class="p-systems-hero__title" id="p-systems-hero-t">Create your first lead-management project</h1>
           <p class="p-systems-hero__sub">Turn business requirements into a reviewable application with AI assistance and human approval.</p>

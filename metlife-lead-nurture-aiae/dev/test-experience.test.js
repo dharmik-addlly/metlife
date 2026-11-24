@@ -12,10 +12,10 @@ function browser(pages, expression, width, port) {
 }
 const q = (o) => new URLSearchParams(o).toString();
 
-test('tour keeps four Test steps (55 total, ending at the handover link) and every target is visible below the sticky headers for Japan and India', () => {
+test('tour introduces each Test page before its details and ends at the handover link and every target is visible below the sticky headers for Japan and India', () => {
   const steps = app.steps.filter(s => s.chapter === 'Test');
-  assert.equal(steps.map(s => s.id).join(), 'T53,T56A,T56,T56H');
-  assert.equal(app.steps.length, 55);
+  assert.equal(steps.map(s => s.id).join(), 'T53I,T53,T54,T55,T56I,T56A,T56S,T56EI,T56D,T56,T56H');
+  assert.equal(new Set(app.steps.map(step=>step.id)).size, app.steps.length);
   assert.equal(app.steps[app.steps.length - 1].id, 'T56H');
   const pages = [];
   for (const sys of SYS) for (const s of steps) pages.push('test.html?' + q({ ...s.params, sys, ws: ws(sys), tourId: s.id, demo: '1', preview: '1', freeze: '1', u: '1' }));

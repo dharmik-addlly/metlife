@@ -132,7 +132,7 @@
     panel.className = 'd-ced';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('aria-label', opts.readOnly ? 'Code editor, read only' : 'Edit code');
+    panel.setAttribute('aria-label', opts.readOnly ? 'Code editor' : 'Edit code');
     panel.setAttribute('data-tour', opts.tour || 'code-editor');
     panel.setAttribute('tabindex', '-1');
     root.appendChild(back);
@@ -244,10 +244,10 @@
     var ta = d.querySelector('.d-ced__input');
     if (S.readOnly) {
       d.classList.add('is-readonly');
-      ta.readOnly = true; ta.setAttribute('aria-readonly', 'true'); ta.setAttribute('aria-label', 'Code, read only');
-      d.querySelector('.c-overlay__title').textContent = 'Code editor · read only';
+      ta.readOnly = true; ta.setAttribute('aria-readonly', 'true'); ta.setAttribute('aria-label', 'Code file');
+      d.querySelector('.c-overlay__title').textContent = 'Code editor';
       d.querySelector('.d-ced__crumb').textContent = (sys.shortName || sys.name || 'System') + ' \u00b7 Build \u00b7 ' + (S.crumb || 'What changed');
-      d.querySelector('.d-ced__desc').textContent = 'Read-only view. Nothing here is edited, saved, checked or applied.';
+      d.querySelector('.d-ced__desc').textContent = 'Inspect the proposed file and its linked review.';
       var backLabels = d.querySelectorAll('.d-ced__back span'); backLabels[backLabels.length - 1].textContent = 'Back to code changes';
       d.querySelector('.d-ced__railtitle span').textContent = 'Sample review';
       d.querySelector('.d-ced__save').hidden = true;
@@ -327,7 +327,7 @@
     badge.textContent = f.status;
     badge.setAttribute('data-status', f.status);
     var by = S.el.querySelector('.d-ced__by');
-    by.textContent = S.readOnly ? 'Illustrative · read only' : a.label;
+    by.textContent = S.readOnly ? 'Proposed change' : a.label;
     by.setAttribute('data-by', S.readOnly ? 'ref' : a.cls);
     S.el.querySelector('.d-ced__lang').textContent = f.lang === 'tsx' ? 'TSX' : 'Python';
     paint(S, f.current);
@@ -367,8 +367,8 @@
   }
   function renderStatus(S) {
     if (S.readOnly) {
-      var rs = S.el.querySelector('.d-ced__savestate'); rs.textContent = 'Read only'; rs.setAttribute('data-state', 'saved');
-      S.el.querySelector('.d-ced__footstatus').textContent = 'Read only · illustrative code · not applied to any repository. Green line numbers mark added lines.';
+      var rs = S.el.querySelector('.d-ced__savestate'); rs.textContent = 'Proposed file'; rs.setAttribute('data-state', 'saved');
+      S.el.querySelector('.d-ced__footstatus').textContent = 'Green line numbers mark added lines. Review the proposed change before approval.';
       return;
     }
     var state = S.dirty ? { label: 'Unsaved changes', cls: 'dirty' } : { label: 'Saved', cls: 'saved' };

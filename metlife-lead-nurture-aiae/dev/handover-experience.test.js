@@ -13,8 +13,8 @@ const MARKETS = [['jp-newsletter', 'ws-jp-digital-sales'], ['in-lead-nurturing',
 const q = (o) => new URLSearchParams(o).toString();
 const evidence = (sys, ws, extra = {}) => 'test.html?' + q({ sys, ws, view: 'evidence', at: 'test.evidence', preview: '1', freeze: '1', demo: '1', u: '1', coach: '0', ...extra });
 
-test('the tour has no Hand over chapter and ends on the handover link step (55 steps)', () => {
-  assert.equal(app.steps.length, 55);
+test('the tour has no Hand over chapter and ends on the handover link step', () => {
+  assert.equal(new Set(app.steps.map(step=>step.id)).size, app.steps.length);
   assert.equal(app.steps.filter(s => s.chapter === 'Handover' || s.page === 'go-live' || s.page === 'approvals').length, 0);
   const last = app.steps[app.steps.length - 1];
   assert.equal(last.id, 'T56H'); assert.equal(last.chapter, 'Test'); assert.equal(last.highlight, 'test-handoff'); assert.match(last.narration, /handover link/i);
@@ -26,6 +26,7 @@ test('the handover link panel appears after the evidence report and review, with
     const out={sys:sys.id,panel:!!panel,afterReview:!!(review.compareDocumentPosition(panel)&Node.DOCUMENT_POSITION_FOLLOWING),link:input.value,readonly:input.readOnly,label:!!document.querySelector('label[for="'+input.id+'"]'),open:document.querySelector('.t19-linkrow a').getAttribute('href'),text:panel.textContent};
     document.querySelector('[data-action="test-select-handover-link"]').click();await wait(400);out.selected=document.activeElement===input&&input.selectionEnd-input.selectionStart===input.value.length;out.unchanged=JSON.stringify(AIAE.store.get().systems)===before;return out})()`, 1440, 10100);
   rs.forEach((r, i) => {
+    assert.match(r.text,/Sample evidence.*not executed/); assert.match(r.text,/No actual tests ran/); assert.doesNotMatch(r.text,/Final testing is done/);
     assert.equal(r.panel, true); assert.equal(r.afterReview, true); assert.equal(r.readonly, true); assert.equal(r.label, true);
     const u = new URL(r.link, 'http://localhost'); assert.ok(u.pathname.endsWith('test.html')); assert.equal(u.searchParams.get('sys'), MARKETS[i][0]); assert.equal(u.searchParams.get('view'), 'evidence');
     assert.equal(new URL(r.open, 'http://localhost').searchParams.get('sys'), MARKETS[i][0]);

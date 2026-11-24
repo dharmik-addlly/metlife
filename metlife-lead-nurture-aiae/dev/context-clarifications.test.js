@@ -56,7 +56,7 @@ test('submitting all clarifications updates the system and opens Understanding',
     AIAE.preview = false;
     const form = document.querySelector('form[data-form="ctx-clarifications"]');
     [...form.querySelectorAll('[data-clarification]')].forEach(row => {
-      const main = row.querySelector(':scope > .p-context-clarification__body > .c-field input');
+      const main = row.querySelector('.ctx-answer-details .c-field input');
       const secondary = row.querySelector('.p-context-clarification__secondary .c-field input');
       if (main) main.checked = true;
       if (secondary) secondary.checked = true;
@@ -102,6 +102,11 @@ test('answered clarifications remain a question and selected-option review', () 
     const edit = document.querySelector('[data-action="ctx-edit-clarifications"]');
     const result = {
       review: !!document.querySelector('[data-clarification-review]'),
+      cover: !!document.querySelector('.ctx-reference-cover'),
+      sidebar: !!document.querySelector('.ctx-clarification-inputs'),
+      approachCounts: rows.map(row => row.querySelectorAll('.ctx-answer-intent button').length),
+      selectedApproaches: [...document.querySelectorAll('.ctx-answer-intent [aria-pressed="true"]')].map(el => el.textContent.trim()),
+      disabledReview: rows.every(row => row.querySelector('fieldset[disabled]')),
       questions: rows.length,
       allHaveOptions: rows.every(row => row.querySelectorAll('.c-chipopt').length >= 3),
       selectedBefore,
@@ -113,6 +118,12 @@ test('answered clarifications remain a question and selected-option review', () 
     edit?.click();
     result.editForm = !!document.querySelector('form[data-form="ctx-clarifications"]');
     result.selectedAfter = document.querySelectorAll('form[data-form="ctx-clarifications"] input:checked').length;
+    result.editLayout = !!document.querySelector('.ctx-reference-cover') && !!document.querySelector('.ctx-clarification-inputs');
+    result.editApproaches = [...document.querySelectorAll('.ctx-answer-intent [aria-pressed="true"]')].map(el => el.textContent.trim());
+    document.querySelector('[data-intent="Other"]').click();
+    document.querySelector('[data-action="ctx-cancel-clarification-edit"]').click();
+    result.cancelApproaches = [...document.querySelectorAll('.ctx-answer-intent [aria-pressed="true"]')].map(el => el.textContent.trim());
+    result.cancelDisabled = [...document.querySelectorAll('[data-clarification]')].every(row => row.querySelector('fieldset[disabled]'));
     return result;
   })()`;
   const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9345', '--wait', '700', '--eval', expression,
@@ -121,6 +132,14 @@ test('answered clarifications remain a question and selected-option review', () 
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const result = JSON.parse(run.stdout)[0].eval;
   assert.equal(result.review, true);
+  assert.equal(result.cover, true);
+  assert.equal(result.sidebar, true);
+  assert.equal(result.disabledReview, true);
+  assert.equal(result.editLayout, true);
+  assert.equal(result.cancelDisabled, true);
+  assert.ok(result.approachCounts.every(count => count === 4));
+  assert.deepEqual(result.editApproaches, result.selectedApproaches);
+  assert.deepEqual(result.cancelApproaches, result.selectedApproaches);
   assert.equal(result.questions, 9);
   assert.equal(result.allHaveOptions, true);
   assert.ok(result.selectedBefore >= 9);
@@ -130,4 +149,45 @@ test('answered clarifications remain a question and selected-option review', () 
   assert.match(result.editLabel, /Edit latest answers/i);
   assert.equal(result.editForm, true);
   assert.equal(result.selectedAfter, result.selectedBefore);
+});
+
+test('Skip remains an explicit unanswered input when clarification answers save', () => {
+  const expression = `(async () => {
+    AIAE.preview = false;
+    const form = document.querySelector('form[data-form="ctx-clarifications"]');
+    [...form.querySelectorAll('[data-clarification]')].forEach(row => {
+      row.querySelector('.ctx-answer-details input').checked = true;
+      const secondary = row.querySelector('.p-context-clarification__secondary input');
+      if (secondary) secondary.checked = true;
+    });
+    const row = form.querySelector('[data-clarification]');
+    const id = row.dataset.clarification;
+    row.querySelector('[data-intent="Skip"]').click();
+    document.querySelector('form[data-form="ctx-clarifications"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const q = AIAE.ctx().sys.context.clarifications.find(q => q.id === id);
+    return { status: q.status, label: q.answerLabel, answer: q.answer, skip: q.skippedByChoice };
+  })()`;
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9387', '--wait', '700', '--eval', expression,
+    'context.html?sys=in-lead-nurturing&view=conversation&at=setup.created&u=1'],
+  { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout)[0].eval, {status: 'skipped', label: 'Skip', answer: null, skip: true});
+});
+
+test('pending deep link can switch back and topic navigation changes the focused topic', () => {
+  const expression = `(() => {
+    const visible = () => [...document.querySelectorAll('.u-topic')].filter(el => !el.hidden);
+    document.querySelector('[data-tab="understanding"]').click();
+    const first = visible()[0].dataset.topic;
+    document.querySelector('.ctx-reference-pager [data-topic="1"]').click();
+    return { selected: document.querySelector('#ctx-tab-understanding').getAttribute('aria-selected'),
+      pendingHidden: document.querySelector('#ctx-panel-pending').hidden,
+      first, next: visible()[0].dataset.topic, count: visible().length };
+  })()`;
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9388', '--wait', '700', '--eval', expression,
+    'context.html?sys=in-lead-nurturing&view=analysis&at=context.ready&focus=pending&u=1'],
+  { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout)[0].eval, {selected: 'true', pendingHidden: true, first: '0', next: '1', count: 1});
 });

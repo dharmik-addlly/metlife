@@ -292,7 +292,7 @@
   }
   function section(o) {
     return h`<section class="${'p-new-system-card' + (o.className ? ' ' + o.className : '')}"${raw(o.tour ? ' data-tour="' + U.esc(o.tour) + '"' : '')} aria-labelledby="${o.id}-h">
-      <header class="p-new-system-card__head"><div><h2 class="p-new-system-card__title" id="${o.id}-h">${o.title}</h2>${o.sub ? h`<p class="p-new-system-card__sub">${o.sub}</p>` : ''}</div>${o.actions || ''}</header>
+      <header class="p-new-system-card__head"${raw(o.id === 'wz-people' || o.id === 'wz-repo' ? ' data-tour="setup-page-intro"' : '')}><div><h2 class="p-new-system-card__title" id="${o.id}-h">${o.title}</h2>${o.sub ? h`<p class="p-new-system-card__sub">${o.sub}</p>` : ''}</div>${o.actions || ''}</header>
       ${o.body}
     </section>`;
   }
@@ -339,7 +339,7 @@
     var ids = empty ? [] : documentIds(w);
     var errDocs = w.tried.start && !hasInput(w) && !empty;
     var name = nameOf(w, L);
-    var basics = h`<section class="p-new-system-basics" aria-label="Project details">
+    var basics = h`<section class="p-new-system-basics" data-tour="setup-page-intro" aria-label="Project details">
       <div class="p-new-system-row2">
         ${ui.input({ name: 'name', label: 'Project name', value: name, action: 'wz-name', placeholder: 'Project name' })}
         ${ownerField(ctx, w)}

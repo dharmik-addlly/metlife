@@ -29,7 +29,7 @@ for (const sys of [
   const h = setup(sys), { A } = h;
   A.tour.goto(h.index('T35'));
   A.tour.next(); // Previously jumped between Japan and India projects at a step boundary.
-  assert.equal(h.route().params.tourId, 'T30A');
+  assert.equal(h.route().params.tourId, 'T35P');
   assert.equal(h.route().params.sys, sys.id);
   assert.equal(h.route().params.ws, sys.workspaceId);
   A.tour.prev();
@@ -93,4 +93,15 @@ for (const market of ['JP', 'IN']) test('Build sample walkthrough advances once 
     assert.equal(h.route().params.sys,sys.id);
     assert.equal(h.route().params.ws,sys.workspaceId);
   }
+});
+
+test('opening the prototype tab starts with the gallery introduction instead of retained feedback', () => {
+  const sys={id:'jp-newsletter',workspaceId:'ws-jp-digital-sales'},h=setup(sys);
+  const ctx={sys,ws:{id:sys.workspaceId},params:{tour:h.index('T41'),tourId:'T41'},pageKey:'design',view:'prototype'};
+  const entry=h.A.tour.viewPreviewHref(ctx,'design','prototype');
+  assert.equal(entry.params.tourId,'T40I');
+  assert.equal(entry.params.view,'prototype');
+  assert.equal(entry.params.sys,sys.id);
+  const chapter=h.A.tour.stagePreviewHref(ctx,{page:'design'});
+  assert.equal(chapter.params.tourId,'T36');
 });

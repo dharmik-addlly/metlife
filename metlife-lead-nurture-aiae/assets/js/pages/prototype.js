@@ -167,7 +167,7 @@
         <button type="button" class="p-proto-btn p-proto-btn--edit" data-action="proto-open-change" data-screen="${sc}"${raw(AIAE.preview ? ' disabled title="Return to saved work to request changes"' : '')}>
           ${icon('edit', { size: 14 })}<span>Request change on this screen</span>
         </button>
-        ${AIAE.preview ? h`<span class="p-proto-uat">Read-only reference</span>` : isApproved ? h`<span class="p-proto-approved">${icon('check-circle', { size: 14 })}<span>Design approved</span></span><a class="p-proto-btn p-proto-btn--plan" href="${ctx.nav.stageHref(sys, 'plan')}"><span>Build Plan</span>${icon('arrow-right', { size: 12 })}</a>` : h`<button type="button" class="p-proto-btn p-proto-btn--approve" data-action="proto-approve-btn">
+        ${AIAE.preview ? h`<a class="p-proto-btn p-proto-btn--approve" href="${ctx.nav.href('design', { sys: sys.id, view: 'prototype' })}">Review prototype</a>` : isApproved ? h`<span class="p-proto-approved">${icon('check-circle', { size: 14 })}<span>Design approved</span></span><a class="p-proto-btn p-proto-btn--plan" href="${ctx.nav.stageHref(sys, 'plan')}"><span>Build Plan</span>${icon('arrow-right', { size: 12 })}</a>` : h`<button type="button" class="p-proto-btn p-proto-btn--approve" data-action="proto-approve-btn">
           ${icon('check', { size: 14 })}<span>Review prototype</span>
         </button>`}
         ${uat ? h`<a class="p-proto-report" href="${ctx.nav.href('uat', { sys: sys.id, view: 'testing', tab: 'issues' })}">${icon('flag', { size: 14 })}<span>Report an issue</span></a>` : ''}

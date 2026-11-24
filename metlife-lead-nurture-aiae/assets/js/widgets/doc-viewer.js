@@ -85,7 +85,7 @@
       <div class="${nav ? 'd-doc__layout' : 'd-doc__layout d-doc__layout--single'}">${nav}<article class="d-doc__body" aria-label="${doc.name}">${secHtml}</article></div>
     </div>`;
     var sheet = ui().sheet.open({
-      title: doc.name, description: ai ? 'Drafted by AIAE from your sources. Check it before you rely on it.' : 'Source document · read-only preview', body: body, width: 640,
+      title: doc.name, description: ai ? 'Drafted by AIAE from your sources. Check it before you rely on it.' : 'Source document', body: body, width: 640,
       secondary: 'Close', tour: o.tour || 'doc-viewer', className: 'd-docsheet',
       onOpen: function (d) {
         d.addEventListener('click', function (ev) {

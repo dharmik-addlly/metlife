@@ -25,5 +25,5 @@ test('saved Plan does not generate without current Design approval',()=>{
 });
 test('reference case links do not claim saved approval or expose a case generator',()=>{
  const [r]=browser(`({text:document.querySelector('main').textContent,links:[...document.querySelectorAll('main a')].map(a=>a.getAttribute('href')),agents:document.querySelectorAll('.p-plan-agent').length})`,['plan.html?sys=jp-newsletter&view=tests&at=plan.review&preview=1&freeze=1&u=1'],9573);
- assert.match(r.text,/Test-case coverage/);assert.ok(r.links.some(href=>/data\.html.*view=cases/.test(href)));assert.equal(r.agents,0);
+ assert.match(r.text,/Test scenarios/);assert.ok(r.links.some(href=>/data\.html.*view=cases/.test(href)));assert.equal(r.agents,0);
 });

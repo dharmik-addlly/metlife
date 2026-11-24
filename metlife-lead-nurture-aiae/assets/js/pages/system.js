@@ -156,7 +156,7 @@
     var stageName = inUse ? ((AIAE.market(sys.market) || {}).monitoringChip || 'In use') : AIAE.stageLabel(prog.currentStage, sys.market);
     var primary = next.kind === 'wait' ? 'secondary' : 'primary';
     var btnLabel = next.kind === 'approve' ? 'Review and approve' : next.kind === 'wait' ? 'See progress' : next.kind === 'monitor' ? 'Open monitoring' : next.kind === 'send' ? 'Review and send' : 'Continue';
-    return h`<section class="p-system-head">
+    return h`<section class="p-system-head" data-tour="system-page-intro">
       <div class="p-system-head__main">
         <p class="p-system-head__eyebrow">System home</p>
         <h1 class="p-system-head__title" id="s-page-title">${sys.name}</h1>

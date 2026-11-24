@@ -38,6 +38,7 @@ test('mobile Design coverage and sign-off reveal the requested section', () => {
   verify(steps.filter(s => ['T43C', 'T43', 'T43E'].includes(s.id)), 'jp-consult', 390, 9494);
 });
 test('consecutive Design explanations identify distinct targets', () => {
-  for (let i = 1; i < steps.length; i++) assert.notEqual(steps[i].highlight, steps[i - 1].highlight, steps[i].id);
+  const context = step => JSON.stringify([step.page, step.params.view, step.params.kind || 'system', step.highlight]);
+  for (let i = 1; i < steps.length; i++) assert.notEqual(context(steps[i]), context(steps[i - 1]), steps[i].id);
   assert.ok(steps.every(s => !s.narration.includes('Review tab')));
 });

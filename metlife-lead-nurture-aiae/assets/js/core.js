@@ -145,7 +145,7 @@
     { key: 'design', label: 'Design', page: 'design', gate: 'design', group: 'Design & plan',
       views: [{ key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & review' }] },
     { key: 'plan', label: 'Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
-      views: [{ key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Approved test cases' }] },
+      views: [{ key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Test scenarios' }] },
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
       views: [{ key: 'build', label: 'Build candidate' }, { key: 'changes', label: 'What changed' }, { key: 'pipeline', label: 'Task pipeline' }, { key: 'sandbox-build', label: 'Dev environment' }, { key: 'sample-data', label: 'Sample data' }] },
     { key: 'test', label: 'Test', page: 'test', gate: 'uatRelease', group: 'Build & test',
@@ -778,10 +778,14 @@
   /* Run an action by name. el may be a real element or a plain object such as { dataset: { gate: 'context' } }
    * (the tour uses this to run page actions). */
   function runAction(name, el, ev) {
-    var sampleInteraction = currentPageKey==='prototype'&&['pp-go','pp-lead','pp-handoff','proto-switch-screen'].indexOf(name)!==-1;
+    var sampleInteraction = (currentPageKey==='prototype'&&['pp-go','pp-lead','pp-handoff','proto-switch-screen'].indexOf(name)!==-1)
+      || (currentPageKey==='design'&&['design-request-changes','review-resolve'].indexOf(name)!==-1)
+      || (currentPageKey==='data'&&name==='data-demo-review-confirm')
+      || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen'].indexOf(name)!==-1)
+      || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-clarify-select','ctx-answer-intent'].indexOf(name)!==-1);
     var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
     if (AIAE.preview && !sampleInteraction && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
-      if (AIAE.ui) AIAE.ui.toast({ tone: 'info', text: 'Read-only preview. Use the lifecycle or tour to explore; return to saved work to make changes.' });
+      if (AIAE.ui) AIAE.ui.toast({ tone: 'info', text: 'Use Next to follow this workflow, or select a page from the lifecycle.' });
       return false;
     }
     var h = resolveHandler('action', name);
@@ -818,7 +822,11 @@
     if (!form || form.tagName !== 'FORM' || !form.hasAttribute('data-form')) return;
     ev.preventDefault();
     var name = form.getAttribute('data-form');
-    if (AIAE.preview && !(currentPageKey==='prototype'&&['pp-signup','pp-prefs'].indexOf(name)!==-1)) return;
+    var sampleForm = (currentPageKey==='prototype'&&['pp-signup','pp-prefs'].indexOf(name)!==-1)
+      || (currentPageKey==='design'&&['design-add-comment','design-ai-limits'].indexOf(name)!==-1)
+      || (currentPageKey==='requirements'&&name==='req-answer-text')
+      || (currentPageKey==='context'&&name==='ctx-clarifications');
+    if (AIAE.preview && !sampleForm) return;
     var h = resolveHandler('form', name);
     if (!h) { console.warn('AIAE: no handler for form "' + name + '"'); return; }
     var fd;

@@ -23,9 +23,14 @@
   var allSteps = [
     /* ---------------------------------------------------------------- 1. Sign in */
     {
+      id: 'T00I', chapter: 'Sign in', track: FULL, oldScreens: [], page: 'index', params: { view: 'sign-in', firstrun: '1' }, intro: true,
+      highlight: 'index-page-intro', title: 'Welcome: understand the workspace',
+      narration: 'AIAE helps teams turn business context into a reviewed lead-management application. This walkthrough follows the proposed work from setup to testing and handover, using sample data and human review checkpoints.', notes: [], feedback: []
+    },
+    {
       id: 'T01', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'index', params: { view: 'sign-in', firstrun: '1' },
-      highlight: 'sso-button', title: 'Sign in with MetLife SSO',
-      narration: 'Enter AIAE Lead Management as {persona}, a fictional {market} Business Owner, to build the {market} lead-management POC. This screen simulates sign-in; it does not authenticate with MetLife.',
+      highlight: 'sso-button', title: 'Sign in: use the Microsoft SSO example',
+      narration: 'Use the Microsoft SSO demo button to enter the selected workspace as the sample persona. The screen simulates sign-in and does not authenticate with MetLife.',
       notes: ['States to show: signing in, simulated missing access, session expired.', 'The standard sample sign-in selects the {market} workspace. Other market workspaces remain available.'],
       feedback: ['P2 SSO sign-in', 'R3 Go straight into a sample workspace']
     },
@@ -39,9 +44,14 @@
 
     /* ---------------------------------------------------------------- 2. Start here */
     {
+      id: 'T03I', chapter: 'Start here', track: FULL, oldScreens: [], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' }, intro: true,
+      highlight: 'systems-page-intro', title: 'Projects: start or continue your work',
+      narration: 'This page organizes work within the selected workspace. Start a project with the inputs you have, or return to saved work. The overview below explains the journey from defining the application to review and handover.', notes: [], feedback: []
+    },
+    {
       id: 'T03', chapter: 'Start here', track: FULL, oldScreens: [1, 2], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
-      highlight: 'how-it-works', title: 'How AIAE builds a project',
-      narration: '{persona} sees the six stages for the {market} lead-management POC: Context, Requirements, Design & plan, Build, Development checks and Handover. Named people review required stages; MetLife owns formal QA, UAT and acceptance after handover.',
+      highlight: 'how-it-works', title: 'Read the illustrated delivery journey',
+      narration: 'Follow the Define, Create and Review bands to understand the six illustrated stages. Named people review the required decisions. MetLife retains responsibility for formal QA, UAT and acceptance after handover.',
       notes: ['The six illustrated stages explain the platform; the {market} POC is the project AIAE builds.'],
       feedback: ['R3 First screen explains how to create the system', 'R2 Visual first screen when there are no systems']
     },
@@ -69,51 +79,76 @@
 
     /* ---------------------------------------------------------------- 3. Create the system */
     {
+      id: 'T07I', chapter: 'Create the system', track: FULL, oldScreens: [], page: 'new-system', params: { step: 'start', ws: JP }, intro: true,
+      highlight: 'setup-page-intro', title: 'Project setup: establish the starting context',
+      narration: 'Create a project to keep its business purpose and permitted reference material together. The information entered here gives later clarification, requirements and design work a shared starting point.', notes: [], feedback: []
+    },
+    {
       id: 'T07', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'start', ws: JP },
-      highlight: 'start-checklist', title: 'Create a project',
-      narration: '{persona} names the {market} lead-management POC project, confirms the project owner and adds permitted requirements, workflows, approved test data, rules or supplied API contracts. The selected workspace is {market}.',
+      highlight: 'start-checklist', title: 'Add the project details and reference inputs',
+      narration: 'Enter the project details, confirm the owner and add permitted reference files in the appropriate groups. Use samples to populate the example inputs, and preview or remove files individually before continuing.',
       notes: ['Files can be previewed or removed individually.', '"Use samples" adds {market} sample documents to the appropriate sections.'],
       feedback: ['R3 Remove system-type cards and the market selector', 'R3 Simpler, less busy checklist', 'R3 No warnings after uploading']
     },
     {
+      id: 'T10I', chapter: 'Create the system', track: FULL, oldScreens: [], page: 'new-system', params: { step: 'people', ws: JP }, intro: true,
+      highlight: 'setup-page-intro', title: 'People: assign review responsibilities',
+      narration: 'This tab identifies who is responsible for decisions and follow-up. Assign the appropriate reviewers and contacts so later work has a named person to consult or approve it.', notes: [], feedback: []
+    },
+    {
       id: 'T10', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'people', ws: JP },
-      highlight: 'approvers', title: 'Reviewers and contacts',
-      narration: '{persona} confirms named reviewers for the {market} lead-management POC project, including business, data, design, security and development checks, plus a handover contact. MetLife coordinates formal UAT and acceptance after handover.',
+      highlight: 'approvers', title: 'Choose the reviewers and contacts',
+      narration: 'Choose the people responsible for business, data, design, security and development reviews, together with the handover contact. Assigning a person establishes responsibility; it does not record their approval.',
       notes: ['Selecting a person assigns responsibility; it does not record approval.', 'Required reviews hold affected work until the named person decides.'],
       feedback: ['P5 Named approvers']
     },
     {
+      id: 'T11I', chapter: 'Create the system', track: FULL, oldScreens: [], page: 'new-system', params: { step: 'repository', ws: JP }, intro: true,
+      highlight: 'setup-page-intro', title: 'Repository: define the source-control baseline',
+      narration: 'This tab records where the implementation belongs and which baseline it will use. Repository settings provide the reference for later code review; entering them is separate from authorizing access or approving code.', notes: [], feedback: []
+    },
+    {
       id: 'T11', chapter: 'Create the system', track: FULL, oldScreens: [4], page: 'new-system', params: { step: 'repository', ws: JP },
-      highlight: 'repo-card', title: 'Connect the code repository',
-      narration: '{persona} reviews the proposed Azure Repos settings for the {market} lead-management POC project. Authorization and connection are simulated; no Azure request is made. Assigned people review the repository baseline and code changes.',
+      highlight: 'repo-card', title: 'Review the repository settings',
+      narration: 'Check the proposed Azure Repos details and branch settings. This setup example simulates authorization and connection; no Azure request is made. A later baseline review is separate from entering these settings.',
       notes: ['The selected {market} workspace has dedicated repository settings.', '{persona} can connect later; required baseline review remains pending.'],
       feedback: ['R3 Keep the code repository step']
     },
 
     /* ---------------------------------------------------------------- 4. Build the context */
     {
+      id: 'T77I', chapter: 'Build the context', track: FULL, oldScreens: [], page: 'context', params: hero('conversation', 'setup.created'), intro: true,
+      highlight: 'context-page-intro', title: 'Clarifications: establish what the application needs',
+      narration: 'This tab collects the starting answers that shape the project context. Review the supplied inputs and clarify the intended workflows, data and business outcomes before examining AIAE’s understanding.', notes: [], feedback: []
+    },
+    {
       id: 'T77', chapter: 'Build the context', track: FULL, oldScreens: [3], page: 'context', params: hero('conversation', 'setup.created', { sys: 'jp-newsletter', ws: JP }),
-      highlight: 'clarification-form', title: 'Clarification questions',
-      narration: '{persona} confirms nine starting questions for the {market} project: source priority, lead sources, channels, workflows, products, handoff, goal and measures, document status and candidate data fields. Not sure records an Input owner and Next action before she continues.',
+      highlight: 'clarification-form', title: 'Answer the clarification questions',
+      narration: 'Choose an answer approach for each question. Sure opens the answer choices, Other accepts a custom answer, and unresolved inputs retain an owner and next action. These answers establish the starting context for Understanding.',
       notes: ['Questions use the supplied inputs and selected workspace options; they do not prove file contents were extracted.', 'Continue to Understanding saves a questionnaire version and starts reading eligible inputs.'],
       feedback: ['Discovery questions moved from Setup to Clarifications', 'Clarifications come before Understanding']
     },
     {
-      id: 'T12', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.analysing', { sys: 'jp-newsletter', ws: JP }),
-      highlight: 'analysis-timeline', title: 'Review input processing',
-      narration: '{persona} sees sample processing progress for eligible project inputs. Held or unreadable inputs remain separate and pending review.',
+      id: 'T12', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.analysing', { sys: 'jp-newsletter', ws: JP }), intro: true,
+      highlight: 'analysis-timeline', title: 'Processing: prepare the inputs for Understanding',
+      narration: 'The Understanding tab first processes the eligible inputs. This sample shows reading progress; the draft Understanding is not visible yet. Select Next to review the completed draft and its supporting evidence.',
       notes: ['Progress follows recorded source states; it is not a live extraction claim.'],
       feedback: ['R2 Show the story stage by stage']
     },
     {
+      id: 'T12I', chapter: 'Build the context', track: FULL, oldScreens: [], page: 'context', params: hero('analysis', 'context.ready'), intro: true,
+      highlight: 'context-page-intro', title: 'Understanding: review the interpretation of your inputs',
+      narration: 'The completed draft brings the supplied evidence and clarification answers together for review. Use this page to check AIAE’s interpretation, inspect the supporting sources and identify decisions that still need attention before drafting the Context Package.', notes: [], feedback: []
+    },
+    {
       id: 'T13', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready', { sys: 'jp-newsletter', ws: JP }),
-      highlight: 'understanding', title: 'Review the draft Understanding',
-      narration: '{persona} reviews source-linked draft statements, assumptions and pending decisions for the {market} project. Held evidence remains visible for audit but is excluded from usable synthesis.',
+      highlight: 'understanding', title: 'Explore topics and their evidence',
+      narration: 'Choose a topic from Contents or use Previous and Next. Review its statement, confidence and source links, then expand the supporting evidence. A draft interpretation or a user correction is not approval.',
       notes: ['A source link or user correction is not approval.', '{persona} checks pending inputs and source details before drafting the Context Package.'],
       feedback: ['R3 Keep the understanding in India content', 'R2 Confirm understanding before approval']
     },
     {
-      id: 'T14', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready', { sys: 'jp-newsletter', ws: JP }),
+      id: 'T14', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', intro: true, params: hero('analysis', 'context.ready', { sys: 'jp-newsletter', ws: JP, focus: 'pending' }),
       highlight: 'pending-inputs', title: 'Pending inputs and decisions',
       narration: 'Questionnaire unknowns retain the named owner and next action. {persona} can record a topic gap’s impact, priority, accountable person and treatment; a deliberate Hold keeps affected drafting pending.',
       notes: ['Missing details show Not recorded until someone enters them.', 'The draft Understanding remains reviewable while inputs are pending.'],
@@ -121,22 +156,22 @@
     },
     {
       id: 'T15', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions', { sys: 'jp-newsletter', ws: JP }),
-      highlight: 'clarification-review', title: 'Review the clarification answers',
-      narration: '{persona} can reopen saved questionnaire versions, review each answer and its source, and edit the latest answers. Unresolved inputs retain their owner and next action for follow-up.',
-      notes: ['Older questionnaire versions are read-only.', 'Saving changes creates a new version without approving the Context Package.'],
+      highlight: 'clarification-review', title: 'Review the saved clarification answers',
+      narration: 'Review the saved answers, their selected approach and available source details. Edit latest answers reopens the questionnaire, and Cancel returns to this review. Saving changes creates a new answer version for Understanding.',
+      notes: ['A version selector appears when more than one saved version exists.', 'Version, date and author appear only when recorded; older sample answers may have no provenance.', 'Saving edits creates a questionnaire version without approving the Context Package.'],
       feedback: ['Keep clarification answers reviewable', 'Use one shared conversation path']
     },
     {
       id: 'T16', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
-      highlight: 'question-card', title: 'One question at a time',
-      narration: 'Each unresolved question shows why it matters and where it came from. Topics already answered in Clarifications are retained; only unresolved details need another answer.',
-      notes: ['Answers update the context panel straight away.', 'Optional questions can be skipped; AIAE records them as assumptions.'],
+      highlight: 'clarification-review', title: 'Answers and their evidence',
+      narration: 'Review saved clarification answers, their source and the person who supplied them. Edit latest answers to revise the questionnaire together.',
+      notes: ['Saved answers feed Understanding.', 'Unresolved inputs keep their owner and next action.'],
       feedback: ['P6 One question at a time', 'R3 System versions as workflows are added']
     },
     {
-      id: 'T17', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
-      highlight: 'context-panel', title: 'Context so far',
-      narration: 'The panel collects what is known: market and languages, workflows, lead sources, consent and contact rules, channels, priority and handoff. Answered items show the answer; open ones link to their question.',
+      id: 'T17', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('analysis', 'context.ready'),
+      highlight: 'understanding', title: 'Explore the understanding by topic',
+      narration: 'Choose a topic from Contents or use Previous and Next. Each topic keeps its synthesis, source links and expandable evidence together; Pending inputs & decisions collects open responsibilities.',
       notes: [],
       feedback: ['P7 See the context build up']
     },
@@ -155,23 +190,23 @@
       feedback: ['P8 Chat assistant on every screen']
     },
     {
-      id: 'T20', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP }),
-      highlight: 'context-package', title: 'The Context Package',
-      narration: '{persona} reviews one versioned Context Package for this system: context summary, source register, lead journey, assumptions and open questions, plus a six-part solution outline.',
+      id: 'T20', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', intro: true, params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP }),
+      highlight: 'context-page-intro', title: 'Context Package: establish the version to review',
+      narration: 'This document brings the scope, sources, lead journey, assumptions and open questions into one version. Review its contents before the Data Owner’s decision. Creating a draft does not approve the context.',
       notes: ['Held inputs and pending decisions stay visible; no content is treated as approved by drafting it.'],
       feedback: ['R3 Keep the context package, in India content']
     },
     {
       id: 'T21', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP, doc: 'context-summary' }),
-      highlight: 'context-package', title: 'Review the complete document',
-      narration: 'The table of contents keeps each area reachable. Editing previews changes before a new immutable draft version; local JSON export and read-only reopen preserve recorded sources and open questions.',
+      highlight: 'context-contents', title: 'Contents: inspect the context document',
+      narration: 'Use Contents to move between the document’s sections. Check the source basis, journey, assumptions and open questions before returning to the decision area. Keep unresolved items visible rather than treating them as agreed scope.',
       notes: ['A reopened export does not update the project or grant approval.'],
       feedback: ['P9 Plain-language documents']
     },
     {
       id: 'T22', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP }),
-      highlight: 'context-gate', title: 'The Data Owner approves',
-      narration: 'The configured Data Owner reviews the exact package version and records the decision as the selected actor. {persona} can request review; that request is not a sign-off.',
+      highlight: 'context-gate', title: 'Context decision: review the exact version',
+      narration: 'Review what the Context Package approval covers and complete its checks. The Data Owner and Business Owner each approve this exact version. Request changes if the understanding or scope needs correction before Requirements.',
       notes: ['A valid approval leads to repository baseline review before Requirements.'],
       feedback: ['P5 Named approvers']
     },
@@ -215,6 +250,11 @@
       feedback: ['R2 Card-based system home']
     },
     {
+      id: 'T25I', chapter: 'System home & approvals', track: FULL, oldScreens: [], page: 'system', params: hero('overview', 'context.approved'), intro: true,
+      highlight: 'system-page-intro', title: 'Overview: progress and the next action',
+      narration: 'The overview brings the current stage, next action and history together. Use it to see where work stands and which decision or input is needed next; the timeline explains the events behind that progress.', notes: [], feedback: []
+    },
+    {
       id: 'T25', chapter: 'System home & approvals', track: FULL, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved'),
       highlight: 'story-timeline', title: 'The story so far',
       narration: 'A timeline of what happened: documents added, AIAE\'s understanding, the conversation, the context package and the approval.',
@@ -222,346 +262,449 @@
       feedback: ['R2 Show the story stage by stage']
     },
     {
+      id: 'T28I', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('review', 'requirements.review'), intro: true,
+      highlight: 'requirements-page-intro', title: 'Requirements: agree the rules and acceptance checks',
+      narration: 'This page defines what the application must do and how each rule will be checked. Review the scope, requirement wording and unresolved decisions before the named owners consider this requirements version.', notes: [], feedback: []
+    },
+    {
       id: 'T28', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.review', { req: 'REQ-02' }),
-      highlight: 'req-card', title: 'Review the project requirements',
-      narration: 'This system shows the current saved requirements, each with a business rule and an expected result. A named owner, permitted source record and any required business answer must be confirmed before approval. Reference wording remains a proposal until people review it.',
+      highlight: 'req-card', title: 'Review a requirement and its acceptance check',
+      narration: 'Read the highlighted business rule, acceptance check, dependencies and open decision. Inspect the owner and source evidence. Looks right records the review of this requirement; the Business Owner and Technical Owner approve the complete version separately below.',
       notes: [],
       feedback: ['P10 Requirements in business words']
     },
     {
       id: 'T29', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.review', { sheet: 'request-changes' }),
       highlight: 'request-sheet', title: 'Ask for changes',
-      narration: 'A project reviewer can request a correction in plain words. A saved revision creates a new requirements version, and the earlier wording remains available for comparison.',
+      narration: 'Use this panel to identify what needs to change and describe the correction in plain words. Check the affected requirements before sending the request. A request does not approve the wording or record a reviewer sign-off.',
       notes: [],
       feedback: ['P11 Change requests in plain words']
     },
     {
       id: 'T30', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.approved'),
-      highlight: 'decision-bar', title: 'MetLife approves final requirements',
-      narration: 'The named Business Owner and Technical Lead each record a decision on the exact current requirements version. Once both approve it, the team continues to the data sources. The test and UAT cases follow the data design.',
+      highlight: 'decision-bar', title: 'Approve the requirements version',
+      narration: 'The Business Owner and Technical Owner each review the same requirements version. Check the scope and outstanding review items before approving. Request changes if the rules or acceptance checks need revision; both decisions are required to continue to Sources and mapping.',
       notes: ['This is a human decision, not an AIAE approval.'],
       feedback: ['P5 Named approvers']
     },
     /* ---------------------------------------------------------------- 7. Data */
     {
+      id: 'T31I', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', intro: true, params: hero('sources', 'data.sources'),
+      highlight: 'data-page-intro', title: 'Start with the data sources',
+      narration: 'This page identifies the systems that supply, receive or reference lead information. Its purpose is to confirm the field evidence, ownership and permitted use needed before field mapping. Start with the source register, then review what is still missing.',
+      notes: [], feedback: []
+    },
+    {
       id: 'T31', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('sources', 'data.sources'),
-      highlight: 'source-grid', title: 'Lead sources',
-      narration: '{sourceSummary} Each record shows its reference document, owner and permitted use for the Data Owner to confirm before mapping. Adobe Campaign and Salesforce are illustrative options; actual systems and access are confirmed during discovery.',
+      highlight: 'source-grid', title: 'Review the source register',
+      narration: 'Read each system’s role, fields, owner and permitted access. Expand a row to inspect its field evidence and review details. Resolve missing ownership or access information before approving the sources and mapping together.',
       notes: [],
       feedback: ['P12 Data sources visible']
     },
     {
+      id: 'T31R', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('sources', 'data.sources'),
+      highlight: 'data-source-readiness', title: 'Know when sources are ready for mapping',
+      narration: 'This review area summarizes whether the source evidence and required decisions are ready. Expand any outstanding items to see what needs attention. Source readiness supports the next step; it does not approve the whole Data stage.', notes: [], feedback: []
+    },
+    {
+      id: 'T32I', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', intro: true, params: hero('mapping', 'data.mapping'),
+      highlight: 'data-page-intro', title: 'Understand how fields become a data model',
+      narration: 'Field mapping connects source fields to the target data model. Use this page to understand each proposed connection and the rules needed to handle values consistently. The following steps explain mapping readiness, the diagram and individual field details.',
+      notes: [], feedback: []
+    },
+    {
+      id: 'T32R', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('mapping', 'data.mapping'),
+      highlight: 'mapping-buildability', title: 'Check what the mapping still needs',
+      narration: 'The readiness summary separates proposed connections from the decisions still needed to make the mapping usable. Review missing targets, conversion rules and conflicts before the Data Owner and Business Owner sign off.', notes: [], feedback: []
+    },
+    {
       id: 'T32', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('mapping', 'data.mapping'),
       highlight: 'mapping-canvas', title: 'Field mapping',
-      narration: 'Reviewed source field lists form the canvas. Reference proposals need explicit mapping contracts and the configured Data Owner’s approval. This read-only reference tour does not demonstrate current saved reviews.',
+      narration: 'Follow the connections from source fields to target columns. Select a field or connection to inspect its mapping. Check how the source meaning and conversion rules support the intended target value.',
       notes: [],
       feedback: ['P13 Visual data mapping']
     },
     {
-      id: 'T33', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('mapping', 'data.mapping', { item: 'MAP-CONSENT' }),
+      id: 'T33', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('mapping', 'data.mapping', { item: 'MAP-EMAIL' }),
       highlight: 'mapping-inspector', title: 'Inspect a mapping',
-      narration: 'Inspect the source, target and explicit conversion decisions. Recorded contracts are local review decisions, not executed sample validation.',
+      narration: 'This detail panel identifies the selected source field and target column. Review the proposed connection, its conversion rule and any open conflict before accepting the mapping. Unresolved fields need an explicit decision before sign-off.',
       notes: [],
       feedback: ['P13 Visual data mapping']
+    },
+    {
+      id: 'T33L', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('mapping', 'data.mapping', { panel: 'list' }), intro: true,
+      highlight: 'mapping-list', title: 'Mapping list: review connections by system',
+      narration: 'The list groups source fields and their proposed target mappings by system. Expand a group to inspect the individual connections and unresolved choices. It offers a readable alternative to following lines in the diagram.', notes: [], feedback: []
+    },
+    {
+      id: 'T33G', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('mapping', 'data.mapping'),
+      highlight: 'decision-bar', title: 'Sources and mapping: review the joint approval',
+      narration: 'The Data Owner and Business Owner approve sources and field mapping together. Review the source access, field decisions and conversion rules listed in this card. Use Review to inspect each outstanding check and record the agreed decision before approving. Request changes if anything needs revision.', notes: [], feedback: []
+    },
+    {
+      id: 'T34I', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', intro: true, params: hero('flow', 'data.mapping'),
+      highlight: 'data-page-intro', title: 'Understand the end-to-end data flow',
+      narration: 'This page explains how lead information moves through the intended process, from capture to handoff. Its purpose is to make the stages and their dependencies understandable before reviewing the database design. Start with the overview, then follow the journey.',
+      notes: [], feedback: []
     },
     {
       id: 'T34', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('flow', 'data.mapping'),
       highlight: 'lead-flow', title: 'Data flow',
-      narration: 'Review local source, mapping, target and consumer contracts with explicit dependencies and no-output holds. Regional process ideas are proposals; this reference preview provides no saved approval or execution evidence.',
+      narration: 'Read the journey from left to right: capture, matching and consent checks lead into the intended journey and handoff. The source and destination summaries explain which systems supply and receive information.',
       notes: [],
       feedback: ['P4 Show the lead flow']
     },
     {
+      id: 'T34C', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('flow', 'data.mapping', { panel: 'stages' }), intro: true,
+      highlight: 'data-flow-contracts', title: 'Stage contracts: inspect what each stage reads and writes',
+      narration: 'Read each stage’s responsibility, inputs and outputs. These contracts define the information needed at each handoff, including dependencies and hold paths. Review the stage details before approving the complete data flow.', notes: [], feedback: []
+    },
+    {
+      id: 'T34G', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('flow', 'data.mapping'),
+      highlight: 'decision-bar', title: 'Data flow: approve the reviewed stages',
+      narration: 'The Data Owner and Technical Owner approve the flow together. Use Review to inspect the stage responsibilities, rules and hold paths and record the agreed decisions. Approval requires the field mapping decision and review of every stage before the ER diagram can proceed.', notes: [], feedback: []
+    },
+    {
+      id: 'T35I', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', intro: true, params: hero('model', 'data.model'),
+      highlight: 'data-page-intro', title: 'Understand the database design',
+      narration: 'The ER diagram describes how the intended data is organized into tables and relationships. Use this page to understand the structure and its protection requirements. This is a design review; displaying a diagram does not create or change a database.',
+      notes: [], feedback: []
+    },
+    {
       id: 'T35', chapter: 'Data', track: FULL, oldScreens: [10], page: 'data', params: hero('model', 'data.model'),
-      highlight: 'erd', title: 'Database design',
-      narration: 'Review the target columns, keys, relationships, protection items and the migration record. Approving the ER diagram approves that exact schema version only; the data design sign-off is a separate decision, and the test and UAT cases follow it. No table, migration or protection rule is executed here.',
+      highlight: 'erd', title: 'Read the diagram’s keys and relationships',
+      narration: 'Use Business names for a plain-language view, or Technical schema to inspect primary and foreign keys. Follow the relationship lines between entities to understand how records connect. These are proposed structures, not a running database.',
       notes: [],
       feedback: ['P14 Database design']
     },
 
     {
-      id: 'T30A', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'cases-list', title: 'Proposed cases for every requirement',
-      narration: '{caseSummary} Every case links back to its requirement. Human reviewers record applicability, expected results, source and test-data responsibility before approval.',
-      notes: [],
-      feedback: ['Flow stage 6 · Approve test and UAT cases']
+      id: 'T35P', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('model', 'data.model'),
+      highlight: 'protection', title: 'Review the data protection requirements',
+      narration: 'Review the protection requirements alongside the table and relationship design. Check the controls, responsible owners and Compliance confirmation before the Data Owner and Technical Owner approve the data model.',
+      notes: [], feedback: []
     },
     {
-      id: 'T30B', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'cases-decision', title: 'Two named decisions for one version',
-      narration: 'In saved work, the assigned QA Lead and Business Owner each sign the exact current case-set version. A request for review is not approval; the reference preview illustrates these responsibilities without recording either decision.',
-      notes: [],
-      feedback: ['Flow stage 6 · QA Lead gate']
+      id: 'T35G', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('model', 'data.model'),
+      highlight: 'decision-bar', title: 'Data model: approve the structure and protection',
+      narration: 'The Data Owner and Technical Owner approve the tables, keys, relationships and protection requirements. Use Review to inspect the checklist and record the agreed decisions, including the Compliance reference, before each named owner signs this model version.', notes: [], feedback: []
+    },
+    {
+      id: 'T30I', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', intro: true, params: hero('cases', 'data.approved'),
+      highlight: 'data-page-intro', title: 'Understand the proposed test coverage',
+      narration: 'This page organizes proposed test cases by requirement so reviewers can check what will be tested and what result is expected. Start with how approved expected results are protected, then review the proposed coverage, UAT planning and named sign-off responsibilities.',
+      notes: [], feedback: []
     },
     {
       id: 'T30C', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.cases', { sys:'jp-newsletter', ws:JP }),
       highlight: 'cases-lock', title: 'Protect approved expected results',
-      narration: 'In saved work, approved expected results remain in an immutable version. A controlled new draft preserves the earlier record and needs fresh review. This reference preview does not supply a saved case-set approval.',
+      narration: 'Approving the Test Specification locks the expected results for that version. A coding agent cannot change a test simply to make its code pass. A controlled new draft preserves the earlier record and requires renewed approval.',
       notes: [],
       feedback: ['Flow stage 6 · Locked expected results']
     },
     {
+      id: 'T30A', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-list', title: 'Proposed cases for every requirement',
+      narration: 'Each tile groups proposed scenarios and cases under a requirement. Open a tile to review the case types and expected results. Human reviewers must confirm applicability, source evidence and test-data responsibility before approval; these proposals are not executed test results.',
+      notes: [],
+      feedback: ['Flow stage 6 · Approve test and UAT cases']
+    },
+    {
       id: 'T30D', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.cases', { sys:'jp-newsletter', ws:JP }),
       highlight: 'uat-draft', title: 'A draft UAT sheet, not executed UAT',
-      narration: 'A saved case-set version can be viewed as a draft UAT planning sheet. The reference preview explains this step without supplying executed results. Planning rows do not replace MetLife’s separate 58-case UAT pack or formal UAT.',
+      narration: 'Open the draft UAT planning sheet to review the cases, inputs and expected results. These planning rows support MetLife’s separate formal UAT process; they do not represent executed UAT results.',
       notes: [],
       feedback: ['Flow stage 6 · Draft UAT sheet']
+    },
+    {
+      id: 'T30B', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-decision', title: 'Two named decisions for one version',
+      narration: 'Review the approval scope and checks for this Test Specification. The QA Lead and Business Owner each approve the exact case-set version. Both decisions lock its expected results and allow the workflow to continue to Design.',
+      notes: [],
+      feedback: ['Flow stage 6 · QA Lead gate']
     },
 
     /* ---------------------------------------------------------------- 8. Design & prototype */
     {
-      id: 'T36', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', params: hero('architecture', 'design.ready'),
-      highlight: 'design-inputs', title: 'What the design is built from',
-      narration: 'Review the approved requirements, cases and Data contracts. Component diagrams are reference notes for MetLife review; enterprise architecture remains MetLife’s responsibility.',
+      id: 'T36', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', intro: true, params: hero('architecture', 'design.done'),
+      highlight: 'design-page-intro', title: 'Design: from requirements to a proposed solution',
+      narration: 'Design turns the agreed requirements and data design into architecture and screen proposals. Start with how the system works, then review its hosting and AI choices. After that, explore the screens and check coverage before sign-off.',
       notes: [],
       feedback: ['R2 Context first, then artifacts', 'P16 Derived from Data stage']
     },
     {
-      id: 'T37', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', params: hero('architecture', 'design.running'),
-      highlight: 'design-preparation', title: 'Read the component flow',
-      narration: 'This summary describes the component flow shown in the diagram below. Use the diagram controls to inspect or download the reference notes. Preparing saved Design outputs requires current approved inputs; this preview runs no generation jobs.',
-      notes: [],
-      feedback: ['P15 Show agents working', 'P16 Derived architecture']
-    },
-    {
-      id: 'T38', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done'),
-      highlight: 'arch-tabs', title: 'Architecture',
-      narration: 'Explore System, Infrastructure and AI reference diagrams. They are proposals for human review, not evidence that resources are deployed or integrations work.',
-      notes: [],
-      feedback: ['P16 Architecture diagram', 'R3 One system, many workflows', 'P16 Data stage traceability']
+      id: 'T38D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done'),
+      highlight: 'arch-canvas', title: 'System architecture: how a lead is handled',
+      narration: 'Follow the proposed flow from lead capture through identity matching, consent checks and journey decisions to handoff. The components show who does what; the connections show how the parts work together.', notes: [], feedback: []
     },
     {
       id: 'T39', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done', { node: 'consent' }),
-      highlight: 'node-inspector', title: 'Inspect a part',
-      narration: 'Inspect the component notes and linked requirements. History & inputs in Prototype & review shows saved mapping, flow and ER lineage separately from these illustrative diagrams.',
+      highlight: 'node-inspector', title: 'Component details: purpose and requirements',
+      narration: 'This panel explains the selected consent component, the data it uses and the requirements it supports. Use these details to check that the proposed responsibility matches the business rule.',
       notes: [],
       feedback: ['P16 Architecture diagram', 'P16 Node inspector traceability']
     },
     {
-      id: 'T43A', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done'),
-      highlight: 'access-register', title: 'Access register',
-      narration: 'The architecture lists access needed for each activity. AIAE prepares text for MetLife IT to send to support. A MetLife person later tells AIAE when access is approved and active; AIAE does not see the support queue. Design approval alone does not grant access.',
-      notes: ['Design approval does not grant data access or permission to deploy infrastructure.'],
-      feedback: ['v2.2 04a Access register']
+      id: 'T38II', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', intro: true, params: hero('architecture', 'design.done', { kind: 'infrastructure' }),
+      highlight: 'arch-canvas', title: 'Infrastructure: hosting, storage and security',
+      narration: 'Read the diagram in layers: entry and identity controls at the top, application services and storage in the middle, and connected systems and monitoring below. These are proposed services for technical review, not deployed resources.', notes: [], feedback: []
     },
     {
-      id: 'T43AA', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {support:'access'}),
-      highlight: 'it-requests', title: 'Three steps for MetLife support access',
-      narration: 'Step 1 of 3: choose a prepared access request and read its owner, support route and scope. MetLife owns submission, follow-up and closure outside AIAE; no ticket is created here.',
-      notes: [],
-      feedback: ['v2.3 00a MetLife-led enabler readiness']
-    },
-    {
-      id: 'T43AB', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {support:'access'}),
-      highlight: 'it-ticket-content', title: 'Copy the prepared ticket text',
-      narration: 'Select and copy the prepared owner, support route, scope and non-production access text into MetLife’s support process. These notes do not submit or monitor a ticket.',
-      notes: [],
-      feedback: ['v2.3 00a Manual support requests']
-    },
-    {
-      id: 'T43AC', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {support:'access'}),
-      highlight: 'it-approval', title: 'Tell AIAE after MetLife approves access',
-      narration: 'MetLife confirms active access outside AIAE. Record only non-secret approval references for a connected model route; a local Design review does not grant permissions.',
-      notes: [],
-      feedback: ['v2.3 00a Human approval handoff']
+      id: 'T43BI', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', intro: true, params: hero('architecture', 'design.done', { kind: 'ai' }),
+      highlight: 'arch-canvas', title: 'AI architecture: models, orchestration and controls',
+      narration: 'Follow the proposed AI components and their connections to understand where models, retrieval and orchestration fit. Review the safety and tracing controls around them, then check the operating limits below.', notes: [], feedback: []
     },
     {
       id: 'T43B', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', { kind: 'ai' }),
-      highlight: 'ai-limits', title: 'AI limits are part of the approval',
-      narration: 'Record numeric limits, a model/API contract reference and whether the route is mocked, untested or connected. Connected routes need separate consumer, certificate, Key Vault and MetLife access references. Never paste secrets.',
+      highlight: 'ai-limits', title: 'AI limits: define the operating boundaries',
+      narration: 'Review the model routes, usage limits and connection settings in this section. Record the approved endpoints and permitted inputs, then include these choices in the architecture review.',
       notes: [],
       feedback: ['v2.2 04b AI limits', 'P16 Coverage-gated approval']
     },
     {
-      id: 'T43C', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
-      highlight: 'coverage-matrix', title: 'Check requirement coverage',
-      narration: 'Link the current requirements to component notes, prototype screens and the approved cases. Review coverage alongside the prototype; enterprise registration stays in MetLife’s process.',
+      id: 'T43AB', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', { kind: 'ai', support: 'access' }),
+      highlight: 'it-ticket-content', title: 'Access requests: prepare the support handoff',
+      narration: 'Review the request scope, responsible owner and access details for the selected service. Use these notes to prepare the MetLife support handoff and keep the approval reference with the work that needs it.',
       notes: [],
-      feedback: ['v2.2 04c Registration', 'P16 Architecture-gated']
+      feedback: ['v2.3 00a Manual support requests']
+    },
+    {
+      id: 'T43AR', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {kind:'ai'}),
+      highlight: 'architecture-review', title: 'Architecture review: confirm the reviewed proposal',
+      narration: 'Confirm that the system, infrastructure and AI architecture, access requirements and AI limits have been reviewed. Mark architecture reviewed records this review for the version and allows the prototype review to follow. The Plan and prototype approvals remain separate decisions.', notes: [], feedback: []
+    },
+    {
+      id: 'T40I', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', intro: true, params: hero('prototype', 'design.done'),
+      highlight: 'design-page-intro', title: 'Prototype and review: agree the screen experience',
+      narration: 'This page brings the proposed customer, advisor and manager screens together with their review. Explore the screens, check their links to requirements, resolve feedback and then review the Design decision.', notes: [], feedback: []
     },
     {
       id: 'T43D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('prototype', 'design.done'),
-      highlight: 'design-history-control', title: 'Keep versions traceable',
-      narration: 'Open History & inputs to inspect preserved local versions, human reviews and the approved Data contracts used by Design. A reference preview has no saved review history. These records do not submit a SAD or approve enterprise architecture.',
+      highlight: 'design-history-control', title: 'History and inputs: check the version being reviewed',
+      narration: 'Open History & inputs to inspect earlier versions, review records and the inputs behind this design. Use these records to understand what changed and which approved inputs support the current version.',
       notes: [],
       feedback: ['v2.2 04c SAD', 'P16 Architecture-gated']
     },
     {
       id: 'T40', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
-      highlight: 'prototype-versions', title: 'Explore the prototype screens',
-      narration: 'Browse the screen gallery and use Open prototype to try the sample application. In saved work, Request change on a screen starts a confirmed revision; that new version needs fresh review. Reference versions are illustrative.',
+      highlight: 'prototype-versions', title: 'Screen gallery: choose a role and preview a screen',
+      narration: 'Use the role filters to focus on customer, advisor or manager screens. Open a screen to inspect it, or use Open full prototype to explore the application. Request change starts feedback about the selected screen.',
       notes: [],
       feedback: ['R2 Prototype iterations by chat', 'P16 Requirement traceability']
     },
     {
-      id: 'T41', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
-      highlight: 'prototype-chat', title: 'Ask for a change',
-      narration: 'Type "Show the Hindi template first for Hindi leads". AIAE shows which screens it will change, lists the affected requirements, and asks for confirmation before creating the next version.',
-      notes: ['Confirmation dialog shows affected requirements (P16-10).'],
-      feedback: ['R2 Prototype iterations by chat', 'P16 Affected requirements']
-    },
-    {
-      id: 'T42', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'prototype', params: { sys: HERO, v: '3', at: 'design.done', screen: 'message-templates' },
-      highlight: 'prototype-app', title: 'The clickable prototype',
-      narration: 'Explore the selected system’s sample application. Use the screen selector to move between customer sign-up, consent, lead profiles and advisor handoff.{channelNote} This reference walkthrough does not record approval.',
+      id: 'T42', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'prototype', intro: true, params: { sys: HERO, v: '3', at: 'design.done', screen: 'message-templates' },
+      highlight: 'prototype-app', title: 'Try the sample application',
+      narration: 'Use the screen selector to explore the proposed customer journey, consent, lead details and handoff. Try the visible controls to understand the experience, then return to Design review. This sample does not contact customers or record approval.',
       notes: [],
       feedback: ['R2 Prototype opens in a new tab']
     },
     {
-      id: 'T43', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
-      highlight: 'design-review-summary', title: 'Review the Design outputs',
-      narration: 'Use these links to review component notes, AI choices and the screen prototype. Check requirement coverage below and resolve review comments before sign-off. Reviews are recorded in saved work; this preview is illustrative.',
+      id: 'T43C', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
+      highlight: 'coverage-matrix', title: 'Coverage: connect each requirement to the design',
+      narration: 'Review each requirement and its linked status. Confirm that every approved requirement is represented in the prototype before sign-off. Use the review summary alongside the coverage list to return to architecture or open the screen prototype.',
       notes: [],
-      feedback: ['P17 Traceability', 'P16 Coverage-gated design completion', 'P16 Unified comments']
+      feedback: ['v2.2 04c Registration', 'P16 Architecture-gated']
     },
-
-
     {
-      id: 'T43E', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
-      highlight: 'design-gate', title: 'Sign the local Design version',
-      narration: 'The configured Design Reviewer reviews current component notes, AI choices and prototype separately, then signs the exact local Design version. Continue to Plan is a separate action.',
+      id: 'T41', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
+      highlight: 'prototype-chat', title: 'Comments: resolve review feedback',
+      narration: 'After reviewing the screens and requirement coverage above, add a comment about a screen or component here. Keep feedback and its resolution with the Design version so reviewers can settle outstanding issues before sign-off.',
+      notes: [],
+      feedback: ['R2 Prototype iterations by chat', 'P16 Affected requirements']
+    },
+    {
+      id: 'T43E', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
+      highlight: 'design-gate', title: 'Design sign-off: approve the reviewed version',
+      narration: 'The Business Owner and Technical Owner approve this prototype version after reviewing the screens, requirement coverage and comments. Check what the approval covers, then use each named approval action or request changes.',
       notes: [],
       feedback: ['v2.2 04c ARB']
     },
 
     /* ---------------------------------------------------------------- 9. Plan */
     {
-      id: 'T44', chapter: 'Plan', track: FULL, oldScreens: [15], page: 'plan', params: hero('plan', 'plan.running'),
-      highlight: 'agent-cards', title: 'AIAE plans the build',
-      narration: 'The Build plan is created from the approved requirements, data design, architecture and prototype, and links to the locked test cases.',
-      notes: [],
-      feedback: ['P15 Show agents working']
+      id: 'T45I', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('plan', 'plan.review'),
+      highlight: 'plan-page-intro', title: 'Build plan: turn the design into work',
+      narration: 'This page organizes the proposed build into tasks, phases and dependencies. Review what will be delivered and the boundaries of each task, then check the scenario coverage before the Plan decision. These estimates describe planned work, not a completed build.', notes: [], feedback: []
     },
     {
       id: 'T45', chapter: 'Plan', track: FULL, oldScreens: [15, 16], page: 'plan', params: hero('plan', 'plan.review'),
-      highlight: 'requirement-plan', title: 'Build plan by requirement',
-      narration: 'Review the task cards, owners, estimates and dependencies. Saved work also records permitted files, interface references, expected outputs, development checks, selected reviews and approved case links. Missing decisions hold Plan approval; this reference preview runs no build.',
-      notes: [],
-      feedback: ['P18 Build plan in business words']
+      highlight: 'requirement-plan', title: 'Build tasks: review one phase at a time',
+      narration: 'Select a phase and expand a task to review its description, owner, estimate and linked requirements. Check implementation details and dependencies before agreeing to the task boundaries.', notes: [], feedback: []
+    },
+    {
+      id: 'T45D', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('plan', 'plan.review', { tab: 'dependencies' }),
+      highlight: 'plan-dependencies', title: 'Dependencies: understand the build order',
+      narration: 'Check which tasks must finish before another can begin. Review shared prerequisites and the order of work so the build can proceed without conflicting changes. These are planned dependencies, not execution progress.', notes: [], feedback: []
+    },
+    {
+      id: 'T45R', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('plan', 'plan.review', { tab: 'risks' }),
+      highlight: 'plan-risks', title: 'Risks and scope: agree the boundaries',
+      narration: 'Review the assumptions, risks and scope boundaries shown here. Resolve missing inputs and unclear responsibilities before Plan approval. This view explains what the plan depends on and what needs confirmation.', notes: [], feedback: []
+    },
+    {
+      id: 'T47I', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('tests', 'plan.review'),
+      highlight: 'plan-page-intro', title: 'Test scenarios: check what will be verified',
+      narration: 'This page connects requirements, scenarios and proposed build tasks. Use the coverage tiles to inspect the expected checks, then review the Plan decision. Expected results are managed in Data · Test cases; Plan does not rewrite them.', notes: [], feedback: []
     },
     {
       id: 'T47', chapter: 'Plan', track: FULL, oldScreens: [17], page: 'plan', params: hero('tests', 'plan.review'),
-      highlight: 'scenarios', title: 'Review case coverage',
-      narration: 'Explore each requirement’s reference scenarios, case proposals and linked tasks. Open a card to inspect inputs and expected results in Data · Test cases. In saved work, cases must be approved there first; the separate Plan decision below reviews task contracts and never changes those cases.',
-      notes: [],
-      feedback: ['P20 Tests before code']
+      highlight: 'scenarios', title: 'Coverage: trace requirements to expected checks',
+      narration: 'Each tile summarizes the scenarios, cases and build tasks linked to a requirement. Open a tile to inspect its inputs and expected results in Data · Test cases. Coverage explains the planned checks; results are reviewed later in Test.', notes: [], feedback: []
+    },
+    {
+      id: 'T47A', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', params: hero('tests', 'plan.review'),
+      highlight: 'plan-review-preview', title: 'Plan review: approve the agreed work',
+      narration: 'Review the Build plan scope and its prerequisite checks. The Business Owner and Technical Owner each approve the same version. Request changes if tasks, dependencies or coverage need revision. Both approvals allow the workflow to continue to Build.', notes: [], feedback: []
     },
 
     {
+      id: 'T47PI', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'plan.approved'), intro: true,
+      highlight: 'preview-page-intro', title: 'Deployed preview: review readiness and acceptance',
+      narration: 'This page connects an approved plan and prototype with the environment prerequisites and Business Owner’s preview review. Check readiness first, then inspect the example preview record. This walkthrough does not deploy an application.', notes: [], feedback: []
+    },
+    {
       id: 'T47B', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'plan.approved'),
-      highlight: 'preview-build', title: 'Review preview readiness after Plan',
-      narration: 'After the Build plan is approved, AIAE builds a container preview from the approved prototype on sample data: tests and scans, Docker, CSA, ACR, then the approved development environment. It waits until MetLife reports that the required access is approved and active.',
+      highlight: 'preview-build', title: 'Preview readiness: check the prerequisites',
+      narration: 'Read the preparation checklist and any blockers. The current Plan, permitted access and approved development capacity must be ready before a preview can be built in an execution-enabled environment. No container is built by this tour.',
       notes: ['This is the second prototype approval. Stage 04 approved the click-through design and deployed nothing.'],
       feedback: ['v2.2 06b Prepare prototype container']
     },
     {
       id: 'T47C', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'build.provisioning'),
-      highlight: 'preview-approval', title: 'Business Owner accepts the deployed preview',
-      narration: 'The Business Owner reviews the exact preview, with the URL, image digest and reviewer access shown. Feedback is recorded against requirement and screen versions. A UI fix rebuilds the preview; a changed requirement returns to Requirements.',
+      highlight: 'preview-approval', title: 'Preview acceptance: inspect the example record',
+      narration: 'This bar records the Business Owner’s acceptance of a specific preview version. Its readiness checks cover the approved Build plan, preview access, completed build and architecture conditions. The sample is already accepted; viewing this record does not create a new approval or grant access.',
       notes: [],
       feedback: ['v2.2 06c Approve deployed prototype']
     },
 
     /* ---------------------------------------------------------------- 10. Build */
     {
-      id: 'T48', chapter: 'Build', track: FULL, oldScreens: [18, 19, 20], page: 'build', params: hero('build', 'build.running'),
-      highlight: 'task-timeline', title: 'Prepare the Build candidate',
-      narration: 'The approved Plan defines tasks, dependencies, permitted files, interfaces and protected case links. Saved work prepares a versioned local candidate from those exact inputs. This reference example runs no coding or tools.',
-      notes: [],
-      feedback: ['P21 Safe sandbox']
+      id: 'T48', chapter: 'Build', track: FULL, oldScreens: [18, 19, 20], page: 'build', intro: true, params: hero('build', 'build.running'),
+      highlight: 'build-page-intro', title: 'Build candidate: prepare a version for review',
+      narration: 'This workspace connects the approved Plan to a versioned candidate. Review its source snapshots, permitted files and proposed changes, then follow the independent review of the candidate and its development checks.', notes: [], feedback: []
     },
     {
-      id: 'T51', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', params: hero('changes', 'build.review'),
-      highlight: 'change-cards', title: 'Review the change manifest',
-      narration: 'The manifest identifies each proposed addition, modification or deletion and its task, requirements and protected case references. These are candidate proposals, not applied repository changes.',
-      notes: [],
-      feedback: ['R2 Code comes at the very end']
+      id: 'T48T', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('build', 'build.running'),
+      highlight: 'task-timeline', title: 'Task contracts: keep changes within the Plan',
+      narration: 'Expand a task to review its owner, dependencies and permitted files. Then use View contract to inspect its requirements and protected case links. These boundaries define what belongs in the candidate; they are not evidence that the task has run.', notes: [], feedback: []
     },
     {
-      id: 'T52', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', params: hero('changes', 'build.review', { tab: 'code' }),
-      highlight: 'diff', title: 'The code itself',
-      narration: 'For reviewers who want the detail, the proposed change is shown as a diff: added lines in green, deleted lines in red, with line numbers and syntax colour. Each file is tied to its task and requirements. The code is illustrative, read only and not applied to any repository.',
-      notes: [],
-      feedback: ['P23 Code review']
+      id: 'T51', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', intro: true, params: hero('changes', 'build.review'),
+      highlight: 'build-page-intro', title: 'What changed: review the proposed candidate',
+      narration: 'This page brings the changed files, code differences and candidate review together. Start with the manifest, inspect the proposed code, then follow the sample finding and correction. Repository changes are not applied by this walkthrough.', notes: [], feedback: []
+    },
+    {
+      id: 'T51M', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review'),
+      highlight: 'change-cards', title: 'Change manifest: trace each file to its task',
+      narration: 'Check which files are added, modified or deleted and the task, requirement and case references attached to each change. Select a file to inspect it in the code area below.', notes: [], feedback: []
     },
     {
       id: 'T52C', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review'),
-      highlight: 'code-editor', title: 'Review the code changes',
-      narration: 'Each proposed file is shown as a diff: added lines in green, deleted lines in red, with line numbers and syntax colour. The file list marks every file as added, modified or deleted, Full file opens the proposed file read only, and Open in code editor shows it in a read-only editor with a sample review. The code is illustrative, tied to its task and requirements, and never applied to a repository.',
-      notes: [],
-      feedback: ['P23 Code review']
+      highlight: 'code-editor', title: 'Code review: inspect the exact differences',
+      narration: 'Select a file to compare added and removed lines in the diff, or switch to Full file. Unified and Split change the layout; Open in code editor shows the file with its linked review. Check the proposed code against the task contract.', notes: [], feedback: []
     },
     {
       id: 'T52D', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'failure' }),
-      highlight: 'ai-checks', title: 'A sample check catches missing consent',
-      narration: 'This sample consent check fails because a missing permission reaches the contact route. The expected result stays fixed: hold contact. The next step shows the bounded correction; no actual checks run in this prototype.',
-      notes: [],
-      feedback: ['P23 Code review']
+      highlight: 'ai-checks', title: 'Earlier finding: why the consent correction was needed',
+      narration: 'Before the correction, Candidate 01’s sample check showed missing permission reaching the contact route. The fixed expected result is to hold contact. This earlier finding explains the correction; no runtime check executes here.', notes: [], feedback: []
     },
     {
       id: 'T52E', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'correction' }),
-      highlight: 'ai-finding', title: 'Correct the code, preserve the expectation',
-      narration: 'Candidate 02 restores the missing-consent guard and leaves the approved expected result unchanged. The sample correction preserves human-owned changes and supplied scores; it does not rewrite tests to pass.',
-      notes: [],
-      feedback: ['P23 Code review']
+      highlight: 'ai-finding', title: 'Sample correction: fix the guard, keep the test',
+      narration: 'The proposed correction holds contact when permission is missing. The expected result stays unchanged, along with human-owned changes and supplied scores. The implementation is corrected instead of weakening the test.', notes: [], feedback: []
     },
     {
       id: 'T52F', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'review' }),
-      highlight: 'ai-review', title: 'Independently review the corrected candidate',
-      narration: 'The sample reviewer considers candidate 02, the corrected consent finding and the sample check summary together. This illustrative acceptance does not create a saved signature or Code approval. The reviewed candidate next moves to independent testing.',
-      notes: [],
-      feedback: ['P23 Code review']
+      highlight: 'ai-review', title: 'Independent review: assess the corrected version',
+      narration: 'The Technical Owner and QA Lead review the corrected candidate, prior finding and development checks. Each approves the exact candidate version. Request changes if the implementation or its evidence needs further work before continuing.', notes: [], feedback: []
+    },
+    {
+      id: 'T51AI', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', intro: true, params: hero('pipeline', 'build.review'),
+      highlight: 'build-page-intro', title: 'Task pipeline: understand the work by phase',
+      narration: 'This page organizes the Plan-bound tasks into phases so reviewers can understand the order and readiness of the work. Use it to distinguish a proposed patch from the checks and approvals still needed before execution.', notes: [], feedback: []
     },
     {
       id: 'T51A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('pipeline', 'build.review'),
-      highlight: 'task-pipeline', title: 'Task ordering and planned checks',
-      narration: 'Review the approved dependency order and each task’s file boundaries and selected checks. Shared-file edits must follow the Plan ordering; no branch, CI image or merge is created in this local workspace.',
-      notes: [],
-      feedback: ['P22 Safe pipeline']
+      highlight: 'task-pipeline', title: 'Pipeline status: separate proposals from check results',
+      narration: 'Read the dependencies, proposed-patch status and check status for each task. A proposed change does not mean its checks passed. Tasks sharing files must follow the agreed ordering before their candidates advance.', notes: [], feedback: []
+    },
+    {
+      id: 'T52AI', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', intro: true, params: hero('sandbox-build', 'build.sandboxBuilt'),
+      highlight: 'build-page-intro', title: 'Environment readiness: review the execution boundary',
+      narration: 'This page explains the isolated environment and approvals needed before the candidate can run. Review the workspace and database boundaries, then confirm the required access and execution readiness.', notes: [], feedback: []
     },
     {
       id: 'T52A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sandbox-build', 'build.sandboxBuilt'),
-      highlight: 'build-sandbox', title: 'Review execution prerequisites',
-      narration: 'The application has a separate workspace and database boundary, while approved access remains explicit. This is an illustrative environment layout; the prototype creates no runtime, database or external connection.',
-      notes: [],
-      feedback: ['P21 Safe sandbox']
+      highlight: 'build-runtime-steps', title: 'Execution readiness: inspect the steps still required',
+      narration: 'Read the runtime and schema steps and their Not run status. Check the listed readiness requirements before execution can begin. This separates a reviewed candidate from a running application and a verified database.', notes: [], feedback: []
+    },
+    {
+      id: 'T52BI', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', intro: true, params: hero('sample-data', 'build.sampleDataReady'),
+      highlight: 'build-page-intro', title: 'Test inputs: preserve repeatable checks',
+      narration: 'This page explains the sample inputs linked to the candidate’s checks. Its purpose is to preserve the expected behavior as the implementation changes. Review the fixtures before continuing to independent Test.', notes: [], feedback: []
     },
     {
       id: 'T52B', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sample-data', 'build.sampleDataReady'),
-      highlight: 'sample-data-generator', title: 'Protect case inputs',
-      narration: 'Review the sample missing-consent, duplicate and supplied-score fixtures alongside protected case links. Continue to Test with the selected application and fixed expected results. These sample inputs do not create application records.',
-      notes: [],
-      feedback: ['P21 Safe sandbox', 'P24 Test results visible']
+      highlight: 'sample-data-generator', title: 'Fixtures: check consent, duplicates and supplied scores',
+      narration: 'Review the missing-consent, duplicate and supplied-score examples alongside their protected case links. Keep the inputs and expected outcomes fixed when correcting code. These illustrative fixtures do not create application records.', notes: [], feedback: []
     },
 
     /* ---------------------------------------------------------------- 11. Test */
     {
+      id: 'T53I', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', intro: true, params: hero('running', 'test.running', { run: '1' }),
+      highlight: 'test-page-intro', title: 'Task tests: compare behavior with the approved cases',
+      narration: 'This page compares the candidate from Build with the approved test expectations. Start with the result summary, inspect the consent finding, then explore requirement coverage. The walkthrough uses sample results; it does not execute tests.', notes: [], feedback: []
+    },
+    {
       id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22, 23, 24], page: 'test', params: hero('running', 'test.running', { run: '1' }),
-      highlight: 'scenario-progress', title: 'Independent testing finds a consent failure',
-      narration: 'The approved cases run on Candidate 02, exactly as Build handed it over. Passed, failed, blocked and not-run cases look different, and blocked or not-run cases are never counted as passed. The failed consent case shows its inputs, its fixed approved expected result, what the sample run observed and why. Sample results only; nothing runs.',
-      notes: ['Open any case pill under Coverage to see its steps, both runs and the approved expected result.'],
-      feedback: ['P24 Test results visible']
+      highlight: 'scenario-progress', title: 'Results: distinguish passed, failed and untested',
+      narration: 'Read Passed, Failed, Blocked and Not run separately. Blocked and not-run cases are not counted as passed. Check which candidate and run the summary describes before interpreting the result.', notes: [], feedback: []
+    },
+    {
+      id: 'T54', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('running', 'test.running', { run: '1' }),
+      highlight: 'failed-case', title: 'Finding: compare expected and observed behavior',
+      narration: 'Inspect the consent case’s inputs, fixed expected result and sample observation. Missing or withdrawn consent must hold contact. Use the finding to understand what needs correction without weakening the approved expectation.', notes: [], feedback: []
+    },
+    {
+      id: 'T55', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('running', 'test.running', { run: '1' }),
+      highlight: 'coverage', title: 'Coverage: inspect cases by requirement',
+      narration: 'Select a requirement, then open a case to read its steps, inputs and expected result. Case details keep run history available, so a later retest does not erase the original result.', notes: [], feedback: []
+    },
+    {
+      id: 'T56I', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', intro: true, params: hero('final', 'test.fixed', { run: '2' }),
+      highlight: 'test-page-intro', title: 'Final testing: review the retest and system-wide checks',
+      narration: 'This page follows the bounded correction into a retest, then checks the wider system. Review the run comparison first and the final-check categories below it. Untested work stays visible rather than being treated as passed.', notes: [], feedback: []
     },
     {
       id: 'T56A', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('final', 'test.fixed', { run: '2' }),
-      highlight: 'retest-history', title: 'Correct it, retest, then test the whole system',
-      narration: 'Candidate 03 changes only the send path and leaves the approved expected result untouched. Run 1 stays on record, eligible cases are retested and the earlier failure now passes. Cases without the required prerequisites remain blocked or not run. Final system checks below cover regression, journeys, integrations, accessibility, security and recovery; blocked and not-run checks stay open.',
-      notes: ['Presenter: the Run 1 and Run 2 bars show the correction without hiding the first result.'],
-      feedback: ['P24 Test results visible']
+      highlight: 'retest-history', title: 'Retest: preserve the first result and the expectation',
+      narration: 'Candidate 03 corrects the send path while keeping the approved expected result unchanged. Run 1 remains visible and eligible cases are retested in Run 2. Cases without the required prerequisites remain blocked or not run.', notes: [], feedback: []
+    },
+    {
+      id: 'T56S', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('final', 'test.fixed', { run: '2' }),
+      highlight: 'final-testing', title: 'System checks: review outcomes and remaining holds',
+      narration: 'Review the regression, journey, integration, accessibility, security and recovery checks. Read each result with its evidence or blocking reason. A blocked or not-run system check is still open, even after the consent retest passes.', notes: [], feedback: []
+    },
+    {
+      id: 'T56EI', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', intro: true, params: hero('evidence', 'test.evidence'),
+      highlight: 'test-page-intro', title: 'Evidence report: assemble the review record',
+      narration: 'This report brings the candidate, both runs, requirement coverage and unresolved items into one review record. Inspect the evidence and its limits before handover. The candidate approval belongs to Build; this report does not add another approval gate.', notes: [], feedback: []
+    },
+    {
+      id: 'T56D', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('evidence', 'test.evidence'),
+      highlight: 'evidence-toc', title: 'Report contents: find results and open items',
+      narration: 'Use Contents to reach the report sections. Check requirement coverage and the reasons, owners and next actions attached to unresolved cases. This keeps the limits of the evidence visible alongside the reported passes.', notes: [], feedback: []
     },
     {
       id: 'T56', chapter: 'Test', track: FULL, oldScreens: [25], page: 'test', params: hero('evidence', 'test.evidence'),
-      highlight: 'test-review', title: 'Review the evidence and hand over',
-      narration: 'The sample independent reviewer considers both runs, the finding and its retest, and the cases still untested. Untested cases are not counted as passed; they stay listed with their reason, owner and next action and travel with the handover. No signature or approval is saved here.',
-      notes: [],
-      feedback: ['P27 Evidence for audit']
+      highlight: 'test-review', title: 'Evidence readiness: review results and open items',
+      narration: 'Review the evidence readiness, the corrected finding and the cases still untested. Keep open items, owners and next actions attached to the handover. This section summarizes the evidence; the Build candidate approval remains a separate earlier decision.', notes: [], feedback: []
     },
     {
       id: 'T56H', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('evidence', 'test.evidence'),
-      highlight: 'test-handoff', title: 'Hand over with a link',
-      narration: 'Once final testing is done and the evidence report is ready, the same page shows the handover link. Copy it or open it to share the exact tested candidate with MetLife, together with its open items. AIAE work ends here and MetLife then runs its own SIT, QA and UAT. This is a sample walkthrough, so nothing is sent.',
-      notes: [],
-      feedback: ['P29 Release readiness']
+      highlight: 'test-handoff', title: 'Handover: keep the candidate and open items together',
+      narration: 'Use the sample handover link to inspect the candidate and its evidence together. Open items stay attached, and MetLife carries out its own SIT, QA and UAT. Copying or opening the link is not acceptance; nothing is sent by this walkthrough.', notes: [], feedback: []
     },
 
     /* ---------------------------------------------------------------- 12. Handover */
@@ -740,16 +883,16 @@
   /* One purposeful visit per product state. Dense variants and simulated approval
      shortcuts stay out of the demo: the UI shows the real named approval gate. */
   var included = [
-    'T01', 'T03', 'T07', 'T10', 'T11', 'T77',
-    'T12', 'T13', 'T15', 'T20', 'T21', 'T22',
-    'T25', 'T28', 'T30', 'T30A', 'T30B', 'T30C', 'T30D', 'T31', 'T32', 'T34', 'T35',
-    'T36', 'T37', 'T38', 'T39', 'T43A', 'T43AA', 'T43AB', 'T43AC', 'T43B', 'T43C', 'T43D', 'T40', 'T42', 'T43', 'T43E',
-    'T45', 'T47', 'T48', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
-    'T53', 'T56', 'T58', 'T59', 'T60', 'T61',
-    'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68',
-    'T45', 'T47', 'T47B', 'T47C', 'T48', 'T51A', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
-    'T53', 'T56A', 'T56', 'T56H',
-    'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T65A', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68'
+    'T00I', 'T01', 'T03I', 'T03', 'T07I', 'T07', 'T10I', 'T10', 'T11I', 'T11',
+    'T77I', 'T77', 'T12', 'T12I', 'T13', 'T14', 'T15', 'T20', 'T21', 'T22',
+    'T25I', 'T25', 'T28I', 'T28', 'T30', 'T31I', 'T31', 'T31R', 'T32I', 'T32R',
+    'T32', 'T33', 'T33L', 'T33G', 'T34I', 'T34', 'T34C', 'T34G', 'T35I', 'T35', 'T35P', 'T35G', 'T30I',
+    'T30C', 'T30A', 'T30D', 'T30B', 'T36', 'T38D', 'T39', 'T38II', 'T43BI', 'T43B',
+    'T43AB', 'T43AR', 'T40I', 'T43D', 'T40', 'T42', 'T43C', 'T41', 'T43E', 'T45I', 'T45',
+    'T45D', 'T45R', 'T47I', 'T47', 'T47A', 'T47PI', 'T47B', 'T47C', 'T48', 'T48T',
+    'T51', 'T51M', 'T52C', 'T52D', 'T52E', 'T52F', 'T51AI', 'T51A', 'T52AI', 'T52A',
+    'T52BI', 'T52B', 'T53I', 'T53', 'T54', 'T55', 'T56I', 'T56A', 'T56S', 'T56EI',
+    'T56D', 'T56', 'T56H',
   ];
   AIAE.defineTourSteps(allSteps.filter(function (step) {
     return included.indexOf(step.id) !== -1 && allSteps.indexOf(step) <= allSteps.findIndex(function (s) { return s.id === 'T56H'; }) && step.chapter !== 'Monitoring' && step.chapter !== 'Next version';
