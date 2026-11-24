@@ -714,6 +714,7 @@
   .s-tour[data-mini="1"] .s-tour__body > :not(.s-tour__meta):not(.s-tour__title):not(.s-tour__narration):not(.s-tour__away) { display: none; }
   .s-tour[data-mini="1"] .s-tour__narration { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--fs-13); line-height: var(--lh-13); }
   body:has(.p-operations-setup) .s-tour[data-mini="1"] .s-tour__narration { display: block; overflow: visible; }
+  .s-tour[data-readable="1"][data-mini="1"] .s-tour__narration { display: block; overflow: visible; -webkit-line-clamp: unset; }
   .s-tour[data-mini="1"] .s-tour__title { font-size: var(--fs-14); line-height: var(--lh-14); }
   .s-tour[data-mini="1"] .s-tour__chapters { display: none; }
   .s-tour__chapters { padding: 0 var(--sp-4) var(--sp-3); }

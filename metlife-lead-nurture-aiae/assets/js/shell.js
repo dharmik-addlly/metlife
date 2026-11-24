@@ -323,6 +323,7 @@
     }
   }
   function viewStatus(ctx, stageKey, viewKey, idx, info, bestIdx) {
+    if (info.tourViews && info.tourViews[viewKey]) return { status: info.tourViews[viewKey] };
     var isPage = pageStage(ctx) === stageKey && ctx.page && ctx.page.views && ctx.page.views[viewKey];
     if (isPage) {
       var vd = ctx.page.views[viewKey];
@@ -339,6 +340,10 @@
   function stageViewList(ctx, st) {
     return st.views.slice();
   }
+  function pageViewHref(ctx, page, view) {
+    var entry = AIAE.preview && page === 'design' && AIAE.tour && AIAE.tour.viewPreviewHref ? AIAE.tour.viewPreviewHref(ctx, page, view) : null;
+    return entry || href(page, {sys:ctx.sys && ctx.sys.id, view:view});
+  }
   function stageSubs(ctx, st, info) {
     if (pageStage(ctx) !== st.key) return '';
     var views = stageViewList(ctx, st);
@@ -348,7 +353,7 @@
       var state = viewStatus(ctx, st.key, view.key, idx, info, activeIdx);
       var active = view.key === ctx.view;
       var marker = state.status === 'done' ? icon('check', { size: 12 }) : state.status === 'locked' ? icon('lock', { size: 12 }) : h`<span class="s-rail__dot"></span>`;
-      return h`<li><a class="s-rail__sub" data-status="${state.status}" href="${href(st.page, { sys: ctx.sys.id, view: view.key })}"${raw(active ? ' aria-current="page"' : '')}><span class="s-rail__subicon" aria-hidden="true">${marker}</span><span class="s-rail__sublabel">${view.label}</span></a></li>`;
+      return h`<li><a class="s-rail__sub" data-status="${state.status}" href="${pageViewHref(ctx, st.page, view.key)}"${raw(active ? ' aria-current="page"' : '')}><span class="s-rail__subicon" aria-hidden="true">${marker}</span><span class="s-rail__sublabel">${view.label}</span></a></li>`;
     })}</ol>`;
   }
   function railRow(ctx, st, info, prog, running) {
@@ -413,7 +418,7 @@
         </span>
       </a>
       <nav class="s-rail" aria-label="Lifecycle" data-tour="lifecycle-rail">
-        <h2 class="s-nav__heading">${AIAE.preview ? 'Lifecycle preview' : 'Lifecycle'}</h2>
+        <h2 class="s-nav__heading">Lifecycle</h2>
         <ol class="s-rail__list">${rows}</ol>
       </nav>
 
@@ -507,7 +512,7 @@
         else { var s2 = call(vd.status, [ctx], null); if (s2) vs = { status: s2 }; }
       }
       return {
-        key: v.key, label: v.label, href: vs.status === 'locked' ? null : href(ctx.pageKey, Object.assign({}, keep, { view: v.key })),
+        key: v.key, label: v.label, href: vs.status === 'locked' ? null : AIAE.preview ? pageViewHref(ctx, ctx.pageKey, v.key) : href(ctx.pageKey, Object.assign({}, keep, { view: v.key })),
         locked: vs.status === 'locked', disabled: vs.status === 'locked', disabledReason: vs.reason || 'Not available yet', icon: vs.status === 'done' && v.key !== ctx.view ? 'check-circle' : null,
         description: vs.reason ? v.label + ': ' + vs.reason : null, data: { status: vs.status }
       };
@@ -593,8 +598,7 @@
         out = R.emptyState ? R.emptyState({ illustration: 'documents', title: 'This screen is being built', body: 'It arrives in the next build step.', boxed: !isBare(ctx), headingLevel: isBare(ctx) ? 1 : 2 }) : '';
         if (isBare(ctx)) out = h`<div class="s-bareph"><p class="s-bareph__brand">${raw(MARK)}<span>AIAE Lead Management</span></p>${out}</div>`;
       }
-      var notice = AIAE.preview ? h`<p class="s-sample-notice" role="note"><strong>Read-only tour preview</strong><a href="systems.html">Return to saved work</a></p>` : '';
-      return h`${notice}${out === undefined || out === null ? '' : out}`;
+      return h`${out === undefined || out === null ? '' : out}`;
     } catch (e) {
       console.error('AIAE: view render failed (' + ctx.pageKey + ' / ' + ctx.view + ')', e);
       return R.errorState ? R.errorState({ title: "This view didn't load", body: 'Something went wrong while drawing this screen. Your work is saved. Reload the page to try again.' }) : '';
@@ -1546,7 +1550,7 @@
           <div class="u-prev-meta-strip">
             <div><span class="u-prev-k">Source Type</span><span class="u-prev-v">${doc.kind || 'Document'}</span></div>
             <div><span class="u-prev-k">File Size</span><span class="u-prev-v">${bytes}</span></div>
-            <div><span class="u-prev-k">Ingestion Status</span><span class="u-prev-v">Parsed · Read-only</span></div>
+            <div><span class="u-prev-k">Ingestion Status</span><span class="u-prev-v">Parsed</span></div>
           </div>
           <div class="u-prev-doc-body">${secHtml}</div>
         </div>

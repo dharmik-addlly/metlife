@@ -63,8 +63,8 @@
         <button type="button" class="c-btn c-btn--secondary c-btn--lg c-btn--block" data-action="p-index-sso" data-account="other"><span class="c-btn__label">Use another sample account</span></button>`;
     return authFrame(ctx, h`
       <div class="p-index-card__brand">${raw(MARK)}</div>
-      <h1 class="p-index-card__title">Sign in to AIAE Lead Management</h1>
-      <p class="p-index-card__sub">Explore the platform with sample data, from business requirements to development checks and handover.</p>
+      <div data-tour="index-page-intro"><h1 class="p-index-card__title">Sign in to AIAE Lead Management</h1>
+      <p class="p-index-card__sub">Explore the platform with sample data, from business requirements to development checks and handover.</p></div>
       <p class="p-index-card__sub">Project: Japan lead-management POC</p>
       ${alert ? h`<div class="p-index-alert">${alert}</div>` : ''}
       <div class="p-index-actions">${body}</div>

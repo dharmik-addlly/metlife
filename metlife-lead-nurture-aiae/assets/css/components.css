@@ -2,6 +2,26 @@
  * Every AIAE.ui component (prefix c-). Colour rule: AI proposes = violet (--ai-*), people decide = blue (--primary),
  * approved = green (--success-*). Tokens only, no priority overrides, 12px minimum text. */
 @layer components {
+  .c-signoff { overflow:hidden; margin-block:20px; border:1px solid var(--border); border-radius:var(--r-lg); background:var(--bg-surface); box-shadow:var(--sh-xs); scroll-margin-top:170px; }
+  .c-signoff__head { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; padding:20px 24px; border-bottom:1px solid var(--border); background:var(--n-50); }
+  .c-signoff__eyebrow,.c-signoff h3 { font-size:12px; font-weight:600; color:var(--text-2); letter-spacing:.05em; text-transform:uppercase; }
+  .c-signoff h2 { margin:6px 0; font-size:18px; line-height:1.4; }
+  .c-signoff__head p { max-width:620px; margin:0; font-size:13px; line-height:1.6; color:var(--text-2); }
+  .c-signoff__body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:32px; padding:24px; }
+  .c-signoff h3 { margin:0 0 10px; }
+  .c-signoff__list { display:grid; gap:8px; padding:0; margin:0 0 24px; list-style:none; font-size:13px; line-height:1.55; }
+  .c-signoff__list li { display:flex; align-items:flex-start; gap:8px; }
+  .c-signoff__list .c-icon { margin-top:2px; color:var(--success-600); }
+  .c-signoff__list [data-met="false"] .c-icon { color:var(--warning-600); }
+  .c-signoff__signers { display:grid; gap:8px; list-style:none; padding:0; margin:0; }
+  .c-signoff__signers li { display:flex; align-items:center; justify-content:space-between; gap:16px; border:1px solid var(--border); border-radius:var(--r-md); padding:12px 14px; }
+  .c-signoff__signers strong,.c-signoff__signers span,.c-signoff__signers small { display:block; }
+  .c-signoff__signers strong { font-size:14px; }
+  .c-signoff__signers span,.c-signoff__signers small { font-size:12px; line-height:1.6; color:var(--text-2); }
+  .c-signoff__signers small { color:var(--success-600); }
+  .c-signoff__foot { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:14px 24px; background:var(--n-50); border-top:1px solid var(--border); }
+  .c-signoff__foot p,.c-signoff__feedback { margin:0; max-width:620px; color:var(--text-2); font-size:12px; line-height:1.6; }
+  .c-signoff__feedback { margin-top:12px; }
 
   /* ============================================================ icons, spinner, sprite */
   .c-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }

@@ -8,11 +8,12 @@
   var U = AIAE.util, h = U.html, raw = U.raw;
   var K = function () { return AIAE.contextKit; };
   function ui() { return AIAE.ui; }
-  var page = { showAllFacts: false, focusQ: null, panelOpen: null, composeMode: 'answer', clarifyDraft: null, clarifyErrors: {}, clarifyEditing: false, clarifyVersion: null, sourceEditing: null, sourceDraft: null, gapEditing: null, sourceError: null, gapError: null, packageVersion: null, packageVersionSys: null, packageEditing: false, packageDraft: null, packageBase: null, packagePreview: null, packageError: null, packageReopened: null, packageReopenError: null, flash: null, flashAt: 0, lastQ: null, timers: [] };
+  var page = { understandingTab: null, activeTopic: 0, showAllFacts: false, focusQ: null, panelOpen: null, composeMode: 'answer', clarifyDraft: null, clarifyIntents: {}, clarifyErrors: {}, clarifyEditing: false, clarifyVersion: null, sourceEditing: null, sourceDraft: null, gapEditing: null, sourceError: null, gapError: null, packageVersion: null, packageVersionSys: null, packageEditing: false, packageDraft: null, packageBase: null, packagePreview: null, packageError: null, packageReopened: null, packageReopenError: null, flash: null, flashAt: 0, lastQ: null, timers: [] };
 
   /* ------------------------------------------------------------------ helpers */
   function C(ctx) { return ctx.content('context'); }
-  function ctxSlice(ctx) { return (ctx.sys && ctx.sys.context) || { sources: [], clarifications: [], questions: [], package: [], stillNeed: {}, facts: {}, described: [] }; }
+  var demoClarifications=Object.create(null);
+  function ctxSlice(ctx) { if(AIAE.preview && ctx.sys && demoClarifications[ctx.sys.id])return Object.assign({},ctx.sys.context,{clarifications:demoClarifications[ctx.sys.id]});return (ctx.sys && ctx.sys.context) || { sources: [], clarifications: [], questions: [], package: [], stillNeed: {}, facts: {}, described: [] }; }
   function M(ctx) { return (ctx.sys && ctx.sys.metrics) || {}; }
   function job(ctx, key) { return ctx.sys && ctx.sys.jobs ? ctx.sys.jobs[key] || null : null; }
   function running(ctx, key) { var j = job(ctx, key); return !!(j && j.status === 'running'); }
@@ -285,23 +286,23 @@
     var known = (secondary ? q.secondary.options : q.options || []).map(function (o) { return String(o.value); });
     return String(value || '').split('|').filter(function (v) { return v && known.indexOf(v) === -1; });
   }
-  function draftValue(q, suffix, fallback) {
+  function draftValue(q, suffix, fallback, readOnly) {
     var key = 'clarify-' + q.id + (suffix || '');
-    return page.clarifyDraft && Object.prototype.hasOwnProperty.call(page.clarifyDraft, key) ? page.clarifyDraft[key] : fallback;
+    return !readOnly && page.clarifyDraft && Object.prototype.hasOwnProperty.call(page.clarifyDraft, key) ? page.clarifyDraft[key] : fallback;
   }
-  function unclearFields(ctx, q, suffix) {
+  function unclearFields(ctx, q, suffix, readOnly) {
     var key = 'clarify-' + q.id + (suffix || ''), rec = suffix ? q.secondaryUnknown : q.unknown;
-    var owners = clarificationPeople(ctx), selected = draftValue(q, suffix + '-owner', rec && rec.ownerId || '');
+    var owners = clarificationPeople(ctx), selected = draftValue(q, suffix + '-owner', rec && rec.ownerId || '', readOnly);
     var values = suffix ? clarifyValue(q, '-secondary') : clarifyValue(q);
     return h`<div class="p-context-clarification__unknown" data-unknown-for="${key}">
       <label class="c-label" for="${key}-owner">Input owner</label><select class="c-select" id="${key}-owner" name="${key}-owner"><option value="">Choose a person</option>${owners.map(function (p) { return h`<option value="${p.id}"${raw(selected === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>
-      ${ctx.ui.input({ name: key + '-action', label: 'Next action', value: draftValue(q, suffix + '-action', rec && rec.action || ''), placeholder: 'What will resolve this input?' })}
+      ${ctx.ui.input({ name: key + '-action', label: 'Next action', value: draftValue(q, suffix + '-action', rec && rec.action || '', readOnly), placeholder: 'What will resolve this input?' })}
     </div>`;
   }
-  function clarifyValue(q, suffix) {
+  function clarifyValue(q, suffix, readOnly) {
     var key = 'clarify-' + q.id + (suffix || '');
-    if (page.clarifyDraft && Object.prototype.hasOwnProperty.call(page.clarifyDraft, key)) return page.clarifyDraft[key];
-    if (!suffix && q.status === 'skipped') return ['__unsure'];
+    if (!readOnly && page.clarifyDraft && Object.prototype.hasOwnProperty.call(page.clarifyDraft, key)) return page.clarifyDraft[key];
+    if (!suffix && q.status === 'skipped') return [q.skippedByChoice ? '__skip' : '__unsure'];
     if (suffix && q.secondaryUnknown) return ['__unsure'];
     var value = suffix === '-secondary' ? q.secondaryAnswer : q.answer;
     var selected = value ? String(value).split('|') : [];
@@ -313,34 +314,45 @@
     if (!secondary && q.id === 'clarify-source') options = clarificationSourceOptions(ctx).map(function (entry) {
       return { value: entry.source.id, label: entry.source.name + (entry.unavailable ? ' · unavailable (' + (entry.source.status === 'quarantined' ? 'quarantined' : 'unreadable') + ')' : ''), disabled: entry.unavailable };
     }).concat([{ value: 'ask-on-conflict', label: 'Ask me whenever sources conflict' }]);
-    return options.concat([{ value: '__other', label: 'Other' }, { value: '__unsure', label: 'Not sure' }]);
+    return options.concat([{ value: '__other', label: 'Other' }, { value: '__unsure', label: 'Not sure' }, { value: '__skip', label: 'Skip' }]);
   }
-  function clarificationField(ctx, q, index) {
-    var ui = ctx.ui, name = 'clarify-' + q.id, err = page.clarifyErrors[q.id];
-    var main = ui.chipSelect({ name: name, label: q.text, hideLabel: true, options: clarifyChoices(q, null, ctx), value: clarifyValue(q), multiple: !!q.multiple, action: 'ctx-clarify-select' });
+  function clarificationField(ctx, q, index, readOnly) {
+    var ui = ctx.ui, name = 'clarify-' + q.id, err = !readOnly && page.clarifyErrors[q.id];
+    function valueFor(suffix) { return clarifyValue(q, suffix, readOnly); }
+    function fieldValue(suffix, fallback) { return draftValue(q, suffix, fallback, readOnly); }
+    var values = valueFor(), intent = values.indexOf('__skip') !== -1 ? 'Skip' : values.indexOf('__unsure') !== -1 ? 'Not sure' : values.indexOf('__other') !== -1 ? 'Other' : values.length ? 'Sure' : (!readOnly && page.clarifyIntents[q.id]) || '';
+    var main = ui.chipSelect({ name: name, label: q.text, hideLabel: true, options: clarifyChoices(q, null, ctx), value: valueFor(), multiple: !!q.multiple, action: 'ctx-clarify-select' });
     var secondary = q.secondary ? h`<div class="p-context-clarification__secondary"><span class="p-context-clarification__sublabel">${q.secondary.label}</span>
-      ${ui.chipSelect({ name: name + '-secondary', label: q.secondary.label, hideLabel: true, options: clarifyChoices(q, q.secondary), value: clarifyValue(q, '-secondary'), multiple: q.secondary.multiple !== false, action: 'ctx-clarify-select' })}
-      <div class="p-context-clarification__other">${ui.input({ name: name + '-secondary-other', label: 'Other success measure', value: draftValue(q, '-secondary-other', storedCustom(q, true).join(', ')), placeholder: 'Type another measure' })}</div>${unclearFields(ctx, q, '-secondary')}
+      ${ui.chipSelect({ name: name + '-secondary', label: q.secondary.label, hideLabel: true, options: clarifyChoices(q, q.secondary), value: valueFor('-secondary'), multiple: q.secondary.multiple !== false, action: 'ctx-clarify-select' })}
+      <div class="p-context-clarification__other">${ui.input({ name: name + '-secondary-other', label: 'Other success measure', value: fieldValue('-secondary-other', storedCustom(q, true).join(', ')), placeholder: 'Type another measure' })}</div>${unclearFields(ctx, q, '-secondary', readOnly)}
     </div>` : '';
     return h`<li class="p-context-clarification" data-clarification="${q.id}"${raw(err ? ' data-error="1"' : '')}>
       <span class="p-context-clarification__num" aria-hidden="true">${index + 1}</span>
-      <div class="p-context-clarification__body"><div class="p-context-clarification__title"><h3>${currentClarificationText(q)}</h3><span>${q.required ? 'Required' : 'Optional'}</span></div>
-        <p>${currentClarificationWhy(q)}</p>${main}
-        <div class="p-context-clarification__other">${ui.input({ name: name + '-other', label: 'Other answer', value: draftValue(q, '-other', storedCustom(q, false).join(', ')), placeholder: 'Type another answer' })}</div>${unclearFields(ctx, q, '')}
-        ${secondary}<div class="p-context-clarification__source"><label class="c-label" for="${name}-source">Source</label><select class="c-select" id="${name}-source" name="${name}-source"><option value="person"${raw(draftValue(q, '-source', q.sourceRef && q.sourceRef.kind === 'file' ? q.sourceRef.id : 'person') === 'person' ? ' selected' : '')}>My answer</option>${clarificationSourceOptions(ctx).map(function (entry) { var s = entry.source, selected = draftValue(q, '-source', q.sourceRef && q.sourceRef.kind === 'file' ? q.sourceRef.id : 'person'); return h`<option value="${s.id}"${raw(entry.unavailable ? ' disabled' : '')}${raw(selected === s.id ? ' selected' : '')}>${s.name}${entry.unavailable ? ' · unavailable (' + (s.status === 'quarantined' ? 'quarantined' : 'unreadable') + ')' : ''}</option>`; })}</select></div>${err ? h`<p class="p-context-clarification__error" role="alert">${ui.icon('alert-circle', { size: 14 })}${err}</p>` : ''}
-      </div>
+      <fieldset class="p-context-clarification__body"${raw(readOnly ? ' disabled' : '')}><div class="p-context-clarification__title"><h3>${currentClarificationText(q)}</h3><span>${q.required ? 'Required' : 'Optional'}</span></div>
+        <p>${currentClarificationWhy(q)}</p><div class="ctx-answer-intent" aria-label="Answer approach">${['Sure', 'Skip', 'Not sure', 'Other'].map(function (label) { return h`<button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="ctx-answer-intent" data-intent="${label}" aria-pressed="${String(intent === label)}">${label}</button>`; })}</div><div class="ctx-answer-details"${raw(intent !== 'Sure' ? ' hidden' : '')}>${main}</div>
+        <div class="p-context-clarification__other">${ui.input({ name: name + '-other', label: 'Other answer', value: fieldValue('-other', storedCustom(q, false).join(', ')), placeholder: 'Type another answer' })}</div>${unclearFields(ctx, q, '', readOnly)}
+        ${secondary}<div class="p-context-clarification__source"${raw(readOnly ? ' hidden' : '')}><label class="c-label" for="${name}-source">Source</label><select class="c-select" id="${name}-source" name="${name}-source"><option value="person"${raw(fieldValue('-source', q.sourceRef && q.sourceRef.kind === 'file' ? q.sourceRef.id : 'person') === 'person' ? ' selected' : '')}>My answer</option>${clarificationSourceOptions(ctx).map(function (entry) { var s = entry.source, selected = fieldValue('-source', q.sourceRef && q.sourceRef.kind === 'file' ? q.sourceRef.id : 'person'); return h`<option value="${s.id}"${raw(entry.unavailable ? ' disabled' : '')}${raw(selected === s.id ? ' selected' : '')}>${s.name}${entry.unavailable ? ' · unavailable (' + (s.status === 'quarantined' ? 'quarantined' : 'unreadable') + ')' : ''}</option>`; })}</select></div>${err ? h`<p class="p-context-clarification__error" role="alert">${ui.icon('alert-circle', { size: 14 })}${err}</p>` : ''}
+        ${readOnly ? h`<p class="p-context-clarification__meta">Source: ${q.sourceRef ? q.sourceRef.kind === 'file' ? q.sourceRef.name : 'My answer' : 'Not recorded'} · Answered by: ${q.answeredBy && AIAE.person(q.answeredBy) ? AIAE.person(q.answeredBy).name : 'Not recorded'}</p>` : ''}
+      </fieldset>
     </li>`;
+  }
+  function clarificationReviewActions(ctx) {
+    var ui = ctx.ui;
+    return h`<div class="u-row">${ui.button({ label: 'Edit latest answers', variant: 'secondary', icon: 'edit', action: 'ctx-edit-clarifications' })}${ui.button({ label: 'Review Understanding', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'analysis' }) })}</div>`;
   }
   function viewClarify(ctx, options) {
     options = options || {};
-    var ui = ctx.ui, c = ctxSlice(ctx), all = c.clarifications || [];
-    var footerActions = options.editing
+    var ui = ctx.ui, c = ctxSlice(ctx), all = options.questions || c.clarifications || [];
+    var footerActions = options.readOnly
+      ? clarificationReviewActions(ctx)
+      : options.editing
       ? h`<div class="u-row">${ui.button({ label: 'Cancel', variant: 'tertiary', action: 'ctx-cancel-clarification-edit' })}${ui.button({ label: 'Save changes and review Understanding', variant: 'primary', iconRight: 'arrow-right', type: 'submit' })}</div>`
       : ui.button({ label: 'Continue to Understanding', variant: 'primary', iconRight: 'arrow-right', type: 'submit' });
-    return h`<div class="p-context-clarify">${inputsStrip(ctx)}${heldClarificationNotice(ctx)}
-      <form class="p-context-clarifyform" data-form="ctx-clarifications" data-tour="clarification-form" novalidate>
-        <ol class="p-context-clarifications">${all.map(function (q, i) { return clarificationField(ctx, q, i); })}</ol>
-        <footer class="p-context-clarifyform__foot"><span>${all.length} questions · answers save together</span>${footerActions}</footer>
+    return h`<div class="p-context-clarify">${heldClarificationNotice(ctx)}
+      <form class="p-context-clarifyform" data-form="${options.readOnly ? 'ctx-clarification-review' : 'ctx-clarifications'}" data-tour="clarification-form" novalidate>
+        <header class="ctx-reference-cover" data-tour="context-page-intro"><div><span class="p-context-package-doc__eyebrow">AIAE generated context · Clarification</span><h2>${ctx.sys.name}</h2><p>Clarification questions · answers save together and feed Understanding.</p></div><dl class="ctx-reference-stats"><div><dd>${c.sources.filter(function (s) { return !sourceHeld(s); }).length}</dd><dt>Sources</dt></div><div><dd>${all.filter(function (q) { return q.status !== 'pending'; }).length}/${all.length}</dd><dt>Answered</dt></div></dl></header>
+        <div class="ctx-clarification-layout"><aside class="ctx-clarification-inputs"><h3>Your inputs</h3><p>Sources used for these questions</p>${inputsStrip(ctx)}</aside><ol class="p-context-clarifications">${all.map(function (q, i) { return clarificationField(ctx, q, i, options.readOnly); })}</ol></div>
+        <footer class="p-context-clarifyform__foot"><span>${all.length} questions · ${options.readOnly ? 'saved answers' : 'answers save together'}</span>${footerActions}</footer>
       </form>
     </div>`;
   }
@@ -352,51 +364,23 @@
   }
 
   function reviewVersion(ctx) {
+    if(AIAE.preview && demoClarifications[ctx.sys.id])return {number:1,questions:demoClarifications[ctx.sys.id],by:ctx.user && ctx.user.id};
     var c = ctxSlice(ctx), versions = c.clarificationVersions || [];
     if (!versions.length) return { legacy: true, questions: c.clarifications || [] };
     return versions.filter(function (v) { return String(v.number) === String(page.clarifyVersion); })[0] || versions[versions.length - 1];
   }
 
-  function clarificationReviewChoices(q, secondary) {
-    var def = secondary || q;
-    var answer = secondary ? q.secondaryAnswer : q.answer;
-    var selected = answer ? String(answer).split('|') : [];
-    var known = (def.options || []).map(function (option) { return String(option.value); });
-    var choices = (def.options || []).slice();
-    var custom = selected.filter(function (value) { return known.indexOf(String(value)) === -1; });
-    if (custom.length) custom.forEach(function (value) { choices.push({ value: value, label: 'Other: ' + value }); });
-    else choices.push({ value: '__other', label: 'Other' });
-    choices.push({ value: '__unsure', label: 'Not sure' });
-    return choices;
-  }
-  function clarificationReviewValue(q, secondary) {
-    if (!secondary && q.status === 'skipped') return ['__unsure'];
-    if (secondary && q.secondaryUnknown) return ['__unsure'];
-    var answer = secondary ? q.secondaryAnswer : q.answer;
-    return answer ? String(answer).split('|') : [];
-  }
-  function clarificationReviewField(ctx, q, index) {
-    var ui = ctx.ui;
-    var main = ui.chipSelect({ name: 'review-' + q.id, label: q.text, hideLabel: true, options: clarificationReviewChoices(q), value: clarificationReviewValue(q), multiple: !!q.multiple, disabled: true });
-    var secondary = q.secondary ? h`<div class="p-context-clarification__secondary"><span class="p-context-clarification__sublabel">${q.secondary.label}</span>${ui.chipSelect({ name: 'review-' + q.id + '-secondary', label: q.secondary.label, hideLabel: true, options: clarificationReviewChoices(q, q.secondary), value: clarificationReviewValue(q, true), multiple: q.secondary.multiple !== false, disabled: true })}${q.secondaryUnknown ? h`<p class="p-context-clarification__meta">Unresolved · Input owner: ${AIAE.person(q.secondaryUnknown.ownerId) ? AIAE.person(q.secondaryUnknown.ownerId).name : 'Unknown'} · Next action: ${q.secondaryUnknown.action || 'Unknown'}</p>` : ''}</div>` : '';
-    return h`<li class="p-context-clarification p-context-clarification--review" data-clarification="${q.id}">
-      <span class="p-context-clarification__num" aria-hidden="true">${index + 1}</span>
-      <div class="p-context-clarification__body"><div class="p-context-clarification__title"><h3>${q.text}</h3><span data-answer-state="${q.status === 'skipped' ? 'unsure' : 'answered'}">${q.status === 'skipped' ? 'Not sure' : 'Answered'}</span></div>
-        <p>${q.why}</p>${main}${q.status === 'skipped' ? h`<p class="p-context-clarification__meta">Input owner: ${q.unknown && AIAE.person(q.unknown.ownerId) ? AIAE.person(q.unknown.ownerId).name : 'Unknown'} · Next action: ${q.unknown && q.unknown.action || 'Unknown'}</p>` : ''}${secondary}<p class="p-context-clarification__meta">Source: ${q.sourceRef ? q.sourceRef.kind === 'file' ? q.sourceRef.name + (q.sourceRef.version ? ' · ' + q.sourceRef.version : '') : 'My answer' : 'Unknown'} · Answered by: ${q.answeredBy && AIAE.person(q.answeredBy) ? AIAE.person(q.answeredBy).name : 'Unknown'}</p>
-      </div>
-    </li>`;
-  }
   function viewClarificationReview(ctx) {
     var ui = ctx.ui, c = ctxSlice(ctx), versions = c.clarificationVersions || [], selected = reviewVersion(ctx), all = selected.questions;
     var answered = all.filter(function (q) { return q.status === 'answered'; }).length;
     var unresolved = all.filter(function (q) { return q.status === 'skipped'; }).length + all.filter(function (q) { return !!q.secondaryUnknown; }).length;
     return h`<div class="p-context-clarify" data-clarification-review data-tour="clarification-review">
       <section class="p-context-clarifyreview__head">
-        <div class="p-context-clarifyreview__status"><span class="p-context-clarifyreview__icon">${ui.icon('check', { size: 18 })}</span><div><h2>Answered ${answered} · Unresolved ${unresolved}</h2><p>${selected.legacy ? 'Previous saved answers · version and actor unknown.' : 'Questionnaire version ' + selected.number + ' · ' + U.fmtDate(selected.at, ctx.sys.market) + ' · ' + (AIAE.person(selected.by) ? AIAE.person(selected.by).name : 'Actor unknown')}${unresolved ? ' · Unresolved inputs remain pending.' : ''}</p></div></div>
-        <div class="p-context-clarifyreview__actions">${ui.button({ label: 'Edit latest answers', variant: 'secondary', icon: 'edit', action: 'ctx-edit-clarifications' })}${ui.button({ label: 'Review Understanding', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'analysis' }) })}</div>
+        <div class="p-context-clarifyreview__status"><span class="p-context-clarifyreview__icon">${ui.icon('check', { size: 18 })}</span><div><h2>Answered ${answered} · Unresolved ${unresolved}</h2><p>${selected.legacy ? 'Saved answers · version, date and author not recorded.' : 'Questionnaire version ' + selected.number + ' · ' + (selected.at ? U.fmtDate(selected.at, ctx.sys.market) : 'Date not recorded') + ' · ' + (AIAE.person(selected.by) ? AIAE.person(selected.by).name : 'Author not recorded')}${unresolved ? ' · Unresolved inputs remain pending.' : ''}</p></div></div>
+        <div class="p-context-clarifyreview__actions">${clarificationReviewActions(ctx)}</div>
       </section>
       ${versions.length > 1 ? h`<div class="p-context-clarifyreview__version"><label class="c-label" for="ctx-clarification-version">Questionnaire version</label><select class="c-select" id="ctx-clarification-version" data-action="ctx-clarification-version">${versions.map(function (v) { return h`<option value="${v.number}"${raw(v.number === selected.number ? ' selected' : '')}>${v.legacy ? 'Previous saved answers' : 'Version ' + v.number}</option>`; })}</select></div>` : ''}
-      ${heldClarificationNotice(ctx)}<div class="p-context-clarifyform"><ol class="p-context-clarifications">${all.map(function (q, i) { return clarificationReviewField(ctx, q, i); })}</ol></div>
+      ${viewClarify(ctx, { readOnly: true, questions: all })}
     </div>`;
   }
 
@@ -422,7 +406,7 @@
     var content2 = h`
       <section class="p-context-analysis-loader" data-tour="analysis-timeline" aria-labelledby="ctx-read-h" aria-live="polite">
         <span class="p-context-analysis-loader__icon" aria-hidden="true">${started ? h`<span class="p-context-analysis-loader__spinner"></span>` : ui.icon('files', { size: 22 })}</span>
-        <div class="p-context-analysis-loader__copy">
+        <div class="p-context-analysis-loader__copy" data-tour="context-page-intro">
           <h2 class="p-context-h2" id="ctx-read-h">${started ? 'Processing eligible inputs · sample state' : 'Ready to process eligible inputs · sample state'}</h2>
           <p>${read} read · ${reading} reading · ${eligible.length - read - reading} queued · ${held} held</p>
         </div>
@@ -581,7 +565,7 @@
       var drawer = h`<div class="u-drawer" id="${drawerId}" hidden><ul class="u-ev-list">${evRows}</ul></div>`;
       var toggle = h`<button type="button" class="u-drawer-toggle" data-action="ctx-toggle-evidence" data-target="${drawerId}" data-count="${facts.length}" aria-expanded="false"><span class="u-drawer-toggle__icon">${ui.icon('chevron-down', { size: 12 })}</span><span class="u-drawer-toggle__label">Show evidence (${facts.length})</span></button>`;
 
-      return h`<div class="u-topic" data-evidence="${evidenceState}">
+      return h`<div class="u-topic" data-topic="${idx}"${raw(idx !== Math.min(page.activeTopic, content.topics.length - 1) ? ' hidden' : '')} data-evidence="${evidenceState}">
         <div class="u-topic__left">
           <span class="u-topic__cat u-topic__cat--${cat}">${cat}</span>
           <span class="u-topic__title">${topic.title}</span>
@@ -597,11 +581,13 @@
       </div>`;
     });
 
+    var activeIndex = Math.min(page.activeTopic, content.topics.length - 1);
+    var pendingTab = page.understandingTab !== null ? page.understandingTab === 'pending' : !!(ctx.params && ctx.params.focus === 'pending');
     var blockers = (content.topics || []).filter(function (t) {
       return t.facts && t.facts.some(function (f) { return f.conflict && conflictPending(ctx); });
     });
     var blockerBanner = blockers.length
-      ? h`<div class="u-blocker">${ui.icon('alert-circle', { size: 15 })}<span><strong>${U.plural(blockers.length, 'topic')} need${blockers.length === 1 ? 's' : ''} a decision</strong> — resolve the conflict in the conversation, then return here.</span></div>`
+      ? h`<div class="u-blocker">${ui.icon('alert-circle', { size: 15 })}<span><strong>${U.plural(blockers.length, 'topic')} need${blockers.length === 1 ? 's' : ''} a decision</strong> — review the evidence before finalizing this topic.</span>${ui.button({ label: 'Review evidence', variant: 'secondary', size: 'sm', action: 'ctx-review-conflict' })}</div>`
       : '';
 
     var isApproved = (sys.gates && sys.gates.context && sys.gates.context.status === 'approved');
@@ -612,15 +598,22 @@
     var action = h`<span class="c-btn-group">${ui.button({ label: 'Request changes', variant: 'secondary', icon: 'chat', action: 'shell-toggle-ask' })}${packageAction}</span>`;
 
     return h`<article class="p-context-understanding" data-tour="understanding">
-      <header>
+      <header data-tour="context-page-intro">
         <span class="p-context-package-doc__eyebrow">AIAE understanding</span>
         <h2>${sys.name}</h2>
-        <p>Draft summary · ${eligible} eligible inputs · ${held} held inputs · ${answered} answered · ${unresolved} unresolved. Evidence and pending items remain reviewable below.</p>
+        <p>${content.lead || 'Review what AIAE understood from your sources, including evidence and open decisions.'}</p>
+        <dl class="ctx-reference-stats"><div><dd>${content.topics.length}</dd><dt>Topics</dt></div><div><dd>${content.topics.length - blockers.length}</dd><dt>High confidence</dt></div><div><dd>${blockers.length}</dd><dt>Needs review</dt></div></dl>
       </header>
-      ${sourceDetailsPanel(ctx)}
       ${blockerBanner}
-      <div class="p-context-understanding__body u-understanding-body">${sections}</div>
-      ${understandingGaps(ctx, content)}
+      <div class="ctx-reference-tabs" role="tablist" aria-label="Understanding sections">
+        <button role="tab" id="ctx-tab-understanding" aria-controls="ctx-panel-understanding" aria-selected="${String(!pendingTab)}" data-action="ctx-understanding-tab" data-tab="understanding">Understanding <span>${content.topics.length}</span></button>
+        <button role="tab" id="ctx-tab-pending" aria-controls="ctx-panel-pending" aria-selected="${String(pendingTab)}" data-action="ctx-understanding-tab" data-tab="pending">Pending inputs &amp; decisions</button>
+      </div>
+      <div class="ctx-reference-layout" role="tabpanel" id="ctx-panel-understanding" aria-labelledby="ctx-tab-understanding"${raw(pendingTab ? ' hidden' : '')}>
+        <nav class="ctx-reference-contents" aria-label="Understanding topics"><p>Contents</p>${content.topics.map(function (topic, idx) { return h`<button data-action="ctx-topic-select" data-topic="${idx}"${raw(idx === activeIndex ? ' aria-current="step"' : '')}><span>${idx + 1}</span>${topic.title}</button>`; })}</nav>
+        <div class="p-context-understanding__body u-understanding-body"><div class="ctx-reference-pager"><span>Topic ${activeIndex + 1} of ${content.topics.length}</span><div>${ui.button({ label: 'Previous', variant: 'secondary', size: 'sm', action: 'ctx-topic-select', data: { topic: activeIndex - 1 }, disabled: activeIndex === 0 })}${ui.button({ label: 'Next', variant: 'secondary', size: 'sm', action: 'ctx-topic-select', data: { topic: activeIndex + 1 }, disabled: activeIndex === content.topics.length - 1 })}</div></div>${sections}</div>
+      </div>
+      <div role="tabpanel" id="ctx-panel-pending" aria-labelledby="ctx-tab-pending"${raw(!pendingTab ? ' hidden' : '')}>${understandingGaps(ctx, content)}${sourceDetailsPanel(ctx)}</div>
       <footer>
         <div><strong>Review this understanding.</strong><span>${isApproved ? 'Context Package is approved and locked.' : readiness.length ? readiness.join(' ') : 'Eligible evidence and pending responsibilities are ready for a draft Context Package.'}</span></div>
         ${action}
@@ -704,17 +697,18 @@
     var countAnswered = (version.questionnaire && version.questionnaire.questions || []).filter(function (q) { return q.status === 'answered'; }).length;
     var countUnresolved = (version.unknowns || []).length, countHeld = (version.sources || []).filter(sourceHeld).length;
     var baselineReady = !!ui.baselineVerified(sys);
-    var signoff = approval ? h`Approved by ${understandingOwner(approval.by)} · ${U.fmtDate(approval.at, sys.market)} · Version ${approval.version}` : legacyApproved && version.reference ? h`Reference sign-off (sample) · ${sys.gates.context.approvedBy ? understandingOwner(sys.gates.context.approvedBy) : 'the configured Data Owner'} · nothing is recorded in this walkthrough` : legacyApproved ? h`Previous approval record · reviewer ${sys.gates.context.approvedBy ? understandingOwner(sys.gates.context.approvedBy) : 'unknown'} · package content provenance unavailable` : '';
+    var approvalCard = AIAE.preview ? ui.signoffGate(ctx, {id:'context-signoff',tour:'context-gate',code:'G1',title:'Approve the Context Package',approvedTitle:'Context Package approved',intro:'The Data Owner and Business Owner accept the understanding and scope basis before Requirements are generated.',version:version.number || 1,covers:['The business purpose, workflows and agreed scope','The supplied evidence and clarification answers','Pending inputs, their owners and next actions'],checks:[{met:true,label:'Eligible inputs and clarification answers included'},{met:true,label:countUnresolved ? countUnresolved+' pending inputs remain attached to this version':'No unresolved inputs'}],signers:[{id:'dataOwner',role:'Data Owner',personId:sys.approvers.dataOwner,note:'Named source owner'},{id:'businessOwner',role:'Business Owner',personId:sys.approvers.businessOwner,note:'Business / Product Owner'}],requestHint:'Need a correction? Request changes before approving this version.',continueHref:ctx.nav.href('requirements',{sys:sys.id}),continueLabel:'Continue to Requirements',confirmDescription:'Accept the understanding and scope basis for this Context Package version. A material change requires a new version and renewed approval.'}) : null;
+    var signoff = approval ? h`Approved by ${understandingOwner(approval.by)} · ${U.fmtDate(approval.at, sys.market)} · Version ${approval.version}` : legacyApproved && version.reference ? h`Approval recorded · ${sys.gates.context.approvedBy ? understandingOwner(sys.gates.context.approvedBy) : 'the configured Data Owner'}` : legacyApproved ? h`Previous approval record · reviewer ${sys.gates.context.approvedBy ? understandingOwner(sys.gates.context.approvedBy) : 'unknown'} · package content provenance unavailable` : '';
     return h`<div class="p-context-package-page" data-tour="context-package">
-      ${reopened ? ui.banner({ tone: 'info', title: 'Reopened export · read-only', body: 'This local copy does not change the project or grant approval. Any approval data in the file is an unverified record.' }) : ''}
+      ${reopened ? ui.banner({ tone: 'info', title: 'Reopened export', body: 'This local copy does not change the project or grant approval. Any approval data in the file is an unverified record.' }) : ''}
       ${version.legacy && !version.reference ? ui.banner({ tone: 'warning', title: 'Previous package record', body: 'Historical content version and actor are unavailable. This display uses current project records; edit to create a new version.' }) : ''}
-      ${approval || legacyApproved ? h`<div class="u-pkg-approved-banner" data-tour="context-approval-record">${ui.icon('check-circle', { size: 18 })}<div class="u-pkg-approved-banner__body"><strong>${signoff}</strong><p>The signed version remains read-only. New edits require a new draft and review.</p></div></div>` : ''}
+      ${approval || legacyApproved ? h`<div class="u-pkg-approved-banner" data-tour="context-approval-record">${ui.icon('check-circle', { size: 18 })}<div class="u-pkg-approved-banner__body"><strong>${signoff}</strong><p>New edits create a new draft and require renewed approval.</p></div></div>` : ''}
       <div class="p-context-package-toolbar"><div>${select}</div><div class="u-row">${ui.button({ label: 'Export package', variant: 'secondary', action: 'ctx-pkg-export' })}<input type="file" id="ctx-pkg-reopen-file" accept="application/json,.json" hidden data-pkg-reopen>${ui.button({ label: 'Reopen exported package', variant: 'secondary', action: 'ctx-pkg-reopen' })}${reopened ? ui.button({ label: 'Return to saved package', variant: 'tertiary', action: 'ctx-pkg-close-reopen' }) : ''}${current && !reopened ? ui.button({ label: approved ? 'Create new draft' : 'Edit draft', variant: 'primary', action: 'ctx-pkg-edit' }) : ''}</div></div>
       ${page.packageReopenError ? h`<p class="p-context-detail-error" role="alert">${page.packageReopenError}</p>` : ''}
       ${page.packageEditing && page.packageBase && page.packageBase.projectId === sys.id && !reopened ? h`${page.packageError ? h`<p role="alert" class="p-context-detail-error">${page.packageError}</p>` : ''}${page.packagePreview ? packagePreview(ctx) : packageEditor(ctx, version)}` : ''}
-      <article class="p-context-package-doc" aria-labelledby="ctx-package-title"><header class="p-context-package-doc__cover"><div class="u-pkg-cover__left"><span class="p-context-package-doc__eyebrow">${version.reference ? 'Context Package · Reference version' : version.legacy ? 'Previous package · provenance unknown' : 'Context Package · Version ' + version.number}</span><h2 id="ctx-package-title">${sys.name}</h2><p class="u-pkg-cover__sub">${(version.sources || []).length - countHeld} eligible inputs · ${countHeld} held · ${countAnswered} answered · ${countUnresolved} unresolved</p></div><div class="u-pkg-cover__right"><span class="u-badge">${approved ? 'Approved' : 'Draft'}</span></div></header>
-        <div class="p-context-package-doc__layout"><nav class="p-context-package-toc" aria-label="Table of contents"><h2>Contents</h2><ol>${toc}</ol></nav><div class="p-context-package-doc__content">${sections}</div></div>
-        <footer class="p-context-package-doc__review u-pkg-footer"><div><strong>${approved ? 'Recorded sign-off' : 'Named review required'}</strong><span>${approved ? signoff : 'Configured Data Owner: ' + understandingOwner(approverId) + '. Review each area and confirm this exact version.'}</span>${!approved && blockers.length ? h`<p class="p-context-package-blockers">${blockers.join(' ')}</p>` : ''}</div><div class="u-pkg-actions" data-tour="context-gate">${!approved && current && !reopened ? ui.button({ label: 'Request review', variant: 'secondary', action: 'ctx-pkg-request-review' }) : ''}${!approved && current && !reopened ? ui.button({ label: 'Request changes', variant: 'secondary', action: 'ctx-pkg-request-changes' }) : ''}${!approved && current && !reopened && !version.legacy ? ui.button({ label: 'Approve Context Package', variant: 'primary', action: 'ctx-pkg-approve', disabled: !canApprove, disabledReason: blockers.join(' ') }) : ''}${approved && current && !reopened ? ui.button({ label: 'Review repository baseline', variant: 'primary', href: '#p-context-baseline' }) : ''}${approved && current && !reopened && baselineReady ? ui.button({ label: 'Continue to Requirements', variant: 'secondary', href: ctx.nav.stageHref(sys, 'requirements') }) : ''}</div></footer>
+      <article class="p-context-package-doc" aria-labelledby="ctx-package-title"><header class="p-context-package-doc__cover" data-tour="context-page-intro"><div class="u-pkg-cover__left"><span class="p-context-package-doc__eyebrow">${version.reference ? 'Context Package · Version 1' : version.legacy ? 'Previous package · provenance unknown' : 'Context Package · Version ' + version.number}</span><h2 id="ctx-package-title">${sys.name}</h2><p class="u-pkg-cover__sub">${(version.sources || []).length - countHeld} eligible inputs · ${countHeld} held · ${countAnswered} answered · ${countUnresolved} unresolved</p></div><div class="u-pkg-cover__right"><dl class="ctx-reference-stats"><div><dd>${(version.sources || []).length}</dd><dt>Sources</dt></div><div><dd>${countAnswered}</dd><dt>Answers</dt></div><div><dd>${countUnresolved}</dd><dt>Open items</dt></div></dl><span class="u-badge">${approved ? 'Approved' : 'Draft'}</span></div></header>
+        <div class="p-context-package-doc__layout"><nav class="p-context-package-toc" data-tour="context-contents" aria-label="Table of contents"><h2>Contents</h2><ol>${toc}</ol></nav><div class="p-context-package-doc__content">${sections}</div></div>
+        ${approvalCard || h`        <footer class="p-context-package-doc__review u-pkg-footer"><div><strong>${approved ? 'Recorded sign-off' : 'Named review required'}</strong><span>${approved ? signoff : 'Configured Data Owner: ' + understandingOwner(approverId) + '. Review each area and confirm this exact version.'}</span>${!approved && blockers.length ? h`<p class="p-context-package-blockers">${blockers.join(' ')}</p>` : ''}</div><div class="u-pkg-actions" data-tour="context-gate">${!approved && current && !reopened ? ui.button({ label: 'Request review', variant: 'secondary', action: 'ctx-pkg-request-review' }) : ''}${!approved && current && !reopened ? ui.button({ label: 'Request changes', variant: 'secondary', action: 'ctx-pkg-request-changes' }) : ''}${!approved && current && !reopened && !version.legacy ? ui.button({ label: 'Approve Context Package', variant: 'primary', action: 'ctx-pkg-approve', disabled: !canApprove, disabledReason: blockers.join(' ') }) : ''}${approved && current && !reopened ? ui.button({ label: 'Review repository baseline', variant: 'primary', href: '#p-context-baseline' }) : ''}${approved && current && !reopened && baselineReady ? ui.button({ label: 'Continue to Requirements', variant: 'secondary', href: ctx.nav.stageHref(sys, 'requirements') }) : ''}</div></footer>`}
       </article>${approved && current && !reopened ? baselineBlock(ctx) : ''}
     </div>`;
   }
@@ -1133,10 +1127,23 @@
         var group = el.closest('.c-chipselect');
         if (!group) return;
         group.querySelectorAll('input').forEach(function (other) {
-          if (other !== el && (el.value === '__unsure' || other.value === '__unsure')) other.checked = false;
+          if (other !== el && (el.value === '__unsure' || other.value === '__unsure' || el.value === '__skip' || other.value === '__skip')) other.checked = false;
         });
       },
       'ctx-compose-mode': function (ctx, el) { page.composeMode = el.getAttribute('data-key') || el.dataset.key || 'answer'; AIAE.rerender(); },
+      'ctx-review-conflict': function (ctx) { var topics = C(ctx).topics; page.activeTopic = topics.findIndex(function (topic) { return topic.facts.some(function (fact) { return fact.conflict; }); }); page.understandingTab = 'understanding'; ctx.rerender(); },
+      'ctx-answer-intent': function (ctx, el) {
+        var row = el.closest('[data-clarification]'), intent = el.dataset.intent;
+        var form = row.closest('form'), data = new FormData(form), draft = {};
+        data.forEach(function (value, key) { draft[key] = value; });
+        ctxSlice(ctx).clarifications.forEach(function (q) { ['', '-secondary'].forEach(function (suffix) { var key = 'clarify-' + q.id + suffix; draft[key] = data.getAll(key); }); });
+        var value = intent === 'Other' ? '__other' : intent === 'Not sure' ? '__unsure' : intent === 'Skip' ? '__skip' : null;
+        draft['clarify-' + row.dataset.clarification] = value ? [value] : [];
+        page.clarifyDraft = draft; page.clarifyIntents[row.dataset.clarification] = intent;
+        ctx.rerender();
+      },
+      'ctx-understanding-tab': function (ctx, el) { page.understandingTab = el.dataset.tab; ctx.rerender(); var tab = document.getElementById('ctx-tab-' + page.understandingTab); if (tab) tab.focus(); },
+      'ctx-topic-select': function (ctx, el) { page.activeTopic = Math.max(0, Math.min(Number(el.dataset.topic), C(ctx).topics.length - 1)); ctx.rerender(); var topic = document.querySelector('.u-topic:not([hidden])'); if (topic) { topic.setAttribute('tabindex', '-1'); topic.focus(); } },
       'ctx-retry': function () { AIAE.nav.setView('', { sim: null }); },
       'ctx-retry-conversation': function () { AIAE.nav.setView('conversation', { sim: null }); },
       'ctx-retry-analysis': function () { AIAE.nav.setView('analysis', { sim: null }); },
@@ -1455,17 +1462,18 @@
         function arr(key) { return data.getAll ? data.getAll(key) : data[key] === undefined || data[key] === null || data[key] === '' ? [] : (Array.isArray(data[key]) ? data[key].slice() : [data[key]]); }
         function read(q, suffix, def) {
           var key = 'clarify-' + q.id + (suffix || ''), values = arr(key);
+          var skip = values.indexOf('__skip') !== -1;
           var unsure = values.indexOf('__unsure') !== -1;
           var wantsOther = values.indexOf('__other') !== -1;
           if (unsure && values.length > 1) { errors[q.id] = 'Choose Not sure by itself, or choose a concrete answer.'; values = ['__unsure']; }
-          values = values.filter(function (value) { return value !== '__unsure' && value !== '__other'; });
+          values = values.filter(function (value) { return value !== '__unsure' && value !== '__other' && value !== '__skip'; });
           var custom = String(data[key + '-other'] || '').trim();
           if (wantsOther && custom) values.push(custom);
           if (wantsOther && !custom) errors[q.id] = 'Type the Other answer, or choose a listed option.';
-          if (!values.length && !unsure && def.required) errors[q.id] = suffix ? 'Choose at least one success measure, or select Not sure.' : 'Choose an answer, or select Not sure.';
+          if (!values.length && !unsure && !skip && def.required) errors[q.id] = suffix ? 'Choose at least one success measure, or select Not sure.' : 'Choose an answer, or select Not sure.';
           var ownerId = String(data[key + '-owner'] || ''), action = String(data[key + '-action'] || '').trim();
           if (unsure && (!people.some(function (p) { return p.id === ownerId; }) || !action)) errors[q.id] = 'Choose an Input owner and add a Next action for Not sure.';
-          return { skipped: unsure, values: unsure ? [] : values, unknown: unsure ? { ownerId: ownerId, action: action } : null };
+          return { skipped: unsure || skip, skippedByChoice: skip, values: unsure || skip ? [] : values, unknown: unsure ? { ownerId: ownerId, action: action } : null };
         }
         function label(def, values) {
           return values.map(function (value) { var op = (def.options || []).filter(function (x) { return x.value === value; })[0]; return op ? op.label : value; }).join(', ');
@@ -1489,6 +1497,10 @@
           ctx.rerender();
           return;
         }
+        if(AIAE.preview){
+          demoClarifications[ctx.sys.id]=all.map(function(q){var answer=answers[q.id];return Object.assign({},q,{status:answer.main.skipped?'skipped':'answered',skippedByChoice:answer.main.skippedByChoice,answer:answer.main.values.join('|')||null,answerLabel:answer.main.skipped ? answer.main.skippedByChoice?'Skip':'Not sure':answer.label,unknown:answer.main.unknown,secondaryAnswer:answer.secondary?answer.secondary.values.join('|')||null:null,secondaryAnswerLabel:answer.secondary?answer.secondary.skipped?'Not sure':answer.secondaryLabel:null,secondaryUnknown:answer.secondary?answer.secondary.unknown:null,sourceRef:answer.sourceRef,answeredBy:ctx.user && ctx.user.id,at:Date.now()});});
+          page.clarifyDraft=null;page.clarifyErrors={};page.clarifyEditing=false;page.clarifyVersion=null;ctx.rerender();ctx.ui.toast({tone:'success',text:'Clarification answers updated.'});return;
+        }
         commitSys(ctx, 'Save clarifications', function (sys) {
           var c = sys.context, now = Date.now(), actor = ctx.session && ctx.session.userId || null;
           if (!c.clarificationVersions) {
@@ -1501,8 +1513,9 @@
             q.text = currentClarificationText(q);
             q.why = currentClarificationWhy(q);
             q.status = answer.main.skipped ? 'skipped' : 'answered';
+            q.skippedByChoice = answer.main.skippedByChoice;
             q.answer = answer.main.values.join('|') || null;
-            q.answerLabel = answer.main.skipped ? 'Not sure' : answer.label;
+            q.answerLabel = answer.main.skipped ? answer.main.skippedByChoice ? 'Skip' : 'Not sure' : answer.label;
             q.unknown = answer.main.unknown;
             q.secondaryAnswer = answer.secondary ? answer.secondary.values.join('|') || null : null;
             q.secondaryAnswerLabel = answer.secondary ? answer.secondary.skipped ? 'Not sure' : answer.secondaryLabel : null;

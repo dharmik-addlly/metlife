@@ -122,7 +122,7 @@
   function routeMatches(s, c) {
     if (!s || !c || pageKey(s.page) !== c.pageKey) return false;
     var expected = stepParams(s, c), actual = c.params || {};
-    return ['view', 'step', 'at', 'sys', 'ws', 'node', 'kind', 'req', 'screen', 'phase'].every(function (key) {
+    return ['view', 'step', 'at', 'sys', 'ws', 'node', 'kind', 'req', 'screen', 'phase', 'tab', 'panel'].every(function (key) {
       return expected[key] === undefined || String(expected[key]) === String(actual[key]);
     });
   }
@@ -176,14 +176,19 @@
   }
 
   /* ------------------------------------------------------------------ navigation */
+  tour.viewPreviewHref = function (ctx, page, view) {
+    if (!ctx.sys) return null;
+    var index = steps().findIndex(function (s) { return pageKey(s.page) === pageKey(page) && s.params && s.params.view === view && s.intro; });
+    if (index < 0) return null;
+    var s = steps()[index], active = ctx.params.tourId || ctx.params.tour !== undefined;
+    return AIAE.nav.href(page, Object.assign({}, stepParams(s, ctx), {sys:ctx.sys.id, preview:'1', freeze:'1', tour:active?index:null, tourId:active?s.id:null}));
+  };
   tour.stagePreviewHref = function (ctx, stageKey) {
     var stage = typeof stageKey === 'object' && stageKey ? stageKey : AIAE.stage(stageKey);
     if (!stage || !ctx.sys) return null;
     var list = steps();
     var index = list.findIndex(function (step) { return pageKey(step.page) === stage.page && step.params && step.params.at; });
     if (index === -1) return null;
-    var current = ctx.params.tourId ? indexForId(ctx.params.tourId) : Number(ctx.params.tour);
-    if ((ctx.params.tourId || ctx.params.tour !== undefined) && list[current] && pageKey(list[current].page) === stage.page) index = current;
     var step = list[index];
     var params = Object.assign({}, stepParams(step, ctx), { sys: ctx.sys.id, tour: index, tourId: step.id, preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
     return AIAE.nav.href(stage.page, params);
@@ -395,7 +400,7 @@
         body = h`<div class="s-tour__body">
           <p class="s-tour__meta">${U.plural(chs.length, 'chapter')} · from sign-in to monitoring</p>
           <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">Walk through AIAE Lead Nurturing</h2>
-          <p class="s-tour__narration">Follow ${L('{persona}')}, a fictional Business Owner persona, through ${L('{market}') === 'India' ? 'an' : 'a'} ${L('{market}')} Lead Nurturing example. All screens use sample data. Checkpoints are read-only previews and do not record human approvals or releases.</p>
+          <p class="s-tour__narration">Follow ${L('{persona}')}, a fictional Business Owner persona, through ${L('{market}') === 'India' ? 'an' : 'a'} ${L('{market}')} Lead Nurturing example. Explore each page, review the proposed work and follow the approval decisions using sample data.</p>
 
         </div>`;
       } else {
@@ -430,6 +435,7 @@
         ${s ? '' : controls}${body}${s ? h`<div class="s-tour__chapters">${controls}</div>` : ''}${foot}
       </section>`;
     }
+    T.root.dataset.readable = s ? '1' : '0';
     T.root.innerHTML = String(h`${panel}${pill}`);
     applyMini();
     if (hadFocus) {

@@ -12,9 +12,17 @@
   var GATE = 'data';
 
   /* page-load UI state (not persisted) */
-  var ui$ = { sel: null, selFromParam: null, erdView: 'business', erdSel: null, collapsed: {}, modelVersion: null };
+  var ui$ = { sel: null, selFromParam: null, erdView: 'business', erdSel: null, collapsed: {}, modelVersion: null, mappingTab: 'diagram', flowTab: 'diagram' };
 
   function ui() { return AIAE.ui; }
+  function presentationFor(ctx) {
+    var route = ctx.sys.id + '|' + ctx.view + '|' + (ctx.params.panel || 'diagram');
+    if (ui$.presentationRoute === route) return;
+    ui$.presentationRoute = route;
+    if (ui$.presentationSystem !== ctx.sys.id) { ui$.presentationSystem = ctx.sys.id; ui$.mappingTab = 'diagram'; ui$.flowTab = 'diagram'; }
+    if (ctx.view === 'mapping') ui$.mappingTab = ctx.params.panel === 'list' ? 'list' : 'diagram';
+    if (ctx.view === 'flow') ui$.flowTab = ctx.params.panel === 'stages' ? 'stages' : 'diagram';
+  }
   function icon(n, o) { return ui().icon(n, o); }
   function lib(ctx) { return ctx.view==='mapping' ? DM.mappingContent(ctx.sys,ui$.mappingVersion) : DM.lib(ctx.sys); }
   function slice(ctx) { return DM.state(ctx.sys); }
@@ -143,6 +151,20 @@
     });
   }
 
+  var demoReviews = Object.create(null);
+  function displayMappingMaps(ctx) {var maps=DM.mappingMaps(ctx.sys,ui$.mappingVersion),note=AIAE.preview&&(demoReviews[ctx.sys.id+':mapping']||{})[1];return note ? maps.map(function(m){return Object.assign({},m,{status:'confirmed',decision:note});}) : maps;}
+  function approvalCard(ctx, kind) {
+    var specs = {
+      mapping: { code: 'G3', title: 'Approve sources and mapping', approvedTitle: 'Sources and mapping approved', intro: 'The Data Owner and the Business Owner approve the source systems and the field mapping together. Approving locks both and opens Data flow.', covers: ['Source systems, each with an owner and confirmed access', 'Source fields, each with a target or a recorded reason', 'Conversion rules between source and target'], checks: [{met: false, label: 'Confirm the source systems and their access'}, {met: false, label: 'Accept each suggested match and settle open conflicts'}, {met: false, label: 'Map every field or record why it is left out'}], roles: [['dataOwner','Data Owner','Owns the source systems'],['businessOwner','Business Owner','Owns what the data means']], next: 'flow', nextLabel: 'Data flow' },
+      flow: { code: 'G4', title: 'Approve the data flow', approvedTitle: 'Data flow approved', intro: 'The Data Owner and the Technical Owner approve how data moves, together. Approving locks the flow and opens the ER diagram.', covers: ['Stages, each with what it reads, what it writes and its rules', 'An owner for every stage, and what happens when it fails', 'Hold paths and their reasons from Field mapping'], checks: [{met: true, label: 'Field mapping approved'}, {met: false, label: 'Review every stage against the mapping'}], roles: [['dataOwner','Data Owner','Owns what moves and why'],['techLead','Technical Owner','Owns how it can be built']], next: 'model', nextLabel: 'ER diagram' },
+      model: { code: 'G5', title: 'Approve the data model', approvedTitle: 'Data model approved', intro: 'The Data Owner and the Technical Owner approve the data structure together. Approving locks the model and opens Test cases.', covers: ['Tables, keys and relationships', 'The source of every column and how held fields are treated', 'Data protection items and their Compliance confirmation'], checks: [{met: true, label: 'Data flow approved'}, {met: false, label: 'Review every column and relationship'}, {met: false, label: 'Compliance confirms the protection items'}], roles: [['dataOwner','Data Owner','Owns what the data means'],['techLead','Technical Owner','Owns how it is stored']], next: 'cases', nextLabel: 'Test cases' }
+    }, spec = specs[kind], people = ctx.sys.approvers || {};
+    var key=ctx.sys.id+':'+kind, reviews=demoReviews[key] || {};
+    spec.checks=spec.checks.map(function(check,index){return {met:check.met || !!reviews[index],label:check.label};});
+    var controls=h`<section class="p-data-contracts" aria-label="Review approval checks"><h3>Review before approval</h3>${spec.checks.map(function(check,index){return h`<div class="u-row"><span>${check.label}</span>${check.met ? ui().statusChip({label:'Reviewed',tone:'success'}) : ui().button({label:'Review',variant:'secondary',size:'sm',action:'data-demo-review-open',data:{kind:kind,index:index}})}</div>${reviews[index] ? h`<p>${reviews[index]}</p>` : ''}`;})}</section>`;
+    return h`${controls}${ui().signoffGate(ctx, {id: 'data-' + kind + '-signoff', tour: 'decision-bar', code: spec.code, title: spec.title, approvedTitle: spec.approvedTitle, intro: spec.intro, version: 1, covers: spec.covers, checks: spec.checks, signers: spec.roles.map(function(role){var id=people[role[0]];return {id:role[0],role:role[1],personId:Array.isArray(id)?id[0]:id,note:role[2]};}), requestHint: 'Not right yet? Ask for changes. AIAE revises this version and both owners approve it again.', continueHref: ctx.nav.href('data', {sys:ctx.sys.id,view:spec.next}), continueLabel: 'Continue to ' + spec.nextLabel, confirmDescription: 'Confirm the scope and checks for this exact version. After both owners approve, a change needs a new version.'})}`;
+  }
+
   /* ------------------------------------------------------------ sources view */
   function sourceActor(ctx) {
     var id=ctx.user && ctx.user.id, p=id && AIAE.person(id), roles=p && p.roles && p.roles[ctx.sys.workspaceId] || [];
@@ -230,44 +252,10 @@
     var reference=rec.sourceRef==='manual' ? 'Manually documented source' : choice ? choice.name+(rec.sourceVersion ? ' - version '+rec.sourceVersion : '') : 'Not recorded';
     var kind=rec.file && rec.file.kind==='parsed' ? 'locally parsed field list' : rec.file && rec.file.kind==='received' ? (fCount ? 'workbook fields manually defined; file not parsed' : 'workbook received - field review required') : rec.provenance==='documented reference' ? 'documented reference fields' : 'manually defined fields';
 
-    return h`<article class="${'p-data-src' + (conf ? ' is-confirmed' : '')}" data-src="${src.id}" aria-labelledby="p-data-src-${src.id}">
-      <header class="p-data-src__head">
-        <span class="p-data-src__icon" data-dir="${src.direction || 'in'}" aria-hidden="true">${icon(src.icon || 'database', { size: 18 })}</span>
-        <div class="p-data-src__titles">
-          <div class="p-data-src__eyebrow-row">
-            <span class="p-data-src__dir">${dirLabel}</span>
-            ${conf ? ui().statusChip({ label: 'Confirmed', tone: 'success', icon: 'check' }) : ui().statusChip({ label: 'Needs review', tone: 'warning' })}
-          </div>
-          <h3 class="p-data-src__title" id="p-data-src-${src.id}">${rec.name}</h3>
-          <span class="p-data-src__sys">${rec.system}${rec.table ? ' - ' + rec.table : ''}</span>
-        </div>
-      </header>
-
-      <div class="p-data-src__body">
-        <div class="p-data-src__meta-row">
-          <span class="p-data-src__meta-label">${icon('file-text', { size: 13 })}<span>Reference:</span></span>
-          <span class="p-data-src__prov-txt">${reference}</span>
-        </div>
-
-        <div class="p-data-src__schema-row">
-          <span class="p-data-src__schema-info">${icon('table', { size: 13 })}<span><strong>${fCount} ${fCount===1 ? 'field' : 'fields'}</strong> - ${kind}</span></span>
-          <div class="p-data-src__schema-btns">
-            <button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="data-src-fields" data-src="${src.id}">${icon('list', { size: 13 })}<span>View fields</span></button>
-            ${ro ? '' : h`<button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="data-src-upload" data-src="${src.id}">${icon('upload', { size: 13 })}<span>Upload field file</span></button>`}
-          </div>
-        </div>
-
-        ${rec.file ? h`<p class="p-data-src__file">${rec.file.name} - ${rec.file.kind==='parsed' ? 'local field list; '+rec.file.rowCount+' rows checked' : 'received; fields not parsed'}</p>` : ''}
-        ${src.gap ? h`<div class="p-data-src__gap">${icon('alert-triangle', { size: 14 })}<span>${src.gap}</span></div>` : ''}
-        ${reasons.length ? h`<p class="p-data-src__pending">${reasons[0]}${reasons.length>1 ? ' + '+(reasons.length-1)+' more' : ''}</p>` : ''}
-      </div>
-
-      <footer class="p-data-src__foot">
-        <span class="p-data-src__owner">${rec.ownerId && person(rec.ownerId) ? 'Owner: '+person(rec.ownerId) : 'Owner: Not recorded'}</span>
-        <span class="p-data-src__spacer"></span>
-        ${ro ? '' : h`${ui().button({label:'Edit details',variant:'tertiary',size:'sm',action:'data-src-edit',data:{src:src.id}})}${conf ? ui().button({ label: 'Undo review', variant: 'tertiary', size: 'sm', action: 'data-src-unconfirm', data: { src: src.id, version:rec.version, project:ctx.sys.id } }) : ui().button({ label: 'Confirm source', icon: 'check', variant: 'secondary', size: 'sm', action: 'data-src-confirm', data: { src: src.id, version: rec.version, project: ctx.sys.id } })}`}
-      </footer>
-    </article>`;
+    return h`<details class="p-data-source-row${conf ? ' is-confirmed' : ''}" data-src="${src.id}">
+      <summary><span class="p-data-source-row__identity"><span class="p-data-src__icon" data-dir="${src.direction || 'in'}">${icon(src.icon || 'database', {size:18})}</span><span><strong id="p-data-src-${src.id}">${rec.name}</strong><span>${rec.system}${rec.table ? ' · ' + rec.table : ''}</span>${!conf ? h`<em>${reasons[0] || 'Source review required'}</em>` : ''}</span></span><span>${dirLabel}</span><span>${fCount} fields</span><span>${rec.ownerId && person(rec.ownerId) || 'Not named yet'}</span><span>${ui().statusChip({label:rec.permittedUse || 'Not confirmed',tone:conf ? 'success' : 'warning'})}</span>${icon('chevron-down',{size:16})}</summary>
+      <div class="p-data-source-row__detail"><div><p class="p-data-label">Where AIAE found it</p><p class="p-data-source-reference">${icon('file-text',{size:14})}${reference}</p><p class="p-data-label">Field evidence</p><p>${kind} · ${fCount} ${fCount===1 ? 'field' : 'fields'}</p>${rec.file ? h`<p>${rec.file.name}</p>` : ''}${src.gap ? h`<p class="p-data-src__gap">${icon('alert-triangle',{size:14})}${src.gap}</p>` : ''}</div>
+      <div><dl class="p-data-source-row__facts"><div><dt>Owner</dt><dd>${rec.ownerId && person(rec.ownerId) || 'Not named yet'}</dd></div><div><dt>Access</dt><dd>${rec.permittedUse || 'Not confirmed'}</dd></div></dl><div class="p-data-source-row__actions">${ui().button({label:'View fields',action:'data-src-fields-view',data:{src:src.id},variant:'secondary',size:'sm'})}${!ro ? h`${ui().button({label:'Upload field sheet',action:'data-src-upload',data:{src:src.id},variant:'secondary',size:'sm'})}${ui().button({label:'Edit source details',action:'data-src-edit',data:{src:src.id},variant:'secondary',size:'sm'})}` : ''}</div>${!ro ? h`<div class="p-data-source-row__review">${conf ? ui().button({label:'Undo review',action:'data-src-unconfirm',data:{src:src.id,version:rec.version,project:ctx.sys.id},variant:'tertiary',size:'sm'}) : ui().button({label:'Confirm source',action:'data-src-confirm',data:{src:src.id,version:rec.version,project:ctx.sys.id},variant:'secondary',size:'sm'})}</div>` : ''}${reasons.length ? h`<p class="p-data-src__pending">${reasons.join(' ')}</p>` : ''}</div></div></details>`;
   }
   function renderSources(ctx) {
     var s0 = simState(ctx, 'The data sources'); if (s0) return s0;
@@ -280,36 +268,36 @@
 
     return h`<div class="p-data-sources-page">
       <article class="p-context-package-doc p-data-sources-doc" aria-labelledby="p-data-sources-title">
-        <header class="p-context-package-doc__cover">
+        <header class="p-context-package-doc__cover" data-tour="data-page-intro">
           <div class="u-pkg-cover__left">
-            <span class="p-context-package-doc__eyebrow">AIAE Data Design - Phase 3</span>
-            <h2 id="p-data-sources-title">Data sources and systems</h2>
-            <p class="u-pkg-cover__sub">Review source definitions, field evidence and permitted test inputs before mapping.</p>
+            <span class="p-context-package-doc__eyebrow">AIAE Data · Sources and mapping</span>
+            <h2 id="p-data-sources-title">Source systems</h2>
+            <p class="u-pkg-cover__sub">Check that each system has an owner, a field list and permitted access before mapping. These source definitions describe the design; live systems are not connected here.</p>
           </div>
           <div class="u-pkg-cover__right">
             <dl class="u-pkg-stats">
               <div><dt>Systems</dt><dd>${srcs.length}</dd></div>
               <div><dt>Reviewed</dt><dd>${n.sourcesConfirmed}/${n.sourcesTotal}</dd></div>
-              <div><dt>Status</dt><dd><span class="u-badge ${ready ? 'u-badge--high' : 'u-badge--medium'}">${ready ? 'Ready' : 'Needs review'}</span></dd></div>
+              <div><dt>Need input</dt><dd>${srcs.length - n.sourcesConfirmed}</dd></div>
             </dl>
           </div>
         </header>
 
         <div class="p-data-sources-doc__toolbar">
           <div class="p-data-sources-doc__toolbar-title">
-            <h3 id="p-data-src-h">Source records <span class="p-data-count">${srcs.length}</span></h3>
-            <p>Reference descriptions are documented contracts. Local CSV/JSON files under 2 MB and samples need explicit permission and review. XLS/XLSX fields are entered manually.</p>
+            <h3 id="p-data-src-h">Systems AIAE found <span class="p-data-count">${srcs.length}</span></h3>
+            <p>Open a system to review its origin, field evidence, owner and permitted access before confirming it.</p>
           </div>
           <div class="p-data-sources-doc__toolbar-actions">
             ${ro ? '' : h`<button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="data-add-source">${icon('plus', { size: 14 })}<span>Add data source</span></button>`}
           </div>
         </div>
 
-        <div class="p-data-src-grid" data-tour="source-grid">${srcs.map(function (src) { return sourceCard(ctx, src, ro); })}</div>
+        <div class="p-data-source-readiness-note" role="status">${icon(ready ? 'check-circle' : 'alert-triangle',{size:16})}<div><strong>${ready ? 'Sources are ready for mapping' : (srcs.length - n.sourcesConfirmed)+' systems still need review before mapping'}</strong><p>${ready ? 'The current source versions have their required review.' : 'Open each source to review its field list, owner and permitted use. Confirming a source records its review; it does not approve the Data stage.'}</p></div></div><section class="p-data-source-register" data-tour="source-grid" aria-label="Source systems"><div class="p-data-source-register__head"><span>System</span><span>Role</span><span>Fields</span><span>Owner</span><span>Access</span><span></span></div>${srcs.map(function (src) { return sourceCard(ctx, src, ro); })}</section>
 
         <div data-tour="discovery-panel" hidden></div>
 
-        <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
+        <footer class="p-context-package-doc__review u-pkg-footer" data-tour="data-source-readiness">
           <div>
             <strong>${ready ? 'Sources ready for mapping' : 'Source review is incomplete'}</strong>
             <span>${ready ? 'Current source versions and upstream decisions are ready.' : 'Review each source individually. This does not approve the full Data stage.'}</span>
@@ -317,7 +305,7 @@
           </div>
           <div class="u-pkg-actions">
             ${ro ? '' : ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}
-            ${ui().button({label:'Continue to Field mapping',iconRight:'arrow-right',variant:'primary',action:'data-continue-sources',disabled:!ready || ro,disabledReason:blockers[0] || (ro ? 'Read-only preview' : null)})}
+            ${ui().button({label:'Continue to Field mapping',iconRight:'arrow-right',variant:'primary',action:'data-continue-sources',disabled:!ready,disabledReason:blockers[0] || null})}
           </div>
         </footer>
       </article>
@@ -327,7 +315,7 @@
   /* ------------------------------------------------------------ mapping view */
   function mapData(ctx) {
     var c = lib(ctx), s = slice(ctx);
-    var maps = DM.mappingMaps(ctx.sys,ui$.mappingVersion);
+    var maps = displayMappingMaps(ctx);
     var v=mappingSelected(ctx), fs={};
     DM.scopeFields(c).forEach(function(ref){var mine=maps.filter(function(m){return m.from===ref;});fs[ref]={state:mine.some(function(m){return m.status==='conflict';}) ? 'conflict' : mine.length ? 'mapped' : v && v.exclusions[ref] ? 'not-needed' : 'unmapped',mapping:mine[0],all:mine};});
     var reqOpen = arr(c.map.required).filter(function(r){return !maps.some(function(m){return m.to===r.field && m.status==='confirmed';}) && !(v && v.rules[r.field] && v.rules[r.field].reviewed);});
@@ -366,7 +354,7 @@
       targets: reqOpen.map(function (r) { var sp = DM.splitRef(r.field), e = DM.entityOf(c, sp.node), f = DM.targetField(c, r.field); return { ref: r.field, label: f ? f.label : sp.field, entity: e ? e.title : sp.node, hint: r.why }; })
     };
     return {
-      nodes: nodes, transforms: arr(c.map && c.map.transforms).filter(function(t){return maps.some(function(m){return (m.via || []).indexOf(t.id)>=0;});}).map(function(t){return Object.assign({},t,{title:'Reference: '+t.title});}), targets: targets,
+      nodes: nodes, transforms: arr(c.map && c.map.transforms).filter(function(t){return maps.some(function(m){return (m.via || []).indexOf(t.id)>=0;});}).map(function(t){return Object.assign({},t,{title:t.title});}), targets: targets,
       edges: maps.map(function (m) { return { id: m.id, from: m.from, via: m.via, to: m.to, status: m.status, confidence: m.confidence, origin: m.origin }; }),
       tray: tray, selected: ui$.sel
     };
@@ -390,7 +378,7 @@
   function mappingFieldLabel(label) { return String(label || '').replace(/_/g,' ').replace(/\b(id|sms|email|e164)\b/gi,function(word){return word.toLowerCase()==='email' ? 'email' : word.toUpperCase();}).replace(/^./,function(ch){return ch.toUpperCase();}); }
   function mappingToolbar(ctx) {
     var v=mappingSelected(ctx), store=slice(ctx).mapping, ro=mappingReadOnly(ctx);
-    return h`<div class="p-mapping-toolbar"><div><strong>${v ? 'Version '+v.id : 'Reference preview'}</strong><span>${v ? (ro ? 'Read-only' : 'Editable draft')+' · '+(person(v.by) || 'Local preparation') : 'Illustrative proposals · read only'}</span></div><div class="u-pkg-actions">
+    return h`<div class="p-mapping-toolbar"><div><strong>${v ? 'Version '+v.id : 'In review'}</strong><span>${v ? (ro ? 'Approved version' : 'Editable draft')+' · '+(person(v.by) || 'Local preparation') : 'Review source-to-target decisions'}</span></div><div class="u-pkg-actions">
       ${store && store.versions.length ? h`<label class="c-field"><span class="c-field__label">Mapping version</span><select class="c-select" data-action="data-mapping-history">${store.versions.map(function(ver){return h`<option value="${ver.id}" ${v && v.id===ver.id ? raw('selected') : ''}>Version ${ver.id}${ver.id===store.currentId ? ' · current' : ' · historical'}</option>`;})}</select></label>` : ''}
       ${!AIAE.preview ? ui().button({label:'Refresh inputs',action:'data-mapping-refresh',variant:'secondary',size:'sm'}) : ''}
       ${!AIAE.preview && v ? ui().button({label:'New draft',action:'data-mapping-draft',variant:'secondary',size:'sm'}) : ''}
@@ -398,29 +386,29 @@
     </div></div>`;
   }
   function mappingPanel(ctx) {
-    var v=mappingSelected(ctx), c=DM.mappingContent(ctx.sys,ui$.mappingVersion), maps=v ? v.maps : DM.mappingMaps(ctx.sys), ro=mappingReadOnly(ctx), reasons=DM.mappingReasons(ctx.sys), store=slice(ctx).mapping;
+    var v=mappingSelected(ctx), c=DM.mappingContent(ctx.sys,ui$.mappingVersion), maps=v ? v.maps : displayMappingMaps(ctx), ro=mappingReadOnly(ctx), reasons=DM.mappingReasons(ctx.sys), store=slice(ctx).mapping;
     return h`<section class="p-mapping-review" aria-label="Mapping decisions">
       <div class="p-mapping-section-head"><div><span class="p-mapping-kicker">REVIEW WORKSPACE</span><h3>Field decisions</h3><p>Explore fields by source. Review contracts separately from the diagram.</p></div><span class="p-data-count">${DM.scopeFields(c).length} fields</span></div>
-      ${reasons.length ? h`<details class="p-mapping-disclosure p-mapping-holds ${!v ? 'is-reference' : ''}"><summary><span>${icon(!v ? 'info' : 'alert-triangle',{size:16})}${!v ? 'Before approving saved work' : reasons.length+' current release holds'}</span><span class="p-mapping-summary-hint">${!v ? reasons.length+' prerequisites' : 'View review items'}</span></summary><ul>${reasons.map(function(reason){return h`<li>${reason}</li>`;})}</ul></details>` : h`<p class="p-mapping-notice">All local mapping decisions reviewed. Runtime validation has not been executed.</p>`}
+      ${reasons.length ? h`<details class="p-mapping-disclosure p-mapping-holds ${!v ? 'is-reference' : ''}"><summary><span>${icon(!v ? 'info' : 'alert-triangle',{size:16})}${!v ? 'Before approving' : reasons.length+' current release holds'}</span><span class="p-mapping-summary-hint">${!v ? reasons.length+' prerequisites' : 'View review items'}</span></summary><ul>${reasons.map(function(reason){return h`<li>${reason}</li>`;})}</ul></details>` : h`<p class="p-mapping-notice">All local mapping decisions reviewed. Runtime validation has not been executed.</p>`}
       <div class="p-mapping-groups">${c.map.nodes.map(function(node){return h`<details class="p-mapping-disclosure p-mapping-source"><summary><span>${icon(node.icon || 'database',{size:17})}${node.title}</span><span class="p-mapping-summary-hint">${node.fields.length} fields</span></summary><ul class="p-mapping-fields">${node.fields.map(function(f){var ref=node.id+'.'+f.id, mine=maps.filter(function(m){return m.from===ref;}), ex=v && v.exclusions[ref];return h`<li class="p-mapping-field"><div class="p-mapping-field__name"><strong>${mappingFieldLabel(f.label)}</strong><span>${f.type}${f.pii ? ' · personal data' : ''}</span></div><div class="p-mapping-field__decisions">
-        ${mine.map(function(m){var target=DM.targetField(c,m.to);return h`<div class="p-mapping-route"><span class="p-mapping-route__arrow">→</span><div><strong>${target ? target.label : m.to}</strong><code>${m.to}</code></div><span class="p-mapping-state ${m.status==='conflict' ? 'is-conflict' : m.status==='confirmed' ? 'is-confirmed' : ''}">${!v ? (m.status==='conflict' ? 'Reference conflict' : 'Proposal') : m.status}</span></div>${v ? h`<div class="p-mapping-field__actions">${ui().button({label:ro ? 'View contract' : 'Review contract',action:'data-mapping-inspect',data:{id:m.id,from:ref,to:m.to,mode:'map'},variant:'secondary',size:'sm'})}${!ro ? ui().button({label:'Remove mapping',action:'data-mapping-remove',data:{id:m.id},variant:'tertiary',size:'sm'}) : ''}</div>` : h`<details class="p-mapping-proposal"><summary>Proposal details</summary><p>Reference suggestion only. Conversion decisions and source permissions require review in saved work.</p><code>${m.id} · ${ref} → ${m.to}</code>${m.precedence ? h`<p>Reference precedence: ${m.precedence}</p>` : ''}</details>`}`;})}
+        ${mine.map(function(m){var target=DM.targetField(c,m.to);return h`<div class="p-mapping-route"><span class="p-mapping-route__arrow">→</span><div><strong>${target ? target.label : m.to}</strong><code>${m.to}</code></div><span class="p-mapping-state ${m.status==='conflict' ? 'is-conflict' : m.status==='confirmed' ? 'is-confirmed' : ''}">${!v ? (m.status==='conflict' ? 'Conflict' : 'Proposal') : m.status}</span></div>${v ? h`<div class="p-mapping-field__actions">${ui().button({label:ro ? 'View contract' : 'Review contract',action:'data-mapping-inspect',data:{id:m.id,from:ref,to:m.to,mode:'map'},variant:'secondary',size:'sm'})}${!ro ? ui().button({label:'Remove mapping',action:'data-mapping-remove',data:{id:m.id},variant:'tertiary',size:'sm'}) : ''}</div>` : h`<details class="p-mapping-proposal"><summary>Proposal details</summary><p>Review conversion decisions and source permissions before approval.</p><code>${m.id} · ${ref} → ${m.to}</code>${m.precedence ? h`<p>Reference precedence: ${m.precedence}</p>` : ''}</details>`}`;})}
         ${!mine.length && !ex ? h`<span class="p-mapping-muted">${v ? 'No mapping recorded' : 'No reference proposal'}</span>` : ''}
         ${ex ? h`<p>Excluded: ${ex.contract.reason}</p>${!ro ? ui().button({label:'Undo exclusion',action:'data-mapping-undo',data:{from:ref,mode:'undo-exclude'},variant:'tertiary',size:'sm'}) : ''}` : ''}
         ${!ro ? h`<div class="p-mapping-field__actions">${ui().button({label:'Connect field',action:'data-mapping-inspect',data:{from:ref,mode:'map'},variant:'secondary',size:'sm'})}${!ex ? ui().button({label:'Record exclusion',action:'data-mapping-inspect',data:{from:ref,mode:'exclude'},variant:'tertiary',size:'sm'}) : ''}</div>` : ''}
         ${v ? h`<details class="p-mapping-proposal"><summary>Source details</summary><code>${ref}</code><p>Source Version ${f.sourceVersion} · ${f.permittedUse || 'Permitted use not recorded'}</p>${mine.map(function(m){return h`<p>${m.id}${m.precedence ? ' · precedence: '+m.precedence : ''}</p>`;})}</details>` : ''}
       </div></li>`;})}</ul></details>`;})}</div>
-      <details class="p-mapping-disclosure p-mapping-targets"><summary><span>${icon('shield',{size:17})}Required target decisions</span><span class="p-mapping-summary-hint">${c.map.required.length} targets</span></summary><ul class="p-mapping-fields">${c.map.required.map(function(r){var rule=v && v.rules[r.field], target=DM.targetField(c,r.field), confirmed=maps.some(function(m){return m.to===r.field && m.status==='confirmed';});return h`<li class="p-mapping-field"><div class="p-mapping-field__name"><strong>${target ? target.label : r.field}</strong><code>${r.field}</code></div><div class="p-mapping-field__decisions"><span class="p-mapping-state">${rule ? 'Safe hold recorded' : confirmed ? 'Reviewed mapping' : !v ? 'Reference requirement' : 'Decision required'}</span><p>${rule ? rule.contract.reason : r.why}</p>${v ? h`<div class="p-mapping-field__actions">${ui().button({label:ro ? 'View hold contract' : 'Review safe hold',action:'data-mapping-inspect',data:{to:r.field,mode:'hold'},variant:'secondary',size:'sm'})}${!ro && rule ? ui().button({label:'Undo hold',action:'data-mapping-undo',data:{to:r.field,mode:'undo-hold'},variant:'tertiary',size:'sm'}) : ''}</div>` : ''}</div></li>`;})}</ul></details>
+      <details class="p-mapping-disclosure p-mapping-targets"><summary><span>${icon('shield',{size:17})}Required target decisions</span><span class="p-mapping-summary-hint">${c.map.required.length} targets</span></summary><ul class="p-mapping-fields">${c.map.required.map(function(r){var rule=v && v.rules[r.field], target=DM.targetField(c,r.field), confirmed=maps.some(function(m){return m.to===r.field && m.status==='confirmed';});return h`<li class="p-mapping-field"><div class="p-mapping-field__name"><strong>${target ? target.label : r.field}</strong><code>${r.field}</code></div><div class="p-mapping-field__decisions"><span class="p-mapping-state">${rule ? 'Safe hold recorded' : confirmed ? 'Reviewed mapping' : !v ? 'Required field' : 'Decision required'}</span><p>${rule ? rule.contract.reason : r.why}</p>${v ? h`<div class="p-mapping-field__actions">${ui().button({label:ro ? 'View hold contract' : 'Review safe hold',action:'data-mapping-inspect',data:{to:r.field,mode:'hold'},variant:'secondary',size:'sm'})}${!ro && rule ? ui().button({label:'Undo hold',action:'data-mapping-undo',data:{to:r.field,mode:'undo-hold'},variant:'tertiary',size:'sm'}) : ''}</div>` : ''}</div></li>`;})}</ul></details>
       ${store && store.reviews.length ? h`<details class="p-mapping-disclosure"><summary>Recorded reviews</summary><ul>${store.reviews.map(function(r){return h`<li>Version ${r.version} · ${person(r.by)} · ${new Date(r.at).toISOString()}</li>`;})}</ul></details>` : ''}
     </section>`;
   }
   function mappingEdit(ctx, data) {
-    var v=mappingSelected(ctx);if(!v){ui().toast({tone:'warning',text:'Reference proposal only. Prepare a saved mapping version to record contracts.'});return;}
+    var v=mappingSelected(ctx);if(!v){ui().toast({tone:'warning',text:'Prepare the mapping version to record contract decisions.'});return;}
     var opts=DM.mappingOptions(ctx.sys), project=ctx.sys.id, ro=mappingReadOnly(ctx), c=v.content, mode=data.mode || 'map';
     var m=U.clone(mode==='hold' ? v.rules[data.to] || {to:data.to} : mode==='exclude' ? v.exclusions[data.from] || {from:data.from} : v.maps.filter(function(m){return m.id===data.id;})[0] || {from:data.from,to:data.to});
     var con=m.contract || {}, choices=[];
     c.entities.forEach(function(e){e.fields.forEach(function(f){choices.push({ref:e.id+'.'+f.id,type:f.type});});});
     var labels={type:'Target type (exact)',precision:'Length / precision',unit:'Unit',allowedValues:'Allowed values',required:'Required treatment',nulls:'Null treatment',empty:'Empty treatment',defaultValue:'Default (none if no approved default)',format:'Format',timezone:'Timezone',conversion:'Conversion',failure:'Failure / hold reason',reference:'Source / rule reference',reason:'Decision reason / exclusion justification'};
-    ui().sheet.open({title:(ro ? 'Read-only ' : 'Review ')+(mode==='hold' ? 'required-target safe hold' : mode==='exclude' ? 'source exclusion' : 'mapping contract'),description:'Version '+v.id+' · '+(m.id || m.from || m.to),width:680,
+    ui().sheet.open({title:(ro ? 'View ' : 'Review ')+(mode==='hold' ? 'required-target safe hold' : mode==='exclude' ? 'source exclusion' : 'mapping contract'),description:'Version '+v.id+' · '+(m.id || m.from || m.to),width:680,
       body:h`<div class="c-form-stack" id="p-data-contract-editor"><p>${mode==='hold' ? 'A safe hold produces no output. Record nulls: hold; empty: hold; default: none; conversion: hold; no output. Missing owner decisions remain blocking.' : 'Record explicit decisions. For non-applicable properties enter N/A: followed by the reason. No samples are executed.'}</p>
         ${m.from ? h`<p>Source: ${DM.refLabel(c,m.from)}</p>` : ''}
         ${mode==='map' ? h`<label class="c-field"><span class="c-field__label">Target column</span><select name="target" class="c-select" ${ro ? raw('disabled') : ''}>${choices.map(function(t){return h`<option value="${t.ref}" ${t.ref===m.to ? raw('selected') : ''}>${t.ref} (${t.type})</option>`;})}</select></label>` : h`<p>${m.to || m.from}</p>`}
@@ -442,10 +430,11 @@
   }
   function inspector(ctx) {
     var sel=currentSel(ctx);if(!sel)return '';
-    var c=lib(ctx), maps=DM.mappingMaps(ctx.sys,ui$.mappingVersion), m=sel.kind==='mapping' && maps.filter(function(m){return m.id===sel.id;})[0], v=mappingSelected(ctx), ro=mappingReadOnly(ctx);
-    return h`<aside class="d-inspector p-data-insp" data-tour="mapping-inspector" aria-label="Mapping details"><div class="d-inspector__head"><h2>${v ? 'Field contract' : 'Reference proposal'}</h2>${ui().button({label:'Close details',action:'data-select-clear',variant:'tertiary',size:'sm'})}</div><div class="d-inspector__body"><span class="p-mapping-state">${v ? (m ? m.status : 'Field details') : 'Reference · read only'}</span><dl class="p-data-insp__dl">${m ? h`<div><dt>Source field</dt><dd>${DM.refLabel(c,m.from)}<code>${m.from}</code></dd></div><div><dt>Target column</dt><dd>${DM.refLabel(c,m.to)}<code>${m.to}</code></dd></div>` : h`<div><dt>Selected field</dt><dd>${DM.refLabel(c,sel.id)}<code>${sel.id}</code></dd></div>`}</dl>${!v ? h`<p class="p-mapping-notice">This is an illustrative proposal. A saved version is needed to review conversion rules and record decisions.</p>` : sel.kind==='target' && !c.map.required.some(function(r){return r.field===sel.id;}) ? h`<p>Select a source field to connect it to this target.</p>` : ui().button({label:ro ? 'View contract' : 'Review contract',action:'data-mapping-inspect',data:m ? {id:m.id,mode:'map'} : sel.kind==='target' ? {to:sel.id,mode:'hold'} : {from:sel.id,mode:'map'},variant:'secondary',size:'sm'})}</div></aside>`;
+    var c=lib(ctx), maps=displayMappingMaps(ctx), m=sel.kind==='mapping' && maps.filter(function(m){return m.id===sel.id;})[0], v=mappingSelected(ctx), ro=mappingReadOnly(ctx);
+    return h`<aside class="d-inspector p-data-insp" data-tour="mapping-inspector" aria-label="Mapping details"><div class="d-inspector__head"><h2>${v ? 'Field contract' : 'Mapping proposal'}</h2>${ui().button({label:'Close details',action:'data-select-clear',variant:'tertiary',size:'sm'})}</div><div class="d-inspector__body"><span class="p-mapping-state">${v ? (m ? m.status : 'Field details') : 'Pending review'}</span><dl class="p-data-insp__dl">${m ? h`<div><dt>Source field</dt><dd>${DM.refLabel(c,m.from)}<code>${m.from}</code></dd></div><div><dt>Target column</dt><dd>${DM.refLabel(c,m.to)}<code>${m.to}</code></dd></div>` : h`<div><dt>Selected field</dt><dd>${DM.refLabel(c,sel.id)}<code>${sel.id}</code></dd></div>`}</dl>${!v ? h`<p class="p-mapping-notice">This is an illustrative proposal. A saved version is needed to review conversion rules and record decisions.</p>` : sel.kind==='target' && !c.map.required.some(function(r){return r.field===sel.id;}) ? h`<p>Select a source field to connect it to this target.</p>` : ui().button({label:ro ? 'View contract' : 'Review contract',action:'data-mapping-inspect',data:m ? {id:m.id,mode:'map'} : sel.kind==='target' ? {to:sel.id,mode:'hold'} : {from:sel.id,mode:'map'},variant:'secondary',size:'sm'})}</div></aside>`;
   }
   function renderMapping(ctx) {
+    presentationFor(ctx);
     if (preparationPending(ctx)) return preparationView(ctx);
     var s0 = simState(ctx, 'The field mapping'); if (s0) return s0;
     if (matchRunning(ctx)) {
@@ -462,7 +451,7 @@
     if (!slice(ctx).matched && !DM.mappingVersion(ctx.sys)) {
       return h`<div class="p-data-sources-page">
         <article class="p-context-package-doc p-data-mapping-doc" aria-labelledby="p-data-mapping-title">
-          <header class="p-context-package-doc__cover">
+          <header class="p-context-package-doc__cover" data-tour="data-page-intro">
             <div class="u-pkg-cover__left">
               <span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span>
               <h2 id="p-data-mapping-title">Field Mapping & Transformation</h2>
@@ -483,14 +472,15 @@
     var isDone = n.done;
     var mapOk = DM.currentMappingApproval(ctx.sys) && selected && selected.id===DM.mappingVersion(ctx.sys).id;
 
-    var refPreview=!selected, refMaps=DM.mappingMaps(ctx.sys,ui$.mappingVersion);
+    var refPreview=!selected, refMaps=displayMappingMaps(ctx);if(AIAE.preview&&(demoReviews[ctx.sys.id+':mapping']||{})[1]){n.conflicts=0;n.suggested=0;}
     return h`<div class="p-data-sources-page p-mapping-presentation">
       <article class="p-context-package-doc p-data-mapping-doc" aria-labelledby="p-data-mapping-title">
-        <header class="p-mapping-cover"><div><span class="p-mapping-kicker">DATA DESIGN / FIELD MAPPING</span><h2 id="p-data-mapping-title">Field mapping</h2><p>A clear view from source fields to your lead data model.</p></div><dl class="p-mapping-metrics"><div><dt>${refPreview ? 'Reference fields' : 'Reviewed mappings'}</dt><dd>${refPreview ? DM.scopeFields(c).length : selected.maps.filter(function(m){return m.status==='confirmed';}).length}</dd></div><div><dt>${refPreview ? 'Proposals' : 'Excluded fields'}</dt><dd>${refPreview ? refMaps.length : Object.keys(selected.exclusions).length}</dd></div><div><dt>${refPreview ? 'Reference conflicts' : 'Conflicts'}</dt><dd>${n.conflicts}</dd></div></dl></header>
-        ${mappingToolbar(ctx)}
-        <section class="p-mapping-diagram" aria-label="Source to target overview"><div class="p-mapping-diagram__head"><div><h3>Source → target overview</h3><p>${refPreview ? 'Select a field or connection to explore the reference proposal.' : 'Select a field or connection to inspect its mapping contract.'}</p></div><span class="p-mapping-muted">${refPreview ? 'Illustrative connections' : 'Local contract review'}</span></div><div class="p-data-map-container"><div class="p-data-map-host" data-map-host></div></div></section>
-        ${mappingPanel(ctx)}
-        ${refPreview ? h`<footer class="p-mapping-preview-footer" data-tour="decision-bar">${icon('info',{size:16})}<p>Reference preview only. Return to saved work to prepare a version and review mapping decisions. No samples or conversions run here.</p></footer>` : h`        <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
+        <header class="p-mapping-cover" data-tour="data-page-intro"><div><span class="p-mapping-kicker">AIAE Data Design · Phase 3</span><h2 id="p-data-mapping-title">Field Mapping &amp; Transformation</h2><p>Map source fields to lead data entities and review the conversion rules that connect them.</p></div><dl class="p-mapping-metrics"><div><dt>${refPreview ? 'Source fields' : 'Reviewed mappings'}</dt><dd>${refPreview ? DM.scopeFields(c).length : selected.maps.filter(function(m){return m.status==='confirmed';}).length}</dd></div><div><dt>${refPreview ? 'Proposals' : 'Excluded fields'}</dt><dd>${refPreview ? refMaps.length : Object.keys(selected.exclusions).length}</dd></div><div><dt>${refPreview ? 'Conflicts' : 'Conflicts'}</dt><dd>${n.conflicts}</dd></div></dl></header>
+        <section class="p-data-buildability" data-tour="mapping-buildability" aria-label="Can the data be built?"><div><span>Maps directly</span><strong>${refMaps.filter(function(m){return m.status!=='conflict' && !arr(m.via).length;}).length}</strong><p>Check the source and target meaning</p></div><div><span>Needs a conversion rule</span><strong>${refMaps.filter(function(m){return !!arr(m.via).length;}).length}</strong><p>Review the transformation contract</p></div><div><span>Needs a decision</span><strong>${refMaps.filter(function(m){return m.status==='conflict' || m.status==='suggested';}).length}</strong><p>${refPreview ? 'Review proposals before approval' : 'Resolve before approval'}</p></div></section>
+        <div class="p-data-view-tabs" role="tablist" aria-label="Mapping view">${['diagram','list'].map(function(tab){return h`<button role="tab" type="button" aria-selected="${String(ui$.mappingTab===tab)}" id="data-mapping-tab-${tab}" aria-controls="data-mapping-panel-${tab}" data-action="data-mapping-tab-view" data-tab="${tab}">${tab==='diagram' ? 'Diagram' : 'List by system'}</button>`;})}</div>${mappingToolbar(ctx)}
+        <section class="p-mapping-diagram" id="data-mapping-panel-diagram" role="tabpanel" aria-labelledby="data-mapping-tab-diagram"${raw(ui$.mappingTab!=='diagram' ? ' hidden' : '')} aria-label="Source to target overview"><div class="p-mapping-diagram__head"><div><h3>Source → target overview</h3><p>${refPreview ? 'Select a field or connection to inspect its mapping contract.' : 'Select a field or connection to inspect its mapping contract.'}</p></div><span class="p-mapping-muted">${refPreview ? 'Source-to-target connections' : 'Local contract review'}</span></div><div class="p-data-map-container"><div class="p-data-map-host" data-map-host></div></div></section>
+        <div class="p-data-mapping-list" data-tour="mapping-list" id="data-mapping-panel-list" role="tabpanel" aria-labelledby="data-mapping-tab-list"${raw(ui$.mappingTab!=='list' ? ' hidden' : '')}>${mappingPanel(ctx)}</div>
+        ${refPreview ? approvalCard(ctx, 'mapping') : h`        <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
           <div>
             <strong>${mapOk ? 'Field mapping approved' : (isDone ? 'Field Mapping ready to approve' : 'Review & sign off')}</strong>
             <span>${mapOk ? 'The field mapping is signed off on its own. The data-flow diagram and the ER diagram are approved separately.' : (isDone ? 'All local contracts reviewed. Runtime validation has not run. The configured Data Owner may approve.' : 'Confirm field mappings and conversion rules to unlock the Lead Data Flow view.')}</span>
@@ -516,7 +506,7 @@
     var m = AIAE.widgets.mapping.render(host, data, {
       id: 'p-data-map-' + ctx.sys.id, label: 'Field mapping: sources to the lead nurturing data model', tour: 'mapping-canvas', trayTour: 'unmapped-tray',
       inspectorInset: insp ? 380 : 0,
-      compatible: function (a, b) { if(mappingReadOnly(AIAE.ctx()))return 'Read-only mapping';return DM.compatible(lib(AIAE.ctx()), a, b) ? true : 'Different kind of value'; },
+      compatible: function (a, b) { if(mappingReadOnly(AIAE.ctx()))return 'Review the current mapping version';return DM.compatible(lib(AIAE.ctx()), a, b) ? true : 'Different kind of value'; },
       onSelect: function (kind, id) { ui$.sel = { kind: kind, id: id }; AIAE.ctx().rerender(); },
       onToggleNode: function (id) { ui$.collapsed[id] = !ui$.collapsed[id]; AIAE.ctx().rerender(); },
       onConnect: function (from, to) {
@@ -579,32 +569,34 @@
     return h`<section class="p-data-flow-overview" aria-labelledby="p-data-flow-overview-title" data-tour="lead-flow">
       <div class="p-data-flow-section-head"><div><span class="p-data-flow-kicker">THE LEAD JOURNEY</span><h3 id="p-data-flow-overview-title">From first contact to the right handoff</h3><p>A visual overview of the regional reference process.</p></div><span class="p-data-flow-pill">${icon('eye',{size:14})}Illustrative flow</span></div>
       <ol class="p-data-flow-journey" aria-label="Illustrative lead journey">${stages.map(function(key,index){var step=definitions[key];return h`<li class="p-data-flow-journey__step"><span class="p-data-flow-journey__number">${String(index+1).padStart(2,'0')}</span><span class="p-data-flow-journey__icon">${icon(step.icon,{size:21})}</span><h4>${step.label}</h4><p>${step.description}</p></li>`;})}</ol>
-      <div class="p-data-flow-endpoints"><div><span class="p-data-flow-endpoints__icon">${icon('database',{size:18})}</span><div><h4>Reference source systems</h4><p>${systems.join(' · ') || 'Defined during source review'}</p></div></div><div><span class="p-data-flow-endpoints__icon">${icon('hand-off',{size:18})}</span><div><h4>Reference destinations</h4><p>${destinations.join(' · ') || 'Defined during handoff review'}</p></div></div></div>
-      <p class="p-data-flow-preview-note">${icon('info',{size:15})}<span>Illustrative, read-only journey. No live records are processed and no saved review is implied.</span></p>
+      <div class="p-data-flow-endpoints"><div><span class="p-data-flow-endpoints__icon">${icon('database',{size:18})}</span><div><h4>Source systems</h4><p>${systems.join(' · ') || 'Defined during source review'}</p></div></div><div><span class="p-data-flow-endpoints__icon">${icon('hand-off',{size:18})}</span><div><h4>Destinations</h4><p>${destinations.join(' · ') || 'Defined during handoff review'}</p></div></div></div>
+      <p class="p-data-flow-preview-note">${icon('info',{size:15})}<span>Follow the stages from source capture through the intended handoff.</span></p>
     </section>`;
   }
   function renderFlow(ctx) {
+    presentationFor(ctx);
     if(!AIAE.preview && !DM.currentMappingApproval(ctx.sys) && !DM.flowVersion(ctx.sys))return ui().errorState({title:'Current mapping approval required',body:'Review the exact current mapping and source decisions before Data Flow.',actions:[ui().button({label:'Review Field mapping',href:ctx.nav.href('data',{sys:ctx.sys.id,view:'mapping'}),variant:'primary'})]});
     if(preparationPending(ctx))return preparationView(ctx);
     var sim=simState(ctx,'The data flow');if(sim)return sim;
     if(flowRunning(ctx))return stepLoaderView(ctx,{jobKey:'data.flow',title:'Preparing your data flow',subtitle:'Reading the approved mapping and organizing the stages for review.',agent:'data-flow',agentTitle:'Flow preparation',agentDesc:'Source lineage, stage contracts and required holds',tourKey:'lead-flow'});
     var v=selectedFlow(ctx),store=slice(ctx).flowContracts,ro=flowReadOnly(ctx),current=DM.flowVersion(ctx.sys),ok=DM.currentFlowApproval(ctx.sys) && v && v.id===current.id,reasons=DM.flowReasons(ctx.sys),sp=flowSpec(ctx);
     var preview=AIAE.preview && !v,reference=DM.lib(ctx.sys),referenceCount=['capture','match','consent','routing','nurture','priority','handoff'].filter(function(key){return reference.flow && reference.flow.stages && reference.flow.stages[key];}).length;
-    var status=preview ? 'Reference preview' : ok ? 'Approved' : v ? (v.basis!==DM.flowBasis(ctx.sys) ? 'Needs refresh' : 'In review') : 'Ready to prepare';
+    var status=preview ? 'In review' : ok ? 'Approved' : v ? (v.basis!==DM.flowBasis(ctx.sys) ? 'Needs refresh' : 'In review') : 'Ready to prepare';
     return h`<div class="p-data-sources-page"><article class="p-context-package-doc p-data-flow-doc p-data-flow-presentation" aria-labelledby="p-data-flow-title">
-      <header class="p-context-package-doc__cover p-data-flow-cover"><div class="u-pkg-cover__left"><span class="p-context-package-doc__eyebrow">DATA DESIGN / FLOW OVERVIEW</span><h2 id="p-data-flow-title">Data flow</h2><p class="u-pkg-cover__sub">${preview ? 'A clear view of how lead information moves from source to handoff.' : 'Understand the sources, decisions and handoffs behind this design.'}</p></div>
-      <div class="p-data-flow-cover__status"><span class="p-data-flow-pill ${ok ? 'p-data-flow-pill--approved' : preview ? '' : 'p-data-flow-pill--review'}">${icon(ok ? 'check-circle' : preview ? 'eye' : 'clock',{size:14})}${status}</span><dl class="p-data-flow-metrics">${preview ? h`<div><dd>${referenceCount}</dd><dt>Reference stages</dt></div><div><dd>${arr(reference.sources).length}</dd><dt>Reference sources</dt></div>` : h`<div><dd>${sp.stages.length}</dd><dt>Defined stages</dt></div><div><dd>${sp.edges.length}</dd><dt>Flow links</dt></div>`}</dl></div></header>
-      ${preview ? flowReferenceView(ctx) : h`
-      <section class="p-data-flow-tools" aria-label="Flow versions and review"><div class="p-data-flow-tools__version">${store ? h`<label class="c-field"><span class="c-field__label">Flow version</span><select class="c-select" data-action="data-flow-history">${store.versions.map(function(ver){return h`<option value="${ver.id}" ${v && v.id===ver.id ? raw('selected') : ''}>Version ${ver.id}${ver.id===store.currentId ? ' · current' : ' · historical'}</option>`;})}</select></label>` : h`<div><strong>Start with your approved mapping</strong><p>Prepare a flow version to begin reviewing stages and handoffs.</p></div>`}${v ? h`<span class="p-data-flow-mode">${icon(ro ? 'lock' : 'edit',{size:13})}${ro ? 'Read-only' : 'Editable draft'}<span>Mapping Version ${v.lineage.mappingVersion}</span></span>` : ''}</div><div class="u-pkg-actions">
+      <header class="p-context-package-doc__cover p-data-flow-cover" data-tour="data-page-intro"><div class="u-pkg-cover__left"><span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span><h2 id="p-data-flow-title">End-to-End Data Flow</h2><p class="u-pkg-cover__sub">How a lead’s data moves from capture to handoff: what each stage reads, writes and needs before it can continue.</p></div>
+      <div class="p-data-flow-cover__status"><span class="p-data-flow-pill ${ok ? 'p-data-flow-pill--approved' : preview ? '' : 'p-data-flow-pill--review'}">${icon(ok ? 'check-circle' : preview ? 'eye' : 'clock',{size:14})}${status}</span><dl class="p-data-flow-metrics">${preview ? h`<div><dd>${referenceCount}</dd><dt>Defined stages</dt></div><div><dd>${arr(reference.sources).length}</dd><dt>Source systems</dt></div>` : h`<div><dd>${sp.stages.length}</dd><dt>Defined stages</dt></div><div><dd>${sp.edges.length}</dd><dt>Flow links</dt></div>`}</dl></div></header>
+      <div class="p-data-view-tabs" role="tablist" aria-label="Data flow view">${['diagram','stages'].map(function(tab){return h`<button type="button" role="tab" aria-selected="${String(ui$.flowTab===tab)}" id="data-flow-tab-${tab}" aria-controls="data-flow-panel-${tab}" data-action="data-flow-tab-view" data-tab="${tab}">${tab==='diagram' ? 'Diagram' : 'Stage contracts'}</button>`;})}</div>
+      ${preview ? h`<div id="data-flow-panel-diagram" role="tabpanel" aria-labelledby="data-flow-tab-diagram"${raw(ui$.flowTab!=='diagram' ? ' hidden' : '')}>${flowReferenceView(ctx)}</div><section class="p-data-flow-reference-contracts" id="data-flow-panel-stages" role="tabpanel" aria-labelledby="data-flow-tab-stages" data-tour="data-flow-contracts"${raw(ui$.flowTab!=='stages' ? ' hidden' : '')}><h3>Stage contracts</h3><p>These stages explain the proposed journey. Review each stage’s inputs, outputs, ownership and failure rules before approval.</p><ol>${Object.keys(reference.flow.stages).map(function(key,index){var stage=reference.flow.stages[key];return h`<li><span>${String(index+1).padStart(2,'0')}</span><div><h4>${stage.title || stage.label || key.charAt(0).toUpperCase()+key.slice(1)}</h4><p>${stage.does || stage.purpose || stage.body || stage.description || 'Review the source inputs, output and failure behavior for this stage.'}</p><dl><div><dt>Reads</dt><dd>${arr(stage.reads).join(', ') || 'Not recorded'}</dd></div><div><dt>Writes</dt><dd>${arr(stage.writes).join(', ') || 'Not recorded'}</dd></div></dl><p></p></div><span class="p-data-flow-pill">${(demoReviews[ctx.sys.id+':flow']||{})[1] ? 'Reviewed' : 'Review pending'}</span></li>`;})}</ol></section>` : h`
+      <section class="p-data-flow-tools" aria-label="Flow versions and review"><div class="p-data-flow-tools__version">${store ? h`<label class="c-field"><span class="c-field__label">Flow version</span><select class="c-select" data-action="data-flow-history">${store.versions.map(function(ver){return h`<option value="${ver.id}" ${v && v.id===ver.id ? raw('selected') : ''}>Version ${ver.id}${ver.id===store.currentId ? ' · current' : ' · historical'}</option>`;})}</select></label>` : h`<div><strong>Start with your approved mapping</strong><p>Prepare a flow version to begin reviewing stages and handoffs.</p></div>`}${v ? h`<span class="p-data-flow-mode">${icon(ro ? 'lock' : 'edit',{size:13})}${ro ? 'Approved version' : 'Editable draft'}<span>Mapping Version ${v.lineage.mappingVersion}</span></span>` : ''}</div><div class="u-pkg-actions">
         ${!AIAE.preview ? ui().button({label:v ? 'Refresh flow inputs' : 'Prepare flow contracts',action:'data-flow-refresh',variant:v ? 'secondary' : 'primary',size:'sm'}) : ''}
         ${!AIAE.preview && v ? ui().button({label:'New flow draft from current',action:'data-flow-draft',variant:'secondary',size:'sm'}) : ''}
         ${v ? ui().button({label:'Compare flow versions',action:'data-flow-view-compare',variant:'tertiary',size:'sm'}) : ''}
         ${!ro ? ui().button({label:'Add flow stage',action:'data-flow-inspect',data:{create:'1'},variant:'secondary',size:'sm'}) : ''}</div></section>
       ${reasons.length ? h`<details class="p-data-flow-holds"><summary><span class="p-data-flow-holds__icon">${icon('alert-triangle',{size:17})}</span><span><strong>${reasons.length} review ${reasons.length===1 ? 'item' : 'items'} before approval</strong><span>Open to see what needs attention.</span></span>${icon('chevron-down',{size:16})}</summary><ul>${reasons.map(function(reason){return h`<li>${reason}</li>`;})}</ul></details>` : v ? h`<div class="p-data-flow-reviewed">${icon('check-circle',{size:17})}<span>Stage contracts are reviewed. ${ok ? 'This version has the Data Owner’s approval.' : 'Ready for the Data Owner’s decision.'}</span></div>` : ''}
       ${v && Object.keys(v.lineage.rules).length ? h`<div class="p-data-flow-hold-note">${icon('shield',{size:16})}<p><strong>Required inputs are on hold.</strong> Affected stages remain no-output paths until the mapping resolves them.</p></div>` : ''}
-      <section class="p-data-flow-saved-overview" aria-labelledby="p-data-flow-diagram-title"><div class="p-data-flow-section-head"><div><span class="p-data-flow-kicker">SOURCE TO HANDOFF</span><h3 id="p-data-flow-diagram-title">${v ? 'Your flow at a glance' : 'Ready to map the journey'}</h3><p>${v ? 'Follow the declared sources, stage dependencies and output or hold paths.' : 'Your stage diagram will appear after a flow version is prepared.'}</p></div>${v ? h`<span class="p-data-flow-pill">${icon('layers',{size:14})}Version ${v.id}</span>` : ''}</div>
+      <section class="p-data-flow-saved-overview" id="data-flow-panel-diagram" role="tabpanel" aria-labelledby="data-flow-tab-diagram"${raw(ui$.flowTab!=='diagram' ? ' hidden' : '')} aria-labelledby="p-data-flow-diagram-title"><div class="p-data-flow-section-head"><div><span class="p-data-flow-kicker">SOURCE TO HANDOFF</span><h3 id="p-data-flow-diagram-title">${v ? 'Your flow at a glance' : 'Ready to map the journey'}</h3><p>${v ? 'Follow the declared sources, stage dependencies and output or hold paths.' : 'Your stage diagram will appear after a flow version is prepared.'}</p></div>${v ? h`<span class="p-data-flow-pill">${icon('layers',{size:14})}Version ${v.id}</span>` : ''}</div>
       <div class="p-data-flow__host" data-flow-host data-tour="lead-flow">${sp.stages.length ? '' : h`<div class="p-data-flow-empty-state"><span>${icon('git-branch',{size:32})}</span><h4>Turn approved mappings into a reviewed flow</h4><p>Prepare your flow to connect source fields, stage decisions and intended handoffs.</p></div>`}</div><p class="p-data-flow-preview-note">${icon('info',{size:15})}<span>Design contracts only. Record processing and external connections are not executed here.</span></p></section>
-      ${v ? h`<div class="p-data-flow-detail-stack"><details class="p-data-flow-stage-details"><summary><span>${icon('list',{size:18})}<strong>Stage contracts</strong><span>${sp.stages.length} stages</span></span>${icon('chevron-down',{size:16})}</summary><section class="p-data-contracts" aria-label="Stage contracts and keyboard alternative"><p class="p-data-flow-detail-intro">Review each stage below. These controls are a keyboard alternative to the diagram.</p><ul class="p-data-contract-list p-data-flow-stage-list">${sp.stages.map(function(stage){return h`<li><div class="p-data-flow-stage-head"><div><span class="p-data-flow-stage-label">${stage.reviewed ? 'Reviewed contract' : 'Review pending'}</span><h4>${stage.title}</h4></div><span class="p-data-flow-stage-mode ${DM.flowStageHeld(v,stage) ? 'is-held' : ''}">${stage.mode==='excluded' ? 'Excluded' : DM.flowStageHeld(v,stage) ? 'No-output hold' : 'Processing'}</span></div><p>${stage.purpose || 'Purpose needs owner review'}</p>
+      ${v ? h`<div class="p-data-flow-detail-stack"><details class="p-data-flow-stage-details" id="data-flow-panel-stages" role="tabpanel" aria-labelledby="data-flow-tab-stages" data-tour="data-flow-contracts"${raw(ui$.flowTab==='stages' ? ' open' : ' hidden')}><summary><span>${icon('list',{size:18})}<strong>Stage contracts</strong><span>${sp.stages.length} stages</span></span>${icon('chevron-down',{size:16})}</summary><section class="p-data-contracts" aria-label="Stage contracts and keyboard alternative"><p class="p-data-flow-detail-intro">Review each stage below. These controls are a keyboard alternative to the diagram.</p><ul class="p-data-contract-list p-data-flow-stage-list">${sp.stages.map(function(stage){return h`<li><div class="p-data-flow-stage-head"><div><span class="p-data-flow-stage-label">${stage.reviewed ? 'Reviewed contract' : 'Review pending'}</span><h4>${stage.title}</h4></div><span class="p-data-flow-stage-mode ${DM.flowStageHeld(v,stage) ? 'is-held' : ''}">${stage.mode==='excluded' ? 'Excluded' : DM.flowStageHeld(v,stage) ? 'No-output hold' : 'Processing'}</span></div><p>${stage.purpose || 'Purpose needs owner review'}</p>
         ${stage.pendingOwner ? h`<div class="p-data-flow-stage-pending">Pending: ${person(stage.pendingOwner)} · ${stage.pendingAction}</div>` : ''}
         <details class="p-data-flow-stage-meta"><summary>Bindings and contract details</summary><dl><div><dt>Stage ID</dt><dd>${stage.id}</dd></div><div><dt>Mapping IDs</dt><dd>${stage.mappingIds.join(', ') || 'None'}</dd></div><div><dt>Inputs</dt><dd>${stage.inputTargets.join(', ') || 'None'}</dd></div><div><dt>Outputs</dt><dd>${stage.outputTargets.join(', ') || 'None'}</dd></div><div><dt>Dependencies</dt><dd>${stage.dependsOn.join(', ') || 'None declared'}</dd></div><div><dt>Hold targets</dt><dd>${stage.holdTargets.join(', ') || 'None'}</dd></div><div><dt>Connection evidence</dt><dd>${stage.connection} · human-recorded, not tested here</dd></div>${stage.connection!=='none' ? h`<div><dt>Interface</dt><dd>${stage.interfaceRef}</dd></div><div><dt>Authorization</dt><dd>${stage.authorizationRef}</dd></div><div><dt>Evidence</dt><dd>${stage.evidence}</dd></div>` : ''}</dl></details>
         <div class="u-pkg-actions">${ui().button({label:ro ? 'View stage contract' : 'Review stage contract',action:'data-flow-inspect',data:{id:stage.id},variant:'secondary',size:'sm'})}${!ro ? ui().button({label:'Remove flow stage',action:'data-flow-remove',data:{id:stage.id},variant:'tertiary',size:'sm'}) : ''}</div></li>`;})}</ul></section></details>
@@ -614,7 +606,7 @@
         ${!ro ? ui().button({label:'Approve Data Flow',action:'data-approve-flow',data:{version:v.id,project:ctx.sys.id,basis:DM.flowBasis(ctx.sys)},variant:'approve',disabled:reasons.length>0 || !ctx.user || ctx.user.id!==(ctx.sys.approvers && ctx.sys.approvers.dataOwner),disabledReason:reasons[0] || 'The configured Data Owner must approve.'}) : ''}
         ${ok ? ui().button({label:'Continue to ER Diagram',action:'data-flow-continue',variant:'primary'}) : ''}
       </div></footer>` : ''}`}
-      ${preview ? h`<section class="p-data-flow-next"><span class="p-data-flow-next__icon">${icon('shield-check',{size:21})}</span><div><h3>From an overview to a reviewed design</h3><p>In saved work, confirm the sources, approve field mapping, then review and approve the flow.</p></div><span class="p-data-flow-pill">Read-only preview</span></section>` : ''}
+      ${preview ? approvalCard(ctx, 'flow') : ''}
     </article></div>`;
   }
 
@@ -628,7 +620,7 @@
       var choices=key==='mode' ? ['process','hold','excluded'] : key==='connection' ? ['none','documented','mocked','untested','connected-reported'] : null;
       return h`<label class="c-field"><span class="c-field__label">${labels[key]}</span>${choices ? h`<select class="c-select" name="${key}" ${ro ? raw('disabled') : ''}>${choices.map(function(option){return h`<option value="${option}" ${option===value ? raw('selected') : ''}>${option}</option>`;})}</select>` : h`<textarea class="c-input" name="${key}" rows="2" ${ro || (key==='id' && !create) ? raw('readonly') : ''}>${value}</textarea>`}</label>`;
     }
-    ui().sheet.open({title:ro ? 'Read-only flow stage contract' : 'Review flow stage contract',description:'Version '+v.id+' · Mapping Version '+v.lineage.mappingVersion,width:720,
+    ui().sheet.open({title:ro ? 'Flow stage contract' : 'Review flow stage contract',description:'Version '+v.id+' · Mapping Version '+v.lineage.mappingVersion,width:720,
       body:h`<div class="c-form-stack" id="p-data-flow-editor"><p>Use one identifier per line for binding/dependency lists. Branches use JSON. A connected-reported status is an owner assertion, not a verified connection. Missing required mapping inputs permit only no-output holds.</p><details><summary>Available binding IDs and owners</summary><p>Mappings: ${v.lineage.maps.map(function(m){return m.id;}).join('\n')}</p><p>Hold targets: ${Object.keys(v.lineage.rules).join(', ') || 'none'}</p><p>Stages: ${v.stages.map(function(s){return s.id;}).join('\n')}</p><p>Configured Data Owner: ${ctx.sys.approvers && ctx.sys.approvers.dataOwner || 'Unassigned'}</p></details>${Object.keys(labels).map(field)}<p role="alert" id="p-data-flow-editor-error"></p></div>`,primary:ro ? 'Close' : 'Save stage review',secondary:ro ? null : 'Cancel',onPrimary:function(){
         if(ro)return true;var box=document.getElementById('p-data-flow-editor'),cx=AIAE.ctx();if(!box || !cx.sys || cx.sys.id!==project)return false;
         var next={};Object.keys(labels).forEach(function(key){var value=box.querySelector('[name='+key+']').value.trim();next[key]=listKeys.indexOf(key)>=0 ? value.split(/\r?\n/).map(function(s){return s.trim();}).filter(Boolean) : value;});
@@ -704,14 +696,14 @@
   }
   function modelProtectionList(ctx) {
     var v = selectedModel(ctx);
-    if (!v) return arr(lib(ctx).protection).map(function (p) { return { item: p, review: null }; });
+    if (!v) return arr(lib(ctx).protection).map(function (p) { return { item: p, review: AIAE.preview && (demoReviews[ctx.sys.id+':model']||{})[2] ? {reviewed:true,decision:'confirmed',reference:demoReviews[ctx.sys.id+':model'][2]} : null }; });
     return (v.lineage.protection || []).map(function (p) { return { item: p, review: (v.protection || {})[p.id] || null }; });
   }
   function protectionPanel(ctx) {
     var list = modelProtectionList(ctx), v = selectedModel(ctx), ro = modelReadOnly(ctx), reviewed = list.filter(function (x) { return x.review && x.review.reviewed; }).length;
     return h`<section class="p-data-panel p-data-prot" data-tour="protection" aria-labelledby="p-data-prot-h">
       <div class="p-data-panel__head"><h2 class="p-data-panel__title" id="p-data-prot-h">Data protection</h2><span class="p-data-prot__count">${reviewed} of ${list.length} reviewed</span></div>
-      <p class="p-data-panel__lead">${v ? 'Each item is a reference that a named reviewer confirms. Nothing here applies a masking rule or proves a policy is in force.' : 'These are reference protection items from the sample library. No reviewer has confirmed them and nothing here applies a masking rule or proves a policy is in force.'}</p>
+      <p class="p-data-panel__lead">${v ? 'Each item is a reference that a named reviewer confirms. Nothing here applies a masking rule or proves a policy is in force.' : 'Review each protection item and confirm its Compliance reference before model approval.'}</p>
       <ul class="p-data-prot__list">${list.map(function (x) {
         var on = !!(x.review && x.review.reviewed);
         var held = !!(x.review && x.review.decision === 'held');
@@ -736,11 +728,11 @@
     if (!found || !found.target) {
       if (!e || !f) return '';
       var rp = DM.provenance(ctx.sys, e.id, f.id, c);
-      var rwhere = rp.kind === 'mapped' ? rp.refs.map(function (r) { return DM.refLabel(c, r); }).join(', ') : (rp.note || 'Reference proposal: no reviewed source in this view.');
+      var rwhere = rp.kind === 'mapped' ? rp.refs.map(function (r) { return DM.refLabel(c, r); }).join(', ') : (rp.note || 'Mapping proposal: no reviewed source in this view.');
       return h`<aside class="p-data-erd-detail" aria-label="Field details">
         <div class="p-data-erd-detail__head"><div><p class="p-data-erd-detail__title">${e.title} · ${f.label}</p><p class="p-data-erd-detail__sub p-data-mono">${ref}</p></div>
         <button type="button" class="c-btn c-btn--tertiary c-btn--icon c-btn--sm" data-action="data-erd-clear" aria-label="Close field details" title="Close">${icon('x')}</button></div>
-        <dl class="p-data-insp__dl"><div><dt>Type</dt><dd>${f.type}${f.pk ? ' · key' : ''}${f.pii ? ' · personal data' : ''}</dd></div><div><dt>Gets its value from</dt><dd>${rwhere}</dd></div><div><dt>Contract</dt><dd>Reference proposal — not a reviewed schema</dd></div></dl>
+        <dl class="p-data-insp__dl"><div><dt>Type</dt><dd>${f.type}${f.pk ? ' · key' : ''}${f.pii ? ' · personal data' : ''}</dd></div><div><dt>Gets its value from</dt><dd>${rwhere}</dd></div><div><dt>Contract</dt><dd>Mapping proposal — not a reviewed schema</dd></div></dl>
       </aside>`;
     }
     var t = found.target, fc = found.contract;
@@ -762,13 +754,13 @@
     var ok = DM.currentModelApproval(ctx.sys) && v && current && v.id === current.id;
     return h`<section class="p-data-contracts" aria-label="Data model versions and review">
       <p>Local schema review only. No table, migration, constraint or protection rule is created or executed here. The schema describes intent; it is not a running database.</p>
-      ${AIAE.preview ? h`<p>Read-only reference preview. No current saved schema review is supplied.</p>` : ''}
+      ${AIAE.preview ? h`<p>Review schema columns, relationships and protection items before approval.</p>` : ''}
       <div class="u-pkg-actions">${store && store.versions.length ? h`<label class="c-field"><span class="c-field__label">Schema version</span><select class="c-select" data-action="data-model-history">${store.versions.map(function (ver) { return h`<option value="${ver.id}" ${v && v.id === ver.id ? raw('selected') : ''}>Version ${ver.id}${ver.id === store.currentId ? ' · current' : ' · historical'}</option>`; })}</select></label>` : ''}
         ${!AIAE.preview ? ui().button({ label: v ? 'Refresh schema inputs' : 'Prepare the schema', action: 'data-model-refresh', variant: 'secondary', size: 'sm' }) : ''}
         ${!AIAE.preview && v ? ui().button({ label: 'New draft from current', action: 'data-model-draft', variant: 'secondary', size: 'sm' }) : ''}
         ${v ? ui().button({ label: 'Compare versions', action: 'data-model-view-compare', variant: 'tertiary', size: 'sm' }) : ''}
       </div>
-      ${v ? h`<p>Version ${v.id} · Mapping Version ${v.lineage.mappingVersion} · Flow Version ${v.lineage.flowVersion} · ${person(v.by) || 'Local preparation'} · ${new Date(v.at).toISOString()} · ${ro ? 'Read-only' : 'Editable'}</p>` : ''}
+      ${v ? h`<p>Version ${v.id} · Mapping Version ${v.lineage.mappingVersion} · Flow Version ${v.lineage.flowVersion} · ${person(v.by) || 'Local preparation'} · ${new Date(v.at).toISOString()} · ${ro ? 'Approved version' : 'Editable'}</p>` : ''}
       ${store && store.reviews.length ? h`<p>Recorded reviews: ${store.reviews.map(function (r) { return 'Version ' + r.version + ' · ' + person(r.by) + ' · ' + new Date(r.at).toISOString(); }).join('; ')}</p>` : ''}
       ${reasons.length ? h`<details><summary>${reasons.length} current release holds</summary><ul>${reasons.map(function (reason) { return h`<li>${reason}</li>`; })}</ul></details>` : h`<p>All schema contracts are reviewed. The database itself has not been created or changed.</p>`}
       ${ok ? h`<p>Approved schema Version ${v.id}. Any later change needs a new draft and a new review.</p>` : ''}
@@ -833,28 +825,28 @@
     if (!v) {
       var refEntities = referenceEntities(ctx);
       return h`<div class="p-data-sources-page">
-        <div class="u-pkg-notice">${icon('info', { size: 16 })}<div><strong>Reference proposal — no saved schema version in this view</strong><p>The diagram below is the reference entity skeleton from the sample library. It is not a reviewed schema, no column decision or migration record has been recorded, and nothing is approved or applied.</p></div></div>
+        <div class="u-pkg-notice">${icon('info', { size: 16 })}<div><strong>Mapping proposal — no saved schema version in this view</strong><p>Review the entities, keys, relationships and protection items. The Data Owner and Technical Owner approve the same data-model version.</p></div></div>
         <article class="p-context-package-doc p-data-model-doc" aria-labelledby="p-data-model-title">
-          <header class="p-context-package-doc__cover">
+          <header class="p-context-package-doc__cover" data-tour="data-page-intro">
             <div class="u-pkg-cover__left">
               <span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span>
               <h2 id="p-data-model-title">Entity Relationship Diagram (ERD) &amp; Data Model</h2>
-              <p class="u-pkg-cover__sub">Reference entity skeleton, keys and relationships. Preparing the schema turns this into a reviewable proposal from the approved mapping and flow contracts.</p>
+              <p class="u-pkg-cover__sub">Review the entities, keys and relationships against the approved mapping and data flow.</p>
             </div>
             <div class="u-pkg-cover__right">
               <dl class="u-pkg-stats">
                 <div><dt>Tables</dt><dd>${refEntities.length}</dd></div>
                 <div><dt>Relations</dt><dd>${arr(lib(ctx).relations).length}</dd></div>
                 <div><dt>Protection</dt><dd>0/${modelProtectionList(ctx).length}</dd></div>
-                <div><dt>Status</dt><dd><span class="u-badge u-badge--medium">Reference proposal</span></dd></div>
+                <div><dt>Status</dt><dd><span class="u-badge u-badge--medium">Mapping proposal</span></dd></div>
               </dl>
             </div>
           </header>
 
           <div class="p-data-sources-doc__toolbar">
             <div class="p-data-sources-doc__toolbar-title">
-              <h3 id="p-data-model-h">Entity Relationship Diagram (ERD) <span class="p-data-count">Reference</span></h3>
-              <p>Reference schema view. The diagram shows intent, not a running database.</p>
+              <h3 id="p-data-model-h">Entity Relationship Diagram (ERD) <span class="p-data-count">Version 1</span></h3>
+              <p>Review the data structure in business or technical names.</p>
             </div>
             <div class="p-data-seg" role="group" aria-label="Names shown">
               ${ui().button({ label: 'Business names', variant: ui$.erdView === 'business' ? 'secondary' : 'tertiary', size: 'sm', action: 'data-erd-view', data: { v: 'business' }, className: ui$.erdView === 'business' ? 'is-active' : '' })}
@@ -869,7 +861,7 @@
             </div>
           </div>
 
-          <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
+          ${AIAE.preview ? approvalCard(ctx, 'model') : h`          <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
             <div>
               <strong>Prepare the schema for review</strong>
               <span>AIAE lists the entity skeleton, relationships and protection items from the approved mapping and flow versions. A named reviewer then decides every column, relationship and the migration record.</span>
@@ -877,14 +869,15 @@
             <div class="u-pkg-actions">
               ${AIAE.preview ? '' : ui().button({ label: 'Prepare the schema', icon: 'sparkles', variant: 'primary', action: 'data-model-refresh' })}
             </div>
-          </footer>
+          </footer>`}
+
         </article>
       </div>`;
     }
     return h`<div class="p-data-sources-page">
       ${approved ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>ER diagram approved · Version ${v.id}</strong><p>This is a reviewed local schema contract. No database, migration or protection rule has been applied.</p></div></div>` : ''}
       <article class="p-context-package-doc p-data-model-doc" aria-labelledby="p-data-model-title">
-        <header class="p-context-package-doc__cover">
+        <header class="p-context-package-doc__cover" data-tour="data-page-intro">
           <div class="u-pkg-cover__left">
             <span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span>
             <h2 id="p-data-model-title">Entity Relationship Diagram (ERD) &amp; Data Model</h2>
@@ -1031,7 +1024,7 @@
     var payload = {};
     form.forEach(function (f) { payload[f.key] = item[f.key] === undefined ? '' : item[f.key]; });
     ui().sheet.open({
-      title: ro ? 'Read-only ' + title : title, description: desc, width: 700,
+      title: ro ? 'View ' + title : title, description: desc, width: 700,
       body: h`<div class="c-form-stack" id="p-data-model-editor"><p>${intro}</p>${form.map(function (f) { return formField(f, payload[f.key], ro); })}<p role="alert" id="p-data-model-editor-error"></p></div>`,
       primary: ro ? 'Close' : 'Save reviewed contract', secondary: ro ? null : 'Cancel',
       onPrimary: function () {
@@ -1100,6 +1093,13 @@
   /* ------------------------------------------------------------ actions */
   function after(ctx, msg) { if (msg) ui().toast({ tone: 'success', text: msg }); }
   var actions = {
+    'data-demo-review-open': function(ctx,el) {
+      var kind=el.dataset.kind,index=Number(el.dataset.index),key=ctx.sys.id+':'+kind,c=lib(ctx);
+      var details=kind==='mapping' ? (index===0 ? DM.sourceList(ctx.sys).map(function(src){return src.title || src.name || src.id;}) : DM.mappingMaps(ctx.sys).map(function(m){return m.from+' → '+m.to+' · '+m.status;})) : kind==='flow' ? Object.keys((c.flow||{}).stages||{}).map(function(k){var stage=c.flow.stages[k];return (stage.title||k)+' · '+(stage.does||stage.purpose||'Review inputs, outputs and failure route');}) : referenceEntities(ctx).map(function(entity){return (entity.title||entity.id)+' · '+(entity.fields||[]).map(function(f){return f.label||f.id;}).join(', ');});
+      ui().sheet.open({title:kind==='mapping' ? 'Review sources and mapping' : kind==='flow' ? 'Review stage contracts' : 'Review data model',description:'Review the details and record the agreed decision for this version.',width:720,body:h`<ul>${details.map(function(line){return h`<li>${line}</li>`;})}</ul><label class="c-field"><span class="c-field__label">Agreed decision, rule or Compliance reference</span><textarea class="c-input" id="data-demo-review-note" rows="3" placeholder="Record the reviewed decision and any hold that remains"></textarea></label>`,primary:'Confirm review',secondary:'Cancel',onPrimary:function(){var note=document.getElementById('data-demo-review-note').value.trim();if(!note){ui().toast({tone:'warning',text:'Record the agreed decision before confirming.'});return false;}demoReviews[key]=demoReviews[key]||{};demoReviews[key][index]=note;ctx.rerender();return true;}});
+    },
+    'data-mapping-tab-view': function(ctx,el){ui$.mappingTab=el.dataset.tab==='list'?'list':'diagram';ctx.nav.setView('mapping',{panel:ui$.mappingTab==='list'?'list':null});if(ui$.mappingTab==='list')document.querySelectorAll('.p-data-mapping-list .p-mapping-source').forEach(function(d){d.open=true;});var tab=document.getElementById('data-mapping-tab-'+ui$.mappingTab);if(tab)tab.focus();},
+    'data-flow-tab-view': function(ctx,el){ui$.flowTab=el.dataset.tab==='stages'?'stages':'diagram';ctx.nav.setView('flow',{panel:ui$.flowTab==='stages'?'stages':null});var tab=document.getElementById('data-flow-tab-'+ui$.flowTab);if(tab)tab.focus();},
     'data-retry-preparation': function (ctx) { if (!upstreamReady(ctx)) {ui().toast({tone:'warning',text:'Current requirements approval is required.'});return;}ctx.store.commit('Retry Data preparation',function(st){delete st.systems[ctx.sys.id].dataPreparationHold;});ctx.jobs.start(ctx.sys.id,'data.prepare'); },
     'data-retry': function (ctx) { ctx.nav.setView(ctx.view,{sim:null}); },
     'data-src-confirm': function (ctx, el) {
@@ -1214,7 +1214,7 @@
       ui().requestChangesSheet(ctx, 'data');
     },
     'data-src-edit': function (ctx, el) { openSourceEditor(ctx,el.dataset.src); },
-    'data-src-fields': function (ctx, el) {
+    'data-src-fields-view': function (ctx, el) {
       var src=sourceItem(ctx,el.dataset.src), rec=DM.sourceRecord(ctx.sys,el.dataset.src); if (!src || !rec) return;
       var fields=rec.fields || [];
       ui().sheet.open({
@@ -1370,12 +1370,12 @@
     subtitle: function (ctx, view) {
       if (!ctx.sys) return '';
       if (preparationPending(ctx)) return 'Setting up the Data stage from the approved requirements.';
-      if (view === 'flow') return AIAE.preview && !DM.flowVersion(ctx.sys) ? 'Explore the reference journey from source to handoff.' : 'Review the sources, decisions and handoffs behind this design.';
+      if (view === 'flow') return AIAE.preview && !DM.flowVersion(ctx.sys) ? 'Review the journey from source to handoff.' : 'Review the sources, decisions and handoffs behind this design.';
       if (view === 'cases') return AIAE.testCasesView.subtitle(ctx);
       if (approved(ctx)) return 'Data Design is approved and locked. Next: approve and lock the test and UAT cases.';
       var n = DM.counts(ctx.sys);
-      if (view === 'sources') return 'Review source definitions, field evidence and permitted test inputs before mapping.';
-      if (view === 'mapping' && AIAE.preview && !DM.mappingVersion(ctx.sys)) return 'Explore reference connections from source fields to the lead data model.';
+      if (view === 'sources') return 'Check that each system has an owner, a field list and permitted access before mapping. These source definitions describe the design; live systems are not connected here.';
+      if (view === 'mapping' && AIAE.preview && !DM.mappingVersion(ctx.sys)) return 'Review connections from source fields to the lead data model.';
       if (view === 'mapping') return n.confirmed+' reviewed mappings · '+n.suggested+' reference proposals · local contracts only.';
       return 'Inspect relational entity schemas, primary and foreign keys, field provenance, and data protection compliance.';
     },
@@ -1383,9 +1383,9 @@
       if (!ctx.sys || ctx.sim) return '';
       if (ctx.view === 'cases') return '';
       var art = AIAE.lifecycle.artifact(ctx.sys, 'art-data-mapping');
-      if(ctx.view==='flow' && AIAE.preview && !DM.flowVersion(ctx.sys))return ui().statusChip({label:'Reference preview',tone:'info'});
+      if(ctx.view==='flow' && AIAE.preview && !DM.flowVersion(ctx.sys))return ui().statusChip({label:'In review',tone:'info'});
       if(ctx.view==='flow')return ui().statusChip(DM.currentFlowApproval(ctx.sys) ? {label:'Flow contract approved',tone:'success'} : {label:'Flow review required',tone:'warning'});
-      if(ctx.view==='mapping' && AIAE.preview && !DM.mappingVersion(ctx.sys))return ui().statusChip({label:'Reference preview',tone:'info'});
+      if(ctx.view==='mapping' && AIAE.preview && !DM.mappingVersion(ctx.sys))return ui().statusChip({label:'In review',tone:'info'});
       if(ctx.view==='mapping')return ui().statusChip(DM.currentMappingApproval(ctx.sys) ? 'approved' : {label:'Mapping review required',tone:'warning'});
       return art ? ui().statusChip(art.status === 'approved' ? 'approved' : { label: 'Draft · Version ' + (art.version || 1), tone: 'ai' }) : '';
     },

@@ -6,10 +6,12 @@
  *
  * Usage:
  *   node dev/smoke.js [--port 9300] [--width 1440] [--height 900] [--shots dev/shots] [--wait 1200]
- *                     [--fresh] [--eval "js expr"] <page-or-url> [<page-or-url> ...]
+ *                     [--fresh] [--eval "js expr"] [--walk-tour --walk-log PATH] <page-or-url> [<page-or-url> ...]
  *   Pages are relative to the prototype root, e.g. "index.html" or "context.html?sys=jp-newsletter&view=questions".
  *   --fresh   clears localStorage before the first page (i.e. first-run state)
  *   --eval    extra expression evaluated on every page; its JSON result is printed
+ *   --walk-tour follows actual Next/Finish buttons from one initial URL (max 200 steps)
+ *   --walk-log writes each completed walk step as JSONL; stdout remains the final JSON array
  * Exit code 1 if any page has errors.
  * Use a distinct --port per parallel run (each run gets its own Chrome profile).
  */
@@ -21,7 +23,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
-const opt = { port: 9300, width: 1440, height: 900, shots: '', wait: 1200, fresh: false, evalExpr: '' };
+const opt = { port: 9300, width: 1440, height: 900, shots: '', wait: 1200, fresh: false, evalExpr: '', walkTour: false, walkLog: '' };
 const pages = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -32,9 +34,12 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--wait') opt.wait = Number(args[++i]);
   else if (a === '--fresh') opt.fresh = true;
   else if (a === '--eval') opt.evalExpr = args[++i];
+  else if (a === '--walk-tour') opt.walkTour = true;
+  else if (a === '--walk-log') opt.walkLog = args[++i];
   else pages.push(a);
 }
 if (!pages.length) pages.push('index.html');
+if (opt.walkTour && pages.length !== 1) { console.error('--walk-tour accepts exactly one initial URL'); process.exit(2); }
 
 const CANDIDATES = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -121,41 +126,80 @@ async function getWsUrl(port) {
     await send('Emulation.setDeviceMetricsOverride', { width: opt.width, height: opt.height, deviceScaleFactor: 1, mobile: false });
     if (opt.shots) fs.mkdirSync(path.resolve(ROOT, opt.shots), { recursive: true });
 
-    for (let i = 0; i < pages.length; i++) {
-      const url = toUrl(pages[i]);
-      current = { page: pages[i], errors: [], warnings: [], external: [], reqs: {} };
-      if (i === 0 && opt.fresh) {
+    if (opt.walkTour && opt.walkLog) { fs.mkdirSync(path.dirname(path.resolve(opt.walkLog)), { recursive: true }); fs.writeFileSync(opt.walkLog, ''); }
+    let walkFinished = false;
+    for (let i = 0; i < (opt.walkTour ? 200 : pages.length); i++) {
+      const page = opt.walkTour ? pages[0] : pages[i];
+      const url = toUrl(page);
+      if (!opt.walkTour || i === 0) current = { page, errors: [], warnings: [], external: [], reqs: {} };
+      if (i === 0 && opt.fresh && !opt.walkTour) {
         await send('Page.navigate', { url: toUrl('index.html') });
         await sleep(400);
         await send('Runtime.evaluate', { expression: 'try{localStorage.clear();sessionStorage.clear();window.name=""}catch(e){}' });
         current.errors = []; current.external = [];
       }
-      await send('Page.navigate', { url });
+      if (!opt.walkTour || i === 0) await send('Page.navigate', { url });
       await sleep(opt.wait);
       const evalJson = async expr => {
         const r = await send('Runtime.evaluate', { expression: `(async()=>{try{return JSON.stringify(await (${expr}))}catch(e){return JSON.stringify({evalError:String(e)})}})()`, returnByValue: true, awaitPromise: true });
         try { return JSON.parse(r.result.value); } catch (_) { return r.result.value; }
       };
-      current.title = await evalJson('document.title');
-      current.h1 = await evalJson('(document.querySelector("h1")||{}).textContent||""');
-      current.overflowX = await evalJson('document.documentElement.scrollWidth > window.innerWidth + 1');
-      current.selftest = await evalJson('window.AIAE && typeof AIAE.selftest==="function" ? AIAE.selftest() : null');
-      if (opt.evalExpr) current.eval = await evalJson(opt.evalExpr);
+      const entry = current;
+      if (opt.walkTour) {
+        entry.page = await evalJson('location.href');
+        entry.walk = await evalJson(`(() => {
+          const A = window.AIAE, c = A && A.ctx && A.ctx(), list = A && A.registry.tourSteps || [];
+          const active = A && A.tour.activeStep(), expected = list[${i}];
+          const targets = active ? [...document.querySelectorAll(active.highlight)].filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; }) : [];
+          const r = targets[0] && targets[0].getBoundingClientRect(), narration = document.querySelector('.s-tour__narration');
+          const headers = [...document.querySelectorAll('.s-appbar,.s-sysheader,.s-viewtabs,.s-subhead')].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height && r.top >= 0 && r.top < innerHeight / 2);
+          const drawer = targets[0] && targets[0].closest('.p-design-support-drawer');
+          const top = drawer ? drawer.querySelector('.p-design-support-drawer__head').getBoundingClientRect().bottom : Math.max(0, ...headers.map(r => r.bottom));
+          return { index: ${i}, expectedId: expected && expected.id, id: active && active.id, total: list.length, chapter: expected && expected.chapter, view: c && c.view, url: location.href, sys: c && c.sys && c.sys.id || null, ws: c && c.ws && c.ws.id || null, readOnly: !!(A && A.preview), highlight: active && active.highlight, visibleTargets: targets.length, inViewport: !!r && r.bottom > top + 20 && r.top < innerHeight - 40, narration: narration && narration.textContent, readable: !!narration && narration.scrollHeight <= narration.clientHeight + 1, exposedMutationActions: [...document.querySelectorAll('main [data-action]')].filter(el => /(?:^|-)(?:approve|save|sign|execute|propose|submit|record)(?:-|$)/.test(el.dataset.action) && !el.disabled && el.getClientRects().length).map(el => el.dataset.action) };
+        })()`);
+        const walk = entry.walk || {};
+        if (!walk.id || walk.id !== walk.expectedId) entry.errors.push('tour: active step does not match expected registry position');
+        if (walk.visibleTargets !== 1 || !walk.inViewport) entry.errors.push('tour: highlight must be unique, visible and in the viewport');
+        if (!walk.readable) entry.errors.push('tour: narration is clipped or absent');
+        if (!walk.readOnly) entry.errors.push('tour: walkthrough left read-only preview');
+      }
+      entry.title = await evalJson('document.title');
+      entry.h1 = await evalJson('(document.querySelector("h1")||{}).textContent||""');
+      entry.overflowX = await evalJson('document.documentElement.scrollWidth > window.innerWidth + 1');
+      entry.selftest = await evalJson('window.AIAE && typeof AIAE.selftest==="function" ? AIAE.selftest() : null');
+      if (opt.evalExpr) entry.eval = await evalJson(opt.evalExpr);
       if (opt.shots) {
         const shot = await send('Page.captureScreenshot', { format: 'png' });
-        const name = pages[i].replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '').slice(0, 90) + `_${opt.width}.png`;
+        const name = (opt.walkTour ? String(i + 1).padStart(3, '0') + '_' + entry.walk.id + '_' + entry.page : pages[i]).replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '').slice(0, 90) + `_${opt.width}.png`;
         const out = path.resolve(ROOT, opt.shots, name);
         fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
-        current.screenshot = path.relative(ROOT, out);
+        entry.screenshot = path.relative(ROOT, out);
       }
-      const st = current.selftest || {};
+      const st = entry.selftest || {};
       const stProblems = ['errors', 'deadControls', 'badLinks', 'missingTourTarget', 'externalRequests']
         .filter(k => Array.isArray(st[k]) && st[k].length);
-      current.ok = !current.errors.length && !current.overflowX && !stProblems.length && !current.external.length;
-      if (!current.ok) failed = true;
-      delete current.reqs;
-      report.push(current);
+      entry.ok = !entry.errors.length && !entry.overflowX && !stProblems.length && !entry.external.length;
+      if (opt.walkTour && entry.ok) {
+        const last = entry.walk.index === entry.walk.total - 1;
+        if (!last) current = { page: '', errors: [], warnings: [], external: [], reqs: {} };
+        const clicked = await evalJson(`(() => { const button = document.querySelector('.s-tour__foot [data-action="${last ? 'tour-close' : 'tour-next'}"]'); if (!button || button.disabled) return false; setTimeout(() => button.click(), 30); return true; })()`);
+        entry.walk.clickedAction = last ? 'tour-close' : 'tour-next';
+        if (!clicked) { entry.errors.push('tour: expected navigation control is missing or disabled'); entry.ok = false; }
+        if (last && clicked) {
+          await sleep(100);
+          entry.walk.finished = await evalJson('!document.querySelector(".s-tour__panel")');
+          if (!entry.walk.finished) { entry.errors.push('tour: Finish did not close the panel'); entry.ok = false; }
+          walkFinished = !!entry.walk.finished;
+        }
+      }
+      entry.ok = entry.ok && !entry.errors.length && !entry.external.length;
+      if (!entry.ok) failed = true;
+      delete entry.reqs;
+      report.push(entry);
+      if (opt.walkTour && opt.walkLog) fs.appendFileSync(opt.walkLog, JSON.stringify(entry) + '\n');
+      if (opt.walkTour && (!entry.ok || walkFinished)) break;
     }
+    if (opt.walkTour && !failed && !walkFinished) { failed = true; report.push({ fatal: 'Tour did not finish within 200 steps' }); }
   } catch (e) {
     failed = true;
     report.push({ fatal: String(e && e.stack || e) });
@@ -165,6 +209,5 @@ async function getWsUrl(port) {
     await sleep(300);
     try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(JSON.stringify(report, null, 2));
-  process.exit(failed ? 1 : 0);
+  process.stdout.write(JSON.stringify(report, null, 2) + '\n', function () { process.exit(failed ? 1 : 0); });
 })();

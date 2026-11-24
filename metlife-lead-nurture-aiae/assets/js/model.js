@@ -836,6 +836,38 @@
   }
 
   /* ---------------------------------------------------------------- lifecycle: stage status & progress */
+  function guidedStage(sys, stage) {
+    if (!AIAE.preview || AIAE.aiaeStages().indexOf(stage) === -1) return null;
+    var params = AIAE.nav && AIAE.nav.params ? AIAE.nav.params() : null;
+    if (!params && typeof URLSearchParams !== 'undefined' && window.location) {
+      params = {};
+      new URLSearchParams(window.location.search).forEach(function (v, k) { params[k] = v; });
+      new URLSearchParams((window.location.hash || '').replace(/^#\??/, '')).forEach(function (v, k) { params[k] = v; });
+    }
+    if (!params || (params.sys || params.tsys) && (params.sys || params.tsys) !== sys.id) return null;
+    var steps = AIAE.registry.tourSteps || [], position = steps.findIndex(function (s) { return s.id === params.tourId; });
+    if (position < 0 && params.tour !== undefined && String(params.tour).trim() !== '') position = Number(params.tour);
+    if (!Number.isInteger(position) || position < 0 || !steps[position]) return null;
+    var entries = [];
+    steps.forEach(function (s, index) {
+      var view = s.params && s.params.view;
+      if (stage.key === 'design' && s.page === 'prototype') view = 'prototype';
+      else if (s.page !== stage.page) return;
+      if (stage.views.some(function (v) { return v.key === view; })) entries.push({ index: index, view: view });
+    });
+    if (!entries.length) return null;
+    var completed = entries.filter(function (e) { return e.index <= position; }).length;
+    var pct = Math.round(completed * 100 / entries.length), views = {};
+    stage.views.forEach(function (v) {
+      var visits = entries.filter(function (e) { return e.view === v.key; });
+      if (!visits.length) return;
+      // A later revisit (such as reviewing saved clarification answers) does not undo a completed tab.
+      var firstEnd = visits.find(function (e, i) { return !visits[i + 1] || visits[i + 1].index !== e.index + 1; }).index;
+      views[v.key] = position >= firstEnd ? 'done' : position >= visits[0].index ? 'current' : 'available';
+    });
+    return { key: stage.key, label: AIAE.stageLabel(stage, sys.market), status: pct === 100 ? 'done' : completed ? 'current' : 'locked', pct: pct,
+      blockers: [], gate: null, gateStatus: null, milestones: [], sampleOnly: true, previewComplete: pct === 100, tourViews: views };
+  }
   function tourPastChapter(chapter, includeLast) {
     if(!AIAE.preview)return false;
     var query=typeof URLSearchParams!=='undefined'&&window.location?new URLSearchParams(window.location.search):null;
@@ -850,6 +882,8 @@
     var st = AIAE.stage(key);
     var res = { key: key, label: st ? AIAE.stageLabel(st, sys && sys.market) : key, status: 'locked', pct: 0, blockers: [], gate: null, gateStatus: null, milestones: [] };
     if (!st || !sys) return res;
+    var guided = guidedStage(sys, st);
+    if (guided) return guided;
     if(key==='design'&&tourPastChapter('Design & prototype')){res.status='done';res.pct=100;res.previewComplete=true;return res;}
     if(key==='golive'&&AIAE.preview){
       if(tourPastChapter('Handover',true)){res.status='done';res.pct=100;res.previewComplete=true;res.sampleOnly=true;return res;}
@@ -954,7 +988,8 @@
     out.overallPct = weight ? Math.round(total / weight) : 0;
     /* Current stage = first stage whose own gate is not yet approved (a substage gate like
      * repoBaseline must not pin currentStage back to its parent stage once that stage is done). */
-    var firstOpenStage = active.filter(function (st) { return st.gate && sys.gates[st.gate] && (sys.gates[st.gate].status !== 'approved' || heldBy(sys, st.key)); })[0];
+    var guided = active.some(function (st) { return out.stages[st.key].tourViews; });
+    var firstOpenStage = active.filter(function (st) { return guided ? out.stages[st.key].status !== 'done' : st.gate && sys.gates[st.gate] && (sys.gates[st.gate].status !== 'approved' || heldBy(sys, st.key)); })[0];
     out.currentStage = out.current = firstOpenStage ? firstOpenStage.key : 'test';
     return out;
   }

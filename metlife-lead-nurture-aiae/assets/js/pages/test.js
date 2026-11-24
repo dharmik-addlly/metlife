@@ -318,6 +318,10 @@
       </div>
     </footer>`;
   }
+  function savedTestHead(ctx, view) {
+    var copy = view === 'final' ? ['Final system testing', 'The whole candidate, checked together'] : ['Development validation', 'Test execution results'];
+    return h`<header class="t19-head p-test-reference-cover" data-tour="test-page-intro"><div class="t19-head__copy"><span class="t19-eyebrow">AIAE Test · ${copy[0]}</span><h2>${copy[1]}</h2><p>${T.versionLabel(ctx.sys)} · Development validation only · Not SIT, QA or UAT</p></div></header>`;
+  }
   function renderTestingWorkspace(ctx) {
     var sim = simState(ctx, { emptyTitle: 'No scenarios to run yet', emptyBody: 'Test scenarios come from the approved build plan.', emptyActions: [{ label: 'Open the build plan', href: ctx.nav.href('plan', { sys: ctx.sys.id, view: 'tests' }), variant: 'secondary' }] });
     if (sim) return sim;
@@ -355,7 +359,7 @@
       });
     }
     return h`<div class="p-testing-workspace">
-      ${topBanner}
+      ${savedTestHead(ctx, 'running')}${topBanner}
       <section class="p-testing-progress" data-tour="scenario-progress" aria-live="polite"${j.status === 'running' ? raw(' aria-busy="true"') : ''}>
         <span class="p-testing-progress__ring" style="--progress:${pct}" aria-hidden="true"></span>
         <div class="p-testing-progress__copy">
@@ -964,7 +968,7 @@
     var banner = done
       ? R.banner({ tone: 'success', title: 'Final system tests passed', body: 'Regression, complete journeys, integrations, accessibility, security and recovery all passed. The evidence report is ready for the decision.', actions: [{ label: 'Open the evidence report', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'evidence') }] })
       : R.banner({ tone: 'ai', title: 'Every task has passed. Test the whole system together.', body: 'AIAE runs the final checks on all merged tasks at once, then reconciles each requirement, task, PR, test result and open defect.', actions: [{ label: 'Run the final system tests', variant: 'primary', icon: 'play', action: 'test-run-final' }] });
-    return h`<div class="p-test-stack" data-tour="final-testing">
+    return h`<div class="p-test-stack" data-tour="final-testing">${savedTestHead(ctx, 'final')}
       ${banner}
       ${R.card({ title: 'Final checks', icon: 'flask', body: finalTable(ctx) })}
       ${R.card({ title: 'Requirement traceability', icon: 'list-check', body: h`${traceTable(ctx)}<p class="u-subtle">Each row links a requirement to its tasks, their PR and CI result, its scenarios and any defect still open.</p>` })}
@@ -984,7 +988,7 @@
     var passedCases = last.passedCases || (last.passed * caseTypeCount() - (last.failed.length ? 1 : 0));
     var issue = s.issue;
     return h`<article class="p-evidence-doc" data-tour="evidence-toc">
-      <header class="p-evidence-doc__head">
+      <header class="p-evidence-doc__head" data-tour="test-page-intro">
         <div><p>Evidence report</p><h2>${sys.name}</h2></div>
         ${ui().button({ label: 'Download', variant: 'secondary', icon: 'download', action: 'test-download' })}
       </header>
@@ -1131,29 +1135,29 @@
     var url = handoverUrl(ctx), pkg = null;
     try { pkg = AIAE.handoverReference && o.reference ? AIAE.handoverReference.build(ctx.sys) : null; } catch (e) { pkg = null; }
     var flagFor = { ready: 'passed', open: 'blocked', unavailable: 'unrun' };
-    var pill = o.reference ? sPill('passed', 'Evidence ready') : (o.approved ? sPill('passed', 'Evidence approved') : sPill('blocked', 'Approval pending'));
+    var pill = o.reference ? sPill('unrun', 'Sample evidence · not executed') : (o.approved ? sPill('passed', 'Evidence approved') : sPill('blocked', 'Approval pending'));
     return h`<section class="t19-handoverlink" data-tour="test-handoff" aria-labelledby="t19-hl-h">
       <header class="t19-handoverlink__head"><div><span class="t19-kicker">HANDOVER</span><h3 id="t19-hl-h">Hand over to MetLife</h3>
-        <p>Final testing is done and the evidence report is ready. Share this link with MetLife: it opens this report for the exact tested candidate, with its open items. AIAE's work ends here; MetLife then runs its own SIT, QA and UAT.</p></div>${pill}</header>
+        <p>${o.reference ? 'This sample link illustrates a handover of the candidate, evidence and known limitations. No actual tests ran and no approval is recorded. MetLife carries out its own SIT, QA and UAT.' : "Final testing is done and the evidence report is ready. Share this link with MetLife: it opens this report for the exact tested candidate, with its open items. AIAE's work ends here; MetLife then runs its own SIT, QA and UAT."}</p></div>${pill}</header>
       <div class="t19-linkrow"><label class="sr-only" for="t19-hl-input">Handover link</label><input id="t19-hl-input" class="c-input" type="text" readonly value="${url}" data-handover-link>
         <button type="button" class="c-btn c-btn--primary" data-action="test-select-handover-link">${icon('link', { size: 15 })}<span>Copy link</span></button>
         <a class="c-btn c-btn--secondary" href="${url}">${icon('external', { size: 14 })}<span>Open link</span></a></div>
       ${pkg ? h`<div class="t19-includes"><span class="t19-kicker">WHAT METLIFE RECEIVES</span><ul>${pkg.package.map(function (p) { return h`<li data-status="${p.status}">${icon(p.status === 'ready' ? 'check' : p.status === 'open' ? 'alert-triangle' : 'circle-dashed', { size: 12 })}<span>${p.name}</span><em>${p.statusLabel}</em></li>`; })}</ul>
-        <p class="t19-muted">${pkg.untested} cases stay untested and are listed below with their reason, owner and next action. They are not counted as passed. Sample content only: no file is produced.</p></div>` : ''}
+        <p class="t19-muted">${pkg.untested} cases stay untested and are listed in this report with their reason, owner and next action. They are not counted as passed. Sample content only: no file is produced.</p></div>` : ''}
     </section>`;
   }
 
   function refHead(ctx, m, view, run) {
     var c = m.counts['run' + run], cand = refCandidate(m, run);
     var copy = {
-      running: ['Test the sample candidate', 'Independent testing runs the approved cases on the exact candidate Build handed over. Follow one failed case from finding to retest.'],
-      final: ['Correct, retest and check the whole system', 'See how a bounded correction is retested without changing the approved expectation, then the system-wide checks.'],
-      evidence: ['Review the evidence and hand over', 'Independent review of both runs, the finding and what is still untested, then the handover link for MetLife.']
+      running: ['AIAE Test · Development validation', 'Test execution results', 'Run ' + run + ' · ' + m.dataset + ' · No customer data · Nothing sent'],
+      final: ['AIAE Test · Final system testing', 'The whole candidate, checked together', 'Review the bounded correction and retest, then the system-wide checks. Open checks stay visible and are not counted as passed.'],
+      evidence: ['AIAE Test · Evidence report', ctx.sys.name, 'Evidence for ' + cand.label + '. Development validation only · Not SIT, QA or UAT.']
     }[view];
     var stat = function (label, value, tone) { return h`<div${tone ? raw(' data-status="' + tone + '"') : ''}><dt>${label}</dt><dd>${value}</dd></div>`; };
-    return h`<header class="t19-head"><div class="t19-head__copy"><span class="t19-eyebrow">${icon('flask', { size: 15 })} TEST / INDEPENDENT TESTING</span><h2>${copy[0]}</h2><p>${copy[1]}</p></div>
+    return h`<header class="t19-head" data-tour="test-page-intro"><div class="t19-head__copy"><span class="t19-eyebrow">${icon('flask', { size: 15 })}${copy[0]}</span><h2>${copy[1]}</h2><p>${copy[2]}</p></div>
       <div class="t19-head__actions"><span class="t19-pill" data-status="blue">Sample results · ${cand.label}</span>${view === 'evidence' ? h`<button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="test-download">${icon('download', { size: 14 })}<span>Download sample summary</span></button>` : ''}</div>
-      <dl class="t19-stats">${stat('Approved cases', c.total)}${stat('Passed', c.passed, 'passed')}${stat('Failed', c.failed, c.failed ? 'failed' : null)}${stat('Blocked', c.blocked, c.blocked ? 'blocked' : null)}${stat('Not run', c.unrun, c.unrun ? 'unrun' : null)}</dl></header>`;
+      <dl class="t19-stats">${stat('Cases in scope', c.total)}${stat('Passed', c.passed, 'passed')}${stat('Failed', c.failed, c.failed ? 'failed' : null)}${stat('Blocked', c.blocked, c.blocked ? 'blocked' : null)}${stat('Not run', c.unrun, c.unrun ? 'unrun' : null)}</dl></header>`;
   }
   function refJourney(ctx, m, active) {
     var steps = ['Candidate received', 'Cases run', 'Finding recorded', 'Correction and retest', 'Review and handover'];
@@ -1355,11 +1359,10 @@
     return h`<section class="t19-panel" data-tour="final-testing" aria-labelledby="t19-fin-h">
       <header class="t19-panel__head"><div><span class="t19-kicker">FINAL SYSTEM CHECKS · ${m.candidates.corrected.label.toUpperCase()}</span><h2 id="t19-fin-h">The whole system, tested together</h2>
         <p>Regression, complete journeys, integrations, accessibility, security and recovery. Blocked and not-run checks are never counted as passed.</p></div></header>
-      <ul class="t19-checks">${m.finalChecks.map(function (k) {
+      <div class="t19-table-wrap"><table class="t19-table t19-final-table"><thead><tr><th scope="col">Kind of check</th><th scope="col">What it covers</th><th scope="col">Checks passed</th><th scope="col">Result</th></tr></thead><tbody>${m.finalChecks.map(function (k) {
         var overall = k.failed ? 'failed' : k.blocked ? 'blocked' : k.unrun ? 'unrun' : 'passed';
-        return h`<li data-status="${overall}"><div class="t19-checks__name"><strong>${k.label}</strong><span class="t19-muted">${k.detail}</span>${k.note ? h`<span class="t19-checks__note">${k.note}</span>` : ''}</div>
-          <div class="t19-checks__bar">${sBar(k)}<span class="t19-muted">${k.passed} of ${k.total} passed</span></div>${sPill(overall, overall === 'passed' ? 'All passed' : overall === 'blocked' ? 'Blocked' : overall === 'unrun' ? 'Not run' : 'Failed')}</li>`;
-      })}</ul>
+        return h`<tr data-status="${overall}"><th scope="row">${k.label}</th><td><span>${k.detail}</span>${k.note ? h`<span class="t19-checks__note">${k.note}</span>` : ''}</td><td>${sBar(k)}<span class="t19-muted">${k.passed} of ${k.total} passed</span></td><td>${sPill(overall, overall === 'passed' ? 'All passed' : overall === 'blocked' ? 'Blocked' : overall === 'unrun' ? 'Not run' : 'Failed')}</td></tr>`;
+      })}</tbody></table></div>
     </section>`;
   }
   function refFinal(ctx) {
@@ -1390,19 +1393,11 @@
     var m = RM(ctx), c = m.counts.run2, f = m.failure, rv = m.review;
     var stateOf = function (r) { var k = r.run2; return k.failed ? 'failed' : k.blocked ? 'blocked' : k.unrun ? 'unrun' : 'passed'; };
     return h`<div class="t19-stack" data-reference-test="evidence">${refHead(ctx, m, 'evidence', 2)}${refJourney(ctx, m, 4)}
-      <section class="t19-panel t19-review" data-tour="test-review" aria-labelledby="t19-rev-h">
-        <header class="t19-panel__head"><div><span class="t19-kicker">SAMPLE INDEPENDENT REVIEW</span><h3 id="t19-rev-h">${m.candidates.corrected.label} · accepted with open items</h3>
-          <p>${rv.reviewer} reviews the exact candidate, both runs and the finding together. This is an illustration: no signature, approval or gate change is saved.</p></div>${sPill('passed', 'Sample review · accepted')}</header>
-        <div class="t19-review__body">
-          <ul class="t19-ticks">
-            <li>${icon('check-circle', { size: 16 })}<span><strong>${m.total} of ${m.total} expected results unchanged.</strong> No case was edited, skipped or relaxed to pass.</span></li>
-            <li>${icon('check-circle', { size: 16 })}<span><strong>${f.id} kept with its retest.</strong> The run 1 failure and the run 2 pass are both on record.</span></li>
-            <li>${icon('alert-triangle', { size: 16 })}<span><strong>${untestedOf(c)} cases stay untested.</strong> They are not counted as passed and travel with the handover as known limitations.</span></li>
-          </ul>
-        </div>
-      </section>
-      ${handoverPanel(ctx, { reference: true })}
-      <section class="t19-panel" aria-labelledby="t19-cov2-h">
+      <article class="t19-evidence-document"><div class="t19-evidence-layout">
+      <nav class="t19-evidence-contents" data-tour="evidence-toc" aria-label="Evidence report contents"><p>Contents</p><ol>${[['summary','Validation summary'],['coverage','Requirement coverage'],['open','Open items & limitations'],['record','Execution record']].map(function(item,index){return h`<li><a href="#t19-report-${item[0]}"><span>${index+1}</span>${item[1]}</a></li>`;})}</ol></nav>
+      <div class="t19-evidence-content">
+      <section id="t19-report-summary" class="t19-panel t19-evidence-summary" aria-labelledby="t19-report-summary-h"><header class="t19-panel__head"><div><span class="t19-kicker">01 · VALIDATION SUMMARY</span><h2 id="t19-report-summary-h">Development validation outcome</h2><p>Sample evidence for the exact candidate. This does not certify formal SIT, QA or UAT.</p></div>${sPill('blocked', 'Open items remain')}</header><div class="t19-review__body"><p><strong>${c.passed} of ${c.total} cases passed in the sample retest.</strong> ${c.blocked} blocked and ${c.unrun} not run cases remain untested; none is counted as passed.</p><p>The original ${f.id} finding and its corrected result remain traceable across both runs. Approved expected results stay unchanged.</p></div></section>
+      <section id="t19-report-coverage" class="t19-panel" aria-labelledby="t19-cov2-h">
         <header class="t19-panel__head"><div><span class="t19-kicker">REQUIREMENT COVERAGE</span><h2 id="t19-cov2-h">What the evidence covers</h2><p>Results from run 2 on ${m.candidates.corrected.label}.</p></div></header>
         <div class="t19-table-wrap"><table class="t19-table"><thead><tr><th scope="col">Requirement</th><th scope="col">Scenarios</th><th scope="col">Cases</th><th scope="col">Result</th></tr></thead><tbody>${m.requirements.map(function (r) {
           var k = r.run2, st = stateOf(r), retested = f.caseRecord && f.caseRecord.req === r.id;
@@ -1410,14 +1405,20 @@
             <td data-label="Result">${sPill(st, st === 'passed' ? (retested ? 'Passed after correction' : 'All passed') : (k.blocked ? k.blocked + ' blocked' + (k.unrun ? ' · ' + k.unrun + ' not run' : '') : k.unrun + ' not run'))}</td></tr>`;
         })}</tbody></table></div>
       </section>
-      <section class="t19-panel" aria-labelledby="t19-open-h">
+      <section id="t19-report-open" class="t19-panel" aria-labelledby="t19-open-h">
         <header class="t19-panel__head"><div><span class="t19-kicker">OPEN ITEMS AND KNOWN LIMITATIONS</span><h2 id="t19-open-h">${m.untested.length} cases are not proven yet · ${refGroupUntested(m.untested, 'run2').length} open items</h2><p>Each has a reason, an owner and a next action. None of them is counted as passed.</p></div></header>
         <ul class="t19-attn">${refGroupUntested(m.untested, 'run2').map(function (g) { return refUntestedRow(m, g, true); })}</ul>
       </section>
-      <section class="t19-panel t19-record" aria-labelledby="t19-rec-h">
+      <section id="t19-report-record" class="t19-panel t19-record" aria-labelledby="t19-rec-h">
         <header class="t19-panel__head"><div><span class="t19-kicker">SAMPLE EXECUTION RECORD</span><h2 id="t19-rec-h">What this walkthrough did and did not do</h2></div>${sPill('unrun', 'Illustrative only')}</header>
         <dl class="t19-dl t19-dl--wide"><div><dt>Candidates</dt><dd>${m.candidates.tested.label} (run 1) · ${m.candidates.corrected.label} (run 2)</dd></div><div><dt>Dataset</dt><dd>${m.dataset} · no customer data</dd></div><div><dt>Execution</dt><dd>No tests ran. Results are written sample content shown to explain the stage.</dd></div><div><dt>Saved evidence</dt><dd>None. Nothing here changes a gate or counts toward a real release.</dd></div></dl>
       </section>
+      </div></div></article>
+      <section class="t19-panel t19-review" data-tour="test-review" aria-labelledby="t19-rev-h">
+        <header class="t19-panel__head"><div><span class="t19-kicker">EVIDENCE READINESS</span><h3 id="t19-rev-h">Evidence record · no additional approval gate</h3><p>G9 approval is handled at Build Review. This page records the results, coverage and limitations for the exact candidate.</p></div>${sPill('passed','Evidence report prepared')}</header>
+        <div class="t19-review__body"><ul class="t19-ticks"><li>${icon('check-circle',{size:16})}<span>${m.total} expected results retained without changes.</span></li><li>${icon('check-circle',{size:16})}<span>${f.id} remains attached to its correction and retest.</span></li><li>${icon('alert-triangle',{size:16})}<span>${untestedOf(c)} cases remain untested and travel with the handover as known limitations.</span></li></ul></div>
+      </section>
+      ${handoverPanel(ctx, { reference: true })}
     </div>`;
   }
   function refDownload(ctx) {
