@@ -64,7 +64,7 @@
       { id: 'p95', label: 'p95 send delay', unit: 'min', values: { '24h': '4.6', '7d': '4.3', '30d': '4.2' }, hint: 'Limit 10 min · 11 min at 08:00 JST', spark: trend(14, 4.4, 4.2, 0.5, 5) }
     ],
     funnelPrev: [1180, 871, 806, 98, 84],
-    dropText: 'Biggest drop: 87% of leads in nurture have not reached priority 80 yet. That is expected; REC-01 looks at the ones who visited the consultation page.',
+    dropText: 'Biggest drop: 87% of leads in the lead management system have not reached priority 80 yet. That is expected; REC-01 looks at the ones who visited the consultation page.',
     pipeline: [
       { id: 'ingest', label: 'Sign-up ingest', icon: 'upload', status: 'healthy', p95: '0.8 s', errors: '0.0%', volume: '1,240 sign-ups', note: 'Newsletter, quote, consultation and seminar sign-ups, matched by email.', base: 0.8, unit: 's', seed: 11 },
       { id: 'optin', label: 'Opt-in gate', icon: 'shield', status: 'healthy', p95: '0.1 s', errors: '0.0%', volume: '310 blocked without opt-in', note: 'Every send checks OPT_IN first (REQ-02).', base: 0.1, unit: 's', seed: 12 },
@@ -108,7 +108,7 @@
       sourceStage: 0
     },
     stuck: [
-      { id: 'no-email', count: 12, label: '{n} leads waiting: consultation request without email', reason: 'Web-to-call requests have no email address, so no nurture email can be sent. They stay on the advisor follow-up list (SC-02).', icon: 'phone' },
+      { id: 'no-email', count: 12, label: '{n} leads waiting: consultation request without email', reason: 'Web-to-call requests have no email address, so no email from the lead management system can be sent. They stay on the advisor follow-up list (SC-02).', icon: 'phone' },
       { id: 'visitors', count: 41, label: '{n} leads at priority 70–79 visited the consultation page', reason: 'They wait until priority 80 before an advisor sees them.', icon: 'target', recId: 'REC-01' },
       { id: 'survey', count: 23, label: '{n} leads with missing survey answers', reason: 'Routed to the default subscriber journey, as agreed (SC-08).', icon: 'help' },
       { id: 'withdrawn', count: 9, label: '{n} leads paused: opt-in withdrawn mid-journey', reason: 'All email stopped, as designed (REQ-02). Nothing to do.', icon: 'pause' }
@@ -380,7 +380,7 @@
      campaign view still has something to chart. The monitoring pages label all of this as sample evidence. */
   var SAMPLE_FUNNEL = {
     IN: [{ id: 'captured', label: 'Captured', count: 2480 }, { id: 'consented', label: 'Consented', count: 1870 }, { id: 'workflow', label: 'In a workflow', count: 1720 }, { id: 'priority', label: 'Priority 80+', count: 214 }, { id: 'handedOff', label: 'Handed to sales', count: 188 }],
-    JP: [{ id: 'captured', label: 'Captured', count: 1240 }, { id: 'optedIn', label: 'Opted in', count: 930 }, { id: 'nurture', label: 'In nurture', count: 860 }, { id: 'priority', label: 'Priority score 80+', count: 112 }, { id: 'handedOff', label: 'Handed to advisors', count: 96 }]
+    JP: [{ id: 'captured', label: 'Captured', count: 1240 }, { id: 'optedIn', label: 'Opted in', count: 930 }, { id: 'nurture', label: 'In the lead management system', count: 860 }, { id: 'priority', label: 'Priority score 80+', count: 112 }, { id: 'handedOff', label: 'Handed to advisors', count: 96 }]
   };
   function baseFunnel(sys) {
     var f = (sys && sys.metrics && sys.metrics.funnel) || [];

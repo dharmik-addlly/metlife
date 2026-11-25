@@ -27,13 +27,13 @@
     { key: 'advisor-signin', label: 'Sign in with MetLife SSO', group: 'Sales' },
     { key: 'lead-queue', label: 'Lead queue', group: 'Sales' },
     { key: 'lead-profile', label: 'Lead profile', group: 'Sales' },
-    { key: 'nurture-timeline', label: 'Nurture timeline', group: 'Sales' },
+    { key: 'nurture-timeline', label: 'Lead Management System timeline', group: 'Sales' },
     { key: 'handoff', label: 'Advisor handoff', group: 'Sales' },
     { key: 'campaign-dashboard', label: 'Campaign dashboard', group: 'Manager' }
   ];
   var HERO_KEYS = HERO_SCREENS.map(function (s) { return s.key; });
   var SCREENS = ['signin', 'lead', 'workflow'].concat(NAV.map(function (n) { return n.key; }));
-  var STAGES = ['New', 'In nurture', 'Ready for sales', 'Handed off', 'Paused', 'Opted out'];
+  var STAGES = ['New', 'In the lead management system', 'Ready for sales', 'Handed off', 'Paused', 'Opted out'];
 
   function screenChoices(ctx) {
     var prototype = AIAE.content(ctx.sys, 'design').prototype || {};
@@ -106,7 +106,7 @@
 
   /* ---------- small pieces */
   function stageTag(st) {
-    var tone = { 'New': 'blue', 'In nurture': 'teal', 'Ready for sales': 'amber', 'Handed off': 'green', 'Paused': 'grey', 'Opted out': 'red' }[st] || 'grey';
+    var tone = { 'New': 'blue', 'In the lead management system': 'teal', 'Ready for sales': 'amber', 'Handed off': 'green', 'Paused': 'grey', 'Opted out': 'red' }[st] || 'grey';
     return h`<span class="la-tag" data-tone="${tone}">${st}</span>`;
   }
   function statusTag(st) {
@@ -207,7 +207,7 @@
     return h`<div class="la-signin"><div class="la-signin__card">
       <span class="la-signin__logo">${logo()}</span>
       <h1 class="la-h1">${s.product}</h1>
-      <p class="la-sub">Sign in with your MetLife account to manage lead nurturing.</p>
+      <p class="la-sub">Sign in with your MetLife account to manage leads through the lead management system.</p>
       <button type="button" class="la-btn la-btn--primary la-btn--block" data-action="la-signin">${icon('login', { size: 16 })}<span>Sign in with MetLife SSO</span></button>
       <p class="la-fine">${icon('lock', { size: 12 })}<span>Single sign-on. No separate password for this app.</span></p>
     </div></div>`;
@@ -219,7 +219,7 @@
     var activeWf = s.workflows.filter(function (w) { return w.active; });
     var allSum = s.workflows.reduce(function (a, w) { return a + w.leads; }, 0) || 1;
     var nurture = Math.round(t.nurture * activeWf.reduce(function (a, w) { return a + w.leads; }, 0) / allSum);
-    var kpis = [['Leads', fmt(t.leads), 'Last 30 days', 'users'], ['Consented', fmt(t.consented), Math.round(t.consented / t.leads * 100) + '% of leads', 'shield-check'], ['In nurture', fmt(nurture), activeWf.length + ' of ' + s.workflows.length + ' workflows on', 'workflow'], ['Handed to sales', fmt(handed), 'Priority ' + s.rules.threshold + '+ or call-back', 'hand-off'], ['Converted', fmt(t.converted), (t.converted / Math.max(1, handed) * 100).toFixed(1) + '% of handoffs', 'target']];
+    var kpis = [['Leads', fmt(t.leads), 'Last 30 days', 'users'], ['Consented', fmt(t.consented), Math.round(t.consented / t.leads * 100) + '% of leads', 'shield-check'], ['In the lead management system', fmt(nurture), activeWf.length + ' of ' + s.workflows.length + ' workflows on', 'workflow'], ['Handed to sales', fmt(handed), 'Priority ' + s.rules.threshold + '+ or call-back', 'hand-off'], ['Converted', fmt(t.converted), (t.converted / Math.max(1, handed) * 100).toFixed(1) + '% of handoffs', 'target']];
     var funnel = [['Captured', t.leads], ['Consented', t.consented], ['In a workflow', nurture], ['Handed to sales', handed], ['Converted', t.converted]];
     var pending = s.templates.filter(function (x) { return x.status !== 'Approved'; });
     var off = s.workflows.filter(function (w) { return !w.active; });
@@ -229,7 +229,7 @@
     if (pending.length) alerts.push(['message', 'amber', pending.length + ' ' + (pending.length === 1 ? 'template is' : 'templates are') + ' waiting for approval', pending.map(function (x) { return x.name + (x.lang === 'hi' ? ' (Hindi)' : ''); }).join(', '), 'templates']);
     off.forEach(function (w) { alerts.push(['power', 'grey', w.name + ' workflow is off', 'New leads for this workflow wait in "New" until it is switched on.', 'workflows']); });
     var maxC = Math.max.apply(null, s.workflows.map(function (w) { return w.conv; }));
-    return h`${pageHead('Dashboard', 'Lead nurturing at a glance · last 30 days · sample data')}
+    return h`${pageHead('Dashboard', 'Lead Management System at a glance · last 30 days · sample data')}
       <div class="la-kpis">${kpis.map(function (k) { return h`<div class="la-kpi"><span class="la-kpi__icon">${icon(k[3])}</span><span class="la-kpi__label">${k[0]}</span><span class="la-kpi__n">${k[1]}</span><span class="la-kpi__sub">${k[2]}</span></div>`; })}</div>
       <div class="la-grid2">
         <section class="la-card"><h2 class="la-h2">Funnel</h2>
@@ -292,14 +292,14 @@
     return h`<button type="button" class="la-back" data-action="la-go" data-screen="leads">${icon('arrow-left', { size: 14 })}All leads</button>
       ${pageHead(l.name, l.id + ' · ' + l.city + ' · age ' + l.age + ' · ' + (w ? w.name : '') + ' workflow', h`${stageTag(l.stage)}${score(s, l.score)}`)}
       <div class="la-actions">
-        ${btn(paused ? 'Resume nurture' : 'Pause nurture', 'la-pause', { data: { id: l.id }, icon: paused ? 'play' : 'pause', disabled: done })}
+        ${btn(paused ? 'Resume follow-ups in the lead management system' : 'Pause follow-ups in the lead management system', 'la-pause', { data: { id: l.id }, icon: paused ? 'play' : 'pause', disabled: done })}
         ${btn('Send re-consent request', 'la-reconsent', { data: { id: l.id }, icon: 'refresh', disabled: l.stage === 'Opted out' })}
         ${btn(l.stage === 'Handed off' ? 'Handed off' : 'Hand off to sales', 'la-handoff', { data: { id: l.id }, variant: 'primary', icon: 'hand-off', disabled: done })}
       </div>
       <div class="la-grid3">
         <div class="la-stack">
           <section class="la-card"><h2 class="la-h2">Profile</h2><dl class="la-dl">
-            <dt>Preferred channel</dt><dd>${l.channel}</dd><dt>Language</dt><dd>${l.lang}</dd><dt>Workflow</dt><dd>${w ? w.name : '—'}</dd><dt>Owner</dt><dd>${l.stage === 'Handed off' ? s.advisor.name : 'Nurture (automatic)'}</dd></dl></section>
+            <dt>Preferred channel</dt><dd>${l.channel}</dd><dt>Language</dt><dd>${l.lang}</dd><dt>Workflow</dt><dd>${w ? w.name : '—'}</dd><dt>Owner</dt><dd>${l.stage === 'Handed off' ? s.advisor.name : 'Lead Management System (automatic)'}</dd></dl></section>
           <section class="la-card"><h2 class="la-h2">Consent by channel</h2><ul class="la-consentlist">
             ${s.channels.map(function (c) {
               var blocked = l.dnd && c === 'SMS';
@@ -311,7 +311,7 @@
         <div class="la-stack">
           <section class="la-card"><h2 class="la-h2">Why priority ${l.score}</h2><p class="la-sub">Rule-based. Each event adds points. Handoff at ${s.rules.threshold}.</p>
             <ul class="la-reasons">${l.reasons.map(function (r) { return h`<li><span>${r[0]}</span><span class="${'la-pts' + (r[1] < 0 ? ' is-neg' : '')}">${r[1] > 0 ? '+' : ''}${r[1]}</span></li>`; })}<li class="la-reasons__total"><span>Total</span><span>${total}</span></li></ul>
-            <p class="la-note">${icon('target', { size: 14 })}<span>${l.score >= s.rules.threshold ? 'At or above ' + s.rules.threshold + ': ready for sales.' : l.callback ? 'Call-back requested: goes to sales whatever the score.' : (s.rules.threshold - l.score) + ' points below the handoff threshold: stays in nurture.'}</span></p></section>
+            <p class="la-note">${icon('target', { size: 14 })}<span>${l.score >= s.rules.threshold ? 'At or above ' + s.rules.threshold + ': ready for sales.' : l.callback ? 'Call-back requested: goes to sales whatever the score.' : (s.rules.threshold - l.score) + ' points below the handoff threshold: stays in the lead management system.'}</span></p></section>
           <section class="la-card"><h2 class="la-h2">Handoff summary</h2>
             <p class="la-summary">${l.name}, ${l.age}, ${l.city}. ${l.survey[0][1]}. Prefers ${l.lang} on ${l.channel}. ${l.callback ? 'Asked for a call back. ' : ''}Top signal: ${l.reasons[0][0].toLowerCase()}.</p>
             <p class="la-fine">${icon('database', { size: 12 })}<span>Sent to ${s.rules.queue}</span></p></section>
@@ -451,7 +451,7 @@
   R.reports = function (ctx) {
     var s = S(ctx);
     var maxL = Math.max.apply(null, s.workflows.map(function (w) { return w.leads; }));
-    return h`${pageHead('Reports', 'Output of lead nurturing · last 30 days · sample data', btn('Download CSV', 'la-csv', { icon: 'download' }))}
+    return h`${pageHead('Reports', 'Output of the lead management system · last 30 days · sample data', btn('Download CSV', 'la-csv', { icon: 'download' }))}
       <section class="la-card la-card--flush"><h2 class="la-h2 la-pad">Performance by workflow</h2><table class="la-table">
         <thead><tr><th>Workflow</th><th>Status</th><th>Leads</th><th class="la-num">Handed off</th><th class="la-num">Conversion</th></tr></thead>
         <tbody>${s.workflows.map(function (w) { return h`<tr><td><strong>${w.name}</strong></td><td>${w.active ? h`<span class="la-tag" data-tone="green">On</span>` : h`<span class="la-tag" data-tone="grey">Off</span>`}</td><td><span class="la-barcell">${bar(w.leads / maxL * 100)}<span>${fmt(w.leads)}</span></span></td><td class="la-num">${w.handed}</td><td class="la-num">${w.conv.toFixed(1)}%</td></tr>`; })}</tbody></table></section>
@@ -480,7 +480,7 @@
   function empty(ctx) {
     return h`<div class="p-proto-empty">${ui().emptyState({ illustration: 'documents', boxed: true, headingLevel: 1, title: 'This prototype has not been created yet', body: 'The working app appears after AIAE designs the system. Start design in AIAE, then open it from Prototype & versions.', actions: [{ label: 'Back to AIAE', variant: 'primary', href: ctx.nav.href('design', { sys: ctx.sys.id, view: 'architecture' }), icon: 'arrow-left' }] })}</div>`;
   }
-  function title(ctx) { document.title = 'Prototype v' + curV(ctx) + ' · ' + S(ctx).product + ' · AIAE Lead Nurturing'; }
+  function title(ctx) { document.title = 'Prototype v' + curV(ctx) + ' · ' + S(ctx).product + ' · AIAE Lead Management'; }
 
   AIAE.page('prototype', {
     shell: false, requiresSystem: true, tabs: false, coach: false,
@@ -631,9 +631,9 @@
       'la-pause': function (ctx, el) {
         var s = S(ctx), l = leadOf(s, el.dataset.id); if (!l) return;
         var resume = l.stage === 'Paused';
-        l.stage = resume ? 'In nurture' : 'Paused';
-        l.timeline.push(['System', 'out', (resume ? 'Nurture resumed by ' : 'Nurture paused by ') + s.user.name, now(s)]);
-        toast(resume ? 'Nurture resumed for ' + l.name + '.' : 'Nurture paused for ' + l.name + '. No more messages until you resume.');
+        l.stage = resume ? 'In the lead management system' : 'Paused';
+        l.timeline.push(['System', 'out', (resume ? 'Follow-ups in the lead management system resumed by ' : 'Follow-ups in the lead management system paused by ') + s.user.name, now(s)]);
+        toast(resume ? 'Follow-ups in the lead management system resumed for ' + l.name + '.' : 'Follow-ups in the lead management system paused for ' + l.name + '. No more messages until you resume.');
         ctx.rerender();
       },
       'la-reconsent': function (ctx, el) {

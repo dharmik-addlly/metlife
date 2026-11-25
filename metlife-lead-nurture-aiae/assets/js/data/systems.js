@@ -16,12 +16,12 @@
   var IN_SMS = { id: 'sms', label: 'SMS', provider: 'SMS provider (confirm in discovery)', tier: 'active' };
   var IN_WHATSAPP = { id: 'whatsapp', label: 'WhatsApp', provider: 'WhatsApp provider (confirm in discovery)', tier: 'active', note: 'Template messages only' };
   var JP_APPROVERS = {
-    businessOwner: 'u-aiko', dataOwner: 'p-kenji', designReviewers: ['u-aiko', 'p-yuki'], securityOwner: 'p-haruto', budgetOwner: 'p-hana', prReviewer: 'u-aiko', techLead: 'p-yuki', qaLead: 'p-daichi', governanceOwner: 'p-emi',
-    uatTech: 'p-daichi', uatBiz: 'p-mei', deploymentOwner: 'p-ren', opsOwner: 'p-sora', compliance: 'p-emi'
+    businessOwner: 'u-aiko', dataOwner: 'u-aiko', designReviewers: ['u-aiko'], securityOwner: 'u-aiko', budgetOwner: 'u-aiko', prReviewer: 'u-aiko', techLead: 'u-aiko', qaLead: 'u-aiko', governanceOwner: 'u-aiko',
+    uatTech: 'u-aiko', uatBiz: 'u-aiko', deploymentOwner: 'u-aiko', opsOwner: 'u-aiko', compliance: 'u-aiko'
   };
   var IN_APPROVERS = {
-    businessOwner: 'p-priya', dataOwner: 'p-arjun', designReviewers: ['p-priya', 'p-neha'], securityOwner: 'p-rohan', budgetOwner: 'p-nisha', prReviewer: 'p-priya', techLead: 'p-neha', qaLead: 'p-rohan', governanceOwner: 'p-sanjay',
-    uatTech: 'p-rohan', uatBiz: 'p-kavya', deploymentOwner: 'p-vikram', opsOwner: 'p-ananya', compliance: 'p-sanjay'
+    businessOwner: 'p-priya', dataOwner: 'p-priya', designReviewers: ['p-priya'], securityOwner: 'p-priya', budgetOwner: 'p-priya', prReviewer: 'p-priya', techLead: 'p-priya', qaLead: 'p-priya', governanceOwner: 'p-priya',
+    uatTech: 'p-priya', uatBiz: 'p-priya', deploymentOwner: 'p-priya', opsOwner: 'p-priya', compliance: 'p-priya'
   };
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function repo(org, name, id) {
@@ -33,11 +33,11 @@
   AIAE.defineSystemSeed({
     id: 'jp-newsletter', workspaceId: JP_WS, market: 'JP', contentRef: 'jp-newsletter', templateId: 'jp-newsletter',
     seedOnStart: false, defaultCheckpoint: 'context.questions', kind: 'new', requesterId: 'u-aiko',
-    name: 'Japan Newsletter Subscriber Nurture with Consultation Handoff',
+    name: 'Japan Newsletter Subscriber Lead Management System with Consultation Handoff',
     shortName: 'Newsletter → Consultation',
     description: 'Routes newsletter and quote sign-ups into email journeys, emails only people who opted in, and hands engaged leads to advisors. Proof of concept on sample data.',
     goal: 'More completed consultations within the same budget',
-    type: 'subscriber-nurture', typeLabel: 'Subscriber nurture with advisor handoff',
+    type: 'subscriber-nurture', typeLabel: 'Subscriber lead management system with advisor handoff',
     journeys: ['Newsletter subscriber', 'Consultation request'],
     segments: ['Considering insurance now', 'Life event', 'Asset formation'],
     products: ['Medical insurance', 'Savings / asset formation'],
@@ -55,7 +55,7 @@
       { id: 'capture', label: 'Newsletter / quote sign-up' },
       { id: 'consent', label: 'Consent check (OPT_IN)' },
       { id: 'routing', label: 'Journey routing' },
-      { id: 'nurture', label: 'Email nurture' },
+      { id: 'nurture', label: 'Email-based lead management system' },
       { id: 'priority', label: 'Priority score' },
       { id: 'handoff', label: 'Advisor handoff' }
     ],
@@ -69,7 +69,7 @@
       funnel: [
         { id: 'captured', label: 'Captured', count: 1240 },
         { id: 'optedIn', label: 'Opted in', count: 930 },
-        { id: 'nurture', label: 'In nurture', count: 860 },
+        { id: 'nurture', label: 'In the lead management system', count: 860 },
         { id: 'priority', label: 'Priority score 80+', count: 112 },
         { id: 'handedOff', label: 'Handed to advisors', count: 96 }
       ]
@@ -112,7 +112,7 @@
       funnel: [
         { id: 'captured', label: 'Captured', count: 480 },
         { id: 'optedIn', label: 'Opted in', count: 372 },
-        { id: 'nurture', label: 'In nurture', count: 351 },
+        { id: 'nurture', label: 'In the lead management system', count: 351 },
         { id: 'priority', label: 'Priority score 80+', count: 41 },
         { id: 'handedOff', label: 'Handed to advisors', count: 35 }
       ]
@@ -173,11 +173,11 @@
   AIAE.defineSystemSeed({
     id: 'in-lead-nurturing', workspaceId: IN_WS, market: 'IN', contentRef: 'in-lead-nurturing', templateId: 'in-lead-nurturing',
     seedOnStart: false, defaultCheckpoint: 'context.questions', kind: 'new', requesterId: 'p-priya', hero: true,
-    name: 'India Lead Nurturing System',
-    shortName: 'India Lead Nurturing',
+    name: 'India Lead Management System',
+    shortName: 'India Lead Management System',
     description: 'One system for PNB MetLife India digital leads: captures and de-duplicates web and campaign leads, checks consent per channel and the do-not-contact list, runs each lead through the right workflow with approved Email, SMS and WhatsApp template messages in English or Hindi, and hands ready leads to sales or the call centre. Pilot on sample data.',
     goal: 'More qualified leads reach sales, faster, within the contact rules',
-    type: 'lead-nurturing', typeLabel: 'Lead nurturing system (multi-workflow)',
+    type: 'lead-nurturing', typeLabel: 'Lead Management System (multi-workflow)',
     journeys: ['Young professional', 'Life event', 'Senior customer', 'Dormant revival', 'Active buyer', 'Face-to-face consultation', 'Web-to-call'],
     workflows: [
       { id: 'wf-yp', label: 'Young professional', version: 1 }, { id: 'wf-le', label: 'Life event', version: 1 },
@@ -203,7 +203,7 @@
       { id: 'dedupe', label: 'Duplicate check (phone or email)' },
       { id: 'consent', label: 'Consent + do-not-contact check' },
       { id: 'segment', label: 'Workflow routing' },
-      { id: 'nurture', label: 'Email, SMS, WhatsApp nurture' },
+      { id: 'nurture', label: 'Lead Management System: Email, SMS and WhatsApp' },
       { id: 'priority', label: 'Priority score' },
       { id: 'handoff', label: 'Sales / call-centre handoff' }
     ],
@@ -231,11 +231,11 @@
     id: 'in-yp-lifeevent', workspaceId: IN_WS, seedOnStart: false, market: 'IN', contentRef: 'in-common', templateId: null,
     seedCheckpoint: 'requirements.review', createdOffsetMin: -6 * DAY, updatedOffsetMin: -3 * 60, kind: 'new', requesterId: 'p-priya',
     seedState: { milestones: { requirements: { reviewed: 1, questionsResolved: 1 } }, gates: { requirements: 'awaiting' } },
-    name: 'India Young Professional & Life Event Nurture',
+    name: 'India Young Professional & Life Event Lead Management System',
     shortName: 'Young Professional & Life Event',
-    description: 'Nurtures consented web and campaign leads in the young professional and life event journeys with approved educational messages, reminds leads who have not finished the survey, and passes ready leads to sales.',
+    description: 'The lead management system follows up with consented web and campaign leads in the young professional and life event journeys with approved educational messages, reminds leads who have not finished the survey, and passes ready leads to sales.',
     goal: 'Higher survey completion',
-    type: 'journey-nurture', typeLabel: 'Journey nurture with sales handoff',
+    type: 'journey-nurture', typeLabel: 'Journey-based lead management system with sales handoff',
     journeys: ['Young professional', 'Life event'],
     segments: ['Young professional', 'Life event'],
     products: ['Term life', 'Medical / health insurance'],
@@ -250,7 +250,7 @@
       { id: 'dedupe', label: 'Duplicate check' },
       { id: 'consent', label: 'Consent + do-not-contact check' },
       { id: 'segment', label: 'Segment' },
-      { id: 'nurture', label: 'Nurture + survey reminder' },
+      { id: 'nurture', label: 'Lead Management System + survey reminder' },
       { id: 'priority', label: 'Priority check' },
       { id: 'handoff', label: 'Handoff to sales' }
     ],
@@ -264,7 +264,7 @@
       funnel: [
         { id: 'captured', label: 'Captured', count: 2150 },
         { id: 'optedIn', label: 'Consented', count: 1610 },
-        { id: 'nurture', label: 'In nurture', count: 1495 },
+        { id: 'nurture', label: 'In the lead management system', count: 1495 },
         { id: 'priority', label: 'Priority score 80+', count: 188 },
         { id: 'handedOff', label: 'Handed to sales', count: 162 }
       ]
@@ -319,9 +319,9 @@
     seedCheckpoint: 'acceptance.approved', createdOffsetMin: -56 * DAY, updatedOffsetMin: -2 * 60, kind: 'new', requesterId: 'p-priya',
     name: 'India Senior Customer & Dormant Lead Revival',
     shortName: 'Senior & Dormant Revival',
-    description: 'Re-engages leads that have gone quiet and nurtures senior customers with longer gaps between messages. Consent, opt-out and do-not-contact are checked again before every revival message.',
+    description: 'The lead management system re-engages leads that have gone quiet and follows up with senior customers at longer intervals. Consent, opt-out and do-not-contact are checked again before every revival message.',
     goal: 'Re-engage dormant leads',
-    type: 'dormant-revival', typeLabel: 'Dormant revival and senior nurture',
+    type: 'dormant-revival', typeLabel: 'Lead management system for dormant revival and senior customers',
     journeys: ['Senior customer', 'Dormant revival'],
     segments: ['Senior customer', 'Dormant 180+ days'],
     products: ['Retirement', 'Medical / health insurance'],
@@ -336,7 +336,7 @@
       { id: 'select', label: 'Select dormant / senior leads' },
       { id: 'consent', label: 'Consent + do-not-contact recheck' },
       { id: 'segment', label: 'Language + segment' },
-      { id: 'nurture', label: 'Revival / nurture message' },
+      { id: 'nurture', label: 'Revival message from the lead management system' },
       { id: 'track', label: 'Track replies + unsubscribes' },
       { id: 'handoff', label: 'Handoff or archive' }
     ],

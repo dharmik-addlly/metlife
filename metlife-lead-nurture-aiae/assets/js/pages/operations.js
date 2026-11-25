@@ -534,7 +534,7 @@
   /* ---------------------------------------------------------------- operational actions */
   function reportText(ctx) {
     var c = C(ctx), r = range(ctx), f = M().funnel(ctx.sys, c, r), last = f[f.length - 1] || { label: 'Final stage', value: 0 };
-    var lines = ['AIAE Lead Nurturing · Monitoring report', ctx.sys.name, 'Version ' + liveV(ctx.sys) + ' · ' + M().RANGE[r].label + ' · times in ' + tz(ctx.sys), 'Generated ' + U.fmtDate(Date.now(), ctx.sys.market), ''];
+    var lines = ['AIAE Lead Management · Monitoring report', ctx.sys.name, 'Version ' + liveV(ctx.sys) + ' · ' + M().RANGE[r].label + ' · times in ' + tz(ctx.sys), 'Generated ' + U.fmtDate(Date.now(), ctx.sys.market), ''];
     (c.kpis || []).forEach(function (k) { lines.push(k.label + ': ' + k.values[r] + (k.unit && k.unit !== 'count' ? ' ' + k.unit : '') + (k.deltas && k.deltas[r] ? ' · ' + k.deltas[r] : '')); });
     lines.push('', 'Funnel:');
     f.forEach(function (s) { lines.push(s.label + ': ' + M().fmtN(s.value)); });
@@ -607,7 +607,7 @@
   /* ---------------------------------------------------------------- page */
   function title(ctx) { if (!ctx.sys) return 'Monitoring'; return { connections: 'Monitoring connections', overview: 'Monitoring', health: 'System health', campaigns: 'Campaign performance' }[ctx.view] || 'Monitoring'; }
   function subtitle(ctx) {
-    if (!ctx.sys) return 'Lead nurturing systems in ' + ((ctx.ws && ctx.ws.name) || 'this workspace') + '. Only this workspace is shown.';
+    if (!ctx.sys) return 'Lead Management Systems in ' + ((ctx.ws && ctx.ws.name) || 'this workspace') + '. Only this workspace is shown.';
     return { connections: 'The read-only evidence AIAE uses to analyse this system.', overview: 'How the system is running and how leads are moving. AIAE suggests improvements; nothing changes until the right person approves.', health: 'Is the system running reliably? Sends, delays and safety rules for Version ' + liveV(ctx.sys) + ', in ' + (ctx.sys.market === 'IN' ? 'India time (IST)' : 'Japan time (JST)') + '.', campaigns: 'Where leads move forward and where they stall, from sign-up to handoff.' }[ctx.view];
   }
   function headerActions(ctx) {
@@ -620,7 +620,7 @@
     else if (ctx.view === 'overview' && s.length) review = ui().button({ label: 'Review ' + s.length + ' suggestion' + (s.length > 1 ? 's' : ''), variant: 'primary', action: 'ops-open-rec', data: { rec: s[0].id } });
     return h`<div class="p-operations-actions">${ui().button({ label: 'Request change', variant: review ? 'secondary' : 'primary', icon: 'git-branch', action: 'ops-request-change' })}${review}</div>`;
   }
-  function hook(ctx) { syncDrawer(ctx); if (!ctx.sys) document.title = 'Monitoring · AIAE Lead Nurturing'; }
+  function hook(ctx) { syncDrawer(ctx); if (!ctx.sys) document.title = 'Monitoring · AIAE Lead Management'; }
   function connLockReason(ctx) {
     if (!ctx.sys || AIAE.preview) return null;
     var cfg = ctx.sys.monitor && ctx.sys.monitor.environment;

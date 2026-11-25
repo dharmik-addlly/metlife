@@ -182,7 +182,7 @@
     ],
     complianceNote: 'Sample references. Confirm each item with Compliance (Emi Nakamura) before release.',
     flow: {
-      lanes: [{ id: 'src', label: 'Sources' }, { id: 'sys', label: 'Lead nurturing system' }, { id: 'dst', label: 'Destinations' }],
+      lanes: [{ id: 'src', label: 'Sources' }, { id: 'sys', label: 'Lead Management System' }, { id: 'dst', label: 'Destinations' }],
       stages: {
         capture: {
           cards: [
@@ -212,7 +212,7 @@
         },
         nurture: {
           cards: [
-            { lane: 'sys', title: 'Send nurture email', body: 'Up to 3 follow-ups · quiet hours 21:00–08:00 JST (proposed)', req: ['REQ-04', 'REQ-07'] },
+            { lane: 'sys', title: 'Send email from the lead management system', body: 'Up to 3 follow-ups · quiet hours 21:00–08:00 JST (proposed)', req: ['REQ-04', 'REQ-07'] },
             { lane: 'dst', title: 'Adobe Campaign', body: 'Sends the emails · sample data only', tone: 'system' },
             { lane: 'dst', title: 'LINE and SMS', body: 'Future channels for Japan', tone: 'future' }
           ],
@@ -408,7 +408,7 @@
     ],
     complianceNote: 'Sample references. Confirm each item with Compliance (Sanjay Kulkarni) before the pilot.',
     flow: {
-      lanes: [{ id: 'src', label: 'Sources' }, { id: 'sys', label: 'Lead nurturing system' }, { id: 'dst', label: 'Destinations' }],
+      lanes: [{ id: 'src', label: 'Sources' }, { id: 'sys', label: 'Lead Management System' }, { id: 'dst', label: 'Destinations' }],
       stages: {
         capture: {
           cards: [{ lane: 'src', title: 'Web / campaign lead forms', body: 'Form submissions', tone: 'data' }, { lane: 'sys', title: 'Capture the lead', body: 'Phone normalised to E.164 (+91)', req: ['REQ-01'] }],
@@ -573,7 +573,7 @@
     var r=sys.requirements || {}, g=sys.gates || {};
     var rv=(r.versions || []).slice(-1)[0];
     function approval(key){var gate=g[key] || {};return {version:gate.version,status:gate.status,signoffs:gate.signoffs,approvedBy:gate.approvedBy,approvedAt:gate.approvedAt};}
-    return JSON.stringify({project:sys.id,requirements:[r.version,rv && rv.number,rv && rv.at],requirementsApproval:approval('requirements'),dataOwner:sys.approvers && sys.approvers.dataOwner,
+    return JSON.stringify({project:sys.id,requirements:[r.version,rv && rv.number,rv && rv.at],requirementsApproval:approval('requirements'),dataOwner:AIAE.model.stageApprovers(sys, 'data').dataOwner,
       sources:sourceList(sys).map(function(src){var rec=U.clone(sourceRecord(sys,src.id));delete rec.history;delete rec.preview;return rec;}),targets:lib(sys).entities,required:lib(sys).map.required,transforms:lib(sys).map.transforms});
   }
   function fieldId(name) { return 'field-' + encodeURIComponent(name).replace(/\./g,'%2E'); }
@@ -702,11 +702,11 @@
   }
   function currentMappingApproval(sys) {
     var v=mappingVersion(sys), store=sys.data && sys.data.mapping;
-    return !!(v && store && store.reviews.some(function(r){return r.version===v.id && r.projectId===sys.id && r.basis===v.basis && r.by===(sys.approvers && sys.approvers.dataOwner) && knownActor(sys,r.by) && r.at;}) && !mappingReasons(sys).length);
+    return !!(v && store && store.reviews.some(function(r){return r.version===v.id && r.projectId===sys.id && r.basis===v.basis && r.by===(AIAE.model.stageApprovers(sys, 'data').dataOwner) && knownActor(sys,r.by) && r.at;}) && !mappingReasons(sys).length);
   }
   function approveMapping(sys, opts) {
     var reason=mappingGuard(sys,opts);if(reason)return {ok:false,reason:reason};
-    if(opts.by!==(sys.approvers && sys.approvers.dataOwner))return {ok:false,reason:'Only the configured Data Owner can approve this version.'};
+    if(opts.by!==(AIAE.model.stageApprovers(sys, 'data').dataOwner))return {ok:false,reason:'Only the configured Data Owner can approve this version.'};
     var reasons=mappingReasons(sys);if(reasons.length)return {ok:false,reason:reasons[0]};
     var v=mappingVersion(sys);mappingStore(sys).reviews.push({projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()});
     artMapping(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:Date.now()});sync(sys);return {ok:true};
@@ -823,9 +823,9 @@
     Object.keys(v.lineage.rules).forEach(function(ref){if(!v.stages.some(function(s){return s.mode==='hold' && s.holdTargets.indexOf(ref)>=0;}))out.push(ref+': retain an explicit no-output hold stage.');});
     var graph=flowGraphReason(v.stages);if(graph)out.push(graph);return out;
   }
-  function currentFlowApproval(sys) { var v=flowVersion(sys), store=sys.data && sys.data.flowContracts;return !!(v && store && !flowReasons(sys).length && store.reviews.some(function(r){return r.projectId===sys.id && r.version===v.id && r.basis===v.basis && r.by===(sys.approvers && sys.approvers.dataOwner) && knownActor(sys,r.by) && r.at;})); }
+  function currentFlowApproval(sys) { var v=flowVersion(sys), store=sys.data && sys.data.flowContracts;return !!(v && store && !flowReasons(sys).length && store.reviews.some(function(r){return r.projectId===sys.id && r.version===v.id && r.basis===v.basis && r.by===(AIAE.model.stageApprovers(sys, 'data').dataOwner) && knownActor(sys,r.by) && r.at;})); }
   function approveFlow(sys,opts) {
-    var reason=flowGuard(sys,opts);if(reason)return {ok:false,reason:reason};if(opts.by!==(sys.approvers && sys.approvers.dataOwner))return {ok:false,reason:'Only the configured Data Owner may approve this flow version.'};
+    var reason=flowGuard(sys,opts);if(reason)return {ok:false,reason:reason};if(opts.by!==(AIAE.model.stageApprovers(sys, 'data').dataOwner))return {ok:false,reason:'Only the configured Data Owner may approve this flow version.'};
     var reasons=flowReasons(sys);if(reasons.length)return {ok:false,reason:reasons[0]};var v=flowVersion(sys);flowStore(sys).reviews.push({projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()});
     artFlow(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:Date.now()});sync(sys);return {ok:true};
   }
@@ -1099,11 +1099,11 @@
   }
   function currentModelApproval(sys) {
     var v=modelVersion(sys),store=sys.data&&sys.data.modelContracts;
-    return !!(v&&store&&!modelReasons(sys).length&&store.reviews.some(function(r){return r.projectId===sys.id&&r.version===v.id&&r.basis===v.basis&&r.by===(sys.approvers&&sys.approvers.dataOwner)&&knownActor(sys,r.by)&&r.at;}));
+    return !!(v&&store&&!modelReasons(sys).length&&store.reviews.some(function(r){return r.projectId===sys.id&&r.version===v.id&&r.basis===v.basis&&r.by===(AIAE.model.stageApprovers(sys, 'data').dataOwner)&&knownActor(sys,r.by)&&r.at;}));
   }
   function approveModel(sys,opts) {
     var reason=modelGuard(sys,opts);if(reason)return {ok:false,reason:reason};
-    if(opts.by!==(sys.approvers&&sys.approvers.dataOwner))return {ok:false,reason:'Only the configured Data Owner may approve this data model version.'};
+    if(opts.by!==(AIAE.model.stageApprovers(sys, 'data').dataOwner))return {ok:false,reason:'Only the configured Data Owner may approve this data model version.'};
     var reasons=modelReasons(sys);if(reasons.length)return {ok:false,reason:reasons[0]};
     var v=modelVersion(sys);modelStore(sys).reviews.push({projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()});
     artModel(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:Date.now()});sync(sys);return {ok:true};
@@ -1335,14 +1335,14 @@
   AIAE.onCheckpoint('data.sources', function (sys) { st(sys); sync(sys); });
   AIAE.onCheckpoint('data.mapping', function (sys, content, market, t) {
     var s = st(sys);
-    var by = sys.approvers && sys.approvers.dataOwner;
+    var by = AIAE.model.stageApprovers(sys, 'data').dataOwner;
     (content.sources || []).forEach(function (x) { s.sources[x.id] = { status: 'confirmed', at: t, by: by }; });
     s.matched = true;
     artMapping(sys, { status: 'draft', at: t });
     sync(sys);
   });
   AIAE.onCheckpoint('data.model', function (sys, content, market, t) {
-    var owner = sys.approvers && sys.approvers.dataOwner;
+    var owner = AIAE.model.stageApprovers(sys, 'data').dataOwner;
     /* Reaching the ER diagram does not approve anything: each design keeps its own exact-version review. */
     if (currentMappingApproval(sys)) artMapping(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 2 * 60e3, at: t });
     if (currentFlowApproval(sys)) artFlow(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 60e3, at: t });
@@ -1352,9 +1352,9 @@
   AIAE.onCheckpoint('data.approved', function (sys, content, market, t) {
     var s = st(sys);
     completeMapping(sys, content, t);
-    mappings(sys, content).forEach(function (m) { if (m.status === 'suggested') setMap(sys, m.id, { status: 'confirmed', by: sys.approvers && sys.approvers.dataOwner, at: t }); });
+    mappings(sys, content).forEach(function (m) { if (m.status === 'suggested') setMap(sys, m.id, { status: 'confirmed', by: AIAE.model.stageApprovers(sys, 'data').dataOwner, at: t }); });
     var g = sys.gates.data || {};
-    var appr = { status: 'approved', approvedBy: g.approvedBy || (sys.approvers && sys.approvers.dataOwner), approvedAt: g.approvedAt || t };
+    var appr = { status: 'approved', approvedBy: g.approvedBy || (AIAE.model.stageApprovers(sys, 'data').dataOwner), approvedAt: g.approvedAt || t };
     /* Each artifact is only marked approved when its own current, exact-version review exists. */
     if (currentMappingApproval(sys)) artMapping(sys, Object.assign({ at: t }, appr));
     if (currentFlowApproval(sys)) artFlow(sys, Object.assign({ at: t }, appr));

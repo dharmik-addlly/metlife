@@ -29,7 +29,7 @@
     return out;
   }
   function personName(id) { var p = AIAE.person(Array.isArray(id) ? id[0] : id); return p ? p.name : 'the Data Owner'; }
-  function dataOwner(ctx) { return personName(ctx.sys.approvers.dataOwner); }
+  function dataOwner(ctx) { return personName(AIAE.model.stageApprovers(ctx.sys, 'context').dataOwner); }
   /* What the intake records for each source: its version, the person accountable for it, and what it may be used for. */
   function sourceVersion(src) { var m = String(src.name || '').match(/v(\d+(?:\.\d+)*)/i); return m ? 'v' + m[1] : 'Not stated'; }
   function sourceUse(src) { return src.permittedUse || 'Design this system only · sample data'; }
@@ -641,9 +641,9 @@
     if (version && (version.areas || []).some(function (a) { return a.pending && (!a.pending.ownerId || !a.pending.action || !clarificationPeople(ctx).some(function (p) { return p.id === a.pending.ownerId; })); })) reasons.push('Pending solution content needs an accountable owner and Next action.');
     if (version && (version.pendingDecisions || []).length) reasons.push('Required decisions remain pending.');
     if (version && !(version.areas || []).every(function (a) { return reviews[a.key] && reviews[a.key].number === version.number; })) reasons.push('Each content area needs a recorded review for this version.');
-    var approver = ctx.sys.approvers && ctx.sys.approvers.dataOwner;
+    var approver = AIAE.model.stageApprovers(ctx.sys, 'context').dataOwner;
     var id = Array.isArray(approver) ? approver[0] : approver;
-    if (!ctx.user || ctx.user.id !== id) reasons.push('Only the configured Data Owner can approve this version.');
+    if (!ctx.user || !AIAE.lifecycle.canApprove(ctx.sys,'context',ctx.user).roleOk) reasons.push('Only a pending assigned approver can approve this version.');
     if (AIAE.lifecycle && AIAE.lifecycle.canApprove) reasons = reasons.concat(AIAE.lifecycle.canApprove(ctx.sys, 'context', ctx.user).reasons || []);
     return reasons;
   }
@@ -680,9 +680,9 @@
     var approval = !reopened && !version.legacy && (c.packageApprovals || {})[version.number] || null;
     var legacyApproved = !reopened && version.legacy && sys.gates && sys.gates.context && sys.gates.context.status === 'approved';
     var approved = !!approval || legacyApproved;
-    var approver = sys.approvers && sys.approvers.dataOwner;
+    var approver = AIAE.model.stageApprovers(sys, 'context').dataOwner;
     var approverId = Array.isArray(approver) ? approver[0] : approver;
-    var actorIsReviewer = !!(ctx.user && ctx.user.id && ctx.user.id === approverId);
+    var actorIsReviewer = !!(ctx.user && AIAE.lifecycle.canApprove(sys,'context',ctx.user).roleOk);
     var blockers = packageApprovalBlockers(ctx, version);
     var allReviewed = (version.areas || []).every(function (a) { return !!reviews[a.key] && reviews[a.key].number === version.number; });
     var canApprove = current && !reopened && !version.legacy && !approved && !blockers.length;
@@ -697,7 +697,7 @@
     var countAnswered = (version.questionnaire && version.questionnaire.questions || []).filter(function (q) { return q.status === 'answered'; }).length;
     var countUnresolved = (version.unknowns || []).length, countHeld = (version.sources || []).filter(sourceHeld).length;
     var baselineReady = !!ui.baselineVerified(sys);
-    var approvalCard = AIAE.preview ? ui.signoffGate(ctx, {id:'context-signoff',tour:'context-gate',code:'G1',title:'Approve the Context Package',approvedTitle:'Context Package approved',intro:'The Data Owner and Business Owner accept the understanding and scope basis before Requirements are generated.',version:version.number || 1,covers:['The business purpose, workflows and agreed scope','The supplied evidence and clarification answers','Pending inputs, their owners and next actions'],checks:[{met:true,label:'Eligible inputs and clarification answers included'},{met:true,label:countUnresolved ? countUnresolved+' pending inputs remain attached to this version':'No unresolved inputs'}],signers:[{id:'dataOwner',role:'Data Owner',personId:sys.approvers.dataOwner,note:'Named source owner'},{id:'businessOwner',role:'Business Owner',personId:sys.approvers.businessOwner,note:'Business / Product Owner'}],requestHint:'Need a correction? Request changes before approving this version.',continueHref:ctx.nav.href('requirements',{sys:sys.id}),continueLabel:'Continue to Requirements',confirmDescription:'Accept the understanding and scope basis for this Context Package version. A material change requires a new version and renewed approval.'}) : null;
+    var approvalCard = AIAE.preview ? ui.signoffGate(ctx, {id:'context-signoff',tour:'context-gate',code:'G1',title:'Approve the Context Package',approvedTitle:'Context Package approved',intro:'The assigned approver accepts the understanding and scope basis before Requirements are generated.',version:version.number || 1,covers:['The business purpose, workflows and agreed scope','The supplied evidence and clarification answers','Pending inputs, their owners and next actions'],checks:[{met:true,label:'Eligible inputs and clarification answers included'},{met:true,label:countUnresolved ? countUnresolved+' pending inputs remain attached to this version':'No unresolved inputs'}],signers:[{id:'dataOwner',role:'Data Owner',personId:AIAE.model.stageApprovers(sys, 'context').dataOwner,note:'Named source owner'},{id:'businessOwner',role:'Business Owner',personId:AIAE.model.stageApprovers(sys, 'context').businessOwner,note:'Business / Product Owner'}],requestHint:'Need a correction? Request changes before approving this version.',continueHref:ctx.nav.href('requirements',{sys:sys.id}),continueLabel:'Continue to Requirements',confirmDescription:'Accept the understanding and scope basis for this Context Package version. A material change requires a new version and renewed approval.'}) : null;
     var signoff = approval ? h`Approved by ${understandingOwner(approval.by)} · ${U.fmtDate(approval.at, sys.market)} · Version ${approval.version}` : legacyApproved && version.reference ? h`Approval recorded · ${sys.gates.context.approvedBy ? understandingOwner(sys.gates.context.approvedBy) : 'the configured Data Owner'}` : legacyApproved ? h`Previous approval record · reviewer ${sys.gates.context.approvedBy ? understandingOwner(sys.gates.context.approvedBy) : 'unknown'} · package content provenance unavailable` : '';
     return h`<div class="p-context-package-page" data-tour="context-package">
       ${reopened ? ui.banner({ tone: 'info', title: 'Reopened export', body: 'This local copy does not change the project or grant approval. Any approval data in the file is an unverified record.' }) : ''}
@@ -708,7 +708,7 @@
       ${page.packageEditing && page.packageBase && page.packageBase.projectId === sys.id && !reopened ? h`${page.packageError ? h`<p role="alert" class="p-context-detail-error">${page.packageError}</p>` : ''}${page.packagePreview ? packagePreview(ctx) : packageEditor(ctx, version)}` : ''}
       <article class="p-context-package-doc" aria-labelledby="ctx-package-title"><header class="p-context-package-doc__cover" data-tour="context-page-intro"><div class="u-pkg-cover__left"><span class="p-context-package-doc__eyebrow">${version.reference ? 'Context Package · Version 1' : version.legacy ? 'Previous package · provenance unknown' : 'Context Package · Version ' + version.number}</span><h2 id="ctx-package-title">${sys.name}</h2><p class="u-pkg-cover__sub">${(version.sources || []).length - countHeld} eligible inputs · ${countHeld} held · ${countAnswered} answered · ${countUnresolved} unresolved</p></div><div class="u-pkg-cover__right"><dl class="ctx-reference-stats"><div><dd>${(version.sources || []).length}</dd><dt>Sources</dt></div><div><dd>${countAnswered}</dd><dt>Answers</dt></div><div><dd>${countUnresolved}</dd><dt>Open items</dt></div></dl><span class="u-badge">${approved ? 'Approved' : 'Draft'}</span></div></header>
         <div class="p-context-package-doc__layout"><nav class="p-context-package-toc" data-tour="context-contents" aria-label="Table of contents"><h2>Contents</h2><ol>${toc}</ol></nav><div class="p-context-package-doc__content">${sections}</div></div>
-        ${approvalCard || h`        <footer class="p-context-package-doc__review u-pkg-footer"><div><strong>${approved ? 'Recorded sign-off' : 'Named review required'}</strong><span>${approved ? signoff : 'Configured Data Owner: ' + understandingOwner(approverId) + '. Review each area and confirm this exact version.'}</span>${!approved && blockers.length ? h`<p class="p-context-package-blockers">${blockers.join(' ')}</p>` : ''}</div><div class="u-pkg-actions" data-tour="context-gate">${!approved && current && !reopened ? ui.button({ label: 'Request review', variant: 'secondary', action: 'ctx-pkg-request-review' }) : ''}${!approved && current && !reopened ? ui.button({ label: 'Request changes', variant: 'secondary', action: 'ctx-pkg-request-changes' }) : ''}${!approved && current && !reopened && !version.legacy ? ui.button({ label: 'Approve Context Package', variant: 'primary', action: 'ctx-pkg-approve', disabled: !canApprove, disabledReason: blockers.join(' ') }) : ''}${approved && current && !reopened ? ui.button({ label: 'Review repository baseline', variant: 'primary', href: '#p-context-baseline' }) : ''}${approved && current && !reopened && baselineReady ? ui.button({ label: 'Continue to Requirements', variant: 'secondary', href: ctx.nav.stageHref(sys, 'requirements') }) : ''}</div></footer>`}
+        ${approvalCard || h`        <footer class="p-context-package-doc__review u-pkg-footer"><div><strong>${approved ? 'Recorded sign-off' : 'Named review required'}</strong><span>${approved ? signoff : 'Assigned approvers: ' + Array.from(new Set(AIAE.GATES.context.roles.flatMap(function(role){return AIAE.model.approverIds(sys,role,'context');}))).map(understandingOwner).join(', ') + '. Review each area and confirm this exact version.'}</span>${!approved && blockers.length ? h`<p class="p-context-package-blockers">${blockers.join(' ')}</p>` : ''}</div><div class="u-pkg-actions" data-tour="context-gate">${!approved && current && !reopened ? ui.button({ label: 'Request review', variant: 'secondary', action: 'ctx-pkg-request-review' }) : ''}${!approved && current && !reopened ? ui.button({ label: 'Request changes', variant: 'secondary', action: 'ctx-pkg-request-changes' }) : ''}${!approved && current && !reopened && !version.legacy ? ui.button({ label: 'Approve Context Package', variant: 'primary', action: 'ctx-pkg-approve', disabled: !canApprove, disabledReason: blockers.join(' ') }) : ''}${approved && current && !reopened ? ui.button({ label: 'Review repository baseline', variant: 'primary', href: '#p-context-baseline' }) : ''}${approved && current && !reopened && baselineReady ? ui.button({ label: 'Continue to Requirements', variant: 'secondary', href: ctx.nav.stageHref(sys, 'requirements') }) : ''}</div></footer>`}
       </article>${approved && current && !reopened ? baselineBlock(ctx) : ''}
     </div>`;
   }
@@ -977,7 +977,7 @@
       body: h`<div class="p-context-readerbody"><div class="p-context-readermeta">${ui.tag({ kind: 'ai', label: 'Drafted by AIAE' })}${ui.tag({ label: 'Sample data', icon: 'flask' })}<span class="u-subtle">Built from</span>${def.builtFrom.map(function (b) { return ui.tag({ label: b }); })}</div>
         ${rec.diff ? ui.banner({ tone: 'ai', title: 'Updated', body: rec.diff }) : ''}
         ${docBody(ctx, def)}
-        <p class="p-context-readerfoot">${ui.personChip(ctx.sys.approvers[role], role, { size: 20 })}</p></div>`,
+        <p class="p-context-readerfoot">${ui.personChip(AIAE.model.stageApprovers(ctx.sys, 'context')[role], role, { size: 20 })}</p></div>`,
       secondary: 'Close', primary: rec.reviewed ? null : { label: 'Mark reviewed', icon: 'check' },
       onPrimary: function () { markReviewed(ctx, id); return true; }
     });
@@ -1036,7 +1036,7 @@
       <p class="p-context-doc__purpose">${d.purpose}</p>
       <div class="p-context-doc__built"><span class="u-subtle">Built from</span>${d.builtFrom.map(function (b) { return ui.tag({ label: b, icon: 'file-text' }); })}</div>
       ${rec.diff ? h`<p class="p-context-doc__diff">${ui.icon('sparkles', { size: 14 })}<span>${rec.diff}</span></p>` : ''}
-      <div class="p-context-doc__who">${ui.personChip(ctx.sys.approvers[role], role, { size: 20 })}</div>
+      <div class="p-context-doc__who">${ui.personChip(AIAE.model.stageApprovers(ctx.sys, 'context')[role], role, { size: 20 })}</div>
       <footer class="p-context-doc__foot">${ui.button({ label: 'Open', variant: 'secondary', size: 'sm', icon: 'eye', action: 'ctx-open-doc', data: { doc: d.id }, tour: selected ? 'doc-viewer' : null })}${rec.reviewed || gateApproved ? '' : ui.button({ label: 'Mark reviewed', variant: 'tertiary', size: 'sm', icon: 'check', action: 'ctx-review-doc', data: { doc: d.id } })}${gateApproved ? '' : ui.button({ label: 'Ask AIAE to change', variant: 'tertiary', size: 'sm', icon: 'sparkles', action: 'ctx-change-doc', data: { doc: d.id } })}</footer>
     </article>`;
   }
@@ -1189,7 +1189,7 @@
         });
       },
       'ctx-pkg-request-review': function (ctx) {
-        var version = latestPackage(ctx), approver = ctx.sys.approvers && ctx.sys.approvers.dataOwner;
+        var version = latestPackage(ctx), approver = AIAE.model.stageApprovers(ctx.sys, 'context').dataOwner;
         var id = Array.isArray(approver) ? approver[0] : approver;
         if (!version || currentPackage(ctx).number !== version.number || page.packageReopened || !id || !AIAE.person(id)) return;
         commitSys(ctx, 'Request Context Package review', function (sys) { sys.context.packageReviewRequest = { version: version.number, by: ctx.user && ctx.user.id || null, to: id, at: Date.now() }; });
@@ -1353,16 +1353,16 @@
           var result;
           commitSys(ctx, 'Approve Context Package version ' + version.number, function (sys) {
             var latest = (sys.context.packageVersions || [])[sys.context.packageVersions.length - 1];
-            var reviewer = sys.approvers && sys.approvers.dataOwner;
+            var reviewer = AIAE.model.stageApprovers(sys, 'context').dataOwner;
             var reviewerId = Array.isArray(reviewer) ? reviewer[0] : reviewer;
             var reviews = sys.context.packageReviews || {};
-            if (!latest || latest.number !== version.number || latest.projectId !== sys.id || !ctx.user || ctx.user.id !== reviewerId || sys.gates.context.status === 'approved' || K().packageReadiness(sys, C(ctx)).length || JSON.stringify(latest.basis) !== JSON.stringify(K().packageBasis(sys)) || !latest.areas.every(function (a) { return reviews[a.key] && reviews[a.key].number === latest.number && (!a.pending || a.pending.ownerId && a.pending.action); }) || (latest.pendingDecisions || []).length) return;
+            if (!latest || latest.number !== version.number || latest.projectId !== sys.id || !ctx.user || !AIAE.lifecycle.canApprove(sys,'context',ctx.user).roleOk || sys.gates.context.status === 'approved' || K().packageReadiness(sys, C(ctx)).length || JSON.stringify(latest.basis) !== JSON.stringify(K().packageBasis(sys)) || !latest.areas.every(function (a) { return reviews[a.key] && reviews[a.key].number === latest.number && (!a.pending || a.pending.ownerId && a.pending.action); }) || (latest.pendingDecisions || []).length) return;
             if (!AIAE.lifecycle || !AIAE.lifecycle.approve) return;
-            result = AIAE.lifecycle.approve(sys, 'context', { by: ctx.user.id, role: 'dataOwner', packageVersion: version.number, requestOthers: false });
+            result = AIAE.lifecycle.approve(sys, 'context', { by: ctx.user.id, role: AIAE.lifecycle.canApprove(sys,'context',ctx.user).role, packageVersion: version.number, requestOthers: false });
             if (!result || !result.ok || !result.approved) return;
             var at = sys.gates.context.approvedAt;
             if (sys.gates.context.signoffs && sys.gates.context.signoffs.dataOwner) sys.gates.context.signoffs.dataOwner.version = version.number;
-            var record = { version: version.number, by: ctx.user.id, at: at, role: 'dataOwner',
+            var record = { version: version.number, by: ctx.user.id, at: at, role: sys.gates.context.role, signoffs: U.clone(sys.gates.context.signoffs),
               content: U.clone(version), sources: U.clone(version.sources), questionnaire: U.clone(version.questionnaire),
               reviews: U.clone(sys.context.packageReviews || {}) };
             if (!sys.context.packageApprovals) sys.context.packageApprovals = {};
@@ -1370,7 +1370,8 @@
             sys.context.approval = U.clone(record);
             if (AIAE.CHECKPOINTS && sys.checkpoint && AIAE.CHECKPOINTS.indexOf(sys.checkpoint) < AIAE.CHECKPOINTS.indexOf('context.approved')) sys.checkpoint = 'context.approved';
           });
-          if (!result || !result.ok || !result.approved) { ui().toast({ tone: 'warning', text: result && result.reason || 'Only the named Data Owner can approve the ready version.' }); return false; }
+          if (result && result.ok && !result.approved) { ui().toast({tone:'success',text:'Your decision is recorded. Waiting for the remaining assigned approvers.'}); return true; }
+          if (!result || !result.ok || !result.approved) { ui().toast({ tone: 'warning', text: result && result.reason || 'Only the pending assigned approvers can approve the ready version.' }); return false; }
           ui().toast({ tone: 'success', title: 'Context Package version ' + version.number + ' approved', text: 'Next: review the repository baseline before Requirements.' });
           return true;
         });

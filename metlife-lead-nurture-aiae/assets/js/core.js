@@ -165,8 +165,8 @@
   AIAE.aiaeStages = function () { return AIAE.stages.slice(0, AIAE.stages.findIndex(function (st) { return st.key === 'test'; }) + 1); };
   AIAE.PAGES = {
     index: { title: 'Sign in', views: [{ key: 'sign-in', label: 'Sign in' }] },
-    systems: { title: 'Lead nurturing systems' },
-    'new-system': { title: 'New lead nurturing system', steps: [{ key: 'start', label: 'Inputs' }, { key: 'people', label: 'Approvers' }, { key: 'repository', label: 'Repository' }] },
+    systems: { title: 'Lead Management Systems' },
+    'new-system': { title: 'New lead management system', steps: [{ key: 'start', label: 'Inputs' }, { key: 'people', label: 'Approvers' }, { key: 'repository', label: 'Repository' }] },
     system: { title: 'System overview', views: [{ key: 'overview', label: 'Overview' }, { key: 'settings', label: 'Settings' }] },
     workspace: { title: 'Workspace settings' },
     approvals: { title: 'Approvals' },
@@ -195,17 +195,17 @@
     acceptance: [['evidenceReviewed', 90, 'Evidence and UAT results reviewed']]
   };
   AIAE.GATES = {
-    context: { label: 'Context package', roles: ['dataOwner'], stage: 'context' },
+    context: { label: 'Context package', roles: ['dataOwner', 'businessOwner'], stage: 'context' },
     repoBaseline: { label: 'Repository baseline', roles: ['prReviewer', 'techLead'], stage: 'context', substage: true, page: 'context' },
     /* v2.2 02: business scope and technical feasibility are independent decisions. */
     requirements: { label: 'Requirements', roles: ['businessOwner', 'techLead'], stage: 'requirements' },
-    data: { label: 'Data design', roles: ['businessOwner', 'dataOwner'], stage: 'data' },
+    data: { label: 'Data design', roles: ['businessOwner', 'dataOwner', 'techLead'], stage: 'data' },
     /* Flow stage 6: after the database design is agreed, the QA Lead approves the cases and expected results and the Business Owner confirms the outcomes. Locks the cases. */
     testCases: { label: 'Test and UAT cases', roles: ['qaLead', 'businessOwner'], stage: 'data', substage: true, closesStage: true, page: 'data' },
     design: { label: 'Design', roles: ['designReviewers'], stage: 'design' },
     /* v2.2 04c: MetLife registration and the ARB decision on the versioned SAD. Holds the Design stage open and blocks Plan. */
     arb: { label: 'Registration and ARB', roles: ['governanceOwner'], stage: 'design', substage: true, page: 'design' },
-    plan: { label: 'Build plan', roles: ['designReviewers'], stage: 'plan' },
+    plan: { label: 'Build plan', roles: ['businessOwner', 'techLead', 'designReviewers'], stage: 'plan' },
     budget: { label: 'Retired budget record', roles: [], stage: 'plan', retired: true, substage: true },
     /* v2.2 06b/06c: the deployed prototype preview (a container build) is accepted by the Business Product Owner before coding. */
     preview: { label: 'Deployed prototype', roles: ['businessOwner'], stage: 'design', substage: true, page: 'design' },
@@ -254,13 +254,13 @@
     var st = AIAE.stageByPage(pageKey);
     var views = st ? st.views : ((AIAE.PAGES[pageKey] || {}).views || (AIAE.PAGES[pageKey] || {}).steps || []);
     var v = views.filter(function (x) { return x.key === viewKey; })[0];
-    var title = v ? v.label : (st ? AIAE.stageLabel(st, sys && sys.market) : ((AIAE.PAGES[pageKey] || {}).title || 'AIAE Lead Nurturing'));
+    var title = v ? v.label : (st ? AIAE.stageLabel(st, sys && sys.market) : ((AIAE.PAGES[pageKey] || {}).title || 'AIAE Lead Management'));
     return title;
   };
   AIAE.documentTitle = function (pageKey, viewKey, sys) {
     var parts = [AIAE.routeTitle(pageKey, viewKey, sys)];
     if (sys && sys.shortName) parts.push(sys.shortName);
-    parts.push(pageKey === 'index' || pageKey === 'systems' || pageKey === 'new-system' || (pageKey === 'context' && (viewKey === 'conversation' || viewKey === 'analysis' || viewKey === 'package')) ? 'AIAE Lead Management' : 'AIAE Lead Nurturing');
+    parts.push(pageKey === 'index' || pageKey === 'systems' || pageKey === 'new-system' || (pageKey === 'context' && (viewKey === 'conversation' || viewKey === 'analysis' || viewKey === 'package')) ? 'AIAE Lead Management' : 'AIAE Lead Management');
     return parts.join(' · ');
   };
 
@@ -779,6 +779,8 @@
    * (the tour uses this to run page actions). */
   function runAction(name, el, ev) {
     var sampleInteraction = (currentPageKey==='prototype'&&['pp-go','pp-lead','pp-handoff','proto-switch-screen'].indexOf(name)!==-1)
+      || (currentPageKey==='index'&&['p-index-account','p-index-retry'].indexOf(name)!==-1)
+      || (currentPageKey==='new-system'&&['wz-pat-demo','wz-finish','wz-approval-config'].indexOf(name)!==-1)
       || (currentPageKey==='design'&&['design-request-changes','review-resolve'].indexOf(name)!==-1)
       || (currentPageKey==='data'&&name==='data-demo-review-confirm')
       || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen'].indexOf(name)!==-1)
@@ -823,7 +825,10 @@
     ev.preventDefault();
     var name = form.getAttribute('data-form');
     var sampleForm = (currentPageKey==='prototype'&&['pp-signup','pp-prefs'].indexOf(name)!==-1)
-      || (currentPageKey==='design'&&['design-add-comment','design-ai-limits'].indexOf(name)!==-1)
+      || (currentPageKey==='index'&&name==='p-index-sign-in')
+      || (currentPageKey==='system'&&name==='p-system-people')
+      || (currentPageKey==='new-system'&&name==='wz-pat-connect')
+      || (currentPageKey==='design'&&name==='design-add-comment')
       || (currentPageKey==='requirements'&&name==='req-answer-text')
       || (currentPageKey==='context'&&name==='ctx-clarifications');
     if (AIAE.preview && !sampleForm) return;
@@ -1037,7 +1042,7 @@
     })}</nav>` : '';
     var title = AIAE.routeTitle(ctx.pageKey, ctx.view, ctx.sys);
     app.innerHTML = String(html`<div class="s-fallback">
-      <header class="s-fallback__bar"><strong>AIAE Lead Nurturing</strong>${ctx.sys ? html`<span class="s-fallback__sys">${ctx.sys.name}</span>` : ''}</header>
+      <header class="s-fallback__bar"><strong>AIAE Lead Management</strong>${ctx.sys ? html`<span class="s-fallback__sys">${ctx.sys.name}</span>` : ''}</header>
       <main id="main" class="s-fallback__main" tabindex="-1">
         <h1>${title}</h1>${tabs}
         <div class="s-fallback__view" data-view="${ctx.view || ''}">${AIAE.util.raw(String(body === undefined || body === null ? '' : body))}</div>
@@ -1239,7 +1244,7 @@
         if (!targetSystem || outsideWorkspace) {
           state.session.flash = {
             tone: 'info',
-            text: outsideWorkspace ? 'That system is not in your assigned workspace.' : resolved ? 'That lead nurturing system is not in this demo yet. Choose one below or create it.' : 'Choose a lead nurturing system to continue.'
+            text: outsideWorkspace ? 'That system is not in your assigned workspace.' : resolved ? 'That lead management system is not in this demo yet. Choose one below or create it.' : 'Choose a lead management system to continue.'
           };
           persist();
           suppressRerender -= 1;

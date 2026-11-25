@@ -47,7 +47,7 @@
   function greet(stageKey, body) {
     return function (ctx) {
       var s = sys(ctx);
-      if (!s) return 'Hi, I\'m AIAE. Open a lead nurturing system and I can answer questions about it.';
+      if (!s) return 'Hi, I\'m AIAE. Open a lead management system and I can answer questions about it.';
       var i = info(ctx, stageKey);
       if (i && i.status === 'locked') {
         return 'This stage is locked for now. ' + ((i.blockers && i.blockers[0]) || '') + ' I can explain what happens here and what you will need to check.';
@@ -66,7 +66,7 @@
       keywords: ['what next', 'what\'s next', 'next step', 'what should i do', 'what do i do', 'where do i start'],
       reply: function (ctx) {
         var n = next(ctx);
-        if (!n) return 'Open a lead nurturing system and I can tell you the next step.';
+        if (!n) return 'Open a lead management system and I can tell you the next step.';
         return { text: 'Your next step for {system}: ' + n.label + '. ' + (n.humanOwned ? 'A person owns this step' + (n.ownerRoleLabel ? ' (' + n.ownerRoleLabel + ')' : '') + '.' : 'AIAE can do this step.'), links: nextLink(ctx) ? [nextLink(ctx)] : [] };
       }
     },
@@ -84,7 +84,7 @@
       keywords: ['progress', 'how far', 'percent', '% ', 'complete', 'how long'],
       reply: function (ctx) {
         var s = sys(ctx);
-        if (!s) return 'Open a lead nurturing system to see its progress.';
+        if (!s) return 'Open a lead management system to see its progress.';
         var key = ctx.stage;
         var i = key && key !== 'monitor' ? info(ctx, key) : null;
         var stagePart = i && typeof i.pct === 'number' ? label(ctx, key) + ' is at ' + i.pct + '%. ' : '';
@@ -278,9 +278,9 @@
       }),
       chips: ['What will the system do?', 'What do you need from me?', 'How are the tests written?', 'What happens after approval?'],
       intents: [
-        { keywords: ['will the system do', 'capabilit', 'feature'], reply: 'Each capability follows the lead flow: capture, consent check, journey routing, nurture messages, the priority score and the advisor handoff. Every one traces to an approved requirement.' },
+        { keywords: ['will the system do', 'capabilit', 'feature'], reply: 'Each capability follows the lead flow: capture, consent check, journey routing, messages from the lead management system, the priority score and the advisor handoff. Every one traces to an approved requirement.' },
         { keywords: ['need from me', 'needs from you', 'waiting for'], reply: 'The "Needs from you" list shows decisions or files the plan is waiting for, such as approved message templates. Each item says who it is waiting for.' },
-        { keywords: ['test', 'scenario', 'given'], reply: 'Each test is a situation and an expected result: Given a lead with no opt-in, When the nurture runs, Then no message is sent. Tests run on sample data in the sandbox.' },
+        { keywords: ['test', 'scenario', 'given'], reply: 'Each test is a situation and an expected result: Given a lead with no opt-in, When the lead management system runs, Then no message is sent. Tests run on sample data in the sandbox.' },
         { keywords: ['after approv', 'then what', 'happens next'], reply: 'Approving the Build plan confirms delivery coverage against the locked test cases. Continue to Build readiness. Coding waits for current preview and access checks; it does not start on Plan approval.' }
       ]
     },

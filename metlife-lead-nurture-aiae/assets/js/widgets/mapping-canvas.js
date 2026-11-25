@@ -295,7 +295,7 @@
     var lanes = h`<div class="p-data-map-lanes" aria-hidden="true">
       <span class="p-data-map-lane" style="--x:${L.X.src}px;--w:${G.srcW}px">${icon('database', { size: 14 })}Sources<span class="p-data-map-lane__n">${toArr(data.nodes).length}</span></span>
       <span class="p-data-map-lane" style="--x:${L.X.tr}px;--w:${G.trW}px">${icon('workflow', { size: 14 })}Conversion rules<span class="p-data-map-lane__n">${toArr(data.transforms).length}</span></span>
-      <span class="p-data-map-lane" style="--x:${L.X.tg}px;--w:${G.tgW}px">${icon('table', { size: 14 })}Lead nurturing data model<span class="p-data-map-lane__n">${toArr(data.targets).length}</span></span>
+      <span class="p-data-map-lane" style="--x:${L.X.tg}px;--w:${G.tgW}px">${icon('table', { size: 14 })}Lead Management System data model<span class="p-data-map-lane__n">${toArr(data.targets).length}</span></span>
     </div>`;
     var world = h`${lanes}${raw(edgesSvg(segs, sel, data.dim, L))}
       ${toArr(data.transforms).map(function (t) { return L.pos.transforms[t.id] ? transformNode(t, L.pos.transforms[t.id], sel, edges) : ''; })}

@@ -48,7 +48,7 @@
     return i <= 0 ? (sys.createdAt || null) : (gate(sys, order[i - 1]).approvedAt || null);
   }
   function stageName(sys, key) { var st = AIAE.stage(key); return st ? AIAE.stageLabel(st, sys.market) : key; }
-  function space(sys) { var m = AIAE.market(sys.market) || {}; return 'Lead Nurturing · ' + (m.name || 'India'); }
+  function space(sys) { var m = AIAE.market(sys.market) || {}; return 'Lead Management System · ' + (m.name || 'India'); }
   function url(sys, id) {
     var r = sys.repo || {};
     return 'https://dev.azure.com/' + (r.org || 'pnbmetlife-aiae') + '/' + encodeURIComponent(space(sys)) + '/_workitems/edit/' + id;
@@ -317,7 +317,7 @@
   /* A sample pull request link in the same Azure DevOps project. Nothing here calls Azure. */
   function prUrl(sys, n) {
     var r = sys.repo || {};
-    return 'https://dev.azure.com/' + (r.org || 'pnbmetlife-aiae') + '/' + encodeURIComponent(r.project || 'Lead Nurturing') + '/_git/' + (r.name || sys.id) + '/pullrequest/' + n;
+    return 'https://dev.azure.com/' + (r.org || 'pnbmetlife-aiae') + '/' + encodeURIComponent(r.project || 'Lead Management System') + '/_git/' + (r.name || sys.id) + '/pullrequest/' + n;
   }
 
   AIAE.boards = {

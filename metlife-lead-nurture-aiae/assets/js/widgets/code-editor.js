@@ -113,7 +113,7 @@
     var files = opts.readOnly ? suppliedFiles(opts.files) : copyFiles(ctx);
     var list = pathsOf(files);
     if (!list.length) {
-      ui().toast({ tone: 'info', text: 'There is no editable code for this lead nurturing system yet.' });
+      ui().toast({ tone: 'info', text: 'There is no editable code for this lead management system yet.' });
       return null;
     }
     var S = {

@@ -680,7 +680,7 @@
       <p class="s-exsec__label">Documents you added</p>
       ${docRows.length ? h`<ul class="s-exlist">${docRows}</ul>` : h`<p class="s-exempty">No documents yet. ${raw('<a href="' + U.esc(href('context', { sys: sys.id, view: 'analysis' })) + '">Add your starting documents</a>')}</p>`}
       ${qs.length ? h`<p class="s-exsec__label">Your answers</p><ul class="s-exlist">${exRow({ icon: 'message', title: answered + ' of ' + qs.length + ' questions answered', href: href('context', { sys: sys.id, view: 'questions' }) })}</ul>` : ''}
-      ${setup.length ? h`<p class="s-exsec__label">Lead nurturing setup</p><ul class="s-exlist">${setup}</ul>` : ''}`;
+      ${setup.length ? h`<p class="s-exsec__label">Lead Management System setup</p><ul class="s-exlist">${setup}</ul>` : ''}`;
     /* Created by AIAE */
     var arts = arr(sys.artifacts).slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
     var have = {};
@@ -1312,7 +1312,7 @@
     return [
       { label: 'Sign in with MetLife SSO', ok: !!s.signedIn, detail: 'Your MetLife account. No separate password.' },
       { label: 'Open your assigned region', ok: !!s.signedIn && !!s.workspaceId, detail: 'Fixed by this deployment and your Entra ID group.' },
-      { label: 'Create your first lead nurturing system', ok: !!sys, detail: 'Pick a type, add what you have and connect a repository.', href: href('new-system', { step: 'start' }) },
+      { label: 'Create your first lead management system', ok: !!sys, detail: 'Pick a type, add what you have and connect a repository.', href: href('new-system', { step: 'start' }) },
       { label: 'Check what AIAE understood from your documents', ok: ms('context', 'analysisDone'), detail: 'Source-linked facts, conflicts and what is still missing.', href: sys ? href('context', { sys: sys.id, view: 'analysis' }) : null },
       { label: "Answer AIAE's questions", ok: ms('context', 'questionsResolved'), detail: 'One question at a time; skip anything you are unsure about.', href: sys ? href('context', { sys: sys.id, view: 'questions' }) : null },
       { label: 'Get your first approval', ok: anyGate, detail: 'A named person approves required gates in the decision bar.', href: sys ? nav().systemHref(sys, { view: 'overview' }) : null }
@@ -1575,7 +1575,7 @@
       sectionsHtml = h`<div class="u-prev-doc-body">
         <section class="u-prev-sec">
           <h3 class="u-prev-sec__title">01. Context Summary</h3>
-          <p class="u-prev-sec__body">Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.</p>
+          <p class="u-prev-sec__body">The lead management system follows up with consented web and campaign leads using approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.</p>
         </section>
         <section class="u-prev-sec">
           <h3 class="u-prev-sec__title">02. Lead Journey Map &amp; Controls</h3>
@@ -1610,7 +1610,7 @@
           <div class="u-prev-trace">
             <span class="u-trace-title">Synthesised from source inputs:</span>
             <div class="u-trace-chips">
-              <span class="u-trace-chip">${ui.icon("file-text", { size: 12 })} Lead nurturing BRD v1.0</span>
+              <span class="u-trace-chip">${ui.icon("file-text", { size: 12 })} Lead Management System BRD v1.0</span>
               <span class="u-trace-chip">${ui.icon("table", { size: 12 })} Workflows sheet v3</span>
               <span class="u-trace-chip">${ui.icon("shield", { size: 12 })} Consent rules</span>
               <span class="u-trace-chip">${ui.icon("message", { size: 12 })} 9 Clarification answers</span>

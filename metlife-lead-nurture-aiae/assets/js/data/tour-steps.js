@@ -29,10 +29,10 @@
     },
     {
       id: 'T01', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'index', params: { view: 'sign-in', firstrun: '1' },
-      highlight: 'sso-button', title: 'Sign in: use the Microsoft SSO example',
-      narration: 'Use the Microsoft SSO demo button to enter the selected workspace as the sample persona. The screen simulates sign-in and does not authenticate with MetLife.',
+      highlight: 'sign-in-form', title: 'Sign in with your email and password',
+      narration: 'The demo email address and password are already filled in. Select Sign in to open your workspace. Use Switch demo account if you want to explore with another sample user.',
       notes: ['States to show: signing in, simulated missing access, session expired.', 'The standard sample sign-in selects the {market} workspace. Other market workspaces remain available.'],
-      feedback: ['P2 SSO sign-in', 'R3 Go straight into a sample workspace']
+      feedback: ['Email and password sign-in', 'R3 Go straight into a sample workspace']
     },
     {
       id: 'T02', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
@@ -74,7 +74,7 @@
       highlight: 'system-card', title: '{market} lead-management POC project card',
       narration: 'The project card shows the current stage, sample progress or business outcomes, and the next action. {persona} can open the project for details.',
       notes: ['Outcome figures and illustrative trends are sample data.'],
-      feedback: ['P3 Lead nurturing systems with descriptive names']
+      feedback: ['P3 Lead Management Systems with descriptive names']
     },
 
     /* ---------------------------------------------------------------- 3. Create the system */
@@ -93,12 +93,12 @@
     {
       id: 'T10I', chapter: 'Create the system', track: FULL, oldScreens: [], page: 'new-system', params: { step: 'people', ws: JP }, intro: true,
       highlight: 'setup-page-intro', title: 'People: assign review responsibilities',
-      narration: 'This tab identifies who is responsible for decisions and follow-up. Assign the appropriate reviewers and contacts so later work has a named person to consult or approve it.', notes: [], feedback: []
+      narration: 'Choose one default approver for all stages. Expand an individual stage when it needs a different or additional approver. Stage assignments apply only to that stage; every required review still needs a recorded decision.', notes: [], feedback: []
     },
     {
       id: 'T10', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'people', ws: JP },
-      highlight: 'approvers', title: 'Choose the reviewers and contacts',
-      narration: 'Choose the people responsible for business, data, design, security and development reviews, together with the handover contact. Assigning a person establishes responsibility; it does not record their approval.',
+      highlight: 'approvers', title: 'Choose the default and stage approvers',
+      narration: 'Select the person who can approve every stage by default. Keep the stage sections collapsed to use that person throughout, or expand a stage to assign different or additional reviewers. Assigning a person does not record an approval.',
       notes: ['Selecting a person assigns responsibility; it does not record approval.', 'Required reviews hold affected work until the named person decides.'],
       feedback: ['P5 Named approvers']
     },
@@ -109,8 +109,8 @@
     },
     {
       id: 'T11', chapter: 'Create the system', track: FULL, oldScreens: [4], page: 'new-system', params: { step: 'repository', ws: JP },
-      highlight: 'repo-card', title: 'Review the repository settings',
-      narration: 'Check the proposed Azure Repos details and branch settings. This setup example simulates authorization and connection; no Azure request is made. A later baseline review is separate from entering these settings.',
+      highlight: 'repo-card', title: 'Connect GitHub with a personal access token',
+      narration: 'Review the GitHub organization, repository and branch settings. Use a Personal Access Token to connect; Use demo token fills an example for this walkthrough. Select Connect GitHub, then Continue, or choose Connect later. The repository baseline still needs its own human review.',
       notes: ['The selected {market} workspace has dedicated repository settings.', '{persona} can connect later; required baseline review remains pending.'],
       feedback: ['R3 Keep the code repository step']
     },
@@ -229,8 +229,8 @@
     {
       id: 'T22C', chapter: 'Build the context', track: FULL, oldScreens: [], page: 'context', params: { sys: 'jp-newsletter', ws: JP, view: 'package', at: 'context.approved' },
       highlight: 'repo-baseline', title: 'Record the repository baseline',
-      narration: 'For this {market} project, record the exact repository reference and human-reviewed evidence for read access, the working branch, main-branch protection and configured reviewers. The named Repository Owner and Technical Lead each sign the current version.',
-      notes: ['Use sample connection stores local configuration; it does not test remote access.', 'The first sign-off waits for the other reviewer. Continue to Requirements appears after both sign the current baseline.'],
+      narration: 'For this {market} project, record the exact repository reference and human-reviewed evidence for read access, the working branch, main-branch protection and configured reviewers. Each assigned person signs the current version once, including when one person covers both roles.',
+      notes: ['Use sample connection stores local configuration; it does not test remote access.', 'Continue to Requirements appears after every assigned person signs the current baseline. One default approver can complete the decision.'],
       feedback: ['P23 Code review', 'R2 Card-based system home']
     },
 
@@ -256,8 +256,8 @@
     },
     {
       id: 'T25', chapter: 'System home & approvals', track: FULL, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved'),
-      highlight: 'story-timeline', title: 'The story so far',
-      narration: 'A timeline of what happened: documents added, AIAE\'s understanding, the conversation, the context package and the approval.',
+      highlight: 'story-timeline', title: 'The progress so far',
+      narration: 'Follow progress through Context, Requirements, Data, Design, Plan, Build and Test. A green check marks a completed stage, and Now identifies the next unfinished stage. After Context is complete, Requirements comes next.',
       notes: [],
       feedback: ['R2 Show the story stage by stage']
     },
@@ -283,7 +283,7 @@
     {
       id: 'T30', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.approved'),
       highlight: 'decision-bar', title: 'Approve the requirements version',
-      narration: 'The Business Owner and Technical Owner each review the same requirements version. Check the scope and outstanding review items before approving. Request changes if the rules or acceptance checks need revision; both decisions are required to continue to Sources and mapping.',
+      narration: 'Each assigned approver reviews the same requirements version once. One default approver can complete the decision unless additional people are assigned to Requirements. Check scope and outstanding review items, then approve or request changes before continuing to Sources and mapping.',
       notes: ['This is a human decision, not an AIAE approval.'],
       feedback: ['P5 Named approvers']
     },
@@ -419,7 +419,7 @@
     {
       id: 'T30B', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
       highlight: 'cases-decision', title: 'Two named decisions for one version',
-      narration: 'Review the approval scope and checks for this Test Specification. The QA Lead and Business Owner each approve the exact case-set version. Both decisions lock its expected results and allow the workflow to continue to Design.',
+      narration: 'Review the approval scope and checks for this Test Specification. Each assigned approver reviews the exact case-set version once. One default approver can complete the decision unless additional people are assigned to Data. Once every required person approves, the expected results are locked and the workflow can continue to Design.',
       notes: [],
       feedback: ['Flow stage 6 · QA Lead gate']
     },
@@ -452,14 +452,7 @@
     {
       id: 'T43BI', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', intro: true, params: hero('architecture', 'design.done', { kind: 'ai' }),
       highlight: 'arch-canvas', title: 'AI architecture: models, orchestration and controls',
-      narration: 'Follow the proposed AI components and their connections to understand where models, retrieval and orchestration fit. Review the safety and tracing controls around them, then check the operating limits below.', notes: [], feedback: []
-    },
-    {
-      id: 'T43B', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', { kind: 'ai' }),
-      highlight: 'ai-limits', title: 'AI limits: define the operating boundaries',
-      narration: 'Review the model routes, usage limits and connection settings in this section. Record the approved endpoints and permitted inputs, then include these choices in the architecture review.',
-      notes: [],
-      feedback: ['v2.2 04b AI limits', 'P16 Coverage-gated approval']
+      narration: 'Follow the proposed AI components and their connections to understand where models, retrieval and orchestration fit. Review the guardrails and tracing controls around them, then check the access request notes before confirming the architecture review.', notes: [], feedback: []
     },
     {
       id: 'T43AB', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', { kind: 'ai', support: 'access' }),
@@ -471,7 +464,7 @@
     {
       id: 'T43AR', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {kind:'ai'}),
       highlight: 'architecture-review', title: 'Architecture review: confirm the reviewed proposal',
-      narration: 'Confirm that the system, infrastructure and AI architecture, access requirements and AI limits have been reviewed. Mark architecture reviewed records this review for the version and allows the prototype review to follow. The Plan and prototype approvals remain separate decisions.', notes: [], feedback: []
+      narration: 'Confirm that the system architecture, infrastructure architecture, AI architecture and access requirements have been reviewed. Mark architecture reviewed records this review for the version and allows the prototype review to follow. The Plan and prototype approvals remain separate decisions.', notes: [], feedback: []
     },
     {
       id: 'T40I', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', intro: true, params: hero('prototype', 'design.done'),
@@ -516,7 +509,7 @@
     {
       id: 'T43E', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
       highlight: 'design-gate', title: 'Design sign-off: approve the reviewed version',
-      narration: 'The Business Owner and Technical Owner approve this prototype version after reviewing the screens, requirement coverage and comments. Check what the approval covers, then use each named approval action or request changes.',
+      narration: 'The assigned approvers review this prototype version, its screens, requirement coverage and comments. One default approver can complete the decision. When additional reviewers are assigned, each person approves once. Check the scope, then approve or request changes.',
       notes: [],
       feedback: ['v2.2 04c ARB']
     },
@@ -555,7 +548,7 @@
     {
       id: 'T47A', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', params: hero('tests', 'plan.review'),
       highlight: 'plan-review-preview', title: 'Plan review: approve the agreed work',
-      narration: 'Review the Build plan scope and its prerequisite checks. The Business Owner and Technical Owner each approve the same version. Request changes if tasks, dependencies or coverage need revision. Both approvals allow the workflow to continue to Build.', notes: [], feedback: []
+      narration: 'Review the Build plan scope and its prerequisite checks. Each assigned person approves the same version once. A single default approver is sufficient unless additional reviewers are configured for Plan. Request changes if tasks, dependencies or coverage need revision.', notes: [], feedback: []
     },
 
     {
@@ -617,7 +610,7 @@
     {
       id: 'T52F', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'review' }),
       highlight: 'ai-review', title: 'Independent review: assess the corrected version',
-      narration: 'The Technical Owner and QA Lead review the corrected candidate, prior finding and development checks. Each approves the exact candidate version. Request changes if the implementation or its evidence needs further work before continuing.', notes: [], feedback: []
+      narration: 'The assigned approvers review the corrected candidate, prior finding and development checks. Each person approves the exact candidate version once. Request changes if the implementation or its evidence needs further work before continuing.', notes: [], feedback: []
     },
     {
       id: 'T51AI', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', intro: true, params: hero('pipeline', 'build.review'),
@@ -854,9 +847,9 @@
     {
       id: 'T69', chapter: 'Workspace & settings', track: FULL, oldScreens: [], page: 'systems', params: { ws: IN, returning: '1', at: 'acceptance.approved' },
       highlight: 'kpis', title: 'The India portfolio',
-      narration: 'Back on the portfolio: the India Lead Nurturing System in use, with what is waiting for Priya.',
+      narration: 'Back on the portfolio: the India Lead Management System in use, with what is waiting for Priya.',
       notes: [],
-      feedback: ['P3 Lead nurturing systems']
+      feedback: ['P3 Lead Management Systems']
     },
     {
       id: 'T70', chapter: 'Workspace & settings', track: FULL, oldScreens: [], page: 'operations', params: { ws: IN, at: 'acceptance.approved' },

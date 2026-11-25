@@ -43,7 +43,7 @@
   function groupLabel(w, id) {
     var g = (w.ssoGroups || []).filter(function (x) { return x.id === id; })[0];
     var label = g ? g.label : String(id || '').split('-').pop();
-    return label.replace(/^Lead Nurturing\s+/i, '').replace(/^Digital Sales\s+/i, '');
+    return label.replace(/^Lead (?:Management System|Nurturing)\s+/i, '').replace(/^Digital Sales\s+/i, '');
   }
   function memberDirectory(ctx) {
     var w = ws(ctx), people = (AIAE.registry && AIAE.registry.people) || {};
@@ -109,7 +109,7 @@
         <td class="is-num">${ui.button({ label: 'Change', variant: 'tertiary', size: 'sm', action: 'p-workspace-edit-role', data: { role: r } })}</td></tr>`;
     });
     return h`<section class="p-workspace-card" aria-labelledby="p-ws-appr">
-      <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-appr">Approvers and substitutes</h2><p class="p-workspace-card__sub">New lead nurturing systems start with these approvers. A substitute can approve while the approver is away. Each system can change its own approvers in its settings.</p></div></header>
+      <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-appr">Approvers and substitutes</h2><p class="p-workspace-card__sub">New lead management systems start with these approvers. A substitute can approve while the approver is away. Each system can change its own approvers in its settings.</p></div></header>
       <div class="c-table-wrap"><table class="c-table"><caption class="sr-only">Approvers</caption><thead><tr><th scope="col">Decision</th><th scope="col">Approver</th><th scope="col">Substitute</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>
     </section>`;
   }

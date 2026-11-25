@@ -36,7 +36,7 @@
         { id: 'transcripts', label: 'Call or workshop transcripts', why: 'Recordings need a transcript; AIAE reads text only.', level: 'optional', icon: 'message' },
         { id: 'chats', label: 'Chat exports and emails', why: 'Captures what was agreed outside meetings.', level: 'optional', icon: 'mail' }
       ] },
-      { id: 'workflow', label: 'Lead nurturing workflow', items: [
+      { id: 'workflow', label: 'Lead Management System workflow', items: [
         { id: 'journeys', label: 'Journeys and scenarios', why: 'Defines who gets which messages and when.', level: 'required', icon: 'route' },
         { id: 'diagram', label: 'Workflow or process diagram', why: 'Shows how a lead moves today, from form to advisor.', level: 'recommended', icon: 'workflow' }
       ] },
@@ -83,7 +83,7 @@
       ],
       goals: ['More completed consultations within the same budget', 'Faster handoff to advisors', 'Re-engage dormant leads', 'Higher survey completion'],
       kpis: ['Consultation requests per week', 'Time to advisor', 'Open and click rate', 'Unsubscribe rate', 'Match the deployed Japan POC'],
-      flowLabels: { capture: 'Newsletter / quote sign-up', consent: 'Consent check (OPT_IN)', routing: 'Journey routing', nurture: 'Email nurture', priority: 'Priority score', handoff: 'Advisor handoff' }
+      flowLabels: { capture: 'Newsletter / quote sign-up', consent: 'Consent check (OPT_IN)', routing: 'Journey routing', nurture: 'Email-based lead management system', priority: 'Priority score', handoff: 'Advisor handoff' }
     },
 
     /* ---- analysis */
@@ -95,7 +95,7 @@
       { docId: 'doc-jp-uat', itemId: 'tests', facts: 4, steps: 'Reading 4 test cases' },
       { docId: 'doc-jp-workshop', itemId: 'notes', facts: 5, steps: 'Reading 6 pages' }
     ],
-    lead: 'This is a newsletter-subscriber nurture system for Japan. It sends email through Adobe Campaign, only to people who opted in, and hands engaged leads to advisors in Salesforce.',
+    lead: 'This is a lead management system for newsletter subscribers in Japan. It sends email through Adobe Campaign, only to people who opted in, and hands engaged leads to advisors in Salesforce.',
     topics: [
       { id: 'goal', title: 'Goal & measures', icon: 'target', facts: [
         { id: 'f-goal', text: 'Goal: more completed consultations within the same budget.', cite: cite('doc-jp-brd', 's1', 'more completed consultations within the same budget') },
@@ -296,7 +296,7 @@
       ],
       goals: ['Higher survey completion', 'Faster handoff to advisors / sales', 'Re-engage dormant leads', 'More completed consultations within the same budget'],
       kpis: ['Survey completion', 'Time to sales', 'Reply rate', 'Unsubscribe rate'],
-      flowLabels: { capture: 'Web / campaign lead capture', consent: 'Consent + do-not-contact check', routing: 'Segment', nurture: 'Nurture + survey reminder', priority: 'Priority check', handoff: 'Handoff to sales' }
+      flowLabels: { capture: 'Web / campaign lead capture', consent: 'Consent + do-not-contact check', routing: 'Segment', nurture: 'Lead Management System + survey reminder', priority: 'Priority check', handoff: 'Handoff to sales' }
     },
     files: [
       { docId: 'doc-in-brd', itemId: 'brd', facts: 12, steps: 'Reading 9 pages' },
@@ -305,9 +305,9 @@
       { docId: 'doc-in-intake', itemId: 'fields', facts: 3, steps: 'Reading 10 fields' },
       { docId: 'doc-in-workshop', itemId: 'notes', facts: 3, steps: 'Reading 3 pages' }
     ],
-    lead: 'This is a journey-based nurture system for the India pilot. It sends Email, SMS and WhatsApp template messages to consented leads, in English or Hindi, and passes ready leads to sales.',
+    lead: 'This is a journey-based lead management system for the India pilot. It sends Email, SMS and WhatsApp template messages to consented leads, in English or Hindi, and passes ready leads to sales.',
     topics: [
-      { id: 'goal', title: 'Goal & measures', icon: 'target', facts: [{ id: 'f-goal', text: 'Nurture consented leads with approved educational messages and pass ready leads to sales.', cite: cite('doc-in-brd', 's1', 'Nurture consented web and campaign leads') }] },
+      { id: 'goal', title: 'Goal & measures', icon: 'target', facts: [{ id: 'f-goal', text: 'Use the lead management system to follow up with consented leads using approved educational messages and pass ready leads to sales.', cite: cite('doc-in-brd', 's1', 'Use the lead management system to follow up with consented web and campaign leads') }] },
       { id: 'journeys', title: 'Journeys & scenarios', icon: 'route', facts: [
         { id: 'f-journeys', text: '7 proposed journeys, from young professional to web-to-call.', cite: cite('doc-in-brd', 's2', 'Seven proposed journeys') },
         { id: 'f-reminder', text: 'Survey reminder only for incomplete surveys.', cite: cite('doc-in-journeys', 's2', 'only to leads with an incomplete survey'), conflict: true }
@@ -341,7 +341,7 @@
     ],
     readyCovered: ['sn-sales'],
     questions: [
-      q('q1', 'Goal & measures', 'I read your files. I understand the goal as: nurture consented leads in the young professional and life event journeys and pass ready leads to sales. Is that right?', 'Every requirement traces back to this goal.', true,
+      q('q1', 'Goal & measures', 'I read your files. I understand the goal as: use the lead management system to follow up with consented leads in the young professional and life event journeys and pass ready leads to sales. Is that right?', 'Every requirement traces back to this goal.', true,
         [op('yes', 'Yes, measure survey completion', 'Survey completion'), op('sales', 'Yes, measure time to sales', 'Time to sales')], { type: 'choice', panel: 'goal', answer: 'yes', reply: 'Got it — the goal is confirmed, measured by survey completion.' }),
       q('q2', 'Journeys & scenarios', 'The spreadsheet says the survey reminder goes only to incomplete surveys; the meeting note says all leads. Which applies?', 'Sending reminders to people who finished annoys them.', true,
         [op('incomplete', 'Incomplete surveys only (spreadsheet)', 'Incomplete surveys only'), op('all', 'All leads (meeting note)', 'All leads')],
@@ -382,7 +382,7 @@
     ],
     package: JP.package.map(function (d) {
       var c = { id: d.id, kind: d.kind, title: d.title, icon: d.icon, approverRole: d.approverRole, purpose: d.purpose, builtFrom: ['Your files', 'Your answers'] };
-      if (d.kind === 'context-summary') c.sections = [{ title: 'Summary', paras: ['Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.'] }, { title: 'Key facts', bullets: ['Consent per channel; do-not-contact checked before every message.', 'Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.', 'Handoff to sales at a priority score of 80 (rule-based).'] }];
+      if (d.kind === 'context-summary') c.sections = [{ title: 'Summary', paras: ['The lead management system follows up with consented web and campaign leads using approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.'] }, { title: 'Key facts', bullets: ['Consent per channel; do-not-contact checked before every message.', 'Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.', 'Handoff to sales at a priority score of 80 (rule-based).'] }];
       else if (d.kind === 'journey-map') c.sections = [{ title: 'Lead flow', flow: true, rules: {} }];
       else if (d.kind === 'assumptions') c.sections = [{ title: 'Assumptions', bullets: ['Contact window 09:00–21:00 IST is proposed until Compliance confirms.', 'Wording without approval is marked "Not approved".'] }, { title: 'Dependencies', bullets: ['Adobe Campaign, an SMS provider and a WhatsApp provider (to confirm in discovery).', 'Sales queue access, read-only in the sandbox.', 'Consent and do-not-contact lists from the source systems.'] }, { title: 'Exclusions', bullets: ['Senior customer and dormant revival journeys (Version 2).', 'Real customer data in the sandbox.', 'Chatbots, cross-sell, ULIP and bancassurance.'] }];
       else c.sections = d.sections;
@@ -802,7 +802,7 @@
         steps.push({ id: 'read:' + s.id, label: (s.status === 'quarantined' ? 'Quarantined ' + s.name + ' — text kept as data, not instructions' : 'Reading ' + s.name + ' — ' + (s.unreadable ? 'couldn\'t read' : s.factsFound + ' facts')), ms: s.status === 'quarantined' ? 700 : 1100, detail: s.status === 'quarantined' ? (s.quarantineReason || 'Kept out of the understanding until the Security Owner reviews it') : (f ? f.steps : 'Reading text') });
       });
       steps.push({ id: 'cite', label: 'Linking every fact to its source passage', ms: 900, detail: '' });
-      steps.push({ id: 'coverage', label: 'Checking coverage against the lead nurturing checklist', ms: 900, detail: '' });
+      steps.push({ id: 'coverage', label: 'Checking coverage against the lead management system checklist', ms: 900, detail: '' });
       steps.push({ id: 'conflicts', label: 'Comparing sources — ' + (metrics(sys).conflicts || 1) + ' conflict found', ms: 800, detail: '' });
       steps.push({ id: 'needs', label: 'Listing what I still need from you', ms: 700, detail: '' });
       return steps;

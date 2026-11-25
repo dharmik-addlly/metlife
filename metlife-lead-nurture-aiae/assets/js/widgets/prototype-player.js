@@ -27,7 +27,7 @@
     return h`<header class="pp-top"><span class="pp-logo" aria-hidden="true"><svg viewBox="0 0 34 36"><path fill="#0090DA" d="M3 2c10 0 17 12 17 23v9H3z"/><path fill="#A4CE4E" d="M31 2c-10 0-17 12-17 23v9h17z"/></svg></span><span class="pp-top__name">${P.appName[lang] || P.appName.en}</span>${sub ? h`<span class="pp-top__sub">${sub}</span>` : ''}</header>`;
   }
   function advisorTop(P, o, active) {
-    var items = [['lead-queue', 'Lead queue'], ['nurture-timeline', 'Nurture timeline'], ['campaign-dashboard', 'Dashboard']];
+    var items = [['lead-queue', 'Lead queue'], ['nurture-timeline', 'Lead Management System timeline'], ['campaign-dashboard', 'Dashboard']];
     return h`<header class="pp-top pp-top--advisor"><span class="pp-logo" aria-hidden="true"><svg viewBox="0 0 34 36"><path fill="#0090DA" d="M3 2c10 0 17 12 17 23v9H3z"/><path fill="#A4CE4E" d="M31 2c-10 0-17 12-17 23v9h17z"/></svg></span><span class="pp-top__name">${o.market === 'IN' ? 'Sales workspace' : 'Advisor workspace'}</span>
       <nav class="pp-tabs" aria-label="App sections">${items.map(function (it) { return h`<button type="button" class="${'pp-tab' + (it[0] === active ? ' is-active' : '')}" data-action="pp-go" data-screen="${it[0]}">${it[1]}</button>`; })}</nav>
       <span class="pp-user">${o.market === 'IN' ? 'Sales · Mumbai' : 'Advisor · Tokyo'}</span></header>`;
@@ -115,9 +115,9 @@
         <div class="pp-headrow"><div><h1 class="pp-h1">${l.name} <span class="pp-muted">${l.latin !== l.name ? l.latin : ''}</span></h1><p class="pp-lead">${l.journey} · signed up ${l.date}</p></div>${scoreChip(l.score)}</div>
         <div class="pp-cols"><section class="pp-card"><h2 class="pp-h2">Why this priority score</h2><p class="pp-muted">Rule-based. Each change lists the event that caused it.</p>
           <ol class="pp-events">${l.events.map(function (e) { return h`<li>${icon('check-circle', { size: 14 })}<span>${e}</span></li>`; })}</ol>
-          <p class="pp-note">${l.score >= 80 ? 'Ready for handoff: score is 80 or more.' : (l.consult ? 'Consultation request: goes to an advisor whatever the score.' : 'Below 80: stays in nurture.')}</p></section>
+          <p class="pp-note">${l.score >= 80 ? 'Ready for handoff: score is 80 or more.' : (l.consult ? 'Consultation request: goes to an advisor whatever the score.' : 'Below 80: stays in the lead management system.')}</p></section>
         <section class="pp-card"><h2 class="pp-h2">Handoff summary</h2><dl class="pp-dl">${fields.map(function (f) { return h`<dt>${f[0]}</dt><dd>${f[1]}</dd>`; })}</dl>
-          <div class="pp-row">${go('nurture-timeline', 'View nurture timeline', 'pp-btn--secondary')}${go('handoff', o.market === 'IN' ? 'Hand off to sales' : 'Hand off to advisor', 'pp-btn--primary')}</div></section></div></div>`;
+          <div class="pp-row">${go('nurture-timeline', 'View lead management system timeline', 'pp-btn--secondary')}${go('handoff', o.market === 'IN' ? 'Hand off to sales' : 'Hand off to advisor', 'pp-btn--primary')}</div></section></div></div>`;
     },
     'nurture-timeline': function (P, o) {
       var l = leadOf(P, o);
@@ -137,7 +137,7 @@
         ['stop', 'No 4th follow-up', '', 'Limit is 3 follow-ups']
       ];
       return h`${advisorTop(P, o, 'nurture-timeline')}<div class="pp-page">${marker(o, 'nurture-timeline')}
-        <div class="pp-headrow"><div><h1 class="pp-h1">Nurture timeline</h1><p class="pp-lead">${l.name} · ${l.journey}</p></div><span class="pp-pill">${IN ? 'Contact window 09:00–21:00 IST' : 'Quiet hours 21:00–08:00 ' + tz}</span></div>
+        <div class="pp-headrow"><div><h1 class="pp-h1">Lead Management System timeline</h1><p class="pp-lead">${l.name} · ${l.journey}</p></div><span class="pp-pill">${IN ? 'Contact window 09:00–21:00 IST' : 'Quiet hours 21:00–08:00 ' + tz}</span></div>
         <ol class="pp-timeline">${items.map(function (it) {
           return h`<li class="pp-tl" data-kind="${it[0]}"><span class="pp-tl__dot" aria-hidden="true">${icon(it[0] === 'sent' ? 'check' : it[0] === 'held' ? 'pause' : it[0] === 'stop' ? 'x' : 'clock', { size: 12 })}</span><div><span class="pp-tl__title">${it[1]}</span><span class="pp-tl__meta">${it[2] ? it[2] + ' · ' : ''}${it[3]}</span></div>${it[0] === 'held' ? h`<span class="pp-tag pp-tag--amber">Held</span>` : ''}</li>`;
         })}</ol></div>`;

@@ -185,7 +185,7 @@
     opts = opts || {};
     var def = R.jobDefs[key];
     if (!def) { console.warn('AIAE: no job definition for "' + key + '"'); return handle(sysId, key); }
-    if (!AIAE.store.sys(sysId)) { console.warn('AIAE: no lead nurturing system "' + sysId + '" for job "' + key + '"'); return handle(sysId, key); }
+    if (!AIAE.store.sys(sysId)) { console.warn('AIAE: no lead management system "' + sysId + '" for job "' + key + '"'); return handle(sysId, key); }
     if (def.canStart && !def.canStart(AIAE.store.sys(sysId))) { console.warn('AIAE: prerequisites are not approved for "' + key + '"'); return handle(sysId, key); }
     clearTimer(sysId, key);
     var mode = null;

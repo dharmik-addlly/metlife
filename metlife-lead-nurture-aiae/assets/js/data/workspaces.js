@@ -9,7 +9,7 @@
     {
       id: 'ws-jp-digital-sales', name: 'Japan · Digital Sales', shortName: 'Digital Sales', department: 'Digital Sales',
       market: 'JP', region: 'Japan', instance: 'Japan AIAE instance',
-      description: 'Lead nurturing systems for MetLife Japan digital sales. Proof of concept on sample data.',
+      description: 'Lead Management Systems for MetLife Japan digital sales. Proof of concept on sample data.',
       members: [
         { userId: 'u-aiko', roles: ['requester', 'businessOwner', 'designReviewer', 'prReviewer'], ssoGroup: 'AIAE-JP-DigitalSales-Owners' },
         { userId: 'p-priya', roles: ['viewer'], ssoGroup: 'AIAE-JP-DigitalSales-Viewers' },
@@ -43,9 +43,9 @@
       platformOwnerLabel: 'Platform Owner · Japan (MetLife)'
     },
     {
-      id: 'ws-in-digital-marketing', name: 'India · Lead Nurturing', shortName: 'Lead Nurturing', department: 'Lead Nurturing',
+      id: 'ws-in-digital-marketing', name: 'India · Lead Management System', shortName: 'Lead Management System', department: 'Lead Management System',
       market: 'IN', region: 'India', instance: 'India AIAE instance (PNB MetLife)',
-      description: 'Lead nurturing systems for PNB MetLife India. Pilot.',
+      description: 'Lead Management Systems for PNB MetLife India. Pilot.',
       members: [
         { userId: 'p-priya', roles: ['requester', 'businessOwner', 'designReviewer', 'prReviewer'], ssoGroup: 'AIAE-IN-DigitalMarketing-Owners' },
         { userId: 'p-arjun', roles: ['dataOwner'], ssoGroup: 'AIAE-IN-DigitalMarketing-Approvers' },
@@ -58,8 +58,8 @@
         { userId: 'p-sanjay', roles: ['compliance', 'governanceOwner'], ssoGroup: 'AIAE-IN-Compliance' }
       ],
       ssoGroups: [
-        { id: 'AIAE-IN-DigitalMarketing-Owners', label: 'Lead Nurturing owners', grants: 'Create and change systems; approve as Business Owner' },
-        { id: 'AIAE-IN-DigitalMarketing-Approvers', label: 'Lead Nurturing approvers', grants: 'Approve context, data and design' },
+        { id: 'AIAE-IN-DigitalMarketing-Owners', label: 'Lead Management System owners', grants: 'Create and change systems; approve as Business Owner' },
+        { id: 'AIAE-IN-DigitalMarketing-Approvers', label: 'Lead Management System approvers', grants: 'Approve context, data and design' },
         { id: 'AIAE-IN-DigitalMarketing-Testers', label: 'User testing approvers', grants: 'Run and sign off user testing' },
         { id: 'AIAE-IN-DigitalMarketing-Viewers', label: 'Viewers', grants: 'Read-only access' },
         { id: 'AIAE-IN-Release', label: 'Release', grants: 'Accept the handover and approve the MetLife UAT deployment' },

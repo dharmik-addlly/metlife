@@ -33,7 +33,7 @@
     monitoringChip: 'POC · sample traffic',
     envLabel: 'Japan POC environment · sample traffic',
     uatCases: [
-      { id: 'J-01', title: 'A newsletter sign-up with email opt-in gets the first nurture email in the right journey' },
+      { id: 'J-01', title: 'A newsletter sign-up with email opt-in gets the first email from the lead management system in the right journey' },
       { id: 'J-02', title: 'A lead whose OPT_IN is missing or withdrawn gets no email' },
       { id: 'J-03', title: 'No email is sent between 21:00 and 08:00 JST (proposed quiet hours)' },
       { id: 'J-04', title: 'A lead reaching priority score 80 is handed to an advisor with a consultation summary' }
@@ -65,7 +65,7 @@
       { id: 'build-start', label: 'Japan POC build starts', date: '2026-12-07' },
       { id: 'build-test', label: 'Japan POC build and test', from: '2026-12-07', to: '2026-12-18' }
     ],
-    outOfScope: ['Changes to Japan’s existing lead nurturing system', 'Live customers or live connections', 'LINE and SMS (future tier)', 'Predictive scoring models (the priority score stays rule-based)'],
+    outOfScope: ['Changes to Japan’s existing lead management system', 'Live customers or live connections', 'LINE and SMS (future tier)', 'Predictive scoring models (the priority score stays rule-based)'],
     rules: [
       { id: 'consent', text: 'Email opt-in (OPT_IN) gates every send', status: 'from-document' },
       { id: 'quiet', text: 'No sends 21:00–08:00 JST', status: 'proposed' },

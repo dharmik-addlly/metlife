@@ -11,7 +11,7 @@
   function tasks(c) { return c && c.tasks || []; }
   function owner(value) { return value && typeof value === 'object' ? value.id : value || 'Unassigned'; }
   function who(id) { var p = id && A.person(id); return p ? p.name : id || 'Not assigned'; }
-  function reviewer(ctx) { var value = ctx.sys.approvers && ctx.sys.approvers.prReviewer; return Array.isArray(value) ? value[0] : value; }
+  function reviewer(ctx) { var ids=Array.from(new Set(['prReviewer','techLead','qaLead'].flatMap(function(role){return AIAE.model.approverIds(ctx.sys,role,'build');}))); return ids.indexOf(ctx.session.userId)>=0?ctx.session.userId:ids[0]; }
   function currentUser(ctx) { return ctx.session && ctx.session.userId; }
   function isEditor(ctx) { var p=A.person(currentUser(ctx)),roles=p&&p.roles&&p.roles[ctx.sys.workspaceId]; return Array.isArray(roles)&&roles.some(function(role){return role!=='viewer';}); }
   function pageHref(ctx, page, view, extra) { return ctx.nav.href(page, Object.assign({ sys: ctx.sys.id, view: view }, extra || {})); }
@@ -42,10 +42,10 @@
     if(demoStage(ctx)!=='review')return h`<section class="b18-panel" data-tour="ai-review"><header class="b18-panel__head"><div><span class="b18-kicker">SAMPLE INDEPENDENT REVIEW</span><h3>${demoStage(ctx)==='failure'?'Review held until the consent finding is corrected':'Correction prepared for independent review'}</h3><p>${demoStage(ctx)==='failure'?'Candidate 01 has an open sample finding. Candidate 02 must preserve the expected result and return for review.':'Candidate 02 retains the fixed consent expectation. The next step shows the sample reviewer decision.'}</p></div>${flag('Sample review · pending','amber')}</header></section>`;
     var ready=demoStage(ctx)==='review', c=candidate(ctx);
     return ui().signoffGate(ctx, {id:'build-candidate-review-signoff',tour:'ai-review',code:'G9 · build review',title:'Approve the build candidate',approvedTitle:'Build candidate approved',version:c.id||2,
-      intro:'The Technical Owner and QA Lead review the exact candidate and its development checks. Both roles must approve before this version advances.',
+      intro:'The assigned approvers review the exact candidate and its development checks. Every named person must approve before this version advances.',
       covers:['Build candidate from the approved Plan',files(c).length+' source snapshots and proposed file changes','Development check results attached to this candidate','Requirement, test case and task links in the manifest'],
       checks:[{met:true,label:'Plan approved and unchanged'},{met:ready,label:'Consent finding addressed and protected expectations unchanged'},{met:ready,label:'Development check results attached to this candidate'}],
-      signers:[{id:'technical-owner',role:'Technical Owner',personId:ctx.sys.approvers.techLead,note:'Confirms the implementation and permitted changes'},{id:'qa-lead',role:'QA Lead',personId:ctx.sys.approvers.qaLead,note:'Confirms check results and protected expectations'}],
+      signers:[{id:'technical-owner',role:'Technical Owner',personId:AIAE.model.stageApprovers(ctx.sys, 'build').techLead,note:'Confirms the implementation and permitted changes'},{id:'qa-lead',role:'QA Lead',personId:AIAE.model.stageApprovers(ctx.sys, 'build').qaLead,note:'Confirms check results and protected expectations'}],
       requestHint:'Request changes if the candidate or its checks need revision.',continueHref:pageHref(ctx,'build','pipeline'),continueLabel:'Continue to Task pipeline'
     });
   }

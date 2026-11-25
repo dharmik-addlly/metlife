@@ -48,7 +48,6 @@
   body[data-page="index"] .p-index-card__title { font-size: var(--fs-28); line-height: var(--lh-28); letter-spacing: -.01em; font-weight: var(--fw-semibold); color: var(--text); }
   body[data-page="index"] .p-index-card__sub { margin-top: calc(-1 * var(--sp-2)); font-size: var(--fs-14); line-height: 22px; color: var(--text-2); }
   body[data-page="index"] .p-index-actions { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-2); }
-  body[data-page="index"] .p-index-entra { width: 18px; height: 18px; flex: none; background: #fff; border-radius: 3px; padding: 1px; }
   body[data-page="index"] .p-index-redirect { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-6) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--blue-25); text-align: center; }
   body[data-page="index"] .p-index-redirect__spin { width: 24px; height: 24px; }
   body[data-page="index"] .p-index-redirect__title { font-size: var(--fs-16); font-weight: var(--fw-semibold); color: var(--text); }
@@ -101,7 +100,7 @@
   }
 }
 
-/* Sample account picker (opened from "Use another sample account"). Rendered in the modal, outside .p-index-split. */
+/* Demo account picker; choosing a persona fills the sign-in form. */
 @layer pages {
   .p-index-accounts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
   .p-index-account {
@@ -121,4 +120,27 @@
 @layer pages {
   body[data-page="index"] .p-index-gate { display: flex; align-items: flex-start; gap: 6px; margin: var(--sp-3, 12px) 0 0; font-size: var(--fs-12, 12px); line-height: 18px; color: var(--text-2); }
   body[data-page="index"] .p-index-gate .c-icon { flex: none; margin-top: 2px; color: var(--success-600, var(--text-2)); }
+}
+
+/* Email and password sign-in; credentials stay in the form only. */
+@layer pages {
+  body[data-page="index"] [data-tour="index-page-intro"] { display:grid; gap:10px; }
+  body[data-page="index"] [data-tour="index-page-intro"] .p-index-card__sub { margin:0; }
+  body[data-page="index"] .p-index-form { display:grid; gap:18px; }
+  body[data-page="index"] .p-index-field { display:grid; gap:7px; }
+  body[data-page="index"] .p-index-field .c-label { margin:0; font-size:13px; font-weight:var(--fw-semibold); }
+  body[data-page="index"] .p-index-field .c-input { width:100%; min-height:46px; font-size:14px; }
+  body[data-page="index"] .p-index-field .c-input[aria-invalid="true"] { border-color:var(--danger-600); }
+  body[data-page="index"] .p-index-password { position:relative; }
+  body[data-page="index"] .p-index-password .c-input { padding-right:66px; }
+  body[data-page="index"] .p-index-password__toggle { position:absolute; right:9px; top:8px; bottom:8px; min-width:46px; padding:0 6px; background:none; border:0; border-radius:var(--r-sm); color:var(--blue-700); font:inherit; font-size:12px; font-weight:var(--fw-semibold); cursor:pointer; }
+  body[data-page="index"] .p-index-password__toggle:hover { background:var(--blue-50); }
+  body[data-page="index"] .p-index-password__toggle:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+  body[data-page="index"] .p-index-field__error { margin:0; font-size:12px; line-height:18px; color:var(--danger-700); }
+  body[data-page="index"] .p-index-form__error { display:flex; align-items:flex-start; gap:8px; padding:11px 12px; margin:0; border:1px solid var(--danger-200); border-radius:var(--r-md); background:var(--danger-50); color:var(--danger-700); font-size:13px; line-height:20px; }
+  body[data-page="index"] .p-index-form__error .c-icon { margin-top:2px; }
+  body[data-page="index"] .p-index-demo { display:grid; gap:6px; }
+  body[data-page="index"] .p-index-demo > button { justify-self:start; font-size:13px; }
+  body[data-page="index"] .p-index-demo p { margin:0; color:var(--text-2); font-size:12px; line-height:19px; }
+  .p-index-account__email { font-size:13px; line-height:20px; color:var(--text); overflow-wrap:anywhere; }
 }

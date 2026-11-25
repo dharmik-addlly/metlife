@@ -11,6 +11,7 @@ const A={util:{clone,plural:(n,s)=>n+' '+s},defineContent:(id,key,c)=>libraries[
   store:{get:()=>({session})},requirementsModel:{currentCasesApproval:sys=>sys.casesApproved,currentRequirementsApproval:sys=>sys.casesApproved,sourceChoices:()=>[]},
   lifecycle:{setMilestone:()=>{},artifact:(sys,id)=>(sys.artifacts||[]).find(a=>a.id===id),upsertArtifact:(sys,patch)=>{sys.artifacts=sys.artifacts||[];let a=sys.artifacts.find(a=>a.id===patch.id);if(a)Object.assign(a,patch);else sys.artifacts.push(a=clone(patch));return a;}},
   defineStageInit:()=>{},onCheckpoint:()=>{},defineJob:(id,job)=>jobs[id]=job};
+A.model=Object.assign(A.model||{},{stageApprovers:(s,k)=>Object.assign({},s.approvers,s.stageApprovers&&s.stageApprovers[k]),approverIds:(s,r,k)=>[].concat((s.stageApprovers&&s.stageApprovers[k]&&s.stageApprovers[k][r])||(s.approvers&&s.approvers[r])||[])});
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/js/data/data-design.js'),'utf8'),{window:{AIAE:A},console,Date,encodeURIComponent});
 const M=A.dataDesignModel;
 function project(market='JP') {const sys={id:'saved',workspaceId:'workspace',market,casesApproved:true,approvers:{dataOwner:'p-owner'},gates:{},requirements:{version:1},data:{sourceRecords:{},map:{}}};

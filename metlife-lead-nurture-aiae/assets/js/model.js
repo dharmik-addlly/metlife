@@ -101,7 +101,7 @@
  * @property {{market:string, journeys:string[], channels:string[], products:string[]}} tags   derived
  * @property {{businessOwner:string, dataOwner:string, designReviewers:string[], securityOwner:string, budgetOwner:string, prReviewer:string,
  *             uatTech:string, uatBiz:string, deploymentOwner:string, opsOwner:string, compliance?:string}} approvers
- * @property {{provider:'azure-repos', org:string, project:string, name:string, defaultBranch:string, workBranch:string,
+ * @property {{provider:'azure-repos'|'github', authMethod?:'pat', org:string, project:string, name:string, defaultBranch:string, workBranch:string,
  *             status:'not-connected'|'checking'|'connected'|'error', connectedAt:number|null}} repo
  * @property {{working:number, live:number|null}} revision
  * @property {Object<GateKey,Gate>} gates
@@ -337,8 +337,48 @@
   function gateIndex(k) { return AIAE.GATE_ORDER.indexOf(k); }
   function gateStage(k) { return AIAE.GATES[k] ? AIAE.GATES[k].stage : null; }
   function stageGate(stageKey) { var st = AIAE.stage(stageKey); return st ? st.gate : null; }
-  function approverIds(sys, role) {
-    var v = sys && sys.approvers ? sys.approvers[role] : null;
+  function stageApprovers(sys, stage) {
+    stage = AIAE.GATES[stage] ? AIAE.GATES[stage].stage : stage;
+    return Object.assign({}, sys && sys.approvers || {}, sys && sys.stageApprovers && sys.stageApprovers[stage] || {});
+  }
+  function approvalRoles(stage) {
+    var roles = [];
+    Object.keys(AIAE.GATES).forEach(function (key) {
+      var gate = AIAE.GATES[key];
+      if (gate.stage === stage && !gate.retired) gate.roles.forEach(function (role) { if (roles.indexOf(role) < 0) roles.push(role); });
+    });
+    var extra = { data: ['techLead'], design: ['businessOwner', 'techLead'], plan: ['businessOwner', 'techLead'], build: ['prReviewer', 'techLead', 'qaLead'] };
+    (extra[stage] || []).forEach(function (role) { if (roles.indexOf(role) < 0) roles.push(role); });
+    return roles;
+  }
+  function singleApprovers(wsId, by) {
+    var defaults = wsApproverDefaults(wsId), out = {};
+    Object.keys(defaults).forEach(function (role) { out[role] = role === 'designReviewers' ? [by] : by; });
+    AIAE.stages.forEach(function (stage) { approvalRoles(stage.key).forEach(function (role) { out[role] = role === 'designReviewers' ? [by] : by; }); });
+    return out;
+  }
+  function saveApprovalConfiguration(sys, data) {
+    var primary = data.defaultApproverId, ws = AIAE.workspace(sys.workspaceId), members = (ws && ws.members || []).map(function (m) { return m.userId; }).filter(function(id){var p=AIAE.person(id);return p && (p.roles && p.roles[sys.workspaceId] || []).some(function(r){return r!=='viewer';});});
+    if (!primary || members.indexOf(primary) < 0) return 'Choose a default approver from this workspace.';
+    var overrides = {};
+    for (var stage of AIAE.aiaeStages()) {
+      var roles = {};
+      for (var role of approvalRoles(stage.key)) {
+        var value = data['approver-' + stage.key + '-' + role] || '';
+        var second = role === 'designReviewers' ? data['approver-' + stage.key + '-' + role + '-extra'] || '' : '';
+        if ([value, second].some(function (id) { return id && members.indexOf(id) < 0; })) return 'Choose stage approvers from this workspace.';
+        if (role === 'designReviewers' && (value || second)) roles[role] = [value || primary].concat(second && second !== (value || primary) ? [second] : []);
+        else if (value) roles[role] = value;
+      }
+      if (Object.keys(roles).length) overrides[stage.key] = roles;
+    }
+    sys.defaultApproverId = primary;
+    sys.approvers = singleApprovers(sys.workspaceId, primary);
+    sys.stageApprovers = overrides;
+    return null;
+  }
+  function approverIds(sys, role, stage) {
+    var v = stageApprovers(sys, stage)[role];
     /* Older saved systems predate a role (e.g. techLead): fall back to the workspace default so the gate stays signable. */
     if (!v && sys) {
       var ws = AIAE.workspace(sys.workspaceId);
@@ -347,8 +387,8 @@
     if (!v) return [];
     return Array.isArray(v) ? v.slice() : [v];
   }
-  function baselineAssignee(sys, role) {
-    var value = sys && sys.approvers && sys.approvers[role];
+  function baselineAssignee(sys, role, stage) {
+    var value = stageApprovers(sys, stage || 'context')[role];
     var id = Array.isArray(value) ? value[0] : value;
     var person = id && AIAE.person(id);
     return person && person.roles && person.roles[sys.workspaceId] ? id : null;
@@ -391,8 +431,8 @@
     var roles = p && p.roles ? (p.roles[wsId] || []) : [];
     return roles.indexOf(PERSON_ROLE[role] || role) !== -1;
   }
-  function pickApprover(sys, role) {
-    var ids = approverIds(sys, role);
+  function pickApprover(sys, role, stage) {
+    var ids = approverIds(sys, role, stage);
     if (role === 'designReviewers') { var other = ids.filter(function (id) { return !isDemoUser(id); })[0]; if (other) return other; }
     return ids[0] || null;
   }
@@ -449,7 +489,7 @@
   function pendingRoles(sys, gateKey) {
     var def = AIAE.GATES[gateKey], g = sys.gates[gateKey];
     if (!def || !g) return [];
-    return def.roles.filter(function (r) { return !(g.signoffs && g.signoffs[r]); });
+    return def.roles.filter(function (r) { var signed=g.signoffs && g.signoffs[r], ids=approverIds(sys,r,gateKey); return !signed || !ids.length || ids.some(function(id){return signed.people ? !signed.people[id] : signed.by!==id;}); });
   }
   function runningStageJob(sys, stageKey) {
     var keys = Object.keys(sys.jobs || {});
@@ -511,7 +551,7 @@
 
   /* ---------------------------------------------------------------- lifecycle: approvals */
   function inferRole(sys, gateKey, by, pending) {
-    var mine = pending.filter(function (r) { return approverIds(sys, r).indexOf(by) !== -1; })[0];
+    var mine = pending.filter(function (r) { return approverIds(sys, r, gateKey).indexOf(by) !== -1; })[0];
     if (mine) return mine;
     var byWs = pending.filter(function (r) { return personHasRole(by, sys.workspaceId, r); })[0];
     return byWs || pending[0] || AIAE.GATES[gateKey].roles[0];
@@ -552,17 +592,22 @@
     if (!opts.replay) {
       var capability = canApprove(sys, gateKey, by);
       if (!capability.ok) return { ok: false, approved: false, pending: before, reason: capability.reasons[0] || 'Only a named approver can record this decision.' };
-      if (opts.role && (before.indexOf(opts.role) === -1 || ((gateKey === 'testCases' ? [AIAE.requirementsModel.caseApprovalState(sys, null, null).people[opts.role]] : approverIds(sys, opts.role)).indexOf(by) === -1 && !isDemoUser(by)))) {
+      if (opts.role && (before.indexOf(opts.role) === -1 || ((gateKey === 'testCases' ? [AIAE.requirementsModel.caseApprovalState(sys, null, null).people[opts.role]] : approverIds(sys, opts.role, gateKey)).indexOf(by) === -1))) {
         return { ok: false, approved: false, pending: before, reason: 'You are not the pending approver for this role.' };
       }
     }
     var role = opts.role && before.indexOf(opts.role) !== -1 ? opts.role : inferRole(sys, gateKey, by, before);
     var t = opts.at || Date.now();
     g.signoffs = g.signoffs || {};
-    g.signoffs[role] = { by: by, at: t, comment: opts.comment || '' };
-    if (gateKey === 'repoBaseline' && opts.baselineVersion) g.signoffs[role].version = opts.baselineVersion;
-    if (gateKey === 'requirements' && opts.requirementsVersion) g.signoffs[role].version = opts.requirementsVersion;
-    if (gateKey === 'testCases' && opts.casesVersion) g.signoffs[role].version = opts.casesVersion;
+    before.filter(function (r) { return r === role || approverIds(sys, r, gateKey).indexOf(by) !== -1; }).forEach(function (r) {
+      var people = Object.assign({}, g.signoffs[r] && g.signoffs[r].people || {});
+      people[by] = { by: by, at: t, comment: opts.comment || '' };
+      g.signoffs[r] = { by: by, at: t, comment: opts.comment || '', people: people };
+      if (gateKey === 'context' && opts.packageVersion) g.signoffs[r].version = opts.packageVersion;
+      if (gateKey === 'repoBaseline' && opts.baselineVersion) g.signoffs[r].version = opts.baselineVersion;
+      if (gateKey === 'requirements' && opts.requirementsVersion) g.signoffs[r].version = opts.requirementsVersion;
+      if (gateKey === 'testCases' && opts.casesVersion) g.signoffs[r].version = opts.casesVersion;
+    });
     var pending = pendingRoles(sys, gateKey);
     var version = gateKey === 'plan' && opts.planVersion ? opts.planVersion : gateKey === 'context' && opts.packageVersion ? opts.packageVersion : gateKey === 'repoBaseline' && opts.baselineVersion ? opts.baselineVersion : gateKey === 'requirements' && opts.requirementsVersion ? opts.requirementsVersion : gateKey === 'testCases' && opts.casesVersion ? opts.casesVersion : sys.revision.working;
     if (!pending.length) {
@@ -601,7 +646,8 @@
     var roles = role ? [role] : pendingRoles(sys, gateKey);
     var res = null;
     roles.forEach(function (r) {
-      var id = pickApprover(sys, r);
+      if (pendingRoles(sys,gateKey).indexOf(r)<0) return;
+      var id = pickApprover(sys, r, gateKey);
       if (id) res = approve(sys, gateKey, { by: id, role: r, comment: 'Approved (demo).', requestOthers: false });
     });
     return res || { ok: false, approved: false, pending: pendingRoles(sys, gateKey) };
@@ -635,7 +681,7 @@
       res.reasons = res.reasons.concat(casesCheck ? casesCheck.reasons : ['Case-set review is unavailable.']);
       if (g.status === 'approved' && (!AIAE.requirementsModel || !AIAE.requirementsModel.currentCasesApproval(sys))) return res;
     }
-    if(gateKey==='plan'){res.reasons=res.reasons.concat(AIAE.planModel?AIAE.planModel.reasons(sys):['Plan review unavailable.']);if(approverIds(sys,'designReviewers').indexOf(uid)<0)res.reasons.push('Only the configured Plan reviewer may approve.');}
+    if(gateKey==='plan'){res.reasons=res.reasons.concat(AIAE.planModel?AIAE.planModel.reasons(sys):['Plan review unavailable.']);if(!AIAE.GATES.plan.roles.some(function(r){return approverIds(sys,r,'plan').indexOf(uid)>=0;}))res.reasons.push('Only the configured Plan reviewer may approve.');}
     if (g.status === 'approved') {
       res.approved = true;
       res.reasons.push('Already approved by ' + personName(g.approvedBy) + ' on ' + U.fmtDate(g.approvedAt, sys.market) + '.');
@@ -658,14 +704,14 @@
     if (g.status === 'invalidated') res.warnings.push('Check this again: ' + (g.invalidatedReason || 'an earlier step changed') + '.');
     var pending = pendingRoles(sys, gateKey);
     res.pendingRoles = pending;
-    pending.forEach(function (r) { (gateKey === 'testCases' ? [AIAE.requirementsModel.caseApprovalState(sys, null, null).people[r]].filter(Boolean) : gateKey === 'repoBaseline' || gateKey === 'requirements' ? [baselineAssignee(sys, r)].filter(Boolean) : approverIds(sys, r)).forEach(function (id) { if (res.approverIds.indexOf(id) === -1) res.approverIds.push(id); }); });
+    pending.forEach(function (r) { (gateKey === 'testCases' ? [AIAE.requirementsModel.caseApprovalState(sys, null, null).people[r]].filter(Boolean) : gateKey === 'repoBaseline' || gateKey === 'requirements' ? [baselineAssignee(sys, r, gateKey)].filter(Boolean) : approverIds(sys, r, gateKey)).forEach(function (id) { if (res.approverIds.indexOf(id) === -1) res.approverIds.push(id); }); });
     var mine = pending.filter(function (r) {
-      return approverIds(sys, r).indexOf(uid) !== -1 || isDemoUser(uid);
+      var sign=g.signoffs&&g.signoffs[r]; return approverIds(sys, r, gateKey).indexOf(uid) !== -1 && !(sign && (sign.people ? sign.people[uid] : sign.by===uid));
     });
     res.roleOk = mine.length > 0;
     res.role = mine[0] || null;
     if (gateKey === 'repoBaseline' || gateKey === 'requirements' || gateKey === 'testCases') {
-      var named = pending.filter(function (r) { return user && (gateKey === 'testCases' ? AIAE.requirementsModel.caseApprovalState(sys, null, null).people[r] : baselineAssignee(sys, r)) === uid; });
+      var named = pending.filter(function (r) { return user && (gateKey === 'testCases' ? AIAE.requirementsModel.caseApprovalState(sys, null, null).people[r] : baselineAssignee(sys, r, gateKey)) === uid; });
       mine = named;
       res.roleOk = named.length > 0;
       res.role = named[0] || null;
@@ -673,7 +719,7 @@
     res.roleLabel = res.role ? roleLabel(res.role) : null;
     res.needsRole = res.roleOk ? null : (pending[0] ? roleLabel(pending[0]) : null);
     res.waitingFor = pending.filter(function (r) { return mine.indexOf(r) === -1; }).map(function (r) {
-      var ids = gateKey === 'testCases' ? [AIAE.requirementsModel.caseApprovalState(sys, null, null).people[r]].filter(Boolean) : gateKey === 'repoBaseline' || gateKey === 'requirements' ? [baselineAssignee(sys, r)].filter(Boolean) : approverIds(sys, r);
+      var ids = gateKey === 'testCases' ? [AIAE.requirementsModel.caseApprovalState(sys, null, null).people[r]].filter(Boolean) : gateKey === 'repoBaseline' || gateKey === 'requirements' ? [baselineAssignee(sys, r, gateKey)].filter(Boolean) : approverIds(sys, r, gateKey);
       return { role: r, roleLabel: roleLabel(r), ids: ids, names: ids.map(personName) };
     });
     res.awaiting = g.status === 'awaiting';
@@ -693,7 +739,7 @@
     if (!capability.ready) return { ok: false, reason: capability.reasons[0] };
     var pending = pendingRoles(sys, gateKey);
     var ids = [];
-    pending.forEach(function (r) { approverIds(sys, r).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); }); });
+    pending.forEach(function (r) { approverIds(sys, r, gateKey).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); }); });
     if (!ids.length) return { ok: false, reason: 'Assign the required approvers before sending this request.' };
     if (g.status === 'awaiting') return { ok: true, approved: false, approverIds: ids, pending: pending, job: null };
     var t = Date.now();
@@ -1069,13 +1115,13 @@
     var started = (info.milestones || []).some(function (m) { return m.value > 0; });
     return info.status === 'done' || started ? 'done' : 'active';
   }
-  function humanOwner(sys, roles, user, waiting) {
+  function humanOwner(sys, roles, user, waiting, stage) {
     var ids = [];
     (roles || []).forEach(function (r) {
-      approverIds(sys, r).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); });
+      approverIds(sys, r, stage).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); });
     });
     var uid = userIdOf(user);
-    var mine = (roles || []).some(function (r) { return approverIds(sys, r).indexOf(uid) !== -1 || isDemoUser(uid); });
+    var mine = (roles || []).some(function (r) { return approverIds(sys, r, stage).indexOf(uid) !== -1; });
     var names = ids.map(personName);
     var roleText = (roles || []).map(roleLabel).join(' + ');
     return {
@@ -1088,11 +1134,11 @@
     var kind = milestone ? (MILESTONE_OWNER[stageKey] || {})[milestone] : null;
     if (kind === 'aiae') return { type: 'aiae', canDo: true, label: 'AIAE', short: 'AIAE can do this' };
     if (kind === 'auto') return { type: 'system', canDo: true, label: 'Automated checks', short: 'Runs automatically' };
-    if (kind === 'human') return humanOwner(sys, (MILESTONE_ROLES[stageKey] || {})[milestone] || [], user, waiting);
+    if (kind === 'human') return humanOwner(sys, (MILESTONE_ROLES[stageKey] || {})[milestone] || [], user, waiting, stageKey);
     var gk = stageGate(stageKey);
     var g = gk ? sys.gates[gk] : null;
     if (g && g.auto) return { type: 'system', canDo: true, label: 'Automated checks', short: 'Runs automatically' };
-    return humanOwner(sys, gk ? ((AIAE.GATES[gk] || {}).roles || []) : [], user, waiting);
+    return humanOwner(sys, gk ? ((AIAE.GATES[gk] || {}).roles || []) : [], user, waiting, stageKey);
   }
   function activityHref(sys, stageKey, view) {
     var st = AIAE.stage(stageKey);
@@ -1109,7 +1155,7 @@
         return {
           id: a.id, label: a.label, kind: kind, status: activityStatus(sys, st.key, a),
           roles: roles, roleLabel: roles.map(roleLabel).join(' + '),
-          owner: kind === 'human' ? humanOwner(sys, roles, user) : kind === 'aiae'
+          owner: kind === 'human' ? humanOwner(sys, roles, user, false, st.key) : kind === 'aiae'
             ? { type: 'aiae', canDo: true, label: 'AIAE', short: 'AIAE can do this' }
             : { type: 'system', canDo: true, label: 'Automated checks', short: 'Runs automatically' },
           href: activityHref(sys, st.key, a.view)
@@ -1215,7 +1261,7 @@
     return Object.assign(sRes, { label: SEND_LABEL[subKey] || 'Send for approval', kind: 'send' });
   }
   function computeNextStep(sys, user) {
-    if (!sys) return { label: 'Open a lead nurturing system', href: AIAE.nav.href('systems', {}), stage: null, kind: 'nav' };
+    if (!sys) return { label: 'Open a lead management system', href: AIAE.nav.href('systems', {}), stage: null, kind: 'nav' };
     var nav = AIAE.nav;
     if (sys.gates.uatRelease && sys.gates.uatRelease.status === 'approved') return {label:'Share the handover link',href:nav.href('test',{sys:sys.id,view:'evidence'}),stage:'test',view:'evidence',kind:'nav'};
     var p = progress(sys);
@@ -1374,7 +1420,7 @@
     var def = AIAE.GATES[gateKey], g = sys.gates[gateKey];
     if (!def || !g) return [];
     return def.roles.map(function (r) {
-      var ids = approverIds(sys, r);
+      var ids = approverIds(sys, r, gateKey);
       return {
         role: r, roleLabel: roleLabel(r), ids: ids,
         people: ids.map(function (id) { var p = AIAE.person(id) || { id: id, name: id, initials: '?' }; return { id: id, name: p.name, initials: p.initials, title: p.title }; }),
@@ -1479,11 +1525,13 @@
     sys.contentRef = sys.contentRef || (sys.market === 'IN' ? 'in-common' : 'jp-newsletter');
     sys.templateId = sys.templateId || null;
     sys.status = 'building';
-    sys.name = sys.name || 'New lead nurturing system';
+    sys.name = sys.name || 'New lead management system';
     sys.shortName = sys.shortName || sys.name;
     ['journeys', 'segments', 'products', 'leadSources', 'languages', 'channels', 'flow'].forEach(function (k) { if (!Array.isArray(sys[k])) sys[k] = []; });
     sys.handoff = Object.assign({ destination: '', fields: [] }, sys.handoff || {});
-    sys.approvers = Object.assign(wsApproverDefaults(sys.workspaceId), sys.approvers || {});
+    sys.defaultApproverId = sys.defaultApproverId || wsApproverDefaults(sys.workspaceId).businessOwner || demoUserId();
+    sys.approvers = Object.assign(singleApprovers(sys.workspaceId, sys.defaultApproverId), sys.approvers || {});
+    sys.stageApprovers = sys.stageApprovers || {};
     sys.repo = Object.assign({ provider: 'azure-repos', org: '', project: '', name: '', defaultBranch: 'main', workBranch: 'aiae/' + (sys.id || 'system') }, sys.repo || {});
     sys.repo.status = 'not-connected';
     sys.repo.connectedAt = null;
@@ -1586,8 +1634,8 @@
     }
     var roles = AIAE.GATES[gateKey].roles;
     roles.forEach(function (r, n) {
-      var id = pickApprover(sys, r);
-      if (!id) return;
+      var id = pickApprover(sys, r, gateKey);
+      if (!id || pendingRoles(sys,gateKey).indexOf(r)<0) return;
       approve(sys, gateKey, { by: id, role: r, at: t - (roles.length - 1 - n) * 6 * 60e3, comment: '', replay: true });
     });
   }
@@ -1629,7 +1677,7 @@
     var step = target > 0 ? (endAt - createdAt) / target : 0;
     var sys = baseline(spine, { createdAt: createdAt });
     sys.fixture = !!opts.seed || target > 0 || !!AIAE.preview;
-    auditPush(sys, createdAt, { type: 'human', id: spine.requesterId || sys.approvers.businessOwner || demoUserId(), role: 'requester' }, 'created', null, 'Created the lead nurturing system.');
+    auditPush(sys, createdAt, { type: 'human', id: spine.requesterId || sys.approvers.businessOwner || demoUserId(), role: 'requester' }, 'created', null, 'Created the lead management system.');
     for (var i = 0; i <= target; i++) applyCheckpoint(sys, AIAE.CHECKPOINTS[i], Math.round(createdAt + step * i));
     var lastT = Math.round(createdAt + step * target);
     if (spine.seedState && AIAE.CHECKPOINTS[target] === spine.seedCheckpoint) applySeedState(sys, spine.seedState, lastT);
@@ -1690,7 +1738,7 @@
     else if (R.systemSeeds[sys.id]) spine = U.clone(R.systemSeeds[sys.id]);
     if (!spine) {
       spine = {};
-      ['id', 'workspaceId', 'market', 'contentRef', 'templateId', 'name', 'shortName', 'description', 'goal', 'type', 'journeys', 'segments', 'products', 'leadSources', 'languages', 'channels', 'handoff', 'flow', 'approvers', 'repo', 'metrics']
+      ['id', 'workspaceId', 'market', 'contentRef', 'templateId', 'name', 'shortName', 'description', 'goal', 'type', 'journeys', 'segments', 'products', 'leadSources', 'languages', 'channels', 'handoff', 'flow', 'approvers', 'defaultApproverId', 'stageApprovers', 'repo', 'metrics']
         .forEach(function (k) { if (sys[k] !== undefined) spine[k] = U.clone(sys[k]); });
     }
     if (o.overrides) spine = U.deepMerge(spine, o.overrides);
@@ -1748,7 +1796,7 @@
     var st = store().get();
     var existing = st.systems[sysId] || null;
     var spine = existing ? spineFor(existing) : spineFor(sysId);
-    if (!spine) { console.warn('AIAE: no lead nurturing system "' + sysId + '" to fast-forward'); return null; }
+    if (!spine) { console.warn('AIAE: no lead management system "' + sysId + '" to fast-forward'); return null; }
     if (AIAE.jobs && typeof AIAE.jobs.stopTimers === 'function') AIAE.jobs.stopTimers(sysId);
     var bopts = {};
     if (existing && typeof spine.createdOffsetMin !== 'number') {
@@ -1855,7 +1903,7 @@
     jobRecord: jobRecord, finishJob: finishJob, callOnStep: callOnStep, jobSignature: jobSignature, jobStage: jobStage,
     jobContentKey: jobContentKey, contentFor: contentFor,
     systemsInWorkspace: systemsInWorkspace, roleOf: roleOf, roleLabel: roleLabel, primaryRoleLabel: primaryRoleLabel,
-    personName: personName, personLabel: personLabel, approverIds: approverIds, pickApprover: pickApprover, isDemoUser: isDemoUser,
+    stageApprovers: stageApprovers, approvalRoles: approvalRoles, singleApprovers: singleApprovers, saveApprovalConfiguration: saveApprovalConfiguration, personName: personName, personLabel: personLabel, approverIds: approverIds, pickApprover: pickApprover, isDemoUser: isDemoUser,
     deriveTags: deriveTags, notify: notify, audit: auditPush,
     CHECKPOINT_GATES: GATE_BY_CHECKPOINT, RUNNING_JOBS: RUNNING_JOBS, MILESTONES_AT: MILESTONES_AT, ROLE_LABELS: ROLE_LABELS,
     MILESTONE_VIEW: MILESTONE_VIEW, GATE_VIEW: GATE_VIEW

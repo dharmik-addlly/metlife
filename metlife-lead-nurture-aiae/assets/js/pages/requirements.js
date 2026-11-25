@@ -29,9 +29,9 @@
   function isApproved(ctx) { return gate(ctx).status === 'approved'; }
   function roles(ctx) { return AIAE.model.roleOf(ctx.user, ctx.sys.workspaceId) || []; }
   function viewerOnly(ctx) { var r = roles(ctx); return !r.length || (r.length === 1 && r[0] === 'viewer'); }
-  function ownerName(ctx) { var id = ctx.sys.approvers && ctx.sys.approvers.businessOwner; var p = AIAE.person(id); return p ? p.name : 'the Business Owner'; }
+  function ownerName(ctx) { var id = AIAE.model.stageApprovers(ctx.sys, 'requirements').businessOwner; var p = AIAE.person(id); return p ? p.name : 'the Business Owner'; }
   function readOnlyReason(ctx) {
-    if (viewerOnly(ctx)) return 'You can view this lead nurturing system. ' + ownerName(ctx) + ' (Business Owner) makes changes.';
+    if (viewerOnly(ctx)) return 'You can view this lead management system. ' + ownerName(ctx) + ' (Business Owner) makes changes.';
     if (gate(ctx).status === 'awaiting' && !AIAE.lifecycle.canApprove(ctx.sys, GATE, ctx.user).roleOk) return 'Waiting for approval. Ask the approver to send it back if something needs to change.';
     return null;
   }
@@ -231,11 +231,12 @@
   }
   function approvalPath(ctx, items, questions, n) {
     var open = items.filter(function (it) { return decisionNeeded(ctx, it, questions); });
-    var signed = Object.keys(gate(ctx).signoffs || {}).length;
+    var approvers = Array.from(new Set(['businessOwner','techLead'].flatMap(function(role){return AIAE.model.approverIds(ctx.sys,role,'requirements');})));
+    var signed = approvers.filter(function(id){return Object.values(gate(ctx).signoffs||{}).some(function(s){return s.by===id;});}).length;
     var steps = [
       { title: 'Review requirements', status: n.reviewed + ' of ' + n.total + ' reviewed', done: n.reviewed === n.total, target: 'p-req-sec-functional' },
       { title: 'Settle open decisions', status: open.length ? U.plural(open.length, 'decision') + ' still to make' : 'Every decision has a rule', done: !open.length, target: open.length ? 'p-req-' + open[0].id : 'p-req-sec-functional' },
-      { title: 'Approve this version', status: signed + ' of 2 owners signed', done: approvalCurrent(ctx), target: 'p-req-signoff' }
+      { title: 'Approve this version', status: signed + ' of ' + approvers.length + ' approvers signed', done: approvalCurrent(ctx), target: 'p-req-signoff' }
     ];
     var current = steps.findIndex(function (step) { return !step.done; });
     return h`<nav class="p-requirements-path" aria-label="Path to approval">${steps.map(function (step, i) { return h`<button type="button" data-action="req-section-view" data-target="${step.target}" data-state="${step.done ? 'done' : i === current ? 'current' : 'open'}"><span class="p-requirements-path__number">${step.done ? icon('check', { size: 16 }) : i + 1}</span><span><strong>${step.title}</strong><span>${step.status}</span></span></button>`; })}</nav>`;
@@ -475,13 +476,13 @@
 
   function gateBar(ctx, inline) {
     if (AIAE.preview) {
-      var counts=reviewCounts(ctx), people=ctx.sys.approvers || {};
-      return ui().signoffGate(ctx,{id:'p-req-signoff',tour:'decision-bar',code:'G2',title:'Approve requirements',approvedTitle:'Requirements approved',intro:'Both owners approve this exact version. Sources and mapping open after both decisions are recorded.',version:currentVersion(ctx),covers:[counts.total+' requirements, each with the check that proves it',counts.open ? counts.open+' decisions still to make' : 'Every open decision has a rule','The scope baseline: what is in, what is out, what it depends on'],checks:[{met:counts.reviewed===counts.total,label:counts.reviewed+' of '+counts.total+' requirements reviewed'},{met:counts.open===0,label:counts.open ? counts.open+' decisions still to make':'Every open decision has a rule'}],signers:[{id:'businessOwner',role:'Business Owner',personId:people.businessOwner,note:'Owns the scope and outcomes'},{id:'techLead',role:'Technical Owner',personId:people.techLead,note:'Owns what can be built and tested'}],requestHint:'Not right yet? Ask for changes. AIAE revises the requirements and both owners approve the new version.',continueHref:ctx.nav.href('data',{sys:ctx.sys.id,view:'sources'}),continueLabel:'Continue to Sources and mapping',confirmDescription:'You are agreeing that the requirements and the check for each are right. After both owners approve, any change needs a new version.'});
+      var counts=reviewCounts(ctx), people=AIAE.model.stageApprovers(ctx.sys, 'requirements');
+      return ui().signoffGate(ctx,{id:'p-req-signoff',tour:'decision-bar',code:'G2',title:'Approve requirements',approvedTitle:'Requirements approved',intro:'The assigned approver reviews this exact version. If additional approvers are assigned, every named person must approve before Sources and mapping open.',version:currentVersion(ctx),covers:[counts.total+' requirements, each with the check that proves it',counts.open ? counts.open+' decisions still to make' : 'Every open decision has a rule','The scope baseline: what is in, what is out, what it depends on'],checks:[{met:counts.reviewed===counts.total,label:counts.reviewed+' of '+counts.total+' requirements reviewed'},{met:counts.open===0,label:counts.open ? counts.open+' decisions still to make':'Every open decision has a rule'}],signers:[{id:'businessOwner',role:'Business Owner',personId:people.businessOwner,note:'Owns the scope and outcomes'},{id:'techLead',role:'Technical Owner',personId:people.techLead,note:'Owns what can be built and tested'}],requestHint:'Not right yet? Ask for changes. AIAE revises the requirements and all assigned approvers approve the new version.',continueHref:ctx.nav.href('data',{sys:ctx.sys.id,view:'sources'}),continueLabel:'Continue to Sources and mapping',confirmDescription:'You are agreeing that the requirements and the check for each are right. After all assigned approvers approve, any change needs a new version.'});
     }
     var r = slice(ctx), v = currentVersion(ctx), g = gate(ctx), cap = AIAE.lifecycle.canApprove(ctx.sys,GATE,ctx.user && ctx.user.id), reasons = RM.approvalState(ctx.sys, null, null).reasons.concat(cap.reasons || []);
     var complete = approvalCurrent(ctx), history = r.approvals && r.approvals[v];
-    var assigned = ctx.sys.approvers || {}, names = { businessOwner: 'Business Owner', techLead: 'Technical Lead' };
-    var roles = ['businessOwner','techLead'].map(function (role) {
+    var assigned = AIAE.model.stageApprovers(ctx.sys, 'requirements'), names = { businessOwner: 'Business Owner', techLead: 'Technical Lead' };
+    var roles = ['businessOwner','techLead'].filter(function(role,i,list){return list.findIndex(function(r){return assigned[r]===assigned[role];})===i;}).map(function (role) {
       var id = Array.isArray(assigned[role]) ? assigned[role][0] : assigned[role];
       var p = id && AIAE.person(id), signed = g.signoffs && g.signoffs[role];
       var mine = !AIAE.preview && ctx.user && ctx.user.id === id;
@@ -602,7 +603,7 @@
 
     return h`${!olderVersion(ctx) && baselinePending(ctx) ? ui().banner({ tone:'warning', title:'Approved inputs need renewed review', body:'This saved draft remains visible for correction. Generation and approval wait for the current repository baseline.', actions:[ui().button({ label:'Review repository baseline', variant:'secondary', action:'open-repo-baseline' })] }) : ''}${!olderVersion(ctx) && !currentBasis(ctx) ? ui().banner({ tone:'warning', title:'Requirements input basis changed', body:'The saved version is historical. Refresh from the current approved inputs before requesting approval.', actions:[ui().button({ label:'Refresh from current inputs', variant:'secondary', action:'req-refresh-inputs', disabled:!!RM.readiness(ctx.sys).length, disabledReason:RM.readiness(ctx.sys)[0] })] }) : ''}${olderVersion(ctx) ? '' : banners(ctx)}
       <article class="p-requirements-document">
-        <header class="p-requirements-cover" data-tour="requirements-page-intro"><div><p class="p-requirements-cover__eyebrow">AIAE Requirements · Approval G2</p><h2>Review &amp; approve requirements</h2><p>${approved ? 'These requirements are approved and locked. Continue to the data sources.' : 'Agree what the system must do and the check that proves each rule. The Business Owner and Technical Lead both approve this version before Data opens.'}</p></div>${ui().button({ label: 'Context package', variant: 'tertiary', size: 'sm', icon: 'layers', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'package' }) })}</header>
+        <header class="p-requirements-cover" data-tour="requirements-page-intro"><div><p class="p-requirements-cover__eyebrow">AIAE Requirements · Approval G2</p><h2>Review &amp; approve requirements</h2><p>${approved ? 'These requirements are approved and locked. Continue to the data sources.' : 'Agree what the system must do and the check that proves each rule. Every assigned approver approves this version before Data opens.'}</p></div>${ui().button({ label: 'Context package', variant: 'tertiary', size: 'sm', icon: 'layers', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'package' }) })}</header>
         ${versionBar(ctx)}
         ${olderVersion(ctx) ? '' : approvalPath(ctx, items, questions, n)}
         <div class="p-requirements-reference-layout"><aside>${outline(ctx, items, questions)}</aside><div class="p-requirements-reference-content">
@@ -829,7 +830,7 @@
       var it = RM.findItem(ctx.sys, id);
       if (!it) return undefined;
       var base = captureVersion(ctx);
-      return ui().confirm({ title: 'Remove ' + id + '?', body: '“' + it.title + '” will no longer be part of this lead nurturing system. You can undo this right after.', confirmLabel: 'Remove requirement', tone: 'danger' }).then(function (ok) {
+      return ui().confirm({ title: 'Remove ' + id + '?', body: '“' + it.title + '” will no longer be part of this lead management system. You can undo this right after.', confirmLabel: 'Remove requirement', tone: 'danger' }).then(function (ok) {
         if (!ok) return;
         saveChange(AIAE.ctx(), 'Remove ' + id, 'Remove '+id, function (sys) { var x = RM.findItem(sys, id); if (x) x.removed = true; },base);
         ui().toast({ tone: 'info', title: id + ' removed', text: 'It no longer counts toward approval.', action: { label: 'Undo', action: 'req-restore', data: { req: id, version:currentVersion(AIAE.ctx()) } } });

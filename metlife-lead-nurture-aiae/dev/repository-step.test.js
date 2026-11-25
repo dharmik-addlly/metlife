@@ -17,7 +17,7 @@ test('repository keeps its guided form, visible permissions and a working skip p
     const mode = new URL(location.href).searchParams.get('mode');
     const guided = document.querySelector('#wz-repo-h').textContent === 'Connect your code repository';
     const summary = document.querySelector('.p-new-system-rail').textContent;
-    const nextSteps = summary.includes('What happens next') && summary.includes('System owner');
+    const nextSteps = summary.includes('What happens next') && summary.includes('Project owner');
     const permissions = document.querySelector('.p-new-system-perms');
     const visiblePermissions = !!permissions && !permissions.closest('details');
     const branch = document.querySelector('[name="branch"]');
@@ -32,10 +32,10 @@ test('repository keeps its guided form, visible permissions and a working skip p
       const sys = Object.values(A.store.get().systems).find(s => !before.includes(s.id));
       return { footerActions: 2, guided, nextSteps, visiblePermissions, branchVisible, skipped: !!sys && sys.repo.status !== 'connected' };
     }
-    A.runAction('wz-authorize', { dataset: {} });
+    const tokenForm=document.querySelector('form[data-form="wz-pat-connect"]');tokenForm.querySelector('[name="pat"]').value='demo-pat-not-a-real-token';tokenForm.requestSubmit();
     const until = Date.now() + 4000;
     while (!A.store.get().session.wizard.repo.authorized) {
-      if (Date.now() > until) throw Error('Sample authorization timed out');
+      if (Date.now() > until) throw Error('PAT connection timed out');
       await new Promise(r => setTimeout(r, 50));
     }
     A.rerender();

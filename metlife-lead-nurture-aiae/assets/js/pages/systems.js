@@ -43,12 +43,12 @@
   };
   var FALLBACK_TEMPLATES = {
     JP: [
-      { id: 'jp-newsletter', name: 'Newsletter subscriber nurture with consultation handoff', description: 'Email journeys for newsletter and quote sign-ups; engaged leads go to advisors.', journeys: ['Newsletter subscriber', 'Consultation request'], icon: 'mail' },
+      { id: 'jp-newsletter', name: 'Newsletter subscriber lead management system with consultation handoff', description: 'Email journeys for newsletter and quote sign-ups; engaged leads go to advisors.', journeys: ['Newsletter subscriber', 'Consultation request'], icon: 'mail' },
       { id: 'jp-brochure-seminar', name: 'Brochure and seminar applicant follow-up', description: 'Helpful follow-up emails for brochure requesters and seminar applicants.', journeys: ['Brochure requester', 'Seminar applicant'], icon: 'calendar' },
       { id: 'jp-consultation', name: 'Consultation request fast-track', description: 'Moves consultation and web-to-call requests to advisors with a full summary.', journeys: ['Face-to-face consultation', 'Web-to-call'], icon: 'hand-off' }
     ],
     IN: [
-      { id: 'in-yp-lifeevent', name: 'Young professional and life event nurture', description: 'Educational messages in English or Hindi, with survey reminders and a sales handoff.', journeys: ['Young professional', 'Life event'], icon: 'users' },
+      { id: 'in-yp-lifeevent', name: 'Young professional and life event lead management system', description: 'Educational messages in English or Hindi, with survey reminders and a sales handoff.', journeys: ['Young professional', 'Life event'], icon: 'users' },
       { id: 'in-web2call', name: 'Web-to-call and face-to-face fast-track', description: 'Moves active buyers and call-back requests to sales with a complete record.', journeys: ['Web-to-call', 'Active buyer'], icon: 'phone' },
       { id: 'in-senior-dormant', name: 'Senior customer and dormant lead revival', description: 'Re-engages quiet leads with consent rechecked before every message.', journeys: ['Senior customer', 'Dormant revival'], icon: 'refresh' }
     ]

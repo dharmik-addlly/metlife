@@ -399,8 +399,8 @@
       if (!s) {
         body = h`<div class="s-tour__body">
           <p class="s-tour__meta">${U.plural(chs.length, 'chapter')} · from sign-in to monitoring</p>
-          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">Walk through AIAE Lead Nurturing</h2>
-          <p class="s-tour__narration">Follow ${L('{persona}')}, a fictional Business Owner persona, through ${L('{market}') === 'India' ? 'an' : 'a'} ${L('{market}')} Lead Nurturing example. Explore each page, review the proposed work and follow the approval decisions using sample data.</p>
+          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">Walk through AIAE Lead Management</h2>
+          <p class="s-tour__narration">Follow ${L('{persona}')}, a fictional Business Owner persona, through ${L('{market}') === 'India' ? 'an' : 'a'} ${L('{market}')} Lead Management System example. Explore each page, review the proposed work and follow the approval decisions using sample data.</p>
 
         </div>`;
       } else {

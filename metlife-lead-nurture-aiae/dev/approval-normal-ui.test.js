@@ -21,7 +21,7 @@ function url(step,sys){return `${step.page}.html?${new URLSearchParams({...step.
 test('normal approval cards show scope, checks and named signers in both markets',()=>{
   const pages=['in-lead-nurturing','jp-newsletter'].flatMap(sys=>approvalIds.map(id=>url(steps.find(s=>s.id===id),sys)));
   const rows=run(pages,`(async() => {const card=document.querySelector('.c-signoff');if(card){card.scrollIntoView({block:'center'});await new Promise(r=>setTimeout(r,150));}return {id:AIAE.tour.activeStep()?.id,card:!!card,signers:card?.querySelectorAll('.c-signoff__signers li').length,scope:card?.textContent.includes('What you are approving'),normal:!/(?:read.only tour|read.only reference|reference preview|reference · read only|read.only view)/i.test(document.body.innerText),missing:AIAE.tour.missingTargets()};})()`,9920,process.env.APPROVAL_SHOTS);
-  rows.forEach(row=>{assert.equal(row.eval.card,true,JSON.stringify(row.eval));assert.equal(row.eval.signers,2,JSON.stringify(row.eval));assert.equal(row.eval.scope,true,JSON.stringify(row.eval));assert.equal(row.eval.normal,true,JSON.stringify(row.eval));assert.deepEqual(row.eval.missing,[]);});
+  rows.forEach(row=>{assert.equal(row.eval.card,true,JSON.stringify(row.eval));assert.equal(row.eval.signers,1,JSON.stringify(row.eval));assert.equal(row.eval.scope,true,JSON.stringify(row.eval));assert.equal(row.eval.normal,true,JSON.stringify(row.eval));assert.deepEqual(row.eval.missing,[]);});
   if(process.env.APPROVAL_EVIDENCE)fs.writeFileSync(process.env.APPROVAL_EVIDENCE,JSON.stringify(rows,null,2));
 });
 test('approval confirmations and change requests update the demonstration without changing saved work',()=>{
@@ -29,15 +29,16 @@ test('approval confirmations and change requests update the demonstration withou
   const rows=run(['in-lead-nurturing','jp-newsletter'].map(sys=>url(step,sys)),`(async()=>{
     const before=JSON.stringify(AIAE.ctx().sys),storage=JSON.stringify(localStorage);
     const card=()=>document.querySelector('.c-signoff');
+    card().querySelector('[data-action="demo-approval-request-open"]').click();
+    const dialog=document.querySelector('dialog[open]');dialog.querySelector('[name="feedback"]').value='Clarify the dependency order before approval.';dialog.querySelector('form').requestSubmit();
+    await new Promise(r=>setTimeout(r,250));
+    const feedback=card().innerText.includes('Clarify the dependency order'),reset=card().querySelectorAll('[data-action="demo-approval-open"]').length===1;
     card().querySelector('[data-action="demo-approval-open"]').click();
     const confirmation=!!document.querySelector('dialog[open]');
     document.querySelector('dialog[open] form').requestSubmit();
     await new Promise(r=>setTimeout(r,250));
-    const oneSigned=card().querySelectorAll('[data-action="demo-approval-open"]').length===1;
-    card().querySelector('[data-action="demo-approval-request-open"]').click();
-    const dialog=document.querySelector('dialog[open]');dialog.querySelector('[name="feedback"]').value='Clarify the dependency order before approval.';dialog.querySelector('form').requestSubmit();
-    await new Promise(r=>setTimeout(r,250));
-    return {confirmation,oneSigned,feedback:card().innerText.includes('Clarify the dependency order'),reset:card().querySelectorAll('[data-action="demo-approval-open"]').length===2,unchanged:before===JSON.stringify(AIAE.ctx().sys),storageUnchanged:storage===JSON.stringify(localStorage)};
+    const oneSigned=card().querySelectorAll('[data-action="demo-approval-open"]').length===0&&card().textContent.includes('What was approved');
+    return {confirmation,oneSigned,feedback,reset,unchanged:before===JSON.stringify(AIAE.ctx().sys),storageUnchanged:storage===JSON.stringify(localStorage)};
   })()`,9921);
   rows.forEach(row=>Object.entries(row.eval).forEach(([key,value])=>assert.equal(value,true,`${key}: ${JSON.stringify(row.eval)}`)));
 });
@@ -56,8 +57,8 @@ test('Data review details enable each joint approval without changing saved cont
       await new Promise(r=>setTimeout(r,250));reviews++;
     }
     const card=()=>document.querySelector('.c-signoff');
-    const ready=[...card().querySelectorAll('[data-action="demo-approval-open"]')].length===2&&[...card().querySelectorAll('[data-action="demo-approval-open"]')].every(b=>!b.disabled);
-    for(let i=0;i<2;i++){
+    const ready=[...card().querySelectorAll('[data-action="demo-approval-open"]')].length===1&&[...card().querySelectorAll('[data-action="demo-approval-open"]')].every(b=>!b.disabled);
+    for(let i=0;i<1;i++){
       card().querySelector('[data-action="demo-approval-open"]').click();
       document.querySelector('dialog[open] form').requestSubmit();
       await new Promise(r=>setTimeout(r,250));
@@ -76,7 +77,7 @@ test('requirement reviews and decisions enable approval without changing saved r
     let answered=0;
     while(document.querySelector('[data-action="req-answer"]')&&answered<30){document.querySelector('[data-action="req-answer"]').click();await new Promise(r=>setTimeout(r,10));answered++;}
     const card=document.querySelector('.c-signoff');
-    return {ready:[...card.querySelectorAll('[data-action="demo-approval-open"]')].length===2&&[...card.querySelectorAll('[data-action="demo-approval-open"]')].every(b=>!b.disabled),unchanged:before===JSON.stringify(AIAE.ctx().sys),storageUnchanged:storage===JSON.stringify(localStorage)};
+    return {ready:[...card.querySelectorAll('[data-action="demo-approval-open"]')].length===1&&[...card.querySelectorAll('[data-action="demo-approval-open"]')].every(b=>!b.disabled),unchanged:before===JSON.stringify(AIAE.ctx().sys),storageUnchanged:storage===JSON.stringify(localStorage)};
   })()`,9923);
   rows.forEach(row=>Object.entries(row.eval).forEach(([key,value])=>assert.equal(value,true,`${key}: ${JSON.stringify(row.eval)}`)));
 });

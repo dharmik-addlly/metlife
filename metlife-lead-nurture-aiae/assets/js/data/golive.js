@@ -117,7 +117,7 @@
         'Any later change becomes a new version. Version {v} keeps running until the next one is released.'
       ],
       affected: [
-        'Japan only. Nothing changes in Japan’s existing lead nurturing system.',
+        'Japan only. Nothing changes in Japan’s existing lead management system.',
         'Email through the Adobe Campaign test workspace. LINE and SMS stay future.',
         'Advisor handoffs go to the Salesforce sandbox queue. No live customers are contacted.'
       ],

@@ -1049,16 +1049,15 @@
 }
 
 
-/* ---- v2.2 04a/04b/04c/06b/06c: access register, AI limits, Registration & ARB, deployed preview ---- */
+/* ---- v2.2 04a/04c/06b/06c: access register, Registration & ARB, deployed preview ---- */
 @layer pages {
   body[data-page="design"] .p-access,
-  body[data-page="design"] .p-limits,
   body[data-page="design"] .p-gov__card,
   body[data-page="design"] .p-preview__card { border: 1px solid var(--border); border-radius: var(--r-lg, 10px); background: var(--bg-surface); padding: var(--sp-4, 16px) var(--sp-5, 20px); }
-  body[data-page="design"] .p-access, body[data-page="design"] .p-limits { margin: var(--sp-5, 20px) var(--sp-5, 20px) 0; display: flex; flex-direction: column; gap: var(--sp-3, 12px); }
-  body[data-page="design"] .p-access__head, body[data-page="design"] .p-limits__head, body[data-page="design"] .p-gov__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-3, 12px); }
-  body[data-page="design"] .p-access__head h2, body[data-page="design"] .p-limits__head h2, body[data-page="design"] .p-gov__head h2 { margin: 0; font-size: var(--fs-16, 16px); line-height: 22px; }
-  body[data-page="design"] .p-access__head p, body[data-page="design"] .p-limits__head p, body[data-page="design"] .p-gov__head p { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-13, 13px); line-height: 20px; }
+  body[data-page="design"] .p-access { margin: var(--sp-5, 20px) var(--sp-5, 20px) 0; display: flex; flex-direction: column; gap: var(--sp-3, 12px); }
+  body[data-page="design"] .p-access__head, body[data-page="design"] .p-gov__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-3, 12px); }
+  body[data-page="design"] .p-access__head h2, body[data-page="design"] .p-gov__head h2 { margin: 0; font-size: var(--fs-16, 16px); line-height: 22px; }
+  body[data-page="design"] .p-access__head p, body[data-page="design"] .p-gov__head p { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-13, 13px); line-height: 20px; }
   body[data-page="design"] .p-access__scroll { overflow-x: auto; }
   body[data-page="design"] .p-access__table { width: 100%; border-collapse: collapse; font-size: var(--fs-13, 13px); min-width: 860px; }
   body[data-page="design"] .p-access__table th, body[data-page="design"] .p-access__table td { padding: var(--sp-2, 8px) var(--sp-3, 12px); border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
@@ -1068,13 +1067,6 @@
   body[data-page="design"] .p-access__detail { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); }
   body[data-page="design"] .p-access__act { white-space: nowrap; }
   body[data-page="design"] .p-access__act .c-btn { margin-right: 4px; }
-  body[data-page="design"] .p-limits__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3, 12px); }
-  body[data-page="design"] .p-limits__field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  body[data-page="design"] .p-limits__field--wide { margin-top: var(--sp-3, 12px); }
-  body[data-page="design"] .p-limits__label { font-size: var(--fs-12, 12px); font-weight: var(--fw-semibold, 600); color: var(--text-2); }
-  body[data-page="design"] .p-limits__input { display: flex; align-items: center; gap: 6px; }
-  body[data-page="design"] .p-limits__input em { font-style: normal; color: var(--text-3); font-size: var(--fs-12, 12px); }
-  body[data-page="design"] .p-limits__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3, 12px); margin-top: var(--sp-3, 12px); }
   body[data-page="design"] .p-gov { display: flex; flex-direction: column; gap: var(--sp-4, 16px); padding-bottom: var(--sp-8, 32px); }
   body[data-page="design"] .p-gov__rows { list-style: none; margin: var(--sp-3, 12px) 0 0; padding: 0; display: flex; flex-direction: column; }
   body[data-page="design"] .p-gov__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3, 12px); padding: var(--sp-3, 12px) 0; border-top: 1px solid var(--border); }
@@ -1106,9 +1098,8 @@
   body[data-page="design"] .p-it-form__attest input { margin-top: 3px; }
   body[data-page="design"] .p-it-card__record { margin: 12px 0 0; font-size: 13px; line-height: 1.5; }
   @media (max-width: 900px) {
-    body[data-page="design"] .p-limits__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     body[data-page="design"] .p-preview__form { grid-template-columns: minmax(0, 1fr); }
-    body[data-page="design"] .p-access, body[data-page="design"] .p-limits { margin-inline: var(--sp-3, 12px); }
+    body[data-page="design"] .p-access { margin-inline: var(--sp-3, 12px); }
   }
 }
 

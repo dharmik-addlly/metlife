@@ -12,32 +12,11 @@
     { key: 'repository', label: 'Repository' }
   ];
   var TYPES = [
-    { id: 'capture', icon: 'plus', label: 'New lead capture & nurture', desc: { JP: 'Capture new sign-ups and nurture them by email.', IN: 'Capture web and campaign leads and nurture them by journey.' }, journeys: { JP: ['Email newsletter subscriber'], IN: ['Young professional', 'Life event'] } },
+    { id: 'capture', icon: 'plus', label: 'Lead management system for new lead capture', desc: { JP: 'Capture new sign-ups and follow up with them by email through the lead management system.', IN: 'Capture web and campaign leads and follow up with them by journey through the lead management system.' }, journeys: { JP: ['Email newsletter subscriber'], IN: ['Young professional', 'Life event'] } },
     { id: 'dormant', icon: 'refresh', label: 'Re-engage dormant leads', desc: { JP: 'Slow, respectful revival for leads that went quiet.', IN: 'Recheck consent, then revive quiet and senior leads.' }, journeys: { JP: ['Dormant revival'], IN: ['Senior customer', 'Dormant revival'] } },
     { id: 'fasttrack', icon: 'phone', label: 'Consultation & web-to-call fast-track', desc: { JP: 'Move consultation requests to advisors quickly.', IN: 'Move call-back and face-to-face requests to sales.' }, journeys: { JP: ['Consultation request'], IN: ['Web-to-call', 'Face-to-face consultation'] } },
     { id: 'seminar', icon: 'calendar', label: 'Seminar & event follow-up', desc: { JP: 'Follow up brochure requesters and seminar applicants.', IN: 'Follow up event and seminar sign-ups.' }, journeys: { JP: ['Brochure requester', 'Seminar applicant'], IN: ['Active buyer'] } },
-    { id: 'subscriber', icon: 'mail', label: 'Newsletter & quote subscriber nurture', desc: { JP: 'Route newsletter and quote sign-ups into journeys.', IN: 'Nurture newsletter and quote subscribers.' }, journeys: { JP: ['Email newsletter subscriber', 'Brochure requester', 'OLB applicant', 'Seminar applicant'], IN: ['Life event'] } }
-  ];
-  var REVIEW_GROUPS = [
-    { title: 'Context and requirements', roles: [
-      ['businessOwner', 'Business Owner', 'Confirms business scope, requirements and expected results.'],
-      ['techLead', 'Technical Lead', 'Reviews feasibility and the repository baseline.'],
-      ['dataOwner', 'Data Owner', 'Confirms permitted sources, data use and field mappings.']
-    ] },
-    { title: 'Design and development review', roles: [
-      ['designReviewers', 'Design Reviewer', 'Reviews screen flow, data design and the build plan.'],
-      ['securityOwner', 'Security Reviewer', 'Reviews application security findings and required corrections.'],
-      ['prReviewer', 'Code Reviewer', 'Reviews changes against the agreed requirements and baseline.'],
-      ['qaLead', 'Development-check Reviewer', 'Reviews expected cases and development-check evidence. Formal MetLife QA/UAT remains separate.']
-    ] },
-    { title: 'Handover', roles: [
-      ['deploymentOwner', 'Handover Contact', 'Coordinates receipt of code, setup instructions, results and known limitations.']
-    ] },
-    { title: 'MetLife after handover', roles: [
-      ['uatTech', 'Technical UAT Contact', 'Coordinates MetLife technical UAT after handover.'],
-      ['uatBiz', 'Business UAT Contact', 'Coordinates MetLife business UAT and acceptance after handover.'],
-      ['opsOwner', 'Operations Contact', 'Receives operating guidance for subsequent MetLife operation.']
-    ] }
+    { id: 'subscriber', icon: 'mail', label: 'Newsletter & quote subscriber lead management system', desc: { JP: 'Route newsletter and quote sign-ups into journeys.', IN: 'Use the lead management system to follow up with newsletter and quote subscribers.' }, journeys: { JP: ['Email newsletter subscriber', 'Brochure requester', 'OLB applicant', 'Seminar applicant'], IN: ['Life event'] } }
   ];
   var INPUT_SECTIONS = [
     { id: 'requirements', label: 'Requirements & notes', icon: 'file-text' },
@@ -46,6 +25,7 @@
     { id: 'other', label: 'Other', icon: 'folder' }
   ];
   var timers = [];
+  var patError = '';
 
   /* ------------------------------------------------------------------ state */
   function wsOf(ctx) {
@@ -76,8 +56,9 @@
       market: marketOf(ctx), workspaceId: ws.id, type: 'capture', name: tpl ? tpl.name : '', description: '', nameEdited: !!tpl, template: null, docs: {},
       ownerId: owner.id || ctx.session.userId || null, ownerName: owner.name || '',
       setup: { sources: [], channels: [], scenarios: [], products: [], handoff: '', goal: '', kpis: [], notSure: {}, docs: {}, text: {} },
-      approvers: U.clone(ws.approverDefaults || {}),
-      repo: { provider: 'azure-repos', status: 'idle', authorized: false, repoName: '', branch: 'main' },
+      defaultApproverId: (ws.approverDefaults || {}).businessOwner || ctx.session.userId,
+      approvers: AIAE.model.singleApprovers(ws.id, (ws.approverDefaults || {}).businessOwner || ctx.session.userId), stageApprovers: {},
+      repo: { provider: 'github', authMethod: 'pat', status: 'idle', authorized: false, repoName: '', branch: 'main' },
       tried: {}, savedAt: null
     };
   }
@@ -90,7 +71,15 @@
     var tplId = ctx.params.template;
     var w = wiz(ctx);
     var tpl = tplId ? AIAE.registry.templates[tplId] : null;
-    if (w && (!tpl || w.template === tplId)) return w;
+    if (w && (!tpl || w.template === tplId)) {
+      if (!w.repo || w.repo.provider !== 'github' || w.repo.authMethod !== 'pat') {
+        mutate('Use GitHub PAT connection', function (draft) {
+          var previous = draft.repo || {};
+          draft.repo = { provider: 'github', authMethod: 'pat', status: 'idle', authorized: false, repoName: previous.repoName || '', branch: previous.branch || 'main' };
+        });
+      }
+      return w;
+    }
     AIAE.store.commit('Start wizard', function (st) {
       var nw = blankWizard(ctx);
       if (tpl && tpl.market === nw.market) applyTemplate(nw, tpl);
@@ -147,8 +136,8 @@
     if (!t) return '';
     var dest = (L.setup.handoff.filter(function (x) { return x.id === w.setup.handoff; })[0] || {}).id;
     var names = {
-      capture: m + ' New Lead Capture & Nurture', dormant: m + ' Dormant Lead Revival', fasttrack: m + ' Consultation Request Fast-Track',
-      seminar: m + ' Seminar & Event Follow-up', subscriber: m + ' Newsletter Subscriber Nurture'
+      capture: m + ' Lead Management System for New Lead Capture', dormant: m + ' Dormant Lead Revival', fasttrack: m + ' Consultation Request Fast-Track',
+      seminar: m + ' Seminar & Event Follow-up', subscriber: m + ' Newsletter Subscriber Lead Management System'
     };
     var base = names[t.id];
     if (t.id !== 'fasttrack' && dest) base += w.market === 'IN' ? ' with Sales Handoff' : ' with Consultation Handoff';
@@ -184,7 +173,7 @@
     out.push({ id: 'capture', label: srcs.length === 1 ? srcs[0].label + ' sign-up' : fl.capture, detail: srcs.length ? srcs.map(function (s) { return s.system; }).join(' · ') : 'Choose your data sources' });
     out.push({ id: 'consent', label: fl.consent, detail: w.market === 'IN' ? 'Per channel, before every message' : 'Email only when OPT_IN is 1' });
     if (w.setup.scenarios.length) out.push({ id: 'routing', label: fl.routing, detail: U.plural(w.setup.scenarios.length, w.market === 'IN' ? 'workflow' : 'journey') + ': ' + w.setup.scenarios.slice(0, 2).join(', ') + (w.setup.scenarios.length > 2 ? '…' : '') });
-    out.push({ id: 'nurture', label: chans.length ? chans.map(function (c) { return c.label; }).join(' + ') + ' nurture' : fl.nurture, detail: chans.length ? chans.map(function (c) { return c.provider || c.label; }).join(' · ') : 'Choose your channels' });
+    out.push({ id: 'nurture', label: chans.length ? chans.map(function (c) { return c.label; }).join(' + ') + ' lead management system' : fl.nurture, detail: chans.length ? chans.map(function (c) { return c.provider || c.label; }).join(' · ') : 'Choose your channels' });
     out.push({ id: 'priority', label: fl.priority, detail: 'Rule-based, explained for every change' });
     out.push({ id: 'handoff', label: fl.handoff, detail: dest ? dest.label : 'Choose where ready leads go' });
     return out;
@@ -269,7 +258,7 @@
       var status = ctx.sim === 'error' ? 'error' : w.repo.status;
       var busy = status === 'checking' || status === 'authorizing' || status === 'connected';
       primary = h`${ui.button({ label: 'Connect later', variant: 'tertiary', action: 'wz-finish', data: { later: '1' }, disabled: busy })}
-        ${ui.button({ label: 'Continue', variant: 'primary', iconRight: 'arrow-right', action: 'wz-finish', disabled: !w.repo.authorized || busy || status === 'error', disabledReason: status === 'error' ? 'Resolve the sample access error, or connect later.' : 'Use the sample connection first, or connect later.', loading: status === 'checking' || status === 'connected', loadingLabel: 'Connecting sample' })}`;
+        ${ui.button({ label: 'Continue', variant: 'primary', iconRight: 'arrow-right', action: 'wz-finish', disabled: !w.repo.authorized || busy || status === 'error', disabledReason: status === 'error' ? 'Resolve the sample access error, or connect later.' : 'Connect GitHub with a personal access token, or connect later.', loading: status === 'checking' || status === 'connected', loadingLabel: 'Connecting sample' })}`;
     }
     else primary = ui.button({ label: 'Continue', variant: 'primary', iconRight: 'arrow-right', action: 'wz-next', data: { step: cur }, disabled: cur === 'people' && ctx.sim === 'empty', disabledReason: 'Return to saved reviewers to continue.' });
     return h`<div class="p-new-system-foot" role="region" aria-label="Wizard actions">
@@ -344,7 +333,7 @@
         ${ui.input({ name: 'name', label: 'Project name', value: name, action: 'wz-name', placeholder: 'Project name' })}
         ${ownerField(ctx, w)}
       </div>
-      ${ui.input({ name: 'description', label: 'Description', optional: true, value: w.description || '', action: 'wz-desc', placeholder: 'Purpose of this project' })}
+      ${ui.input({ name: 'description', label: h`Description <span aria-hidden="true">*</span>`, optional: true, value: w.description || '', action: 'wz-desc', placeholder: 'Purpose of this project' })}
     </section>`;
     var checklist = section({ id: 'wz-docs', tour: 'start-checklist', title: 'Documents', className: 'p-new-system-card--checklist',
       sub: 'Add permitted requirements, workflows, approved test data, rules or supplied API contracts. Start with what you have; unresolved required inputs hold the affected work.',
@@ -402,7 +391,7 @@
       question({ n: 5, title: 'Where do ready leads go?', help: 'The handoff destination receives a summary for each ready lead.', body: chip('handoff', S.handoff.map(function (x) { return { value: x.id, label: x.label }; }), s.handoff ? [s.handoff] : [], false), notSure: notSure(ww, 'handoff'), addDoc: addDoc(ww, 'handoff'), text: freeText(ww, 'handoff', ph.handoff) }),
       question({ n: 6, title: 'What is the main goal, and how will you measure it?', help: 'AIAE turns the goal into success measures and monitoring.', body: h`${chip('goal', S.goals, s.goal ? [s.goal] : [], false)}<p class="p-new-system-q__sub">Measures</p>${chip('kpis', S.kpis, s.kpis)}`, notSure: notSure(ww, 'goal'), addDoc: addDoc(ww, 'goal'), text: freeText(ww, 'goal', ph.goal) })
     ];
-    var main = section({ id: 'wz-setup', tour: 'setup-questions', title: 'Your lead nurturing setup', sub: 'Quick answers that follow the discovery questionnaire. For each question, pick chips, type your own answer, or add a document. Answer what you know.', body: h`<div class="p-new-system-qs">${qs}</div>` });
+    var main = section({ id: 'wz-setup', tour: 'setup-questions', title: 'Your lead management system setup', sub: 'Quick answers that follow the discovery questionnaire. For each question, pick chips, type your own answer, or add a document. Answer what you know.', body: h`<div class="p-new-system-qs">${qs}</div>` });
     var flow = flowOf(ww, L);
     var rail = h`<div class="p-new-system-railcard" data-tour="flow-preview">
         <h2 class="p-new-system-railcard__title">Your lead flow</h2>
@@ -418,27 +407,7 @@
   function viewPeople(ctx) {
     var sim = simState(ctx, 'people'); if (sim) return sim;
     var w = ctx.sim === 'empty' ? (wiz(ctx) || blankWizard(ctx)) : ensure(ctx), ui = AIAE.ui;
-    var ws = wsOf(ctx), def = ws.approverDefaults || {};
-    var people = Object.keys(AIAE.registry.people).map(function (k) { return AIAE.registry.people[k]; }).filter(function (p) { return p.market === w.market || (p.roles && p.roles[ws.id]); });
-    var roleRow = function (r) {
-      var key = r[0], val = w.approvers[key], d = def[key];
-      var ids = key === 'designReviewers' ? [Array.isArray(val) && val[0], Array.isArray(val) && val[1]] : [val];
-      var dids = Array.isArray(d) ? d : [d];
-      return h`<li class="p-new-system-person">${ids.map(function (id, i) {
-        var selected = ctx.sim !== 'empty' && people.some(function (p) { return p.id === id; }) ? id : '';
-        var changed = ctx.sim !== 'empty' && id !== dids[i];
-        var label = r[1] + (ids.length > 1 ? ' ' + (i + 1) : '');
-        var inputId = 'ap-' + key + '-' + i;
-        return h`<div class="p-new-system-person__pick"><div class="c-field"><label class="c-label" for="${inputId}">${label}</label><span class="c-picker">${ui.avatar(selected ? AIAE.person(selected) : { name: 'Not assigned', initials: '–' }, { size: 24, decorative: true })}<select class="c-select" id="${inputId}" name="${inputId}" data-action="wz-approver" data-role="${key}" data-idx="${i}"${raw(ctx.sim === 'empty' ? ' disabled' : '')}><option value=""${raw(selected ? '' : ' selected')}>Choose a person</option>${people.map(function (p) { return h`<option value="${p.id}"${raw(selected === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select></span></div>${selected ? '' : h`<span class="p-new-system-changed">Not assigned</span>`}${changed && selected ? h`<span class="p-new-system-changed">${ui.icon('edit', { size: 12 })}Changed from default</span>` : ''}</div>`;
-      })}<p class="p-new-system-person__why">${r[2]}</p></li>`;
-    };
-    var groups = REVIEW_GROUPS.map(function (g, i) {
-      return h`<section class="p-new-system-advanced" aria-labelledby="wz-review-group-${i}"><div class="p-new-system-advanced__head"><h3 id="wz-review-group-${i}">${g.title}</h3></div><ul class="p-new-system-people">${g.roles.map(roleRow)}</ul>${i === 3 ? h`<p class="p-new-system-note">MetLife owns formal QA, UAT, acceptance and subsequent operation after handover.</p>` : ''}</section>`;
-    });
-    var main = section({ id: 'wz-people', tour: 'approvers', title: 'Reviewers and contacts', sub: ctx.sim === 'empty' ? 'Saved assignments are unchanged. Return to saved reviewers to continue.' : 'Workspace defaults are selected. Confirm the people who will review this project and receive its handover.', actions: ui.button({ label: 'Reset defaults', variant: 'tertiary', size: 'sm', icon: 'undo', action: 'wz-approvers-reset', disabled: ctx.sim === 'empty', disabledReason: 'Return to saved reviewers to continue.' }), body: h`
-      ${ctx.sim === 'empty' ? h`<p class="p-new-system-note" role="status">Unassigned reviewers — simulated state</p>${ui.button({ label: 'Return to saved reviewers', variant: 'secondary', action: 'wz-retry' })}` : ''}
-      ${groups}
-      <p class="p-new-system-note">${ui.icon('shield-check', { size: 14 })}<span>Selecting a person assigns responsibility; it does not approve any work. Required reviews still hold the affected action until the named person records a decision.</span></p>` });
+    var main = section({ id: 'wz-people', tour: 'approvers', title: 'Approvers', sub: 'One default approver covers every stage. Stage assignments are optional and apply only to that stage.', body: h`${ui.approvalConfiguration(ctx, w, true)}<p class="p-new-system-note">${ui.icon('shield-check', { size: 14 })}<span>Assigning an approver does not approve any work. Review checks and version-specific decisions still apply.</span></p>` });
     return frame(ctx, w, 'people', main, '');
   }
 
@@ -449,28 +418,34 @@
     var status = ctx.sim === 'error' ? 'error' : r.status;
     var authorized = r.authorized && status !== 'error';
     var chip = status === 'error' ? ui.statusChip({ label: 'Simulated access error', tone: 'danger', icon: 'alert-circle' })
-      : status === 'checking' ? ui.statusChip({ label: 'Connecting sample', tone: 'ai', spin: true })
-      : ui.statusChip({ label: authorized ? 'Sample access ready' : 'Not connected', tone: 'neutral' });
+      : status === 'checking' || status === 'authorizing' ? ui.statusChip({ label: 'Connecting sample', tone: 'ai', spin: true })
+      : ui.statusChip({ label: authorized ? 'Demo connection ready' : 'Not connected', tone: authorized ? 'success' : 'neutral' });
+    var repoUrl = 'https://github.com/' + rd.org + '/' + (r.repoName || rd.newRepo);
     var auth = authorized
-      ? h`<span class="p-new-system-auth-ready">${ui.icon('user', { size: 16 })}${(ctx.user || {}).name || 'Sample account'}</span>`
-      : ui.button({ label: 'Simulate SSO authorization', variant: 'secondary', icon: 'key', action: 'wz-authorize', loading: r.status === 'authorizing', loadingLabel: 'Connecting sample', disabled: status === 'error' });
+      ? h`<div class="p-new-system-pat-ready">${ui.icon('check-circle', { size: 18 })}<div><strong>GitHub connection ready</strong><p>Personal Access Token supplied for this demo. Continue to the next step.</p></div></div>`
+      : h`<form class="p-new-system-pat" data-form="wz-pat-connect" novalidate>
+          <div class="p-new-system-pat__heading"><label class="c-label" for="wz-github-pat">Personal access token (PAT)</label><button type="button" class="c-link-btn" data-action="wz-pat-demo"${raw(status === 'authorizing' || status === 'error' ? ' disabled' : '')}>Use demo token</button></div>
+          <div class="p-new-system-pat__row"><div class="p-new-system-pat__field"><input class="c-input" id="wz-github-pat" name="pat" type="password" autocomplete="off" spellcheck="false" placeholder="Enter your GitHub personal access token" required aria-invalid="${String(!!patError)}" aria-describedby="wz-pat-help${patError ? ' wz-pat-error' : ''}"${raw(status === 'authorizing' || status === 'error' ? ' disabled' : '')}><button type="button" class="p-new-system-pat__toggle" data-action="wz-pat-toggle" aria-controls="wz-github-pat" aria-label="Show token" aria-pressed="false"${raw(status === 'authorizing' || status === 'error' ? ' disabled' : '')}>Show</button></div>${ui.button({label:'Connect GitHub',type:'submit',variant:'primary',icon:'key',loading:status==='authorizing',loadingLabel:'Connecting sample',disabled:status==='error'})}</div>
+          ${patError ? h`<p class="p-new-system-pat__error" id="wz-pat-error" role="alert">${patError}</p>` : ''}
+          <p class="p-new-system-pat__help" id="wz-pat-help">Demo connection; no GitHub request is made. The token is not saved.</p>
+        </form>`;
     var form = h`<div class="p-new-system-repoform">
       <div class="p-new-system-row2">
-        ${ui.input({ name: 'org', label: 'Organisation', value: rd.org, readonly: true })}
-        ${ui.input({ name: 'devops', label: 'Azure DevOps project', value: rd.devops, readonly: true })}
+        ${ui.input({ name: 'org', label: 'GitHub organization or owner', value: rd.org, readonly: true })}
+        ${ui.select({ name: 'repo', label: 'Repository', value: r.repoName || rd.newRepo, options: [{ value: r.repoName || rd.newRepo, label: r.repoName || rd.newRepo }], action: 'wz-repo', disabled: !authorized, help: 'Dedicated repository for this project.' })}
       </div>
       <div class="p-new-system-row2">
-        ${ui.select({ name: 'repo', label: 'Repository', value: r.repoName || rd.newRepo, options: [{ value: r.repoName || rd.newRepo, label: r.repoName || rd.newRepo }], action: 'wz-repo', disabled: !authorized, help: 'Dedicated repository for this project.' })}
-        ${ui.input({ name: 'branch', label: 'Default branch', value: 'main', readonly: true })}
+        ${ui.input({ name: 'url', label: 'GitHub repository URL', value: repoUrl, readonly: true })}
+        ${ui.input({ name: 'branch', label: 'Default branch', value: r.branch || 'main', readonly: true })}
       </div>
       <p class="p-new-system-branchnote">${ui.icon('git-branch', { size: 14 })}<span>Working branch: <span class="p-new-system-mono">aiae/${rd.slug}</span>. Changes go through pull-request review, with no direct writes to main.</span></p>
     </div>`;
     var permissions = h`<div class="p-new-system-perms"><h3 class="p-new-system-railcard__title">Proposed permissions</h3><ul><li>Read code</li><li>Create branches under aiae/*</li><li>Open pull requests for human review</li><li>Read build and test results</li></ul></div>`;
     var error = status === 'error' ? ui.banner({ tone: 'danger', title: 'Repository access error — simulated state', body: 'Saved repository settings are unchanged. Try again or connect later.', actions: [ui.button({ label: 'Try again', size: 'sm', variant: 'secondary', action: 'wz-retry' }), ui.button({ label: 'Access guidance', size: 'sm', variant: 'secondary', icon: 'info', action: 'wz-request-access' })] }) : '';
-    var provider = h`<div class="p-new-system-repoprovider">${ui.icon('git-branch')}<div><strong>Azure Repos</strong><span>Sample connection</span></div></div>`;
+    var provider = h`<div class="p-new-system-repoprovider">${ui.icon('git-branch')}<div><strong>GitHub</strong><span>Personal Access Token</span></div></div>`;
     var main = section({ id: 'wz-repo', tour: 'repo-card', title: 'Connect your code repository', actions: chip,
       sub: 'The repository holds this project\'s code. AIAE prepares changes on a separate branch for human review.',
-      body: h`<div class="p-new-system-conn">${provider}<div class="p-new-system-repoauth">${auth}<span>Demo only. No Azure connection.</span></div></div>${form}${error}${permissions}` });
+      body: h`<div class="p-new-system-conn">${provider}</div>${auth}${form}${error}${permissions}` });
     var docs = documentIds(w).filter(function (id) { return w.docs[id].status === 'ready'; }).length;
     var rail = h`<section class="p-new-system-railcard"><h2 class="p-new-system-railcard__title">What happens next</h2>
       ${ui.timeline([
@@ -516,8 +491,8 @@
       journeys: w.setup.scenarios.slice(), workflows: [],
       products: w.setup.products.slice(), goal: w.setup.goal || (tpl && tpl.goal) || '',
       leadSources: S.sources.filter(function (x) { return w.setup.sources.indexOf(x.id) !== -1; }).map(function (x) { return { id: x.id, label: x.label, system: x.system }; }),
-      channels: chans, approvers: U.clone(w.approvers),
-      repo: { org: rd.org, project: rd.devops, name: w.repo.repoName || rd.newRepo, workBranch: 'aiae/' + rd.slug },
+      channels: chans, approvers: U.clone(w.approvers), defaultApproverId: w.defaultApproverId, stageApprovers: U.clone(w.stageApprovers || {}),
+      repo: { provider: 'github', authMethod: 'pat', org: rd.org, project: '', name: w.repo.repoName || rd.newRepo, url: 'https://github.com/' + rd.org + '/' + (w.repo.repoName || rd.newRepo), defaultBranch: w.repo.branch || 'main', workBranch: 'aiae/' + rd.slug },
       intake: { docs: docs, setup: U.clone(w.setup) }
     };
     if (w.description) overrides.description = w.description;
@@ -538,7 +513,7 @@
     AIAE.store.commit('Connect repository', function (st) {
       var s = st.systems[sys.id];
       if (!later) { s.repo.status = 'connected'; s.repo.connectedAt = Date.now(); }
-      AIAE.model.audit(s, Date.now(), { type: 'human', id: st.session.userId }, later ? 'skipped sample repository' : 'simulated repository connection', null, later ? 'Repository connection left for later.' : 'Sample Azure Repos connection: ' + s.repo.org + '/' + s.repo.name + '. No Azure request was made.');
+      AIAE.model.audit(s, Date.now(), { type: 'human', id: st.session.userId }, later ? 'skipped sample repository' : 'simulated repository connection', null, later ? 'Repository connection left for later.' : 'Demo GitHub PAT connection: ' + s.repo.org + '/' + s.repo.name + '. No GitHub request was made.');
       st.session.wizard = null;
       st.session.flash = later
         ? { tone: 'success', title: 'Project created', text: 'Review the starting information and clarify missing inputs. Connect the repository from project settings; required baseline review remains pending.' }
@@ -568,7 +543,7 @@
     actions: {
       'wz-noop': function () {},
       'wz-pick': function (ctx, el) { var inp = document.getElementById(el.dataset.input); if (inp) inp.click(); },
-      'wz-retry': function () { AIAE.nav.setView('', { sim: null }); },
+      'wz-retry': function () { patError = ''; AIAE.nav.setView('', { sim: null }); },
       'wz-go': function (ctx, el) { go(el.dataset.step); },
       'wz-next': function (ctx, el) {
         if (ctx.view === 'people' && ctx.sim === 'empty') return;
@@ -634,32 +609,39 @@
         });
       },
       'wz-notsure': function (ctx, el) { mutate('Not sure', function (w) { var k = el.dataset.key; w.setup.notSure[k] = !w.setup.notSure[k]; }); },
-      'wz-approver': function (ctx, el) {
+      'wz-approval-config': function (ctx, el) {
         if (ctx.sim === 'empty') return;
-        var role = el.dataset.role, idx = Number(el.dataset.idx) || 0, v = el.value;
-        mutate('Approver', function (w) {
-          if (role === 'designReviewers') {
-            if (!Array.isArray(w.approvers[role])) w.approvers[role] = ['', ''];
-            w.approvers[role][idx] = v;
-          } else w.approvers[role] = v;
-        });
+        var form = el.closest('.c-approval-config'), data = {};
+        form.querySelectorAll('select[name]').forEach(function (input) { data[input.name] = input.value; });
+        var error;
+        mutate('Configure stage approvers', function (w) { error = AIAE.model.saveApprovalConfiguration(w, data); });
+        if (error) ctx.ui.toast({ tone: 'warning', text: error });
       },
-      'wz-approvers-reset': function (ctx) {
-        if (ctx.sim === 'empty') return;
-        var d = wsOf(ctx).approverDefaults || {};
-        mutate('Reset approvers', function (w) {
-          REVIEW_GROUPS.forEach(function (g) { g.roles.forEach(function (r) { if (r[0] in d) w.approvers[r[0]] = U.clone(d[r[0]]); }); });
-        });
-      },
-      'wz-authorize': function () {
-        mutate('Authorize', function (w) { w.repo.status = 'authorizing'; });
-        later(function () { mutate('Authorized', function (w) { w.repo.status = 'idle'; w.repo.authorized = true; }); }, 1100);
-      },
+      'wz-pat-demo': function () { var input = document.getElementById('wz-github-pat'); if (input && !input.disabled) { input.value = 'demo-pat-not-a-real-token'; input.focus(); } },
+      'wz-pat-toggle': function (ctx, el) { var input = document.getElementById('wz-github-pat'); if (!input) return; var show = input.type === 'password'; input.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-label', show ? 'Hide token' : 'Show token'); el.setAttribute('aria-pressed', String(show)); },
       'wz-repo': function (ctx, el) { var v = el.value; mutate('Repository', function (w) { w.repo.repoName = v; }); },
-      'wz-request-access': function () { AIAE.ui.modal.open({ title: 'Repository access is managed in Azure DevOps', size: 'sm', body: h`<p>Contact the owner of the regional Azure DevOps contributors group through the internal access process. AIAE does not grant repository membership. You can connect later from project settings.</p>`, primary: 'Close' }); },
+      'wz-request-access': function () { AIAE.ui.modal.open({ title: 'GitHub repository access', size: 'sm', body: h`<p>Contact your GitHub organization or repository owner for access and an approved Personal Access Token. AIAE does not grant repository membership. Use the demo token to explore this prototype, or connect later from project settings.</p>`, primary: 'Close' }); },
       'wz-finish': function (ctx, el) {
         var w = wiz(ctx); if (!w) return;
         if (['authorizing', 'checking', 'connected'].indexOf(w.repo.status) !== -1) return;
+        if (AIAE.preview) {
+          var skip = !!(el && el.dataset && el.dataset.later);
+          if (!skip && (!w.repo.authorized || w.repo.status === 'error' || ctx.sim === 'error')) return;
+          var token = document.getElementById('wz-github-pat');
+          if (token) token.value = '';
+          patError = '';
+          var intro = (AIAE.registry.tourSteps || []).findIndex(function (step) { return step.id === 'T77I'; });
+          if (intro >= 0 && AIAE.tour && AIAE.tour.activeStep && AIAE.tour.activeStep()) {
+            AIAE.tour.goto(intro);
+          } else {
+            var params = ctx.params || {}, sample = w.market === 'IN' ? 'in-lead-nurturing' : 'jp-newsletter';
+            var selected = ctx.sys && ctx.sys.id || params.tsys || params.sys || sample;
+            var project = AIAE.store.sys(selected);
+            if (project && project.market !== w.market) selected = sample;
+            ctx.nav.go('context', {sys:selected,ws:w.workspaceId,view:'conversation',at:'setup.created',preview:'1',freeze:'1',tour:null,tourId:null,tsys:null,sim:null,step:null});
+          }
+          return;
+        }
         if (!validate(w, 'start')) { go('start'); mutate('Check step', function (x) { x.tried.start = true; }); return; }
         if (el.dataset.later) { finish(ctx, true); return; }
         if (!w.repo.authorized || w.repo.status === 'error' || ctx.sim === 'error') return;
@@ -667,6 +649,20 @@
         later(function () { mutate('Connected', function (x) { x.repo.status = 'connected'; }); later(function () { finish(AIAE.ctx(), false); }, 500); }, 1200);
       }
     },
-    onLeave: function () { timers.forEach(clearTimeout); }
+    forms: {
+      'wz-pat-connect': function (ctx, form, data) {
+        var supplied = !!String(data.pat || '').trim();
+        delete data.pat;
+        var input = form.querySelector('[name="pat"]');
+        if (input) input.value = '';
+        var w = wiz(ctx);
+        if (!w || ctx.sim === 'error' || w.repo.status === 'authorizing' || w.repo.authorized) return;
+        if (!supplied) { patError = 'Enter a personal access token or use the demo token.'; ctx.rerender(); var field = document.getElementById('wz-github-pat'); if (field) field.focus(); return; }
+        patError = '';
+        mutate('Start GitHub demo connection', function (draft) { draft.repo.provider = 'github'; draft.repo.authMethod = 'pat'; draft.repo.status = 'authorizing'; draft.repo.authorized = false; });
+        later(function () { mutate('GitHub demo connection ready', function (draft) { draft.repo.status = 'idle'; draft.repo.authorized = true; }); }, 600);
+      }
+    },
+    onLeave: function () { timers.forEach(clearTimeout); patError = ''; }
   });
 })();

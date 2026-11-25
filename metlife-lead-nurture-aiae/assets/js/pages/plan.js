@@ -94,10 +94,10 @@
     if (!AIAE.preview) return h`<section class="p-plan-review" data-tour="plan-review-preview">${planGateBar(ctx)}</section>`;
     return ui().signoffGate(ctx, {
       id:'plan-signoff', tour:'plan-review-preview', code:'G7 · plan', title:'Approve the Build plan', approvedTitle:'Build plan approved', version:1,
-      intro:'The Business Owner and Technical Owner review the tasks, scenarios and delivery scope. Both roles approve the same Plan version before Build proceeds.',
+      intro:'The assigned approvers review the tasks, scenarios and delivery scope. Every named person approves the same Plan version before Build proceeds.',
       covers:['Build tasks, owners and estimates','Dependencies and delivery risks','Requirement and scenario coverage','Boundaries for implementation and development checks'],
       checks:[{met:planTasks(ctx).length>0,label:'Build plan tasks are available'},{met:true,label:'Test scenarios are prepared'},{met:true,label:'Requirements have linked tasks and scenarios'}],
-      signers:[{id:'business-owner',role:'Business Owner',personId:ctx.sys.approvers.businessOwner,note:'Confirms the scope and business outcomes'},{id:'technical-owner',role:'Technical Owner',personId:ctx.sys.approvers.techLead,note:'Confirms the task boundaries and delivery approach'}],
+      signers:[{id:'business-owner',role:'Business Owner',personId:AIAE.model.stageApprovers(ctx.sys, 'plan').businessOwner,note:'Confirms the scope and business outcomes'},{id:'technical-owner',role:'Technical Owner',personId:AIAE.model.stageApprovers(ctx.sys, 'plan').techLead,note:'Confirms the task boundaries and delivery approach'}],
       requestHint:'Request changes if tasks, dependencies or coverage need revision.',continueHref:ctx.nav.stageHref(ctx.sys,'build'),continueLabel:'Continue to Build'
     });
   }

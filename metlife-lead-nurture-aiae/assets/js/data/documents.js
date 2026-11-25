@@ -10,9 +10,9 @@
     {
       id: 'doc-jp-brd', name: 'JP_System_Data_Requirements_v1.2.docx', short: 'Requirements v1.2', kind: 'brd', bytes: 184320, market: 'JP',
       sections: [
-        { id: 's1', title: '1. Purpose', body: 'This document describes the data and behaviour needed for a lead nurturing system for the Japan proof of concept (POC). The system routes newsletter and quote sign-ups into email journeys, emails only people who opted in, and hands engaged leads to advisors.\n\nGoal: more completed consultations within the same budget.' },
+        { id: 's1', title: '1. Purpose', body: 'This document describes the data and behaviour needed for a lead management system for the Japan proof of concept (POC). The system routes newsletter and quote sign-ups into email journeys, emails only people who opted in, and hands engaged leads to advisors.\n\nGoal: more completed consultations within the same budget.' },
         { id: 's2', title: '2. Lead sources', body: 'Leads arrive from three Oracle tables:\n- T_YEC_QUOTE_MST: newsletter and quote registration (QUOTE_NO, MAIL_ID, survey answers ANS3, ANS4, ANS5, POWN_SEX, POWN_DOB, OPT_IN, BANNER_CODE)\n- T_CONSULT_REQ: consultation requests, including web-to-call (EMAIL_ADDRESS may be empty)\n- T_SEMINAR_CONSULT_REQ: seminar inquiries\n\nEmail events come from Adobe Campaign. Web activity is recorded in Adobe Analytics, which is not yet linked to a lead ID.' },
-        { id: 's3', title: '2.3 Handoff destination', body: 'Ready leads are sent to the Salesforce advisor queue. In the POC, Salesforce is not connected back to the nurture system.\n\nThe same person may appear in all three tables. Matching is expected to use the email address.' },
+        { id: 's3', title: '2.3 Handoff destination', body: 'Ready leads are sent to the Salesforce advisor queue. In the POC, Salesforce is not connected back to the lead management system.\n\nThe same person may appear in all three tables. Matching is expected to use the email address.' },
         { id: 's4', title: '3. Dormant leads', body: 'A lead with no activity for 180 days is treated as dormant. The reference rule moves dormant leads to a monthly revival email instead of the normal cadence.' },
         { id: 's5', title: '4. Measures', body: 'The business will compare results with the deployed Japan POC. Measures of interest: consultation requests per week, time to advisor, open rate, click rate and unsubscribe rate.' }
       ]
@@ -75,7 +75,7 @@
     {
       id: 'doc-in-brd', name: 'IN_Lead_Nurture_BRD_v0.9.docx', short: 'India BRD v0.9', kind: 'brd', bytes: 158720, market: 'IN',
       sections: [
-        { id: 's1', title: '1. Purpose', body: 'Nurture consented web and campaign leads with approved educational messages and pass ready leads to sales. Pilot in the India instance (PNB MetLife), times in IST.' },
+        { id: 's1', title: '1. Purpose', body: 'Use the lead management system to follow up with consented web and campaign leads using approved educational messages and pass ready leads to sales. Pilot in the India instance (PNB MetLife), times in IST.' },
         { id: 's2', title: '2. Journeys', body: 'Seven proposed journeys: young professional, life event, senior customer, dormant revival, active buyer, face-to-face consultation, web-to-call.' },
         { id: 's3', title: '3. Handoff', body: 'Leads at a priority score of 80 go to the sales / consultation destination (to be confirmed in discovery).' }
       ]

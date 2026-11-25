@@ -13,7 +13,7 @@
     'systems': [
       s('how-it-works', 'How AIAE works', 'Seven steps from your documents to a tested system. You approve key gates.'),
       s('prepare-checklist', 'Prepare before you start', 'Have these ready if you can. Anything missing can be described in words or added later.'),
-      s('system-card', 'Your lead nurturing systems', 'Each card shows the stage, how far along it is and what is needed next.'),
+      s('system-card', 'Your lead management systems', 'Each card shows the stage, how far along it is and what is needed next.'),
       s('continue-row', 'Pick up where you left off', 'Go straight back to the exact step you were on.')
     ],
     'approvals': [

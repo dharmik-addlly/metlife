@@ -283,3 +283,24 @@ body[data-page="new-system"] .p-new-system--repository input[readonly] { backgro
   line-height: 17px;
 }
 .p-new-system-trustchip .c-icon { flex: none; margin-top: 1px; color: var(--ai-600); }
+
+/* GitHub PAT connection uses a transient, masked field outside the saved draft. */
+@layer pages {
+  body[data-page="new-system"] .p-new-system-pat { display:grid; gap:8px; margin:0 0 24px; padding:18px; border:1px solid var(--border); border-radius:var(--r-md); background:var(--n-25); }
+  body[data-page="new-system"] .p-new-system-pat__heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  body[data-page="new-system"] .p-new-system-pat__heading .c-label { margin:0; font-size:13px; font-weight:var(--fw-semibold); }
+  body[data-page="new-system"] .p-new-system-pat__heading .c-link-btn { font-size:12px; }
+  body[data-page="new-system"] .p-new-system-pat__row { display:flex; align-items:start; gap:10px; }
+  body[data-page="new-system"] .p-new-system-pat__field { flex:1; min-width:0; position:relative; }
+  body[data-page="new-system"] .p-new-system-pat__field .c-input { width:100%; min-height:38px; padding-right:58px; font-family:var(--font-mono); font-size:13px; }
+  body[data-page="new-system"] .p-new-system-pat__field .c-input[aria-invalid="true"] { border-color:var(--danger-600); }
+  body[data-page="new-system"] .p-new-system-pat__toggle { position:absolute; top:5px; right:6px; bottom:5px; padding:0 7px; border:0; border-radius:var(--r-sm); background:transparent; color:var(--blue-700); font:inherit; font-size:12px; cursor:pointer; }
+  body[data-page="new-system"] .p-new-system-pat__toggle:hover { background:var(--blue-50); }
+  body[data-page="new-system"] .p-new-system-pat__toggle:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+  body[data-page="new-system"] .p-new-system-pat__help { margin:0; font-size:12px; line-height:19px; color:var(--text-2); }
+  body[data-page="new-system"] .p-new-system-pat__error { margin:0; font-size:12px; line-height:19px; color:var(--danger-700); }
+  body[data-page="new-system"] .p-new-system-pat-ready { display:flex; align-items:start; gap:10px; margin-bottom:24px; padding:15px 18px; border:1px solid var(--success-200); border-radius:var(--r-md); background:var(--success-50); }
+  body[data-page="new-system"] .p-new-system-pat-ready > .c-icon { margin-top:2px; color:var(--success-600); }
+  body[data-page="new-system"] .p-new-system-pat-ready strong { font-size:14px; }
+  body[data-page="new-system"] .p-new-system-pat-ready p { margin:4px 0 0; font-size:12px; line-height:19px; color:var(--text-2); }
+}

@@ -87,7 +87,7 @@
     {
       "id": "G14",
       "name": "Sandbox separation",
-      "check": "Previews, builds, tests and UAT are isolated from AIAE Lead Nurturing and from each other.",
+      "check": "Previews, builds, tests and UAT are isolated from AIAE Lead Management and from each other.",
       "where": "Previews, build workers, sandboxes"
     },
     {
@@ -844,7 +844,7 @@
     {
       id: 'handoff-threshold', path: 'src/handoff/sales_handoff.py', severity: 'blocker', req: 'REQ-05', scenarios: ['SC-13'],
       title: 'Leads are handed over below the approved priority score',
-      detail: 'REQ-05 hands a lead to sales at a priority score of 80. A lower score sends leads that should keep nurturing.',
+      detail: 'REQ-05 hands a lead to sales at a priority score of 80. A lower score sends leads that should continue receiving follow-ups through the lead management system.',
       question: 'The handoff threshold is not 80. Shall I set it back to the approved score?',
       detect: function (t) { var n = numberAfter(t, /THRESHOLD\s*=\s*(\d+)/); return (n === null || n === 80) ? false : findLine(splitText(t), 'THRESHOLD') + 1; },
       fix: function (t) { return replaceLine(t, 'THRESHOLD', 'THRESHOLD = 80'); }
@@ -1100,7 +1100,7 @@
     return JSON.stringify({ projectId:sys.id, planVersion:p && p.id,
       planApproval:sys.plan && sys.plan.approval, casesVersion:cases && cases.number,
       repository:b && {number:b.number, details:b.details, basis:b.basis, signoffs:b.signoffs},
-      reviewer:sys.approvers && sys.approvers.prReviewer });
+      reviewers:reviewers(sys) });
   }
   function inputReasons(sys) {
     var out = [];
@@ -1225,15 +1225,16 @@
     c.tasks.forEach(function(t){if(!c.manifest.some(function(m){return (m.taskIds||[m.taskId]).indexOf(t.id)>=0;}))out.push(t.id+': no reviewed-scope patch proposal is recorded.');});
     return out;
   }
+  function reviewers(sys) { return Array.from(new Set(['prReviewer','techLead','qaLead'].flatMap(function(role){return A.model.approverIds(sys,role,'build');}))); }
   function currentReview(sys) {
-    var c=current(sys);return !!(c&&!reasons(sys).length&&(state(sys).reviews||[]).some(function(r){return r.candidateId===c.id&&r.snapshot===JSON.stringify(c)&&r.by===sys.approvers.prReviewer;}));
+    var c=current(sys);return !!(c&&!reasons(sys).length&&reviewers(sys).every(function(id){return (state(sys).reviews||[]).some(function(r){return r.candidateId===c.id&&r.snapshot===JSON.stringify(c)&&r.by===id;});}));
   }
   function review(sys,o) {
     var error=guard(sys,o);if(error)return {ok:false,reason:error};
-    if(o.by!==sys.approvers.prReviewer)return {ok:false,reason:'Only the configured Code Reviewer may review this candidate.'};
+    if(reviewers(sys).indexOf(o.by)<0)return {ok:false,reason:'Only the configured Code Reviewer may review this candidate.'};
     var c=current(sys),holds=reasons(sys);if(holds.length)return {ok:false,reason:holds[0]};
     if(c.manifest.some(function(m){return c.files[m.path].proposal.by===o.by;}))return {ok:false,reason:'An independent reviewer must review patches authored by another editor.'};
-    if(currentReview(sys))return {ok:false,reason:'This exact candidate is already reviewed.'};
+    if((state(sys).reviews||[]).some(function(r){return r.candidateId===c.id&&r.snapshot===JSON.stringify(c)&&r.by===o.by;}))return {ok:false,reason:'Your decision for this exact candidate is already recorded.'};
     state(sys).reviews.push({candidateId:c.id,snapshot:JSON.stringify(c),by:o.by,at:Date.now()});return {ok:true};
   }
   function requestExecution(sys,o) {

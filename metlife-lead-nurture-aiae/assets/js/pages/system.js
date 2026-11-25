@@ -195,32 +195,21 @@
       <ul class="p-system-since__list">${items.map(function (it) { return h`<li>${ui.icon(it.icon, { size: 14 })}<span>${it.text}</span><span class="p-system-since__at">${U.relTime(it.at)}</span></li>`; })}</ul></section>`;
   }
 
-  /* ---------------------------------------------------------------- story timeline */
+  /* ---------------------------------------------------------------- lifecycle progress */
   function story(ctx) {
-    var sys = ctx.sys, ui = ctx.ui;
-    var m = AIAE.market(sys.market) || {};
-    var protos = artsOf(sys, 'prototype');
-    var firstSession = arr(sys.sessions).filter(function (s) { return s.stage === 'context'; })[0];
-    var nodes = [
-      { label: 'Inputs', done: reached(sys, 'context.analysing') || arr(sys.context && sys.context.sources).length > 0, at: sys.createdAt, href: pageHref(ctx, 'context', 'analysis') },
-      { label: 'Understanding', done: ms(sys, 'context', 'analysisDone'), href: pageHref(ctx, 'context', 'analysis') },
-      { label: 'Conversation', done: ms(sys, 'context', 'questionsResolved'), at: firstSession && firstSession.endedAt, href: pageHref(ctx, 'context', 'conversation') },
-      { label: 'Context package', done: approved(sys, 'context'), at: gate(sys, 'context').approvedAt, href: pageHref(ctx, 'context', 'documents') },
-      { label: 'Designs', done: approved(sys, 'design'), at: gate(sys, 'design').approvedAt, href: approved(sys, 'requirements') ? pageHref(ctx, 'data', ctx.nav.bestView(sys, 'data')) : pageHref(ctx, 'requirements', 'review') },
-      { label: 'Prototype', done: protos.length > 0, at: protos[0] && protos[0].createdAt, href: pageHref(ctx, 'design', 'prototype') },
-      { label: 'Build', done: approved(sys, 'code'), at: gate(sys, 'code').approvedAt, href: pageHref(ctx, 'build', ctx.nav.bestView(sys, 'build')) },
-      { label: 'Test', done: approved(sys, 'uatRelease'), at: gate(sys, 'uatRelease').approvedAt, href: pageHref(ctx, 'test', ctx.nav.bestView(sys, 'test')) }
-    ];
-    var cur = -1;
-    nodes.forEach(function (n, i) { if (cur === -1 && !n.done) cur = i; });
+    var sys = ctx.sys, ui = ctx.ui, progress = L(ctx).progress(sys);
+    var stages = AIAE.aiaeStages();
     return h`<section class="p-system-story" data-tour="story-timeline" aria-labelledby="p-system-story-t">
-      <h2 class="p-system-sec__title" id="p-system-story-t">The story so far</h2>
-      <ol class="p-system-story__list">${nodes.map(function (n, i) {
-        var st = n.done ? 'done' : (i === cur ? (n.live ? 'live' : 'current') : 'upcoming');
-        var mark = st === 'done' ? ui.icon('check', { size: 12 }) : st === 'live' ? ui.icon('activity', { size: 12 }) : raw('<span class="p-system-story__pip"></span>');
-        var sub = st === 'done' ? (n.at ? when(n.at, sys) : 'Done') : st === 'current' ? 'Now' : st === 'live' ? 'Running' : 'Next';
-        var inner = h`<span class="p-system-story__dot" aria-hidden="true">${mark}</span><span class="p-system-story__label">${n.label}</span><span class="p-system-story__sub">${sub}</span><span class="sr-only">, ${st === 'upcoming' ? 'not started' : st}</span>`;
-        return h`<li class="p-system-story__node" data-status="${st}">${st === 'upcoming' ? h`<span class="p-system-story__in">${inner}</span>` : h`<a class="p-system-story__in" href="${n.href}"${raw(st === 'current' ? ' aria-current="step"' : '')}>${inner}</a>`}</li>`;
+      <h2 class="p-system-sec__title" id="p-system-story-t">The progress so far</h2>
+      <ol class="p-system-story__list">${stages.map(function (stage) {
+        var info = progress.stages[stage.key];
+        var st = info.status === 'done' ? 'done' : stage.key === progress.currentStage ? 'current' : 'upcoming';
+        var at = st === 'done' && gate(sys, stage.gate).approvedAt;
+        var mark = st === 'done' ? ui.icon('check', { size: 12 }) : raw('<span class="p-system-story__pip"></span>');
+        var sub = st === 'done' ? (at ? when(at, sys) : 'Done') : st === 'current' ? 'Now' : 'Next';
+        var inner = h`<span class="p-system-story__dot" aria-hidden="true">${mark}</span><span class="p-system-story__label">${info.label}</span><span class="p-system-story__sub">${sub}</span><span class="sr-only">, ${st === 'upcoming' ? 'not started' : st}</span>`;
+        var href = pageHref(ctx, stage.key, ctx.nav.bestView(sys, stage.key));
+        return h`<li class="p-system-story__node" data-stage="${stage.key}" data-status="${st}">${st === 'upcoming' ? h`<span class="p-system-story__in">${inner}</span>` : h`<a class="p-system-story__in" href="${href}"${raw(st === 'current' ? ' aria-current="step"' : '')}>${inner}</a>`}</li>`;
       })}</ol>
     </section>`;
   }
@@ -251,7 +240,7 @@
       { label: 'Journeys', value: arr(sys.journeys).join(' · ') },
       { label: 'Ready leads go to', value: sys.handoff && sys.handoff.destination }
     ];
-    var setup = h`<article class="p-system-card"><header class="p-system-card__head"><span class="p-system-card__icon" aria-hidden="true">${ui.icon('workflow', { size: 18 })}</span><div><h3 class="p-system-card__title">Lead nurturing setup</h3><p class="p-system-card__meta">From the setup questions</p></div></header>
+    var setup = h`<article class="p-system-card"><header class="p-system-card__head"><span class="p-system-card__icon" aria-hidden="true">${ui.icon('workflow', { size: 18 })}</span><div><h3 class="p-system-card__title">Lead Management System setup</h3><p class="p-system-card__meta">From the setup questions</p></div></header>
       ${ui.dl(setupRows, { stacked: true, className: 'p-system-dl' })}
       <a class="p-system-card__link" href="${ctx.nav.systemHref(sys, { view: 'settings' })}">Edit system details${ui.icon('arrow-right', { size: 14 })}</a></article>`;
     return h`<section class="p-system-sec" aria-labelledby="p-system-inputs-t"><h2 class="p-system-sec__title" id="p-system-inputs-t">Your inputs</h2><p class="p-system-sec__sub">What you gave AIAE to work from.</p>
@@ -310,7 +299,7 @@
     var protos = artsOf(sys, 'prototype').slice().sort(function (a, b) { return (a.version || 1) - (b.version || 1); });
     if (!protos.length) {
       return h`<section class="p-system-sec" aria-labelledby="p-system-proto-t"><h2 class="p-system-sec__title" id="p-system-proto-t">HTML prototype</h2>
-        <article class="p-system-proto is-pending" data-tour="prototype-card"><span class="p-system-proto__ph" aria-hidden="true">${ui.icon('smartphone', { size: 28 })}</span><div><h3 class="p-system-card__title">Your prototype appears after design</h3><p class="p-system-card__empty">AIAE builds a clickable HTML prototype of the lead nurturing app from the approved design. You open it in a new tab and ask for changes in chat.</p></div></article></section>`;
+        <article class="p-system-proto is-pending" data-tour="prototype-card"><span class="p-system-proto__ph" aria-hidden="true">${ui.icon('smartphone', { size: 28 })}</span><div><h3 class="p-system-card__title">Your prototype appears after design</h3><p class="p-system-card__empty">AIAE builds a clickable HTML prototype of the lead management system from the approved design. You open it in a new tab and ask for changes in chat.</p></div></article></section>`;
     }
     var latest = protos[protos.length - 1];
     var v = latest.version || protos.length;
@@ -370,7 +359,7 @@
   function overview(ctx) {
     var ui = ctx.ui, sys = ctx.sys;
     if (ctx.sim === 'loading') return h`<div class="p-system-loading">${ui.skeleton({ kind: 'text', count: 3 })}${ui.skeleton({ kind: 'card', count: 3 })}</div>`;
-    if (ctx.sim === 'error') return ui.errorState({ title: "This system didn't load", body: 'AIAE could not read this lead nurturing system. Your work is saved. Try again.', retryAction: 'p-system-retry' });
+    if (ctx.sim === 'error') return ui.errorState({ title: "This system didn't load", body: 'AIAE could not read this lead management system. Your work is saved. Try again.', retryAction: 'p-system-retry' });
     if (ctx.sim === 'empty') {
       var empty = AIAE.util.clone(sys);
       empty.artifacts = []; empty.sessions = []; empty.context = { sources: [], questions: [] };
@@ -530,14 +519,13 @@
   }
 
   /* ---------------------------------------------------------------- settings view */
-  var APPROVER_ROLES = ['businessOwner', 'techLead', 'dataOwner', 'designReviewers', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner'];
   function settings(ctx) {
     var ui = ctx.ui, sys = ctx.sys;
     if (ctx.sim === 'loading') return ui.skeleton({ kind: 'card', count: 3 });
     if (ctx.sim === 'error') return ui.errorState({ title: "Settings didn't load", body: 'AIAE could not read the settings for this system. Nothing was changed. Try again.', retryAction: 'p-system-retry' });
     var ws = AIAE.workspace(sys.workspaceId) || {};
     var people = (ws.members || []).map(function (mm) { return AIAE.person(mm.userId); }).filter(Boolean);
-    var repo = sys.repo || {};
+    var repo = sys.repo || {}, github = repo.provider === 'github';
     var nav = h`<nav class="p-system-snav" aria-label="Settings sections"><a href="#p-set-general">General</a><a href="#p-set-people">People</a><a href="#p-set-repository">Repository</a><a href="#p-set-archive">Archive</a></nav>`;
     return h`<div class="p-system-settings">${nav}<div class="p-system-settings__main">
       <section class="p-system-set" id="p-set-general" aria-labelledby="p-set-general-t">
@@ -551,22 +539,18 @@
         </form>
       </section>
       <section class="p-system-set" id="p-set-people" aria-labelledby="p-set-people-t">
-        <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-people-t">People and approvals</h2><p class="p-system-set__sub">Who approves each stage of this system. Defaults come from ${ws.name}.</p></header>
-        <form data-form="p-system-people" class="p-system-form p-system-form--grid">
-          ${APPROVER_ROLES.map(function (r) {
-            var v = sys.approvers && sys.approvers[r];
-            if (Array.isArray(v)) v = v.filter(function (id) { return id !== ctx.session.userId; })[0] || v[0];
-            return ui.peoplePicker({ name: r, role: r, label: AIAE.model.roleLabel(r), value: v, people: people });
-          })}
+        <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-people-t">People and approvals</h2><p class="p-system-set__sub">One person approves all stages by default. Assign different or additional approvers at individual stages when needed.</p></header>
+        <form data-form="p-system-people" class="p-system-form">
+          ${ui.approvalConfiguration(ctx, sys, false)}
           <div class="p-system-form__foot"><button type="submit" class="c-btn c-btn--primary"><span class="c-btn__label">Save approvers</span></button></div>
         </form>
       </section>
       <section class="p-system-set" id="p-set-repository" data-tour="repo-settings" aria-labelledby="p-set-repo-t">
         <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-repo-t">Code repository</h2><p class="p-system-set__sub">Where AIAE stores this system's code. It works on its own branch and proposes every change for code review; it never changes the main branch directly.</p></header>
         <div class="p-system-repo">
-          <div class="p-system-repo__provider"><span class="p-system-repo__logo" aria-hidden="true">${ui.icon('git-branch', { size: 20 })}</span><div><span class="p-system-repo__name">Azure Repos</span><span class="p-system-repo__path u-mono">${repo.org}/${repo.project}/${repo.name}</span></div>${ui.statusChip(repo.status === 'connected' ? 'connected' : 'not-connected')}</div>
-          ${ui.dl([{ label: 'Organisation', value: repo.org }, { label: 'Azure area', value: repo.project }, { label: 'Repository', value: repo.name }, { label: 'Main branch', value: repo.defaultBranch }, { label: 'AIAE working branch', value: repo.workBranch }, { label: 'Connected', value: repo.connectedAt ? U.fmtDateTime(repo.connectedAt, sys.market) : '' }])}
-          <div class="p-system-form__foot">${ui.button({ label: 'Change repository', variant: 'secondary', icon: 'edit', action: 'p-system-change-repo' })}</div>
+          <div class="p-system-repo__provider"><span class="p-system-repo__logo" aria-hidden="true">${ui.icon('git-branch', { size: 20 })}</span><div><span class="p-system-repo__name">${github ? 'GitHub' : 'Azure Repos'}</span><span class="p-system-repo__path u-mono">${github ? repo.org + '/' + repo.name : repo.org + '/' + repo.project + '/' + repo.name}</span></div>${ui.statusChip(repo.status === 'connected' ? 'connected' : 'not-connected')}</div>
+          ${ui.dl([{ label: github ? 'GitHub organization' : 'Organisation', value: repo.org }].concat(github ? [{label:'Authentication',value:'Personal Access Token (PAT)'},{label:'Repository URL',value:repo.url || 'https://github.com/' + repo.org + '/' + repo.name}] : [{label:'Azure area',value:repo.project}]).concat([{ label: 'Repository', value: repo.name }, { label: 'Main branch', value: repo.defaultBranch }, { label: 'AIAE working branch', value: repo.workBranch }, { label: 'Connected', value: repo.connectedAt ? U.fmtDateTime(repo.connectedAt, sys.market) : '' }]))}
+          <div class="p-system-form__foot">${ui.button({ label: github && repo.status !== 'connected' ? 'Connect GitHub' : 'Change repository', variant: 'secondary', icon: 'edit', action: 'p-system-change-repo' })}</div>
         </div>
       </section>
       <section class="p-system-set" id="p-set-archive" aria-labelledby="p-set-arch-t">
@@ -597,11 +581,21 @@
     actions: {
       'p-system-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
       'p-system-change-repo': function (ctx) {
-        var ui = ctx.ui, sys = ctx.sys, repo = sys.repo || {};
+        var ui = ctx.ui, sys = ctx.sys, repo = sys.repo || {}, github = repo.provider === 'github', tokenProvided = false;
         ui.modal.open({
           title: 'Change repository', description: 'AIAE moves its working branch to the new repository.',
-          body: h`<div class="p-system-form">${ui.input({ name: 'org', label: 'Organisation', value: repo.org })}${ui.input({ name: 'area', label: 'Azure area', value: repo.project })}${ui.input({ name: 'name', label: 'Repository', value: repo.name })}${ui.input({ name: 'defaultBranch', label: 'Main branch', value: repo.defaultBranch })}</div>`,
-          primary: 'Continue', secondary: 'Cancel'
+          body: h`<div class="p-system-form">${ui.input({ name: 'org', label: github ? 'GitHub organization' : 'Organisation', value: repo.org })}${github ? '' : ui.input({ name: 'area', label: 'Azure area', value: repo.project })}${ui.input({ name: 'name', label: 'Repository', value: repo.name })}${ui.input({ name: 'defaultBranch', label: 'Main branch', value: repo.defaultBranch })}${github ? ui.input({name:'pat',label:'Personal access token (PAT)',type:'password',autocomplete:'off',help:repo.status==='connected'?'Leave blank to keep the current demo connection.':'Enter a sample token for this demo. No GitHub request is made.'}) : ''}</div>`,
+          primary: 'Continue', secondary: 'Cancel',
+          onPrimary: function (data, dialog) {
+            tokenProvided = !!String(data.pat || '').trim();
+            delete data.pat;
+            var token = dialog.querySelector('[name="pat"]'); if (token) token.value = '';
+            if (github && repo.status !== 'connected' && !tokenProvided) { ui.toast({tone:'warning',text:'Enter a personal access token to connect GitHub.'}); return false; }
+          },
+          onSecondary: function (data, dialog) {
+            delete data.pat;
+            var token = dialog.querySelector('[name="pat"]'); if (token) token.value = '';
+          }
         }).then(function (v) {
           if (v !== 'primary') return;
           var d = Object.assign({}, ui.modal.lastData || {});
@@ -610,6 +604,11 @@
             ctx.store.commit('Change repository', function (st) {
               var s = st.systems[sys.id];
               [['org', 'org'], ['area', 'proj' + 'ect'], ['name', 'name'], ['defaultBranch', 'defaultBranch']].forEach(function (k) { if (d[k[0]]) s.repo[k[1]] = String(d[k[0]]).trim(); });
+              if (s.repo.provider === 'github') {
+                s.repo.url = 'https://github.com/' + s.repo.org + '/' + s.repo.name;
+                s.repo.authMethod = 'pat';
+                if (tokenProvided) { s.repo.status = 'connected'; s.repo.connectedAt = Date.now(); }
+              }
               s.updatedAt = Date.now();
             });
             ui.toast({ tone: 'success', title: 'Repository changed', text: 'AIAE now works in ' + (d.name || repo.name) + '.' });
@@ -630,18 +629,15 @@
         ctx.ui.toast({ tone: 'success', text: 'System details saved.' });
       },
       'p-system-people': function (ctx, form, data) {
-        var id = ctx.sys.id;
-        ctx.store.commit('Edit approvers', function (st) {
-          var s = st.systems[id];
-          APPROVER_ROLES.forEach(function (r) {
-            if (!data[r]) return;
-            if (r === 'designReviewers') {
-              var cur = arr(s.approvers.designReviewers);
-              s.approvers.designReviewers = cur.indexOf(ctx.session.userId) !== -1 && data[r] !== ctx.session.userId ? [ctx.session.userId, data[r]] : [data[r]];
-            } else s.approvers[r] = data[r];
-          });
+        var candidate = U.clone(ctx.sys), error = AIAE.model.saveApprovalConfiguration(candidate, data);
+        if (error) { ctx.ui.toast({ tone: 'warning', text: error }); return; }
+        ctx.store.commit('Edit stage approvers', function (st) {
+          var sys = st.systems[ctx.sys.id];
+          sys.defaultApproverId = candidate.defaultApproverId;
+          sys.approvers = candidate.approvers;
+          sys.stageApprovers = candidate.stageApprovers;
         });
-        ctx.ui.toast({ tone: 'success', text: 'Approvers saved. Approvals already given are kept.' });
+        ctx.ui.toast({ tone: 'success', text: 'Approvers saved. Stage assignments apply only to their stage.' });
       }
     }
   });

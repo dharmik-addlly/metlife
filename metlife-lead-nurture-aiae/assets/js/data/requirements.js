@@ -17,7 +17,7 @@
   /* ================================================================ Japan hero library */
   AIAE.defineContent('jp-newsletter', 'requirements', {
     summary: {
-      body: 'A lead nurturing system for MetLife Japan that captures newsletter, quote, consultation and seminar sign-ups, emails only people who opted in, routes each lead into one of four journeys and hands engaged leads to advisors in Salesforce. It runs as a proof of concept on sample data and must match the deployed Japan POC for J-01–J-04.',
+      body: 'A lead management system for MetLife Japan that captures newsletter, quote, consultation and seminar sign-ups, emails only people who opted in, routes each lead into one of four journeys and hands engaged leads to advisors in Salesforce. It runs as a proof of concept on sample data and must match the deployed Japan POC for J-01–J-04.',
       facts: [
         { label: 'Goal', value: 'More completed consultations within the same budget' },
         { label: 'Market', value: 'Japan · proof of concept · times in JST' },
@@ -38,10 +38,10 @@
       {
         id: 'REQ-02', title: 'Email only people who opted in', flowStage: 'consent',
         dependencies: ['REQ-01'],
-        statement: 'Send nurture email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.',
+        statement: 'Send email from the lead management system only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.',
         acceptance: 'No email is queued for a lead whose opt-in is 0, missing or withdrawn.',
         cites: [cite('doc-jp-consent', 'Consent rules · §1 Opt-in', 'Marketing email requires OPT_IN = 1'), cite('doc-jp-schema', 'Schema · OPT_IN')],
-        rewrite: { statement: 'Send nurture email only to people whose OPT_IN is 1. If the opt-in is missing or has been withdrawn, send nothing.', acceptance: 'A lead with OPT_IN 0, no OPT_IN or a withdrawn opt-in never has an email queued.' }
+        rewrite: { statement: 'Send email from the lead management system only to people whose OPT_IN is 1. If the opt-in is missing or has been withdrawn, send nothing.', acceptance: 'A lead with OPT_IN 0, no OPT_IN or a withdrawn opt-in never has an email queued.' }
       },
       {
         id: 'REQ-03', title: 'Route each lead to the right journey', flowStage: 'routing',
@@ -159,7 +159,7 @@
   /* ================================================================ India library (HERO_SPEC §12) */
   AIAE.defineContent('in-common', 'requirements', {
     summary: {
-      body: 'A lead nurturing system for PNB MetLife India that captures website and campaign leads, contacts each lead only on channels they consented to, sends approved messages in their preferred language and hands ready leads to sales. It runs as a pilot; live use starts only after the pilot decision and release approval.',
+      body: 'A lead management system for PNB MetLife India that captures website and campaign leads, contacts each lead only on channels they consented to, sends approved messages in their preferred language and hands ready leads to sales. It runs as a pilot; live use starts only after the pilot decision and release approval.',
       facts: [
         { label: 'Market', value: 'India · pilot · times in IST' },
         { label: 'Channels', value: 'Email (Adobe Campaign), SMS, WhatsApp template messages' },
@@ -247,9 +247,9 @@
     measures: [
       {
         id: 'SM-01', title: 'Survey completion rate',
-        text: 'Compare the share of eligible nurtured leads who complete the survey with the approved current-campaign baseline.',
+        text: 'Compare the share of eligible leads contacted through the lead management system who complete the survey with the approved current-campaign baseline.',
         target: 'Improve on the approved baseline; the Business Owner confirms the numeric target before the pilot starts.',
-        calculation: 'Completed surveys divided by eligible nurtured leads during the same reporting period.'
+        calculation: 'Completed surveys divided by eligible leads contacted through the lead management system during the same reporting period.'
       },
       {
         id: 'SM-02', title: 'Consent breaches',
@@ -386,7 +386,7 @@
   });
 
   /* ================================================================ model helpers (pure; no DOM) */
-  var KIND_LABEL = { capture: 'Capture', match: 'Matching', consent: 'Consent check', routing: 'Journey routing', nurture: 'Nurture', priority: 'Priority score', handoff: 'Handoff', audit: 'Audit trail' };
+  var KIND_LABEL = { capture: 'Capture', match: 'Matching', consent: 'Consent check', routing: 'Journey routing', nurture: 'Lead Management System', priority: 'Priority score', handoff: 'Handoff', audit: 'Audit trail' };
   /* Maps a sys.flow step to a stage kind, so content written for the hero works for every lead flow. */
   function flowKind(f) {
     if (!f) return null;
@@ -535,8 +535,8 @@
     r.reviewsByVersion[r.version][id] = U.clone(it.review);
     sync(sys); return it.review;
   }
-  function assigned(sys, role) {
-    var value = sys.approvers && sys.approvers[role], id = Array.isArray(value) ? value[0] : value;
+  function assigned(sys, role, stage) {
+    var value = AIAE.model.stageApprovers(sys, stage || 'requirements')[role], id = Array.isArray(value) ? value[0] : value;
     var person = id && AIAE.person(id);
     return person && person.roles && person.roles[sys.workspaceId] ? id : null;
   }
@@ -697,7 +697,7 @@
   }
   function caseVersions(sys) { var r = slice(sys); return r && r.cases && r.cases.versions || []; }
   function latestCaseVersion(sys) { var list = caseVersions(sys); return list[list.length - 1] || null; }
-  function caseReviewers(sys) { return { qaLead:assigned(sys, 'qaLead'), businessOwner:assigned(sys, 'businessOwner') }; }
+  function caseReviewers(sys) { return { qaLead:assigned(sys, 'qaLead', 'data'), businessOwner:assigned(sys, 'businessOwner', 'data') }; }
   function caseUatChoices(sys) { var content=AIAE.uatLib&&AIAE.uatLib.content&&AIAE.uatLib.content(sys); return (content&&content.scenarios||[]).map(function(s){return {id:s.id,reqId:s.req,title:s.title};}); }
   function caseWriter(sys, id) { var p=id&&AIAE.person(id), roles=p&&p.roles&&p.roles[sys.workspaceId]; return !!(Array.isArray(roles) && roles.some(function(r){return r!=='viewer';})); }
   function caseDraftReady(sys) {

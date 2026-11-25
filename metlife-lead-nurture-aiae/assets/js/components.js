@@ -1446,18 +1446,17 @@
     return { ok: false, reasons: ['Approval rules are still loading.'], roleOk: false };
   }
   function rolesFor(ctx, key) {
-    var def = gateDef(key), sys = ctx.sys || {}, apprs = sys.approvers || {}, uidv = ctx.user && ctx.user.id;
-    return toArr(def.roles).map(function (role) {
+    var def = gateDef(key), sys = ctx.sys || {}, apprs = AIAE.model.stageApprovers(sys, def.stage), uidv = ctx.user && ctx.user.id;
+    var rows = toArr(def.roles).map(function (role) {
       var ids = toArr(apprs[role]);
       var mine = !!(uidv && ids.indexOf(uidv) !== -1);
-      if (!mine && ctx.user && ctx.user.roles && sys.workspaceId) {
-        var wr = toArr(ctx.user.roles[sys.workspaceId]);
-        mine = wr.indexOf(role) !== -1 || wr.indexOf(role.replace(/s$/, '')) !== -1;
-      }
       var otherId = ids.filter(function (id) { return id !== uidv; })[0] || ids[0];
       var person = otherId ? getPerson(otherId) : null;
       return { role: role, label: ui.roleLabel(role), mine: mine, personId: otherId, person: person };
     });
+    var distinct = [];
+    rows.forEach(function (row) { var same=row.personId&&distinct.find(function(r){return r.personId===row.personId;}); if(same){same.label+=' / '+row.label;}else distinct.push(row); });
+    return distinct;
   }
   function personName(id, ctx) {
     if (!id) return 'someone';
@@ -1520,12 +1519,46 @@
     return 'Approve ' + lowerFirst(gateDef(key).label);
   }
   function who(w) { return w ? (w.name ? w.name + ' (' + w.label + ')' : w.label) : 'the approver'; }
+  ui.approvalConfiguration = function (ctx, record, wizard) {
+    var M = AIAE.model, wsId = record.workspaceId || ctx.session.workspaceId;
+    var ws = AIAE.workspace(wsId), people = (ws && ws.members || []).map(function (m) { return AIAE.person(m.userId); }).filter(function(p){return p && (p.roles && p.roles[wsId] || []).some(function(r){return r!=='viewer';});});
+    var primary = record.defaultApproverId || record.approvers && record.approvers.businessOwner;
+    var stages = AIAE.aiaeStages(), scope = wizard ? 'wizard-' + wsId : record.id;
+    function picker(name, label, value, fallback, avatar) {
+      return h`<div class="c-field"><label class="c-label" for="${name}">${label}</label><div class="c-approval-config__picker${avatar ? ' c-approval-config__picker--person' : ''}">${avatar ? ui.avatar(AIAE.person(value), {size:24,decorative:true}) : ''}<select class="c-select" id="${name}" name="${name}"${raw(wizard ? ' data-action="wz-approval-config"' : '')}>${fallback ? h`<option value="">${fallback}</option>` : ''}${people.map(function (p) { return h`<option value="${p.id}"${raw(value === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select></div></div>`;
+    }
+    return h`<div class="c-approval-config">
+      <section class="c-approval-config__default" aria-label="Default approval assignment"><div class="c-approval-config__default-copy"><span class="c-approval-config__default-icon" aria-hidden="true">${icon('shield-check',{size:22})}</span><div><h3>One approver for every stage</h3><p>Used throughout the project unless you customize a stage below.</p></div></div>${picker('defaultApproverId', 'Default approver', primary, null, true)}</section>
+      <section class="c-approval-config__stages" aria-labelledby="approval-stages-${scope}"><header class="c-approval-config__heading"><div><h3 id="approval-stages-${scope}">Stage-specific approvers</h3><p>Optional. Assign a different person or additional reviewers only where needed.</p></div><span>${stages.length} stages</span></header>
+      <div class="c-approval-config__list">${stages.map(function (stage,index) {
+        var overrides = record.stageApprovers && record.stageApprovers[stage.key] || {}, custom = Object.keys(overrides).length > 0;
+        var effective = M.stageApprovers(record,stage.key), ids = [];
+        M.approvalRoles(stage.key).forEach(function(role){toArr(effective[role]).forEach(function(id){if(id && ids.indexOf(id)<0)ids.push(id);});});
+        var names = ids.map(function(id){return personName(id);}), assignment = names.slice(0,2).join(', ') + (names.length>2 ? ' +'+(names.length-2)+' more' : '');
+        var detailId = 'approval-stage-' + scope + '-' + stage.key, previous = document.getElementById(detailId);
+        return h`<details class="c-approval-config__stage" id="${detailId}"${raw(previous && previous.open ? ' open' : '')}><summary class="c-approval-config__summary"><span class="c-approval-config__number" aria-hidden="true">${String(index+1).padStart(2,'0')}</span><span class="c-approval-config__stage-title">${stage.label}</span><span class="c-approval-config__assignment">${assignment || 'Not assigned'}</span><span class="c-approval-config__badge" data-custom="${String(custom)}">${custom ? 'Custom' : 'Default'}</span><span class="c-approval-config__chevron" aria-hidden="true">${icon('chevron-down',{size:16})}</span></summary><div class="c-approval-config__body"><p>Each assigned person approves once, even when covering several roles.</p><div class="c-approval-config__fields">${M.approvalRoles(stage.key).map(function (role) {
+          var value = overrides[role], name = 'approver-' + stage.key + '-' + role;
+          return h`${picker(name, M.roleLabel(role), Array.isArray(value) ? value[0] : value, 'Default — ' + personName(primary))}${role === 'designReviewers' ? picker(name + '-extra', 'Additional reviewer (optional)', Array.isArray(value) ? value[1] : '', 'No additional reviewer') : ''}`;
+        })}</div></div></details>`;
+      })}</div></section></div>`;
+  };
   var signoffOptions = Object.create(null), demoSignoffs = Object.create(null);
   ui.signoffGate = function (ctx, opts) {
     var o = opts || {}, demo = !!(AIAE.preview || o.demo);
-    var key = [ctx.sys && ctx.sys.id, ctx.pageKey, o.id || o.tour || o.code, o.version || 1].join(':');
+    var key = [ctx.sys && ctx.sys.id, ctx.pageKey, o.id || o.tour || o.code, o.version || 1, JSON.stringify(o.signers)].join(':');
     var local = demo ? demoSignoffs[key] || { signs: {} } : { signs: {} };
-    var signers = toArr(o.signers), checks = toArr(o.checks);
+    var signers = [];
+    var configured = toArr(o.signers).slice();
+    if (ctx.pageKey === 'design' || ctx.pageKey === 'plan') AIAE.model.approverIds(ctx.sys, 'designReviewers', ctx.pageKey).forEach(function (id) {
+      if (!configured.some(function (s) { return s.personId === id; })) configured.push({id:'reviewer-'+id,role:'Stage Reviewer',personId:id});
+    });
+    configured.forEach(function (signer) {
+      var same = signer.personId && signers.find(function (s) { return s.personId === signer.personId; });
+      if (same) { same.role += ' / ' + signer.role; same.approved = same.approved && signer.approved; }
+      else signers.push(Object.assign({}, signer));
+    });
+    o = Object.assign({}, o, { signers: signers });
+    var checks = toArr(o.checks);
     var ready = checks.every(function (c) { return c.met; });
     if (demo && !ready) local.signs = {};
     var signed = signers.filter(function (s) { return s.approved || local.signs[s.id]; }).length;
@@ -1816,7 +1849,7 @@
       <div class="c-baseline__roles"><strong>Required reviewers</strong>${reviewers.map(function (r) { var signed = selected && selected.signoffs && selected.signoffs[r.role], assigned = r.id ? personName(r.id) : 'Not assigned'; return h`<p>${r.label}: ${assigned}${signed ? ' · signed by ' + personName(signed.by) + ' for Version ' + signed.version : ' · waiting'}</p>`; })}</div>
       ${current && !verified && !state.ok ? h`<p class="c-baseline__error">${state.reasons.join(' ')}</p>` : ''}
       ${latest && !current ? '' : latest && !state.ok && JSON.stringify(latest.basis) !== JSON.stringify(AIAE.lifecycle.baselineBasis(sys)) ? ui.button({ label:'Refresh from current project', variant:'secondary', action:'baseline-refresh' }) : ''}
-      ${current && state.ok && !verified ? h`<div class="c-baseline__actions">${reviewers.map(function (r) { return r.id && ctx.user && ctx.user.id === r.id && !(selected.signoffs || {})[r.role] ? ui.button({ label:'Sign as ' + r.label, variant:'primary', action:'baseline-sign', data:{ role:r.role, version:selected.number } }) : ''; })}${selected.status === 'awaiting' ? h`<span>Waiting for ${reviewers.filter(function (r) { return !(selected.signoffs || {})[r.role]; }).map(function (r) { return r.label + ' (' + (r.id ? personName(r.id) : 'not assigned') + ')'; }).join(' and ')}</span>` : ''}</div>` : ''}
+      ${current && state.ok && !verified ? h`<div class="c-baseline__actions">${reviewers.filter(function(r,i){return reviewers.findIndex(function(x){return x.id===r.id;})===i;}).map(function (r) { return r.id && ctx.user && ctx.user.id === r.id && !(selected.signoffs || {})[r.role] ? ui.button({ label:'Sign as ' + r.label, variant:'primary', action:'baseline-sign', data:{ role:r.role, version:selected.number } }) : ''; })}${selected.status === 'awaiting' ? h`<span>Waiting for ${reviewers.filter(function (r) { return !(selected.signoffs || {})[r.role]; }).map(function (r) { return r.label + ' (' + (r.id ? personName(r.id) : 'not assigned') + ')'; }).join(' and ')}</span>` : ''}</div>` : ''}
       ${current && verified ? h`<p class="c-baseline__locked">${icon('lock', { size:14 })} Verified Version ${selected.number} by ${personName(selected.verifiedBy)} · ${fmtWhen(selected.verifiedAt, sys.market)}</p>` : ''}
       <div class="c-baseline__actions">${current && !verified ? ui.button({ label:'Request review', variant:'secondary', action:'baseline-request-review' }) : ''}${current || !selected ? ui.button({ label:'Request changes', variant:'tertiary', action:'baseline-request-changes' }) : ''}${current && verified ? ui.button({ label:'Continue to Requirements', variant:'primary', action:'baseline-continue' }) : ''}</div>
     </div>`;
@@ -1901,7 +1934,7 @@
       if (!check.ok || !v || v.number !== number || v.projectId !== s.id) return;
       result = AIAE.lifecycle.approve(s, 'repoBaseline', { by:id, role:role, baselineVersion:number, requestOthers:false });
       if (!result || !result.ok) return;
-      v.signoffs[role] = U.clone(s.gates.repoBaseline.signoffs[role]);
+      ['prReviewer', 'techLead'].forEach(function (r) { if (s.gates.repoBaseline.signoffs[r]) v.signoffs[r] = U.clone(s.gates.repoBaseline.signoffs[r]); });
       v.status = result.approved ? 'verified' : 'awaiting';
       if (result.approved) {
         v.verifiedAt = s.gates.repoBaseline.approvedAt; v.verifiedBy = id;

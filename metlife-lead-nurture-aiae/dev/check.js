@@ -262,6 +262,8 @@ function checkUrls(file, text) {
     if (file === 'assets/js/pages/operations.js' && /^https:\/\/[a-z0-9.-]+\.invalid\/?$/i.test(m[0])) continue;
     // The Azure Boards view builds a simulated work-item link (never fetched, marked as a sample in the UI).
     if (file === 'assets/js/data/boards.js' && /^https:\/\/dev\.azure\.com\//.test(m[0])) continue;
+    // Repository URLs are displayed as metadata; these pages make no GitHub requests.
+    if (['assets/js/pages/new-system.js', 'assets/js/pages/system.js', 'assets/js/data/preview-fixtures.js'].includes(file) && m[0] === 'https://github.com/') continue;
     err('external', `${file}:${lineOf(text, m.index)} external URL ${m[0]}`);
   }
 }
@@ -370,7 +372,7 @@ function keyFound(key, page) {
   return pat.test(pageSource(page)) || pat.test(shellSources);
 }
 const TOUR_KEYS = {
-  index: ['index-page-intro', 'sso-button'],
+  index: ['index-page-intro', 'sign-in-form'],
   systems: ['systems-page-intro', 'how-it-works', 'prepare-checklist', 'welcome-cards', 'system-card', 'continue-row', 'kpis'],
   'new-system': ['setup-page-intro', 'start-checklist', 'setup-questions', 'flow-preview', 'channel-chips', 'approvers', 'repo-card'],
   system: ['system-page-intro', 'next-step', 'story-timeline', 'inputs-cards', 'context-card', 'artifacts-cards', 'prototype-card', 'sessions-list', 'repo-settings'],
@@ -381,7 +383,7 @@ const TOUR_KEYS = {
   context: ['context-page-intro', 'context-contents', 'pending-inputs', 'clarification-form', 'clarification-review', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate', 'intake-trust', 'intake-quarantine', 'context-approval-record', 'repo-baseline'],
   requirements: ['requirements-page-intro', 'req-from-monitoring', 'req-card', 'open-questions', 'request-sheet', 'decision-bar', 'repo-baseline'],
   data: ['decision-bar', 'mapping-list', 'data-flow-contracts', 'data-page-intro', 'data-source-readiness', 'mapping-buildability', 'source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection', 'cases-list', 'cases-decision', 'cases-lock', 'uat-draft'],
-  design: ['architecture-review', 'preview-page-intro', 'design-page-intro', 'design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'ai-limits', 'preview-build', 'preview-approval'],
+  design: ['architecture-review', 'preview-page-intro', 'design-page-intro', 'design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'preview-build', 'preview-approval'],
   plan: ['plan-page-intro', 'plan-dependencies', 'plan-risks', 'plan-review-preview', 'agent-cards', 'requirement-plan', 'scenarios', 'decision-bar'],
   build: ['build-runtime-steps', 'build-page-intro', 'task-pipeline', 'safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator', 'code-editor', 'ai-review', 'ai-finding', 'ai-checks'],
   boards: [],
