@@ -581,63 +581,63 @@
     /* ---------------------------------------------------------------- 10. Build */
     {
       id: 'T48', chapter: 'Build', track: FULL, oldScreens: [18, 19, 20], page: 'build', intro: true, params: hero('build', 'build.running'),
-      highlight: 'build-page-intro', title: 'Build candidate: prepare a version for review',
-      narration: 'This workspace connects the approved Plan to a versioned candidate. Review its source snapshots, permitted files and proposed changes, then follow the independent review of the candidate and its development checks.', notes: [], feedback: []
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
       id: 'T48T', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('build', 'build.running'),
-      highlight: 'task-timeline', title: 'Task contracts: keep changes within the Plan',
-      narration: 'Expand a task to review its owner, dependencies and permitted files. Then use View contract to inspect its requirements and protected case links. These boundaries define what belongs in the candidate; they are not evidence that the task has run.', notes: [], feedback: []
+      highlight: 'task-timeline', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T51', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', intro: true, params: hero('changes', 'build.review'),
-      highlight: 'build-page-intro', title: 'What changed: review the proposed candidate',
-      narration: 'This page brings the changed files, code differences and candidate review together. Start with the manifest, inspect the proposed code, then follow the sample finding and correction. Repository changes are not applied by this walkthrough.', notes: [], feedback: []
+      id: 'T51', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', intro: true, params: hero('build', 'build.review'),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T51M', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review'),
-      highlight: 'change-cards', title: 'Change manifest: trace each file to its task',
-      narration: 'Check which files are added, modified or deleted and the task, requirement and case references attached to each change. Select a file to inspect it in the code area below.', notes: [], feedback: []
+      id: 'T51M', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('build', 'build.review'),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T52C', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review'),
-      highlight: 'code-editor', title: 'Code review: inspect the exact differences',
-      narration: 'Select a file to compare added and removed lines in the diff, or switch to Full file. Unified and Split change the layout; Open in code editor shows the file with its linked review. Check the proposed code against the task contract.', notes: [], feedback: []
+      id: 'T52C', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('build', 'build.review'),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T52D', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'failure' }),
-      highlight: 'ai-checks', title: 'Earlier finding: why the consent correction was needed',
-      narration: 'Before the correction, Candidate 01’s sample check showed missing permission reaching the contact route. The fixed expected result is to hold contact. This earlier finding explains the correction; no runtime check executes here.', notes: [], feedback: []
+      id: 'T52D', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('build', 'build.review', { demoStage: 'failure' }),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T52E', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'correction' }),
-      highlight: 'ai-finding', title: 'Sample correction: fix the guard, keep the test',
-      narration: 'The proposed correction holds contact when permission is missing. The expected result stays unchanged, along with human-owned changes and supplied scores. The implementation is corrected instead of weakening the test.', notes: [], feedback: []
+      id: 'T52E', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('build', 'build.review', { demoStage: 'correction' }),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T52F', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'review' }),
-      highlight: 'ai-review', title: 'Independent review: assess the corrected version',
-      narration: 'The Technical Owner and QA Lead review the corrected candidate, prior finding and development checks. Each approves the exact candidate version. Request changes if the implementation or its evidence needs further work before continuing.', notes: [], feedback: []
+      id: 'T52F', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('build', 'build.review', { demoStage: 'review' }),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T51AI', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', intro: true, params: hero('pipeline', 'build.review'),
-      highlight: 'build-page-intro', title: 'Task pipeline: understand the work by phase',
-      narration: 'This page organizes the Plan-bound tasks into phases so reviewers can understand the order and readiness of the work. Use it to distinguish a proposed patch from the checks and approvals still needed before execution.', notes: [], feedback: []
+      id: 'T51AI', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', intro: true, params: hero('build', 'build.review'),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T51A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('pipeline', 'build.review'),
-      highlight: 'task-pipeline', title: 'Pipeline status: separate proposals from check results',
-      narration: 'Read the dependencies, proposed-patch status and check status for each task. A proposed change does not mean its checks passed. Tasks sharing files must follow the agreed ordering before their candidates advance.', notes: [], feedback: []
+      id: 'T51A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('build', 'build.review'),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T52AI', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', intro: true, params: hero('sandbox-build', 'build.sandboxBuilt'),
-      highlight: 'build-page-intro', title: 'Environment readiness: review the execution boundary',
-      narration: 'This page explains the isolated environment and approvals needed before the candidate can run. Review the workspace and database boundaries, then confirm the required access and execution readiness.', notes: [], feedback: []
+      id: 'T52AI', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', intro: true, params: hero('build', 'build.sandboxBuilt'),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
-      id: 'T52A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sandbox-build', 'build.sandboxBuilt'),
-      highlight: 'build-runtime-steps', title: 'Execution readiness: inspect the steps still required',
-      narration: 'Read the runtime and schema steps and their Not run status. Check the listed readiness requirements before execution can begin. This separates a reviewed candidate from a running application and a verified database.', notes: [], feedback: []
+      id: 'T52A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('build', 'build.sandboxBuilt'),
+      highlight: 'build-page-intro', title: 'Build: task progress and application code',
+      narration: 'Follow Not started, In progress and Completed task states. Each task completes after its mapped local prototype checks pass. Browse all code opens the read-only Monaco editor. Production CI is a separate execution scope.', notes: [], feedback: []
     },
     {
       id: 'T52BI', chapter: 'Build', track: FULL, oldScreens: [], page: 'synthetic-data', intro: true, params: hero('data', 'build.sampleDataReady'),
@@ -652,59 +652,59 @@
 
     /* ---------------------------------------------------------------- 11. Test */
     {
-      id: 'T53I', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', intro: true, params: hero('running', 'test.running', { run: '1' }),
-      highlight: 'test-page-intro', title: 'Task tests: compare behavior with the approved cases',
-      narration: 'This page compares the candidate from Build with the approved test expectations. Start with the result summary, inspect the consent finding, then explore requirement coverage. The walkthrough uses sample results; it does not execute tests.', notes: [], feedback: []
+      id: 'T53I', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', intro: true, params: hero('final', 'test.running', { run: '1' }),
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
-      id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22, 23, 24], page: 'test', params: hero('running', 'test.running', { run: '1' }),
-      highlight: 'scenario-progress', title: 'Results: distinguish passed, failed and untested',
-      narration: 'Read Passed, Failed, Blocked and Not run separately. Blocked and not-run cases are not counted as passed. Check which candidate and run the summary describes before interpreting the result.', notes: [], feedback: []
+      id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22, 23, 24], page: 'test', params: hero('final', 'test.running', { run: '1' }),
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
-      id: 'T54', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('running', 'test.running', { run: '1' }),
-      highlight: 'failed-case', title: 'Finding: compare expected and observed behavior',
-      narration: 'Inspect the consent case’s inputs, fixed expected result and sample observation. Missing or withdrawn consent must hold contact. Use the finding to understand what needs correction without weakening the approved expectation.', notes: [], feedback: []
+      id: 'T54', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('final', 'test.running', { run: '1' }),
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
-      id: 'T55', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('running', 'test.running', { run: '1' }),
-      highlight: 'coverage', title: 'Coverage: inspect cases by requirement',
-      narration: 'Select a requirement, then open a case to read its steps, inputs and expected result. Case details keep run history available, so a later retest does not erase the original result.', notes: [], feedback: []
+      id: 'T55', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('final', 'test.running', { run: '1' }),
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
       id: 'T56I', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', intro: true, params: hero('final', 'test.fixed', { run: '2' }),
-      highlight: 'test-page-intro', title: 'Final testing: review the retest and system-wide checks',
-      narration: 'This page follows the bounded correction into a retest, then checks the wider system. Review the run comparison first and the final-check categories below it. Untested work stays visible rather than being treated as passed.', notes: [], feedback: []
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
       id: 'T56A', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('final', 'test.fixed', { run: '2' }),
-      highlight: 'retest-history', title: 'Retest: preserve the first result and the expectation',
-      narration: 'Candidate 03 corrects the send path while keeping the approved expected result unchanged. Run 1 remains visible and eligible cases are retested in Run 2. Cases without the required prerequisites remain blocked or not run.', notes: [], feedback: []
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
       id: 'T56S', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('final', 'test.fixed', { run: '2' }),
-      highlight: 'final-testing', title: 'System checks: review outcomes and remaining holds',
-      narration: 'Review the regression, journey, integration, accessibility, security and recovery checks. Read each result with its evidence or blocking reason. A blocked or not-run system check is still open, even after the consent retest passes.', notes: [], feedback: []
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
       id: 'T56EI', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', intro: true, params: hero('evidence', 'test.evidence'),
-      highlight: 'test-page-intro', title: 'Evidence report: assemble the review record',
-      narration: 'This report brings the candidate, both runs, requirement coverage and unresolved items into one review record. Inspect the evidence and its limits before handover. The candidate approval belongs to Build; this report does not add another approval gate.', notes: [], feedback: []
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
       id: 'T56D', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('evidence', 'test.evidence'),
-      highlight: 'evidence-toc', title: 'Report contents: find results and open items',
-      narration: 'Use Contents to reach the report sections. Check requirement coverage and the reasons, owners and next actions attached to unresolved cases. This keeps the limits of the evidence visible alongside the reported passes.', notes: [], feedback: []
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
       id: 'T56', chapter: 'Test', track: FULL, oldScreens: [25], page: 'test', params: hero('evidence', 'test.evidence'),
-      highlight: 'test-review', title: 'Evidence readiness: review results and open items',
-      narration: 'Review the evidence readiness, the corrected finding and the cases still untested. Keep open items, owners and next actions attached to the handover. This section summarizes the evidence; the Build candidate approval remains a separate earlier decision.', notes: [], feedback: []
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
     {
       id: 'T56H', chapter: 'Test', track: FULL, intro: true, oldScreens: [], page: 'test', params: hero('handover', 'test.evidence'),
-      highlight: 'handover-package', title: 'Handover: keep the candidate and open items together',
-      narration: 'Review the handover pack and Business UAT sheet in the same stage as application testing. Export and approval require current candidate evidence and approved test results. Business testers record their actual UAT results after handover.', notes: [], feedback: []
+      highlight: 'test-page-intro', title: 'Application testing, evidence and handover',
+      narration: 'Run final prototype regression after all task checks pass, review its exact source and dataset evidence, then export the available source, documents, prototype and blank Business UAT sheet. Business UAT and production CI are not claimed as executed.', notes: [], feedback: []
     },
 
     /* ---------------------------------------------------------------- 12. Handover */

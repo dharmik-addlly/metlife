@@ -546,6 +546,7 @@
 
   /* ------------------------------------------------------------------ jobs */
   AIAE.defineJob('test.run', {
+    canStart: function () { return !!AIAE.preview; },
     agent: 'testing', title: 'Testing in the sandbox',
     steps: function (sys, c) {
       var leads = lib.leads(sys, c);
@@ -582,6 +583,7 @@
     }
   });
   AIAE.defineJob('test.fix', {
+    canStart: function () { return !!AIAE.preview; },
     agent: 'testing', title: 'Applying the fix and re-testing',
     steps: function (sys, c) {
       var iss = c.issue || {};
@@ -598,6 +600,7 @@
     complete: function (sys, c) { lib.applyFix(sys, c, Date.now()); }
   });
   AIAE.defineJob('test.final', {
+    canStart: function () { return !!AIAE.preview; },
     agent: 'testing', title: 'Final system testing',
     steps: function (sys, c) {
       var out = lib.finalKinds(sys, c).map(function (k) { return { id: 'f-' + k.id, label: k.label + ': ' + k.total + ' checks', detail: k.detail, ms: 900 }; });
@@ -607,6 +610,7 @@
     complete: function (sys, c) { lib.applyFinal(sys, c, Date.now()); lib.applyEvidence(sys, c, Date.now()); }
   });
   AIAE.defineJob('test.evidence', {
+    canStart: function () { return !!AIAE.preview; },
     agent: 'testing', title: 'Writing the evidence report',
     steps: function (sys, c) {
       return [

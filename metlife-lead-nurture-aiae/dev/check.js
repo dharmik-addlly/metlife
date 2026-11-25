@@ -292,7 +292,7 @@ for (const p of jsFiles) {
     for (const s of strings) {
       let t = s.text;
       PROJECT_OK.forEach((re) => { t = t.replace(re, ''); });
-      const approvedProjectCopy = file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' ||
+      const approvedProjectCopy = file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' || file === 'assets/js/pages/test.js' || file === 'assets/js/data/delivery-artifacts.js' ||
         (file === 'assets/js/data/tour-steps.js' && (s.line < lineOf(raw, raw.indexOf("id: 'T15'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T20'")) && s.line < lineOf(raw, raw.indexOf("id: 'T22A'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T22C'")) && s.line < lineOf(raw, raw.indexOf("id: 'T23'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T28'")) && s.line < lineOf(raw, raw.indexOf("id: 'T31'")))) ||
         (file === 'assets/js/pages/context.js' && /Add a project input before answering clarification questions|Confirm the starting details for your project|Which workflows or lead segments should this project cover|A project input is needed|Add an input to this project|Add file to this project|This export belongs to a different project|Draft areas for the project|This local copy does not change the project|This display uses current project records|Project inputs changed|latest project inputs|belongs to another project/.test(s.text)) ||
         (file === 'assets/js/pages/requirements.js' && /Current recorded project inputs are listed below/.test(s.text)) ||
@@ -346,7 +346,7 @@ for (const p of jsFiles) {
     let m;
     while ((m = re.exec(s.text))) {
       const ref = m[1].replace(/^(\.\.\/)+/, '');
-      if (DEV_HTML.has(ref)) continue;
+      if (DEV_HTML.has(ref) || file === 'assets/js/data/delivery-artifacts.js' && ref === 'prototype/index.html') continue;
       const base = ref.split('/').pop();
       if (!KNOWN_HTML.has(base) || ref.indexOf('/') !== -1) err('links', `${file}:${s.line} link to unknown page "${m[1]}"`);
     }
@@ -386,9 +386,9 @@ const TOUR_KEYS = {
   'synthetic-data':['synthetic-preview'],
   design: ['preview-page-intro', 'design-page-intro', 'design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'preview-build', 'preview-approval'],
   plan: ['plan-page-intro', 'plan-review-preview', 'agent-cards', 'requirement-plan', 'decision-bar'],
-  build: ['build-runtime-steps', 'build-page-intro', 'task-pipeline', 'safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator', 'code-editor', 'ai-review', 'ai-finding', 'ai-checks'],
+  build: ['build-page-intro', 'task-timeline', 'code-editor'],
   boards: [],
-  test: ['test-page-intro', 'final-testing', 'scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc', 'coverage', 'failed-case', 'retest-history', 'test-review', 'test-handoff', 'handover-package', 'handover-decision'],
+  test: ['test-page-intro', 'final-testing', 'evidence-toc', 'test-review', 'handover-package', 'handover-decision'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': [],
   budget: [],

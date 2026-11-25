@@ -96,13 +96,9 @@
     'build.build': [
       s('task-timeline', 'Built step by step', 'The build follows the lead flow. Nothing is released until you review the changes.')
     ],
-    'build.changes': [
-      s('change-cards', 'Summary first', 'What changed, by flow step. The code is in the next tab.')
-    ],
-
     /* test */
-    'test.running': [
-      s('scenario-progress', 'Scenarios and cases', 'Each requirement keeps its scenario IDs, case IDs, steps, expected result, actual result and current status together.')
+    'test.final': [
+      s('test-page-intro', 'Scenarios and cases', 'Each requirement keeps its scenario IDs, case IDs, steps, expected result, actual result and current status together.')
     ],
     'test.evidence': [
       s('evidence-toc', 'The evidence report', 'Everything approvers need, for the exact version tested.')

@@ -187,8 +187,8 @@
     design: { architectureReady: 'start', prototypeReady: 'prototype', commentsResolved: 'review', coverage: 'review', prototypeApproved: 'prototype', systemApproved: 'architecture', aiApproved: 'architecture' },
     plan: { planCreated: 'plan' },
     budget: { estimateReviewed: 'budget' },
-    build: { sandboxReady: 'build', built: 'build', checksPassed: 'pipeline' },
-    test: { scenariosRun: 'running', scenariosPassed: 'running', issuesResolved: 'running', finalChecks: 'final' },
+    build: { sandboxReady: 'build', built: 'build', checksPassed: 'build' },
+    test: { scenariosRun: 'final', scenariosPassed: 'final', issuesResolved: 'final', finalChecks: 'final' },
     uat: { appSetUp: 'testing', scenariosAccepted: 'testing', issuesClosed: 'testing' },
     golive: { readiness: 'readiness' },
     enterprise: { enterprisePr: 'delivery', enterpriseCi: 'delivery', uatDeployed: 'delivery' },
@@ -201,7 +201,7 @@
     design: { architectureReady: 'Start design', prototypeReady: 'Try the clickable prototype', commentsResolved: 'Resolve the design comments', coverage: 'Check requirement coverage', prototypeApproved: 'Approve the prototype', systemApproved: 'Approve the system and infrastructure architecture', aiApproved: 'Approve the AI architecture' },
     plan: { planCreated: 'Wait for the Build plan' },
     budget: { estimateReviewed: 'Review the time and budget estimate' },
-    build: { sandboxReady: 'Prepare the test sandbox', built: 'Build your system', checksPassed: 'Wait for the PR and CI checks' },
+    build: { sandboxReady: 'Prepare the test sandbox', built: 'Build your system', checksPassed: 'Pass every task check' },
     test: { scenariosRun: 'Run the task tests', scenariosPassed: 'Review the completed test cases', issuesResolved: 'Resolve the failed test case', finalChecks: 'Run the final system tests' },
     uat: { appSetUp: 'Prepare user testing', scenariosAccepted: 'Complete the manual test cases', issuesClosed: 'Add feedback to failed cases' },
     golive: { readiness: 'Finish the readiness checklist' },
@@ -274,13 +274,13 @@
     ],
     build: [
       { id: 'sandbox', label: 'Prepare the test sandbox', ms: 'sandboxReady', view: 'build' },
-      { id: 'code', label: 'Code each task and open a PR', ms: 'built', view: 'build' },
-      { id: 'checks', label: 'Run the PR and CI checks', ms: 'checksPassed', view: 'pipeline' }
+      { id: 'code', label: 'Complete each task', ms: 'built', view: 'build' },
+      { id: 'checks', label: 'Pass all task checks', ms: 'checksPassed', view: 'build' }
     ],
     test: [
-      { id: 'run-tests', label: 'Run the task tests', ms: 'scenariosRun', view: 'running' },
-      { id: 'pass-tests', label: 'Review the completed test cases', ms: 'scenariosPassed', view: 'running' },
-      { id: 'resolve-issue', label: 'Decide what to do about a failed test', ms: 'issuesResolved', view: 'running' },
+      { id: 'run-tests', label: 'Run the task tests', ms: 'scenariosRun', view: 'final' },
+      { id: 'pass-tests', label: 'Review the completed test cases', ms: 'scenariosPassed', view: 'final' },
+      { id: 'resolve-issue', label: 'Decide what to do about a failed test', ms: 'issuesResolved', view: 'final' },
       { id: 'final-tests', label: 'Run the final system tests', ms: 'finalChecks', view: 'final' },
       { id: 'approve-evidence', label: 'Approve the final test evidence', gate: 'uatRelease', view: 'evidence' },
       { id: 'accept-handover', label: 'Approve the handover pack and Business UAT sheet', gate: 'golive', view: 'handover' }
@@ -307,17 +307,17 @@
       { id: 'accept-poc', label: 'Accept the POC', gate: 'acceptance', view: 'decision' }
     ]
   };
-  var GATE_VIEW = { context: 'documents', repoBaseline: 'package', requirements: 'review', testCases: 'cases', data: 'model', design: 'architecture', arb: 'governance', preview: 'prototype', synthetic: 'data', plan: 'plan', budget: 'budget', code: 'pipeline', uatRelease: 'evidence', golive: 'handover', enterprise: 'delivery', uat: 'testing', acceptance: 'decision' };
+  var GATE_VIEW = { context: 'documents', repoBaseline: 'package', requirements: 'review', testCases: 'cases', data: 'model', design: 'architecture', arb: 'governance', preview: 'prototype', synthetic: 'data', plan: 'plan', budget: 'budget', code: 'build', uatRelease: 'evidence', golive: 'handover', enterprise: 'delivery', uat: 'testing', acceptance: 'decision' };
   var APPROVE_LABEL = {
     context: 'Approve the context package', repoBaseline: 'Verify the repository baseline', requirements: 'Approve requirements', testCases: 'Approve and lock the test and UAT cases', data: 'Approve data design', design: 'Approve design', arb: 'Record the registration and ARB approval', preview: 'Approve the Interactive Prototype', synthetic:'Approve Synthetic Test Data',
-    plan: 'Approve the Build plan', code: 'PR and CI checks pass automatically', uatRelease: 'Approve the final test evidence',
+    plan: 'Approve the Build plan', code: 'Task checks pass automatically', uatRelease: 'Approve the final test evidence',
     uat: 'Sign off user testing', golive: 'Accept the handover', budget: 'Approve time and budget',
     enterprise: 'Approve the MetLife UAT deployment', acceptance: 'Accept the POC'
   };
   var SEND_LABEL = {
     context: 'Send the context for data approval', repoBaseline: 'Send the baseline for verification', requirements: 'Send requirements for approval', testCases: 'Send the test and UAT cases for approval', data: 'Send the data design for approval',
     arb: 'Send the SAD and registration to the Governance Owner', preview: 'Send the prototype for approval', synthetic:'Send test data for approval',
-    design: 'Send the design for review', plan: 'Send the plan for review', code: 'Run the PR and CI checks',
+    design: 'Send the design for review', plan: 'Send the plan for review', code: 'Run task checks',
     uatRelease: 'Send the final evidence for approval', uat: 'Send for user testing sign-off', golive: 'Send the handover for acceptance',
     budget: 'Send time and budget for approval', enterprise: 'Send the UAT deployment for approval', acceptance: 'Send for the acceptance decision'
   };
@@ -953,6 +953,14 @@
     res.gate = st.gate;
     res.gateStatus = g.status;
     res.milestones = milestonesOf(sys, key);
+    if(key==='build'&&!AIAE.preview&&AIAE.deliveryBuild&&AIAE.deliveryBuild.state(sys)){
+      var localBuild=AIAE.deliveryBuild.current(sys),allDone=AIAE.deliveryBuild.complete(sys);
+      var completed=localBuild?localBuild.tasks.filter(function(t){return AIAE.deliveryBuild.passed(t,localBuild);}).length:0;
+      res.status=allDone?'done':localBuild?'current':'invalidated';
+      res.pct=allDone?100:localBuild&&localBuild.tasks.length?Math.min(99,Math.round(100*completed/localBuild.tasks.length)):0;
+      if(!localBuild)res.blockers=['Build inputs changed. Prepare checks against the current approved Plan and dataset.'];
+      return res;
+    }
     if(key==='build'&&!AIAE.preview&&AIAE.planModel&&AIAE.planModel.currentApproval(sys)){res.status=AIAE.buildModel&&AIAE.buildModel.current(sys)?'current':'available';res.pct=0;res.blockers=AIAE.buildModel?AIAE.buildModel.executionReasons(sys):['Prepare the current Build candidate.'];return res;}
     var idx = gateIndex(st.gate);
     var prevKey = previousGate(st.gate);

@@ -167,9 +167,9 @@
     { key: 'plan', label: 'Implementation Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
       views: [{ key: 'plan', label: 'Plan' }] },
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
-      views: [{ key: 'build', label: 'Task-wise build' }, { key: 'changes', label: 'What changed' }, { key: 'pipeline', label: 'Tests, review & task PR' }, { key: 'sandbox-build', label: 'Dev environment' }] },
+      views: [{ key: 'build', label: 'Tasks' }] },
     { key: 'test', label: 'Application Testing & Handover', page: 'test', gate: 'uatRelease', group: 'Build & test',
-      views: [{ key: 'running', label: 'Regression checks' }, { key: 'final', label: 'Full application regression' }, { key: 'evidence', label: 'Evidence report' }, { key: 'handover', label: 'Handover pack & UAT sheet' }] },
+      views: [{ key: 'final', label: 'Final testing' }, { key: 'evidence', label: 'Test evidence' }, { key: 'handover', label: 'Handover' }] },
     { key: 'golive', label: 'Handover', page: 'go-live', gate: 'golive', group: 'Release',
       views: [{ key: 'readiness', label: 'Handover' }] },
     { key: 'enterprise', label: 'MetLife delivery', page: 'enterprise', gate: 'enterprise', group: 'Release',
@@ -209,7 +209,7 @@
     synthetic: [['prepared', 40, 'Dataset prepared'], ['validated', 50, 'ER constraints validated']],
     plan: [['planCreated', 90, 'Build plan created']],
     budget: [['estimateReviewed', 90, 'Time and budget estimate reviewed']],
-    build: [['sandboxReady', 20, 'Sandbox ready'], ['built', 40, 'Tasks coded'], ['checksPassed', 30, 'PR and CI checks passed']],
+    build: [['sandboxReady', 20, 'Sandbox ready'], ['built', 40, 'Tasks coded'], ['checksPassed', 30, 'Task checks passed']],
     test: [['scenariosRun', 30, 'Task tests run'], ['scenariosPassed', 20, 'Task tests passed'], ['issuesResolved', 10, 'Issues resolved'], ['finalChecks', 30, 'Final system tests passed']],
     uat: [['appSetUp', 20, 'Test app set up'], ['scenariosAccepted', 50, 'Scenarios accepted'], ['issuesClosed', 20, 'Issues closed']],
     golive: [['readiness', 90, 'Readiness items done']],
@@ -232,7 +232,7 @@
     /* v2.2 06b/06c: the deployed prototype preview (a container build) is accepted by the Business Product Owner before coding. */
     preview: { label: 'Interactive prototype', roles: ['businessOwner'], stage: 'prototype', page: 'interactive-prototype' },
     synthetic: { label: 'Synthetic test data', roles: ['qaLead'], stage: 'synthetic', page: 'synthetic-data' },
-    code: { label: 'PR and CI checks', roles: [], stage: 'build', auto: true },
+    code: { label: 'Build task checks', roles: [], stage: 'build', auto: true },
     uatRelease: { label: 'Final test evidence', roles: ['businessOwner', 'uatTech'], stage: 'test' },
     golive: { label: 'Handover accepted', roles: ['deploymentOwner', 'uatTech'], stage: 'test', substage: true, closesStage: true, page: 'test' },
     enterprise: { label: 'MetLife UAT deployment', roles: ['deploymentOwner', 'securityOwner'], stage: 'enterprise' },
@@ -1379,7 +1379,7 @@
     res.overflowX = document.documentElement.scrollWidth > window.innerWidth + 1;
     try {
       res.externalRequests = performance.getEntriesByType('resource').map(function (e) { return e.name; })
-        .filter(function (n) { return !/^(file:|data:|blob:|about:)/i.test(n); });
+        .filter(function (n) { return !/^(file:|data:|blob:|about:)/i.test(n) && new URL(n).origin !== window.location.origin; });
     } catch (e) { /* no performance API */ }
     return res;
   };

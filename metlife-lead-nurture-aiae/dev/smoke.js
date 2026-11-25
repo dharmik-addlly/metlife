@@ -119,7 +119,7 @@ async function getWsUrl(port) {
       } else if (msg.method === 'Network.requestWillBeSent') {
         const u = msg.params.request.url;
         current.reqs[msg.params.requestId] = u;
-        if (!/^(file:|data:|blob:|about:)/.test(u)) current.external.push(u);
+        if (!/^(file:|data:|blob:|about:)/.test(u) && new URL(u).origin !== new URL(toUrl(current.page)).origin) current.external.push(u);
       }
     };
     await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable'); await send('Page.enable');
