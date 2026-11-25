@@ -5,17 +5,17 @@ workspace. Git operations are executed through validated helpers so branch and p
 changes remain auditable.
 """
 
-import asyncio
 import hashlib
-import os
 from pathlib import Path
 from uuid import UUID
 
 from config.v1.code_change_config import CodeChangeConfig
+from core.v1.services.code_change.edit_transaction import apply_prepared, prepare_edits
 from core.v1.services.code_change.repository_utils import (
     _inside,
     checked_relative_path,
     git,
+    git_bytes,
 )
 from model.api.v1.code_change import CodeEdit
 from utils.v1.errors import BadRequestError, ConflictError
@@ -72,40 +72,9 @@ class LocalRepository:
 
     async def _blob(self, base_sha: str, path: str) -> bytes:
         """Read and return repository blob data for local."""
-        process = await asyncio.create_subprocess_exec(
-            "git",
-            "show",
-            f"{base_sha}:{path}",
-            cwd=self.repo,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        return await git_bytes(
+            "show", f"{base_sha}:{path}", cwd=self.repo, output_limit=100_000
         )
-        stdout, _ = await process.communicate()
-        if process.returncode or len(stdout) > 100_000:
-            raise BadRequestError("Selected source file is missing or exceeds 100 KB.")
-        return stdout
-
-    async def source_context(
-        self, base_sha: str, paths: list[str]
-    ) -> list[dict[str, str]]:
-        """Build context from approved source evidence."""
-        result = []
-        for path in paths:
-            content = await self._blob(base_sha, path)
-            try:
-                text = content.decode("utf-8")
-            except UnicodeDecodeError as error:
-                raise BadRequestError(
-                    "Selected source file must be UTF-8 text."
-                ) from error
-            result.append(
-                {
-                    "path": path,
-                    "sha256": hashlib.sha256(content).hexdigest(),
-                    "content": text[:12_000],
-                }
-            )
-        return result
 
     async def create_worktree(self, run_id: UUID, base_sha: str) -> Path:
         """Create worktree and return the resulting value."""
@@ -132,61 +101,7 @@ class LocalRepository:
         worktree: Path, edits: list[CodeEdit], allowed: list[str]
     ) -> list[dict[str, str]]:
         """Update edits using the validated input."""
-        prepared = []
-        if len({edit.path for edit in edits}) != len(edits):
-            raise BadRequestError("Only one edit per file is allowed in an action.")
-        for edit in edits:
-            path = checked_relative_path(edit.path)
-            if path not in allowed:
-                raise BadRequestError("Edit path is outside the approved plan.")
-            target = worktree / path
-            if (
-                target.is_symlink()
-                or not target.is_file()
-                or not _inside(target.resolve(), worktree)
-            ):
-                raise BadRequestError("Edit target is not a regular worktree file.")
-            before = target.read_bytes()
-            if (
-                len(before) > 100_000
-                or hashlib.sha256(before).hexdigest() != edit.expected_sha256
-            ):
-                raise ConflictError("PATCH_CONTEXT_MISMATCH: file hash changed.")
-            try:
-                source = before.decode("utf-8")
-            except UnicodeDecodeError as error:
-                raise BadRequestError("Edit target must be UTF-8 text.") from error
-            if source.count(edit.old_text) != 1:
-                raise ConflictError(
-                    "PATCH_CONTEXT_MISMATCH: source text must match once."
-                )
-            after = source.replace(edit.old_text, edit.new_text, 1).encode("utf-8")
-            if len(after) > 100_000:
-                raise BadRequestError("Edited file exceeds 100 KB.")
-            prepared.append((target, before, after, path))
-        # Validate all edits before writing; retain bytes for I/O rollback.
-        written = []
-        try:
-            for target, before, after, _path in prepared:
-                temporary = target.with_name(f".{target.name}.aiae-tmp")
-                with temporary.open("xb") as output:
-                    output.write(after)
-                    output.flush()
-                    os.fsync(output.fileno())
-                temporary.replace(target)
-                written.append((target, before))
-        except BaseException:
-            for target, before in written:
-                target.write_bytes(before)
-            raise
-        return [
-            {
-                "path": path,
-                "before_sha256": hashlib.sha256(before).hexdigest(),
-                "after_sha256": hashlib.sha256(after).hexdigest(),
-            }
-            for _, before, after, path in prepared
-        ]
+        return apply_prepared(worktree, prepare_edits(worktree, edits, allowed))
 
     @staticmethod
     async def diff(worktree: Path, allowed: list[str]) -> tuple[list[str], str]:

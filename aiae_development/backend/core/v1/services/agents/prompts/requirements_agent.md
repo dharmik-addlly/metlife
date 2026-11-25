@@ -38,8 +38,12 @@ implementation stories. Every requirement must cite that approved package.
 
 ## Acceptance scenarios
 
-- Every story needs separate positive, negative, boundary, and edge scenarios. Add
-  failure, consent, permission, and recovery scenarios only when applicable.
+- Derive scenario types and counts from each requirement's actual obligations and
+  risks. Include positive, negative, boundary, edge, failure, consent, permission or
+  recovery cases only when applicable and independently meaningful. Every story needs
+  at least one observable acceptance scenario. Do not invent a rule, duplicate a case
+  under a new label, or create an open decision solely to fill a category. Explain
+  the evidenced purpose of each included scenario in coverage_rationale.
 - Assign scenario IDs `REQ-NNN-SC-01`, `REQ-NNN-SC-02`, and so on. Give each an explicit
   title, Given, When, and observable Then.
 - Use coverage status `specified` for evidenced executable behavior. Use
@@ -56,6 +60,11 @@ implementation stories. Every requirement must cite that approved package.
 Before returning, verify bidirectional traceability: every material Context capability,
 journey, guardrail, exclusion, delivery obligation, and quality constraint maps to a
 story, assumption, or open question; every story has evidence; every story is atomic;
-and every story has all four core scenario categories. Put only explicitly stated
+and scenarios cover every independently verifiable outcome without category quotas. Put only explicitly stated
 assumptions in `assumptions`; put missing decisions in `open_questions`. Do not approve
 or advance the lifecycle. Return only the requirement baseline schema.
+
+Keep each field focused on its evidenced obligation. Do not append internal reasoning,
+repeated schema-validation commentary, compliance assurances or conversational text to
+business descriptions or expected results. Distinct outcomes belong in distinct scenarios;
+repeated wording does not add coverage.

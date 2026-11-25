@@ -1,0 +1,158 @@
+"""Ensure UAT is never fabricated from model assertions or developer test success."""
+
+import csv
+import json
+import unittest
+from dataclasses import replace
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.build.business_uat import UATCaseScope, UATScope
+from core.v1.services.build.handover import acceptance_results, case_csv, uat_csv
+from core.v1.services.build.model_generation import BuildProvider, generate_checked
+from core.v1.services.build.runtime_selection import initial_request
+from tests.agent_stream_results import _agent_result
+from tests.build_fixture import build_evidence
+from tests.test_build import project, verification
+
+
+class HandoverTests(unittest.TestCase):
+    def test_platform_case_requires_matching_executed_delivery_evidence(self):
+        from core.v1.services.build.schemas import PlatformVerificationCase
+        from core.v1.services.build.validation import files_hash
+
+        suite = verification()
+        suite.platform_cases = [
+            PlatformVerificationCase(
+                test_id="TC-002",
+                requirement_ids=["REQ-001"],
+                capability="git.development_only",
+                rationale="Real repository writes",
+            )
+        ]
+        bundle = SimpleNamespace(
+            verification=suite,
+            project=project(),
+            checks=[SimpleNamespace(test_reports={})],
+        )
+        self.assertEqual(acceptance_results(bundle)[1]["automated_result"], "not_run")
+        delivery = {
+            "status": "merged",
+            "case_results": {
+                "TC-002": {
+                    "status": "passed",
+                    "capability": "git.development_only",
+                    "source_sha256": "wrong",
+                }
+            },
+        }
+        self.assertEqual(
+            acceptance_results(bundle, delivery)[1]["automated_result"], "not_run"
+        )
+        delivery["case_results"]["TC-002"]["source_sha256"] = files_hash(
+            bundle.project.files
+        )
+        self.assertEqual(
+            acceptance_results(bundle, delivery)[1]["automated_result"], "passed"
+        )
+
+    def test_native_failure_and_missing_case_do_not_become_uat_passes(self):
+        suite = verification()
+        name = suite.cases[0].test_name
+        check = SimpleNamespace(
+            test_reports={
+                "acceptance/report.xml": (
+                    f'<testsuite><testcase name="{name}">'
+                    "<failure/></testcase></testsuite>"
+                )
+            }
+        )
+        bundle = SimpleNamespace(verification=suite, checks=[check], task_results=[])
+        self.assertEqual(acceptance_results(bundle)[0]["automated_result"], "failed")
+        check.test_reports = {
+            "developer/report.xml": f'<testsuite><testcase name="{name}"/></testsuite>'
+        }
+        self.assertEqual(acceptance_results(bundle)[0]["automated_result"], "not_run")
+        check.test_reports = {
+            "acceptance/report.xml": f'<testsuite><testcase name="{name}"/></testsuite>'
+        }
+        baseline = (
+            "## TC-001 · =unsafe spreadsheet title\n\n- **Steps:**\n"
+            "1. Execute actual operation\n- **Expected result:** Expected state\n"
+        )
+        scope = UATScope(
+            cases=[
+                UATCaseScope(
+                    test_id="TC-001",
+                    audience="business",
+                    workflow="User workflow",
+                    reason="A user-visible outcome",
+                )
+            ]
+        )
+        row = list(csv.DictReader(StringIO(uat_csv(bundle, baseline, scope=scope))))[0]
+        self.assertNotIn("Automated result", row)
+        self.assertEqual(row["Business UAT"], "not_run")
+        self.assertTrue(row["Scenario"].startswith("'="))
+        technical = list(
+            csv.DictReader(StringIO(case_csv(bundle, baseline, scope=None)))
+        )[0]
+        self.assertEqual(technical["Automated result"], "passed")
+
+
+class FeedbackTests(unittest.IsolatedAsyncioTestCase):
+    async def test_repair_measures_fewer_findings_and_retains_failed_invocation_trace(
+        self,
+    ):
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(project())
+        )
+        outputs = [project(), project()]
+        outputs[1].title = "Repaired project"
+        upstream = SimpleNamespace(
+            generate=AsyncMock(side_effect=[_agent_result(p, "qa") for p in outputs])
+        )
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Required check",
+                    candidate_location="app.py",
+                    status="missing",
+                    explanation="Not implemented",
+                )
+            ],
+            decision_checks=[],
+            findings=[
+                dict(
+                    item_key=None,
+                    location="app.py",
+                    issue="Missing check",
+                    evidence="Required outcome",
+                    correction="Implement the required check",
+                    severity="material",
+                    confidence="high",
+                )
+            ],
+        )
+        checked = 0
+
+        def validate(value):
+            nonlocal checked
+            checked += 1
+            if checked == 1:
+                raise QualityReviewError(review)
+
+        with TemporaryDirectory() as tmp:
+            provider = BuildProvider(upstream, [], Path(tmp) / "trace.json")
+            await generate_checked(provider, request, validate)
+            saved = json.loads((Path(tmp) / "trace.json").read_text())
+        self.assertEqual(len(saved["calls"]), 2)
+        self.assertEqual(
+            [row["blocking_findings"] for row in saved["feedback"]], [1, 0]
+        )
+        self.assertTrue(saved["feedback"][1]["improved_from_previous"])

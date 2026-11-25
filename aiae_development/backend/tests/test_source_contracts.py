@@ -20,12 +20,12 @@ from utils.v1.enum import (
 
 
 class ArtifactStorageConfigTests(unittest.TestCase):
-    def test_storage_defaults_are_local_and_bounded(self) -> None:
+    def test_storage_defaults_are_filesystem_and_bounded(self) -> None:
         config = ArtifactStorageConfig(_env_file=None)
 
-        self.assertEqual(config.ARTIFACT_STORAGE_PROVIDER, "local")
+        self.assertEqual(config.ARTIFACT_STORAGE_PROVIDER, "filesystem")
         self.assertEqual(
-            config.LOCAL_ARTIFACT_STORAGE_ROOT,
+            config.ARTIFACT_STORAGE_ROOT,
             Path(".data/artifacts"),
         )
         self.assertEqual(config.MAX_ARTIFACT_SIZE_BYTES, 25 * 1024 * 1024)

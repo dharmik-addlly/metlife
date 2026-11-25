@@ -54,11 +54,14 @@ def main() -> None:
         }
     )
     code = 0
+    static_failed = False
     for command in profile["commands"]:
         if (command["stage"] in {"setup", "install"}) != (phase == "setup"):
             continue
+        if static_failed and command["stage"] not in {"lint", "typecheck"}:
+            break
         argv = command["argv"]
-        if phase == "probe" and command["stage"] == "acceptance":
+        if phase in {"probe", "task"} and command["stage"] == "acceptance":
             selected = profile.get("acceptance_filter_joiner", " or ").join(
                 sys.argv[2:]
             )
@@ -92,9 +95,17 @@ def main() -> None:
         )
         if result.returncode:
             code = result.returncode
-            if not (phase == "probe" and command["stage"] == "test"):
+            # A semantic control may introduce an unused import or style warning.
+            # Keep its lint failure in evidence, but let the unchanged acceptance
+            # assertions execute. Only their mapped failures prove sensitivity.
+            static_failed |= command["stage"] == "typecheck" or (
+                command["stage"] == "lint" and phase != "probe"
+            )
+            if command["stage"] not in {"lint", "typecheck"} and not (
+                phase == "probe" and command["stage"] == "test"
+            ):
                 break
-    if phase in {"checks", "probe"}:
+    if phase in {"checks", "probe", "task"}:
         for kind in ("developer", "acceptance"):
             for filename in profile[kind + "_reports"]:
                 path = work / "reports" / filename

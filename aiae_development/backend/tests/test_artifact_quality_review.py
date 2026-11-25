@@ -1,6 +1,7 @@
 """Material defects block candidates before business approval."""
 
 import unittest
+from dataclasses import replace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -42,8 +43,34 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         provider.generate.return_value = AIResult(
             clear, "fake", "test", 1, 1, 1, "a" * 64
         )
+        approved = AISource(
+            uuid4(),
+            "approved",
+            "requirement_baseline",
+            "text/plain",
+            "Current approved outcome",
+        )
+        old = AISource(
+            uuid4(),
+            "old",
+            "prior_html_prototype",
+            "application/json",
+            "obsolete broken implementation",
+        )
+        request = replace(request, sources=(approved, old))
         await review_artifact(provider, request, candidate)
         self.assertEqual(provider.generate.call_count, 1)
+        sent = provider.generate.call_args.args[0]
+        self.assertNotIn(
+            "prior_html_prototype", {source.category for source in sent.sources}
+        )
+        contract = next(
+            source for source in sent.sources if source.category == "candidate_contract"
+        )
+        self.assertIn(type(candidate).__name__, contract.content)
+        self.assertIn(
+            "requirement_baseline", {source.category for source in sent.sources}
+        )
         await review_artifact(provider, request, candidate)
         self.assertEqual(provider.generate.call_count, 2)
         changed = candidate.model_copy(deep=True)
@@ -86,7 +113,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             await review_artifact(provider, request, candidate)
         self.assertEqual(provider.generate.call_count, 1)
         sent = provider.generate.call_args.args[0]
-        self.assertEqual(sent.prompt_version, "artifact-quality-review-v8")
+        self.assertEqual(sent.prompt_version, "artifact-quality-review-v11")
         self.assertIn("Decisions and behavioral correctness", sent.system_instruction)
         self.assertIn('"requirement_id"', sent.sources[-1].content)
         self.assertEqual(set(caught.exception.item_reviews), {"REQ-001"})
@@ -298,4 +325,4 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
 
         sent = provider.generate.call_args.args[0]
         self.assertIn("Inspect each contact decision record", sent.system_instruction)
-        self.assertEqual(sent.prompt_version, "artifact-quality-review-v8-focused")
+        self.assertEqual(sent.prompt_version, "artifact-quality-review-v11-focused")

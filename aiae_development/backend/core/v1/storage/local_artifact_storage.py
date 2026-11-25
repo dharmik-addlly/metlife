@@ -26,7 +26,7 @@ class LocalArtifactStorage:
 
     def __init__(self, config: ArtifactStorageConfig) -> None:
         """Initialize the local artifact storage with its required dependencies."""
-        self._root = config.LOCAL_ARTIFACT_STORAGE_ROOT.resolve()
+        self._root = config.ARTIFACT_STORAGE_ROOT.resolve()
         self._max_size_bytes = config.MAX_ARTIFACT_SIZE_BYTES
         self._chunk_bytes = config.ARTIFACT_STREAM_CHUNK_BYTES
         self._evidence_retention_seconds = (

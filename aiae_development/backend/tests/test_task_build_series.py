@@ -1,0 +1,239 @@
+"""Two-task scheduling resumes saved source and never overtakes a blocked merge."""
+
+import unittest
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+from config.v1.build_config import BuildConfig
+from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.build.schemas import BuildBundle, BuildCheck
+from core.v1.services.build.task_generation import draft_task_series
+from core.v1.services.build.validation import files_hash, input_manifest
+from core.v1.services.planning.schemas import PlanningBundle
+from tests.agent_stream_results import _agent_result
+from tests.build_fixture import build_evidence
+from tests.test_build import project, verification
+from utils.v1.errors import ConflictError
+
+
+class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_blocked_merge_stops_next_task_and_resume_keeps_completed_evidence(
+        self,
+    ):
+        evidence = build_evidence(
+            requirements={"REQ-001": "Signup", "REQ-002": "Signin"},
+            cases={"TC-001": "REQ-001: Signup", "TC-002": "REQ-002: Signin"},
+        )
+        planrow = next(
+            r for r in evidence.additional if r.source.category == "implementation_plan"
+        )
+        plan = PlanningBundle.model_validate_json(planrow.source.content)
+        for index, task in enumerate(plan.plan.tasks, 1):
+            task.test_ids = [f"TC-{index:03d}"]
+            task.depends_on = ["TASK-001"] if index == 2 else []
+        planrow = replace(
+            planrow, source=replace(planrow.source, content=plan.model_dump_json())
+        )
+        evidence = replace(
+            evidence,
+            additional=tuple(
+                planrow if r.source.category == "implementation_plan" else r
+                for r in evidence.additional
+            ),
+        )
+        bound = SimpleNamespace(base_sha="a" * 40)
+        session = SimpleNamespace(
+            scalar=AsyncMock(return_value=bound), refresh=AsyncMock()
+        )
+        settings = BuildConfig(_env_file=None, AIAE_BUILD_TASK_DELIVERY_REQUIRED=True)
+        history = {}
+        receipts = {}
+        order = []
+        blocked = True
+        suite = verification()
+        suite.cases.append(
+            suite.cases[0].model_copy(
+                update={
+                    "test_id": "TC-002",
+                    "test_name": "test_signin",
+                    "requirement_ids": ["REQ-002"],
+                }
+            )
+        )
+
+        async def prior(*args):
+            if not history:
+                return None, None
+            artifact, bundle = list(history.items())[-1]
+            return SimpleNamespace(artifact_id=artifact), bundle
+
+        async def persist(*args):
+            bundle = args[-2].output
+            artifact = uuid4()
+            history[artifact] = bundle
+            return SimpleNamespace(artifact_id=artifact)
+
+        async def draft(provider, actual, config, progress, *, task_scope):
+            order.append(("implement", task_scope.task.task_id, task_scope.base_sha))
+            scoped, meta = task_scope.constrain(plan, {"TC-001", "TC-002"})
+            source = (
+                task_scope.previous.project.model_copy(deep=True)
+                if task_scope.previous
+                else project()
+            )
+            source.files[2].content += "\n" + meta.task_id
+            source.tasks = [
+                source.tasks[0].model_copy(
+                    update={"task_id": t.task_id, "requirement_ids": t.requirement_ids}
+                )
+                for t in scoped.plan.tasks
+            ]
+            check = BuildCheck(
+                attempt=0,
+                runtime_id=source.runtime_id,
+                project_sha256=files_hash(source.files),
+                verification_sha256=files_hash(suite.files),
+                image_id="sha256:fixture",
+                exit_code=0,
+                timed_out=False,
+                tests_run=len(meta.active_test_ids),
+                failures=0,
+                errors=0,
+                skipped=0,
+                log="unit fixture, not application acceptance",
+                latency_ms=1,
+                executed_test_ids=meta.active_test_ids,
+            )
+            return _agent_result(
+                BuildBundle(
+                    prompt_version="unit",
+                    inputs=input_manifest(actual),
+                    status="checks_passed",
+                    project=source,
+                    verification=suite,
+                    checks=[check],
+                    model_calls=1,
+                    latency_ms=1,
+                    workspace_key=uuid4().hex,
+                    task_execution=meta,
+                ),
+                "u",
+            )
+
+        async def status(session, principal, system_id, artifact):
+            return receipts.get(artifact, {"status": "not_started"})
+
+        async def deliver(session, principal, system_id, artifact, *args, **kwargs):
+            nonlocal blocked
+            bundle = history[artifact]
+            task = bundle.task_execution.task_id
+            order.append(("deliver", task, bundle.task_execution.base_sha))
+            if blocked:
+                return {"status": "blocked", "message": "Required check pending"}
+            merge = chr(ord("b") + len(receipts)) * 40
+            bound.base_sha = merge
+            receipts[artifact] = dict(
+                status="merged",
+                merge_sha=merge,
+                pull_request_url="https://github.com/example/project/pull/"
+                + str(len(receipts) + 1),
+            )
+            return receipts[artifact]
+
+        async def read(session, principal, system_id, artifact, storage):
+            return history[artifact]
+
+        path = "core.v1.services.build.task_generation."
+        with (
+            patch(
+                path + "GitHubConfig",
+                return_value=SimpleNamespace(
+                    GITHUB_AUTO_DELIVERY=True, GITHUB_HTTP_TIMEOUT_SECONDS=10
+                ),
+            ),
+            patch(path + "task_prior", side_effect=prior),
+            patch(path + "bound_source", new_callable=AsyncMock, return_value=[]),
+            patch(path + "persist_task", side_effect=persist),
+            patch(path + "draft_build", side_effect=draft) as generated,
+            patch(path + "delivery_status", side_effect=status),
+            patch(path + "deliver_build", side_effect=deliver),
+            patch(path + "ExecutionService.start", new_callable=AsyncMock),
+            patch(
+                "core.v1.services.github.task_delivery.TaskBuildReader.bundle",
+                side_effect=read,
+            ),
+        ):
+            args = (
+                session,
+                None,
+                uuid4(),
+                uuid4(),
+                None,
+                None,
+                uuid4(),
+                evidence,
+                settings,
+            )
+            with self.assertRaises(ConflictError):
+                await draft_task_series(*args)
+            self.assertEqual([x[1] for x in order if x[0] == "implement"], ["TASK-001"])
+            blocked = False
+            result = await draft_task_series(*args)
+            self.assertEqual(generated.await_count, 2)
+            original_order = list(order)
+            original = result
+            feedback = replace(
+                evidence,
+                prior=SimpleNamespace(
+                    source=SimpleNamespace(content=result.output.model_dump_json())
+                ),
+                review_messages=(
+                    AIMessage(
+                        role="user", text="Correct signup while preserving signin"
+                    ),
+                ),
+                fingerprint="new-review-feedback",
+            )
+            with patch(
+                path + "revision_selection",
+                new_callable=AsyncMock,
+                return_value=SimpleNamespace(task_ids=["TASK-001"]),
+            ):
+                revised = await draft_task_series(*args[:-2], feedback, settings)
+                repeated = await draft_task_series(*args[:-2], feedback, settings)
+            self.assertEqual(generated.await_count, 3)
+            self.assertEqual(revised.output.project, repeated.output.project)
+            self.assertEqual(len(revised.output.task_results), 3)
+            fixed = list(history.values())[-1]
+            self.assertEqual(fixed.task_execution.mode, "revision")
+            self.assertEqual(fixed.task_execution.commit_type, "fix")
+            self.assertEqual(
+                fixed.task_execution.completed_task_ids, ["TASK-001", "TASK-002"]
+            )
+            self.assertEqual(fixed.task_execution.active_test_ids, ["TC-001", "TC-002"])
+            self.assertEqual(fixed.task_execution.base_sha, "c" * 40)
+            order = original_order
+            result = original
+        self.assertEqual(
+            [x[:2] for x in order],
+            [
+                ("implement", "TASK-001"),
+                ("deliver", "TASK-001"),
+                ("deliver", "TASK-001"),
+                ("implement", "TASK-002"),
+                ("deliver", "TASK-002"),
+            ],
+        )
+        self.assertEqual(
+            next(x[2] for x in order if x[:2] == ("implement", "TASK-002")), "b" * 40
+        )
+        self.assertEqual(
+            result.output.checks[-1].executed_test_ids, ["TC-001", "TC-002"]
+        )
+        self.assertEqual(
+            [t.task_id for t in result.output.task_results], ["TASK-001", "TASK-002"]
+        )
+        self.assertIn("TASK-001", result.output.project.files[2].content)
+        self.assertIn("TASK-002", result.output.project.files[2].content)

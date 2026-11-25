@@ -55,3 +55,8 @@ patch tools, override runtime/module identity or fabricate test output to pass i
 Follow the shared development standards. Include setup/run/check/test instructions and
 configuration placeholders for this project's actual stack. Disclose unmet requirements
 under limitations. Claim only checks supported by executed evidence.
+
+When verification declares platform_cases, those operational delivery checks belong to
+AIAE's controller after application QA. Do not add GitHub credentials, push/merge tools
+or delivery-only UI to the target application to implement controller responsibilities.
+Keep any required source packaging and ignore rules in the delivered project.

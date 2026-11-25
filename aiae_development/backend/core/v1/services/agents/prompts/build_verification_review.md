@@ -5,6 +5,19 @@ approved requirements. Superseded examples are not the current candidate. Use th
 selected runtime's framework semantics; do not assume a language, framework or domain.
 A valid test exposing an application defect is correct QA, not a reason to weaken it.
 
+First check independence: every file must be test-only support or acceptance code.
+Reject any application implementation, UI, application manifest, application README,
+or developer test delivered inside this suite, even if another case requires their
+existence or execution. Those belong to the future AIAE_PROJECT_DIR candidate. Tests
+must invoke that candidate, never a subject implementation supplied by verification.
+In particular, a runnable-source case executes the candidate's developer-test command;
+it does not author that source or those developer tests for the application builder.
+
+platform_cases are pending controller-executed operational cases, permitted only for
+the runtime's explicitly provisioned Git delivery capabilities. Review their precise
+expected results against the capability; reject deferral of application behavior.
+They require real subsequent delivery evidence, not native test bodies or fake Git calls.
+
 Audit every mapped test body and every expected-result clause. Identify the exact
 assertion and a plausible broken implementation it rejects. Reject tautologies,
 source/file-existence checks used as behavior proof, guessed implementation internals,

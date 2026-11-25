@@ -272,6 +272,8 @@ def test_cases_result() -> AIResult:
                     steps=["Attempt to schedule a contact."],
                     expected_result="No contact is scheduled and the reason is logged.",
                     mandatory=True,
+                    audience="business",
+                    business_workflow="Consent workflow",
                 )
                 for index, category in enumerate(categories, 1)
             ]

@@ -57,7 +57,7 @@ async def run(
         output, resume=from_stage is not None, capture_responses=capture_responses
     )
     draft_storage = LocalArtifactStorage(
-        ArtifactStorageConfig(LOCAL_ARTIFACT_STORAGE_ROOT=output / "draft-cache")
+        ArtifactStorageConfig(ARTIFACT_STORAGE_ROOT=output / "draft-cache")
     )
     original = evaluation.add(
         "source_requirements", (output / "requirements.md").read_text()

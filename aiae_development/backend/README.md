@@ -153,9 +153,9 @@ prototype approval advances to `build`. Lead journeys, timers,
 dormant-lead workers, deployment, and production monitoring remain outside the
 current implementation.
 
-## Local Code Change Pilot
+## Code Change Workflow
 
-See [local code-change pilot](docs/local-code-change-pilot.md) for setup, workflow, and limits.
+See [code-change workflow](docs/code-change-workflow.md) for setup, workflow, and limits.
 
 ## Implementation Planning
 

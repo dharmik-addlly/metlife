@@ -98,6 +98,7 @@ class ContextAgentState(TypedDict, total=False):
     test_case_baseline_artifact_id: str
     implementation_plan_artifact_id: str
     build_artifact_id: str
+    github_delivery_status: str
     prototype_artifact_id: str
     data_design_step: str
     data_design_artifact_id: str

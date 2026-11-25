@@ -7,7 +7,7 @@ output cannot silently enter the lifecycle.
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from utils.v1.enum import QuestionAnswerMode
 
@@ -137,7 +137,7 @@ class RequirementOutput(StructuredOutput):
         min_length=1
     )
     dependencies: list[str] = Field(default_factory=list)
-    acceptance_scenarios: list[RequirementScenarioOutput] = Field(min_length=4)
+    acceptance_scenarios: list[RequirementScenarioOutput] = Field(min_length=1)
     exclusions: list[str] = Field(default_factory=list)
     source_references: list[str] = Field(min_length=1)
 
@@ -171,6 +171,17 @@ class TestCaseOutput(StructuredOutput):
     steps: list[str] = Field(min_length=1)
     expected_result: str = Field(min_length=1)
     mandatory: bool
+    audience: Literal["business", "technical"]
+    business_workflow: str | None
+
+    @model_validator(mode="after")
+    def validate_business_workflow(self) -> TestCaseOutput:
+        """Keep dedicated technical checks outside business workflow groups."""
+        if self.audience == "business" and not self.business_workflow:
+            raise ValueError("Business cases require a workflow name.")
+        if self.audience == "technical" and self.business_workflow is not None:
+            raise ValueError("Technical cases cannot have a business workflow.")
+        return self
 
 
 class TestCaseBaselineOutput(StructuredOutput):

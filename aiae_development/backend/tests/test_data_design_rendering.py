@@ -25,6 +25,18 @@ from utils.v1.errors import ProviderUnavailableError
 class DataDesignRenderingTests(unittest.TestCase):
     """Reject structurally valid provider results that break approved references."""
 
+    def test_all_invalid_creation_quotes_have_actionable_source_locations(self):
+        output = data_sources_result().output.model_copy(deep=True)
+        item = output.sources[0]
+        item.origin = "application_created"
+        item.creation_authority = "Invented creation authority"
+        output.sources.append(item.model_copy(update={"source_id": "SRC-002"}))
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            DataDesignRenderer.reference_ids(output, ())
+        self.assertIn("SRC-001", caught.exception.detail)
+        self.assertIn("SRC-002", caught.exception.detail)
+        self.assertIn("Invented creation authority", caught.exception.detail)
+
     def test_flow_classifies_requirements_without_data_behavior(self) -> None:
         output = flow_result().output.model_copy(deep=True)
         output.non_data_requirements = [

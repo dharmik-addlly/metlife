@@ -6,13 +6,24 @@ from zipfile import ZipFile
 
 from sqlalchemy import select
 
-from model.database.v1 import Approval
+from model.database.v1 import Approval, Message
 from tests.agent_stream_fakes import parse_sse
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.enum import LifecycleStage
 
 
 class BuildLifecycleTests(BuildLifecycleCase):
+    async def test_invalid_revision_does_not_save_feedback(self):
+        response = await self._stream(
+            {"action": "revise_build", "comment": "Rejected revision feedback"}
+        )
+        self.assertNotEqual(response.status_code, 200)
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Message).where(Message.body == "Rejected revision feedback")
+            )
+        )
+
     async def test_passed_build_requires_both_roles_then_advances_to_test(self):
         response, artifact_id = await self.start_build()
         self.assertIn(
@@ -78,10 +89,22 @@ class BuildLifecycleTests(BuildLifecycleCase):
         self.assertEqual(approvals, [])
         self.output.status = "checks_passed"
         self.output.checks[0].exit_code = 0
-        revised = await self._stream({"action": "revise_build"})
+        revised = await self._stream(
+            {
+                "action": "revise_build",
+                "comment": "Measured API rejection needs correction",
+            }
+        )
         self.assertEqual(revised.status_code, 200, revised.text)
         self.assertIn(
             "waiting_for_build_approval", [e for e, _ in parse_sse(revised.text)]
+        )
+        evidence = self.draft.call_args.args[1]
+        self.assertTrue(
+            any(
+                "Measured API rejection needs correction" in row.text
+                for row in evidence.review_messages
+            )
         )
         denied = await self.client.get(
             f"/systems/{uuid4()}/builds/{artifact_id}/source.zip"

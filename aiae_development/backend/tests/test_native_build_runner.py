@@ -28,6 +28,69 @@ from tests.native_build_fixture import (
     "Enable real container tests and provision aiae-toolchains:build",
 )
 class NativeBuildContainerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_static_failures_collect_other_diagnostics_and_block_execution(self):
+        profile = native_profile("python")
+        profile.commands = [
+            command
+            for command in profile.commands
+            if command.stage in {"setup", "install"}
+        ] + [
+            RuntimeCommand(stage="lint", argv=["python3", "-c", "raise SystemExit(1)"]),
+            RuntimeCommand(
+                stage="typecheck", argv=["python3", "-c", "print('STATIC_DIAGNOSTIC')"]
+            ),
+            RuntimeCommand(
+                stage="test", argv=["python3", "-c", "print('MUST_NOT_EXECUTE')"]
+            ),
+        ]
+        settings = BuildConfig(AIAE_BUILD_TIMEOUT_SECONDS=120)
+        image = await image_identity(settings, profile.image)
+        with TemporaryDirectory() as directory:
+            result = await DockerBuildRunner(settings, image, profile).check(
+                native_project("python"),
+                native_verification("python"),
+                Path(directory),
+                0,
+            )
+        self.assertFalse(result.passed)
+        self.assertIn("STATIC_DIAGNOSTIC", result.log)
+        self.assertNotIn("MUST_NOT_EXECUTE", result.log)
+        self.assertEqual(result.executed_test_ids, [])
+
+    async def test_task_selector_keeps_future_cases_pending_and_quality_failures_block(
+        self,
+    ):
+        profile, suite = native_profile("python"), native_verification("python")
+        profile.acceptance_filter_args = ["-k", "${TEST_NAMES}"]
+        suite.files[0].content = suite.files[0].content.replace(
+            "newer('not a version', '1.0')", "newer('2.0', '1.0')"
+        )
+        settings = BuildConfig(AIAE_BUILD_TIMEOUT_SECONDS=120)
+        image = await image_identity(settings, profile.image)
+        runner = DockerBuildRunner(settings, image, profile)
+        with TemporaryDirectory() as tmp:
+            first = await runner.check(
+                native_project("python"), suite, Path(tmp), 0, case_ids={"TC-001"}
+            )
+            self.assertTrue(first.passed, first.log)
+            self.assertEqual(first.executed_test_ids, ["TC-001"])
+            final = await runner.check(
+                native_project("python"),
+                suite,
+                Path(tmp),
+                1,
+                case_ids={"TC-001", "TC-002"},
+            )
+            self.assertFalse(final.passed)
+            self.assertIn("test_invalid_version", final.failed_test_names)
+            broken = native_project("python")
+            broken.files[0].content = "invalid syntax (\n"
+            blocked = await runner.check(
+                broken, suite, Path(tmp), 2, case_ids={"TC-001"}
+            )
+            self.assertFalse(blocked.passed)
+            self.assertEqual(blocked.executed_test_ids, [])
+
     async def test_operator_filter_runs_only_the_selected_negative_control_case(self):
         from defusedxml.ElementTree import fromstring
 
@@ -37,6 +100,9 @@ class NativeBuildContainerTests(unittest.IsolatedAsyncioTestCase):
         candidate.files[0].content = candidate.files[0].content.replace(
             "Version(left) > Version(right)", "Version(left) < Version(right)"
         )
+        # The control's incidental unused import must not mask its real failure.
+        # Baseline/task builds still stop at failed source quality gates.
+        candidate.files[0].content += "\nimport os\n"
         suite = native_verification("python")
         suite.cases = [case for case in suite.cases if case.test_name == "test_newer"]
         settings = BuildConfig(AIAE_BUILD_TIMEOUT_SECONDS=120)
@@ -53,6 +119,7 @@ class NativeBuildContainerTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(names, {"test_newer"})
         self.assertEqual(result.failed_test_names, ["test_newer"])
+        self.assertIn("F401", result.log)
 
     async def test_negative_control_collects_acceptance_after_developer_failure(self):
         profile = native_profile("node")
@@ -122,6 +189,7 @@ class NativeBuildContainerTests(unittest.IsolatedAsyncioTestCase):
                     AIAE_BUILD_VERIFICATION_PROBES=0,
                     AIAE_BUILD_ROOT=Path(directory),
                     AIAE_BUILD_PROFILES=[profile],
+                    AIAE_BUILD_AGENT_ENABLED=False,
                     AIAE_BUILD_REPAIRS=1,
                 ),
             )

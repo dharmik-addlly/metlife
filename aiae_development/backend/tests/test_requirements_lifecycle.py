@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
@@ -192,7 +193,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 [
                     request
                     for request in context_provider.requests
-                    if request.prompt_version == "context-package-v9"
+                    if request.prompt_version == "context-package-v10"
                 ]
             ),
             1,
@@ -246,7 +247,10 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 "The user stories are ready",
             ],
         )
-        self.assertIsNone(self.provider.requests[0].max_output_tokens)
+        self.assertEqual(
+            self.provider.requests[0].max_output_tokens,
+            gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS,
+        )
         conversation_id = UUID(str(requirement_event["conversation_id"]))
         requirement_id = UUID(
             str(requirement_event["requirement_baseline_artifact_id"])

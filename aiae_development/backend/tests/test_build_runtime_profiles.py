@@ -34,6 +34,28 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_verification_cannot_supply_the_subject_application(self):
+        suite, profile = native_verification("python"), native_profile("python")
+        profile.verification_file_globs = ["test_*.py", "conftest.py"]
+        validate_suite(suite, {"TC-001", "TC-002"}, {"REQ-001"}, profile)
+        for path in ("app.py", "README.md", "part-007/app.py"):
+            with self.subTest(path=path):
+                contaminated = suite.model_copy(
+                    update={
+                        "files": [*suite.files, ProjectFile(path=path, content="x=1")]
+                    }
+                )
+                with self.assertRaisesRegex(ValueError, "not application source"):
+                    validate_suite(
+                        contaminated, {"TC-001", "TC-002"}, {"REQ-001"}, profile
+                    )
+        profile.verification_file_globs.append("**/test_*.py")
+        suite.files[0].path = "backend/tests/test_acceptance.py"
+        validate_suite(suite, {"TC-001", "TC-002"}, {"REQ-001"}, profile)
+        suite.files.append(ProjectFile(path="backend/core/app.py", content="x=1"))
+        with self.assertRaisesRegex(ValueError, "not application source"):
+            validate_suite(suite, {"TC-001", "TC-002"}, {"REQ-001"}, profile)
+
     def test_native_verification_paths_match_the_actual_command_target(self):
         suite, profile = native_verification("node"), native_profile("node")
         suite.files[0].path = "tests/test_acceptance.cjs"

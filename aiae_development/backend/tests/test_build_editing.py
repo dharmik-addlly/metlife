@@ -7,6 +7,93 @@ from tests.test_build import project
 
 
 class AnchoredRepairTests(unittest.TestCase):
+    def test_all_independent_path_errors_are_returned_in_one_correction(self):
+        original = project()
+        replacements = [
+            original.files[0].model_copy(update={"path": path})
+            for path in ("missing_one.py", "missing_two.py")
+        ]
+        task = original.tasks[0].model_copy(update={"paths": ["missing_three.py"]})
+        with self.assertRaises(ValueError) as error:
+            apply_repair(
+                original, ProjectRepair(replace_files=replacements, tasks=[task])
+            )
+        for path in ("missing_one.py", "missing_two.py", "missing_three.py"):
+            self.assertIn(path, str(error.exception))
+
+    def test_structural_replacement_preserves_other_files_and_protected_bytes(self):
+        original = project()
+        replacement = original.files[0].model_copy(update={"content": "refactored"})
+        repair = ProjectRepair(replace_files=[replacement])
+        changed = apply_repair(original, repair)
+        self.assertEqual(changed.files[0], replacement)
+        self.assertEqual(changed.files[1:], original.files[1:])
+        for invalid in (
+            ProjectRepair(replace_files=[replacement, replacement]),
+            ProjectRepair(
+                replace_files=[replacement.model_copy(update={"path": "new"})]
+            ),
+        ):
+            with self.assertRaises(ValueError):
+                apply_repair(original, invalid)
+        with self.assertRaises(ValueError):
+            apply_repair(
+                original, repair, protected_paths=frozenset({replacement.path})
+            )
+
+    def test_file_mode_repairs_are_explicit_and_cannot_change_managed_files(self):
+        original = project()
+        path = original.files[0].path
+        mode = not original.files[0].executable
+        repair = ProjectRepair(file_modes={path: mode})
+        updated = apply_repair(original, repair)
+        self.assertEqual(updated.files[0].content, original.files[0].content)
+        self.assertEqual(updated.files[0].executable, mode)
+        with self.assertRaises(ValueError):
+            apply_repair(original, repair, protected_paths=frozenset({path}))
+        with self.assertRaises(ValueError):
+            apply_repair(original, ProjectRepair(file_modes={"missing.py": False}))
+
+    def test_incremental_task_paths_preserve_existing_feature_traceability(self):
+        original = project()
+        added = original.files[0].model_copy(update={"path": "new_module.py"})
+        updated = original.tasks[0].model_copy(
+            update={"paths": [added.path], "explanation": "Add a feature helper"}
+        )
+        repaired = apply_repair(
+            original, ProjectRepair(new_files=[added], tasks=[updated])
+        )
+        self.assertEqual(
+            repaired.tasks[0].paths,
+            list(dict.fromkeys([*original.tasks[0].paths, added.path])),
+        )
+        removed = original.tasks[0].paths[0]
+        remaining = apply_repair(repaired, ProjectRepair(delete_files=[removed]))
+        self.assertNotIn(removed, remaining.tasks[0].paths)
+        self.assertIn(added.path, remaining.tasks[0].paths)
+
+    def test_partial_task_updates_keep_unmentioned_tasks_and_ownership(self):
+        original = project()
+        original.tasks.append(
+            original.tasks[0].model_copy(update={"task_id": "TASK-002"})
+        )
+        updated = original.tasks[0].model_copy(
+            update={"explanation": "Updated binding"}
+        )
+        result = apply_repair(original, ProjectRepair(tasks=[updated]))
+        self.assertEqual(result.tasks, [updated, original.tasks[1]])
+        self.assertNotEqual(original.tasks[0].explanation, updated.explanation)
+        for invalid in (
+            updated.model_copy(update={"task_id": "TASK-999"}),
+            updated.model_copy(update={"requirement_ids": ["REQ-999"]}),
+        ):
+            with self.assertRaisesRegex(ValueError, "ownership"):
+                apply_repair(original, ProjectRepair(tasks=[invalid]))
+        with self.assertRaisesRegex(ValueError, "ownership"):
+            apply_repair(original, ProjectRepair(tasks=[updated, updated]))
+        with self.assertRaisesRegex(ValueError, "no-op"):
+            apply_repair(original, ProjectRepair(tasks=[]))
+
     def test_stale_anchor_feedback_includes_current_source_without_changing_it(self):
         before = project()
         with self.assertRaisesRegex(ValueError, "Current source region") as raised:
@@ -24,6 +111,37 @@ class AnchoredRepairTests(unittest.TestCase):
             )
         self.assertIn("200 OK", str(raised.exception))
         self.assertEqual(before, project())
+
+    def test_stale_decorator_anchor_reports_the_matching_function(self):
+        before = project()
+        unrelated = "\n".join(
+            f'@router.post("/other-{i}")\ndef unrelated_{i}():\n    return {i}\n'
+            for i in range(12)
+        )
+        current = (
+            '@router.get("/target", response_model=Response)\n'
+            "def target(\n    value: str,\n):\n    return value\n"
+        )
+        before.files[0].content = unrelated + current
+        with self.assertRaises(ValueError) as raised:
+            apply_repair(
+                before,
+                ProjectRepair(
+                    edits=[
+                        dict(
+                            path="app.py",
+                            old_text=(
+                                '@router.get(\n    "/target", '
+                                "response_model=Response\n)\n"
+                                "def target(\n    value: str,\n):"
+                            ),
+                            new_text="replacement",
+                        )
+                    ]
+                ),
+            )
+        self.assertIn(current.rstrip(), str(raised.exception))
+        self.assertEqual(before.files[0].content, unrelated + current)
 
     def test_valid_change_preserves_unaffected_files_tasks_and_executable_metadata(
         self,

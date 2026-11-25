@@ -1,0 +1,134 @@
+"""Exercise actual Git against disposable bare remotes, with no repository execution."""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from uuid import uuid4
+
+from core.v1.services.code_change.repository_utils import git_bytes
+from core.v1.services.github.delivery_git import publish_snapshot
+from tests.test_build import project
+from utils.v1.errors import ConflictError
+
+
+class GitDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bootstrap_publish_retry_and_foreign_feature_rejection(self):
+        with TemporaryDirectory() as tmp:
+            remote = Path(tmp) / "remote"
+            remote.mkdir()
+            env = {
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_AUTHOR_NAME": "QA",
+                "GIT_AUTHOR_EMAIL": "qa@example.invalid",
+                "GIT_COMMITTER_NAME": "QA",
+                "GIT_COMMITTER_EMAIL": "qa@example.invalid",
+            }
+
+            async def native(*args, data=None):
+                return (
+                    (
+                        await git_bytes(
+                            *args, cwd=remote, input_data=data, environment=env
+                        )
+                    )
+                    .decode()
+                    .strip()
+                )
+
+            await native("init", "--bare", "--template=")
+            tree = await native("mktree", data=b"")
+            initial = await native("commit-tree", tree, "-m", "Existing main")
+            await native("update-ref", "refs/heads/main", initial)
+
+            async def routed(*args, **kwargs):
+                changed = list(args)
+                if "remote" in changed and "add" in changed:
+                    changed[-1] = str(remote)
+                return await git_bytes(*changed, **kwargs)
+
+            branch = "feature/aiae-" + str(uuid4())
+            with patch(
+                "core.v1.services.github.delivery_git.git_bytes", side_effect=routed
+            ):
+                first = await publish_snapshot(
+                    project(), "example/repo", branch, "test-token", None, "main"
+                )
+                second = await publish_snapshot(
+                    project(),
+                    "example/repo",
+                    branch,
+                    "test-token",
+                    first["base_sha"],
+                    "main",
+                )
+                self.assertTrue(first["development_created"])
+                self.assertEqual(first["head_sha"], second["head_sha"])
+                self.assertEqual(await native("rev-parse", "refs/heads/main"), initial)
+                self.assertEqual(
+                    await native("rev-parse", "refs/heads/development"), initial
+                )
+                self.assertEqual(
+                    await native("show", branch + ":app.py"),
+                    project().files[0].content.strip(),
+                )
+                foreign = await native(
+                    "commit-tree",
+                    tree,
+                    "-p",
+                    first["head_sha"],
+                    "-m",
+                    "Unapproved edit",
+                )
+                await native("update-ref", "refs/heads/" + branch, foreign)
+                with self.assertRaisesRegex(ConflictError, "refusing overwrite"):
+                    await publish_snapshot(
+                        project(), "example/repo", branch, "test-token", initial, "main"
+                    )
+                self.assertEqual(await native("rev-parse", branch), foreign)
+                blob = await native("hash-object", "-w", "--stdin", data=b"legacy")
+                extra_tree = await native(
+                    "mktree", data=f"100644 blob {blob}\tlegacy.py\n".encode()
+                )
+                extra = await native("commit-tree", extra_tree, "-m", "Legacy code")
+                await native("update-ref", "refs/heads/development", extra)
+                with self.assertRaisesRegex(ConflictError, "outside the tested"):
+                    await publish_snapshot(
+                        project(),
+                        "example/repo",
+                        "feature/aiae-" + str(uuid4()),
+                        "test-token",
+                        extra,
+                        "main",
+                    )
+                self.assertEqual(await native("rev-parse", "development"), extra)
+
+    async def test_empty_remote_gets_development_before_feature(self):
+        with TemporaryDirectory() as tmp:
+            remote = Path(tmp) / "remote"
+            remote.mkdir()
+            await git_bytes("init", "--bare", "--template=", cwd=remote)
+
+            async def routed(*args, **kwargs):
+                changed = list(args)
+                if "remote" in changed and "add" in changed:
+                    changed[-1] = str(remote)
+                return await git_bytes(*changed, **kwargs)
+
+            with patch(
+                "core.v1.services.github.delivery_git.git_bytes", side_effect=routed
+            ):
+                result = await publish_snapshot(
+                    project(),
+                    "example/repo",
+                    "feature/aiae-" + str(uuid4()),
+                    "test-token",
+                    None,
+                    None,
+                )
+            self.assertTrue(result["development_created"])
+            refs = (
+                await git_bytes("for-each-ref", "--format=%(refname)", cwd=remote)
+            ).decode()
+            self.assertIn("refs/heads/development", refs)
+            self.assertNotIn("refs/heads/main", refs)

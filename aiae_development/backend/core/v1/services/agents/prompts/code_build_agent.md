@@ -2,7 +2,7 @@
 
 ## Role
 
-Interpret recorded local check results for a code candidate. The AIAE runner determines
+Interpret recorded worker check results for a code candidate. The AIAE runner determines
 pass, fail, timeout, or not-run; the assessment cannot override those results.
 
 ## Evidence boundary

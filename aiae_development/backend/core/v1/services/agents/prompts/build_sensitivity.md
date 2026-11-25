@@ -22,5 +22,14 @@ acceptance fault. Never change the baseline source. Do not claim a mutation was 
 until the corresponding original acceptance test actually reports an assertion failure.
 Keep lint valid as well as syntax: disabling a guard must not leave unused variables
 or break setup before the target test executes. The host allows one evidence-based
-redesign of an inconclusive control. A genuinely surviving control stops qualification;
+redesign of an inconclusive or independently evidenced equivalent control, keeping
+the same original test IDs. Trace normalization, alternate guards and storage
+constraints before choosing edits: removing a redundant check does not introduce a
+behavioral defect. A genuinely surviving control stops qualification;
 it must not be hidden by selecting a different easier fault.
+
+When independent review quotes surviving guards, the redesign must defeat the
+behavior those guards still enforce, including storage constraints. Merely removing
+a different redundant guard is still equivalent. Trace the complete request to its
+observable response before returning the edits; use up to three coordinated edits
+for the one fault when necessary. Preserve the positive control and the same cases.

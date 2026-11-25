@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -96,6 +97,9 @@ def mapping_result():
     """Return a complete mapping and one feasibility decision per requirement."""
     return _agent_result(
         MappingFeasibilityDesign(
+            design_rationale=(
+                "Map the supplied consent field to the contact-permission contract."
+            ),
             target_entities=[
                 TargetEntity(
                     entity_id="ENT-001",
@@ -190,6 +194,9 @@ def model_result():
     """Return the final logical entity relationship model."""
     return _agent_result(
         EntityRelationshipDesign(
+            design_rationale=(
+                "Preserve the approved contact-permission field and mapping."
+            ),
             entities=[
                 Entity(
                     entity_id="ENT-001",
@@ -322,9 +329,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertIn("Review decision history is absent", repairs[0].messages[-1].text)
 
     async def _complete_requirements(self) -> UUID:
-        await self.approve_context(
-            lambda package_id: [requirements_result(package_id)]
-        )
+        await self.approve_context(lambda package_id: [requirements_result(package_id)])
         self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)
         await self.session.commit()
         started = self.requirements_started_response
@@ -506,16 +511,16 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 "entity_relationship_design",
             },
         )
-        self.assertEqual(
-            parse_sse(cases.text)[-1][0], "waiting_for_test_case_approval"
-        )
+        self.assertEqual(parse_sse(cases.text)[-1][0], "waiting_for_test_case_approval")
         await self.decide(conversation_id, "decide_test_cases", test_id)
-        completed = await self.decide(
-            conversation_id, "decide_test_cases", test_id
-        )
+        completed = await self.decide(conversation_id, "decide_test_cases", test_id)
         self.assertEqual(parse_sse(completed.text)[-1][0], "workflow_completed")
         self.assertTrue(
-            all(request.max_output_tokens is None for request in self.provider.requests)
+            all(
+                request.max_output_tokens
+                in {None, gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS}
+                for request in self.provider.requests
+            )
         )
         for request in self.provider.requests[1:4]:
             categories = {source.category for source in request.sources}

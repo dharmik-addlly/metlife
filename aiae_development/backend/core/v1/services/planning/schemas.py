@@ -35,6 +35,7 @@ class ImplementationTask(PlanModel):
 
     task_id: str = Field(pattern=r"^TASK-[0-9]{3,}$")
     title: str = Field(min_length=1, max_length=240)
+    commit_type: Literal["feat", "fix", "refactor", "test", "docs", "chore"] = "feat"
     requirement_ids: list[str] = Field(min_length=1)
     description: str = Field(min_length=1)
     acceptance_criteria: list[str] = Field(min_length=1)

@@ -29,6 +29,7 @@ _SAFE_ERROR_CODES = frozenset(
         "source_evidence_incomplete",
         "source_evidence_too_dense",
         "stale_input",
+        "execution_blocked",
     }
 )
 

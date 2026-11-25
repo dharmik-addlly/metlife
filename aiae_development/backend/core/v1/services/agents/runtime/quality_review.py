@@ -4,6 +4,7 @@ Business completeness and semantics remain model judgments. The application only
 requires actionable, cited findings and prevents an unresolved review from passing.
 """
 
+import json
 import re
 from dataclasses import replace
 from time import perf_counter
@@ -72,7 +73,23 @@ async def review_artifact(
                 ),
             ),
             sources=(
-                *request.sources,
+                *(
+                    source
+                    for source in request.sources
+                    if not source.category.startswith("prior_")
+                ),
+                AISource(
+                    artifact_id=uuid5(NAMESPACE_URL, type(output).__name__),
+                    display_name="candidate-contract.json",
+                    category="candidate_contract",
+                    media_type="application/json",
+                    content=json.dumps(
+                        {
+                            "candidate_type": type(output).__name__,
+                            "schema": type(output).model_json_schema(),
+                        }
+                    ),
+                ),
                 AISource(
                     artifact_id=uuid5(NAMESPACE_URL, candidate),
                     display_name="candidate-for-review.json",
@@ -82,7 +99,8 @@ async def review_artifact(
                 ),
             ),
             response_schema=ArtifactQualityReview,
-            prompt_version="artifact-quality-review-v8" + ("-focused" if focus else ""),
+            prompt_version="artifact-quality-review-v11"
+            + ("-focused" if focus else ""),
         )
     )
     review = ArtifactQualityReview.model_validate(result.output)

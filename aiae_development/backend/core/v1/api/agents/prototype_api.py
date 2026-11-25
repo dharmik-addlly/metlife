@@ -7,23 +7,46 @@ provide version history, traceable manifests, saved screen documents and safe pr
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
 from core.v1.services.prototype import PrototypeReader
 from core.v1.services.prototype.preview import render_preview
+from core.v1.services.prototype.reopening import reopen_prototype
 from core.v1.services.prototype.schemas import PrototypeBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.requirements import ArtifactQAReopenRequest
 from utils.v1.connections import get_db
+from utils.v1.request_context import get_request_correlation_id
 
 router = APIRouter()
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
+
+
+@router.post("/{system_id}/prototypes/{artifact_id}/reopen")
+async def reopen_for_qa(
+    system_id: UUID,
+    artifact_id: UUID,
+    payload: ArtifactQAReopenRequest,
+    principal: Principal,
+    session: Session,
+    request: Request,
+) -> dict:
+    """Start an audited correction conversation without changing old approvals."""
+    return await reopen_prototype(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        payload.comment,
+        get_request_correlation_id(request),
+    )
 
 
 @router.get("/{system_id}/prototypes")

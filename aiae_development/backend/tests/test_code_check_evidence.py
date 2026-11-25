@@ -1,6 +1,8 @@
 """Command evidence stays authoritative while events carry small references."""
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
@@ -8,6 +10,7 @@ from uuid import uuid4
 from core.v1.services.code_change import service_check
 from core.v1.services.code_change.check_evidence import check_payload
 from core.v1.services.code_change.service import CodeChangeService
+from model.api.v1.code_verification import CodeCheckProfile
 from model.database.v1 import CodeCheckResult, CodeRunEvent
 
 
@@ -44,14 +47,19 @@ class CodeCheckEvidenceTests(unittest.IsolatedAsyncioTestCase):
             context_package_id=uuid4(),
         )
         session = SimpleNamespace(add=Mock(), commit=AsyncMock(), refresh=AsyncMock())
-        process = SimpleNamespace(
-            returncode=0, communicate=AsyncMock(return_value=(b"x" * 7000, b""))
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        profile = CodeCheckProfile(
+            argv=["test-runner", "${REPORT}"],
+            purpose="Run the project's behavioral tests",
+            kind="test",
+            report_format="junit",
         )
         with (
             patch.object(
                 service_check,
                 "CodeChangeConfig",
-                return_value=SimpleNamespace(AIAE_CODE_LOCAL_CHECKS_ENABLED=True),
+                return_value=SimpleNamespace(AIAE_CODE_CHECKS_ENABLED=True),
             ),
             patch.object(CodeChangeService, "_load", AsyncMock(return_value=run)),
             patch.object(CodeChangeService, "_require_operator", AsyncMock()),
@@ -59,7 +67,12 @@ class CodeCheckEvidenceTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 CodeChangeService,
                 "_repository",
-                AsyncMock(return_value=SimpleNamespace(worktree=lambda *_: "worktree")),
+                AsyncMock(
+                    return_value=SimpleNamespace(
+                        worktree=lambda *_: Path(folder.name),
+                        workspace_root=Path(folder.name),
+                    )
+                ),
             ),
             patch.object(
                 service_check.LocalRepository,
@@ -67,9 +80,29 @@ class CodeCheckEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(return_value=(["app.py"], "diff")),
             ),
             patch.object(
-                service_check.asyncio,
-                "create_subprocess_exec",
-                AsyncMock(return_value=process),
+                service_check, "approved_profiles", AsyncMock(return_value=[profile])
+            ),
+            patch.object(service_check, "require_edit_authority", AsyncMock()),
+            patch.object(
+                service_check,
+                "execute_check",
+                AsyncMock(
+                    return_value={
+                        "status": "passed",
+                        "exit_code": 0,
+                        "argv": ["test-runner", "report.xml"],
+                        "stdout": "x" * 6000,
+                        "stderr": "",
+                        "output_truncated": True,
+                        "kind": "test",
+                        "test_report": {
+                            "tests": 1,
+                            "failures": 0,
+                            "errors": 0,
+                            "skipped": 0,
+                        },
+                    }
+                ),
             ),
             patch.object(service_check, "_response", side_effect=lambda value: value),
         ):
@@ -84,7 +117,7 @@ class CodeCheckEvidenceTests(unittest.IsolatedAsyncioTestCase):
             if isinstance(row, CodeRunEvent) and row.event_type == "CheckFinished"
         )
         self.assertEqual(check.sequence, event.sequence)
-        self.assertEqual(check_payload(check)["argv"], ["python", "-m", "unittest"])
+        self.assertEqual(check_payload(check)["argv"], ["test-runner", "report.xml"])
         self.assertEqual(len(check.details["stdout"]), 6000)
         self.assertTrue(check.details["output_truncated"])
         self.assertEqual(

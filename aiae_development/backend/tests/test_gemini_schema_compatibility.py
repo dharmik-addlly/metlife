@@ -28,12 +28,7 @@ class Bounded(BaseModel):
 class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
     async def exercise(self, payload):
         models = SimpleNamespace(
-            generate_content=AsyncMock(
-                side_effect=[
-                    ClientError(400, {"error": {"message": "Invalid argument"}}),
-                    FakeResponse(parsed=payload),
-                ]
-            )
+            generate_content=AsyncMock(return_value=FakeResponse(parsed=payload))
         )
         provider = GeminiAIProvider(
             GeminiConfig(_env_file=None, GEMINI_ENABLED=True),
@@ -47,7 +42,7 @@ class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     response_schema=Bounded,
                 )
             )
-            self.assertEqual(models.generate_content.await_count, 2)
+            self.assertEqual(models.generate_content.await_count, 1)
             schema = models.generate_content.await_args.kwargs["config"].response_schema
             self.assertIsInstance(schema, dict)
             return result
@@ -73,3 +68,26 @@ class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 self.assertRaises(ProviderUnavailableError),
             ):
                 await self.exercise(payload)
+
+    async def test_unrelated_bad_request_does_not_trigger_a_schema_retry(self):
+        models = SimpleNamespace(
+            generate_content=AsyncMock(
+                side_effect=ClientError(400, {"error": {"message": "Invalid argument"}})
+            )
+        )
+        provider = GeminiAIProvider(
+            GeminiConfig(_env_file=None, GEMINI_ENABLED=True),
+            client_factory=FakeClientFactory(FakeClient(models)),
+        )
+        try:
+            with self.assertRaises(ProviderUnavailableError):
+                await provider.generate(
+                    replace(
+                        provider_fixture.GeminiProviderTests.request(),
+                        sources=(),
+                        response_schema=Bounded,
+                    )
+                )
+            self.assertEqual(models.generate_content.await_count, 1)
+        finally:
+            await provider.aclose()

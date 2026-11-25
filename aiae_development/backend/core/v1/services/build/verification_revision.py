@@ -1,0 +1,159 @@
+"""Repair independently diagnosed verification fixtures.
+
+Preserve case identity, implementation isolation and explicit review evidence.
+"""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
+
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AISource,
+)
+from core.v1.services.build.model_generation import (
+    check_feedback,
+    check_verification,
+    generate_checked,
+)
+from core.v1.services.build.schemas import (
+    BuildBundle,
+    VerificationFileRepair,
+    VerificationRevision,
+    VerificationSuite,
+)
+from core.v1.services.build.validation import files_hash, validate_suite
+from core.v1.services.build.verification_generation import (
+    verification_checkpoint,
+    verification_context,
+)
+from core.v1.services.build.verification_integrity import validate_case_links
+from model.api.v1.build_runtime import BuildRuntimeProfile
+
+
+async def revise_verification(
+    provider: AIProvider,
+    request: AIRequest,
+    previous: BuildBundle,
+    cases: set[str],
+    requirements: set[str],
+    profile: BuildRuntimeProfile | None,
+    cache_root: Path | None = None,
+) -> tuple[VerificationSuite, VerificationRevision]:
+    """Authorize exact diagnosed files; only independent review can accept new bytes."""
+    request = verification_context(request)
+    suite = previous.verification
+    diagnosis = previous.diagnoses[-1]
+    allowed = {path.removeprefix("verification/") for path in diagnosis.affected_paths}
+    original = {file.path: file for file in suite.files}
+    if (
+        diagnosis.category != "verification"
+        or not allowed
+        or not allowed <= original.keys()
+    ):
+        raise ValueError("QA revision requires exact diagnosed verification files.")
+    evidence = json.dumps(
+        {
+            "diagnosis": diagnosis.model_dump(mode="json"),
+            "original_files": [original[path].model_dump() for path in sorted(allowed)],
+            "original_cases": [case.model_dump() for case in suite.cases],
+            "unchanged_contract": suite.contract,
+            "original_suite_sha256": files_hash(suite.files),
+            "actual_execution": check_feedback(previous.checks[-1]),
+        }
+    )
+    current = replace(
+        request,
+        system_instruction=load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REPAIR),
+        response_schema=VerificationFileRepair,
+        messages=(
+            AIMessage(
+                role="user",
+                text="Correct only the diagnosed files in "
+                "original_verification_and_diagnosis; preserve the frozen contract.",
+            ),
+        ),
+        sources=(
+            *request.sources,
+            AISource(
+                artifact_id=uuid5(NAMESPACE_URL, evidence),
+                display_name="diagnosed-qa-revision.json",
+                category="original_verification_and_diagnosis",
+                media_type="application/json",
+                content=evidence,
+            ),
+        ),
+    )
+
+    def assemble(value: VerificationFileRepair) -> VerificationSuite:
+        """Replace only diagnosed fixtures while retaining untouched suite bytes."""
+        changed = {file.path: file for file in value.files}
+        if len(changed) != len(value.files) or not changed.keys() <= allowed:
+            raise ValueError("Correct only exact diagnosed test files; no new paths.")
+        if any(original[path] == file for path, file in changed.items()):
+            raise ValueError("QA corrections must change the diagnosed file bytes.")
+        return suite.model_copy(
+            update={"files": [changed.get(file.path, file) for file in suite.files]}
+        )
+
+    async def validate(value: VerificationFileRepair) -> None:
+        """Validate revised test identities and independently review affected cases."""
+        revised = assemble(value)
+        validate_suite(revised, cases, requirements, profile)
+        validate_case_links(revised, request.sources)
+        # Unchanged files retain their reviewed bytes. Review every case affected by
+        # these edits, without authorizing unrelated changes to the frozen suite.
+        edited = {file.path for file in value.files}
+        affected = {
+            case.test_id
+            for case in suite.cases
+            if any(case.test_name in original[path].content for path in edited)
+        }
+        if not affected:
+            raise ValueError(
+                "A QA revision must identify its original executable cases."
+            )
+        await check_verification(
+            provider,
+            verification_context(current, affected),
+            revised.model_copy(
+                update={
+                    "files": [file for file in revised.files if file.path in edited],
+                    "cases": [
+                        case for case in revised.cases if case.test_id in affected
+                    ],
+                    "platform_cases": [],
+                }
+            ),
+            affected,
+            requirements,
+            profile,
+        )
+
+    path = (
+        verification_checkpoint(
+            current, profile, cache_root, previous.checks[-1].image_id
+        )
+        if cache_root
+        else None
+    )
+    if path and path.is_file():
+        repair = VerificationFileRepair.model_validate_json(path.read_text())
+    else:
+        repair = await generate_checked(provider, current, validate)
+        if path:
+            from core.v1.services.build.checkpoint import save_snapshot
+
+            save_snapshot(path, repair)
+    revised = assemble(repair)
+    revision = VerificationRevision(
+        previous_sha256=files_hash(suite.files),
+        revised_sha256=files_hash(revised.files),
+        changed_paths=[file.path for file in repair.files],
+        explanation=repair.explanation,
+    )
+    return revised, revision

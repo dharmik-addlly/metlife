@@ -7,17 +7,30 @@ limits request scope; the combined suite still must cover the exact original bas
 import asyncio
 import hashlib
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, create_model
 
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.quality_review import (
+    QualityReviewError,
+    review_artifact,
+)
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.model_generation import check_verification, generate_checked
-from core.v1.services.build.schemas import BuildModel, VerificationSuite
+from core.v1.services.build.runtime_selection import runtime_instruction
+from core.v1.services.build.schemas import (
+    BuildModel,
+    PlatformVerificationCase,
+    VerificationSuite,
+)
 from core.v1.services.build.validation import validate_suite
+from core.v1.services.build.verification_integrity import baseline_case_links
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
@@ -25,6 +38,89 @@ class VerificationContract(BuildModel):
     """Freeze public test interfaces before independently drafting suite parts."""
 
     contract: str = Field(min_length=1, max_length=30_000)
+    interfaces: str = Field(
+        min_length=1,
+        description=(
+            "Exact public operations, request/response JSON keys, "
+            "statuses/errors, UI locators or CLI/library interfaces. "
+            "No unresolved alternatives."
+        ),
+    )
+    configuration: str = Field(
+        min_length=1,
+        description=(
+            "Exact external configuration names, defaults, types, required "
+            "values and failure behavior. Explain if not applicable."
+        ),
+    )
+    storage: str = Field(
+        min_length=1,
+        description=(
+            "Exact observable storage paths, object/column names and "
+            "permitted write/query inspection required by baseline cases. "
+            "Never guess private helpers. Explain if stateless."
+        ),
+    )
+    test_lifecycle: str = Field(
+        min_length=1,
+        description=(
+            "Exact public startup, lifespan/readiness, isolation and cleanup "
+            "procedure usable by independent test batches."
+        ),
+    )
+    platform_cases: list[PlatformVerificationCase] = Field(default_factory=list)
+
+
+def prototype_context(request: AIRequest) -> AIRequest:
+    """Retain approved screen/design contracts without repeating simulation code."""
+    sources = []
+    for source in request.sources:
+        content = source.content
+        if source.category == "html_prototype":
+            document = json.loads(content)
+            # The approved screen inventory is the UI contract. Simulation code is
+            # not an API implementation and must not bias executable acceptance.
+            content = json.dumps(
+                {
+                    "plan": {
+                        key: value
+                        for key, value in document["plan"].items()
+                        if key != "criterion_coverage"
+                    }
+                }
+            )
+        sources.append(replace(source, content=content))
+    return replace(request, sources=tuple(sources))
+
+
+def verification_context(
+    request: AIRequest, selected: set[str] | None = None
+) -> AIRequest:
+    """Remove implementation duplication while retaining complete QA obligations."""
+    sources = []
+    for source in prototype_context(request).sources:
+        if source.category in {
+            "implementation_plan",
+            "data_mapping_feasibility",
+            "data_flow_design",
+        }:
+            continue
+        content = source.content
+        if source.category == "test_case_baseline" and selected:
+            blocks = re.split(r"(?m)^(?=(?:#{1,6}\s+)?TC-\d{3,}\b)", content)
+            content = "\n".join(
+                block
+                for block in blocks
+                if (match := re.search(r"\bTC-\d{3,}\b", block))
+                and match[0] in selected
+            )
+            if (
+                set(re.findall(r"(?m)^(?:#{1,6}\s+)?(TC-\d{3,})\b", content))
+                != selected
+            ):
+                raise ValueError("Cannot scope the exact selected baseline cases.")
+        sources.append(replace(source, content=content))
+    return replace(request, sources=tuple(sources))
 
 
 async def _draft_verification(
@@ -36,6 +132,7 @@ async def _draft_verification(
     checkpoint: Path | None = None,
 ) -> VerificationSuite:
     """Use optional operator-enabled batching for recursive native test runners."""
+    request = verification_context(request)
     size = profile.verification_batch_size if profile else 0
     if not size or len(cases) <= size:
         return await generate_checked(
@@ -46,6 +143,75 @@ async def _draft_verification(
             ),
         )
     contract_path = checkpoint.with_suffix(".contract.json") if checkpoint else None
+    capabilities = set(profile.platform_verification_capabilities) if profile else set()
+    contract_schema = VerificationContract
+    if capabilities:
+        known_case = create_model(
+            "KnownPlatformCase",
+            __base__=PlatformVerificationCase,
+            test_id=(Literal[tuple(sorted(cases))], ...),
+        )
+        contract_schema = create_model(
+            "VerificationContract",
+            __base__=VerificationContract,
+            platform_cases=(list[known_case], Field(default_factory=list)),
+        )
+
+    async def check_contract(value: VerificationContract) -> None:
+        """Reject unsupported deferrals; app behavior stays in native acceptance."""
+        ids = [row.test_id for row in value.platform_cases]
+        owners = baseline_case_links(request.sources)
+        if len(ids) != len(set(ids)) or (ids and not set(ids) < cases):
+            raise ValueError(
+                "Use original TC IDs exactly once, retaining native cases. "
+                "Allowed IDs: " + ", ".join(sorted(cases))
+            )
+        for row in value.platform_cases:
+            if row.capability not in capabilities or set(
+                row.requirement_ids
+            ) != owners.get(row.test_id):
+                raise ValueError(
+                    "Preserve ownership and use provisioned platform capabilities."
+                )
+        if capabilities:
+            await review_artifact(
+                provider,
+                replace(
+                    request,
+                    messages=(),
+                    system_instruction=load_agent_prompt(
+                        AgentPromptName.BUILD_VERIFICATION_CONTRACT
+                    ),
+                ),
+                value,
+                focus="This is execution-scope planning, not executable tests. "
+                "Review platform_cases against their exact baseline cases. "
+                "Only Git delivery/file-exclusion operations may use the declared Git "
+                "capabilities. UI, API, storage, cryptography and developer tests "
+                "must remain native application tests; never defer them. "
+                "Unassigned cases receive executable tests next. Also require an "
+                "unambiguous public interface: exact operations, request/response "
+                "fields and statuses, entrypoints, external configuration and test "
+                "setup. Reject unresolved alternatives for interfaces that separate "
+                "test batches must share. Require explicit success/error HTTP status "
+                "values, response JSON keys and setting names for every configurable "
+                "boundary. A list of endpoint names alone is incomplete. "
+                "git.source_policy proves only excluded secrets/runtime assets; it "
+                "cannot prove maintainer documentation, dependency setup, startup, "
+                "developer tests or shutdown. Those must remain native. "
+                "git.tests_required DOES prove an operational PR merge is refused "
+                "when the source-bound checks are failing; that case belongs to the "
+                "controller because native application tests cannot call GitHub. "
+                "Distinguish that merge refusal from actually executing a linter "
+                "or developer tests, which remains native. "
+                "delivery.handover covers the controller-produced source/QA pack, "
+                "business-only unexecuted UAT sheet and completed Git delivery. "
+                "It is proved after delivery, never by a native application test "
+                "and never by Git success alone. Preserve its original TC ID; "
+                "do not ask application code to manufacture its own QA pack. "
+                "Do not demand executable files at this step.",
+            )
+
     contract = (
         VerificationContract.model_validate_json(contract_path.read_text())
         if contract_path and contract_path.is_file()
@@ -53,10 +219,10 @@ async def _draft_verification(
             provider,
             replace(
                 request,
-                system_instruction=request.system_instruction
-                + "\nFor this preliminary step return only VerificationContract; "
-                "no files or cases.",
-                response_schema=VerificationContract,
+                system_instruction=runtime_instruction(profile)
+                + "\n\n"
+                + load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_CONTRACT),
+                response_schema=contract_schema,
                 messages=(
                     *request.messages,
                     AIMessage(
@@ -65,16 +231,51 @@ async def _draft_verification(
                         "interface and test setup contract for this entire baseline. "
                         "Do not write files or application code. Preserve specified "
                         "paths, inputs, outputs and error rules exactly. All later "
-                        "test batches will use this contract without changing it.",
+                        "test batches will use this contract without changing it. "
+                        "Specify stable public UI locators, external configuration, "
+                        "startup/readiness/cleanup commands and response schemas. "
+                        "Where persistence inspection is required, declare its "
+                        "observable storage contract; never require private helpers. "
+                        "Include a real test secret configuration for test processes, "
+                        "not a default secret in application source. "
+                        "Preserve original TC IDs in platform_cases; never invent "
+                        "TC-PLAT or a new namespace. Allowed IDs: "
+                        + ", ".join(sorted(cases))
+                        + ". "
+                        "Provisioned controller capabilities: "
+                        + json.dumps(
+                            profile.platform_verification_capabilities
+                            if profile
+                            else []
+                        )
+                        + ". git.source_policy checks secrets/runtime-asset exclusion; "
+                        "git.development_only checks that real Git writes "
+                        "preserve other branches. git.tests_required attests the "
+                        "source-bound "
+                        "passed-test gate enforced before publishing or merging; "
+                        "failed "
+                        "candidates cannot enter Git delivery. "
+                        "They run after application QA, "
+                        "never inside the application or its offline container. "
+                        "Assign only cases that expect those operations.",
                     ),
                 ),
             ),
-            lambda value: None,
+            check_contract,
         )
     )
     if contract_path:
         save_snapshot(contract_path, contract)
-    ordered = sorted(cases)
+    shared_contract = "\n\n".join(
+        [
+            contract.contract,
+            "Public interfaces:\n" + contract.interfaces,
+            "Configuration:\n" + contract.configuration,
+            "Storage:\n" + contract.storage,
+            "Test lifecycle:\n" + contract.test_lifecycle,
+        ]
+    )
+    ordered = sorted(cases - {row.test_id for row in contract.platform_cases})
     groups = [set(ordered[i : i + size]) for i in range(0, len(ordered), size)]
     semaphore = asyncio.Semaphore(3)
 
@@ -91,8 +292,14 @@ async def _draft_verification(
                 validate_suite(suite, selected, requirements, profile)
                 return suite
             current = replace(
-                request,
+                verification_context(request, selected),
                 system_instruction=request.system_instruction
+                + "\nProtected file paths are relative to the verification directory, "
+                "NOT the application directory. Allowed exact glob patterns: "
+                + json.dumps(
+                    profile.verification_file_globs if profile else ["test_*.py"]
+                )
+                + ". Emit at most TWO self-contained test files. "
                 + "\nFor this partition, every original TC means only the selected "
                 "IDs in the latest message. Do not include other cases. The host "
                 "combines and reviews all partitions against the full baseline.",
@@ -108,43 +315,105 @@ async def _draft_verification(
                         "never placeholders. Use at most two self-contained "
                         "test files; do not import support from another part. "
                         "The runner recursively discovers partition folders. "
-                        "Shared immutable public contract:\n" + contract.contract,
+                        "Shared immutable public contract:\n" + shared_contract,
                     ),
                 ),
             )
+
+            async def check_part(value: VerificationSuite) -> None:
+                """Review against the frozen contract, not a batch's summary."""
+                if len(value.files) > 2:
+                    raise ValueError(
+                        "A partition contains at most two self-contained test files. "
+                        "Do not implement the application or its developer tests. "
+                        "Invoke those deliverables through AIAE_PROJECT_DIR."
+                    )
+                await check_verification(
+                    provider,
+                    current,
+                    value.model_copy(update={"contract": shared_contract}),
+                    selected,
+                    requirements,
+                    profile,
+                )
+
             suite = await generate_checked(
                 provider,
                 current,
-                lambda value: check_verification(
-                    provider, current, value, selected, requirements, profile
-                ),
+                check_part,
+                repair_checkpoint=path.with_suffix(".repair.json") if path else None,
             )
             suite = suite.model_copy(
                 update={
+                    "contract": shared_contract,
                     "files": [
                         file.model_copy(
                             update={"path": f"part-{index:03d}/{file.path}"}
                         )
                         for file in suite.files
-                    ]
+                    ],
                 }
             )
             if path:
                 save_snapshot(path, suite)
             return suite
 
-    async with asyncio.TaskGroup() as tasks:
-        pending = [
-            tasks.create_task(part(i, selected)) for i, selected in enumerate(groups)
-        ]
-    suites = [task.result() for task in pending]
-    combined = VerificationSuite(
-        contract=contract.contract,
-        files=[file for suite in suites for file in suite.files],
-        cases=[case for suite in suites for case in suite.cases],
-    )
-    await check_verification(provider, request, combined, cases, requirements, profile)
-    return combined
+    for review_attempt in range(3):
+        async with asyncio.TaskGroup() as tasks:
+            pending = [
+                tasks.create_task(part(i, selected))
+                for i, selected in enumerate(groups)
+            ]
+        suites = [task.result() for task in pending]
+        combined = VerificationSuite(
+            contract=shared_contract,
+            files=[file for suite in suites for file in suite.files],
+            cases=[case for suite in suites for case in suite.cases],
+            platform_cases=contract.platform_cases,
+        )
+        try:
+            await check_verification(
+                provider, request, combined, cases, requirements, profile
+            )
+            return combined
+        except QualityReviewError as error:
+            if checkpoint is None or review_attempt == 2:
+                raise
+            findings = json.loads(error.detail)["findings"]
+            affected = {
+                i
+                for i, selected in enumerate(groups)
+                if any(
+                    finding.get("item_key") in selected
+                    or f"part-{i:03d}/" in finding.get("location", "")
+                    for finding in findings
+                )
+            }
+            if not affected:
+                raise
+            for i in affected:
+                path = checkpoint.with_suffix(f".part-{i:03d}.json")
+                candidate = suites[i].model_copy(
+                    update={
+                        "files": [
+                            file.model_copy(
+                                update={
+                                    "path": file.path.removeprefix(f"part-{i:03d}/")
+                                }
+                            )
+                            for file in suites[i].files
+                        ]
+                    }
+                )
+                path.with_suffix(".repair.json").write_text(
+                    json.dumps(
+                        {
+                            "candidate": candidate.model_dump(mode="json"),
+                            "corrections": [error.detail],
+                        }
+                    )
+                )
+                path.unlink(missing_ok=True)
 
 
 def verification_checkpoint(
@@ -158,13 +427,16 @@ def verification_checkpoint(
 
     identity = json.dumps(
         {
-            "version": "reviewed-verification-v3",
+            "version": "reviewed-verification-v7",
             "model": request.model,
             "prompt": request.system_instruction,
             "thinking": request.thinking_level,
             "review": load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW),
             "review_focus": load_agent_prompt(
                 AgentPromptName.BUILD_VERIFICATION_REVIEW
+            ),
+            "contract_prompt": load_agent_prompt(
+                AgentPromptName.BUILD_VERIFICATION_CONTRACT
             ),
             "review_model": gemini_config.GEMINI_REVIEW_MODEL or request.model,
             "review_thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,

@@ -1,9 +1,10 @@
+import asyncio
 import logging
 import unittest
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, get_args, get_type_hints
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
 from google.auth.credentials import Credentials
@@ -182,6 +183,29 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             max_output_tokens=4096,
             thinking_level="low",
         )
+
+    async def test_deadline_cancels_request_instead_of_waiting_on_sdk_retries(self):
+        provider = GeminiAIProvider(self.config)
+        cancelled = asyncio.Event()
+        real_timeout = asyncio.timeout
+
+        async def stalled(request):
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        with (
+            patch.object(provider, "_generate", AsyncMock(side_effect=stalled)),
+            patch(
+                "core.v1.integrations.gemini.provider.asyncio.timeout",
+                side_effect=lambda _: real_timeout(0.01),
+            ),
+            self.assertRaises(ProviderUnavailableError) as caught,
+        ):
+            await provider.generate(self.request())
+        self.assertTrue(cancelled.is_set())
+        self.assertIn("time budget", caught.exception.detail)
 
     async def test_provider_uses_vertex_v1_and_structured_output(self) -> None:
         output = GroundedChatOutput(

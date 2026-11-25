@@ -15,9 +15,17 @@ from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.code_change.build_assessment import _latest_event
 from core.v1.services.code_change.check_evidence import check_payload, load_checks
+from core.v1.services.code_change.context_sync import refresh_context
+from core.v1.services.code_change.edit_authority import require_edit_authority
 from core.v1.services.code_change.repository import LocalRepository
+from core.v1.services.code_change.repository_context import verify_context
 from core.v1.services.code_change.service import CodeChangeService
 from core.v1.services.code_change.service_core import _response
+from core.v1.services.code_change.verification import (
+    approved_profiles,
+    require_test_evidence,
+)
+from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import (
     CodeReviewAssessment,
@@ -46,9 +54,9 @@ class _BuildReview:
             session, principal, system_id, run_id, lock=True
         )
         if run.state != "review_ready":
-            raise ConflictError("Passing local checks are required before review.")
+            raise ConflictError("Passing worker checks are required before review.")
         await CodeChangeService._require_operator(session, principal, run)
-        await CodeChangeService._approved_package(
+        package = await CodeChangeService._approved_package(
             session, system_id, run.system_version_id, run.context_package_id
         )
         ready = await _latest_event(session, run.id, "ReviewPackageReady")
@@ -60,7 +68,7 @@ class _BuildReview:
         )
         diff_sha256 = hashlib.sha256(diff.encode()).hexdigest()
         if not paths or ready.payload.get("diff_sha256") != diff_sha256:
-            raise ConflictError("Candidate diff changed after local checks.")
+            raise ConflictError("Candidate diff changed after worker checks.")
         if len(diff) > 45_000:
             raise ConflictError("Candidate diff exceeds the review context limit.")
         last_patch = await _latest_event(session, run.id, "PatchApplied")
@@ -68,8 +76,15 @@ class _BuildReview:
             session, run.id, after=last_patch.sequence if last_patch else 0
         )
         if not checks or any(row.status != "passed" for row in checks):
-            raise ConflictError("Every local check must pass before review.")
+            raise ConflictError("Every worker check must pass before review.")
+        require_test_evidence(checks, await approved_profiles(session, run))
+        repository_context = await refresh_context(session, run, repo)
+        context_text = await CodeChangeService._package_text(
+            get_artifact_storage(), package
+        )
         facts = {
+            "untrusted_approved_context_package": context_text,
+            "repository_context": repository_context,
             "intent": run.intent,
             "plan": run.plan,
             "base_sha": run.base_sha,
@@ -86,22 +101,24 @@ class _BuildReview:
                 messages=(AIMessage(role="user", text=json.dumps(facts)),),
                 sources=(),
                 response_schema=CodeReviewAssessment,
-                model=gemini_config.GEMINI_MODEL,
-                prompt_version="code-review-v2",
-                max_output_tokens=2500,
-                thinking_level="low",
+                model=gemini_config.GEMINI_REVIEW_MODEL or gemini_config.GEMINI_MODEL,
+                prompt_version="code-review-v3",
+                max_output_tokens=6000,
+                thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             )
         )
         assessment = CodeReviewAssessment.model_validate(result.output)
         if any(finding.path not in paths for finding in assessment.findings):
             raise ConflictError("Reviewer finding names an unchanged file.")
-        if assessment.verdict == "ready" and any(
-            finding.severity == "high" for finding in assessment.findings
-        ):
-            assessment.verdict = "needs_attention"
-            assessment.limitations.append(
-                "High-severity findings prevent a ready verdict."
-            )
+        await require_edit_authority(
+            CodeChangeService, session, principal, run, lock=True
+        )
+        await verify_context(
+            repo.repo,
+            repo.worktree(run.id, run.worktree_path),
+            run.base_sha,
+            {file["path"]: file["sha256"] for file in repository_context["files"]},
+        )
         approval = Approval(
             approval_group_id=run.id,
             system_id=system_id,
@@ -125,7 +142,7 @@ class _BuildReview:
                 "changed_paths": paths,
                 "check_sequences": [row.sequence for row in checks],
                 "model": result.model,
-                "prompt_version": "code-review-v2",
+                "prompt_version": "code-review-v3",
                 "prompt_sha256": hashlib.sha256(instruction.encode()).hexdigest(),
             },
             principal.user_id,

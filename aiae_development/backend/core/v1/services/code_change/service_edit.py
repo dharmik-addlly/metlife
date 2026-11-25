@@ -6,7 +6,7 @@ applies validated file changes. All writes remain inside the authorized task wor
 
 import hashlib
 import json
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,15 +14,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
-from core.v1.services.code_change.check_evidence import check_payload, load_checks
+from core.v1.services.code_change.context_sync import context_manifest, refresh_context
+from core.v1.services.code_change.edit_authority import require_edit_authority
+from core.v1.services.code_change.edit_evidence import repair_evidence
+from core.v1.services.code_change.patch_commit import commit_patch
+from core.v1.services.code_change.patch_journal import recover_journal
 from core.v1.services.code_change.repository import LocalRepository
+from core.v1.services.code_change.repository_context import verify_context
 from core.v1.services.code_change.service_core import _response
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import (
     CodeEditProposal,
     CodeRunResponse,
 )
-from model.database.v1 import CodeFileChange, CodeRunEvent
+from model.database.v1 import CodeRunEvent
 from utils.v1.errors import (
     BadRequestError,
     ConflictError,
@@ -57,40 +62,42 @@ class _CodeChangeEdit:
         ).all()
         if len(attempts) >= 3:
             raise ConflictError("Automatic edit and repair budget is exhausted.")
-        await cls._approved_package(
-            session, system_id, run.system_version_id, run.context_package_id
-        )
         repo = await cls._repository(system_id, run.repo_path)
+        await recover_journal(session, run, repo)
+        await require_edit_authority(cls, session, principal, run)
         worktree = repo.worktree(run.id, run.worktree_path)
         await LocalRepository.diff(worktree, run.allowed_paths)
-        files = []
-        for path in run.plan["files"]:
-            target = worktree / path
-            if target.is_symlink() or not target.is_file():
-                raise ConflictError("Planned source file is unavailable.")
-            content = target.read_bytes()
-            if len(content) > 100_000:
-                raise ConflictError("Planned source file exceeds 100 KB.")
-            files.append(
-                {
-                    "path": path,
-                    "sha256": hashlib.sha256(content).hexdigest(),
-                    "content": content.decode("utf-8")[:12_000],
-                }
+        repository_context = await refresh_context(session, run, repo)
+        files = [
+            file
+            for file in repository_context["files"]
+            if file["path"] in run.plan["files"]
+        ]
+        if {file["path"] for file in files} != set(run.plan["files"]):
+            raise ConflictError(
+                "Approved plan files are missing from repository context."
             )
-        previous = (await load_checks(session, run.id))[-3:][::-1]
+        repair = await repair_evidence(session, run)
         prompt = {
             "intent": run.intent,
             "plan": run.plan,
             "base_sha": run.base_sha,
             "files": files,
-            "recent_checks": [check_payload(check) for check in previous],
+            "repository_context": repository_context
+            | {
+                "files": [
+                    file
+                    for file in repository_context["files"]
+                    if file["path"] not in run.plan["files"]
+                ]
+            },
+            "repair_evidence": repair,
         }
         is_repair = run.state == "repair_ready"
         prompt_name = (
             AgentPromptName.CODE_REPAIR if is_repair else AgentPromptName.CODE_CODING
         )
-        prompt_version = "code-repair-v2" if is_repair else "code-coding-v2"
+        prompt_version = "code-repair-v4" if is_repair else "code-coding-v4"
         instruction = load_agent_prompt(prompt_name)
         result = await provider.generate(
             AIRequest(
@@ -105,47 +112,41 @@ class _CodeChangeEdit:
             )
         )
         proposal = CodeEditProposal.model_validate(result.output)
+        if proposal.decision != "edit":
+            await require_edit_authority(cls, session, principal, run, lock=True)
+            cls._set_state(run, proposal.decision)
+            cls._event(
+                session,
+                run,
+                "EditDeferred",
+                proposal.model_dump(mode="json"),
+                principal.user_id,
+                correlation_id,
+            )
+            await session.commit()
+            await session.refresh(run)
+            return _response(run)
         if any(edit.path not in run.plan["files"] for edit in proposal.edits):
             raise BadRequestError("Editor proposed a file outside the approved plan.")
-        applied = LocalRepository.apply_edits(
-            worktree, proposal.edits, run.allowed_paths
-        )
-        changed, _ = await LocalRepository.diff(worktree, run.allowed_paths)
-        change_no = len(attempts) + 1
-        expected_hashes = {edit.path: edit.expected_sha256 for edit in proposal.edits}
-        change_ids = []
-        for item in applied:
-            change_id = uuid4()
-            change_ids.append(str(change_id))
-            session.add(
-                CodeFileChange(
-                    id=change_id,
-                    run_id=run.id,
-                    path=item["path"],
-                    change_no=change_no,
-                    expected_hash=expected_hashes[item["path"]],
-                    before_hash=item["before_sha256"],
-                    after_hash=item["after_sha256"],
-                    status="applied",
-                )
-            )
-        cls._set_state(run, "edits_ready")
-        cls._event(
+        synced = context_manifest(repository_context)
+        await require_edit_authority(cls, session, principal, run, lock=True)
+        await verify_context(repo.repo, worktree, run.base_sha, synced["file_hashes"])
+        await LocalRepository.diff(worktree, run.allowed_paths)
+        await commit_patch(
+            cls,
             session,
+            principal,
             run,
-            "PatchApplied",
+            repo,
+            proposal,
+            repository_context,
+            len(attempts) + 1,
             {
-                "file_change_ids": change_ids,
-                "changed_paths": changed,
-                "rationale": proposal.rationale,
                 "model": result.model,
                 "prompt_version": prompt_version,
                 "prompt_sha256": hashlib.sha256(instruction.encode()).hexdigest(),
                 "agent_role": "repair" if is_repair else "coding",
             },
-            principal.user_id,
             correlation_id,
         )
-        await session.commit()
-        await session.refresh(run)
         return _response(run)

@@ -13,7 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.code_change.context_sync import prepare_context
+from core.v1.services.code_change.repository_context import require_base
 from core.v1.services.code_change.service_core import _hash_json, _response
+from core.v1.services.code_change.verification import freeze_profiles, offered_profiles
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -67,13 +70,25 @@ class _CodeChangePlan:
         repo = await cls._repository(system_id, request.repository)
         base_sha, file_hashes = await repo.snapshot(request.allowed_paths)
         context_text = await cls._package_text(storage, obj)
-        selected = await repo.source_context(base_sha, request.allowed_paths)
+        profiles = offered_profiles(request.check_commands)
+        repository_context, context_audit = await prepare_context(
+            repo,
+            base_sha,
+            request.intent,
+            request.allowed_paths,
+            context_text,
+            provider,
+        )
         context = {
-            "untrusted_approved_context_package": context_text[:30_000],
+            "untrusted_approved_context_package": context_text,
             "task_intent": request.intent,
             "base_sha": base_sha,
-            "selected_files": selected,
+            "repository_context": repository_context,
+            "editable_paths": request.allowed_paths,
             "allowed_checks": request.check_commands,
+            "verification_profiles": {
+                key: value.model_dump(mode="json") for key, value in profiles.items()
+            },
         }
         plan_prompt = load_agent_prompt(AgentPromptName.CODE_PLAN)
         result = await provider.generate(
@@ -83,14 +98,17 @@ class _CodeChangePlan:
                 sources=(),
                 response_schema=CodePlan,
                 model=gemini_config.GEMINI_MODEL,
-                prompt_version="code-plan-v2",
+                prompt_version="code-plan-v3",
                 max_output_tokens=2500,
                 thinking_level="low",
             )
         )
         plan = CodePlan.model_validate(result.output)
+        verification = freeze_profiles(plan, profiles, request.check_commands)
+        commands = [item["argv"] for item in verification.values()]
         if not set(plan.files).issubset(set(request.allowed_paths)):
             raise BadRequestError("Generated plan named a file outside allowed paths.")
+        await require_base(repo.repo, base_sha)
         plan_data = plan.model_dump(mode="json")
         plan_hash = _hash_json(
             {
@@ -98,7 +116,9 @@ class _CodeChangePlan:
                 "base_sha": base_sha,
                 "context_package_sha256": obj.checksum_sha256,
                 "allowed_paths": request.allowed_paths,
-                "check_commands": request.check_commands,
+                "check_commands": commands,
+                "verification_profiles": verification,
+                "repository_context": context_audit,
             }
         )
         run = CodeRun(
@@ -117,7 +137,7 @@ class _CodeChangePlan:
             plan_hash=plan_hash,
             plan_version=1,
             allowed_paths=request.allowed_paths,
-            check_commands=request.check_commands,
+            check_commands=commands,
             event_sequence=0,
             retry_budget=2,
             state_version=0,
@@ -135,6 +155,8 @@ class _CodeChangePlan:
                 required_role_key=RoleKey.TECHNICAL_OWNER,
                 requested_by_id=principal.user_id,
                 status=ApprovalStatus.PENDING,
+                subject_hash=plan_hash,
+                input_fingerprint=obj.checksum_sha256,
             )
         )
         cls._event(
@@ -147,8 +169,10 @@ class _CodeChangePlan:
                 "context_package_sha256": obj.checksum_sha256,
                 "selected_file_hashes": file_hashes,
                 "model": result.model,
-                "prompt_version": "code-plan-v2",
+                "prompt_version": "code-plan-v3",
                 "prompt_sha256": hashlib.sha256(plan_prompt.encode()).hexdigest(),
+                "repository_context": context_audit,
+                "verification_profiles": verification,
             },
             principal.user_id,
             correlation_id,

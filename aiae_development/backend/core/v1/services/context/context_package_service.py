@@ -42,6 +42,7 @@ from core.v1.services.context.input_fingerprint import (
     InputFingerprint,
 )
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
+from core.v1.services.context.package_revision import revise_package
 from core.v1.services.context.prompt_budget import require_message_budget
 from core.v1.services.context.source_context_builder import (
     SourceContext,
@@ -614,27 +615,14 @@ class ContextPackageService:
             except QualityReviewError as exc:
                 if attempt == _INVALID_RESPONSE_ATTEMPTS - 1:
                     raise
-                review = replace(
+                review_result = await revise_package(
+                    provider,
                     request,
-                    messages=(
-                        *request.messages,
-                        AIMessage(
-                            role="assistant",
-                            text=review_result.output.model_dump_json(),
-                        ),
-                        AIMessage(
-                            role="user",
-                            text=(
-                                "Correct these material evidence-review findings. "
-                                "Return the complete "
-                                "package, preserving all other supported facts "
-                                "and exact section headings. " + exc.detail
-                            ),
-                        ),
+                    ContextPackageService._context_output(review_result),
+                    exc.detail,
+                    lambda result: ContextPackageService._render_markdown(
+                        result, authoritative_sources, understanding, answers
                     ),
-                )
-                review_result, _ = await ContextPackageService._request_markdown(
-                    provider, review, authoritative_sources, understanding, answers
                 )
         # The reviewed replacement may correct or retract an earlier claim.
         # Unioning both drafts would reintroduce the claim the reviewer removed.

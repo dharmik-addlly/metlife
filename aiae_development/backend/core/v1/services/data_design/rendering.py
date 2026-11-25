@@ -81,6 +81,7 @@ class DataDesignRenderer:
         """Reject invented immutable IDs and filename/ID mismatches in citations."""
         by_id = {str(source.artifact_id): source.display_name for source in sources}
         if isinstance(output, DataSourceCatalog):
+            authority_issues = []
             for item in output.sources:
                 if item.origin != "application_created":
                     continue
@@ -94,10 +95,18 @@ class DataDesignRenderer:
                     )
                     for source in sources
                 ):
-                    DataDesignRenderer._invalid(
-                        "Application-created sources require an exact creation "
-                        "authority quote and a reference to its supplied artifact."
+                    authority_issues.append(
+                        f"{item.source_id} ({item.name}): creation_authority must "
+                        "copy an exact creation-authority quote from an artifact "
+                        "named in this source's source_references. Current quote: "
+                        + repr((quote or "")[:500])
                     )
+            if authority_issues:
+                DataDesignRenderer._invalid(
+                    "Application-created sources require an exact creation "
+                    "authority quote and a reference to its supplied artifact.\n"
+                    + "\n".join(authority_issues)
+                )
 
         def visit(value: object) -> None:
             """Walk serialized output and validate every source reference."""
@@ -136,11 +145,32 @@ class DataDesignRenderer:
         visit(output.model_dump(mode="json"))
 
     @staticmethod
-    def sources(output: BaseModel) -> RenderedDataDesign:
+    def sources(
+        output: BaseModel, requirement_ids: set[str] | None = None
+    ) -> RenderedDataDesign:
         """Render a source catalog after checking stable source identities."""
         value = DataSourceCatalog.model_validate(output)
         DataDesignRenderer._unique([item.source_id for item in value.sources], "source")
+        non_data = [item.requirement_id for item in value.non_data_requirements]
+        DataDesignRenderer._unique(non_data, "non-data requirement")
+        if requirement_ids is not None:
+            DataDesignRenderer._subset(set(non_data), requirement_ids, "requirement")
+        if not value.sources and (
+            not non_data
+            or (requirement_ids is not None and set(non_data) != requirement_ids)
+        ):
+            DataDesignRenderer._invalid(
+                "An empty catalog must explain every non-data requirement."
+            )
         lines = ["# Data Sources", ""]
+        DataDesignRenderer._list(
+            lines,
+            "Requirements Without Data Dependencies",
+            [
+                f"{item.requirement_id}: {item.reason}"
+                for item in value.non_data_requirements
+            ],
+        )
         for source in value.sources:
             lines.extend(
                 [
@@ -178,6 +208,8 @@ class DataDesignRenderer:
     ) -> RenderedDataDesign:
         """Render mappings and require one feasibility result per requirement."""
         value = MappingFeasibilityDesign.model_validate(output)
+        if not value.target_entities and not value.design_rationale.strip():
+            DataDesignRenderer._invalid("Explain why no target entities are required.")
         entity_ids = {item.entity_id for item in value.target_entities}
         mapping_ids = {item.mapping_id for item in value.mappings}
         DataDesignRenderer._unique(
@@ -258,14 +290,33 @@ class DataDesignRenderer:
                     f"{item.requirement_id} needs an evidenced field mapping "
                     "for its implementable subset; otherwise use needs_information."
                 )
-            if item.status == "fully_feasible" and (
-                not selected_mappings
-                or any(mapping.status != "confirmed" for mapping in selected_mappings)
-                or (
-                    ready_sources is not None
-                    and any(
-                        mapping.source_id not in ready_sources
-                        for mapping in selected_mappings
+            no_data = item.data_dependency == "none"
+            if no_data and (
+                not item.data_dependency_rationale.strip() or selected_mappings
+            ):
+                issues.append(
+                    f"{item.requirement_id}: no data dependency needs a reason "
+                    "and no mappings."
+                )
+            if item.data_dependency == "unknown" and item.status == "fully_feasible":
+                issues.append(
+                    f"{item.requirement_id}: unknown data dependency cannot "
+                    "be fully feasible."
+                )
+            if (
+                item.status == "fully_feasible"
+                and not no_data
+                and (
+                    not selected_mappings
+                    or any(
+                        mapping.status != "confirmed" for mapping in selected_mappings
+                    )
+                    or (
+                        ready_sources is not None
+                        and any(
+                            mapping.source_id not in ready_sources
+                            for mapping in selected_mappings
+                        )
                     )
                 )
             ):
@@ -279,7 +330,14 @@ class DataDesignRenderer:
                 )
         if issues:
             DataDesignRenderer._invalid("\n".join(issues))
-        lines = ["# Field Mapping and Feasibility", "", "## Field Mapping", ""]
+        lines = [
+            "# Field Mapping and Feasibility",
+            "",
+            value.design_rationale,
+            "",
+            "## Field Mapping",
+            "",
+        ]
         lines.extend(
             [
                 "| Mapping | Source | Target | Status | Transformation |",
@@ -312,6 +370,7 @@ class DataDesignRenderer:
                     f"**Status:** {item.status.replace('_', ' ').title()}",
                     "",
                     item.feasible_scope,
+                    item.data_dependency_rationale,
                     "",
                 ]
             )
@@ -333,7 +392,10 @@ class DataDesignRenderer:
         value = DataFlowDesign.model_validate(output)
         step_ids = {item.step_id for item in value.steps}
         DataDesignRenderer._unique([item.step_id for item in value.steps], "flow step")
-        DataDesignRenderer._subset({value.start_step_id}, step_ids, "start step")
+        if value.steps:
+            DataDesignRenderer._subset({value.start_step_id}, step_ids, "start step")
+        elif value.start_step_id is not None:
+            DataDesignRenderer._invalid("An empty flow must have start_step_id=null.")
         for item in value.steps:
             DataDesignRenderer._subset(
                 {edge.to_step_id for edge in item.transitions}, step_ids, "next step"
@@ -360,7 +422,9 @@ class DataDesignRenderer:
             DataDesignRenderer._invalid(
                 "Classify every approved requirement as flow-covered or non-data."
             )
-        lines = ["# End-to-End Data Flow", "", "```mermaid", "flowchart TD"]
+        lines = ["# End-to-End Data Flow", ""]
+        if value.steps:
+            lines.extend(["```mermaid", "flowchart TD"])
         for item in value.steps:
             lines.append(
                 f'    {item.step_id}["{DataDesignRenderer._escape(item.name)}"]'
@@ -368,7 +432,8 @@ class DataDesignRenderer:
             for edge in item.transitions:
                 condition = DataDesignRenderer._escape(edge.condition)
                 lines.append(f"    {item.step_id} -->|{condition}| {edge.to_step_id}")
-        lines.extend(["```", ""])
+        if value.steps:
+            lines.extend(["```", ""])
         for item in value.steps:
             lines.extend([f"## {item.step_id}: {item.name}", "", item.description, ""])
             DataDesignRenderer._list(lines, "Rules", item.rules)
@@ -396,6 +461,10 @@ class DataDesignRenderer:
     ) -> RenderedDataDesign:
         """Render a logical ER diagram and reject invalid relationship references."""
         value = EntityRelationshipDesign.model_validate(output)
+        if not value.entities and not value.design_rationale.strip():
+            DataDesignRenderer._invalid(
+                "Explain why the approved design needs no entities."
+            )
         entity_ids = {item.entity_id for item in value.entities}
         DataDesignRenderer._unique(
             [item.entity_id for item in value.entities], "entity"
@@ -497,7 +566,9 @@ class DataDesignRenderer:
                 DataDesignRenderer._invalid(
                     "A one-to-one relationship requires unique fields on both sides."
                 )
-        lines = ["# Entity Relationship Diagram", "", "```mermaid", "erDiagram"]
+        lines = ["# Entity Relationship Diagram", "", value.design_rationale, ""]
+        if value.entities:
+            lines.extend(["```mermaid", "erDiagram"])
         by_id = {
             item.entity_id: DataDesignRenderer._name(item.name)
             for item in value.entities
@@ -522,7 +593,8 @@ class DataDesignRenderer:
                     f"{DataDesignRenderer._name(field.name)}{suffix}"
                 )
             lines.append("    }")
-        lines.extend(["```", ""])
+        if value.entities:
+            lines.extend(["```", ""])
         for entity in value.entities:
             lines.extend(
                 [
@@ -561,7 +633,7 @@ class DataDesignRenderer:
             item.step_id: [edge.to_step_id for edge in item.transitions]
             for item in value.steps
         }
-        pending = [value.start_step_id]
+        pending = [value.start_step_id] if value.start_step_id is not None else []
         visited: set[str] = set()
         while pending:
             current = pending.pop()

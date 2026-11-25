@@ -1,0 +1,5 @@
+**/.npmrc
+**/.env
+**/.env.*
+**/*.pem
+web-toolchains/node_modules

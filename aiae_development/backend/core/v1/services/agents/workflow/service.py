@@ -20,7 +20,7 @@ from core.v1.services.agents.workflow.types import PreparedAgentStream
 from core.v1.services.conversation.message_service import MessageService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
-from model.api.v1.build import DecideBuildAction
+from model.api.v1.build import DecideBuildAction, ReviseBuildAction, StartBuildAction
 from model.api.v1.context import (
     AgentStreamRequest,
     BuildCodeAction,
@@ -97,8 +97,11 @@ class AgentWorkflowService(
             raise ProviderUnavailableError("provider_not_configured")
         conversation_created = False
         accepted_message_id: UUID | None = None
-        owns_mutation = payload.conversation_id is None or isinstance(
-            payload, ChatAction
+        owns_mutation = (
+            payload.conversation_id is None
+            or isinstance(payload, ChatAction)
+            or isinstance(payload, (StartBuildAction, ReviseBuildAction))
+            and payload.comment is not None
         )
         execution_lock: ConversationExecutionLock | None = None
         try:
@@ -124,6 +127,20 @@ class AgentWorkflowService(
                         body=payload.message,
                         artifact_ids=payload.artifact_ids or [],
                     ),
+                    correlation_id,
+                    commit=False,
+                )
+                accepted_message_id = accepted.id
+            elif (
+                isinstance(payload, (StartBuildAction, ReviseBuildAction))
+                and payload.comment
+            ):
+                accepted = await MessageService.create(
+                    session,
+                    principal,
+                    system_id,
+                    conversation_id,
+                    MessageCreateRequest(body=payload.comment),
                     correlation_id,
                     commit=False,
                 )

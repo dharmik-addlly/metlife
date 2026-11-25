@@ -91,11 +91,21 @@ def prototype_plan(title="Contact review") -> PrototypePlan:
             dict(
                 requirement_id="REQ-001",
                 source_quote="Only contact leads with confirmed consent.",
-                task_ids=["TASK-001", "TASK-002"],
-                disposition="screens",
-                screen_ids=["SCR-001", "SCR-002"],
-                rationale="Permission is reviewable before its enforced effect.",
+                acceptance_criterion=outcome,
+                task_ids=[task_id],
+                disposition=disposition,
+                screen_ids=screen_ids,
+                rationale="Each outcome has explicit view or backend coverage.",
             )
+            for outcome, task_id, disposition, screen_ids in [
+                (
+                    "Permission is inspectable before contact.",
+                    "TASK-001",
+                    "screens",
+                    ["SCR-001", "SCR-002"],
+                ),
+                ("Unknown permission blocks the effect.", "TASK-002", "no_ui", []),
+            ]
         ],
     )
 

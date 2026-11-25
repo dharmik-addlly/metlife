@@ -73,7 +73,7 @@ class GitHubConnectionResponse(BaseModel):
 
 
 class GitHubPATRequest(BaseModel):
-    """Receive a fine-grained token once for one explicit project repository."""
+    """Receive a GitHub personal access token for one explicit project repository."""
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     token: SecretStr = Field(min_length=20, max_length=512)
@@ -84,8 +84,11 @@ class GitHubPATRequest(BaseModel):
 
     @field_validator("token")
     @classmethod
-    def fine_grained_token(cls, value: SecretStr) -> SecretStr:
-        """Reject classic tokens and malformed credentials without echoing secrets."""
-        if not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", value.get_secret_value()):
-            raise ValueError("Use a fine-grained GitHub personal access token.")
+    def personal_access_token(cls, value: SecretStr) -> SecretStr:
+        """Accept PAT formats while rejecting other credentials without echoing them."""
+        if not re.fullmatch(
+            r"github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]{36}",
+            value.get_secret_value(),
+        ):
+            raise ValueError("Use a valid GitHub personal access token.")
         return value

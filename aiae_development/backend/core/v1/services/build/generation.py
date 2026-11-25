@@ -16,6 +16,7 @@ from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.build.checkpoint import discard_completed_workspace
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.schemas import BuildBundle
+from core.v1.services.build.task_generation import draft_task_series
 from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.requirements.evidence_queries import deliverable_inputs
@@ -85,12 +86,27 @@ class BuildGenerationService:
                 str(r.artifact_id) for r in (evidence, *evidence.additional)
             ),
             thread_id=str(conversation_id),
-            model_name=gemini_config.GEMINI_MODEL,
-            prompt_version="build-v7",
+            model_name=gemini_config.GEMINI_BUILD_MODEL or gemini_config.GEMINI_MODEL,
+            prompt_version="build-v13-tools",
             correlation_id=correlation_id,
         )
         try:
-            result = await draft_build(provider, evidence, settings, progress)
+            result = (
+                await draft_task_series(
+                    session,
+                    principal,
+                    system_id,
+                    conversation_id,
+                    provider,
+                    storage,
+                    correlation_id,
+                    evidence,
+                    settings,
+                    progress,
+                )
+                if settings.AIAE_BUILD_TASK_EXECUTION_ENABLED
+                else await draft_build(provider, evidence, settings, progress)
+            )
         except BaseException as error:
             await fail_provider(session, handle, error)
         bundle = result.output

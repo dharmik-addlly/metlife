@@ -75,6 +75,19 @@ def validate_native_suite(
             f"Missing exact executable names: {missing}"
         )
     paths = {file.path for file in suite.files}
+    for path in paths:
+        relative = path
+        if path.startswith("part-") and path.partition("/")[0][5:].isdigit():
+            relative = path.partition("/")[2]
+        if profile.verification_file_globs and not any(
+            PurePosixPath(relative).full_match(pattern)
+            for pattern in profile.verification_file_globs
+        ):
+            issues.append(
+                "Protected verification may contain only operator-approved test "
+                f"files, not application source or developer deliverables: {path}. "
+                f"Allowed patterns: {profile.verification_file_globs}"
+            )
     marker = "${VERIFICATION}/"
     for command in profile.commands:
         if command.stage != "acceptance":
@@ -178,6 +191,23 @@ def failed_acceptance_names(records: dict[str, str]) -> list[str]:
                 case.get("name", "")
                 for case in fromstring(raw).iter("testcase")
                 if case.find("failure") is not None
+            )
+        except ParseError, DefusedXmlException:
+            continue
+    return names
+
+
+def executed_acceptance_names(records: dict[str, str]) -> set[str]:
+    """Count actual native cases, excluding absent or skipped acceptance checks."""
+    names = set()
+    for path, raw in records.items():
+        if not path.startswith("acceptance/"):
+            continue
+        try:
+            names.update(
+                case.get("name", "")
+                for case in fromstring(raw).iter("testcase")
+                if case.find("skipped") is None
             )
         except ParseError, DefusedXmlException:
             continue

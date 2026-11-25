@@ -6,9 +6,10 @@ verified state.
 """
 
 import hashlib
+from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -35,6 +36,8 @@ class _CodeChangeContext:
         system_id: UUID,
         version_id: UUID,
         artifact_id: UUID,
+        *,
+        lock: bool = False,
     ) -> ArtifactObject:
         """Load and return the approved package."""
         package = await session.scalar(
@@ -59,26 +62,39 @@ class _CodeChangeContext:
         )
         if latest_id != artifact_id:
             raise ConflictError("A newer Context Package superseded this code run.")
-        approval = await session.scalar(
-            select(Approval).where(
-                Approval.system_id == system_id,
-                Approval.system_version_id == version_id,
-                Approval.gate_key == "context",
-                Approval.subject_type == "context_package",
-                Approval.subject_id == artifact_id,
-                Approval.status == ApprovalStatus.APPROVED,
-            )
+        approval_query = select(Approval).where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == version_id,
+            Approval.gate_key == "context",
+            Approval.subject_type == "context_package",
+            Approval.subject_id == artifact_id,
+            Approval.status == ApprovalStatus.APPROVED,
+            Approval.invalidated_at.is_(None),
+            Approval.superseded_by_id.is_(None),
+            or_(
+                Approval.valid_from.is_(None), Approval.valid_from <= datetime.now(UTC)
+            ),
+            or_(
+                Approval.valid_until.is_(None), Approval.valid_until > datetime.now(UTC)
+            ),
         )
+        if lock:
+            approval_query = approval_query.with_for_update(read=True)
+        approval = await session.scalar(approval_query)
         if approval is None:
             raise ConflictError("Context Package is not approved for this version.")
-        obj = await session.scalar(
+        object_query = (
             select(ArtifactObject)
             .where(
                 ArtifactObject.artifact_id == artifact_id,
                 ArtifactObject.storage_status == "available",
             )
             .order_by(ArtifactObject.created_at.desc())
+            .execution_options(populate_existing=True)
         )
+        if lock:
+            object_query = object_query.with_for_update(read=True)
+        obj = await session.scalar(object_query)
         if obj is None:
             raise ConflictError("Approved Context Package bytes are unavailable.")
         return obj

@@ -16,6 +16,33 @@ If native output reports passing tests but host evidence is missing or malformed
 classify that report/harness problem as environment; do not invent an application or
 test assertion defect. Verification affected_paths must start with verification/.
 
+Task scope does not erase an active case's explicit expected results. When a selected
+case requires multiple views or public interfaces, missing required controls or fields
+in one of them is an application defect even if a later task owns its business operation.
+Distinguish that missing shared scaffolding from a test invoking a genuinely future
+operation. Cite the exact baseline clause supporting any claimed test overreach.
+For mixed failures, fix a demonstrated fixture/tool API defect first; keep genuine
+application failures visible for the next execution rather than rewriting their tests.
+Inspect all failed native testcases, not only the final log line. Group demonstrated
+fixture defects by their exact protected file paths into one verification diagnosis,
+so invalid locators, wrong fixture roots or malformed test URLs can be corrected in
+one independently reviewed revision. Keep genuine source failures visible; executable
+file metadata and README defects do not excuse a separate broken verification fixture.
+In configured native execution, AIAE_PROJECT_DIR is the candidate root. Verification
+__file__ parents, '/' and a PROJECT environment variable do not identify the
+candidate. Missing /README.md or /backend is a fixture-location defect, never a
+reason to make application startup copy files or create aliases at the filesystem root.
+
+Ownership follows the supplied file manifest, not the word "test". Developer tests
+inside Current source are application-owned deliverables and can be repaired with the
+application category. Only Frozen verification files belong to the verification
+category. Cite exact files, never a directory such as verification/.
+
+Compare public application startup with the fixture's actual lifetime. A session-scoped
+server importing a module before function-scoped configuration changes does not prove
+that the application must reinitialize on every request. Diagnose a broken fixture
+when a test silently changes configuration beneath a running cached application.
+
 Application permits a bounded source repair. Transient permits one same-source retry.
 Verification, environment and unknown stop with visible evidence; they never authorize
 weakening tests, installing tools on the host, changing runtime privileges, increasing

@@ -30,6 +30,7 @@ class AgentPromptTests(unittest.TestCase):
             (AgentPromptName.DATA_MAPPING, "data mapping"),
             (AgentPromptName.DATA_FLOW, "data flow"),
             (AgentPromptName.DATA_MODEL, "entity relationship"),
+            (AgentPromptName.CODE_CONTEXT, "repository context"),
             (AgentPromptName.CODE_PLAN, "code plan"),
             (AgentPromptName.CODE_CODING, "code coding"),
             (AgentPromptName.CODE_BUILD, "code build"),
@@ -55,7 +56,10 @@ class AgentPromptTests(unittest.TestCase):
             AgentPromptName.CONTEXT_PACKAGE: ("empty statements list",),
             AgentPromptName.CONTEXT_CHAT: ("`evidence_basis`",),
             AgentPromptName.REQUIREMENTS: ("`coverage_rationale`",),
-            AgentPromptName.TEST_CASES: ("`scenario_ids`", "never replace"),
+            AgentPromptName.TEST_CASES: (
+                "`scenario_ids`",
+                "no mandatory category quota",
+            ),
             AgentPromptName.DATA_SOURCES: ("Use `verified` for a field",),
             AgentPromptName.DATA_MAPPING: (
                 "`needs_information`",
@@ -66,6 +70,7 @@ class AgentPromptTests(unittest.TestCase):
                 "neutral arrival router",
             ),
             AgentPromptName.DATA_MODEL: ("relationship status `supported`",),
+            AgentPromptName.CODE_CONTEXT: ("`RepositorySelection`", "git grep"),
             AgentPromptName.CODE_PLAN: ("pinned commit",),
             AgentPromptName.CODE_CODING: ("one `CodeEdit` per file",),
             AgentPromptName.CODE_BUILD: ("`likely_cause`",),

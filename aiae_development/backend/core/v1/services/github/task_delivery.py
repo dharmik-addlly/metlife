@@ -1,0 +1,255 @@
+"""Qualify task delivery using exact source and cumulative test evidence.
+
+Validate predecessor receipts before advancing the feature chain.
+"""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.build.reader import BuildReader
+from core.v1.services.build.schemas import BuildBundle
+from core.v1.services.build.validation import files_hash
+from core.v1.services.github.access import access
+from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.requirements.evidence_queries import (
+    approved_input,
+    deliverable_inputs,
+)
+from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
+from core.v1.services.system.version_lock_service import SystemVersionLockService
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.auth import CurrentPrincipal
+from model.database.v1 import Artifact, ArtifactObject, Execution, GitHubDelivery
+from utils.v1.enum import ArtifactStorageStatus, LifecycleStage
+from utils.v1.errors import ConflictError
+
+
+class TaskBuildReader(BuildReader):
+    """Reuse authenticated artifact readers without mixing partial and final builds."""
+
+    artifact_kind = "task_build_candidate"
+
+
+async def task_bundle_under_lock(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
+) -> BuildBundle:
+    """Read a predecessor without committing and releasing the delivery lock."""
+    obj = await session.scalar(
+        select(ArtifactObject)
+        .join(Artifact, Artifact.id == ArtifactObject.artifact_id)
+        .where(
+            Artifact.id == artifact_id,
+            Artifact.system_id == system_id,
+            Artifact.introduced_in_version_id == version_id,
+            Artifact.kind == "task_build_candidate",
+            ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
+        )
+        .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
+        .limit(1)
+    )
+    if obj is None:
+        raise ConflictError("Task predecessor is outside the current version.")
+    return TaskBuildReader.schema.model_validate_json(
+        await RequirementsEvidenceService._read(storage, obj)
+    )
+
+
+async def qualified_task_build(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
+) -> BuildBundle:
+    """Allow automatic task delivery only within an approved, unchanged Build scope."""
+    bundle = await TaskBuildReader.bundle(
+        session, principal, system_id, artifact_id, storage
+    )
+    scope = await access(session, principal, system_id, write=True)
+    version_id = scope.system.working_version_id
+    await session.commit()
+    await SystemVersionLockService.lock_exact(session, system_id, version_id)
+    scope = await access(session, principal, system_id, write=True, lock=True)
+    await session.refresh(scope.system)
+    from core.v1.services.requirements.decision_records import latest_artifact
+
+    latest = await latest_artifact(
+        session, system_id, version_id, "task_build_candidate"
+    )
+    task = bundle.task_execution
+    check = bundle.checks[-1]
+    if (
+        scope.system.working_version_id != version_id
+        or scope.system.current_stage != LifecycleStage.BUILD
+        or latest is None
+        or latest.id != artifact_id
+        or task is None
+        or bundle.status != "checks_passed"
+        or not check.passed
+        or check.project_sha256 != files_hash(bundle.project.files)
+        or check.verification_sha256 != files_hash(bundle.verification.files)
+        or set(check.executed_test_ids or [])
+        != set(task.active_test_ids) & {c.test_id for c in bundle.verification.cases}
+        or not bundle.reviews
+        or bundle.reviews[-1].project_sha256 != check.project_sha256
+        or bundle.reviews[-1].assessment.verdict != "ready"
+        or any(
+            f.severity in {"medium", "high"}
+            for f in bundle.reviews[-1].assessment.findings
+        )
+        or any(not e.detected for e in bundle.verification_experiments)
+    ):
+        raise ConflictError("Only the latest fully checked task may be delivered.")
+    execution = await session.scalar(
+        select(Execution).where(
+            Execution.system_id == system_id,
+            Execution.output_artifact_id == artifact_id,
+        )
+    )
+    if execution is None:
+        raise ConflictError("Task execution identity is missing.")
+    fingerprint = await RequirementsEvidenceService.current_fingerprint(
+        session,
+        system_id,
+        version_id,
+        UUID(execution.thread_id),
+        "requirement_baseline",
+        deliverable_inputs("task_build_candidate"),
+    )
+    if task.mode == "revision" and task.revision_fingerprint != execution.input_hash:
+        raise ConflictError("Task revision feedback differs from its execution.")
+    if fingerprint != execution.input_hash:
+        raise ConflictError("Task inputs changed; regenerate and retest.")
+    _, plan_obj = await approved_input(
+        session, system_id, version_id, "implementation_plan"
+    )
+    raw = await RequirementsEvidenceService._read(storage, plan_obj)
+    plan = PlanningBundle.model_validate_json(raw)
+    tasks = {t.task_id: t for t in plan.plan.tasks}
+    approved = tasks.get(task.task_id)
+    completed = set(task.completed_task_ids)
+    if (
+        approved is None
+        or set(approved.requirement_ids) != set(task.requirement_ids)
+        or not completed <= tasks.keys()
+        or (task.task_id in completed and task.mode != "revision")
+        or (task.mode == "revision" and completed != tasks.keys())
+        or not set(approved.depends_on) <= completed
+        or {t.task_id for t in bundle.project.tasks} != completed | {task.task_id}
+        or set(task.active_test_ids)
+        != {
+            case
+            for t in plan.plan.tasks
+            if t.task_id in completed | {task.task_id}
+            for case in t.test_ids
+        }
+    ):
+        raise ConflictError("Task execution differs from the approved task graph.")
+    if completed:
+        if not task.previous_artifact_id:
+            raise ConflictError("Task delivery predecessor is missing.")
+        task_parent = task.previous_artifact_id
+        previous = await task_bundle_under_lock(
+            session, system_id, version_id, UUID(task_parent), storage
+        )
+        visited = {str(artifact_id), task_parent}
+        # Stop at the actual merged predecessor, including a same-task fix.
+        while True:
+            receipt = await session.scalar(
+                select(GitHubDelivery).where(
+                    GitHubDelivery.system_id == system_id,
+                    GitHubDelivery.artifact_id == UUID(task_parent),
+                )
+            )
+            if receipt is not None and receipt.receipt.get("status") == "merged":
+                break
+            if (
+                previous.task_execution is None
+                or previous.task_execution.task_id != task.task_id
+            ):
+                raise ConflictError("The preceding task has not merged.")
+            parent = previous.task_execution.previous_artifact_id
+            if not parent or parent in visited:
+                raise ConflictError("Task predecessor chain is incomplete.")
+            visited.add(parent)
+            previous = await task_bundle_under_lock(
+                session, system_id, version_id, UUID(parent), storage
+            )
+            task_parent = parent
+        if (
+            receipt is None
+            or receipt.receipt.get("status") != "merged"
+            or receipt.receipt.get("merge_sha") != task.base_sha
+            or previous.task_execution is None
+            or set(previous.task_execution.completed_task_ids)
+            | {previous.task_execution.task_id}
+            != completed
+            or receipt.source_sha256 != files_hash(previous.project.files)
+        ):
+            raise ConflictError(
+                "Preceding tasks must merge before the next task is delivered."
+            )
+    return bundle
+
+
+async def aggregate_task_receipts(
+    session: AsyncSession, system_id: UUID, repository_id: int, bundle: BuildBundle
+) -> dict:
+    """Use actual task receipts for final handover without publishing a combined PR."""
+    receipts = []
+    ids = []
+    for item in bundle.task_results:
+        row = await session.scalar(
+            select(GitHubDelivery).where(
+                GitHubDelivery.system_id == system_id,
+                GitHubDelivery.artifact_id == UUID(item.artifact_id),
+                GitHubDelivery.repository_id == repository_id,
+            )
+        )
+        if (
+            row is None
+            or item.status != "merged"
+            or row.receipt.get("merge_sha") != item.merge_sha
+            or row.receipt.get("status") != "merged"
+            or row.source_sha256 != item.source_sha256
+        ):
+            raise ConflictError("A task delivery receipt is missing or mismatched.")
+        if receipts and row.receipt.get("base_sha") != receipts[-1].get("merge_sha"):
+            raise ConflictError(
+                "Task deliveries are not a continuous development chain."
+            )
+        receipts.append(row.receipt)
+        ids.append(item.task_id)
+    if len(bundle.task_results) != len(
+        {item.artifact_id for item in bundle.task_results}
+    ) or set(ids) != {task.task_id for task in bundle.project.tasks}:
+        raise ConflictError("Final delivery requires every implemented task receipt.")
+    if not receipts or receipts[-1]["source_sha256"] != files_hash(
+        bundle.project.files
+    ):
+        raise ConflictError("Final source differs from the last tested task delivery.")
+    last = receipts[-1]
+    return {
+        **last,
+        "delivery_mode": "taskwise",
+        "task_receipts": receipts,
+        "tests_gate_passed": all(
+            x.get("tests_gate_passed") is True
+            and x.get("tests_gate_source_sha256") == x.get("source_sha256")
+            for x in receipts
+        ),
+        "source_policy_passed": all(
+            x.get("source_policy_passed") is True for x in receipts
+        ),
+        "other_refs_unchanged": all(
+            x.get("other_refs_unchanged") is True for x in receipts
+        ),
+    }

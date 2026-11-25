@@ -1,9 +1,9 @@
 # GitHub connection
 
-## POC: enter a fine-grained PAT once
+## POC: enter a PAT once
 
 The browser's Build page links to `/systems/{system_id}/github`. A Technical Owner
-or workspace administrator enters `owner/repository` and a fine-grained PAT. This is
+or workspace administrator enters `owner/repository` and a PAT. This is
 separate from AIAE's username-or-email/password login; no Microsoft login is required.
 
 Enable `GITHUB_PAT_ENABLED=true` and supply `GITHUB_TOKEN_ENCRYPTION_KEY`, generated
@@ -13,19 +13,21 @@ Do not reuse the JWT signing key.
 
 `POST /api/v1/systems/{system_id}/github/pat` accepts `token`,
 `repository_full_name` and `base_branch` (only `development`). It verifies the live
-GitHub user, repository access and existing development branch, then stores encrypted,
+GitHub user, repository access and development branch if present, then stores encrypted,
 workspace/project-bound ciphertext. The token is not returned and never enters
 model prompts or generated artifacts. Replacement overwrites the credential;
 disconnect removes it from AIAE without revoking the user's token at GitHub.
 
-Configure the token for only the selected repository, grant Contents and Pull requests
+Prefer a fine-grained token for only the selected repository; grant Contents and Pull requests
 read/write, and set a short expiry. Connection checks cannot establish its exact write
 permissions; future write operations must enforce those at their actual boundary.
 Expiry/revocation blocks subsequent live checks and requires reconnection.
 Organization policy may require PAT approval.
 
 The token is entered once and reused until expiry, revocation or replacement. It is
-not a single-use token. Classic PATs are rejected. PAT mode needs no GitHub App ID,
+not a single-use token. Classic PATs are also accepted; their GitHub scope may cover
+more repositories, while AIAE still binds each connection to one selected repository.
+PAT mode needs no GitHub App ID,
 private key, OAuth callback or webhook secret. GitHub App support remains available
 independently for longer-lived organizational use.
 
@@ -42,9 +44,9 @@ and signed, deduplicated webhook receipts. App tokens stay in request memory;
 only App grants, metadata and hashes enter PostgreSQL. PAT credentials use the
 separate encrypted storage described above. No API returns a stored GitHub token.
 
-This milestone does **not** create task branches, push commits, open PRs, merge or
-deploy. The local code-change pilot still uses its existing local repository grants.
-Connecting GitHub does not switch that pilot to remote execution.
+Connection endpoints only verify and bind access. The approved-build delivery path
+below creates the candidate's feature branch, pull request and development merge.
+It does not deploy the application or change the separate code-change workspace grants.
 
 ## Register the GitHub App
 
@@ -138,15 +140,26 @@ status. Raw bodies, comments and check logs are excluded. The receipt ledger has
 public listing API. Connection/flow tables have workspace RLS and composite
 system/workspace foreign keys. Receiving a successful check never authorizes a merge.
 
-## Build integration still required
+## Approved build delivery
 
-The next milestone must consume approved requirement-linked tasks, test cases and
-prototype versions. It needs durable task/branch/PR records, isolated execution,
-worker-only repository-scoped write tokens, conflict handling, idempotent retries,
-and GitHub checks queried for the exact candidate commit. Recheck installation,
-repository grant and connection revision before every remote operation. Create
-feature branches per task and PRs targeting `development`, honoring protections and
-merge requirements. Implement this before exposing automatic merge controls.
+`POST /systems/{system_id}/builds/{artifact_id}/delivery` publishes only the newest
+passing candidate after Technical Owner and QA approvals and a fresh input-fingerprint
+check. `GET` on the same path reads its durable receipt. Only `development` is a merge
+target. Enable `GITHUB_AUTO_DELIVERY=true` to invoke delivery after the final Build
+approval; disconnected projects still support source downloads.
+
+Delivery creates `development` if absent, then `feature/aiae-{artifact_id}` from its
+exact baseline. This branch contains the complete tested candidate, which may implement
+several approved tasks. Git plumbing writes the tested bytes without checking out or
+executing repository code. Retries reconcile the same source tree and pull request;
+changed branches or a moved development baseline require integration and retesting.
+There are no force pushes or writes to main. A bound PAT or repository-scoped App write
+token stays server-side. GitHub enforces merge permissions and required checks. A blocked
+PR remains available for a later delivery retry; no protection-bypass flags are used.
+
+Apply migration `20261118_21` for workspace-isolated delivery receipts. The worker image
+requires native Git. Separate task-level source snapshots are necessary before this
+whole-candidate delivery path can safely publish individual tasks independently.
 
 ## Verification
 

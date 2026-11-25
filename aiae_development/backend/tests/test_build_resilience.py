@@ -12,10 +12,11 @@ from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
 from config.v1.build_config import BuildConfig
+from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.checkpoint import discard_completed_workspace
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.editing import ProjectRepair, apply_repair
-from core.v1.services.build.model_generation import BuildProvider
+from core.v1.services.build.model_generation import BuildProvider, review_candidate
 from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import (
@@ -23,6 +24,7 @@ from core.v1.services.build.schemas import (
     BuildCheck,
     BuildDiagnosis,
     ProjectFile,
+    VerificationControlReview,
 )
 from core.v1.services.build.verification_integrity import validate_case_links
 from core.v1.services.build.verification_strength import (
@@ -161,6 +163,63 @@ class IntegrityTests(unittest.TestCase):
 
 
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_requested_changes_repair_passing_source_before_repeating_checks(
+        self,
+    ):
+        evidence = replace(
+            build_evidence(),
+            review_messages=(AIMessage(role="user", text="Measured boundary failure"),),
+        )
+        previous = BuildBundle(
+            prompt_version="fixture",
+            inputs=[],
+            status="checks_passed",
+            project=project(),
+            verification=verification(),
+            checks=[check()],
+            model_calls=0,
+            latency_ms=1,
+            workspace_key="fixture",
+        )
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.drafting.previous_build", return_value=previous
+            ),
+            patch(
+                "core.v1.services.build.drafting.image_identity",
+                AsyncMock(return_value="sha256:test"),
+            ),
+            patch(
+                "core.v1.services.build.drafting.repair_project",
+                AsyncMock(side_effect=RuntimeError("Requested repair reached")),
+            ) as repair,
+            patch(
+                "core.v1.services.build.drafting.DockerBuildRunner.check",
+                new_callable=AsyncMock,
+            ) as execute,
+        ):
+            settings = BuildConfig(
+                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                AIAE_BUILD_ROOT=Path(tmp),
+                AIAE_BUILD_VERIFICATION_PROBES=0,
+            )
+            with self.assertRaisesRegex(RuntimeError, "Requested repair reached"):
+                await draft_build(
+                    SimpleNamespace(generate=AsyncMock()), evidence, settings
+                )
+            execute.assert_not_awaited()
+            self.assertIn(
+                "Measured boundary failure", repair.call_args.args[1].messages[-1].text
+            )
+            self.assertEqual(
+                sum(
+                    row.text.count(previous.project.model_dump_json())
+                    for row in repair.call_args.args[1].messages
+                ),
+                1,
+            )
+
     async def test_provider_schema_error_gets_bounded_feedback_but_quota_is_not_retried(
         self,
     ):
@@ -388,6 +447,114 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SensitivityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unproven_equivalence_never_authorizes_redesign(self):
+        plan = VerificationChallenges(
+            experiments=[
+                dict(
+                    title="Wrong status",
+                    expected_test_ids=["TC-001"],
+                    edits=[dict(path="app.py", old_text="200 OK", new_text="500 OK")],
+                )
+            ]
+        )
+        review = VerificationControlReview(
+            verdict="equivalent",
+            explanation="Unsupported equivalence claim.",
+            evidence=[dict(path="app.py", quote="invented guard")],
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                side_effect=[
+                    _agent_result(plan, "design"),
+                    *[_agent_result(review, "review")] * 3,
+                ]
+            )
+        )
+        runner = SimpleNamespace(check=AsyncMock(return_value=check()))
+        with TemporaryDirectory() as tmp, self.assertRaises(ProviderUnavailableError):
+            await assess_verification(
+                provider,
+                initial_request(build_evidence()),
+                project(),
+                verification(),
+                runner,
+                Path(tmp),
+                1,
+            )
+        self.assertEqual(runner.check.await_count, 1)
+
+    async def test_ready_verdict_cannot_override_blocking_findings(self):
+        for severity in ("high", "medium", "low"):
+            assessment = CodeReviewAssessment(
+                summary="Reviewed",
+                verdict="ready",
+                findings=[
+                    dict(
+                        path="app.py",
+                        severity=severity,
+                        evidence="An unresolved issue.",
+                        recommendation="Resolve the issue before approval.",
+                    )
+                ],
+            )
+            provider = SimpleNamespace(
+                generate=AsyncMock(return_value=_agent_result(assessment, "review"))
+            )
+            _, ready = await review_candidate(
+                provider,
+                initial_request(build_evidence()),
+                project(),
+                check(),
+                verification(),
+            )
+            self.assertEqual(ready, severity == "low")
+
+    async def test_equivalent_control_redesign_keeps_case_and_requires_real_failure(
+        self,
+    ):
+        plan = VerificationChallenges(
+            experiments=[
+                dict(
+                    title="Wrong status",
+                    expected_test_ids=["TC-001"],
+                    edits=[dict(path="app.py", old_text="200 OK", new_text="500 OK")],
+                )
+            ]
+        )
+        review = VerificationControlReview(
+            verdict="equivalent",
+            explanation="An unchanged guard preserves behavior.",
+            evidence=[dict(path="app.py", quote="def ")],
+        )
+        for second, detected in (
+            (check(passed=False, names=["test_home"]), True),
+            (check(), False),
+        ):
+            provider = SimpleNamespace(
+                generate=AsyncMock(
+                    side_effect=[
+                        _agent_result(plan, "design"),
+                        _agent_result(review, "review"),
+                        _agent_result(plan, "redesign"),
+                    ]
+                )
+            )
+            runner = SimpleNamespace(check=AsyncMock(side_effect=[check(), second]))
+            with self.subTest(detected=detected), TemporaryDirectory() as tmp:
+                result = await assess_verification(
+                    provider,
+                    initial_request(build_evidence()),
+                    project(),
+                    verification(),
+                    runner,
+                    Path(tmp),
+                    1,
+                )
+                self.assertEqual(result[0].detected, detected)
+                self.assertEqual(len(result[0].trials), 2)
+                self.assertEqual(result[0].control_reviews, [review])
+                self.assertEqual(provider.generate.await_count, 3)
+
     async def test_inconclusive_design_gets_one_retry_but_surviving_fault_does_not(
         self,
     ):
@@ -405,7 +572,16 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
             (check(), False, 1),
         ):
             provider = SimpleNamespace(
-                generate=AsyncMock(return_value=_agent_result(plan, "design"))
+                generate=AsyncMock(
+                    side_effect=lambda request: _agent_result(
+                        VerificationControlReview(
+                            verdict="coverage_gap", explanation="Real defect survived."
+                        )
+                        if request.response_schema is VerificationControlReview
+                        else plan,
+                        "design",
+                    )
+                )
             )
             runner = SimpleNamespace(
                 check=AsyncMock(
@@ -438,17 +614,19 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
                 )
             ]
         )
-        for names, expected in (
-            (["test_home"], True),
-            (["test_developer"], False),
-            ([], False),
+        for names, expected, errors, skipped in (
+            (["test_home"], True, 0, 0),
+            (["test_developer"], False, 0, 0),
+            ([], False, 0, 0),
+            (["test_home"], False, 1, 0),
+            (["test_home"], False, 0, 1),
         ):
             provider = SimpleNamespace(
                 generate=AsyncMock(return_value=_agent_result(plan, "mutation"))
             )
-            runner = SimpleNamespace(
-                check=AsyncMock(return_value=check(passed=False, names=names))
-            )
+            outcome = check(passed=False, names=names)
+            outcome.errors, outcome.skipped = errors, skipped
+            runner = SimpleNamespace(check=AsyncMock(return_value=outcome))
             baseline = project()
             with self.subTest(names=names), TemporaryDirectory() as tmp:
                 result = await assess_verification(
