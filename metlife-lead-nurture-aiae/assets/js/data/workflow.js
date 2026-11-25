@@ -38,7 +38,7 @@
     return { ok: true };
   }
   function handover(sys) {
-    var version = A.requirementsModel.latestCaseVersion(sys), rows = [];
+    var version = A.requirementsModel.latestCaseVersion(sys)||(A.preview?{groups:A.requirementsModel.draftCaseGroups(sys)}:null), rows = [];
     (version && version.groups || []).forEach(function (group) { group.scenarios.forEach(function (scenario) { scenario.cases.forEach(function (c) { if (c.applicability !== 'excluded') rows.push({ requirement: group.reqId, scenario: scenario.title, testCase: c.testId, preconditions: c.preconditions, steps: (c.steps || []).join('\n'), inputs: c.inputs, expected: c.expected, actual: '', result: '', tester: '', testedAt: '', notes: '' }); }); }); });
     return { projectId: sys.id, name: sys.name, generatedAt: Date.now(), targetBranch: 'development', context: U.clone(sys.context || {}), prototype: U.clone(A.design.version(sys,A.design.latest(sys))), prototypeDecision: U.clone(sys.interactivePrototype || null), testDataDecision: U.clone(sys.syntheticData && {approval:sys.syntheticData.approval,validation:sys.syntheticData.validation} || null), requirements: U.clone(sys.requirements.items || []), architecture: U.clone(A.design.current(sys)), erModel: U.clone(A.dataDesignModel.modelVersion(sys)), testData: U.clone(A.syntheticData.current(sys)), plan: U.clone(A.planModel.current(sys)), candidate: U.clone(A.buildModel && A.buildModel.current(sys)), evidence: U.clone(sys.test || {}), approvals: U.clone(sys.gates), businessUat: rows };
   }

@@ -22,8 +22,8 @@ for (const width of [1440, 390]) test(`connected architecture diagrams and compo
     let details=true;for(const node of [...root.querySelectorAll('.p-arch-node')]){node.click();const panel=document.querySelector('dialog .architecture-component-detail');details=details&&!!panel&&panel.textContent.includes('Responsibility')&&panel.textContent.includes('Connections')&&(!node.dataset.node.startsWith('agent-')||panel.textContent.includes('Agents in this group'));A.ui.sheet.close();await new Promise(r=>setTimeout(r,220));}
     const cardsReadable=[...root.querySelectorAll('.p-arch-node')].every(node=>node.scrollHeight<=node.clientHeight+1);
     const historyKept=JSON.stringify(ctx.sys.design)===before;
-    root.querySelector('[data-action=arch-fullscreen]').click();await new Promise(r=>setTimeout(r,150));
-    const fullScreen=document.querySelectorAll('dialog .p-design-fullcanvas .p-arch-node').length===graph.nodes.length;A.ui.modal.close();await new Promise(r=>setTimeout(r,220));
+    root.querySelector('[data-action=diagram-expand]').click();await new Promise(r=>setTimeout(r,150));
+    const fullScreen=document.querySelectorAll('dialog.d-fullscreen-modal .p-arch-node').length===graph.nodes.length;A.ui.modal.close();await new Promise(r=>setTimeout(r,220));
     root.querySelector('[data-action=design-request-changes]').click();await new Promise(r=>setTimeout(r,100));
     const target=document.querySelector('.s-ask__document');
     const linkedChanges=!!target&&target.textContent.toLowerCase().includes(kind==='infrastructure'?'infrastructure architecture':kind==='ai'?'ai architecture':'system architecture');

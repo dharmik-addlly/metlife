@@ -576,3 +576,12 @@ body[data-page="requirements"] .p-requirements-generation__percent { font-size: 
   body[data-page="requirements"] .req-generation-progress { display:flex; justify-content:space-between; gap:16px; font-size:13px; line-height:20px; color:var(--text-2); }
   body[data-page="requirements"] .req-generation-progress strong { flex:none; color:var(--ai-700); }
 }
+
+@layer pages {
+  .req-detail-modal .req-story-detail { max-width:75ch; margin:0 auto; }
+  .req-detail-modal .req-story { border:0; border-radius:0; box-shadow:none; padding:0; }
+  .req-detail-modal .req-story-head h2 { display:none; }
+  .req-detail-modal .req-story-section { margin-block:24px; }
+  .req-detail-modal .req-story-section p,.req-detail-modal .req-story-section li { font-size:15px; line-height:25px; }
+  .req-story-tile[aria-current="true"] { border-color:var(--primary); background:var(--blue-25); }
+}

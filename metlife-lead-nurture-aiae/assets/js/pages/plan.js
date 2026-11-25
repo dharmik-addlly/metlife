@@ -3,7 +3,7 @@
   'use strict';
   var A=window.AIAE,h=A.util.html,view={sys:null,phase:'all',opened:null},JOBS=['plan.planning'];
   function reset(ctx){if(view.sys!==ctx.sys.id)view={sys:ctx.sys.id,phase:'all',opened:null};}
-  function tasks(ctx){var v=!A.preview&&A.planModel.current(ctx.sys);return v?v.tasks:(ctx.content('plan').tasks||[]).map(function(t){return Object.assign({},t,{implementation:A.planModel.taskDetails(ctx.sys,t)});});}
+  function tasks(ctx){var v=A.preview?A.planModel.preview(ctx.sys):A.planModel.current(ctx.sys);return v?v.tasks:(ctx.content('plan').tasks||[]).map(function(t){return Object.assign({},t,{title:t.id==='T-02'&&/^Load (500 sample Japanese leads|sample Indian leads)$/.test(t.title)?'Load the approved ER-based test dataset':t.title,implementation:A.planModel.taskDetails(ctx.sys,t)});});}
   function phases(ctx){var list=tasks(ctx),defs=ctx.content('plan').phases||[],ids=[];list.forEach(function(t){if(!ids.includes(String(t.phase)))ids.push(String(t.phase));});return ids.map(function(id){return defs.find(function(p){return String(p.n)===id;})||{n:id,label:'Phase '+id};});}
   function description(task){if(task.implementation)return task.implementation.scope;return task.description&&task.description!=='Complete this task for the approved system.'?task.description:task.detail||'';}
   function estimate(task){return typeof task.estimate==='number'?task.estimate+' hours':task.estimate||'To estimate';}

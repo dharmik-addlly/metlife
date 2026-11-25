@@ -15,7 +15,7 @@ function tabKey(step) {
   const mode = step.page === 'data' ? p.panel || 'diagram'
     : step.page === 'design' && p.view === 'architecture' ? p.kind || 'system'
     : step.page === 'plan' && p.view === 'plan' ? p.tab || 'tasks'
-    : step.page === 'context' && p.view === 'analysis' ? p.focus || 'understanding' : '';
+    : step.page === 'context' && p.view === 'analysis' ? p.focus || 'understanding' : step.page==='prototype'?p.jpScreen||p.screen||'app':'';
   return [step.page, p.view || p.step || 'default', mode].join(':');
 }
 
@@ -44,7 +44,7 @@ test('every toured tab starts with its purpose, followed by distinct detail expl
     titles.add(step.title);
     if (index) {
       const previous = steps[index - 1];
-      const context = s => [tabKey(s), s.highlight, s.params.demoStage || '', s.params.node || ''].join('|');
+      const context = s => [tabKey(s), s.highlight, s.params.demoStage || '',s.params.delivery||'',s.params.jpScreen||'',s.params.screen||'', s.params.node || ''].join('|');
       assert.notEqual(context(previous), context(step), `${step.id} repeats the preceding highlighted area`);
       assert.notEqual(previous.narration, step.narration, step.id);
     }
@@ -53,9 +53,10 @@ test('every toured tab starts with its purpose, followed by distinct detail expl
   assert.equal(steps.at(-1).id, 'T56H');
 });
 
-function walk(market, index, folder) {
+function walk(market, index, folder,track,width=1440) {
+  const expected=steps.filter(s=>s.track.includes(track)&&(!s.markets||s.markets.includes(market.name==='japan'?'JP':'IN')));
   const params = new URLSearchParams({ view: 'sign-in', sys: market.sys, tsys: market.sys, ws: market.ws,
-    tour: '0', tourId: steps[0].id, demo: '1', preview: '1', freeze: '1', coach: '0', u: '1' });
+    tour: '0', tourId: steps[0].id,track:track, demo: '1', preview: '1', freeze: '1', coach: '0', u: '1' });
   return new Promise((resolve, reject) => {
     const sidebar = `(() => {
       const rail=document.querySelector('.s-rail'),c=AIAE.ctx();
@@ -65,24 +66,24 @@ function walk(market, index, folder) {
         stages:AIAE.aiaeStages().map((s,i)=>({key:s.key,pct:p.stages[s.key].pct,status:p.stages[s.key].status,renderedStatus:rows[i].dataset.status,
           views:p.stages[s.key].tourViews,renderedViews:[...rows[i].querySelectorAll('.s-rail__sub')].map(a=>({view:new URL(a.href).searchParams.get('view'),status:a.dataset.status,check:!!a.querySelector('.s-rail__subicon svg')}))}))};
     })()`;
-    const child = spawn(process.execPath, ['dev/smoke.js', '--fresh', '--walk-tour', '--walk-log', path.join(folder, market.name + '.jsonl'),
-      '--port', String(9910 + index), '--width', '1440', '--height', '1000', '--wait', '1100', '--eval', sidebar, `index.html?${params}`],
+    const child = spawn(process.execPath, ['dev/smoke.js', '--fresh', '--walk-tour', '--walk-log', path.join(folder, market.name+'-'+track+'-'+width+'.jsonl'),
+      '--port', String(Number(process.env.TOUR_WALK_PORT_BASE||9970) + index), '--width', String(width), '--height', '1000', '--wait', '750', '--eval', sidebar, `http://localhost:5175/index.html?${params}`],
     { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
     child.on('error', reject);
     child.on('close', code => {
-      fs.writeFileSync(path.join(folder, market.name + '.json'), stdout);
+      fs.writeFileSync(path.join(folder, market.name+'-'+track+'-'+width+'.json'), stdout);
       let rows;
       try { rows = JSON.parse(stdout); } catch { reject(new Error(stdout.slice(-3000) + stderr)); return; }
       try {
         assert.equal(code, 0, JSON.stringify(rows.filter(row => !row.ok)) + stderr);
-        assert.equal(rows.length, steps.length);
+        assert.equal(rows.length, expected.length);
         let previous;
         rows.forEach((row, i) => {
           const r = row.walk;
-          assert.equal(r.id, steps[i].id);
+          assert.equal(r.id, expected[i].id);
           assert.equal(r.readOnly, true);
           assert.equal(r.visibleTargets, 1);
           assert.equal(r.inViewport, true);
@@ -113,12 +114,7 @@ function walk(market, index, folder) {
   });
 }
 
-test('actual Next and Finish walk through the entire tour in both markets', { concurrency: 2, timeout: 240000 }, async t => {
-  const folder = process.env.TOUR_AUDIT_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'metlife-tour-walk-'));
-  fs.mkdirSync(folder, { recursive: true });
-  console.log(`Walk evidence: ${folder}`);
-  await Promise.all([
-    { name: 'india', sys: 'in-lead-nurturing', ws: 'ws-in-digital-marketing' },
-    { name: 'japan', sys: 'jp-newsletter', ws: 'ws-jp-digital-sales' }
-  ].map((market, index) => t.test(market.name, () => walk(market, index, folder))));
+for(const [trackIndex,track] of ['full','business','technical','qa'].entries())test('actual Next and Finish complete the '+track+' tour in both markets',{concurrency:2,timeout:180000},async t=>{
+ const folder=process.env.TOUR_AUDIT_DIR||fs.mkdtempSync(path.join(os.tmpdir(),'metlife-tour-walk-'));fs.mkdirSync(folder,{recursive:true});console.log('Walk evidence: '+folder+' · '+track);
+ await Promise.all([{name:'india',sys:'in-lead-nurturing',ws:'ws-in-digital-marketing'},{name:'japan',sys:'jp-newsletter',ws:'ws-jp-digital-sales'}].filter(market=>!process.env.TOUR_WALK_MARKET||market.name===process.env.TOUR_WALK_MARKET).map((market,index)=>t.test(market.name,()=>walk(market,trackIndex*2+index,folder,track,Number(process.env.TOUR_WALK_WIDTH||1440)))));
 });

@@ -156,7 +156,7 @@
         ${c.task ? h`<div><dt>About the task</dt><dd>${boardHref ? h`<a class="p-admin-task" href="${boardHref}">${ui().icon('azure', { size: 14 })}<span>${c.task}</span></a>` : h`<span class="p-admin-task">${ui().icon('azure', { size: 14 })}<span>${c.task}</span></span>`}</dd></div>` : ''}
         <div><dt>Messages</dt><dd>${c.messages.length}</dd></div>
       </dl>
-      <ol class="p-admin-thread" role="log" aria-label="Conversation with ${p.name}">${c.messages.map(function (m) { return bubble(ctx, m, p); })}</ol>`;
+      <div role="log" aria-label="Conversation with ${p.name}"><ol class="p-admin-thread">${c.messages.map(function (m) { return bubble(ctx, m, p); })}</ol></div>`;
   }
 
   function render(ctx) {

@@ -1131,10 +1131,10 @@
   .c-record strong { color: var(--text); }
 
   .c-toast-stack {
-    position: fixed; right: var(--sp-4); bottom: var(--sp-4); z-index: var(--z-toast); display: flex; flex-direction: column-reverse; gap: var(--sp-2);
+    position: fixed; right: var(--sp-4); bottom: 72px; z-index: var(--z-toast); display: flex; flex-direction: column-reverse; gap: var(--sp-2);
     width: min(360px, calc(100vw - 32px)); pointer-events: none; transition: bottom var(--dur-base) var(--ease-standard);
   }
-  .c-toast-stack.has-decision { bottom: calc(var(--decision-h) + var(--sp-4)); }
+  .c-toast-stack.has-decision { bottom: max(72px, calc(var(--decision-h) + var(--sp-4))); }
   .c-toast {
     display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: var(--sp-3) var(--sp-2) var(--sp-3) 14px;
     background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--sh-md); pointer-events: auto;

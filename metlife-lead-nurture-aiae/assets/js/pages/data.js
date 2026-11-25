@@ -265,10 +265,10 @@
   function sourceTile(ctx, src) {
     var rec=DM.sourceRecord(ctx.sys,src.id),count=rec.fields.length;
     var role=src.direction==='out'?'Destination':src.direction==='ref'?'Reference':'Source';
-    return h`<details class="data-source-card" data-src="${src.id}">
-      <summary><input type="checkbox" class="data-source-select" data-action="data-source-select" data-src="${src.id}" aria-label="Include ${rec.name}" ${raw(sourceSelection(ctx).indexOf(src.id)!==-1?'checked':'')}><span class="data-source-card__icon">${icon(src.icon||'database',{size:20})}</span><span class="data-source-card__title"><strong id="p-data-src-${src.id}">${rec.name}</strong><span>${rec.system}${rec.table?' · '+rec.table:''}</span></span>${icon('chevron-down',{size:16})}<span class="data-source-card__meta"><span>${role}</span><span>${count?U.plural(count,'field'):'No fields supplied'}</span></span></summary>
-      <div class="data-source-card__body">${count?h`<div class="data-source-fields">${rec.fields.map(function(field){return h`<div class="data-source-field"><div><strong>${field.name}</strong><span>${field.type||'Type not specified'}</span></div>${field.meaning?h`<p>${field.meaning}</p>`:''}</div>`;})}</div>`:h`<p class="data-source-fields-empty">No field definitions supplied for this source.</p>`}</div>
-    </details>`;
+    return h`<article class="data-source-card" data-src="${src.id}"><label class="data-source-choice"><input type="checkbox" class="data-source-select" data-action="data-source-select" data-src="${src.id}" aria-label="Include ${rec.name}" ${raw(sourceSelection(ctx).indexOf(src.id)!==-1?'checked':'')}><span class="sr-only">Include ${rec.name}</span></label><details class="data-source-details" data-src="${src.id}">
+      <summary><span class="data-source-card__icon">${icon(src.icon||'database',{size:20})}</span><span class="data-source-card__title"><strong id="p-data-src-${src.id}">${rec.name}</strong><span>${rec.system}${rec.table?' · '+rec.table:''}</span></span>${icon('chevron-down',{size:16})}<span class="data-source-card__meta"><span>${role}</span><span>${count?U.plural(count,'field'):'No fields supplied'}</span></span></summary>
+      <div class="data-source-card__body">${count?h`<div class="data-source-fields" tabindex="0" role="region" aria-label="${rec.name} fields">${rec.fields.map(function(field){return h`<div class="data-source-field"><div><strong>${field.name}</strong><span>${field.type||'Type not specified'}</span></div>${field.meaning?h`<p>${field.meaning}</p>`:''}</div>`;})}</div>`:h`<p class="data-source-fields-empty">No field definitions supplied for this source.</p>`}</div>
+    </details></article>`;
   }
   function renderPrototypeSources(ctx, srcs) {
     var ids=sourceSelection(ctx),candidate=Object.assign({},ctx.sys,{data:Object.assign({},ctx.sys.data,{selectedSourceIds:ids})});

@@ -1,107 +1,15 @@
 // Run: node --test dev/tour-project.test.js
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-function setup(sys) {
-  const state = { session: { tour: {} } };
-  let context = { sys, ws: { id: sys.workspaceId }, params: {}, pageKey: 'data', view: 'mapping' };
-  let route;
-  const A = { util: {}, registry: {}, actions: {}, ctx: () => context,
-    defineTourSteps: steps => { A.registry.tourSteps = steps; },
-    store: { get: () => state, persist() {} },
-    nav: { go: (page, params) => { route = { page, params }; }, href: (page, params) => ({ page, params }) },
-    dataDesignModel: { mappingMaps: () => [{ id: 'MAP-OPTIN', to: 'consent.email_opt_in' }] }
-  };
-  const sandbox = { window: { AIAE: A }, document: { querySelectorAll: () => [{ getBoundingClientRect: () => ({ width: 100, height: 50 }) }] } };
-  for (const file of ['data/tour-steps.js', 'tour.js']) vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../assets/js', file), 'utf8'), sandbox);
-  const index = id => A.registry.tourSteps.findIndex(s => s.id === id);
-  return { A, index, route: () => route, state, context: value => { context = value; } };
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+function setup(sys){const state={session:{tour:{}},systems:{saved:{name:'Keep this project'}}};let context={sys,ws:{id:sys.workspaceId,market:sys.market},params:{sys:sys.id},pageKey:'data',view:'mapping'},route;
+ const A={util:{},registry:{},actions:{},ctx:()=>context,defineTourSteps(steps){this.registry.tourSteps=steps;},store:{get:()=>state,persist(){},reset(){throw Error('A tour must never reset saved projects');}},nav:{go:(page,params)=>{route={page,params};},href:(page,params)=>({page,params})},design:{latest:()=>2}};
+ const sandbox={window:{AIAE:A},document:{querySelectorAll:()=>[{getBoundingClientRect:()=>({width:100,height:50})}]}};for(const file of ['data/tour-steps.js','tour.js'])vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/js',file),'utf8'),sandbox);
+ return {A,state,index:id=>A.registry.tourSteps.findIndex(s=>s.id===id),route:()=>route,context:value=>{context=value;}};
 }
-
-for (const sys of [
-  { id: 'jp-newsletter', workspaceId: 'ws-jp-digital-sales' },
-  { id: 'in-lead-nurturing', workspaceId: 'ws-in-digital-marketing' },
-  { id: 'saved-japan-project', workspaceId: 'ws-jp-digital-sales' }
-]) test('Next, Back and chapter jumps preserve ' + sys.id, () => {
-  const h = setup(sys), { A } = h;
-  A.tour.goto(h.index('T35'));
-  A.tour.next(); // Previously jumped between Japan and India projects at a step boundary.
-  assert.equal(h.route().params.tourId, 'T35P');
-  assert.equal(h.route().params.sys, sys.id);
-  assert.equal(h.route().params.ws, sys.workspaceId);
-  A.tour.prev();
-  assert.equal(h.route().params.sys, sys.id);
-  for (const id of ['T32', 'T34', 'T35', 'T36']) {
-    A.tour.goto(h.index(id));
-    assert.equal(h.route().params.sys, sys.id);
-    assert.equal(h.route().params.ws, sys.workspaceId);
-  }
-  A.tour.goto(h.index('T32'));
-  h.context({ sys, ws: { id: sys.workspaceId }, params: h.route().params, pageKey: 'data', view: 'mapping' });
-  assert.equal(A.tour.activeTarget().onPage, true);
-  assert.equal(A.tour.activeTarget().found, true);
-  const href = A.tour.stagePreviewHref({ sys, params: {} }, { page: 'data' });
-  assert.equal(href.params.sys, sys.id);
-  assert.equal(href.params.ws, sys.workspaceId);
+for(const sys of [{id:'jp-newsletter',market:'JP',workspaceId:'ws-jp-digital-sales'},{id:'in-lead-nurturing',market:'IN',workspaceId:'ws-in-digital-marketing'},{id:'saved-japan-project',market:'JP',workspaceId:'ws-jp-digital-sales'}])test('all tour tracks preserve '+sys.id+' through Next, Back, restart and chapter jumps',()=>{
+ const h=setup(sys),{A}=h;for(const track of ['full','business','technical','qa']){h.state.session.tour.track=track;const list=A.tour.trackSteps();A.tour.goto(h.index('T34I'));A.tour.next();assert.equal(h.route().params.tourId,'T34');assert.equal(h.route().params.track,track);A.tour.prev();assert.equal(h.route().params.tourId,'T34I');for(const id of ['T28I','T40I','T45I','T56H']){A.tour.goto(h.index(id));assert.equal(h.route().params.sys,sys.id);assert.equal(h.route().params.ws,sys.workspaceId);assert.equal(h.route().params.track,track);}A.tour.restart();assert.equal(h.route().params.tourId,list[0].id);assert.equal(h.route().params.tsys,sys.id);assert.equal(h.route().params.track,track);}
 });
+test('audience changes move to the next relevant step without changing project or clearing data',()=>{const h=setup({id:'custom-japan',market:'JP',workspaceId:'ws-jp-digital-sales'});h.A.tour.goto(h.index('T38II'));h.A.tour.setTrack('qa');assert.equal(h.route().params.tourId,'T43BI');assert.equal(h.route().params.track,'qa');assert.equal(h.route().params.sys,'custom-japan');h.A.actions['tour-reset']();assert.equal(h.route().params.tourId,'T00I');assert.equal(h.state.systems.saved.name,'Keep this project');h.A.actions['tour-firsttime']();assert.equal(h.route().params.preview,'1');assert.equal(h.route().params.freeze,'1');assert.equal(h.route().params.track,'qa');});
+for(const market of ['JP','IN'])test('application steps use the correct '+market+' experience and current prototype version',()=>{const h=setup({id:market==='JP'?'custom-japan':'in-lead-nurturing',market,workspaceId:'ws-'+market});h.A.tour.goto(h.index(market==='JP'?'JP-LEAD':'IN-APP-4'));const p=h.route().params;assert.equal(p.sys,market==='JP'?'custom-japan':'in-lead-nurturing');assert.equal(p.v,2);if(market==='JP'){assert.equal(p.experience,'japan');assert.equal(p.jpScreen,'lead');}else assert.equal(p.screen,'lead-profile');});
+test('invalid audience values fall back to Full demo and do not add extra modes',()=>{const h=setup({id:'jp-newsletter',market:'JP',workspaceId:'ws-jp-digital-sales'});h.state.session.tour.track='unknown';assert.ok(h.A.tour.trackSteps().length>0);assert.equal(h.state.session.tour.track,'full');h.A.tour.setTrack('admin');assert.equal(h.state.session.tour.track,'full');assert.equal(h.route(),undefined);assert.equal(h.A.tourTracks.length,4);});
 
-test('no selected project retains the tour default', () => {
-  const h = setup({ id: 'jp-newsletter', workspaceId: 'ws-jp-digital-sales' });
-  h.context({ params: {}, pageKey: 'index' });
-  h.A.tour.goto(h.index('T31'));
-  assert.equal(h.route().params.sys, 'in-lead-nurturing');
-});
-
-test('mapping inspector uses a mapping from the selected project', () => {
-  const h = setup({ id: 'jp-newsletter', workspaceId: 'ws-jp-digital-sales' });
-  h.A.registry.tourSteps.push({ id: 'inspect', page: 'data', params: { sys: 'in-lead-nurturing', view: 'mapping', item: 'MAP-CONSENT' } });
-  h.A.tour.goto(h.index('inspect'));
-  assert.equal(h.route().params.item, 'MAP-OPTIN');
-});
-
-for (const market of ['JP', 'IN']) test('prototype tour opens a supported screen for ' + market, () => {
-  const h = setup({ id: market === 'JP' ? 'jp-consult' : 'in-lead-nurturing', market, workspaceId: 'ws-' + market });
-  h.A.tour.goto(h.index('T42'));
-  assert.equal(h.route().params.screen, market === 'JP' ? 'signup' : 'message-templates');
-  assert.equal(h.route().params.sys, market === 'JP' ? 'jp-consult' : 'in-lead-nurturing');
-});
-
-for (const market of ['JP', 'IN']) test('one Next click advances exactly one Design step for ' + market, () => {
-  const sys = { id:market === 'JP' ? 'jp-consult' : 'in-lead-nurturing', market, workspaceId:'ws-' + market };
-  const h = setup(sys), steps = h.A.registry.tourSteps;
-  for (let i = 0; i < steps.length - 1; i++) {
-    if (steps[i].chapter !== 'Design & prototype') continue;
-    h.A.tour.goto(i);
-    h.A.tour.next();
-    assert.equal(h.route().params.tourId, steps[i + 1].id);
-    assert.equal(h.route().params.sys, sys.id);
-  }
-});
-
-for (const market of ['JP', 'IN']) test('Build sample walkthrough advances once per click and retains ' + market + ' through Test', () => {
-  const sys = {id: market === 'JP' ? 'jp-consult' : 'in-lead-nurturing', market, workspaceId: 'ws-' + market};
-  const h = setup(sys), steps = h.A.registry.tourSteps;
-  for (let i = 0; i < steps.length - 1; i++) {
-    if (steps[i].chapter !== 'Build') continue;
-    h.A.tour.goto(i);
-    h.context({sys, ws:{id:sys.workspaceId}, params:h.route().params, pageKey:'build',view:h.route().params.view});
-    h.A.tour.next();
-    assert.equal(h.route().params.tourId,steps[i+1].id);
-    assert.equal(h.route().params.sys,sys.id);
-    assert.equal(h.route().params.ws,sys.workspaceId);
-  }
-});
-
-test('opening the prototype tab starts with the gallery introduction instead of retained feedback', () => {
-  const sys={id:'jp-newsletter',workspaceId:'ws-jp-digital-sales'},h=setup(sys);
-  const ctx={sys,ws:{id:sys.workspaceId},params:{tour:h.index('T41'),tourId:'T41'},pageKey:'design',view:'prototype'};
-  const entry=h.A.tour.viewPreviewHref(ctx,'design','prototype');
-  assert.equal(entry.params.tourId,'T40I');
-  assert.equal(entry.params.view,'prototype');
-  assert.equal(entry.params.sys,sys.id);
-  const chapter=h.A.tour.stagePreviewHref(ctx,{page:'design'});
-  assert.equal(chapter.params.tourId,'T36');
-});
+test('a removed saved tour step opens the chooser instead of silently resuming an unrelated screen',()=>{const h=setup({id:'jp-newsletter',market:'JP',workspaceId:'ws-jp-digital-sales'});Object.assign(h.state.session.tour,{active:true,index:38,stepId:'T35P',track:'business'});assert.equal(h.A.tour.activeStep(),null);assert.equal(h.state.session.tour.index,0);assert.equal(h.state.session.tour.track,'business');});

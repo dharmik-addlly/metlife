@@ -133,7 +133,19 @@
     setTimeout(function () { el.textContent = msg; }, 60);
   }
 
+  function prepareScrollRegions(root) {
+    (root || document).querySelectorAll('.c-table-wrap, .wf-table-wrap, .jp-table-wrap, .la-card--flush').forEach(function (el) {
+      el.tabIndex = 0;
+      el.setAttribute('role', 'region');
+      if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) {
+        var caption = el.querySelector('caption'), heading = el.closest('section, article')?.querySelector('h2, h3');
+        el.setAttribute('aria-label', (caption || heading)?.textContent.trim() || 'Data table');
+      }
+    });
+  }
+
   AIAE.a11y = {
+    prepareScrollRegions: prepareScrollRegions,
     focusables: focusables,
     trapFocus: trapFocus,
     rememberFocus: rememberFocus,

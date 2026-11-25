@@ -538,7 +538,7 @@
     var approved = approvalCurrent(ctx);
     var tourId = ctx.params.req && RM.findItem(ctx.sys, ctx.params.req) ? ctx.params.req : (items[0] && items[0].id);
     var opts = { readOnly: ro, approved: approved, historical:olderVersion(ctx), tourId: tourId, highlight: ctx.params.req || null };
-    var selectedId = ui$.selected !== null ? ui$.selected : ctx.params.req;
+    var selectedId = ctx.params.req;
     var selected = items.find(function (it) { return it.id === selectedId; });
     var blockers = RM.readiness(ctx.sys);
     return h`<div class="req-workspace">
@@ -546,14 +546,59 @@
       ${olderVersion(ctx) ? '' : banners(ctx)}
       <div class="req-workspace-toolbar" data-tour="requirements-page-intro"><div><strong>${items.length} requirements</strong><span>Review each requirement’s description, business rules and acceptance criteria.</span></div>${versionBar(ctx)}</div>
       <div class="req-story-layout">
-        <nav class="req-story-list" aria-label="Requirements"${raw(selected ? ' hidden' : '')}>${items.map(function (it) { var count=String(it.acceptance||'').split(/\n+/).filter(function(line){return line.trim();}).length;return h`<button type="button" class="req-story-tile" data-action="req-select" data-req="${it.id}" aria-current="false"><span class="req-story-list-id"><span>${icon('file-text',{size:16})}${it.id}</span>${icon('arrow-up-right',{size:16})}</span><strong>${it.title}</strong><span class="req-story-tile-summary">${it.statement}</span><span class="req-story-tile-meta"><span>${it.type||'Functional'} · ${it.priority||'Must'}</span><span>${count} ${count===1?'criterion':'criteria'}</span></span></button>`; })}</nav>
-        ${selected ? h`<div class="req-story-detail"><button type="button" class="req-story-back" data-action="req-view-all">${icon('arrow-left',{size:16})}All requirements</button>${reqCard(ctx,selected,opts)}</div>` : !items.length ? ui().emptyState({title:'No requirements in this version',body:'Request changes to add the capabilities you need.'}) : ''}
+        <nav class="req-story-list" aria-label="Requirements" data-tour="requirements-list">${items.map(function (it) { var count=String(it.acceptance||'').split(/\n+/).filter(function(line){return line.trim();}).length;return h`<button type="button" class="req-story-tile" data-action="req-select" data-req="${it.id}" aria-current="${selectedId===it.id?'true':'false'}"><span class="req-story-list-id"><span>${icon('file-text',{size:16})}${it.id}</span>${icon('arrow-up-right',{size:16})}</span><strong>${it.title}</strong><span class="req-story-tile-summary">${it.statement}</span><span class="req-story-tile-meta"><span>${it.type||'Functional'} · ${it.priority||'Must'}</span><span>${count} ${count===1?'criterion':'criteria'}</span></span></button>`; })}</nav>
+        ${!items.length ? ui().emptyState({title:'No requirements in this version',body:'Request changes to add the capabilities you need.'}) : ''}
       </div>
       ${olderVersion(ctx) ? '' : gateBar(ctx,true,selected)}
     </div>`;
   }
+  var requirementDialog = null, requirementDialogKey = null;
+  function dismissRequirement(ctx) {
+    var dialog=requirementDialog;
+    requirementDialog=null;requirementDialogKey=null;ui$.editing=null;
+    if(dialog){dialog.close();try{dialog.el.close();}catch(error){/* already closed */}}
+    if(ctx.params.req)AIAE.nav.setView('review',{req:''});
+  }
+  function selectRequirement(ctx, id) {
+    ui$.editing = null;
+    if (ctx.params.req !== id) {
+      try { history.pushState({aiaeRequirement:id}, '', location.href); } catch (error) { /* file URLs may restrict history */ }
+      AIAE.nav.setView('review', {req:id});
+    } else syncRequirementDialog(ctx);
+  }
+  function syncRequirementDialog(ctx) {
+    var version=selectedVersion(ctx),items=olderVersion(ctx)&&version?version.items:RM.active(ctx.sys),item=items.find(function(it){return !it.removed&&it.id===ctx.params.req;});
+    if (!item) { if(requirementDialog)requirementDialog.close();return; }
+    var key=JSON.stringify([ctx.sys.id,currentVersion(ctx),ui$.version,item,ui$.editing,approvalCurrent(ctx)]);
+    if (requirementDialog && key===requirementDialogKey) return;
+    var opts={readOnly:olderVersion(ctx)?'Historical version':readOnlyReason(ctx),approved:approvalCurrent(ctx),historical:olderVersion(ctx),tourId:item.id,highlight:item.id};
+    var body=h`<div class="req-story-detail">${reqCard(ctx,item,opts)}</div>`;
+    requirementDialogKey=key;
+    if (requirementDialog) {
+      requirementDialog.el.querySelector('.c-overlay__body').innerHTML=String(body);
+      requirementDialog.el.querySelector('.c-overlay__title').textContent=item.id+' · '+item.title;
+      requirementDialog.el.querySelector('.c-overlay__desc').textContent='Requirements · Version '+(ui$.version||currentVersion(ctx));
+      var request=requirementDialog.el.querySelector('[data-action="req-story-changes"]');
+      if(request)request.dataset.req=item.id;
+    } else {
+      var dialog=ui().modal.open({title:item.id+' · '+item.title,description:'Requirements · Version '+(ui$.version||currentVersion(ctx)),body:body,form:false,size:'lg',width:960,className:'req-detail-modal',footer:!opts.readOnly&&!opts.approved?ui().button({label:'Request changes',variant:'secondary',action:'req-story-changes',data:{req:item.id}}):'',secondary:'Close'});
+      requirementDialog=dialog;
+      dialog.then(function(){
+        if(requirementDialog!==dialog)return;
+        requirementDialog=null;requirementDialogKey=null;ui$.editing=null;
+        var current=AIAE.ctx();
+        if(current.pageKey==='requirements'&&current.sys.id===ctx.sys.id&&current.params.req){
+          if(history.state&&history.state.aiaeRequirement)history.back();else AIAE.nav.setView('review',{req:''});
+        }
+        setTimeout(function(){document.querySelector('.req-story-tile[data-req="'+CSS.escape(item.id)+'"]')?.focus({preventScroll:true});},250);
+      });
+    }
+    if(ui$.editing)requestAnimationFrame(function(){document.getElementById('p-req-edit-statement')?.focus({preventScroll:true});});
+  }
+  window.addEventListener('popstate',function(){if(AIAE.ctx().pageKey==='requirements')AIAE.nav.setView('review',{req:new URL(location.href).searchParams.get('req')||''});});
   function mount(ctx, el) {
     if (ctx.sim) return;
+    if(hasDraft(ctx))syncRequirementDialog(ctx);
     if (!AIAE.preview && ctx.sys.gates.context && ctx.sys.gates.context.status === 'approved' && generationPending(ctx) && !RM.readiness(ctx.sys).length) {
       var generate = generationJob(ctx);
       if (generate.status !== 'running' && generate.status !== 'failed') setTimeout(function () {
@@ -566,12 +611,12 @@
       setTimeout(function(){var current=AIAE.ctx();if(current.pageKey!=='requirements'||!current.sys||current.sys.id!==ctx.sys.id||RM.hasAuthentication(current.sys)||!current.user||RM.readiness(current.sys).length||olderVersion(current))return;current.store.commit('Add authentication to requirement scope',function(state){RM.ensureAuthentication(state.systems[current.sys.id],current.user.id);});},0);
     }
     /* live before/after preview while editing (the view element persists between renders: bind once) */
-    if (!el.__pReqInput) { el.__pReqInput = true; el.addEventListener('input', function (ev) {
+    if (!document.__pReqInput) { document.__pReqInput = true; document.addEventListener('input', function (ev) {
       var t = ev.target;
       if (!t || !t.getAttribute || !t.getAttribute('data-edit') || !ui$.editing) return;
       ui$.editing[t.getAttribute('data-edit')] = t.value;
       var it = RM.findItem(AIAE.ctx().sys, ui$.editing.id);
-      var box = el.querySelector('[data-diff-for="' + CSS.escape(ui$.editing.id) + '"]');
+      var box = document.querySelector('[data-diff-for="' + CSS.escape(ui$.editing.id) + '"]');
       if (it && box) {
         var before = it.revisedFrom && it.revisedBy !== 'ai' ? it.revisedFrom : RM.snapshot(it);
         box.innerHTML = String(diffBlock(before, { title: ui$.editing.title, statement: ui$.editing.statement, acceptance: ui$.editing.acceptance }));
@@ -620,9 +665,9 @@
     setTimeout(function () { var f = document.getElementById('p-req-edit-statement'); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } } }, 30);
   }
   var actions = {
-    'req-select': function (ctx,el) { ui$.selected=el.dataset.req;ui$.editing=null;ctx.rerender();var detail=document.querySelector('.req-story-detail');if(detail){detail.scrollIntoView({block:'start'});var heading=detail.querySelector('h2');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}} },
-    'req-view-all': function (ctx) { var id=ui$.selected||ctx.params.req;ui$.selected='';ui$.editing=null;ctx.rerender();var tile=document.querySelector('.req-story-tile[data-req="'+CSS.escape(id||'')+'"]');if(tile)tile.focus(); },
-    'req-story-changes': function (ctx,el) { var item=RM.findItem(ctx.sys,el.dataset.req);if(!item)return;ui().requestChangesSheet(ctx,GATE,{topic:item.id+' · '+item.title,targetId:item.id,version:currentVersion(ctx),href:ctx.nav.href('requirements',{sys:ctx.sys.id,view:'review',req:item.id})}); },
+    'req-select': function (ctx,el) { selectRequirement(ctx,el.dataset.req); },
+    'req-view-all': function (ctx) { if(requirementDialog)requirementDialog.close(); },
+    'req-story-changes': function (ctx,el) { var item=RM.findItem(ctx.sys,el.dataset.req);if(!item)return;dismissRequirement(ctx);ui().requestChangesSheet(ctx,GATE,{topic:item.id+' · '+item.title,targetId:item.id,version:currentVersion(ctx),href:ctx.nav.href('requirements',{sys:ctx.sys.id,view:'review',req:item.id})}); },
     'req-filter': function (ctx, el) { ui$.filter = el.dataset.filter; ctx.rerender(); var selected = document.querySelector('.p-requirements-filters [aria-selected="true"]'); if (selected) selected.focus(); },
     'req-section-view': function (ctx, el) { var id = el.dataset.target; ui$.filter = 'all'; ctx.rerender(); var target = document.getElementById(id); if (target) { if (target.tagName === 'DETAILS') target.open = true; target.scrollIntoView({ block: 'start', behavior: 'smooth' }); target.setAttribute('tabindex', '-1'); target.focus({ preventScroll: true }); } },
     'req-retry-generation': function (ctx) { var reasons=RM.readiness(ctx.sys); if (reasons.length) { ui().toast({tone:'warning',text:reasons[0]}); return; } ctx.store.commit('Clear requirements generation hold',function(st){delete st.systems[ctx.sys.id].requirementsGenerationHold;});ctx.jobs.start(ctx.sys.id,'requirements.generate'); },
@@ -648,7 +693,7 @@
       ctx.store.commit('Request requirements review',function(st){ var sys=st.systems[ctx.sys.id]; if (!RM.approvalState(sys,null,null).ok) return; requested=AIAE.lifecycle.requestApproval(sys,'requirements',{by:ctx.user && ctx.user.id}); if (requested && requested.ok) { var r=RM.ensure(sys,AIAE.content(sys,'requirements')); r.reviewRequests=r.reviewRequests||[]; r.reviewRequests.push({projectId:sys.id,version:r.version,basis:U.clone(RM.inputBasis(sys)),by:ctx.user && ctx.user.id,at:Date.now()}); } });
       ui().toast(requested && requested.ok ? { tone:'info', text:'Review requested for Requirements Version '+currentVersion(AIAE.ctx())+'.' } : {tone:'warning',text:requested && requested.reason || 'Review request was not recorded.'});
     },
-    'req-approve-version':function(ctx,el){if(!AIAE.preview&&!olderVersion(ctx))return ui().approveVersion(ctx,'requirements',Number(el.dataset.version));},
+    'req-approve-version':function(ctx,el){if(requirementDialog)dismissRequirement(ctx);if(!AIAE.preview&&!olderVersion(ctx))return ui().approveVersion(ctx,'requirements',Number(el.dataset.version));},
     'req-sign': function (ctx, el) {
       if (AIAE.preview || olderVersion(ctx)) return;
       var role=el.dataset.role, version=Number(el.dataset.version), state=RM.approvalState(ctx.sys,ctx.user && ctx.user.id,role), result=null;
@@ -700,18 +745,7 @@
       AIAE.a11y.announce('Local rewrite preview for ' + id + '. Check the wording before you save.');
     },
     'req-goto-view': function (ctx, el) { return actions['req-goto'](ctx, el); },
-    'req-goto': function (ctx, el) {
-      var id = el.dataset.req;
-      ui$.selected=id;ctx.rerender();
-      var card = document.getElementById('p-req-' + id);
-      if (!card && ui$.filter !== 'all') { ui$.filter = 'all'; ctx.rerender(); card = document.getElementById('p-req-' + id); }
-      if (!card) return;
-      try { card.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { card.scrollIntoView(); }
-      card.classList.remove('is-flash');
-      void card.offsetWidth;
-      card.classList.add('is-flash');
-      setTimeout(function () { card.classList.remove('is-flash'); }, 1800);
-    },
+    'req-goto': function (ctx, el) { selectRequirement(ctx,el.dataset.req); },
     'req-resolve-ambiguity': function (ctx, el) {
       var qid = el.dataset.q;
       commit(ctx, 'Open requirement ambiguity', function (sys, requirements) {
@@ -865,7 +899,7 @@
       return h`${ui().statusChip(approvalCurrent(ctx) ? {label:'Approved · Version '+currentVersion(ctx),tone:'success'} : {label:'Draft · Version '+currentVersion(ctx),tone:'warning'})}${ui().button({ label: 'Context package', icon: 'layers', variant: 'tertiary', size: 'sm', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'documents' }) })}`;
     },
     views: {
-      review: { label: 'Review & approve', render: render, mount: mount }
+      review: { label: 'Review & approve', render: render, mount: mount, update: mount }
     },
     defaultView: function () { return 'review'; },
     actions: actions, forms: forms,

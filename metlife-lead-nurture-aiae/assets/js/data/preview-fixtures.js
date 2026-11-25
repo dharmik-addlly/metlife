@@ -111,7 +111,7 @@
     sources(sys, owner, t);
     if (reached(target, 'context.documents')) contextPackage(sys, owner, t, reached(target, 'context.approved'));
     if (reached(target, 'context.approved')) baseline(sys, owner, t);
-    if (reached(target, 'requirements.review')) requirements(sys, owner);
+    if (reached(target, 'requirements.review')) { AIAE.requirementsModel.ensureAuthentication(sys,owner,true); requirements(sys, owner); }
     if (reached(target, 'data.sources')) dataSources(sys, owner, t);
   }
   AIAE.previewFixtures = { finish: finish };

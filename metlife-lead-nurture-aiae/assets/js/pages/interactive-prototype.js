@@ -5,7 +5,7 @@
   function mutate(ctx,label,fn){var result;ctx.store.commit(label,function(state){result=fn(state.systems[ctx.sys.id]);});ctx.ui.toast({tone:result&&result.ok?'success':'warning',text:result&&result.ok?'Saved.':result&&result.reason||'No change recorded.'});ctx.rerender();return result;}
   function render(ctx){
     var ready=A.preview||A.workflow.prototypeReady(ctx.sys),p=ctx.sys.interactivePrototype,version=p&&p.version||A.design.latest(ctx.sys)||(A.preview?((A.content(ctx.sys,'design').prototype.versions||[]).slice(-1)[0]||{}).v:null),approved=A.workflow.currentPrototypeApproval(ctx.sys);
-    var source=ctx.nav.href('prototype',{sys:ctx.sys.id,v:version,embed:'1',experience:ctx.sys.market==='JP'?'japan':null,at:A.preview?ctx.params.at:null});
+    var source=ctx.nav.href('prototype',{sys:ctx.sys.id,v:version,embed:'1',tour:null,tourId:null,track:null,demo:null,experience:ctx.sys.market==='JP'?'japan':null,at:A.preview?ctx.params.at:null});
     return h`<div class="wf-page" data-tour="prototype-workspace"><header class="wf-heading"><div><h1 id="s-page-title">Interactive Prototype</h1><p>Explore the screens and workflows before preparing test data and implementation tasks.</p></div>${ctx.ui.button({label:p?'Refresh prototype':'Prepare prototype',variant:'primary',action:'wf-prototype-prepare',disabled:!ready||A.preview,disabledReason:'Approve Solution Design and Test Cases first.'})}</header>
       ${A.preview?h`<div class="wf-notice">Sample interactive screens for this walkthrough. Review decisions are recorded only in saved work.</div>`:''}
       ${ctx.sys.design.pending?h`<div class="wf-notice">Prototype changes are being prepared. Review and refresh the updated version before approving.</div>`:''}

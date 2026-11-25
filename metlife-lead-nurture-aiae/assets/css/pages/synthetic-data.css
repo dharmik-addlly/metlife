@@ -7,3 +7,11 @@
 .sd-dataset-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;font-size:12px;color:#65748a}.sd-valid{display:inline-flex;gap:6px;align-items:center;color:#19804c}.sd-preview-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sd-preview .wf-card-head{align-items:center}.sd-generating{text-align:center}.sd-generating .c-spinner{margin-bottom:16px}.sd-page .wf-decision{justify-content:flex-end}.sd-page .wf-upload{max-width:700px;min-width:0}.sd-page .wf-upload>select,.sd-page .wf-upload>input{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
 @media(max-width:800px){.sd-sources{grid-template-columns:1fr}.sd-source{padding:18px;gap:12px}.sd-source-icon{width:34px;height:34px}.sd-preview-actions{width:100%}.sd-preview-actions .wf-table-picker{max-width:none;flex:1;min-width:150px}}
 }
+
+@layer pages {
+  .sd-pagination { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 24px; color:var(--text-2); font-size:12px; }
+  .sd-pagination > div,.sd-pagination label { display:flex; align-items:center; gap:8px; }
+  .sd-pagination select { width:72px; }
+  .sd-source small { color:var(--text-2); }
+  @media(max-width:600px) { .sd-pagination { align-items:flex-start; flex-direction:column; padding:16px; }.sd-pagination > div { width:100%; flex-wrap:wrap; }.sd-pagination label { margin-right:auto; } }
+}

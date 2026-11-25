@@ -870,22 +870,22 @@
       new URLSearchParams((window.location.hash || '').replace(/^#\??/, '')).forEach(function (v, k) { params[k] = v; });
     }
     if (!params || (params.sys || params.tsys) && (params.sys || params.tsys) !== sys.id) return null;
-    var steps = AIAE.registry.tourSteps || [], position = steps.findIndex(function (s) { return s.id === params.tourId; });
-    if (position < 0 && params.tour !== undefined && String(params.tour).trim() !== '') position = Number(params.tour);
+    var allSteps=AIAE.registry.tourSteps||[],steps=AIAE.tourStepsFor?AIAE.tourStepsFor(params.track||'full',sys.market):allSteps,position=steps.findIndex(function(s){return s.id===params.tourId;});
+    if (position < 0 && params.tour !== undefined && String(params.tour).trim() !== '') position = steps.indexOf(allSteps[Number(params.tour)]);
     if (!Number.isInteger(position) || position < 0 || !steps[position]) return null;
     var entries = [];
     steps.forEach(function (s, index) {
       var view = s.params && s.params.view;
-      if (stage.key === 'design' && s.page === 'prototype') view = 'prototype';
+      if (stage.key === 'prototype' && s.page === 'prototype') view = 'prototype';
       else if (s.page !== stage.page) return;
       if (stage.views.some(function (v) { return v.key === view; })) entries.push({ index: index, view: view });
     });
-    if (!entries.length) return null;
+    if(!entries.length){var order=AIAE.aiaeStages(),currentStage=order.findIndex(function(st){return st.page===steps[position].page;});if(steps[position].page==='prototype')currentStage=order.findIndex(function(st){return st.key==='prototype';});var past=currentStage>=order.indexOf(stage);return {key:stage.key,label:AIAE.stageLabel(stage,sys.market),status:past?'done':'locked',pct:past?100:0,blockers:[],milestones:[],sampleOnly:true,tourViews:stage.views.reduce(function(out,v){out[v.key]=past?'done':'available';return out;},{})};}
     var completed = entries.filter(function (e) { return e.index <= position; }).length;
     var pct = Math.round(completed * 100 / entries.length), views = {};
     stage.views.forEach(function (v) {
       var visits = entries.filter(function (e) { return e.view === v.key; });
-      if (!visits.length) return;
+      if (!visits.length) { views[v.key]=position>=entries[entries.length-1].index?'done':'available';return; }
       // A later revisit (such as reviewing saved clarification answers) does not undo a completed tab.
       var firstEnd = visits.find(function (e, i) { return !visits[i + 1] || visits[i + 1].index !== e.index + 1; }).index;
       views[v.key] = position >= firstEnd ? 'done' : position >= visits[0].index ? 'current' : 'available';

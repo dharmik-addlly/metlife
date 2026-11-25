@@ -5,7 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261125-48';
+  var revision = '20261126-52';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   if (page === 'go-live') {
     var handoverRoute = new URL('test.html', window.location.href);
@@ -34,6 +34,19 @@
     'widgets/prototype-player.js', 'widgets/diff-viewer.js', 'widgets/code-editor.js',
     'shell.js', 'tour.js'
   ];
+  // Domain models stay shared because approval dependencies span stages. Rendering widgets are page-scoped.
+  var widgetPages = {
+    'widgets/diagram.js':['data','design','prototype'],
+    'widgets/flow-lanes.js':['data'],
+    'widgets/mapping-canvas.js':['data'],
+    'widgets/erd.js':['data'],
+    'widgets/architecture.js':['design'],
+    'widgets/access-register.js':['design'],
+    'widgets/prototype-player.js':['design','prototype'],
+    'widgets/diff-viewer.js':['build','test','change'],
+    'widgets/code-editor.js':['build','test']
+  };
+  files = files.filter(function (file) { return !widgetPages[file] || widgetPages[file].indexOf(page) !== -1; });
   var PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'admin', 'boards', 'context',
     'requirements', 'data', 'cases', 'interactive-prototype', 'synthetic-data', 'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype'];
   if (page === 'data' || page === 'cases') files.push('pages/test-cases.js');

@@ -28,13 +28,15 @@
   function create(el, opts) {
     var o = Object.assign({ width: 1200, height: 800, minScale: 0.75, maxScale: 1.5, summaryScale: null, padding: 24, controls: true, fit: true, wheel: 'zoom', label: 'Diagram canvas', minText: 12 }, opts || {});
     if (!el) throw new Error('diagram.create needs an element');
+    o.minScale = Math.min(o.minScale, 0.18);
     el.classList.add('d-canvas');
-    el.innerHTML = String(h`<div class="d-canvas__viewport" tabindex="0" role="group" aria-roledescription="canvas" aria-label="${o.label}"><div class="d-world" style="--world-w:${o.width}px;--world-h:${o.height}px"></div></div>${o.controls ? h`<div class="d-zoom" role="toolbar" aria-label="Zoom">
+    var helpId = U.uid('diagram-help');
+    el.innerHTML = String(h`<div class="d-canvas__viewport" tabindex="0" role="group" aria-roledescription="canvas" aria-label="${o.label}" aria-describedby="${helpId}"><div class="d-world" style="--world-w:${o.width}px;--world-h:${o.height}px"></div></div>${o.controls ? h`<p class="sr-only" id="${helpId}">Use plus or minus to zoom, 0 to fit, and arrow keys to pan. Tab to inspect diagram items.</p><div class="d-zoom" role="group" aria-label="Diagram controls"><button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="diagram-fit" title="Fit diagram (0)">${icon('fit')}<span>Fit</span></button>
       <button type="button" class="c-btn c-btn--tertiary c-btn--icon c-btn--sm" data-action="diagram-zoom-out" aria-label="Zoom out" title="Zoom out (−)">${icon('zoom-out')}</button>
       <button type="button" class="d-zoom__pct" data-action="diagram-zoom-reset" title="Reset to 100%" aria-label="Zoom level, reset to 100%">100%</button>
       <button type="button" class="c-btn c-btn--tertiary c-btn--icon c-btn--sm" data-action="diagram-zoom-in" aria-label="Zoom in" title="Zoom in (+)">${icon('zoom-in')}</button>
       <span class="d-zoom__sep" aria-hidden="true"></span>
-      <button type="button" class="c-btn c-btn--tertiary c-btn--icon c-btn--sm" data-action="diagram-fit" aria-label="Fit to screen" title="Fit (0)">${icon('fit')}</button>
+      <button type="button" class="c-btn c-btn--tertiary c-btn--icon c-btn--sm" data-action="diagram-expand" aria-label="Open fullscreen diagram" title="Fullscreen">${icon('maximize')}</button>
     </div>` : ''}`);
     var vp = el.querySelector('.d-canvas__viewport');
     var world = el.querySelector('.d-world');
@@ -58,10 +60,11 @@
       if (typeof o.onChange === 'function') o.onChange({ x: st.x, y: st.y, s: st.s });
     }
     function guard() {
+      el.dataset.overview = st.s < 0.75 ? 'true' : 'false';
       if (o.summaryScale) el.setAttribute('data-zoom', st.s < o.summaryScale ? 'summary' : 'detail');
       Array.prototype.forEach.call(world.querySelectorAll('[data-min-px]'), function (n) {
         var px = Number(n.getAttribute('data-min-px')) || 12;
-        n.classList.toggle('d-text-hidden', px * st.s < o.minText - 0.01);
+        n.classList.toggle('d-text-hidden', !n.classList.contains('d-edge__badge') && px * st.s < o.minText - 0.01);
       });
     }
     function size() { return { w: vp.clientWidth || 1, h: vp.clientHeight || 1 }; }
@@ -83,6 +86,14 @@
     inst.zoomIn = function () { inst.setScale(Math.round((st.s + 0.1) * 10) / 10); };
     inst.zoomOut = function () { inst.setScale(Math.round((st.s - 0.1) * 10) / 10); };
     inst.reset = function () { inst.setScale(1); };
+    inst.expand = function () {
+      if (el.closest('dialog')) return;
+      var placeholder = document.createComment('diagram position');
+      el.before(placeholder);
+      var overlay = ui().modal.open({ title:o.label, size:'lg', className:'d-fullscreen-modal', secondary:'Close', onOpen:function (dialog) { dialog.classList.add('is-maximized'); dialog.querySelector('.c-overlay__body').appendChild(el); } });
+      requestAnimationFrame(function () { inst.fit(false); vp.focus(); });
+      overlay.then(function () { placeholder.replaceWith(el); requestAnimationFrame(function () { if (el.isConnected) { inst.fit(false); vp.focus(); } }); });
+    };
     inst.fit = function (user) {
       var v = size();
       var s = clamp(Math.min((v.w - o.padding * 2) / o.width, (v.h - o.padding * 2) / o.height), o.minScale, Math.min(1, o.maxScale));
@@ -164,7 +175,14 @@
       else if (a === 'diagram-zoom-out') inst.zoomOut();
       else if (a === 'diagram-zoom-reset') inst.reset();
       else if (a === 'diagram-fit') inst.fit(true);
+      else if (a === 'diagram-expand') inst.expand();
     }
+    function onFocus(ev) {
+      if (!world.contains(ev.target)) return;
+      var r=ev.target.getBoundingClientRect(),v=vp.getBoundingClientRect();
+      inst.focusRect({x:(r.left-v.left-st.x)/st.s,y:(r.top-v.top-st.y)/st.s,w:r.width/st.s,h:r.height/st.s});
+    }
+    vp.addEventListener('focusin', onFocus);
     vp.addEventListener('pointerdown', onDown);
     vp.addEventListener('pointermove', onMove);
     vp.addEventListener('pointerup', onUp);
@@ -177,6 +195,7 @@
     if (ro) ro.observe(vp);
     inst.destroy = function () {
       if (ro) ro.disconnect();
+      vp.removeEventListener('focusin', onFocus);
       vp.removeEventListener('pointerdown', onDown); vp.removeEventListener('pointermove', onMove);
       vp.removeEventListener('pointerup', onUp); vp.removeEventListener('pointercancel', onUp);
       vp.removeEventListener('wheel', onWheel); el.removeEventListener('keydown', onKey); el.removeEventListener('keyup', onKeyUp);
@@ -192,6 +211,7 @@
   actions['diagram-zoom-in'] = function (ctx, el) { var d = instFrom(el); if (d) d.zoomIn(); };
   actions['diagram-zoom-out'] = function (ctx, el) { var d = instFrom(el); if (d) d.zoomOut(); };
   actions['diagram-zoom-reset'] = function (ctx, el) { var d = instFrom(el); if (d) d.reset(); };
+  actions['diagram-expand'] = function (ctx, el) { var d = instFrom(el); if (d) d.expand(); };
   actions['diagram-fit'] = function (ctx, el) { var d = instFrom(el); if (d) d.fit(true); };
 
   /* ------------------------------------------------------------ geometry */

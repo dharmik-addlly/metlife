@@ -272,7 +272,7 @@
     var extra = arts.filter(function (a) { return !CONTEXT_KINDS.some(function (k) { return k[0] === a.kind || k[1] === a.title; }); });
     return h`<section class="p-system-sec" aria-labelledby="p-system-ctx-t"><h2 class="p-system-sec__title" id="p-system-ctx-t">Context package</h2><p class="p-system-sec__sub">What AIAE wrote from your inputs. The Data Owner approves it before anything is designed.</p>
       <article class="p-system-card p-system-pkg${has ? '' : ' is-pending'}" data-tour="context-card">
-        <header class="p-system-card__head"><span class="p-system-card__icon is-ai" aria-hidden="true">${ui.icon('layers', { size: 18 })}</span><div><h3 class="p-system-card__title">${has ? U.plural(arts.length, 'AIAE document') : 'Not created yet'}</h3><p class="p-system-card__meta">${has ? 'Drafted by AIAE from ' + U.plural(arr(sys.context && sys.context.sources).length || (sys.metrics && sys.metrics.files) || 0, 'source') : 'Created after the conversation'}</p></div>
+        <header class="p-system-card__head"><span class="p-system-card__icon is-ai" aria-hidden="true">${ui.icon('layers', { size: 18 })}</span><div><h3 class="p-system-card__title">${has ? U.plural(arts.length, 'AIAE document') : 'Not created yet'}</h3><p class="p-system-card__meta">${has ? 'Drafted by AIAE from ' + U.plural(arr(sys.context && sys.context.sources).length, 'source') : 'Created after the conversation'}</p></div>
           ${g.status === 'approved' ? ui.statusChip({ label: 'Approved by ' + personName(g.approvedBy) + ' · ' + when(g.approvedAt, sys), tone: 'success', icon: 'check' }) : has ? ui.statusChip({ label: status, tone: g.status === 'awaiting' ? 'info' : 'ai' }) : ui.statusChip('not-started')}</header>
         <ul class="p-system-pkg__list">${list}${extra.map(function (a) { return h`<li class="p-system-pkg__item">${ui.icon('file-text', { size: 14 })}<span>${a.title}</span></li>`; })}</ul>
         ${has ? ui.button({ label: 'Open the context package', variant: 'secondary', iconRight: 'arrow-right', href: pageHref(ctx, 'context', 'documents') }) : ''}
@@ -384,9 +384,10 @@
     var protos = artsOf(sys, 'prototype');
     var latestProto = protos.length ? protos[protos.length - 1] : null;
 
-    var numSources = arr(sys.context && sys.context.sources).length || (sys.metrics && sys.metrics.files) || 0;
-    var numClarifications = arr(sys.context && sys.context.clarifications).filter(function (q) { return q.status === 'answered' || q.status === 'skipped'; }).length || 9;
+    var numSources = arr(sys.context && sys.context.sources).length;
+    var numClarifications = arr(sys.context && sys.context.clarifications).filter(function (q) { return AIAE.contextKit.hasClearAnswer(q); }).length;
 
+    var packageVersion=arr(sys.context&&sys.context.packageVersions).slice(-1)[0],requirementItems=AIAE.requirementsModel.active(sys);
     var targetAudience = arr(sys.journeys).join(', ') || 'Senior customer, Young professional';
     var channelList = arr(sys.channels).map(function (c) { return c.label; }).join(', ') || 'WhatsApp, SMS, Email';
     var repoName = (sys.repo && sys.repo.name) || 'lead-management-system';
@@ -464,7 +465,7 @@
             <div class="u-deliv-row">
               <div class="u-deliv-info">
                 <span class="u-deliv-name">Context Package</span>
-                <span class="u-deliv-meta">Version 1 · 4 sections</span>
+                <span class="u-deliv-meta">${packageVersion?'Version '+packageVersion.number+' · '+(packageVersion.areas||[]).length+' sections':'Not generated yet'}</span>
               </div>
               <div class="u-deliv-status">
                 <span class="u-badge ${isContextApproved ? 'u-badge--high' : 'u-badge--medium'}">${isContextApproved ? 'Approved' : 'In review'}</span>
@@ -475,7 +476,7 @@
             <div class="u-deliv-row">
               <div class="u-deliv-info">
                 <span class="u-deliv-name">Requirements</span>
-                <span class="u-deliv-meta">10 functional rules</span>
+                <span class="u-deliv-meta">${requirementItems.length} requirements</span>
               </div>
               <div class="u-deliv-status">
                 <span class="u-badge ${isReqApproved ? 'u-badge--high' : 'u-badge--medium'}">${isReqApproved ? 'Approved' : 'Active'}</span>

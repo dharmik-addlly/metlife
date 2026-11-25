@@ -85,7 +85,7 @@
     return def.shell === false || reg.shell === false;
   }
   function pageStage(ctx) { var st = AIAE.stageByPage(ctx.pageKey); return st ? st.key : (ctx.page && ctx.page.stage) || null; }
-  function isSystemMode(ctx) { return !!ctx.sys; }
+  function isSystemMode(ctx) { return !!ctx.sys && ctx.pageKey !== 'new-system'; }
   function viewDef(ctx) { var d = ctx.page || {}; return d.views && ctx.view ? d.views[ctx.view] || null : null; }
   function registryViews(pageKey) {
     var st = AIAE.stageByPage(pageKey);
@@ -137,13 +137,12 @@
         '<div class="s-frame">' +
           '<aside class="s-sidebar" data-region="sidebar" aria-label="Navigation"></aside>' +
           '<div data-region="sbcollapse"></div>' +
-          '<aside class="s-explorer" data-region="explorer" aria-label="Files" hidden></aside>' +
+          '<aside id="s-explorer" class="s-explorer" data-region="explorer" aria-label="Files" hidden></aside>' +
           '<div class="s-col">' +
             '<div class="s-sysheader" data-region="sysheader" hidden></div>' +
             '<div class="s-viewtabs" data-region="tabs" hidden></div>' +
-            '<div class="s-subhead" data-region="subhead" hidden></div>' +
             '<main id="main" class="s-main" tabindex="-1" aria-labelledby="s-page-title">' +
-              '<div class="s-content"><div data-region="pagehead"></div><div class="s-view" data-region="view"></div></div>' +
+              '<div class="s-content"><div class="s-subhead" data-region="subhead" hidden></div><div data-region="pagehead"></div><div class="s-view" data-region="view"></div></div>' +
             '</main>' +
           '</div>' +
           '<aside class="s-drawer" data-region="drawer" aria-label="Ask AIAE" hidden></aside>' +
@@ -190,7 +189,7 @@
     var w = width();
     var hasSys = isSystemMode(ctx);
     var sub = S.regions.subhead;
-    var subOn = !!(sub && !sub.hidden && sub.offsetHeight);
+    var subOn = false; // Stage guidance scrolls with the content; only navigation stays sticky.
     /* The sub head is sticky, so --s-top must include its measured height or content hides under it. */
     if (subOn) { root.setAttribute('data-subhead', '1'); root.style.setProperty('--subhead-h', sub.offsetHeight + 'px'); }
     else { root.setAttribute('data-subhead', ''); root.style.removeProperty('--subhead-h'); }
@@ -227,10 +226,10 @@
     return stageLabel(progress.currentStage || 'context', sys);
   }
   function renderSystemContext(ctx) {
-    var sys = ctx.sys;
+    var sys = isSystemMode(ctx) ? ctx.sys : null;
     return h`<button type="button" class="s-system-context" data-action="shell-system-menu" data-system-id="${sys ? sys.id : ''}" aria-haspopup="menu" aria-expanded="false" title="${sys ? sys.name : 'All projects'}">
       <span class="s-system-context__prefix">Project:</span>
-      <span class="s-system-context__name">${sys ? sys.name : 'All projects'}</span>
+      <span class="s-system-context__name">${sys ? sys.shortName || sys.name : 'All projects'}</span>
       ${icon('chevron-down', { size: 14 })}
     </button>`;
   }
@@ -463,18 +462,18 @@
   }
   function renderSysHeader(ctx) {
     var sys = ctx.sys;
-    if (!sys) return '';
+    if (!isSystemMode(ctx)) return '';
     var R = ui();
     var ss = stageStatus(ctx);
     var onOverview = ctx.pageKey === 'system' && ctx.view === 'overview';
-    var nameInner = h`<span class="s-sysheader__nametext">${sys.name}</span>`;
+    var nameInner = h`<span class="s-sysheader__nametext">${sys.shortName || sys.name}</span><span class="sr-only">${sys.shortName && sys.shortName !== sys.name ? ' · ' + sys.name : ''}</span>`;
     var files = filesCount(sys);
     return h`<div class="s-sysheader__main">
         ${onOverview ? h`<span class="s-sysheader__name" title="${sys.name}">${nameInner}</span>` : h`<a class="s-sysheader__name" href="${nav().systemHref(sys, { view: 'overview' })}" title="${sys.name} (open system home)">${nameInner}</a>`}
       </div>
       <div class="s-sysheader__end">
         <span class="s-stagestat" title="${ss.label}">${R.progressRing ? R.progressRing(ss.pct, { size: 24, tone: ss.tone, icon: ss.icon, spin: ss.spin, showValue: false, label: ss.label }) : ''}<span class="s-stagestat__label" aria-hidden="true"><span class="s-stagestat__name">${ss.name} · </span>${ss.value}</span></span>
-        <button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-pressed="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: inputs and generated documents">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>
+        <button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-expanded="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: inputs and generated documents">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>
         <button type="button" class="s-hbtn s-hbtn--ai" data-action="shell-toggle-ask" data-tour="ask-aiae" aria-pressed="${S.ask ? 'true' : 'false'}" title="System conversation">${icon('chat', { size: 16 })}<span class="s-hbtn__label">Conversation</span></button>
         <button type="button" class="s-iconbtn" data-action="shell-sys-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for this system" title="More">${icon('more-horizontal', { size: 20 })}</button>
       </div>`;
@@ -530,6 +529,9 @@
     if (!info || info.status !== 'locked') return null;
     var prog = safeProgress(ctx.sys);
     var cur = prog ? prog.currentStage : null;
+    var preceding = AIAE.aiaeStages().slice(0, AIAE.aiaeStages().map(function (stage) { return stage.key; }).indexOf(key));
+    var missing = preceding.find(function (stage) { return safeStage(ctx.sys, stage.key).status !== 'done'; });
+    if (missing) cur = missing.key;
     return {
       title: stageLabel(key, ctx.sys) + ' is locked',
       reason: (info.blockers && info.blockers[0]) || 'It unlocks when the previous stage is approved.',
@@ -731,7 +733,7 @@
       if (!codeRows.length) codeRows = [exRow({ icon: 'code', title: 'Review what changed', meta: U.plural((sys.metrics && sys.metrics.filesChanged) || 0, 'file') + ' changed', href: href('build', { sys: sys.id, view: 'changes' }) })];
       codeSec = explorerSection('code', 'Code', files.length || null, h`<ul class="s-exlist">${codeRows}</ul>`, false);
     }
-    return h`<div class="s-explorer__head" id="s-explorer">
+    return h`<div class="s-explorer__head">
         <div><h2 class="s-explorer__title">Files</h2><p class="s-explorer__sub">${sys.shortName || sys.name}</p></div>
         <button type="button" class="s-iconbtn" data-action="shell-close-explorer" aria-label="Close files" title="Close (Esc)">${icon('x', { size: 18 })}</button>
       </div>
@@ -1063,6 +1065,7 @@
     ensureFrame(app, 'bare');
     var replaced = setRegion('view', renderViewBody(ctx), false);
     mountView(ctx, replaced);
+    AIAE.a11y.prepareScrollRegions(document);
   }
   shell.render = function (ctx) {
     ctx = ctx || AIAE.ctx();
@@ -1073,7 +1076,7 @@
       renderBare(ctx, app);
     } else {
       ensureFrame(app, 'full');
-      if (!ctx.sys) { S.explorer = false; S.ask = false; }
+      if (!isSystemMode(ctx)) { S.explorer = false; S.ask = false; }
       setRegion('appbar', renderAppbar(ctx), false);
       setRegion('sidebar', renderSidebar(ctx), false);
       setRegion('sbcollapse', sidebarCollapseControl(), false);
@@ -1126,6 +1129,7 @@
     fitObserver.observe(head);
   }
   function afterRender(ctx) {
+    AIAE.a11y.prepareScrollRegions(document);
     fitTags();
     watchTags();
     if (S.ask && ctx.sys) {

@@ -1022,12 +1022,13 @@
     d.setAttribute('aria-labelledby', titleId);
     if (descId) d.setAttribute('aria-describedby', descId);
     if (opts.tour) d.setAttribute('data-tour', opts.tour);
+    var formTag = opts.form === false ? 'div' : 'form';
     var dismissible = opts.dismissible !== false;
     var maximizable = opts.maximizable !== false;
     var prim = opts.primary ? (typeof opts.primary === 'string' ? { label: opts.primary } : opts.primary) : null;
     var sec = opts.secondary ? (typeof opts.secondary === 'string' ? { label: opts.secondary } : opts.secondary) : null;
     var foot = (prim || sec || opts.footer) ? h`<div class="c-overlay__foot">${opts.footNote ? h`<span class="c-overlay__foot-note">${opts.footNote}</span>` : ''}${opts.footer || ''}${sec ? ui.button({ label: sec.label, variant: sec.variant || 'secondary', icon: sec.icon, action: 'overlay-resolve', data: { value: 'secondary' } }) : ''}${prim ? h`<button type="submit"${attrs({ class: cx('c-btn', 'c-btn--' + (prim.variant || (opts.tone === 'danger' ? 'danger' : 'primary'))), 'data-value': 'primary' })}>${prim.icon ? icon(prim.icon) : ''}<span class="c-btn__label">${prim.label}</span></button>` : ''}</div>` : '';
-    d.innerHTML = String(h`<div class="c-overlay__head">${opts.icon ? h`<span class="c-overlay__icon" data-tone="${opts.tone || 'info'}" aria-hidden="true">${icon(opts.icon)}</span>` : ''}<div class="c-overlay__headtext"><h2 class="c-overlay__title" id="${titleId}">${opts.title || ''}</h2>${opts.description ? h`<p class="c-overlay__desc" id="${descId}">${opts.description}</p>` : ''}</div><div class="c-overlay__controls">${maximizable ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon" data-action="overlay-maximize" data-handled="true" aria-label="Maximize" aria-pressed="false" title="Maximize">${icon('maximize', { size: 18 })}</button>` : ''}${dismissible ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon c-overlay__close" data-action="close-overlay" aria-label="Close" title="Close (Esc)">${icon('x', { size: 20 })}</button>` : ''}</div></div><form class="c-overlay__form" method="dialog" novalidate><div class="c-overlay__body">${opts.body || ''}</div>${foot}</form>`);
+    d.innerHTML = String(h`<div class="c-overlay__head">${opts.icon ? h`<span class="c-overlay__icon" data-tone="${opts.tone || 'info'}" aria-hidden="true">${icon(opts.icon)}</span>` : ''}<div class="c-overlay__headtext"><h2 class="c-overlay__title" id="${titleId}">${opts.title || ''}</h2>${opts.description ? h`<p class="c-overlay__desc" id="${descId}">${opts.description}</p>` : ''}</div><div class="c-overlay__controls">${maximizable ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon" data-action="overlay-maximize" data-handled="true" aria-label="Maximize" aria-pressed="false" title="Maximize">${icon('maximize', { size: 18 })}</button>` : ''}${dismissible ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon c-overlay__close" data-action="close-overlay" aria-label="Close" title="Close (Esc)">${icon('x', { size: 20 })}</button>` : ''}</div></div>${raw('<'+formTag+' class="c-overlay__form"'+(opts.form===false?'':' method="dialog" novalidate')+'>')}<div class="c-overlay__body">${opts.body || ''}</div>${foot}${raw('</'+formTag+'>')}`);
     var form = d.querySelector('.c-overlay__form');
     var entry = { el: d, kind: kind, opts: opts, closed: false, restore: AIAE.a11y ? AIAE.a11y.rememberFocus() : document.activeElement };
     function finish(value) {
@@ -1046,7 +1047,7 @@
     }
     entry.close = finish;
     function tryResolve(value) {
-      var data = formData(form);
+      var data = opts.form === false ? {} : formData(form);
       ui.modal.lastData = data;
       var cb = value === 'primary' ? opts.onPrimary : (value === 'secondary' ? opts.onSecondary : null);
       if (typeof cb === 'function') {
@@ -1057,7 +1058,7 @@
       }
       finish(opts.resolveData && value === 'primary' ? data : value);
     }
-    form.addEventListener('submit', function (ev) { ev.preventDefault(); ev.stopPropagation(); tryResolve('primary'); });
+    if (opts.form !== false) form.addEventListener('submit', function (ev) { ev.preventDefault(); ev.stopPropagation(); tryResolve('primary'); });
     d.addEventListener('click', function (ev) {
       var t = ev.target.closest('[data-action]');
       if (t && d.contains(t)) {
@@ -1079,6 +1080,7 @@
     overlayRoot().appendChild(d);
     try { d.showModal(); } catch (e) { d.setAttribute('open', ''); }
     stack.push(entry);
+    if (AIAE.a11y) AIAE.a11y.prepareScrollRegions(d);
     if (AIAE.a11y) entry.release = AIAE.a11y.trapFocus(d, { initial: initialFocus(d, opts) });
     requestAnimationFrame(function () { requestAnimationFrame(function () { d.classList.add('is-open'); }); });
     if (typeof opts.onOpen === 'function') { try { opts.onOpen(d); } catch (e) { console.error(e); } }

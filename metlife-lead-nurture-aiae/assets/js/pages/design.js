@@ -213,7 +213,7 @@
     var graph = AIAE.widgets.architecture.layout(archTab(ctx), C(ctx), ctx.sys, true);
     return h`<section class="architecture-modern" data-kind="${kind}" aria-label="Solution architecture">
       <nav class="architecture-modern-tabs" aria-label="Architecture type" data-tour="arch-tabs">${Object.keys(labels).map(function (key) { return h`<button type="button" data-action="arch-kind-view" data-kind="${key}" aria-pressed="${String(kind === key)}">${icon(key === 'system' ? 'systems' : key === 'infrastructure' ? 'cloud' : 'sparkles', {size:18})}<span>${labels[key]}</span></button>`; })}</nav>
-      <div class="architecture-modern-workspace"><header class="architecture-modern-heading" data-tour="design-page-intro"><div><h2>${labels[kind]}</h2><p>${descriptions[kind]}</p></div><div class="architecture-modern-tools">${v ? h`<span class="architecture-modern-version">Version ${v.id}</span>` : ''}${ui().button({label:'Full screen', action:'arch-fullscreen', icon:'maximize', size:'sm', variant:'tertiary'})}</div></header>
+      <div class="architecture-modern-workspace"><header class="architecture-modern-heading" data-tour="design-page-intro"><div><h2>${labels[kind]}</h2><p>${descriptions[kind]}</p></div><div class="architecture-modern-tools">${v ? h`<span class="architecture-modern-version">Version ${v.id}</span>` : ''}</div></header>
         <div class="p-design-canvas" data-p-canvas="${archTab(ctx)}" data-tour="arch-canvas"></div>
         <ul class="sr-only" aria-label="Component connections">${graph.edges.map(function (edge) { return h`<li>${graph.nodes.find(function (n) { return n.id === edge.source; }).title} → ${graph.nodes.find(function (n) { return n.id === edge.target; }).title}: ${edge.label}</li>`; })}</ul>
       </div>

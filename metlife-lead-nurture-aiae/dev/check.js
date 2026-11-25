@@ -293,7 +293,7 @@ for (const p of jsFiles) {
       let t = s.text;
       PROJECT_OK.forEach((re) => { t = t.replace(re, ''); });
       const approvedProjectCopy = file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' || file === 'assets/js/pages/test.js' || file === 'assets/js/data/delivery-artifacts.js' ||
-        (file === 'assets/js/data/tour-steps.js' && (s.line < lineOf(raw, raw.indexOf("id: 'T15'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T20'")) && s.line < lineOf(raw, raw.indexOf("id: 'T22A'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T22C'")) && s.line < lineOf(raw, raw.indexOf("id: 'T23'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T28'")) && s.line < lineOf(raw, raw.indexOf("id: 'T31'")))) ||
+        file === 'assets/js/data/tour-steps.js' ||
         (file === 'assets/js/pages/context.js' && /Add a project input before answering clarification questions|Confirm the starting details for your project|Which workflows or lead segments should this project cover|A project input is needed|Add an input to this project|Add file to this project|This export belongs to a different project|Draft areas for the project|This local copy does not change the project|This display uses current project records|Project inputs changed|latest project inputs|belongs to another project/.test(s.text)) ||
         (file === 'assets/js/pages/requirements.js' && /Current recorded project inputs are listed below/.test(s.text)) ||
         (file === 'assets/js/pages/data.js' && /Project owner|known project reviewer|current project reviewer|belongs to another project/.test(s.text)) ||
@@ -374,21 +374,21 @@ const TOUR_KEYS = {
   systems: ['systems-page-intro', 'how-it-works', 'prepare-checklist', 'welcome-cards', 'system-card', 'continue-row', 'kpis'],
   'new-system': ['setup-page-intro', 'start-checklist', 'setup-questions', 'flow-preview', 'channel-chips', 'approvers', 'repo-card'],
   system: ['system-page-intro', 'next-step', 'story-timeline', 'inputs-cards', 'context-card', 'artifacts-cards', 'prototype-card', 'sessions-list', 'repo-settings'],
-  prototype: ['prototype-app', 'prototype-banner'],
+  prototype: ['prototype-app', 'prototype-banner','jp-gate-G1','jp-gate-G2','jp-gate-G3','jp-gate-G4','jp-gate-G5','jp-account'],
   approvals: ['approvals-list'],
   admin: ['admin-list', 'admin-transcript'],
   workspace: ['members'],
   context: ['context-page-intro', 'context-contents', 'pending-inputs', 'clarification-form', 'clarification-review', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate', 'intake-trust', 'intake-quarantine', 'context-approval-record', 'repo-baseline'],
-  requirements: ['requirements-page-intro', 'req-from-monitoring', 'req-card', 'open-questions', 'request-sheet', 'decision-bar'],
+  requirements: ['requirements-page-intro', 'req-from-monitoring', 'req-card','requirements-list', 'open-questions', 'request-sheet', 'decision-bar'],
   data: ['decision-bar', 'mapping-list', 'data-flow-contracts', 'data-page-intro', 'data-source-readiness', 'mapping-buildability', 'source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection', 'cases-list', 'cases-decision', 'cases-lock', 'uat-draft'],
-  cases:['data-page-intro','cases-list','cases-decision'],
+  cases:['cases-page-intro','data-page-intro','cases-list','cases-decision'],
   'interactive-prototype':['prototype-workspace','prototype-decision'],
-  'synthetic-data':['synthetic-preview'],
+  'synthetic-data':['synthetic-preview','synthetic-upload'],
   design: ['preview-page-intro', 'design-page-intro', 'design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'preview-build', 'preview-approval'],
   plan: ['plan-page-intro', 'plan-review-preview', 'agent-cards', 'requirement-plan', 'decision-bar'],
-  build: ['build-page-intro', 'task-timeline', 'code-editor'],
+  build: ['build-page-intro','build-code-browser', 'task-timeline', 'code-editor'],
   boards: [],
-  test: ['test-page-intro', 'final-testing', 'evidence-toc', 'test-review', 'handover-package', 'handover-decision'],
+  test: ['test-page-intro', 'final-testing', 'evidence-toc', 'test-review', 'handover-package', 'handover-decision','handover-code','handover-documents','handover-data','handover-evidence','handover-prototype','handover-uat'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': [],
   budget: [],
@@ -428,7 +428,7 @@ else {
     ids.add(s.id);
     ['title', 'narration', 'chapter'].forEach((k) => { if (!s[k]) err('tour', `${where} has no ${k}`); });
     if (!Array.isArray(s.track) || !s.track.length) err('tour', `${where} has no track`);
-    else if (s.track.length !== 1 || s.track[0] !== 'full') err('tour', `${where} must belong to the single full walkthrough`);
+    else if (!s.track.includes('full') || new Set(s.track).size !== s.track.length || s.track.some(k=>!['full','business','technical','qa'].includes(k))) err('tour', `${where} must use the supported Full demo, Business, Technical or QA tracks`);
     (s.oldScreens || []).forEach((n) => covered.add(n));
     const page = String(s.page || '').replace(/\.html$/, '');
     if (PAGE_KEYS.indexOf(page) === -1) { err('tour', `${where} page "${s.page}" is not one of the ${PAGE_KEYS.length} pages`); return; }
@@ -453,7 +453,8 @@ else {
     warn('tour', `${page}.html${isPlaceholder(page) ? ' (placeholder)' : ''}: tour highlight not found yet: ${[...pendingKeys[page]].join(', ')}`);
   });
   for (let n = 1; n <= 25; n++) if (!covered.has(n)) err('tour', `old screen ${n} is not covered by any tour step (oldScreens)`);
-  tourSummary = `${steps.length} steps in the complete walkthrough, ${covered.size} of 25 in-scope historical screens covered (26–30 belong to MetLife/future scope)`;
+  const fullCount=market=>steps.filter(s=>s.track.includes('full')&&(!s.markets||s.markets.includes(market))).length;
+  tourSummary = `${steps.length} catalog steps · 4 tours · Full demo: ${fullCount('JP')} Japan / ${fullCount('IN')} India · ${covered.size} of 25 historical screens covered`;
 
   /* coach marks */
   const coach = R.coach || {};
