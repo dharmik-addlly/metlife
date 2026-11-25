@@ -1,10 +1,10 @@
-# MetLife AIAE Lead Nurturing — Prototype Clean Rebuild
+# MetLife AIAE Lead Management — Prototype Clean Rebuild
 
 > **Note (v2.1):** this is a historical design record. The stage list, order, gates and approvals have since changed to follow *AIAE Complete Delivery Lifecycle Flow v2.1*. For the current lifecycle see `docs/CONTRACT.md` §4.5.
 
 
 ## Context
-The current prototype (`C:\Users\Admin\Downloads\METLIFE_AIAE_UI_PROTOTYPE (3).html`, 660KB, ~5,130 lines) is a 30-screen "guided journey" (44 steps, 14 retired) layered on a legacy v1 app, with 5 style blocks (~1,450 lines of override CSS, 212 `!important`). The product owner's review and the Oct 2 2026 meeting found it does not read as a modern app or explain onboarding. A read-only audit of all 30 screens (8 agents) plus 3 independent design reviews (journey/messaging, implementation, visual system) produced the plan below. Outcome: a clean, modern, multi-page prototype that tells the AIAE story clearly — create a lead nurturing system → build context (checklist → AI analysis → one-by-one questions → AI-drafted documents) → requirements → visual data mapping → design → plan → build/test → user testing → hand over / go live → monitor → change — with every old screen redesigned at full fidelity.
+The current prototype (`C:\Users\Admin\Downloads\METLIFE_AIAE_UI_PROTOTYPE (3).html`, 660KB, ~5,130 lines) is a 30-screen "guided journey" (44 steps, 14 retired) layered on a legacy v1 app, with 5 style blocks (~1,450 lines of override CSS, 212 `!important`). The product owner's review and the Oct 2 2026 meeting found it does not read as a modern app or explain onboarding. A read-only audit of all 30 screens (8 agents) plus 3 independent design reviews (journey/messaging, implementation, visual system) produced the plan below. Outcome: a clean, modern, multi-page prototype that tells the AIAE story clearly — create a lead management system → build context (checklist → AI analysis → one-by-one questions → AI-drafted documents) → requirements → visual data mapping → design → plan → build/test → user testing → hand over / go live → monitor → change — with every old screen redesigned at full fidelity.
 
 ## Decisions (confirmed with user)
 - Clean rebuild (port content, not code) · Multi-page static prototype, shared CSS/JS, no build, opens by double-click (file://)
@@ -21,7 +21,7 @@ The current prototype (`C:\Users\Admin\Downloads\METLIFE_AIAE_UI_PROTOTYPE (3).h
 6. Retired-step redirects broke routes (screen 7 CTA loops to itself; UAT sign-off, handover, connect-live, change-release unreachable → nothing can go live).
 7. Approve enabled without prerequisites; regenerate/save silently wipes downstream approvals.
 8. Hard-coded screens contradict state (tests always 5/5, consent 78% vs 77.5%, v1/v2/v3 mismatch, TCPA/US numbers).
-9. Four names per screen; "Project" everywhere; generic "Reviewed Lead Nurturing Pilot".
+9. Four names per screen; "Project" everywhere; generic "Reviewed Lead Management Pilot".
 10. Architecture tabs at 10px, clipped `nowrap`, sticky overlap; tab state leaks into other screens.
 11. Scattered "local simulation" disclaimers, emoji UI, inline styles, 3 fonts, 5 blues.
 
@@ -33,14 +33,14 @@ Full spec: `docs/design/FEEDBACK_ROUND2.md`. Summary of what changed in the inve
 - **Explorer** = Your inputs · Created by AIAE (artifacts appear one by one) · Conversations. **No code anywhere before the first build.**
 - **S14 system#overview** → card-based **System home** (landing page): story timeline, Your inputs cards, Context package card, "Designed by AIAE" artifact cards, **HTML prototype card → "View prototype ↗" (new tab)**, Conversations list, Build & release (collapsed until plan approved).
 - **S22 design#prototype** → "Prototype & versions": version rail (v1, v2, v3), change-request chat that creates new versions, preview + "Open in new tab ↗", compare versions.
-- **New page `prototype.html`** (18th page, standalone, no shell): the generated lead nurturing app prototype for `?sys=&v=` (customer, advisor, manager screens; 日本語/English for Japan).
+- **New page `prototype.html`** (18th page, standalone, no shell): the generated lead management app prototype for `?sys=&v=` (customer, advisor, manager screens; 日本語/English for Japan).
 - **Chat sessions (`sys.sessions`) and AI artifacts (`sys.artifacts`)** are first-class and visible in the explorer and System home.
 - Pre-coding stages get the most design attention; the post-build flow is broadly accepted as planned.
 
 ## Target experience
 
 ### Shell (every signed-in page)
-- **App bar (48px):** MetLife mark + "AIAE Lead Nurturing" · workspace switcher (`Japan · Digital Sales` / `India · Digital Marketing`; a workspace = one region instance) · search · single **Demo environment** badge (the only disclaimer) · Approvals bell · Help (welcome tour, tips, glossary, reset demo) · avatar.
+- **App bar (48px):** MetLife mark + "AIAE Lead Management" · workspace switcher (`Japan · Digital Sales` / `India · Digital Marketing`; a workspace = one region instance) · search · single **Demo environment** badge (the only disclaimer) · Approvals bell · Help (welcome tour, tips, glossary, reset demo) · avatar.
 - **Sidebar, two modes:** workspace mode = Systems · Approvals · Monitoring · Workspace settings. System mode = "← All systems", mini system card with overall %, then the **vertical lifecycle rail**: Context · Requirements · Data · Design · Plan · Build · Test · User testing · Hand over (JP) / Go live (IN) · Monitor — each with % / "Needs you" / lock reason; current stage expands its sub-steps (the merged old screens). Collapses to a 56px icon rail ≤1279px.
 - **System header (56px):** descriptive name, market chip, channel/product chips, flow chip (popover with the full lead flow), stage % ring, Files (explorer) and Ask AIAE toggles.
 - **Explorer drawer** (Sources · AIAE documents · Decisions · Code) — collapsed by default; Code locked until Build. **Ask AIAE drawer** — stage-scoped, starts empty, never contains Approve. Max 3 regions visible.
@@ -48,14 +48,14 @@ Full spec: `docs/design/FEEDBACK_ROUND2.md`. Summary of what changed in the inve
 - First-time users: welcome cards + per-stage coach marks + Help "Getting started" checklist. Returning users: "Continue where you left off", "Since your last visit". Standard "What to check" block on every review page (meeting's "system check questions").
 
 ### Screen inventory (canonical; tour order; every row deep-linkable)
-Hero system: **Japan Newsletter Subscriber Nurture with Consultation Handoff** (workspace Japan · Digital Sales; sample persona Aiko Tanaka, Business Owner). Portfolio also seeds Japan Brochure & Seminar Follow-up, and India workspace systems: Young Professional & Life Event (Requirements), Web-to-Call & Face-to-Face Fast-Track (Build & test), Senior & Dormant Revival (Monitor, Hindi change pending).
+Hero system: **Japan Newsletter Subscriber Lead Management with Consultation Handoff** (workspace Japan · Digital Sales; sample persona Aiko Tanaka, Business Owner). Portfolio also seeds Japan Brochure & Seminar Follow-up, and India workspace systems: Young Professional & Life Event (Requirements), Web-to-Call & Face-to-Face Fast-Track (Build & test), Senior & Dormant Revival (Monitor, Hindi change pending).
 
 | ID | Page / view | Old | Title → primary CTA |
 |---|---|---|---|
-| S01 | index.html#sign-in (+ redirecting, no access, session expired) | 1 | Sign in to AIAE Lead Nurturing → **Sign in with MetLife SSO** |
+| S01 | index.html#sign-in (+ redirecting, no access, session expired) | 1 | Sign in to AIAE Lead Management → **Sign in with MetLife SSO** |
 | S02 | index.html#workspace | 1 | Choose a workspace → Open workspace |
-| S03 | systems.html#welcome (first-time) | 1 | Welcome to AIAE Lead Nurturing (4 cards) → Create a lead nurturing system |
-| S04 | systems.html | 2 | Lead nurturing systems — cards: descriptive name, market/journey/channel tags, mini flow strip, stage + %, next step; KPIs; filters; empty-with-templates; returning row → New lead nurturing system |
+| S03 | systems.html#welcome (first-time) | 1 | Welcome to AIAE Lead Management (4 cards) → Create a lead management system |
+| S04 | systems.html | 2 | Lead management systems — cards: descriptive name, market/journey/channel tags, mini flow strip, stage + %, next step; KPIs; filters; empty-with-templates; returning row → New lead management system |
 | S05–S08 | new-system.html#basics · #leads · #documents · #people | 3 | 5-step wizard: Basics (market shown from workspace, other market disabled with "switch workspace"; system type, journeys/prospect types, products, goal, auto-suggested name) · Leads, channels & handoff (live lead-flow preview; Japan LINE/SMS shown "Future") · **Starting documents guided checklist** (Required/Recommended/Optional, per-row Upload / Describe instead / Skip, "AIAE has started reading") · People & approvals (pre-filled) |
 | S09 | new-system.html#repository | 4 | Connect your code repository (Azure Repos; states idle/checking/connected/no access) → **Connect and start building context** |
 | S10 | context.html#analysis | 5 | AIAE is building your system's context — live per-file timeline (check → read → extract facts → cite → coverage → conflicts → questions) + checklist coverage → Answer AIAE's questions (12) |
@@ -89,13 +89,13 @@ Hero system: **Japan Newsletter Subscriber Nurture with Consultation Handoff** (
 - **Checklist (15 items):** BRD · journeys & segments · consent & contact rules · lead data field list (T_YEC_QUOTE_MST, T_CONSULT_REQ, T_SEMINAR_CONSULT_REQ) · lead sources · handoff rules · existing test cases (Required for JP: J-01–J-04) · approved templates · sample records · meeting notes · KPIs/baseline · product rules · data-flow diagrams · campaign code master · architecture standards. JP 7 Required / 4 Recommended / 4 Optional; Required items show gaps but never block.
 - **12 one-by-one questions:** goal confirmation → quiet-hours conflict (21:00 vs 20:00 JST, both sources quoted) → prospect types in v1 → missing/withdrawn OPT_IN → consent for consultation requests → follow-up count & timing → handoff score 80 → Salesforce handoff fields → identity matching → templates (optional) → 180-day dormancy (optional) → measures & baseline (optional).
 - **Fact status chips app-wide:** From document (citation) · Confirmed by you · Assumption (not approved) · Open question.
-- **Hero numbers (one `metrics` object, consistent everywhere):** 6 files, 38 facts, 1 conflict, 12 questions; 8 requirements, 24 scenarios; 12 files changed; 500 sample leads; 23/24 → fix → 24/24; funnel 1,240 → 930 opted in → 860 in nurture → 112 at score 80+ → 96 handed to advisors.
+- **Hero numbers (one `metrics` object, consistent everywhere):** 6 files, 38 facts, 1 conflict, 12 questions; 8 requirements, 24 scenarios; 12 files changed; 500 sample leads; 23/24 → fix → 24/24; funnel 1,240 → 930 opted in → 860 in lead management → 112 at score 80+ → 96 handed to advisors.
 
 ### Progress model
 Stage % = weighted checkpoints, gate = last 10% (a stage shows ≤90% until a named person approves). Overall % = Σ stage weight × stage % (Context 12, Requirements 8, Data 12, Design 12, Plan 8, Build 16, Test 12, User testing 12, Hand over/Go live 8). Monitor shows health, not %. Request-changes drops dependent stages to "Needs redo" with an explaining banner.
 
 ### Messaging rules
-Product "AIAE Lead Nurturing" (expanded once: AI-first Adaptive Engineering). Objects: lead nurturing system (never project), workspace, stage, approval, version ("Version 1"), sample data, test sandbox, suggestion. Banned → replacement: telemetry → monitoring; local simulation/synthetic → sample data; UAT → user testing; intent/propensity → priority score (rule-based); regenerate → ask AIAE to redo; revision/working v1 → Version 1. AI speaks as "I", single persona, no emoji, no fake user turns. Times carry JST/IST; laws never stated as fact ("confirm with Compliance"); unconfirmed rules marked "(proposed)". Japan = email via Adobe Campaign only (LINE/SMS "Future"); India WhatsApp = template messages only. No TCPA, US numbers, cross-sell/bancassurance/ULIP/chatbots, ML wording.
+Product "AIAE Lead Management" (expanded once: AI-first Adaptive Engineering). Objects: lead management system (never project), workspace, stage, approval, version ("Version 1"), sample data, test sandbox, suggestion. Banned → replacement: telemetry → monitoring; local simulation/synthetic → sample data; UAT → user testing; intent/propensity → priority score (rule-based); regenerate → ask AIAE to redo; revision/working v1 → Version 1. AI speaks as "I", single persona, no emoji, no fake user turns. Times carry JST/IST; laws never stated as fact ("confirm with Compliance"); unconfirmed rules marked "(proposed)". Japan = email via Adobe Campaign only (LINE/SMS "Future"); India WhatsApp = template messages only. No TCPA, US numbers, cross-sell/bancassurance/ULIP/chatbots, ML wording.
 
 ### Visual system
 Colour rule: **AI proposes (violet) · People decide (blue) · Approved (green)**. Interactive primary `#0061A0`; MetLife `#0090DA`/`#A4CE4E` as accents only; navy-tinted neutrals; semantic tones; validated flow-stage ramp and chart series. System font stack (Segoe UI Variable → system-ui, plus Japanese/Devanagari/Tamil fallbacks; no network). Type 12–48px, minimum 12px, weights 400/500/600. 4px spacing, radii 4–16, 5 elevation levels, z-index scale, reduced-motion support. CSS `@layer tokens, base, components, diagram, shell, pages, utilities`; no `!important`, no inline styles (except custom properties), inline-SVG icon sprite injected by JS, no emoji. Widths: reading 760, forms 720+320 aside, dashboards 1280, canvases full-bleed. Breakpoints 1440/1280/1024/768.
@@ -124,7 +124,7 @@ Colour rule: **AI proposes (violet) · People decide (blue) · Approved (green)*
 - `node dev/check.js` (static): all manifest/CSS/href targets exist; no `import/export/type=module/fetch`/CDN; no `!important`, no `style="` except custom props; emoji/glyph ban; denylist (TCPA, 555-01, propensity, XGBoost, Korea, Singapore, "Local simulation", "Project" in UI strings); every tour step's view and `data-tour` target exists.
 - `preview_start aiae-v2` → for every tour step at 1440×900 and 1024×768: navigate → `AIAE.selftest()` (JS errors, dead controls, bad links, missing tour targets, horizontal overflow, external requests) → console errors → screenshot (Short-track steps); `dev/tests.html` and `dev/styleguide.html` with zero failures; network shows only local assets.
 - Flow checks: free walk sign-in → monitoring using only primary CTAs; blocked approve shows reasons; edit an approved requirement → dialog lists Design/Plan approvals, rail shows "Needs redo", upstream untouched; suggestion → change keeps Version 1 running; cancel/reload a running job; Reset demo; `?nostore=1|2` walks keep state; first-time vs returning.
-- PO checklist (each must visibly pass): SSO sign-in · "Lead nurturing systems" with tags & flow · no code on opening a system · lead-nurturing-specific create with uploads · context being built after repo connect · explorer collapsed, chat centre · questions one by one · checklist before chat · AI-drafted documents stage · clear requirements approval · visual multi-source mapping · architecture tabs visible and working · plain plan messaging · % progress · first-time vs returning.
+- PO checklist (each must visibly pass): SSO sign-in · "Lead management systems" with tags & flow · no code on opening a system · lead-management-specific create with uploads · context being built after repo connect · explorer collapsed, chat centre · questions one by one · checklist before chat · AI-drafted documents stage · clear requirements approval · visual multi-source mapping · architecture tabs visible and working · plain plan messaging · % progress · first-time vs returning.
 - file://: try opening `index.html` via file URL in the browser pane; if blocked, rely on static guarantees and ask the user to double-click `index.html` once to confirm.
 
 ## Out of scope

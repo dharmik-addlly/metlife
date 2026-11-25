@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing - Acceptance: people decide whether the tested POC is accepted, deferred or rejected, with their reasons.
+/* AIAE Lead Management - Acceptance: people decide whether the tested POC is accepted, deferred or rejected, with their reasons.
  * Only a person closes tickets; accepting the POC is that decision. */
 (function () {
   'use strict';

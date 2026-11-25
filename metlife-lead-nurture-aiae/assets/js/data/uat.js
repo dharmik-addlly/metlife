@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/uat.js. Owner: package B6.
+/* AIAE Lead Management — data/uat.js. Owner: package B6.
  * User testing stage: content (Japan hero + India library), the sys.uat slice, checkpoint hooks, simulated jobs
  * (uat.deploy, uat.fix) and AIAE.uatLib helpers shared with pages/uat.js. Registration helpers only, no DOM. */
 (function () {
@@ -7,13 +7,13 @@
 
   AIAE.defineContent('jp-newsletter', 'uat', {
     protoVersion: 2,
-    features: ['Sign-up capture', 'Opt-in check', 'Journey routing', 'Email nurture (Adobe Campaign)', 'Priority score (rule-based)', 'Advisor handoff'],
+    features: ['Sign-up capture', 'Opt-in check', 'Journey routing', 'Email lead management (Adobe Campaign)', 'Priority score (rule-based)', 'Advisor handoff'],
     scenarios: [
-      { id: 'UAT-01', req: 'REQ-01', title: 'J-01 Email newsletter subscriber journey', role: 'uatBiz', screen: 'signup', expected: 'Sign-up captured, duplicate merged, routed to Email newsletter subscriber journey.', observed: 'Sign-up recorded as 佐藤 結衣, welcome email visible in nurture timeline.', steps: ['Sign up for the newsletter as 佐藤 結衣 with opt-in ticked', 'Check the welcome email in the nurture timeline', 'Confirm the journey shows "Email newsletter subscriber"'] },
+      { id: 'UAT-01', req: 'REQ-01', title: 'J-01 Email newsletter subscriber journey', role: 'uatBiz', screen: 'signup', expected: 'Sign-up captured, duplicate merged, routed to Email newsletter subscriber journey.', observed: 'Sign-up recorded as 佐藤 結衣, welcome email visible in lead management timeline.', steps: ['Sign up for the newsletter as 佐藤 結衣 with opt-in ticked', 'Check the welcome email in the lead management timeline', 'Confirm the journey shows "Email newsletter subscriber"'] },
       { id: 'UAT-02', req: 'REQ-04', title: 'J-02 Brochure requester journey', role: 'uatBiz', screen: 'lead-queue', expected: 'Quiet hours 21:00–08:00 JST respected; at most 3 brochure follow-up emails.', observed: 'Brochure follow-ups queued for 08:30 JST send; 0 emails sent during quiet hours.', steps: ['Open 田中 健 in the lead queue', 'Check the brochure follow-up emails and their timing', 'Confirm no email is planned between 21:00 and 08:00 JST'] },
       { id: 'UAT-03', req: 'REQ-08', title: 'J-03 OLB applicant journey', role: 'uatTech', screen: 'nurture-timeline', expected: 'OLB applicant journey decisions match deployed Japan POC with rules and version.', observed: 'POC rule parity confirmed; all decision trace logs verified.', steps: ['Open an OLB applicant', 'Check the follow-up count never goes above 3', 'Confirm each decision shows its rule and version'] },
       { id: 'UAT-04', req: 'REQ-03', title: 'J-04 Seminar applicant journey', role: 'uatTech', screen: 'lead-profile', expected: 'Seminar applicant routed to seminar journey with timing reminders.', observed: 'Routed to seminar journey; reminder email scheduled 2 days before event.', steps: ['Open 鈴木 美咲, a seminar applicant', 'Check the seminar journey and reminder', 'Confirm the result matches the deployed Japan POC'] },
-      { id: 'UAT-05', req: 'REQ-02', title: 'An opted-out lead gets no email', role: 'uatBiz', screen: 'preferences', expected: 'Withdrawing opt-in on email preferences stops all emails immediately.', observed: 'Pending verification in live test app.', steps: ['Withdraw opt-in on the email preferences screen', 'Check the nurture timeline shows every email stopped', 'Confirm the decision log names the opt-in rule'] },
+      { id: 'UAT-05', req: 'REQ-02', title: 'An opted-out lead gets no email', role: 'uatBiz', screen: 'preferences', expected: 'Withdrawing opt-in on email preferences stops all emails immediately.', observed: 'Pending verification in live test app.', steps: ['Withdraw opt-in on the email preferences screen', 'Check the lead management timeline shows every email stopped', 'Confirm the decision log names the opt-in rule'] },
       { id: 'UAT-06', req: 'REQ-06', title: 'Advisor handoff summary is complete', role: 'uatTech', screen: 'handoff', expected: 'Advisor handoff summary has all 8 fields with YYYY/MM/DD dates.', observed: 'Dates read MM/DD (10/02) on lead profile instead of YYYY/MM/DD (2026/10/02).', failObserved: 'Dates read MM/DD instead of YYYY/MM/DD.', steps: ['Open a lead at priority 80+', 'Check the handoff summary has all 8 fields', 'Confirm dates read YYYY/MM/DD on the lead profile'] }
     ],
     atTesting: { 'UAT-01': 'passed', 'UAT-02': 'passed', 'UAT-03': 'passed', 'UAT-04': 'passed', 'UAT-05': 'not-started', 'UAT-06': 'failed' },
@@ -24,7 +24,7 @@
     },
     screenGroups: [
       { label: 'Customer', flow: 'Capture and consent', screens: [{ id: 'signup', label: 'Newsletter & quote sign-up' }, { id: 'preferences', label: 'Email preferences & consent' }, { id: 'thanks', label: 'Thank you' }] },
-      { label: 'Advisor', flow: 'Priority and handoff', screens: [{ id: 'advisor-signin', label: 'Sign in with MetLife SSO' }, { id: 'lead-queue', label: 'Lead queue' }, { id: 'lead-profile', label: 'Lead profile' }, { id: 'nurture-timeline', label: 'Nurture timeline' }, { id: 'handoff', label: 'Handoff' }] },
+      { label: 'Advisor', flow: 'Priority and handoff', screens: [{ id: 'advisor-signin', label: 'Sign in with MetLife SSO' }, { id: 'lead-queue', label: 'Lead queue' }, { id: 'lead-profile', label: 'Lead profile' }, { id: 'nurture-timeline', label: 'Lead Management timeline' }, { id: 'handoff', label: 'Handoff' }] },
       { label: 'Manager', flow: 'Results', screens: [{ id: 'campaign-dashboard', label: 'Campaign dashboard' }] }
     ],
     expiryDays: 14

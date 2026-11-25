@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/test-reference.js. Page 19: read-only SAMPLE test outcomes for the client walkthrough.
+/* AIAE Lead Management — data/test-reference.js. Page 19: read-only SAMPLE test outcomes for the client walkthrough.
  * Builds on the approved Plan/Requirements case records (IDs, steps and expected results are copied, never edited).
  * Nothing here writes to a project, creates saved evidence or approves a gate; it is only read by the reference Test view.
  * Data file rule: registration helpers only, no DOM. */

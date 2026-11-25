@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/test.js. Owner: package B6.
+/* AIAE Lead Management — pages/test.js. Owner: package B6.
  * Test stage (S31–S34): running · results · evidence. Failed-scenario decisions stay inside Results.
  * test.run / test.fix / test.evidence. Every number on screen is derived from that state. */
 (function () {
@@ -895,7 +895,7 @@
         </div>
         <div class="u-pkg-actions">
           ${sys.gates.uatRelease.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-          ${sys.gates.uatRelease.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="test-approve-evidence">${icon('check', { size: 16 })}<span>Approve &amp; Release to User Testing</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('uat', { sys: sys.id, view: 'testing' })}"><span>Go to User Testing</span>${icon('arrow-right', { size: 14 })}</a>`}
+          ${sys.gates.uatRelease.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="test-approve-evidence">${icon('check', { size: 16 })}<span>Approve</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('uat', { sys: sys.id, view: 'testing' })}"><span>Go to User Testing</span>${icon('arrow-right', { size: 14 })}</a>`}
         </div>
       </footer>
     </article>`;
@@ -1124,10 +1124,10 @@
   function refCaseById(m, id) { return m.cases.filter(function (x) { return x.id === id; })[0] || null; }
   function refScenario(m, id) { return m.scenarios.filter(function (s) { return s.id === id; })[0] || null; }
   function refReqTitle(m, id) { var r = m.requirements.filter(function (x) { return x.id === id; })[0]; return r ? r.title : id; }
-  /* The handover link: once final testing is done and the evidence report is ready, this same report page offers a link to hand over.
+  /* The evidence report links to the Handover tab in the same lifecycle stage.
    * It opens this report for the exact candidate (with its open items); no separate Hand over screen exists. */
   function handoverUrl(ctx) {
-    var rel = ctx.nav.href('test', { sys: ctx.sys.id, view: 'evidence' });
+    var rel = ctx.nav.href('test', { sys: ctx.sys.id, view: 'handover' });
     try { return new URL(rel, window.location.href).href; } catch (e) { return rel; }
   }
   function handoverPanel(ctx, o) {
@@ -1138,7 +1138,7 @@
     var pill = o.reference ? sPill('unrun', 'Sample evidence · not executed') : (o.approved ? sPill('passed', 'Evidence approved') : sPill('blocked', 'Approval pending'));
     return h`<section class="t19-handoverlink" data-tour="test-handoff" aria-labelledby="t19-hl-h">
       <header class="t19-handoverlink__head"><div><span class="t19-kicker">HANDOVER</span><h3 id="t19-hl-h">Hand over to MetLife</h3>
-        <p>${o.reference ? 'This sample link illustrates a handover of the candidate, evidence and known limitations. No actual tests ran and no approval is recorded. MetLife carries out its own SIT, QA and UAT.' : "Final testing is done and the evidence report is ready. Share this link with MetLife: it opens this report for the exact tested candidate, with its open items. AIAE's work ends here; MetLife then runs its own SIT, QA and UAT."}</p></div>${pill}</header>
+        <p>${o.reference ? 'This sample link illustrates a handover of the candidate, evidence and known limitations. No actual tests ran and no approval is recorded. MetLife carries out its own SIT, QA and UAT.' : "Review the handover pack and Business UAT sheet for this tested candidate in the Handover tab. Approve the current evidence and delivery pack to complete Application Testing & Handover. MetLife then runs its own SIT, QA and UAT."}</p></div>${pill}</header>
       <div class="t19-linkrow"><label class="sr-only" for="t19-hl-input">Handover link</label><input id="t19-hl-input" class="c-input" type="text" readonly value="${url}" data-handover-link>
         <button type="button" class="c-btn c-btn--primary" data-action="test-select-handover-link">${icon('link', { size: 15 })}<span>Copy link</span></button>
         <a class="c-btn c-btn--secondary" href="${url}">${icon('external', { size: 14 })}<span>Open link</span></a></div>
@@ -1521,7 +1521,7 @@
   }
   function downloadText(ctx) {
     var sys = ctx.sys, c = C(ctx), s = st(ctx), last = T.lastRun(sys);
-    var lines = ['AIAE Lead Nurturing · Evidence report · Version ' + ((s.evidence && s.evidence.version) || 1), sys.name, 'Sample data only. Nothing connects to MetLife systems or customers.', ''];
+    var lines = ['AIAE Lead Management · Evidence report · Version ' + ((s.evidence && s.evidence.version) || 1), sys.name, 'Sample data only. Nothing connects to MetLife systems or customers.', ''];
     if (last) {
       var totalCases = last.totalCases || (last.total * caseTypeCount());
       var passedCases = last.passedCases || (last.passed * caseTypeCount() - (last.failed.length ? 1 : 0));
@@ -1603,35 +1603,7 @@
         return true;
       });
     },
-    'test-approve-evidence': function (ctx, el) {
-      return ui().withApprovalLock(ctx, 'uatRelease', function () {
-        var R = ui();
-        commitSys(ctx, 'Approve test release', function (sys) {
-          var by = ctx.user ? ctx.user.id : 'priya';
-          if (ctx.lifecycle.approveAsPersonas) {
-            ctx.lifecycle.approveAsPersonas(sys, 'uatRelease');
-          } else {
-            ctx.lifecycle.approve(sys, 'uatRelease', { by: by, role: 'businessOwner', comment: 'Approved evidence report.' });
-          }
-          var a = ctx.lifecycle.artifact(sys, 'art-evidence-report');
-          if (a) {
-            a.status = 'approved';
-            a.approvedBy = (sys.gates && sys.gates.uatRelease && sys.gates.uatRelease.approvedBy) || by;
-            a.approvedAt = Date.now();
-          }
-        });
-        R.toast({
-          tone: 'success',
-          title: 'Evidence report approved',
-          text: 'Test release approved. Preparing the user testing system...'
-        });
-        if (ctx.jobs && ctx.jobs.defined('uat.deploy')) {
-          ctx.jobs.start(ctx.sys.id, 'uat.deploy');
-        }
-        if (typeof ctx.rerender === 'function') ctx.rerender();
-        return true;
-      });
-    },
+    'test-approve-evidence':function(ctx){return ui().approveGate(ctx,'uatRelease');},
     'gate-approve': function (ctx, el) {
       var gk = (el && el.getAttribute && el.getAttribute('data-gate')) || 'uatRelease';
       if (gk === 'uatRelease') {
@@ -1667,25 +1639,7 @@
         'Preserve original opt-in timestamps'
       ];
 
-      if (AIAE.shell && AIAE.shell.openAsk) {
-        AIAE.shell.openAsk(true, {
-          mode: 'request-changes',
-          stage: 'test',
-          title: 'Ask for a different fix',
-          topic: topic,
-          placeholder: placeholder,
-          initialMessage: initialMsg,
-          chips: chips
-        });
-      } else {
-        ui().requestChangesSheet(ctx, 'uatRelease', {
-          title: 'Ask for a different fix',
-          topic: topic,
-          placeholder: placeholder,
-          initialMessage: initialMsg,
-          chips: chips
-        });
-      }
+      ui().requestChangesSheet(ctx,'uatRelease',{stage:'test',title:'Ask for a different fix',topic:topic,targetId:issId,version:fixOpt,placeholder:placeholder,initialMessage:initialMsg,chips:chips});
     },
     'test-issue-accept': function (ctx) {
       ui().modal.open({
@@ -1707,43 +1661,8 @@
         }
       });
     },
-    'test-request-changes': function (ctx) {
-      var s = st(ctx);
-      var curV = (s.evidence && s.evidence.version) || (ctx.sys.revision && ctx.sys.revision.working) || 1;
-      var isRunning = ctx.view === 'running';
-      var topic = isRunning ? ('Testing workspace · Version ' + curV) : ('Evidence report · Version ' + curV);
-      var title = isRunning ? 'Request changes on Test Results' : 'Request changes on Evidence Report';
-      var placeholder = isRunning ? 'Describe what needs to change in the test scenarios or results…' : 'Describe what needs to change in the evidence report or test results…';
-      var initialMsg = isRunning ?
-        'What changes would you like to request for the test scenarios or execution before generating the Evidence report? Describe any scenario, test case, safety rule, or threshold to adjust below.' :
-        'What changes or additional evidence would you like before approving the release to User Testing? Describe any scenario, test case, safety rule, or threshold to adjust below.';
-      var chips = [
-        'Request additional boundary case checks',
-        'Verify quiet hours contact window again',
-        'Re-check language preference fallback',
-        'Request another test run on fresh sample leads'
-      ];
-      if (AIAE.shell && AIAE.shell.openAsk) {
-        AIAE.shell.openAsk(true, {
-          mode: 'request-changes',
-          gate: 'uatRelease',
-          stage: 'test',
-          title: title,
-          topic: topic,
-          placeholder: placeholder,
-          initialMessage: initialMsg,
-          chips: chips
-        });
-      } else {
-        ui().requestChangesSheet(ctx, 'uatRelease', {
-          title: title,
-          topic: topic,
-          placeholder: placeholder,
-          initialMessage: initialMsg,
-          chips: chips
-        });
-      }
-    }
+    'test-request-changes':function(ctx){var s=st(ctx);ui().requestChangesSheet(ctx,'uatRelease',{topic:ctx.view==='running'?'Application regression':'Test evidence',version:s.evidence&&s.evidence.version||ctx.sys.revision.working});}
+
   };
 
   /* Job completion: toast and move on in place. */
@@ -1790,9 +1709,14 @@
         subtitle: function () { return isRef() ? 'Sample evidence, independent review and open items, then the handover link.' : 'Everything approvers need before user testing: requirement coverage, results, failed scenarios and fixes for the exact version tested.'; },
         status: function (ctx) { if (isRef()) return ctx.view === 'evidence' ? 'current' : 'available'; return ctx.sys.gates.uatRelease.status === 'approved' ? 'done' : (evidenceReady(st(ctx)) ? 'current' : 'available'); },
         render: function (ctx) { return isRef() ? refEvidence(ctx) : renderEvidence(ctx); }
+      },
+      handover: {
+        title: 'Handover pack & UAT sheet', header: false, compactHead: false,
+        status: function (ctx) { return AIAE.workflow.currentHandoverApproval(ctx.sys) ? 'done' : AIAE.workflow.handoverReady(ctx.sys) ? 'current' : 'available'; },
+        render: AIAE.handoverView.render
       }
     },
     defaultView: function (ctx) { return ctx.nav.bestView(ctx.sys, 'test'); },
-    actions: actions
+    actions: Object.assign({}, actions, AIAE.handoverView.actions)
   });
 })();

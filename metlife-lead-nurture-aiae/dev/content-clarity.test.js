@@ -46,7 +46,7 @@ test('Understanding is a detailed readable summary before the Context Package', 
   assert.equal(result.title, 'Understanding');
   assert.ok(result.paragraphs >= 4);
   assert.equal(result.packageDocs, 0);
-  assert.deepEqual(result.actions, ['Request changes', 'Create Context Package']);
+  assert.deepEqual(result.actions, ['Request changes', 'Approve']);
   assert.doesNotMatch(result.body, /Answer remaining questions/);
   assert.doesNotMatch(result.body, /Requirements draft|Data mapping draft/);
 });

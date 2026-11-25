@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — chat.js. Owner: package A2.
+/* AIAE Lead Management — chat.js. Owner: package A2.
  * AIAE.chat — single "AIAE" persona, stage-scoped threads. Chat never renders approve buttons; it can link to the gate.
  *   thread(ctx, {stageKey, messages, emptyTitle, emptyBody, chips, chipAction, typing, tour})  → SafeHTML
  *   message(ctx, msg)                                    → SafeHTML (one message; Message = {id, at, role, text, card?, cards?, chips?, links?, status?})
@@ -201,7 +201,7 @@
       <button type="button" class="c-link-btn c-history-detail__back" data-history-back>${icon('arrow-left', { size: 15 })}<span>All conversations</span></button>
       <div class="c-history-detail__head"><div><h3 class="c-history-detail__title">${thread.title}</h3><p>${chat.historyLabel(ctx, thread.stage)} · ${U.plural(thread.messages.length, 'message')}</p></div></div>
       <div class="c-history-transcript" role="log" aria-label="${thread.title}">${thread.messages.map(function (message) {
-        return chat.message(ctx, { id: message.id, role: message.role, text: message.text || (toArr(message.attachments).length ? '' : 'Artifact shared'), attachments: message.attachments, at: message.at });
+        return chat.message(ctx, { id: message.id, role: message.role, text: message.text || (toArr(message.attachments).length ? '' : 'Artifact shared'), attachments: message.attachments, at: message.at, kind: message.kind, document: message.document });
       })}</div>
     </section>`;
   }
@@ -211,7 +211,7 @@
       var heading = m.stage !== lastStage;
       lastStage = m.stage;
       // Historical messages have no actionable cards, retries or suggested answers.
-      return h`<section class="c-history-entry" data-stage="${m.stage}" data-pair="${m.pair || m.id}">${heading ? h`<h3>${chat.historyLabel(ctx, m.stage)}</h3>` : ''}${chat.message(ctx, { id: m.id, role: m.role, text: m.text || (toArr(m.attachments).length ? '' : 'Artifact shared'), attachments: m.attachments, at: m.at })}</section>`;
+      return h`<section class="c-history-entry" data-stage="${m.stage}" data-pair="${m.pair || m.id}">${heading ? h`<h3>${chat.historyLabel(ctx, m.stage)}</h3>` : ''}${chat.message(ctx, { id: m.id, role: m.role, text: m.text || (toArr(m.attachments).length ? '' : 'Artifact shared'), attachments: m.attachments, at: m.at, kind: m.kind, document: m.document })}</section>`;
     })}</div>`;
   };
   chat.openHistory = function (ctx) {
@@ -318,6 +318,10 @@
   chat.defineCard('question', function (ctx, ref) { return ref && typeof ref === 'object' ? ui.questionCard(ref) : ''; });
   chat.defineCard('status', function (ctx, ref) { return ref && typeof ref === 'object' ? ui.banner(ref) : ''; });
 
+  chat.documentMeta = function (ctx, doc) {
+    return [doc.stage ? stageLabel(ctx, doc.stage) : '', doc.version ? 'Version ' + doc.version : ''].filter(Boolean).join(' · ');
+  };
+
   chat.message = function (ctx, msg, o) {
     o = o || {};
     msg = msg || {};
@@ -328,7 +332,7 @@
     if (role === 'user') {
       var failed = msg.status === 'failed';
       var attachments = toArr(msg.attachments);
-      return h`<div class="${cx('c-msg', 'c-msg--user', failed && 'is-failed')}"${U.raw(msg.id ? ' data-msg="' + esc(msg.id) + '"' : '')}><span class="sr-only">You said:</span>${msg.text ? h`<div class="c-msg__bubble">${msg.text}</div>` : ''}${attachments.length ? h`<div class="c-msg__attachments" aria-label="Attached documents">${attachments.map(function (file) { return h`<span class="c-msg__attachment" title="${file.name}">${icon(ui.fileIcon ? ui.fileIcon(file.name) : 'file', { size: 14 })}<span>${file.name}</span></span>`; })}</div>` : ''}${failed ? h`<button type="button" class="c-msg__retry c-link-btn" data-action="chat-retry" data-msg="${msg.id || ''}">${icon('refresh', { size: 14 })}Not sent. Try again</button>` : (msg.status === 'sending' ? h`<span class="c-msg__time">Sending…</span>` : timeTag(msg.at, ctx))}</div>`;
+      return h`<div class="${cx('c-msg', 'c-msg--user', failed && 'is-failed')}"${U.raw(msg.id ? ' data-msg="' + esc(msg.id) + '"' : '')}><span class="sr-only">You said:</span>${msg.text ? h`<div class="c-msg__bubble">${msg.kind === 'change-request' && msg.document ? h`<a class="c-msg__document" href="${msg.document.href}"><small>Change request · ${chat.documentMeta(ctx,msg.document)}</small><strong>${msg.document.title}${icon('arrow-up-right',{size:14})}</strong></a>` : ''}${msg.text}</div>` : ''}${attachments.length ? h`<div class="c-msg__attachments" aria-label="Attached documents">${attachments.map(function (file) { return h`<span class="c-msg__attachment" title="${file.name}">${icon(ui.fileIcon ? ui.fileIcon(file.name) : 'file', { size: 14 })}<span>${file.name}</span></span>`; })}</div>` : ''}${failed ? h`<button type="button" class="c-msg__retry c-link-btn" data-action="chat-retry" data-msg="${msg.id || ''}">${icon('refresh', { size: 14 })}Not sent. Try again</button>` : (msg.status === 'sending' ? h`<span class="c-msg__time">Sending…</span>` : timeTag(msg.at, ctx))}</div>`;
     }
     var cards = toArr(msg.cards).concat(msg.card ? [msg.card] : []);
     var links = safeLinks(msg.links || (msg.link ? [msg.link] : []));

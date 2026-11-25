@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/assistant.js. Owner: package A3 (Workflow C may refine wording).
+/* AIAE Lead Management — data/assistant.js. Owner: package A3 (Workflow C may refine wording).
  * Ask AIAE content per stage (chat.js reads it; the shell's Ask AIAE drawer and page chats use it):
  *   { <stageKey>: { greeting: fn(ctx) → text (derived from state, never stored), chips: [3–4 questions], intents: [{keywords, reply}] },
  *     common: { intents } }
@@ -47,7 +47,7 @@
   function greet(stageKey, body) {
     return function (ctx) {
       var s = sys(ctx);
-      if (!s) return 'Hi, I\'m AIAE. Open a lead nurturing system and I can answer questions about it.';
+      if (!s) return 'Hi, I\'m AIAE. Open a lead management system and I can answer questions about it.';
       var i = info(ctx, stageKey);
       if (i && i.status === 'locked') {
         return 'This stage is locked for now. ' + ((i.blockers && i.blockers[0]) || '') + ' I can explain what happens here and what you will need to check.';
@@ -66,7 +66,7 @@
       keywords: ['what next', 'what\'s next', 'next step', 'what should i do', 'what do i do', 'where do i start'],
       reply: function (ctx) {
         var n = next(ctx);
-        if (!n) return 'Open a lead nurturing system and I can tell you the next step.';
+        if (!n) return 'Open a lead management system and I can tell you the next step.';
         return { text: 'Your next step for {system}: ' + n.label + '. ' + (n.humanOwned ? 'A person owns this step' + (n.ownerRoleLabel ? ' (' + n.ownerRoleLabel + ')' : '') + '.' : 'AIAE can do this step.'), links: nextLink(ctx) ? [nextLink(ctx)] : [] };
       }
     },
@@ -84,7 +84,7 @@
       keywords: ['progress', 'how far', 'percent', '% ', 'complete', 'how long'],
       reply: function (ctx) {
         var s = sys(ctx);
-        if (!s) return 'Open a lead nurturing system to see its progress.';
+        if (!s) return 'Open a lead management system to see its progress.';
         var key = ctx.stage;
         var i = key && key !== 'monitor' ? info(ctx, key) : null;
         var stagePart = i && typeof i.pct === 'number' ? label(ctx, key) + ' is at ' + i.pct + '%. ' : '';
@@ -243,7 +243,7 @@
 
     data: {
       greeting: greet('data', function (ctx, i, done) {
-        if (done) return 'Next, I design the system: the architecture and a clickable prototype.';
+        if (done) return 'Next is Solution Design: system, infrastructure and AI architecture.';
         return 'This stage shows where your lead data comes from and how each field reaches the new system. Dashed lines are my suggestions; you confirm them. Ask me about any source, field or conflict.';
       }),
       chips: ['Why are some lines dashed?', 'What is the gender conflict?', 'Which data really exists?', 'What does the Data Owner check?'],
@@ -258,9 +258,9 @@
     design: {
       greeting: greet('design', function (ctx, i, done) {
         var s = sys(ctx), cp = (s && s.checkpoint) || '';
-        if (done) return 'Next, I turn the approved design into a build plan that links to the locked test cases.';
-        if (cp === 'design.ready' || cp === 'data.approved') return 'Design runs two agents at the same time: one draws the architecture, the other builds a clickable HTML prototype, both from your approved requirements and data design.';
-        return 'The architecture and the prototype are ready to review. You can ask for prototype changes in plain words, and each change becomes a new version.';
+        if (done) return 'Next, I prepare Test Cases for review against the approved architecture.';
+        if (cp === 'design.ready' || cp === 'data.approved') return 'Solution Design prepares system, infrastructure and AI architecture from approved Requirements and Data Design. Test Cases and the Interactive Prototype have separate stages after architecture approval.';
+        return 'Review the system, infrastructure and AI architecture and requirement coverage before approving this version.';
       }),
       chips: ['What does each architecture view show?', 'How do I ask for a prototype change?', 'What does the coverage grid check?', 'Who reviews the design?'],
       intents: [
@@ -270,6 +270,21 @@
       ]
     },
 
+    cases: {
+      greeting:greet('cases',function(){return 'Review the scenarios, inputs and expected outcomes against the approved architecture. The assigned reviewer approves this case-set version before the Interactive Prototype.';}),
+      chips:['What comes next?','What is locked after approval?'],
+      intents:[{keywords:['next'],reply:'Interactive Prototype follows approved Test Cases. Synthetic Test Data follows the prototype, before Implementation Planning.'},{keywords:['lock','approval'],reply:'Approval preserves expected outcomes for this exact case set. Corrections create a new version with renewed review.'}]
+    },
+    prototype:{
+      greeting:greet('prototype',function(){return 'Explore the connected screens, request changes and approve the current prototype. Synthetic Test Data comes next.';}),
+      chips:['What comes next?','How do I request changes?'],
+      intents:[{keywords:['next'],reply:'Generate or upload Synthetic Test Data based on the approved ER diagram, preview and validate it, then approve it before Implementation Planning.'},{keywords:['change'],reply:'Use Request changes to record the screen adjustment. Review the updated prototype version before approving it.'}]
+    },
+    synthetic:{
+      greeting:greet('synthetic',function(){return 'Generate records from the approved ER model or upload your own CSV or JSON. Preview the tables, validate their constraints and approve the dataset before Implementation Planning.';}),
+      chips:['How many records?','Can I upload my data?','What does validation check?'],
+      intents:[{keywords:['count','many','records'],reply:'Business tables default to 50 rows, with a minimum of 40. Small authentication or reference tables default to 4 rows. Edit the count and table classification for each ER table.'},{keywords:['upload','own'],reply:'Upload a JSON dataset keyed by ER table name, or a CSV / JSON array for the selected table. The upload creates a new version and still needs validation and approval.'},{keywords:['valid','check'],reply:'Validation checks required values, data types, primary keys, unique values and foreign-key relationships against the current ER model.'}]
+    },
     plan: {
       greeting: greet('plan', function (ctx, i, done) {
         var m = M(ctx);
@@ -278,9 +293,9 @@
       }),
       chips: ['What will the system do?', 'What do you need from me?', 'How are the tests written?', 'What happens after approval?'],
       intents: [
-        { keywords: ['will the system do', 'capabilit', 'feature'], reply: 'Each capability follows the lead flow: capture, consent check, journey routing, nurture messages, the priority score and the advisor handoff. Every one traces to an approved requirement.' },
+        { keywords: ['will the system do', 'capabilit', 'feature'], reply: 'Each capability follows the lead flow: capture, consent check, journey routing, lead management messages, the priority score and the advisor handoff. Every one traces to an approved requirement.' },
         { keywords: ['need from me', 'needs from you', 'waiting for'], reply: 'The "Needs from you" list shows decisions or files the plan is waiting for, such as approved message templates. Each item says who it is waiting for.' },
-        { keywords: ['test', 'scenario', 'given'], reply: 'Each test is a situation and an expected result: Given a lead with no opt-in, When the nurture runs, Then no message is sent. Tests run on sample data in the sandbox.' },
+        { keywords: ['test', 'scenario', 'given'], reply: 'Each test is a situation and an expected result: Given a lead with no opt-in, When the lead management runs, Then no message is sent. Tests run on sample data in the sandbox.' },
         { keywords: ['after approv', 'then what', 'happens next'], reply: 'Approving the Build plan confirms delivery coverage against the locked test cases. Continue to Build readiness. Coding waits for current preview and access checks; it does not start on Plan approval.' }
       ]
     },

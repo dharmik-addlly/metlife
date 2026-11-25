@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/delivery.js. MetLife delivery (stage 14) and the acceptance decision (stage 16): the sys.enterprise
+/* AIAE Lead Management — data/delivery.js. MetLife delivery (stage 14) and the acceptance decision (stage 16): the sys.enterprise
  * and sys.acceptance slices and the helpers pages/enterprise.js and pages/acceptance.js share. Registration helpers only, no DOM.
  * MetLife runs its own PR and CI checks and deploys the exact approved image to UAT; AIAE only records what MetLife confirms.
  * A person decides acceptance, and only a person closes tickets. */

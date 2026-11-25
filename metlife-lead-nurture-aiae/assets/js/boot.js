@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — last script in the manifest. Starts the app. Owned by the orchestrator. */
+/* AIAE Lead Management — last script in the manifest. Starts the app. Owned by the orchestrator. */
 (function () {
   'use strict';
   if (window.AIAE && typeof window.AIAE.boot === 'function') {

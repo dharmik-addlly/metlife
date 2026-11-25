@@ -1,34 +1,22 @@
-# AIAE Lead Nurturing: clickable prototype (v2.1)
+# AIAE Lead Management: clickable prototype (v2.1)
 
-A static, multi-page prototype of **AIAE Lead Nurturing** (AIAE = AI-first Adaptive Engineering), the MetLife workspace
-where people create, change and monitor lead nurturing systems for **Japan** and **India**. AI agents do the groundwork,
+A static, multi-page prototype of **AIAE Lead Management** (AIAE = AI-first Adaptive Engineering), the MetLife workspace
+where people create, change and monitor lead management systems for **Japan** and **India**. AI agents do the groundwork,
 and named people approve every step.
 
-The demo follows one hero system, *Japan Newsletter Subscriber Nurture with Consultation Handoff*, from sign-in to
-monitoring and its first change. The lifecycle follows *AIAE Complete Delivery Lifecycle Flow v2.1* (the PM's flow, kept in the
-repository root):
+The active project workflow is **Context → Requirements → Data Design → Solution Design → Test Cases → Interactive Prototype → Synthetic Test Data → Implementation Plan → Build → Application Testing & Handover**.
 
-context → requirements → data → design and prototype → plan → **time and budget** → build (a pipeline per task) → test (per task, then
-the whole system) → **handover** → **MetLife delivery** → **user testing on MetLife's UAT environment** → **acceptance** → monitor →
-a suggested improvement returns as a new requirement and the work repeats on a new version
+Data generation follows the approved ER model, or users can upload their own CSV/JSON records. Defaults are 50 business records and 4 authentication/reference records per table, with editable counts. Approver assignments are retained for reference. For this prototype, any signed-in user can approve a ready stage; the actual user, version and time are recorded. Changes to reviewed inputs require renewed downstream approvals and retain version history.
 
-Who decides, in short:
+Build presents task changes, automated tests and code review, fix/retest, task PRs and the integration target `development`. This static prototype has no connected execution adapter or GitHub API: actual builds, CI, PR creation, merges and regression remain unrun. The Handover tab within Application Testing & Handover provides the delivery pack and Business UAT sheet once real candidate evidence is available.
 
-- People approve business and design decisions: context, requirements, data (three designs one by one), design (prototype, system and
-  infrastructure architecture and AI architecture one by one), plan, time and budget, final test evidence, the handover, the MetLife UAT
-  deployment, user testing and acceptance.
-- **Nobody approves code.** Each coding task has its own branch; when its PR and CI checks pass it merges into development by itself.
-  The `code` gate is an *automatic gate*. A failed check goes back to the same task.
-- **Only a person closes tickets.** AIAE moves each Azure Boards ticket (To Do, In Progress, Review); accepting the POC closes them.
-- MetLife, not AIAE, runs its own PR checks and CI build and deploys the approved image digest to its UAT environment.
-
-Everything uses sample data. Nothing connects to MetLife systems or customers. The app bar's single
-"Demo environment" badge says so.
+Everything stays local in the browser. Demo tours use illustrative records and do not grant approvals or contact MetLife systems or customers. Earlier enterprise delivery and operations routes are retained as reference material.
 
 ## Open it
 
 1. Double-click `index.html`. Use Microsoft Edge or Google Chrome. There is no server or install, and it works from `file://`.
-2. Click **Demo tour** (bottom-right of every page), or press **Alt+Shift+T**, to present it step by step.
+2. Sign in with `aiko.tanaka@example.com` and password `Demo123!`. For the administrator account, use `ishaan.verma@example.com` with the same password. These are public demo credentials checked locally; this static prototype has no authentication server.
+3. Click **Demo tour** (bottom-right of every page), or press **Alt+Shift+T**, to present it step by step.
 
 For localhost, run `python3 dev/serve.py --port 5175` and open `http://127.0.0.1:5175/`.
 This loopback-only preview server disables browser caching so reloads pick up edits.
@@ -175,7 +163,7 @@ Each page prints `ok: true` when it is clean. Use a different `--port` for each 
 These are summarised from `docs/CONTRACT.md`:
 
 - Japan and India only. Japan is a proof of concept: email through Adobe Campaign, LINE and SMS shown as Future. India is a pilot: WhatsApp template messages only. Both follow the same flow: "Handover" to MetLife, MetLife's own UAT, then acceptance. Monitoring opens only after acceptance.
-- Say "lead nurturing system", never "project". Say "Version 1", "sample data", "user testing" and "priority score (rule-based)". Times carry JST or IST.
+- Say "lead management system", never "project". Say "Version 1", "sample data", "user testing" and "priority score (rule-based)". Times carry JST or IST.
 - Approve buttons appear only in the sticky decision bar. Chat never approves. The PR and CI checks are the one gate no person signs.
 - No code appears anywhere before the first build exists.
 - Colour rule: AI proposes in violet, people decide in blue, approved is green.

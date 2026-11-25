@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/preview-fixtures.js. Read-only tour previews only (AIAE.preview).
+/* AIAE Lead Management — data/preview-fixtures.js. Read-only tour previews only (AIAE.preview).
  * Seeded demo systems are built by replaying checkpoints, which never recorded the owner, version, permitted-use, approved Context
  * package or repository-baseline evidence that the stricter Context, Requirements and Data pages now check. Without it the guided
  * demo showed "Not recorded", "Previous package record" and "input basis changed" warnings for a healthy sample.

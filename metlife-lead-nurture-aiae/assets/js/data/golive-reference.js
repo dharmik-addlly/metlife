@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/golive-reference.js. Page 20: read-only SAMPLE handover package for the client walkthrough.
+/* AIAE Lead Management — data/golive-reference.js. Page 20: read-only SAMPLE handover package for the client walkthrough.
  * It reads the Page 19 test sample (counts, finding, untested cases, reasons, owners) and the Page 18 reference manifest, so the
  * handover can never disagree with them. Nothing here writes to a project, records a decision or creates a signature.
  * Data file rule: registration helpers only, no DOM. */

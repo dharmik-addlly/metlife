@@ -493,7 +493,7 @@ test('handover completion opens MetLife delivery, and monitoring connections ope
   assert.equal(results[1].page, 'operations');
   assert.equal(results[1].view, 'connections');
   assert.equal(results[1].system, 'in-lead-nurturing');
-  assert.match(results[1].handover, /India Lead Nurturing System|Version 1/i);
+  assert.match(results[1].handover, /India Lead Management System|Version 1/i);
 });
 
 test('complete demo covers approval inbox handover approval activation and monitoring', () => {

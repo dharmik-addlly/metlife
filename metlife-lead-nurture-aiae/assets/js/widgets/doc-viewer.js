@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/doc-viewer.js. Owner: package A2.
+/* AIAE Lead Management — widgets/doc-viewer.js. Owner: package A2.
  * Opens a source document or an AIAE-drafted document in a 640px side sheet.
  *   AIAE.widgets.docViewer.open(docRefOrDoc, { section, cite:{quote}, tour })  → the sheet promise (with .el and .close())
  *   docRefOrDoc: document id | cite {docId|doc, section, quote} | document object

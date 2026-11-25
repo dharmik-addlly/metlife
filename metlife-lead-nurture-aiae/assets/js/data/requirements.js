@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/requirements.js. Owner: package B3.
+/* AIAE Lead Management — data/requirements.js. Owner: package B3.
  * Requirements stage (S15): content libraries ('jp-newsletter' hero, 'in-common' India, per-system overrides),
  * the requirements slice (defineStageInit), checkpoint hooks (requirements.review, requirements.approved), the
  * 'requirements.revise' job, and AIAE.requirementsModel (pure helpers shared by the page, hooks and jobs; no DOM).
@@ -17,7 +17,7 @@
   /* ================================================================ Japan hero library */
   AIAE.defineContent('jp-newsletter', 'requirements', {
     summary: {
-      body: 'A lead nurturing system for MetLife Japan that captures newsletter, quote, consultation and seminar sign-ups, emails only people who opted in, routes each lead into one of four journeys and hands engaged leads to advisors in Salesforce. It runs as a proof of concept on sample data and must match the deployed Japan POC for J-01–J-04.',
+      body: 'A lead management system for MetLife Japan that captures newsletter, quote, consultation and seminar sign-ups, emails only people who opted in, routes each lead into one of four journeys and hands engaged leads to advisors in Salesforce. It runs as a proof of concept on sample data and must match the deployed Japan POC for J-01–J-04.',
       facts: [
         { label: 'Goal', value: 'More completed consultations within the same budget' },
         { label: 'Market', value: 'Japan · proof of concept · times in JST' },
@@ -38,10 +38,10 @@
       {
         id: 'REQ-02', title: 'Email only people who opted in', flowStage: 'consent',
         dependencies: ['REQ-01'],
-        statement: 'Send nurture email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.',
+        statement: 'Send lead management email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.',
         acceptance: 'No email is queued for a lead whose opt-in is 0, missing or withdrawn.',
         cites: [cite('doc-jp-consent', 'Consent rules · §1 Opt-in', 'Marketing email requires OPT_IN = 1'), cite('doc-jp-schema', 'Schema · OPT_IN')],
-        rewrite: { statement: 'Send nurture email only to people whose OPT_IN is 1. If the opt-in is missing or has been withdrawn, send nothing.', acceptance: 'A lead with OPT_IN 0, no OPT_IN or a withdrawn opt-in never has an email queued.' }
+        rewrite: { statement: 'Send lead management email only to people whose OPT_IN is 1. If the opt-in is missing or has been withdrawn, send nothing.', acceptance: 'A lead with OPT_IN 0, no OPT_IN or a withdrawn opt-in never has an email queued.' }
       },
       {
         id: 'REQ-03', title: 'Route each lead to the right journey', flowStage: 'routing',
@@ -159,7 +159,7 @@
   /* ================================================================ India library (HERO_SPEC §12) */
   AIAE.defineContent('in-common', 'requirements', {
     summary: {
-      body: 'A lead nurturing system for PNB MetLife India that captures website and campaign leads, contacts each lead only on channels they consented to, sends approved messages in their preferred language and hands ready leads to sales. It runs as a pilot; live use starts only after the pilot decision and release approval.',
+      body: 'A lead management system for PNB MetLife India that captures website and campaign leads, contacts each lead only on channels they consented to, sends approved messages in their preferred language and hands ready leads to sales. It runs as a pilot; live use starts only after the pilot decision and release approval.',
       facts: [
         { label: 'Market', value: 'India · pilot · times in IST' },
         { label: 'Channels', value: 'Email (Adobe Campaign), SMS, WhatsApp template messages' },
@@ -247,9 +247,9 @@
     measures: [
       {
         id: 'SM-01', title: 'Survey completion rate',
-        text: 'Compare the share of eligible nurtured leads who complete the survey with the approved current-campaign baseline.',
+        text: 'Compare the share of eligible managed leads who complete the survey with the approved current-campaign baseline.',
         target: 'Improve on the approved baseline; the Business Owner confirms the numeric target before the pilot starts.',
-        calculation: 'Completed surveys divided by eligible nurtured leads during the same reporting period.'
+        calculation: 'Completed surveys divided by eligible managed leads during the same reporting period.'
       },
       {
         id: 'SM-02', title: 'Consent breaches',
@@ -386,7 +386,7 @@
   });
 
   /* ================================================================ model helpers (pure; no DOM) */
-  var KIND_LABEL = { capture: 'Capture', match: 'Matching', consent: 'Consent check', routing: 'Journey routing', nurture: 'Nurture', priority: 'Priority score', handoff: 'Handoff', audit: 'Audit trail' };
+  var KIND_LABEL = { authentication: 'Authentication', capture: 'Capture', match: 'Matching', consent: 'Consent check', routing: 'Journey routing', nurture: 'Lead Management', priority: 'Priority score', handoff: 'Handoff', audit: 'Audit trail' };
   /* Maps a sys.flow step to a stage kind, so content written for the hero works for every lead flow. */
   function flowKind(f) {
     if (!f) return null;
@@ -396,7 +396,7 @@
     if (/hand ?off|advisor|sales/.test(s)) return 'handoff';
     if (/rout|segment|journey|language/.test(s)) return 'routing';
     if (/dedupe|duplicate|match|complete/.test(s)) return 'match';
-    if (/nurture|follow|revival|message|remind|email/.test(s)) return 'nurture';
+    if (/lead management|nurture|follow|revival|message|remind|email/.test(s)) return 'nurture';
     if (/capture|sign|select|request|inquiry|registration/.test(s)) return 'capture';
     return String(f.id || '');
   }
@@ -448,6 +448,35 @@
     if (!sys.requirements || !Array.isArray(sys.requirements.items)) sys.requirements = build(content || AIAE.content(sys, 'requirements'));
     return sys.requirements;
   }
+  function hasAuthentication(sys) {
+    return active(sys).some(function(item){return item.flowStage==='authentication'||/authentication|sign[ -]?in|log[ -]?in/i.test(item.title);});
+  }
+  function ensureAuthentication(sys, by, initial) {
+    if(hasAuthentication(sys)||!by||!AIAE.person(by))return false;
+    var r=ensure(sys);if(!initial)ensureVersion(sys);
+    var item=freshItem({id:nextId(sys),title:'Authentication and secure access',flowStage:'authentication',
+      statement:'Provide account registration, sign-in and sign-out using an email address and password. Users must authenticate before opening lead-management screens or calling protected APIs.\n\nAccount creation: validate the email and required fields, prevent duplicate accounts, and verify email ownership before activating access. Store password hashes; never store, display or log plaintext passwords.\n\nSign-in and session: validate credentials, create a protected session, enforce the user’s assigned permissions, and handle invalid credentials without exposing account details. Expired or signed-out sessions must lose access.\n\nAccount recovery: let a user request an expiring, single-use password-reset link. A successful reset invalidates the used link and existing sessions.',
+      acceptance:[
+        'A user can register with an email address and password; missing or invalid input is rejected without creating an account.',
+        'Registering an email already in use does not create a second account.',
+        'An unverified account cannot access protected application screens or APIs.',
+        'A verified, active user can sign in with the correct email and password and reach the lead-management workspace.',
+        'Incorrect credentials show a generic error, do not create a session, and repeated failed attempts are rate limited.',
+        'An unauthenticated user is sent to sign-in when opening a protected screen; protected API requests are rejected.',
+        'A signed-in user cannot access data or actions beyond their assigned permissions.',
+        'Sign-out ends the session; returning to a protected URL or reusing that session does not restore access.',
+        'An expired session requires sign-in again before protected actions can continue.',
+        'Password-reset requests do not reveal whether an account exists; expired or previously used links cannot reset a password.',
+        'After a successful reset, the new password works, the previous password fails, and existing sessions are invalidated.',
+        'Password values are hashed at rest and do not appear in application logs or error messages.'
+      ].join('\n'),businessReason:'Protects lead information and ensures every user action is associated with an authenticated account.',
+      cites:[{kind:'answer',label:'Confirmed application scope · Email and password authentication'}]});
+    item.origin='user-request';item.ownerId=assigned(sys,'businessOwner')||by;item.pending=null;
+    item.scopeDecision={projectId:sys.id,by:by,at:Date.now(),source:'user-request',text:'Use email and password authentication, including sign-up, sign-in, sign-out and password recovery.'};
+    r.items.push(item);r.nextId=Number(item.id.replace(/\D/g,''))+1;
+    if(!initial){saveVersion(sys,by,'Added email and password authentication',{refresh:true});artifact(sys,{status:'draft',version:r.version,at:Date.now()});}
+    return true;
+  }
   function sourceChoices(sys) {
     var context = sys.context || {}, gate = sys.gates && sys.gates.context || {};
     var approval = context.packageApprovals && context.packageApprovals[gate.version];
@@ -455,30 +484,29 @@
     return approved.map(function (s) {
       var live = (context.sources || []).filter(function (x) { return x.id === s.id; })[0] || null;
       var held = !live || live.unreadable || ['quarantined','unreadable'].indexOf(live.status) !== -1;
+      // Prototype Context approval accepts blank metadata; unchanged blanks are not a permission change.
+      var permissionAccepted = AIAE.prototypeApprovalsOpen && gate.status === 'approved' || !!(live && live.permittedUse);
       return { id:s.id, name:s.name, docId:s.docId || null, version:s.version || null, currentVersion:live && live.version || null,
         permittedUse:live && live.permittedUse || null, approvedPermittedUse:s.permittedUse || null,
-        status:live ? live.status : 'missing', eligible:!held && !!(live && live.status === 'read' && live.permittedUse && live.permittedUse === s.permittedUse && (live.version || null) === (s.version || null)) };
+        status:live ? live.status : 'missing', eligible:!held && !!(live && live.status === 'read' && permissionAccepted && (live.permittedUse || null) === (s.permittedUse || null) && (live.version || null) === (s.version || null)) };
     });
   }
   function inputBasis(sys) {
-    var c = sys.context || {}, context = sys.gates && sys.gates.context || {}, repo = sys.repo || {};
+    var c = sys.context || {}, context = sys.gates && sys.gates.context || {};
     var approval = c.packageApprovals && c.packageApprovals[context.version] || null;
-    var baselines = repo.baselineVersions || [], baseline = baselines[baselines.length - 1] || null;
     return U.clone({ projectId:sys.id,
       context:{ version:context.version || null, by:context.approvedBy || null, at:context.approvedAt || null,
         packageNumber:approval && approval.version || null, areas:approval && approval.content && approval.content.areas || null,
         sources:approval && approval.sources || null, questionnaire:approval && approval.questionnaire || null,
         gaps:approval && approval.content && approval.content.gaps || null, corrections:approval && approval.content && approval.content.corrections || null,
         liveQuestionnaire:(c.clarificationVersions || []).slice(-1)[0] || null, liveGaps:c.gapDetails || null, liveCorrections:c.facts || null,
-        currentSources:(c.sources || []).map(function (s) { return { id:s.id, docId:s.docId || null, version:s.version || null, status:s.status, unreadable:!!s.unreadable, permittedUse:s.permittedUse || null }; }) },
-      baseline:baseline ? { number:baseline.number, projectId:baseline.projectId, details:baseline.details, evidence:baseline.evidence,
-        verifiedAt:baseline.verifiedAt, verifiedBy:baseline.verifiedBy, signoffs:baseline.signoffs } : null });
+        currentSources:(c.sources || []).map(function (s) { return { id:s.id, docId:s.docId || null, version:s.version || null, status:s.status, unreadable:!!s.unreadable, permittedUse:s.permittedUse || null }; }) } });
   }
   function readiness(sys) {
     var reasons = [], context = sys.gates && sys.gates.context || {};
     if (context.status !== 'approved') reasons.push('Approve the current Context Package first.');
-    if (!AIAE.ui || !AIAE.ui.baselineVerified || !AIAE.ui.baselineVerified(sys)) reasons.push('Verify the current repository baseline first.');
     var approved = sys.context && sys.context.packageApprovals && sys.context.packageApprovals[context.version];
+    if(approved&&approved.content&&approved.content.understandingVersion&&!AIAE.preview&&!AIAE.contextKit.currentUnderstandingApproval(sys,AIAE.content(sys,'context')))reasons.push('The overall Understanding changed. Approve it and its new Context Package before generating requirements.');
     if (approved && approved.content && approved.content.basis && AIAE.contextKit && JSON.stringify(approved.content.basis) !== JSON.stringify(AIAE.contextKit.packageBasis(sys))) reasons.push('The approved Context Package no longer matches current inputs. Review and approve a new package version.');
     var held = sourceChoices(sys).filter(function (s) { return !s.eligible; });
     if (held.length) reasons.push('Source permission or readability changed for ' + held.map(function (s) { return s.name; }).join(', ') + '.');
@@ -535,8 +563,8 @@
     r.reviewsByVersion[r.version][id] = U.clone(it.review);
     sync(sys); return it.review;
   }
-  function assigned(sys, role) {
-    var value = sys.approvers && sys.approvers[role], id = Array.isArray(value) ? value[0] : value;
+  function assigned(sys, role, stage) {
+    var value = sys.stageApprovers && sys.stageApprovers[stage || 'requirements'] || sys.approvers && sys.approvers[role], id = Array.isArray(value) ? value[0] : value;
     var person = id && AIAE.person(id);
     return person && person.roles && person.roles[sys.workspaceId] ? id : null;
   }
@@ -545,20 +573,21 @@
     var g = sys.gates && sys.gates.requirements || {}, ids = sourceChoices(sys).filter(function (s) { return s.eligible; }).map(function (s) { return s.id; });
     function known(id) { var p = id && AIAE.person(id); return !!(p && p.roles && p.roles[sys.workspaceId]); }
     if (!r || !current || current.legacy || current.projectId !== sys.id) reasons.push('Save a current requirements version first.');
-    else if (JSON.stringify(current.basis) !== JSON.stringify(basis)) reasons.push('Context or repository inputs changed. Refresh requirements from current inputs.');
+    else if (JSON.stringify(current.basis) !== JSON.stringify(basis)) reasons.push('The approved context changed. Refresh requirements from current inputs.');
     if (!basis.context.packageNumber) reasons.push('The approved Context Package source version is not recorded.');
     (r && active(sys) || []).forEach(function (it) {
       if (!it.statement || !it.acceptance) reasons.push(it.id + ' needs a business rule and expected result.');
       if (!it.ownerId || !AIAE.person(it.ownerId) || !(AIAE.person(it.ownerId).roles || {})[sys.workspaceId]) reasons.push(it.id + ' needs a recorded project owner.');
-      if (!it.sourceRefs || !it.sourceRefs.length || it.sourceRefs.some(function (id) { return ids.indexOf(id) === -1; })) reasons.push(it.id + ' needs current permitted source evidence; held input remains pending.');
+      var scope=it.scopeDecision,confirmedScope=it.flowStage==='authentication'&&scope&&scope.projectId===sys.id&&scope.source==='user-request'&&known(scope.by)&&!!scope.at;
+      if (!confirmedScope && (!it.sourceRefs || !it.sourceRefs.length || it.sourceRefs.some(function (id) { return ids.indexOf(id) === -1; }))) reasons.push(it.id + ' needs current permitted source evidence; held input remains pending.');
       if (it.pending) reasons.push(it.id + ' has unresolved owner or source input.');
-      if (!it.review || it.review.version !== r.version || !known(it.review.by) || !it.review.at || !isReviewed(it)) reasons.push(it.id + ' needs review for Version ' + r.version + '.');
+      if (!AIAE.prototypeApprovalsOpen && (!it.review || it.review.version !== r.version || !known(it.review.by) || !it.review.at || !isReviewed(it))) reasons.push(it.id + ' needs review for Version ' + r.version + '.');
     });
-    (r && r.questions || []).forEach(function (q) { if (q.status !== 'answered' || !q.answerLabel || !known(q.by) || !q.at) reasons.push('Required decision ' + q.id + ' needs an actual recorded answer.'); });
+    if (!AIAE.prototypeApprovalsOpen) (r && r.questions || []).forEach(function (q) { if (q.status !== 'answered' || !q.answerLabel || !known(q.by) || !q.at) reasons.push('Required decision ' + q.id + ' needs an actual recorded answer.'); });
     var people = { businessOwner:assigned(sys, 'businessOwner'), techLead:assigned(sys, 'techLead') };
     if (!people.businessOwner || !people.techLead) reasons.push('Assign the project Business Owner and Technical Lead.');
     var pending = ['businessOwner','techLead'].filter(function (key) { return !(g.signoffs && g.signoffs[key]); });
-    var mine = pending.filter(function (key) { return people[key] === by; });
+    var mine = pending.filter(function (key) { return AIAE.prototypeApprovalsOpen && AIAE.person(by) || people[key] === by; });
     var chosen = role || mine[0] || null;
     if (by && (!chosen || mine.indexOf(chosen) === -1)) reasons.push('Only the current named reviewer can record a pending sign-off.');
     return { ok:!reasons.length, reasons:reasons, role:chosen, current:current, basis:basis };
@@ -693,18 +722,18 @@
     var r = slice(sys), g = sys.gates && sys.gates.requirements || {}, v = latestVersion(sys), a = r && r.approvals && r.approvals[g.version];
     return U.clone({ projectId:sys.id, requirementsVersion:v && v.number || null,
       requirementsBasis:v && v.basis || null, requirementsItems:v && v.items || null,
-      approval:a || null, approved:currentRequirementsApproval(sys) });
+      approval:a || null, approved:currentRequirementsApproval(sys), architecture:AIAE.design && AIAE.design.current(sys), architectureApproval:sys.design && sys.design.signoff });
   }
   function caseVersions(sys) { var r = slice(sys); return r && r.cases && r.cases.versions || []; }
   function latestCaseVersion(sys) { var list = caseVersions(sys); return list[list.length - 1] || null; }
-  function caseReviewers(sys) { return { qaLead:assigned(sys, 'qaLead'), businessOwner:assigned(sys, 'businessOwner') }; }
+  function caseReviewers(sys) { return { qaLead:assigned(sys, 'qaLead', 'cases'), businessOwner:assigned(sys, 'businessOwner', 'cases') }; }
   function caseUatChoices(sys) { var content=AIAE.uatLib&&AIAE.uatLib.content&&AIAE.uatLib.content(sys); return (content&&content.scenarios||[]).map(function(s){return {id:s.id,reqId:s.req,title:s.title};}); }
-  function caseWriter(sys, id) { var p=id&&AIAE.person(id), roles=p&&p.roles&&p.roles[sys.workspaceId]; return !!(Array.isArray(roles) && roles.some(function(r){return r!=='viewer';})); }
+  function caseWriter(sys, id) { var p=id&&AIAE.person(id), roles=p&&p.roles&&p.roles[sys.workspaceId]; return !!(p && (AIAE.prototypeApprovalsOpen || Array.isArray(roles) && roles.some(function(r){return r!=='viewer';}))); }
   function caseDraftReady(sys) {
     var v = latestVersion(sys);
     return !!(v && !v.legacy && v.projectId === sys.id && JSON.stringify(v.basis) === JSON.stringify(inputBasis(sys)) && !readiness(sys).length);
   }
-  function caseInputReady(sys) { return caseDraftReady(sys) && currentRequirementsApproval(sys); }
+  function caseInputReady(sys) { return caseDraftReady(sys) && currentRequirementsApproval(sys) && AIAE.design.currentSignoff(sys); }
   function caseRecord(sys, groups, by, reason, basis) {
     var old = latestCaseVersion(sys);
     return { projectId:sys.id, number:old ? old.number + 1 : 1, at:Date.now(), by:by || 'aiae',
@@ -764,7 +793,7 @@
   function caseApprovalState(sys, by, role) {
     var v = latestCaseVersion(sys), c = slice(sys) && slice(sys).cases || {}, g = sys.gates && sys.gates.testCases || {};
     var reasons = [], people = caseReviewers(sys), choices = sourceChoices(sys).filter(function (s) { return s.eligible; }).map(function (s) { return s.id; });
-    if (!caseInputReady(sys)) reasons.push('Approve the current requirements and resolve held inputs first.');
+    if (!caseInputReady(sys)) reasons.push('Approve Solution Design and the current requirements, and resolve held inputs first.');
     if (!v || v.projectId !== sys.id || JSON.stringify(v.basis) !== JSON.stringify(caseBasis(sys))) reasons.push('Save a case set against the current approved requirements.');
     var items = caseItems(v), reviews = c.reviewsByVersion && v && c.reviewsByVersion[v.number] || {};
     var uatIds=caseUatChoices(sys).map(function(x){return x.id;});
@@ -777,15 +806,15 @@
       if (!id || seenCaseIds.indexOf(id)!==-1) reasons.push('Each case needs a distinct recorded ID.');
       seenCaseIds.push(id);
       if (!it.reqId || currentReqs.indexOf(it.reqId) === -1 || !it.preconditions || !it.inputs || !it.expected) reasons.push(id + ' needs a current requirement, preconditions, inputs and expected result.');
-      if (it.mandatory === null || it.mandatory === undefined || !['applicable','excluded'].includes(it.applicability) || (it.applicability === 'excluded' && !it.applicabilityReason)) reasons.push(id + ' needs a mandatory and applicability decision.');
+      if (!AIAE.prototypeApprovalsOpen && (it.mandatory === null || it.mandatory === undefined || !['applicable','excluded'].includes(it.applicability) || (it.applicability === 'excluded' && !it.applicabilityReason))) reasons.push(id + ' needs a mandatory and applicability decision.');
       if ((it.sourceRefs || []).some(function (ref) { return choices.indexOf(ref) === -1; })) reasons.push(id + ' cites a held or unavailable source.');
       if ((it.uatRefs || []).some(function (ref) { return uatIds.indexOf(ref) === -1; })) reasons.push(id + ' cites an unknown UAT reference.');
-      if (!p.ownerId || !p.action || !caseWriter(sys,p.ownerId)) reasons.push(id + ' needs a named owner and next action for test-data mapping.');
-      if (!review || review.version !== v.number || !reviewer || !caseWriter(sys,review.by)) reasons.push(id + ' needs a human review for this case-set version.');
+      if (!AIAE.prototypeApprovalsOpen && (!p.ownerId || !p.action || !caseWriter(sys,p.ownerId))) reasons.push(id + ' needs a named owner and next action for test-data mapping.');
+      if (!AIAE.prototypeApprovalsOpen && (!review || review.version !== v.number || !reviewer || !caseWriter(sys,review.by))) reasons.push(id + ' needs a human review for this case-set version.');
     });
     if (!people.qaLead || !people.businessOwner) reasons.push('Assign the project QA Lead and Business Owner.');
     var pending = ['qaLead','businessOwner'].filter(function (key) { return !(g.signoffs && g.signoffs[key]); });
-    var mine = pending.filter(function (key) { return people[key] === by; }), chosen = role || mine[0] || null;
+    var mine = pending.filter(function (key) { return AIAE.prototypeApprovalsOpen && AIAE.person(by) || people[key] === by; }), chosen = role || mine[0] || null;
     if (by && (!chosen || mine.indexOf(chosen) === -1)) reasons.push('Only the current named reviewer can sign the selected role.');
     return { ok:!reasons.length, reasons:reasons, current:v, basis:caseBasis(sys), people:people, pending:pending, role:chosen, items:items };
   }
@@ -795,7 +824,7 @@
     return !!(g.status === 'approved' && v && a && a.projectId === sys.id && a.number === v.number && g.version === v.number &&
       JSON.stringify(a.basis) === JSON.stringify(v.basis) && JSON.stringify(a.groups) === JSON.stringify(v.groups) &&
       JSON.stringify(a.signoffs) === JSON.stringify(g.signoffs) && caseApprovalState(sys, null, null).ok &&
-      ['qaLead','businessOwner'].every(function (role) { return g.signoffs && g.signoffs[role] && g.signoffs[role].version === v.number && g.signoffs[role].by === caseReviewers(sys)[role]; }));
+      ['qaLead','businessOwner'].every(function (role) { return g.signoffs && g.signoffs[role] && g.signoffs[role].version === v.number && (AIAE.prototypeApprovalsOpen && AIAE.person(g.signoffs[role].by) || g.signoffs[role].by === caseReviewers(sys)[role]); }));
   }
   function casesState(sys) {
     var r = slice(sys), c = (r && r.cases) || {};
@@ -865,7 +894,7 @@
   function casesArtifact(sys, patch) {
     return AIAE.lifecycle.upsertArtifact(sys, Object.assign({
       id: 'art-test-scenarios', kind: 'test-scenarios', title: 'Test and UAT cases', stage: 'data', version: latestCaseVersion(sys) && latestCaseVersion(sys).number || 1,
-      href: 'data.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-requirements']
+      href: 'cases.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-requirements']
     }, patch || {}));
   }
   function markDrafted(sys, t) {
@@ -893,7 +922,7 @@
     casesArtifact(sys, { status:'approved', approvedBy:g.approvedBy || null, approvedAt:g.approvedAt || t, version:version, at:t });
     AIAE.lifecycle.upsertArtifact(sys, {
       id: 'art-uat-sheet-draft', kind: 'uat-sheet-draft', title: 'Draft UAT sheet (not executed)', stage: 'data', version: version, status: 'draft',
-      href: 'data.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-test-scenarios'], at: t
+      href: 'cases.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-test-scenarios'], at: t
     });
   }
 
@@ -902,7 +931,7 @@
     active: active, isReviewed: isReviewed, counts: counts, sync: sync, ensure: ensure, build: build, findItem: findItem,
     inputBasis: inputBasis, sourceChoices: sourceChoices, readiness: readiness, latestVersion: latestVersion,
     ensureVersion: ensureVersion, canSaveVersion: canSaveVersion, saveVersion: saveVersion, captureInitial: captureInitial,
-    approvalState: approvalState, markReviewed: markReviewed,
+    approvalState: approvalState, markReviewed: markReviewed, hasAuthentication:hasAuthentication, ensureAuthentication:ensureAuthentication,
     questionContent: qContent, answer: answer, skip: skip, reopenQuestion: reopenQuestion, markAllReviewed: markAllReviewed,
     nextId: nextId, snapshot: snapshot, artifact: artifact, href: href, reviseTargets: reviseTargets, sentence: sentence,
     CASE_TYPES: CASE_TYPES, casesForScenario: casesForScenario, casesState: casesState, casesLocked: casesLocked, caseRequirements: caseRequirements, caseGroups: caseGroups,
@@ -936,7 +965,7 @@
   /* Once the data design is approved, the stage's open work is the QA review of the cases. */
   AIAE.defineStageView('data', function (sys) {
     var g = sys && sys.gates;
-    return g && g.data && g.data.status === 'approved' && g.testCases && g.testCases.status !== 'approved' ? 'cases' : null;
+    return g && g.data && g.data.status === 'approved' ? 'model' : null;
   });
   AIAE.GATES.testCases.ready = function (sys) { return casesState(sys).drafted ? null : 'The test and UAT cases are still being drafted.'; };
   AIAE.GATES.testCases.notReadyLabel = 'AIAE is drafting the test and UAT cases';
@@ -959,8 +988,17 @@
       var blocked = readiness(sys);
       if (sys.requirementsGenerationBasis && JSON.stringify(sys.requirementsGenerationBasis) !== JSON.stringify(inputBasis(sys))) blocked.push('Inputs changed while requirements were being drafted. Retry from the current approved inputs.');
       if (blocked.length) { sys.requirementsGenerationHold = { at:t, reasons:blocked }; return; }
-      ensure(sys, content);
-      captureInitial(sys, t);
+      var r = ensure(sys, content), previous = latestVersion(sys);
+      var sources = sourceChoices(sys).filter(function (s) { return s.eligible; });
+      r.items.forEach(function (it) {
+        if (!it.ownerId) it.ownerId = assigned(sys, 'businessOwner');
+        if (!it.sourceRefs || !it.sourceRefs.length) it.sourceRefs = sources.filter(function (s) { return (it.cites || []).some(function (cite) { return cite.docId && cite.docId === s.docId; }); }).map(function (s) { return s.id; });
+        if (it.ownerId && it.sourceRefs.length && !(it.pending && it.pending.action)) it.pending = null;
+      });
+      var session=AIAE.store&&AIAE.store.get().session;
+      var authenticationAdded=ensureAuthentication(sys,session&&session.userId,true);
+      if ((r.versions || []).length && (authenticationAdded || previous.legacy || JSON.stringify(previous.basis) !== JSON.stringify(inputBasis(sys)))) saveVersion(sys, 'aiae', 'Prepared from the current approved Context Package', { refresh:true });
+      else captureInitial(sys, t);
       sys.requirementsGenerationHold = null;
       sys.requirementsGenerationBasis = null;
       sys.checkpoint = 'requirements.review';
@@ -1033,7 +1071,7 @@
   /* Runs once the requirements draft is ready (started from the Requirements page), so the cases are there while the draft is reviewed. */
   AIAE.defineJob('requirements.testdesign', {
     agent: 'test-design', title: 'Test design agent: test and UAT cases',
-    canStart: function (sys) { return caseDraftReady(sys) && !latestCaseVersion(sys); },
+    canStart: function (sys) { return caseInputReady(sys) && !latestCaseVersion(sys); },
     signature: function (sys) { return JSON.stringify(caseBasis(sys)); },
     steps: function (sys) {
       var n = caseRequirements(sys).length;
@@ -1053,7 +1091,7 @@
     },
     complete: function (sys) {
       var c = slice(sys) && slice(sys).cases || {};
-      if (!caseDraftReady(sys) || latestCaseVersion(sys) || !c.pendingBasis || JSON.stringify(c.pendingBasis) !== JSON.stringify(caseBasis(sys))) {
+      if (!caseInputReady(sys) || latestCaseVersion(sys) || !c.pendingBasis || JSON.stringify(c.pendingBasis) !== JSON.stringify(caseBasis(sys))) {
         writeCases(sys, { current:false, hold:{ at:Date.now(), reason:'Requirements or source inputs changed while cases were drafted.' } }); return;
       }
       markDrafted(sys, Date.now());
@@ -1066,7 +1104,7 @@
   /* QA Lead's change request on 02a: revises the cases (never the requirements) and returns them for review. */
   AIAE.defineJob('requirements.casesrevise', {
     agent: 'test-design', title: 'Revising the test and UAT cases',
-    canStart: function (sys) { return caseDraftReady(sys) && !!latestCaseVersion(sys) && sys.gates && sys.gates.testCases && sys.gates.testCases.status === 'changes-requested'; },
+    canStart: function (sys) { return caseInputReady(sys) && !!latestCaseVersion(sys) && sys.gates && sys.gates.testCases && sys.gates.testCases.status === 'changes-requested'; },
     signature: function (sys) { return JSON.stringify({basis:caseBasis(sys), version:latestCaseVersion(sys) && latestCaseVersion(sys).number, gate:sys.gates.testCases.status}); },
     steps: function () {
       return [
@@ -1080,7 +1118,7 @@
     complete: function (sys) {
       var t = Date.now();
       var c = slice(sys) && slice(sys).cases || {}, old = latestCaseVersion(sys);
-      if (!caseDraftReady(sys) || !old || !sys.gates || !sys.gates.testCases || sys.gates.testCases.status !== 'changes-requested' ||
+      if (!caseInputReady(sys) || !old || !sys.gates || !sys.gates.testCases || sys.gates.testCases.status !== 'changes-requested' ||
         c.revisionVersion !== old.number || JSON.stringify(c.revisionBasis) !== JSON.stringify(caseBasis(sys))) {
         writeCases(sys, { hold:{ at:t, reason:'Requirements or source inputs changed while cases were revised.' } }); return;
       }

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/icons.js. Owner: package A2.
+/* AIAE Lead Management — widgets/icons.js. Owner: package A2.
  * Inline SVG sprite (24px grid, 1.75 stroke, round caps/joins), injected once at the start of <body>.
  * External sprite files are blocked on file:// so every symbol lives here.
  *   AIAE.ui.icon('check', { size: 16|12|20|24|32, label: 'Done', className: '' }) → SafeHTML

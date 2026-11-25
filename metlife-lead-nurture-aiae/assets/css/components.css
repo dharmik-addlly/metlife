@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — components.css. Owner: package A2.
+/* AIAE Lead Management — components.css. Owner: package A2.
  * Every AIAE.ui component (prefix c-). Colour rule: AI proposes = violet (--ai-*), people decide = blue (--primary),
  * approved = green (--success-*). Tokens only, no priority overrides, 12px minimum text. */
 @layer components {
@@ -1072,7 +1072,7 @@
   dialog.c-modal.is-open::backdrop, dialog.c-sheet.is-open::backdrop { opacity: 1; }
   dialog.c-modal[open], dialog.c-sheet[open] { display: flex; flex-direction: column; }
   dialog.c-modal {
-    width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 96px); margin: auto; border-radius: var(--r-lg); box-shadow: var(--sh-xl);
+    width: min(var(--overlay-width, 640px), calc(100vw - 48px)); max-height: calc(100dvh - 64px); margin: auto; border-radius: 20px; box-shadow: var(--sh-xl);
     opacity: 0; transform: scale(.98); transition: opacity var(--dur-base) var(--ease-standard), transform var(--dur-base) var(--ease-standard);
   }
   dialog.c-modal--sm { width: min(480px, calc(100vw - 32px)); }
@@ -1088,6 +1088,10 @@
   .c-overlay__icon[data-tone="success"] { background: var(--success-50); color: var(--success-700); }
   .c-overlay__icon .c-icon { width: 18px; height: 18px; }
   .c-overlay__close { flex: none; align-self: flex-start; margin-top: 0; }
+  .c-overlay__controls { display: flex; align-items: center; align-self: flex-start; gap: 4px; flex: none; }
+  .c-overlay__controls .c-btn { color: var(--text-2); border-radius: 10px; }
+  .c-overlay__controls .c-btn:hover { background: var(--n-100); color: var(--text); }
+  .c-overlay__title { overflow-wrap: anywhere; }
   .c-overlay__form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
   .c-overlay__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--sp-6); font-size: var(--fs-14); line-height: var(--lh-14); color: var(--n-800); }
   .c-overlay__body > * + * { margin-top: var(--sp-4); }
@@ -1098,14 +1102,15 @@
   .c-modal--plain .c-overlay__foot { border-top: 0; }
 
   dialog.c-sheet {
-    position: fixed; inset: 0 0 0 auto; width: min(480px, 100vw); height: 100vh; height: 100dvh; margin: 0 0 0 auto;
-    border-radius: 0; box-shadow: var(--sh-xl);
-    opacity: 0; transform: translateX(16px); transition: opacity var(--dur-base) var(--ease-exit), transform var(--dur-base) var(--ease-exit);
+    position: fixed; inset: 0; width: min(var(--overlay-width, 760px), calc(100vw - 48px)); height: fit-content; max-height: calc(100dvh - 64px); margin: auto;
+    border-radius: 20px; box-shadow: var(--sh-xl);
+    opacity: 0; transform: translateY(8px) scale(.98); transition: opacity var(--dur-base) var(--ease-standard), transform var(--dur-base) var(--ease-standard);
   }
   dialog.c-sheet.is-open { opacity: 1; transform: none; transition-duration: var(--dur-slow); transition-timing-function: var(--ease-enter); }
-  dialog.c-sheet--lg { width: min(640px, 100vw); }
-  dialog.c-sheet--left { inset: 0 auto 0 0; margin: 0 auto 0 0; transform: translateX(-16px); }
   dialog.c-sheet .c-overlay__head { min-height: 64px; padding-left: var(--sp-6); }
+  dialog:is(.c-modal,.c-sheet).is-maximized {
+    inset: 0; margin: auto; width: calc(100vw - 32px); max-width: none; height: calc(100dvh - 32px); max-height: calc(100dvh - 32px); border-radius: 16px;
+  }
 
   .c-impact { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--warning-200); border-radius: var(--r-md); background: var(--warning-50); }
   .c-impact__title { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-13); font-weight: var(--fw-semibold); color: var(--warning-700); }
@@ -1316,7 +1321,12 @@
     .c-gatebar__actions .c-btn { flex: 1; }
     .c-stepper--wizard .c-step__label { display: none; }
     .c-stepper--wizard .c-step[data-status="current"] .c-step__label { display: inline; }
-    dialog.c-sheet, dialog.c-sheet--lg { width: 100vw; }
+    dialog.c-sheet, dialog.c-modal { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); border-radius: 16px; }
+    dialog:is(.c-modal,.c-sheet).is-maximized { width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+    .c-overlay__head, dialog.c-sheet .c-overlay__head { padding: 16px; gap: 8px; }
+    .c-overlay__title { font-size: var(--fs-16); line-height: 1.45; }
+    .c-overlay__body { padding: 20px 16px; }
+    .c-overlay__foot { padding: 12px 16px; flex-wrap: wrap; }
     .c-file { grid-template-columns: 32px minmax(0, 1fr); }
     .c-file__status, .c-file__actions { grid-column: 2; }
   }
@@ -1352,3 +1362,25 @@
 .c-baseline__check { display: flex; align-items: center; gap: var(--sp-2, 8px); font-size: 13px; }
 .c-baseline__error { margin: 0; color: var(--danger-700); font-size: 13px; line-height: 20px; }
 @media (max-width: 640px) { .c-baseline__actions .c-btn { width: 100%; justify-content: center; } }
+
+@layer components {
+  .c-stage-loading { display:grid; place-items:center; min-height:100dvh; padding:24px; background:var(--bg-app,var(--n-50)); }
+  .c-stage-loading--overlay { position:fixed; inset:0; z-index:10000; min-height:0; background:rgb(244 247 252 / .92); backdrop-filter:blur(4px); }
+  .c-stage-loading__card { display:flex; flex-direction:column; align-items:center; gap:12px; width:min(400px,100%); padding:32px; border:1px solid var(--border); border-radius:20px; background:var(--bg-surface); box-shadow:var(--sh-md); text-align:center; }
+  .c-stage-loading__mark { display:grid; place-items:center; width:48px; height:48px; margin-bottom:4px; border-radius:14px; background:var(--ai-100); color:var(--ai-700); }
+  .c-stage-loading__card h2 { font-size:22px; line-height:30px; font-weight:600; letter-spacing:-.025em; color:var(--text); }
+  .c-stage-loading__card p { font-size:13px; line-height:21px; color:var(--text-2); }
+  .c-stage-loading__card > .c-progress { width:100%; margin-top:12px; }
+  .c-stage-loading__boot-track { width:100%; height:6px; margin-top:12px; overflow:hidden; border-radius:6px; background:var(--ai-100); }
+  .c-stage-loading__boot-track::after { content:''; display:block; width:40%; height:100%; border-radius:inherit; background:var(--ai-600); animation:c-indet 1.4s var(--ease-standard) infinite; }
+  @media(prefers-reduced-motion:reduce) { .c-stage-loading__boot-track::after { animation:none; } }
+  @media(max-width:480px) { .c-stage-loading { padding:20px; } .c-stage-loading__card { padding:28px 24px; } }
+}
+
+/* Keep the reviewed item attached to its change request, including history. */
+.c-msg__document { display: block; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--ai-200); color: var(--brand); text-decoration: none; white-space: normal; }
+.c-msg__document small { display: block; font-size: 11px; line-height: 17px; color: var(--text-3); }
+.c-msg__document strong { display: block; font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
+.c-msg__document .c-icon { margin-left: 4px; vertical-align: middle; }
+.c-msg__document:hover strong { text-decoration: underline; }
+.c-msg__document:focus-visible { outline: 2px solid var(--ai-600); outline-offset: 2px; }

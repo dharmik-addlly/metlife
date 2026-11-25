@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/changes.js. Owner: package B7.
+/* AIAE Lead Management — data/changes.js. Owner: package B7.
  * Changes started from AIAE suggestions (change.html): CHG-01 "Hand off consultation-page visitors at 70" for the Japan
  * hero (from REC-01), the technical REC-02 change, the Consultation Fast-Track change and the India changes (Hindi revival
  * messages for Senior & Dormant Revival). Version 1 keeps running while the next version is built and tested.
@@ -53,10 +53,10 @@
       afterBy: { q1: { all: 'Leads at priority 70+, or who request a consultation, go to the Salesforce advisor queue with an 8-field summary.' } }
     },
     flow: ['handoff'],
-    flowNote: 'Only the advisor handoff step changes. Capture, consent, routing, nurture and the priority score work as before.',
+    flowNote: 'Only the advisor handoff step changes. Capture, consent, routing, lead management and the priority score work as before.',
     scenarios: [
       { text: 'Consultation-page visitor at priority 72 reaches the advisor queue within 5 minutes', type: 'happy' },
-      { text: 'Lead at priority 72 who did not visit the consultation page stays in nurture', type: 'negative' },
+      { text: 'Lead at priority 72 who did not visit the consultation page stays in lead management', type: 'negative' },
       { text: 'Opted-out consultation-page visitor still gets no email', type: 'compliance' }
     ],
     unchanged: ['Consent check (REQ-02)', 'Quiet hours and the follow-up limit (REQ-04)', 'Priority score rules (REQ-05)'],
@@ -128,7 +128,7 @@
       afterBy: { q1: { '15': 'No email 21:00–08:00 JST (proposed); emails held overnight go out in batches between 08:00 and 08:15 JST. At most 3 follow-ups, the first after 1 day. Skip the survey reminder if the survey is already complete.' } }
     },
     flow: ['nurture'],
-    flowNote: 'Only the email nurture step changes: when held emails are sent.',
+    flowNote: 'Only the email lead management step changes: when held emails are sent.',
     scenarios: [
       { text: 'Email held overnight goes out between 08:00 and 08:30 JST', type: 'compliance' },
       { text: 'No email goes out before 08:00 JST', type: 'compliance' },

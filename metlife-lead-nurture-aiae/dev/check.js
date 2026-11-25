@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * AIAE Lead Nurturing — static checker (read-only). Owner: package A3.
+ * AIAE Lead Management — static checker (read-only). Owner: package A3.
  * Implements the static half of docs/design/APPROVED_PLAN.md "Verification" and docs/CONTRACT.md §1, §5, §8–§10.
  *
  *   node dev/check.js            readable report; exit code 1 when there are errors
@@ -239,7 +239,7 @@ const DENY = [
   [/\bTCPA\b/i, 'TCPA'], [/555-01/, '555-01 phone numbers'], [/\bRachel\b/i, 'Rachel'], [/David Chen/i, 'David Chen'],
   [/Alex Morgan/i, 'Alex Morgan'], [/alex\.morgan/i, 'alex.morgan'], [/propensity/i, 'propensity'], [/XGBoost/i, 'XGBoost'],
   [/LightGBM/i, 'LightGBM'], [/\bKorea/i, 'Korea'], [/Singapore/i, 'Singapore'], [/Hong Kong/i, 'Hong Kong'], [/\bAPAC\b/i, 'APAC'],
-  [/United States/i, 'United States'], [/local simulation/i, 'local simulation'], [/synthetic/i, 'synthetic'], [/telemetry/i, 'telemetry']
+  [/United States/i, 'United States'], [/local simulation/i, 'local simulation'], [/telemetry/i, 'telemetry']
 ];
 const PROJECT_OK = [/project brief/gi, /Azure DevOps project/gi, /DevOps project/gi, /Region and project separation/gi, /Keeps data in its region and project/gi];
 function checkGlyphs(file, text) {
@@ -363,14 +363,14 @@ for (const p of jsFiles) {
 /* ------------------------------------------------------------------ 4. tour steps, coach marks, data-tour keys */
 const shellSources = ['shell.js', 'components.js', 'chat.js'].map((f) => path.join(ROOT, 'assets/js', f))
   .concat(walk(path.join(ROOT, 'assets/js/widgets'), (p) => /\.js$/.test(p))).filter(exists).map(read).join('\n');
-function pageSource(key) { const p = path.join(ROOT, 'assets/js/pages', key + '.js'); const extra = key === 'data' ? path.join(ROOT, 'assets/js/pages/test-cases.js') : null; return (exists(p) ? read(p) : '') + (extra && exists(extra) ? read(extra) : ''); }
+function pageSource(key) { const p = path.join(ROOT, 'assets/js/pages', key + '.js'); const extra = (key === 'data' || key === 'cases') ? path.join(ROOT, 'assets/js/pages/test-cases.js') : null; return (exists(p) ? read(p) : '') + (extra && exists(extra) ? read(extra) : ''); }
 function isPlaceholder(key) { return /PLACEHOLDER written by package A3/.test(pageSource(key)); }
 function keyFound(key, page) {
   const pat = new RegExp(`(["'\`])${key.replace(/[-]/g, '\\-')}\\1|data-tour="${key}"`);
   return pat.test(pageSource(page)) || pat.test(shellSources);
 }
 const TOUR_KEYS = {
-  index: ['index-page-intro', 'sso-button'],
+  index: ['index-page-intro', 'login-form'],
   systems: ['systems-page-intro', 'how-it-works', 'prepare-checklist', 'welcome-cards', 'system-card', 'continue-row', 'kpis'],
   'new-system': ['setup-page-intro', 'start-checklist', 'setup-questions', 'flow-preview', 'channel-chips', 'approvers', 'repo-card'],
   system: ['system-page-intro', 'next-step', 'story-timeline', 'inputs-cards', 'context-card', 'artifacts-cards', 'prototype-card', 'sessions-list', 'repo-settings'],
@@ -379,13 +379,16 @@ const TOUR_KEYS = {
   admin: ['admin-list', 'admin-transcript'],
   workspace: ['members'],
   context: ['context-page-intro', 'context-contents', 'pending-inputs', 'clarification-form', 'clarification-review', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate', 'intake-trust', 'intake-quarantine', 'context-approval-record', 'repo-baseline'],
-  requirements: ['requirements-page-intro', 'req-from-monitoring', 'req-card', 'open-questions', 'request-sheet', 'decision-bar', 'repo-baseline'],
+  requirements: ['requirements-page-intro', 'req-from-monitoring', 'req-card', 'open-questions', 'request-sheet', 'decision-bar'],
   data: ['decision-bar', 'mapping-list', 'data-flow-contracts', 'data-page-intro', 'data-source-readiness', 'mapping-buildability', 'source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection', 'cases-list', 'cases-decision', 'cases-lock', 'uat-draft'],
-  design: ['architecture-review', 'preview-page-intro', 'design-page-intro', 'design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'ai-limits', 'preview-build', 'preview-approval'],
-  plan: ['plan-page-intro', 'plan-dependencies', 'plan-risks', 'plan-review-preview', 'agent-cards', 'requirement-plan', 'scenarios', 'decision-bar'],
+  cases:['data-page-intro','cases-list','cases-decision'],
+  'interactive-prototype':['prototype-workspace','prototype-decision'],
+  'synthetic-data':['synthetic-preview'],
+  design: ['preview-page-intro', 'design-page-intro', 'design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'preview-build', 'preview-approval'],
+  plan: ['plan-page-intro', 'plan-review-preview', 'agent-cards', 'requirement-plan', 'decision-bar'],
   build: ['build-runtime-steps', 'build-page-intro', 'task-pipeline', 'safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator', 'code-editor', 'ai-review', 'ai-finding', 'ai-checks'],
   boards: [],
-  test: ['test-page-intro', 'final-testing', 'scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc', 'coverage', 'failed-case', 'retest-history', 'test-review', 'test-handoff'],
+  test: ['test-page-intro', 'final-testing', 'scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc', 'coverage', 'failed-case', 'retest-history', 'test-review', 'test-handoff', 'handover-package', 'handover-decision'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': [],
   budget: [],
@@ -500,7 +503,7 @@ if (JSON_OUT) {
   console.log(JSON.stringify({ ok: !errors.length, errors, warnings, notes }, null, 2));
 } else {
   const line = '-'.repeat(72);
-  console.log('AIAE Lead Nurturing — static check');
+  console.log('AIAE Lead Management — static check');
   console.log(line);
   notes.forEach((n) => console.log('  ' + n));
   const group = (list) => list.reduce((acc, x) => { (acc[x.area] = acc[x.area] || []).push(x.msg); return acc; }, {});

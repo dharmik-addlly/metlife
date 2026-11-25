@@ -4,7 +4,7 @@
 
 ## What the product owner said (translated and condensed)
 1. **First screen when I have no systems.** It must be visually appealing and show, as a picture, what happens when you create your first system: you upload these things → the system chats with you to ask for what's missing → it analyses everything and builds a context package → then everything else happens. A first-time user should see this and know what to prepare.
-2. **First screen of "create".** A checklist of what to provide for a lead nurturing system (never "project"): the brief, chat documents, transcripts, BRDs, data sources, the lead nurturing workflow. The user may provide all of it or only some.
+2. **First screen of "create".** A checklist of what to provide for a lead management system (never "project"): the brief, chat documents, transcripts, BRDs, data sources, the lead management workflow. The user may provide all of it or only some.
 3. **Before repository settings.** The wizard should also ask, following the discovery questionnaire: your data sources, your channels, your scenarios. If there are specific documents for any of these, upload them there.
 4. **After creation, never code.** Show a screen where AIAE confirms its understanding of the uploaded documents: "You gave me these. After reading them, this is what I understood, and I've verified these points. To build the whole system I also need this additional information." That screen has a **secondary checklist** of what to upload next. When the user says "I've finished uploading everything", the **chat** opens, centre stage, and asks the questionnaire one question at a time.
 5. **Explorer.** No code while we're still building context. It has two parts: what you have given us (inputs), and what AIAE has designed so far. Artifacts appear one by one as AIAE creates them.
@@ -20,10 +20,10 @@
 ### A. systems.html: first-time / empty workspace ("Start here")
 The page has three blocks, top to bottom.
 
-**1. Hero.** Title "Create your first lead nurturing system". Subtitle: "AIAE turns what you already have (briefs, BRDs, transcripts, data sources, your lead nurturing workflow) into a tested system, and you approve every step." Primary button **Create a lead nurturing system**; secondary **Take the 2-minute tour**.
+**1. Hero.** Title "Create your first lead management system". Subtitle: "AIAE turns what you already have (briefs, BRDs, transcripts, data sources, your lead management workflow) into a tested system, and you approve every step." Primary button **Create a lead management system**; secondary **Take the 2-minute tour**.
 
 **2. "How it works" visual journey** (`data-tour="how-it-works"`). A horizontal, illustrated flow of 7 steps. Each step has an icon or mini-illustration, a number, a title and one line of description. The steps are grouped under three bands, **Discover · Design · Build & release**, with a "You approve" marker at each gate:
-1. **Upload what you have.** Brief, BRD, meeting notes and transcripts, data sources, your lead nurturing workflow.
+1. **Upload what you have.** Brief, BRD, meeting notes and transcripts, data sources, your lead management workflow.
 2. **AIAE confirms what it understood.** It shows what it found in your documents and lists what's still missing.
 3. **Chat to fill the gaps.** AIAE asks one question at a time.
 4. **Context package.** AIAE writes the context summary and requirements; the Data Owner approves.
@@ -35,7 +35,7 @@ At ≥1280 it is horizontal with connectors. At ≤1024 it becomes a 2-column gr
 
 **3. Two cards side by side.**
 - **"Prepare before you start"** (`data-tour="prepare-checklist"`). A checklist with Must have / Helpful groups.
-  - Must have: project brief or BRD; lead nurturing workflow (journeys or scenarios); data sources and field lists; consent and contact rules.
+  - Must have: project brief or BRD; lead management workflow (journeys or scenarios); data sources and field lists; consent and contact rules.
   - Helpful: meeting notes, call transcripts and chat exports; approved message templates; KPIs and baseline; existing test cases.
   - Actions: **Download checklist** (a Blob .txt download) and **Use sample documents**.
 - **"Start from a template"**: 3 template cards for the current market.
@@ -50,7 +50,7 @@ Steps: `start · setup · people · repository`.
 - Below it, the **starting documents checklist**, grouped:
   - **Brief & requirements**: project brief; BRD or written request.
   - **Conversations**: meeting notes; call or workshop transcripts; chat exports and emails.
-  - **Lead nurturing workflow**: journeys and scenarios; workflow or process diagram.
+  - **Lead management workflow**: journeys and scenarios; workflow or process diagram.
   - **Data**: list of data sources; field lists or data dictionary; sample records (sample data only).
   - **Rules**: consent and contact rules.
   - **Extras** (optional): approved message templates; KPIs and baseline; existing test cases (Required for the Japan POC: J-01–J-04).
@@ -58,7 +58,7 @@ Steps: `start · setup · people · repository`.
 - Right rail: "What AIAE will do with these" (read → confirm understanding → ask about gaps), a readiness count ("5 of 7 must-haves"), and "You can add more later".
 - Continue needs at least one file or description.
 
-**2. Setup: "Your lead nurturing setup"** (`data-tour="setup-questions"`). Quick answers that follow the discovery questionnaire (Business · Data · Channels · Scenarios · Handoff · Rules). Each question has chips, a "Not sure — AIAE will ask" option, and an optional **"Add a document for this"** upload.
+**2. Setup: "Your lead management setup"** (`data-tour="setup-questions"`). Quick answers that follow the discovery questionnaire (Business · Data · Channels · Scenarios · Handoff · Rules). Each question has chips, a "Not sure — AIAE will ask" option, and an optional **"Add a document for this"** upload.
 - Data sources (JP: Newsletter / quote registration (T_YEC_QUOTE_MST), Consultation requests (T_CONSULT_REQ), Seminar inquiries (T_SEMINAR_CONSULT_REQ), Adobe Campaign, Adobe Analytics, Salesforce, Other). Each selected source offers "Upload field list".
 - Channels (JP Email active; LINE and SMS shown as "Future"; IN Email, SMS, WhatsApp templates).
 - Scenarios and journeys (JP prospect types; IN 7 journeys), with "Upload scenario document".
@@ -106,7 +106,7 @@ Three sections/tabs:
 - **Section "Your inputs"** (`data-tour="inputs-cards"`), three cards:
   - Documents you uploaded (6), with file chips.
   - Your answers (12), a session link.
-  - Lead nurturing setup (data sources, channels, scenarios summary).
+  - Lead management setup (data sources, channels, scenarios summary).
 - **Section "Context package"** (`data-tour="context-card"`): one card listing the 6 AI documents, approval status (Approved by Kenji Sato · 5 Oct) and an Open link.
 - **Section "Designed by AIAE"** (`data-tour="artifacts-cards"`): cards for Requirements, Data mapping, Database design, Architecture diagram, Build plan and Test scenarios. Each card has a status chip (Not started / Drafting / Draft / Approved / Needs redo), version, approver and an Open link. Cards not yet created are greyed with "Created after …".
 - **"HTML prototype" card** (`data-tour="prototype-card"`): a large card with a thumbnail, the current version (v2), and the change summary. Buttons: **View prototype ↗** (opens `prototype.html?sys=…&v=2` in a new tab) and **Request changes in chat** (goes to design.html?view=prototype). Also shows the version list.
@@ -120,11 +120,11 @@ Three sections/tabs:
   - Centre: a chat thread for change requests. The user types, or picks a chip ("Sort the advisor queue by priority score", "Add Japanese copy to the thank-you page"). AIAE replies with a plan ("I'll change 2 screens…"), runs the `design.prototype-revise` job, and creates the next version with a "What changed" list.
   - Right: preview card for the selected version, with a thumbnail, **Open v2 in a new tab ↗** and **Compare with v1** (a list of changed screens).
   - The design review gate approves a specific prototype version.
-- **prototype.html (new, standalone page, no app shell).** The generated lead nurturing app itself, as a clickable prototype for `?sys=&v=`:
+- **prototype.html (new, standalone page, no app shell).** The generated lead management app itself, as a clickable prototype for `?sys=&v=`:
   - Customer screens: newsletter / quote sign-up form, consent preferences, thank-you.
-  - Advisor screens: sign in, lead queue, lead profile with priority explanation, nurture timeline, handoff.
+  - Advisor screens: sign in, lead queue, lead profile with priority explanation, lead management timeline, handoff.
   - Manager screen: campaign dashboard.
-  - A slim top banner reads "Prototype v2 · Japan Newsletter Subscriber Nurture… · Sample data · ← Back to AIAE", with a screen menu and a 日本語/English toggle (Japan).
+  - A slim top banner reads "Prototype v2 · Japan Newsletter Subscriber Lead Management… · Sample data · ← Back to AIAE", with a screen menu and a 日本語/English toggle (Japan).
   - Version differences are visible: v2 includes the requested changes.
 
 ### G. Chat sessions model

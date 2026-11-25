@@ -123,3 +123,10 @@ test('the schema keeps the supplied score unchanged',()=>{const s=project();cons
   assert.equal(score.status,'reviewed');
   assert.equal(score.contract.conversion,'unchanged');
   assert.equal(JSON.stringify(M.mappingVersion(s).maps.find(m=>m.sourceField==='SCORE')),before);});
+
+test('open prototype policy allows an unassigned user to approve the current ER model',()=>{A.prototypeApprovalsOpen=true;try{const s=project();mapping(s);flow(s);schema(s);modelReady(s);const result=M.approveModel(s,mopts(s,'editor'));assert.equal(result.ok,true,result.reason);assert.equal(M.currentModelApproval(s),true);session.userId='replacement';assert.equal(M.currentModelApproval(s),true);}finally{A.prototypeApprovalsOpen=false;}});
+
+test('prototype ER approval accepts the current proposal without fabricating field, protection or migration reviews',()=>{
+ A.prototypeApprovalsOpen=true;
+ try{const s=project();mapping(s);flow(s);const v=schema(s),before=JSON.stringify(v),pending=M.modelReasons(s);assert.ok(pending.length);assert.equal(M.approveModel(s,{...mopts(s,'editor'),by:'unknown'}).ok,false);assert.equal(M.approveModel(s,mopts(s,'editor')).ok,true);assert.equal(M.currentModelApproval(s),true);assert.equal(JSON.stringify(v),before);const review=s.data.modelContracts.reviews.at(-1);assert.equal(JSON.stringify(review.snapshot),before);assert.equal(review.unresolved.length,pending.length);assert.equal(M.approveModel(s,mopts(s,'editor')).ok,false);v.changed=true;assert.equal(M.currentModelApproval(s),false);delete v.changed;assert.equal(M.currentModelApproval(s),true);A.prototypeApprovalsOpen=false;assert.equal(M.currentModelApproval(s),false);}finally{A.prototypeApprovalsOpen=false;}
+});

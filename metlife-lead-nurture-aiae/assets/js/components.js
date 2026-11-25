@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — components.js. Owner: package A2.
+/* AIAE Lead Management — components.js. Owner: package A2.
  * AIAE.ui — every component helper from docs/CONTRACT.md §7. All helpers return SafeHTML (AIAE.util.html).
  *
  * Event model
@@ -1013,19 +1013,21 @@
     var promise = new Promise(function (res) { resolveFn = res; });
     var d = document.createElement('dialog');
     var titleId = uid('dlg'), descId = opts.description ? titleId + '-d' : null;
-    var w = opts.width || (kind === 'sheet' ? 480 : null);
+    var w = opts.width || (kind === 'sheet' ? 760 : null);
     var size = opts.size || 'md';
     d.className = kind === 'sheet'
       ? cx('c-sheet', w >= 600 && 'c-sheet--lg', opts.side === 'left' && 'c-sheet--left', opts.className)
       : cx('c-modal', size !== 'md' && 'c-modal--' + size, opts.plain && 'c-modal--plain', opts.className);
+    if (Number(w) > 0) d.style.setProperty('--overlay-width', Number(w) + 'px');
     d.setAttribute('aria-labelledby', titleId);
     if (descId) d.setAttribute('aria-describedby', descId);
     if (opts.tour) d.setAttribute('data-tour', opts.tour);
     var dismissible = opts.dismissible !== false;
+    var maximizable = opts.maximizable !== false;
     var prim = opts.primary ? (typeof opts.primary === 'string' ? { label: opts.primary } : opts.primary) : null;
     var sec = opts.secondary ? (typeof opts.secondary === 'string' ? { label: opts.secondary } : opts.secondary) : null;
     var foot = (prim || sec || opts.footer) ? h`<div class="c-overlay__foot">${opts.footNote ? h`<span class="c-overlay__foot-note">${opts.footNote}</span>` : ''}${opts.footer || ''}${sec ? ui.button({ label: sec.label, variant: sec.variant || 'secondary', icon: sec.icon, action: 'overlay-resolve', data: { value: 'secondary' } }) : ''}${prim ? h`<button type="submit"${attrs({ class: cx('c-btn', 'c-btn--' + (prim.variant || (opts.tone === 'danger' ? 'danger' : 'primary'))), 'data-value': 'primary' })}>${prim.icon ? icon(prim.icon) : ''}<span class="c-btn__label">${prim.label}</span></button>` : ''}</div>` : '';
-    d.innerHTML = String(h`<div class="c-overlay__head">${opts.icon ? h`<span class="c-overlay__icon" data-tone="${opts.tone || 'info'}" aria-hidden="true">${icon(opts.icon)}</span>` : ''}<div class="c-overlay__headtext"><h2 class="c-overlay__title" id="${titleId}">${opts.title || ''}</h2>${opts.description ? h`<p class="c-overlay__desc" id="${descId}">${opts.description}</p>` : ''}</div>${dismissible ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon c-overlay__close" data-action="close-overlay" aria-label="Close" title="Close (Esc)">${icon('x', { size: 20 })}</button>` : ''}</div><form class="c-overlay__form" method="dialog" novalidate><div class="c-overlay__body">${opts.body || ''}</div>${foot}</form>`);
+    d.innerHTML = String(h`<div class="c-overlay__head">${opts.icon ? h`<span class="c-overlay__icon" data-tone="${opts.tone || 'info'}" aria-hidden="true">${icon(opts.icon)}</span>` : ''}<div class="c-overlay__headtext"><h2 class="c-overlay__title" id="${titleId}">${opts.title || ''}</h2>${opts.description ? h`<p class="c-overlay__desc" id="${descId}">${opts.description}</p>` : ''}</div><div class="c-overlay__controls">${maximizable ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon" data-action="overlay-maximize" data-handled="true" aria-label="Maximize" aria-pressed="false" title="Maximize">${icon('maximize', { size: 18 })}</button>` : ''}${dismissible ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon c-overlay__close" data-action="close-overlay" aria-label="Close" title="Close (Esc)">${icon('x', { size: 20 })}</button>` : ''}</div></div><form class="c-overlay__form" method="dialog" novalidate><div class="c-overlay__body">${opts.body || ''}</div>${foot}</form>`);
     var form = d.querySelector('.c-overlay__form');
     var entry = { el: d, kind: kind, opts: opts, closed: false, restore: AIAE.a11y ? AIAE.a11y.rememberFocus() : document.activeElement };
     function finish(value) {
@@ -1060,6 +1062,13 @@
       var t = ev.target.closest('[data-action]');
       if (t && d.contains(t)) {
         var act = t.getAttribute('data-action');
+        if (act === 'overlay-maximize') {
+          ev.stopPropagation();
+          var expanded = d.classList.toggle('is-maximized'), label = expanded ? 'Restore' : 'Maximize';
+          t.setAttribute('aria-label', label); t.setAttribute('title', label); t.setAttribute('aria-pressed', String(expanded));
+          t.innerHTML = String(icon(expanded ? 'minimize' : 'maximize', { size: 18 }));
+          return;
+        }
         if (act === 'close-overlay') { ev.stopPropagation(); finish(null); return; }
         if (act === 'overlay-resolve') { ev.stopPropagation(); tryResolve(t.getAttribute('data-value') || 'secondary'); return; }
       }
@@ -1087,7 +1096,7 @@
     var impact = toArr(o.impact);
     var body = h`${o.body ? (U.isSafe(o.body) ? o.body : h`<p>${o.body}</p>`) : ''}${impact.length ? h`<div class="c-impact"><span class="c-impact__title">${icon('alert-triangle')}${o.impactTitle || 'What this changes'}</span><ul class="c-impact__list">${impact.map(function (it) { return h`<li>${icon('corner-down-right', { size: 14 })}<span>${typeof it === 'object' && !U.isSafe(it) ? it.label : it}</span></li>`; })}</ul></div>` : ''}`;
     return openDialog('modal', {
-      title: o.title || 'Are you sure?', body: body, size: o.size || 'sm', tone: o.tone, icon: o.icon || (o.tone === 'danger' ? 'alert-triangle' : null),
+      title: o.title || 'Are you sure?', body: body, size: o.size || 'sm', tone: o.tone, maximizable: false, icon: o.icon || (o.tone === 'danger' ? 'alert-triangle' : null),
       primary: { label: o.confirmLabel || 'Continue', variant: o.tone === 'danger' ? 'danger' : 'primary', icon: o.confirmIcon },
       secondary: { label: o.cancelLabel || 'Cancel' }, footNote: o.footNote, onPrimary: o.onConfirm, plain: o.plain
     }).then(function (v) { return v === 'primary'; });
@@ -1416,6 +1425,35 @@
   actions['coach-skip'] = function () { ui.coach.hide(true); };
 
   /* ============================================================ gates: gateBar, requestChangesSheet, editGuard */
+  var stageLoading = null, loadingNavigation = false, approvalLoading = null;
+  ui.showStageLoading = function (options) {
+    options=options||{};
+    if(!stageLoading){stageLoading=document.createElement('div');stageLoading.className='c-stage-loading c-stage-loading--overlay';stageLoading.setAttribute('role','status');stageLoading.setAttribute('aria-live','polite');stageLoading.setAttribute('aria-atomic','true');document.body.appendChild(stageLoading);}
+    stageLoading.innerHTML=String(h`<div class="c-stage-loading__card"><span class="c-stage-loading__mark" aria-hidden="true">${icon('sparkles',{size:24})}</span><h2>${options.title||'Loading workspace'}</h2><p>${options.body||'Getting the next view ready…'}</p>${ui.progressBar(0,{indeterminate:true,tone:'ai',label:'Loading',autoTone:false})}</div>`);
+    return stageLoading;
+  };
+  ui.hideStageLoading = function () { if(stageLoading)stageLoading.remove();stageLoading=null;loadingNavigation=false; };
+  ui.beginStageNavigation = function (label) { loadingNavigation=true;ui.showStageLoading({title:label?'Opening '+label:'Loading workspace',body:'Getting the next view ready…'}); };
+  function afterLoadingPaint() { return new Promise(function(resolve){var fallback=setTimeout(resolve,80);requestAnimationFrame(function(){setTimeout(function(){clearTimeout(fallback);resolve();},0);});}); }
+  ui.withApprovalLoading = function (ctx, action) {
+    if(approvalLoading)return approvalLoading;
+    var app=document.getElementById('app'),inert=app&&app.inert,busy=app&&app.getAttribute('aria-busy'),focus=document.activeElement;
+    ui.showStageLoading({title:'Recording your approval',body:'Saving your decision and checking the next step…'});
+    if(app){app.inert=true;app.setAttribute('aria-busy','true');}
+    approvalLoading=(async function(){
+      try{
+        await afterLoadingPaint();
+        var current=AIAE.ctx();
+        if(current.pageKey!==ctx.pageKey||current.view!==ctx.view||!current.sys||!ctx.sys||current.sys.id!==ctx.sys.id||!current.user||!ctx.user||current.user.id!==ctx.user.id)return false;
+        return await action();
+      }finally{
+        if(app){app.inert=inert;if(busy===null)app.removeAttribute('aria-busy');else app.setAttribute('aria-busy',busy);}
+        if(!loadingNavigation){await afterLoadingPaint();ui.hideStageLoading();if(focus&&focus.isConnected&&typeof focus.focus==='function')focus.focus({preventScroll:true});}
+        approvalLoading=null;
+      }
+    })();
+    return approvalLoading;
+  };
   var gateOpts = {};
   var approvalLocks = Object.create(null);
   function approvalLockKey(ctx, gateKey) {
@@ -1449,7 +1487,7 @@
     var def = gateDef(key), sys = ctx.sys || {}, apprs = sys.approvers || {}, uidv = ctx.user && ctx.user.id;
     return toArr(def.roles).map(function (role) {
       var ids = toArr(apprs[role]);
-      var mine = !!(uidv && ids.indexOf(uidv) !== -1);
+      var mine = AIAE.canApproveAs(uidv, ids);
       if (!mine && ctx.user && ctx.user.roles && sys.workspaceId) {
         var wr = toArr(ctx.user.roles[sys.workspaceId]);
         mine = wr.indexOf(role) !== -1 || wr.indexOf(role.replace(/s$/, '')) !== -1;
@@ -1513,12 +1551,7 @@
     if (!waiting.length && !cap.roleOk) waiting = roles.filter(function (r) { return r.role !== mineRole; }).map(function (r) { return { role: r.role, label: r.label, name: r.person ? r.person.name : null }; });
     return { mine: mineRole ? { role: mineRole, label: ui.roleLabel(mineRole) } : null, waiting: waiting, roles: roles };
   }
-  function approveLabelFor(ctx, key, opts) {
-    if (opts && opts.primaryLabel) return opts.primaryLabel;
-    var lc = L(ctx);
-    if (lc && typeof lc.approveLabel === 'function') { try { var l = lc.approveLabel(key, ctx.sys && ctx.sys.market); if (l) return l; } catch (e) { /* fall through */ } }
-    return 'Approve ' + lowerFirst(gateDef(key).label);
-  }
+  function approveLabelFor() { return 'Approve'; }
   function who(w) { return w ? (w.name ? w.name + ' (' + w.label + ')' : w.label) : 'the approver'; }
   var signoffOptions = Object.create(null), demoSignoffs = Object.create(null);
   ui.signoffGate = function (ctx, opts) {
@@ -1526,18 +1559,21 @@
     var key = [ctx.sys && ctx.sys.id, ctx.pageKey, o.id || o.tour || o.code, o.version || 1].join(':');
     var local = demo ? demoSignoffs[key] || { signs: {} } : { signs: {} };
     var signers = toArr(o.signers), checks = toArr(o.checks);
-    var ready = checks.every(function (c) { return c.met; });
+    var ready = !!(demo && AIAE.prototypeApprovalsOpen && ctx.user) || checks.every(function (c) { return c.met; });
     if (demo && !ready) local.signs = {};
     var signed = signers.filter(function (s) { return s.approved || local.signs[s.id]; }).length;
     var approved = !!o.approved || (signers.length > 0 && signed === signers.length);
     signoffOptions[key] = { ctx: ctx, opts: o, ready: ready };
-    return h`<section class="c-signoff" id="${o.id || ''}" data-tour="${o.tour || 'decision-bar'}" aria-label="${o.title || 'Review and approve'}">
-      <header class="c-signoff__head"><div><span class="c-signoff__eyebrow">${o.code || 'Review & approval'}${o.version ? ' · Version ' + o.version : ''}</span><h2>${approved ? o.approvedTitle || o.title : o.title}</h2><p>${approved ? o.approvedIntro || o.intro : o.intro}</p></div>${ui.statusChip({label: approved ? 'Approved' : signed + ' of ' + signers.length + ' approved',tone:approved?'success':'warning'})}</header>
-      <div class="c-signoff__body"><div><h3>${approved ? 'What was approved' : 'What you are approving'}</h3><ul class="c-signoff__list">${toArr(o.covers).map(function(line){return h`<li>${icon('check',{size:16})}<span>${line}</span></li>`;})}</ul>${!approved && checks.length ? h`<h3>Before anyone can approve</h3><ul class="c-signoff__list">${checks.map(function(c){return h`<li data-met="${String(!!c.met)}">${icon(c.met?'check-circle':'alert-triangle',{size:16})}<span>${c.label}</span></li>`;})}</ul>`:''}</div>
-      <div><h3>Approvals</h3><ul class="c-signoff__signers">${signers.map(function(s){var done=approved||s.approved||local.signs[s.id];return h`<li><div><strong>${s.role}</strong><span>${s.personId ? personName(s.personId,ctx) : 'Not assigned'}${s.note?' · '+s.note:''}</span>${local.signs[s.id]?h`<small>Approved ${fmtWhen(local.signs[s.id],ctx.sys&&ctx.sys.market)}</small>`:''}</div>${done?ui.statusChip({label:'Approved',tone:'success'}):ui.button({label:'Approve',variant:'approve',size:'sm',icon:ready?'check':'lock',action:demo?'demo-approval-open':s.action,data:demo?{key:key,signer:s.id}:s.data,disabled:!ready||(!demo&&!s.action),disabledReason:!ready?'Finish the checks first.':null})}</li>`;})}</ul>${local.feedback?h`<p class="c-signoff__feedback"><strong>Changes requested</strong><br>${local.feedback}</p>`:''}</div></div>
-      <footer class="c-signoff__foot"><p>${approved?'Signed by '+signers.map(function(s){return s.personId?personName(s.personId,ctx):s.role;}).join(' and ')+'. Any later change needs a new version and approval again.':o.requestHint||'Request a change if anything needs attention before approval.'}</p>${approved&&o.continueHref?ui.button({label:o.continueLabel||'Continue',href:o.continueHref,variant:'primary',iconRight:'arrow-right'}):!approved?ui.button({label:'Request changes',variant:'secondary',icon:'chat',action:demo?'demo-approval-request-open':o.requestAction,data:demo?{key:key}:o.requestData,disabled:!demo&&!o.requestAction}):''}</footer>
+    return h`<section class="c-signoff" id="${o.id||''}" data-tour="${o.tour||'decision-bar'}" aria-label="Review and approve">
+      <footer class="c-signoff__foot"><div><strong>${approved?'Approved':o.title}</strong><p>${o.version?'Version '+o.version+' · ':''}${approved?'Approval recorded for this version.':'Review this version before approving.'}</p></div><div class="u-pkg-actions">${!approved?h`${ui.button({label:'Request changes',variant:'secondary',action:'demo-approval-request-open',data:{key:key}})}${ui.button({label:'Approve',variant:'approve',action:'signoff-approve',data:{key:key},disabled:!ready,disabledReason:!ready?(checks.filter(function(c){return !c.met;})[0]||{}).label:null})}`:''}</div></footer>
     </section>`;
   };
+  actions['signoff-approve'] = function(ctx,el){
+    var entry=signoffOptions[el.dataset.key];if(!entry||!entry.ready)return;
+    if(AIAE.preview||entry.opts.demo){var local=demoSignoffs[el.dataset.key]||(demoSignoffs[el.dataset.key]={signs:{}});toArr(entry.opts.signers).forEach(function(s){local.signs[s.id]=Date.now();});delete local.feedback;var stage=AIAE.stage((AIAE.registry.pages[ctx.pageKey]||{}).stage||ctx.pageKey);if(ctx.pageKey==='data'&&['mapping','flow'].indexOf(ctx.view)>=0)ctx.nav.setView(ctx.view==='mapping'?'flow':'model');else ui.advanceAfterApproval(ctx,stage&&stage.gate);ctx.rerender();return;}
+    var signer=toArr(entry.opts.signers).find(function(s){return !s.approved&&s.action;});if(signer)AIAE.runAction(signer.action,{dataset:signer.data||{}});
+  };
+
   actions['demo-approval-open'] = function (ctx, el) {
     var key=el.dataset.key, entry=signoffOptions[key];
     if(!entry || !entry.ready)return;
@@ -1545,10 +1581,7 @@
     if(!signer)return;
     return ui.confirm({title:'Approve as '+signer.role+'?',body:entry.opts.confirmDescription||'Confirm that you have reviewed this version and its approval checks.',footNote:entry.opts.confirmNote,confirmLabel:'Approve',onConfirm:function(){var local=demoSignoffs[key]||(demoSignoffs[key]={signs:{}});local.signs[signer.id]=Date.now();delete local.feedback;ctx.rerender();}});
   };
-  actions['demo-approval-request-open'] = function (ctx, el) {
-    var key=el.dataset.key, entry=signoffOptions[key];if(!entry)return;
-    return ui.modal.open({title:'Request changes',description:entry.opts.title,body:h`<label class="c-field"><span>What needs to change?</span><textarea class="c-textarea" name="feedback" rows="4" required></textarea></label>`,primary:{label:'Request changes',variant:'primary'},secondary:'Cancel',onPrimary:function(data){var text=String(data.feedback||'').trim();if(!text)return false;demoSignoffs[key]={signs:{},feedback:text};ctx.rerender();}});
-  };
+  actions['demo-approval-request-open'] = function(ctx,el){var entry=signoffOptions[el.dataset.key];if(!entry)return;var stage=AIAE.stage((AIAE.registry.pages[ctx.pageKey]||{}).stage||ctx.pageKey),gate=stage&&stage.gate;ui.requestChangesSheet(ctx,gate||ctx.pageKey,{topic:entry.opts.title,version:entry.opts.version,onRecorded:function(){demoSignoffs[el.dataset.key]={signs:{}};}});};
 
   ui.gateBar = function (ctx, gateKey, opts) {
     ctx = ctx || {};
@@ -1591,7 +1624,7 @@
     if (status === 'changes-requested') {
       var reqBy = g.requestedBy || (toArr(g.changeRequests).slice(-1)[0] || {}).by;
       summary = h`<span class="c-gatebar__tile" aria-hidden="true">${icon('alert-triangle')}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Changes requested</span><span class="c-gatebar__sub">${reqBy ? 'By ' + personName(reqBy, ctx) + ' · ' : ''}AIAE is preparing a revised version for you to review.</span></div>`;
-      acts.push(ui.button({ label: 'View requested changes', variant: 'secondary', icon: 'history', action: 'gate-record', data: { gate: gateKey } }));
+      acts.push(ui.button({ label:'Request changes',variant:'secondary',icon:'chat',action:'gate-request-changes',data:{gate:gateKey} }));
       acts.push(ui.button({ label: primaryLabel, variant: 'primary', icon: 'user-check', disabled: true, disabledReason: 'Approve after the revised version is ready.' }));
       return bar();
     }
@@ -1652,20 +1685,42 @@
     function recordApproval(comment) {
       var lc = L(ctx);
       var res = mutate(ctx, 'Approve ' + def.label, function (sys) {
-        return lc && lc.approve ? lc.approve(sys, key, { by: user.id, role: mine.role || cap.role, comment: comment || '' }) : null;
+        if(!lc||!lc.approve)return null;
+        var result,roles=AIAE.prototypeApprovalsOpen&&key!=='repoBaseline'?lc.pendingRoles(sys,key):[mine.role||cap.role];
+        roles.every(function(role){result=lc.approve(sys,key,{by:user.id,role:role,comment:comment||''});return result.ok;});return result;
       }) || {};
       if (key === 'repoBaseline') {
         ui.toast(res.ok ? { tone: 'info', title: res.approved ? 'Baseline decision recorded' : 'Your sign-off is recorded', text: res.approved ? 'Open the current baseline record to continue.' : 'Waiting for the remaining named reviewer.' } : { tone: 'warning', title: 'Baseline decision not recorded', text: res.reason || 'Open the current baseline and review its evidence.' });
         return !!res.ok;
       }
+      if(!res.ok){ui.toast({tone:'warning',text:res.reason||'Approval was not recorded.'});return false;}
       if (res.pending && res.pending.length) ui.toast({ tone: 'success', title: 'Your sign-off is recorded', text: 'Waiting for ' + ri.waiting.map(who).join(' and ') + '.' });
       else ui.toast({ tone: 'success', title: def.label + ' approved', text: nexts[0] || 'Your approval is recorded with Version ' + version + '.' });
       if (AIAE.bus) AIAE.bus.emit('gate:approved', { sysId: ctx.sys && ctx.sys.id, gate: key });
       if (typeof o.afterApprove === 'function') o.afterApprove(ctx, res);
+      if(res.approved)ui.advanceAfterApproval(ctx,key);
       return true;
     }
     return Promise.resolve(recordApproval(''));
   }
+  ui.advanceAfterApproval = function(ctx,gateKey) {
+    var targets={context:['requirements','review'],repoBaseline:['requirements','review'],requirements:['data','sources'],data:['design','architecture'],design:['cases','cases'],testCases:['interactive-prototype','prototype'],preview:['synthetic-data','data'],synthetic:['plan','plan'],plan:['build','build'],uatRelease:['test','handover']};
+    var target=targets[gateKey];if(!target)return;
+    if(gateKey==='repoBaseline'&&ui.sheet)ui.sheet.close();
+    var stage=AIAE.stageByPage(target[0]);
+    ui.showStageLoading({title:'Opening '+(stage?AIAE.stageLabel(stage,ctx.sys.market):'the next step'),body:'Getting the next view ready…'});
+    ctx.nav.go(target[0],{sys:ctx.sys.id,view:target[1]});
+  };
+  ui.approveVersion = function(ctx,gateKey,version){
+    var result,lc=AIAE.lifecycle;
+    return ui.withApprovalLock(ctx,gateKey,function(){
+      ctx.store.commit('Approve document version',function(state){var sys=state.systems[ctx.sys.id];
+        var roles=AIAE.prototypeApprovalsOpen?lc.pendingRoles(sys,gateKey):[lc.canApprove(sys,gateKey,ctx.user).role];
+        roles.every(function(role){var opts={by:ctx.user&&ctx.user.id,role:role};opts[gateKey==='requirements'?'requirementsVersion':'casesVersion']=version;result=lc.approve(sys,gateKey,opts);return result.ok;});
+      });
+      ui.toast({tone:result&&result.ok?'success':'warning',text:result&&result.ok?'Approval recorded for this version.':result&&result.reason||'Select the current version.'});if(result&&result.approved)ui.advanceAfterApproval(ctx,gateKey);else ctx.rerender();return !!(result&&result.ok);
+    });
+  };
   ui.approveGate = function (ctx, key) { return approveFlow(getCtx(ctx), key); };
   actions['gate-approve'] = function (ctx, el) { approveFlow(getCtx(ctx), el.getAttribute('data-gate')); };
   actions['popover-blockers'] = function (ctx, el) { ui.popover(el, blockersPopover(getCtx(ctx), el.getAttribute('data-gate')), { label: "What's blocking approval", placement: 'top' }); };
@@ -1688,7 +1743,7 @@
   actions['gate-request-changes'] = function (ctx, el) {
     var key = el.getAttribute('data-gate');
     var o = gateOpts[key] || {};
-    ui.requestChangesSheet(getCtx(ctx), key, { targets: o.targets, prefill: o.prefill, chips: o.chips });
+    ui.requestChangesSheet(getCtx(ctx), key, { targets: o.targets, prefill: o.prefill, chips: o.chips, version:o.version });
   };
   actions['gate-record'] = function (ctx, el) {
     ctx = getCtx(ctx);
@@ -1712,50 +1767,13 @@
     });
   };
 
-  ui.requestChangesSheet = function (ctx, gateKey, opts) {
-    ctx = getCtx(ctx);
-    opts = opts || {};
-    var def = gateDef(gateKey);
-    var st = (def && def.stage) || (AIAE.stageByGate && AIAE.stageByGate(gateKey) ? AIAE.stageByGate(gateKey).key : gateKey) || 'system';
-    var targets = toArr(opts.targets).map(function (t) { return typeof t === 'string' ? { value: t, label: t } : t; });
-    var targetLabels = targets.map(function (t) { return t.label || t.value; });
-
-    var chips = targetLabels.length ? targetLabels.slice(0, 4) : [];
-    if (!chips.length) {
-      if (gateKey === 'code' || st === 'build') {
-        chips = ['Change contact window to 09:00–18:00', 'Update deduplication logic', 'Add Hindi greeting to SMS template', 'Adjust priority scoring threshold'];
-      } else if (gateKey === 'architecture' || st === 'design') {
-        chips = ['Update quiet hours to 09:00–21:00 IST', 'Add DPDP PII guardrails', 'Add Azure Application Gateway WAF v2', 'Clarify advisor queue routing'];
-      } else if (gateKey === 'data' || st === 'data') {
-        chips = ['Add phone normalization rule', 'Update data retention to 3 years', 'Map WhatsApp opt-in timestamp', 'Add webhook data source'];
-      } else if (gateKey === 'requirements' || st === 'requirements') {
-        chips = ['Revise REQ-03 follow-up timing', 'Add bilingual SMS/WhatsApp requirement', 'Update DPDP consent rule', 'Clarify advisor queue SLA'];
-      } else if (gateKey === 'uatRelease' || st === 'test') {
-        chips = ['Only accept Y and 1, reject lowercase y', 'Strict boolean 1 and 0 only', 'Log audit warning for legacy Y format', 'Preserve original opt-in timestamps'];
-      } else if (gateKey === 'plan' || st === 'plan') {
-        chips = ['Reorder build task dependencies', 'Add task for WhatsApp sandbox prep', 'Adjust test scenario coverage for boundary cases', 'Update task priority and owners'];
-      } else {
-        chips = ['Update quiet hours rule', 'Clarify advisor handoff SLA', 'Add consent compliance rule'];
-      }
-    }
-
-    if (ui.sheet && typeof ui.sheet.close === 'function') {
-      try { ui.sheet.close(); } catch (e) {}
-    }
-
-    if (AIAE.shell && typeof AIAE.shell.openAsk === 'function') {
-      AIAE.shell.openAsk(true, {
-        mode: 'request-changes',
-        gate: gateKey,
-        stage: st,
-        title: opts.title || 'Request changes',
-        topic: opts.topic || def.label || stageLabel(ctx, st),
-        placeholder: opts.placeholder || 'Describe what you would like to change…',
-        initialMessage: opts.initialMessage || ('What changes would you like to request for ' + lowerFirst(def.label || 'this stage') + '? Describe any adjustment, fix, or requirement below, or pick a suggested topic.'),
-        chips: opts.chips || chips
-      });
-      return { close: function () { if (AIAE.shell) AIAE.shell.openAsk(false); } };
-    }
+  ui.requestChangesSheet = function(ctx,gateKey,opts){
+    ctx=getCtx(ctx);opts=opts||{};
+    var def=gateDef(gateKey),stage=opts.stage||def.stage||(AIAE.stageByGate&&AIAE.stageByGate(gateKey)||{}).key||ctx.pageKey;
+    var topic=opts.topic||def.label||stageLabel(ctx,stage),g=gateState(ctx,gateKey);
+    var document={title:topic,stage:stage,targetId:opts.targetId||null,version:opts.version||g.version||ctx.sys.revision&&ctx.sys.revision.working||1,href:opts.href||location.pathname.split('/').pop()+location.search+location.hash};
+    if(ui.sheet)ui.sheet.close();
+    if(AIAE.shell&&AIAE.shell.openAsk){AIAE.shell.openAsk(true,{mode:'request-changes',gate:gateKey,stage:stage,title:opts.title||'Request changes',topic:topic,document:document,placeholder:opts.placeholder||'Describe what needs to change…',initialMessage:opts.initialMessage||'Describe the changes you would like in '+topic+'. Your request stays linked to this document.',chips:opts.chips||[],onRequest:opts.onRequest,onRecorded:opts.onRecorded});return {close:function(){AIAE.shell.openAsk(false);}};}
   };
 
   /* Repository baseline: local evidence, numbered project versions and exact named decisions. */
@@ -1801,6 +1819,7 @@
     var reviewers = ['prReviewer', 'techLead'].map(function (role) { var id = baselineActor(sys, role); return { role: role, label: role === 'prReviewer' ? 'Repository Owner' : 'Technical Lead', id: id }; });
     if (ctx.sim === 'loading') return h`<div class="c-baseline" role="status">Loading baseline · simulated state${ui.skeleton({ kind: 'card', count: 2 })}</div>`;
     if (ctx.sim === 'error' || ctx.sim === 'empty') return h`<div class="c-baseline" role="status"><p>${ctx.sim === 'error' ? 'Baseline loading error' : 'No baseline data'} · simulated state. Saved records are unchanged.</p>${ui.button({ label: 'Return to saved baseline', variant: 'primary', action: 'baseline-retry' })}</div>`;
+    if (AIAE.repositoryBaselineRequired === false) return h`<div class="c-baseline" data-baseline-project="${sys.id}">${ui.baselineStatus(sys)}<p>Repository baseline verification is optional for this prototype.</p>${ui.dl([{label:'Repository',value:d.org && d.name ? d.org+'/'+d.name : 'Not recorded'},{label:'Working branch',value:d.workBranch || 'Not recorded'},{label:'Base reference',value:d.baseRef || 'Not recorded'}])}<div class="c-baseline__actions">${ui.button({label:'Done',variant:'primary',action:'baseline-dismiss'})}</div></div>`;
     var editDetails = baselineUI.mode === 'details' && current || baselineUI.mode === 'details' && !selected;
     var editEvidence = baselineUI.mode === 'evidence' && current;
     var versions = repo.baselineVersions || [];
@@ -1816,14 +1835,15 @@
       <div class="c-baseline__roles"><strong>Required reviewers</strong>${reviewers.map(function (r) { var signed = selected && selected.signoffs && selected.signoffs[r.role], assigned = r.id ? personName(r.id) : 'Not assigned'; return h`<p>${r.label}: ${assigned}${signed ? ' · signed by ' + personName(signed.by) + ' for Version ' + signed.version : ' · waiting'}</p>`; })}</div>
       ${current && !verified && !state.ok ? h`<p class="c-baseline__error">${state.reasons.join(' ')}</p>` : ''}
       ${latest && !current ? '' : latest && !state.ok && JSON.stringify(latest.basis) !== JSON.stringify(AIAE.lifecycle.baselineBasis(sys)) ? ui.button({ label:'Refresh from current project', variant:'secondary', action:'baseline-refresh' }) : ''}
-      ${current && state.ok && !verified ? h`<div class="c-baseline__actions">${reviewers.map(function (r) { return r.id && ctx.user && ctx.user.id === r.id && !(selected.signoffs || {})[r.role] ? ui.button({ label:'Sign as ' + r.label, variant:'primary', action:'baseline-sign', data:{ role:r.role, version:selected.number } }) : ''; })}${selected.status === 'awaiting' ? h`<span>Waiting for ${reviewers.filter(function (r) { return !(selected.signoffs || {})[r.role]; }).map(function (r) { return r.label + ' (' + (r.id ? personName(r.id) : 'not assigned') + ')'; }).join(' and ')}</span>` : ''}</div>` : ''}
+      ${!AIAE.prototypeApprovalsOpen && current && state.ok && !verified ? h`<div class="c-baseline__actions">${reviewers.map(function (r) { return ctx.user && AIAE.canApproveAs(ctx.user.id, r.id) && !(selected.signoffs || {})[r.role] ? ui.button({ label:'Sign as ' + r.label, variant:'primary', action:'baseline-sign', data:{ role:r.role, version:selected.number } }) : ''; })}${selected.status === 'awaiting' ? h`<span>Waiting for ${reviewers.filter(function (r) { return !(selected.signoffs || {})[r.role]; }).map(function (r) { return r.label + ' (' + (r.id ? personName(r.id) : 'not assigned') + ')'; }).join(' and ')}</span>` : ''}</div>` : ''}
       ${current && verified ? h`<p class="c-baseline__locked">${icon('lock', { size:14 })} Verified Version ${selected.number} by ${personName(selected.verifiedBy)} · ${fmtWhen(selected.verifiedAt, sys.market)}</p>` : ''}
-      <div class="c-baseline__actions">${current && !verified ? ui.button({ label:'Request review', variant:'secondary', action:'baseline-request-review' }) : ''}${current || !selected ? ui.button({ label:'Request changes', variant:'tertiary', action:'baseline-request-changes' }) : ''}${current && verified ? ui.button({ label:'Continue to Requirements', variant:'primary', action:'baseline-continue' }) : ''}</div>
+      <div class="c-baseline__actions">${current || !selected ? ui.button({label:'Request changes',variant:'secondary',action:'baseline-request-changes'}) : ''}${current && !verified ? ui.button({label:'Approve',variant:'approve',action:'baseline-approve-all',data:{version:selected.number},disabled:!state.ok||!ctx.user,disabledReason:state.reasons[0]}) : ''}${current && verified ? ui.button({ label:'Continue to Requirements', variant:'primary', action:'baseline-continue' }) : ''}</div>
     </div>`;
   }
   ui.baselineStatus = function (sys) {
     var v = baselineLatest(sys);
     if (ui.baselineVerified(sys)) return ui.statusChip({ label: 'Verified', tone: 'success', icon: 'check-circle' });
+    if (AIAE.repositoryBaselineRequired === false) return ui.statusChip({ label: 'Optional', tone: 'neutral' });
     if (v && Object.keys(v.evidence || {}).some(function (key) { return v.evidence[key].status === 'failed'; })) return ui.statusChip({ label: 'Failed check', tone: 'danger', icon: 'alert-circle' });
     if (v && v.status === 'awaiting' && AIAE.lifecycle.baselineState(sys, null).ok) return ui.statusChip({ label: 'Waiting for reviewer', tone: 'warning', icon: 'alert-circle' });
     return ui.statusChip({ label: 'Pending review', tone: 'warning', icon: 'alert-circle' });
@@ -1892,6 +1912,7 @@
     ui.mutateSys(ctx, 'Refresh repository baseline inputs', function (sys) { baselineNew(sys, baselineDetails(sys.repo), baselinePendingEvidence(), ctx.user.id); });
     baselineUI.selected = null; baselineUI.mode = null; baselineUI.base = null; baselineUI.error = null; refreshBaselineSheet();
   };
+  actions['baseline-approve-all']=function(ctx,el){var roles=AIAE.prototypeApprovalsOpen?AIAE.lifecycle.pendingRoles(ctx.sys,'repoBaseline'):[AIAE.lifecycle.canApprove(ctx.sys,'repoBaseline',ctx.user).role];roles.forEach(function(role){actions['baseline-sign'](ctx,{dataset:{role:role,version:el.dataset.version}});});};
   actions['baseline-sign'] = function (ctx, el) {
     ctx = getCtx(ctx); var role = el.dataset.role, number = Number(el.dataset.version), id = ctx.user && ctx.user.id, sys = ctx.sys, state = AIAE.lifecycle.baselineState(sys, id, role);
     if (!id || ['prReviewer','techLead'].indexOf(role) === -1 || !state.current || state.current.number !== number || baselineSelected(sys) !== state.current || !state.ok || ui.baselineVerified(sys)) { ui.toast({ tone:'warning', text:state.reasons[0] || 'Select the current baseline and a pending named role.' }); return; }
@@ -1909,11 +1930,12 @@
       }
     });
     ui.toast(result && result.ok ? { tone:'success', title:result.approved ? 'Repository baseline verified' : 'Sign-off recorded', text:result.approved ? 'Use Continue to Requirements when ready.' : 'Waiting for the remaining named reviewer.' } : { tone:'warning', title:'Sign-off not recorded', text:result && result.reason || 'Review the current baseline evidence and assigned role.' });
-    refreshBaselineSheet();
+    if(result&&result.approved)ui.advanceAfterApproval(ctx,'repoBaseline');else refreshBaselineSheet();
   };
   actions['baseline-request-review'] = function (ctx) { ctx = getCtx(ctx); var v = baselineLatest(ctx.sys); if (!v || !ctx.user || !ctx.user.id) return; ui.mutateSys(ctx, 'Request repository baseline review', function (sys) { sys.repo.baselineReviewRequest = { version:v.number, by:ctx.user.id, to:{ prReviewer:baselineActor(sys,'prReviewer'), techLead:baselineActor(sys,'techLead') }, at:Date.now() }; }); ui.toast({ tone:'info', text:'Review request recorded locally. No sign-off was added.' }); refreshBaselineSheet(); };
-  actions['baseline-request-changes'] = function (ctx) { ui.requestChangesSheet(getCtx(ctx), 'repoBaseline'); };
-  actions['baseline-continue'] = function (ctx) { ctx = getCtx(ctx); if (!ctx.sys || !ui.baselineVerified(ctx.sys)) { ui.toast({ tone:'warning', text:'Verify the current repository baseline before continuing.' }); refreshBaselineSheet(); return; } window.location.href = AIAE.nav.stageHref(ctx.sys, 'requirements'); };
+  actions['baseline-request-changes'] = function (ctx) { ui.requestChangesSheet(getCtx(ctx),'repoBaseline',{topic:'Repository baseline',version:(baselineSelected(ctx.sys)||{}).number}); };
+  actions['baseline-dismiss'] = function () { ui.sheet.close(); };
+  actions['baseline-continue'] = function (ctx) { ctx = getCtx(ctx); if (AIAE.repositoryBaselineRequired===false) {ui.sheet.close();return;} if (!ctx.sys || !ui.baselineVerified(ctx.sys)) { ui.toast({ tone:'warning', text:'Verify the current repository baseline before continuing.' }); refreshBaselineSheet(); return; } window.location.href = AIAE.nav.stageHref(ctx.sys, 'requirements'); };
   actions['baseline-retry'] = function (ctx) { ctx = getCtx(ctx); if (AIAE.nav && AIAE.nav.setView) AIAE.nav.setView(ctx.view || '', { sim:null }); refreshBaselineSheet(); };
 
   ui.editGuard = function (ctx, gateKey, opts) {

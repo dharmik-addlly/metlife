@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — a11y.js. Owner: package A2.
+/* AIAE Lead Management — a11y.js. Owner: package A2.
  *   AIAE.a11y.focusables(root)                     → Array of tabbable elements
  *   AIAE.a11y.trapFocus(el, {initial})             → release()  (Tab/Shift+Tab cycle inside el)
  *   AIAE.a11y.rememberFocus()                      → the element that had focus (pass to restoreFocus)

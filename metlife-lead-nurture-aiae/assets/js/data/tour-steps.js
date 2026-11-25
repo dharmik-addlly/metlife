@@ -1,5 +1,5 @@
-/* AIAE Lead Nurturing — data/tour-steps.js. India-first demo tour (docs/design/FEEDBACK_ROUND3.md, binding).
- * The tour follows Priya Sharma (Head of Digital Marketing, PNB MetLife India) creating the India Lead Nurturing System
+/* AIAE Lead Management — data/tour-steps.js. India-first demo tour (docs/design/FEEDBACK_ROUND3.md, binding).
+ * The tour follows Priya Sharma (Head of Digital Marketing, PNB MetLife India) creating the India Lead Management System
  * ('in-lead-nurturing') by default. tour.js keeps navigation in the selected project/workspace, including Japan.
  * Step shape: {id, chapter, track:['full'], oldScreens:[n], page, params, title, narration, notes:[], feedback:[],
  *   highlight:'<data-tour key>', open?:'explorer'|'ask', actions?:[{label, run, data, done}]}.
@@ -29,10 +29,10 @@
     },
     {
       id: 'T01', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'index', params: { view: 'sign-in', firstrun: '1' },
-      highlight: 'sso-button', title: 'Sign in: use the Microsoft SSO example',
-      narration: 'Use the Microsoft SSO demo button to enter the selected workspace as the sample persona. The screen simulates sign-in and does not authenticate with MetLife.',
+      highlight: 'login-form', title: 'Sign in with email and password',
+      narration: 'Enter a sample account email and password, then select Sign in. Demo accounts lists the credentials. This prototype checks sample credentials locally and does not authenticate with MetLife.',
       notes: ['States to show: signing in, simulated missing access, session expired.', 'The standard sample sign-in selects the {market} workspace. Other market workspaces remain available.'],
-      feedback: ['P2 SSO sign-in', 'R3 Go straight into a sample workspace']
+      feedback: ['P2 Email and password sign-in', 'R3 Go straight into a sample workspace']
     },
     {
       id: 'T02', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
@@ -46,12 +46,12 @@
     {
       id: 'T03I', chapter: 'Start here', track: FULL, oldScreens: [], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' }, intro: true,
       highlight: 'systems-page-intro', title: 'Projects: start or continue your work',
-      narration: 'This page organizes work within the selected workspace. Start a project with the inputs you have, or return to saved work. The overview below explains the journey from defining the application to review and handover.', notes: [], feedback: []
+      narration: 'This page organizes work within the selected workspace. Start a project with the inputs you have, or return to saved work. Projects appear first. Optional guidance below the project list explains the journey and the inputs to prepare.', notes: [], feedback: []
     },
     {
       id: 'T03', chapter: 'Start here', track: FULL, oldScreens: [1, 2], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
       highlight: 'how-it-works', title: 'Read the illustrated delivery journey',
-      narration: 'Follow the Define, Create and Review bands to understand the six illustrated stages. Named people review the required decisions. MetLife retains responsibility for formal QA, UAT and acceptance after handover.',
+      narration: 'The expanded How AIAE works section explains the six illustrated stages from Define through Create and Review. Named people review the required decisions. MetLife retains responsibility for formal QA, UAT and acceptance after handover.',
       notes: ['The six illustrated stages explain the platform; the {market} POC is the project AIAE builds.'],
       feedback: ['R3 First screen explains how to create the system', 'R2 Visual first screen when there are no systems']
     },
@@ -74,7 +74,7 @@
       highlight: 'system-card', title: '{market} lead-management POC project card',
       narration: 'The project card shows the current stage, sample progress or business outcomes, and the next action. {persona} can open the project for details.',
       notes: ['Outcome figures and illustrative trends are sample data.'],
-      feedback: ['P3 Lead nurturing systems with descriptive names']
+      feedback: ['P3 Lead management systems with descriptive names']
     },
 
     /* ---------------------------------------------------------------- 3. Create the system */
@@ -97,8 +97,8 @@
     },
     {
       id: 'T10', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'people', ws: JP },
-      highlight: 'approvers', title: 'Choose the reviewers and contacts',
-      narration: 'Choose the people responsible for business, data, design, security and development reviews, together with the handover contact. Assigning a person establishes responsibility; it does not record their approval.',
+      highlight: 'approvers', title: 'Choose the stage approvers',
+      narration: 'Assign a reviewer to each stage, reuse one person across stages, or choose one approver for all stages. Assignments do not record approvals; each stage still needs its evidence and a separate decision.',
       notes: ['Selecting a person assigns responsibility; it does not record approval.', 'Required reviews hold affected work until the named person decides.'],
       feedback: ['P5 Named approvers']
     },
@@ -110,7 +110,7 @@
     {
       id: 'T11', chapter: 'Create the system', track: FULL, oldScreens: [4], page: 'new-system', params: { step: 'repository', ws: JP },
       highlight: 'repo-card', title: 'Review the repository settings',
-      narration: 'Check the proposed Azure Repos details and branch settings. This setup example simulates authorization and connection; no Azure request is made. A later baseline review is separate from entering these settings.',
+      narration: 'Enter the GitHub owner, repository and branch, then use the demo personal access token to simulate a PAT connection. The token is discarded and no GitHub request is made. The repository baseline still needs a separate review.',
       notes: ['The selected {market} workspace has dedicated repository settings.', '{persona} can connect later; required baseline review remains pending.'],
       feedback: ['R3 Keep the code repository step']
     },
@@ -124,8 +124,8 @@
     {
       id: 'T77', chapter: 'Build the context', track: FULL, oldScreens: [3], page: 'context', params: hero('conversation', 'setup.created', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'clarification-form', title: 'Answer the clarification questions',
-      narration: 'Choose an answer approach for each question. Sure opens the answer choices, Other accepts a custom answer, and unresolved inputs retain an owner and next action. These answers establish the starting context for Understanding.',
-      notes: ['Questions use the supplied inputs and selected workspace options; they do not prove file contents were extracted.', 'Continue to Understanding saves a questionnaire version and starts reading eligible inputs.'],
+      narration: 'Type your answer in the input box for each question, or choose Skip to return to it later. The save status and response count update as you work. These answers establish the starting context for Understanding.',
+      notes: ['Questions use the supplied inputs and selected workspace options; they do not prove file contents were extracted.', 'Save and continue records a questionnaire version and starts reading eligible inputs.'],
       feedback: ['Discovery questions moved from Setup to Clarifications', 'Clarifications come before Understanding']
     },
     {
@@ -143,14 +143,14 @@
     {
       id: 'T13', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'understanding', title: 'Explore topics and their evidence',
-      narration: 'Choose a topic from Contents or use Previous and Next. Review its statement, confidence and source links, then expand the supporting evidence. A draft interpretation or a user correction is not approval.',
+      narration: 'Use the table of contents to read the detailed understanding, based on saved clarification answers and the supplied reference documents. Request changes or approve the current understanding at the end.',
       notes: ['A source link or user correction is not approval.', '{persona} checks pending inputs and source details before drafting the Context Package.'],
       feedback: ['R3 Keep the understanding in India content', 'R2 Confirm understanding before approval']
     },
     {
       id: 'T14', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', intro: true, params: hero('analysis', 'context.ready', { sys: 'jp-newsletter', ws: JP, focus: 'pending' }),
       highlight: 'pending-inputs', title: 'Pending inputs and decisions',
-      narration: 'Questionnaire unknowns retain the named owner and next action. {persona} can record a topic gap’s impact, priority, accountable person and treatment; a deliberate Hold keeps affected drafting pending.',
+      narration: 'Open questions lists skipped clarification questions and unresolved document decisions. They remain visible in the detailed understanding.',
       notes: ['Missing details show Not recorded until someone enters them.', 'The draft Understanding remains reviewable while inputs are pending.'],
       feedback: ['R3 Neutral "add later" wording']
     },
@@ -171,7 +171,7 @@
     {
       id: 'T17', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('analysis', 'context.ready'),
       highlight: 'understanding', title: 'Explore the understanding by topic',
-      narration: 'Choose a topic from Contents or use Previous and Next. Each topic keeps its synthesis, source links and expandable evidence together; Pending inputs & decisions collects open responsibilities.',
+      narration: 'Read each section in the detailed understanding, or jump directly to it from the table of contents. Saved answers, reference context and open questions remain in the same document.',
       notes: [],
       feedback: ['P7 See the context build up']
     },
@@ -390,36 +390,36 @@
       narration: 'The Data Owner and Technical Owner approve the tables, keys, relationships and protection requirements. Use Review to inspect the checklist and record the agreed decisions, including the Compliance reference, before each named owner signs this model version.', notes: [], feedback: []
     },
     {
-      id: 'T30I', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', intro: true, params: hero('cases', 'data.approved'),
+      id: 'T30I', chapter: 'Data', track: FULL, oldScreens: [], page: 'cases', intro: true, params: hero('cases', 'data.approved'),
       highlight: 'data-page-intro', title: 'Understand the proposed test coverage',
-      narration: 'This page organizes proposed test cases by requirement so reviewers can check what will be tested and what result is expected. Start with how approved expected results are protected, then review the proposed coverage, UAT planning and named sign-off responsibilities.',
+      narration: 'Search the proposed test cases or filter by requirement and case type. Open a case to review its preconditions, inputs, steps and expected result before approving this version.',
       notes: [], feedback: []
     },
     {
-      id: 'T30C', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.cases', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'cases-lock', title: 'Protect approved expected results',
+      id: 'T30C', chapter: 'Data', track: FULL, oldScreens: [], page: 'cases', params: hero('cases', 'data.cases', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-list', title: 'Protect approved expected results',
       narration: 'Approving the Test Specification locks the expected results for that version. A coding agent cannot change a test simply to make its code pass. A controlled new draft preserves the earlier record and requires renewed approval.',
       notes: [],
       feedback: ['Flow stage 6 · Locked expected results']
     },
     {
-      id: 'T30A', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
+      id: 'T30A', chapter: 'Data', track: FULL, oldScreens: [], page: 'cases', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
       highlight: 'cases-list', title: 'Proposed cases for every requirement',
-      narration: 'Each tile groups proposed scenarios and cases under a requirement. Open a tile to review the case types and expected results. Human reviewers must confirm applicability, source evidence and test-data responsibility before approval; these proposals are not executed test results.',
+      narration: 'The list shows each case ID, scenario, requirement and type. Use the filters to focus the review. These proposed cases describe expected behavior; execution results are recorded later during testing.',
       notes: [],
       feedback: ['Flow stage 6 · Approve test and UAT cases']
     },
     {
-      id: 'T30D', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.cases', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'uat-draft', title: 'A draft UAT sheet, not executed UAT',
-      narration: 'Open the draft UAT planning sheet to review the cases, inputs and expected results. These planning rows support MetLife’s separate formal UAT process; they do not represent executed UAT results.',
+      id: 'T30D', chapter: 'Data', track: FULL, oldScreens: [], page: 'cases', params: hero('cases', 'data.cases', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-list', title: 'Review a case in detail',
+      narration: 'Select a case to open a centered detail modal. Review its inputs, numbered test steps and expected result. Maximize for more space, then restore or close to return to the list.',
       notes: [],
       feedback: ['Flow stage 6 · Draft UAT sheet']
     },
     {
-      id: 'T30B', chapter: 'Data', track: FULL, oldScreens: [], page: 'data', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'cases-decision', title: 'Two named decisions for one version',
-      narration: 'Review the approval scope and checks for this Test Specification. The QA Lead and Business Owner each approve the exact case-set version. Both decisions lock its expected results and allow the workflow to continue to Design.',
+      id: 'T30B', chapter: 'Data', track: FULL, oldScreens: [], page: 'cases', params: hero('cases', 'data.approved', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-decision', title: 'Approve the current case set',
+      narration: 'Request changes opens the Conversation with this case-set version linked. Approve records the current version and continues to Interactive Prototype. Earlier signed snapshots remain available in version history.',
       notes: [],
       feedback: ['Flow stage 6 · QA Lead gate']
     },
@@ -428,19 +428,19 @@
     {
       id: 'T36', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', intro: true, params: hero('architecture', 'design.done'),
       highlight: 'design-page-intro', title: 'Design: from requirements to a proposed solution',
-      narration: 'Design turns the agreed requirements and data design into architecture and screen proposals. Start with how the system works, then review its hosting and AI choices. After that, explore the screens and check coverage before sign-off.',
+      narration: 'Design turns the agreed requirements and data design into architecture and screen proposals. Review the Infrastructure and AI diagrams, then request changes or approve the current Design version. Test Cases and the Interactive Prototype follow as separate lifecycle stages.',
       notes: [],
       feedback: ['R2 Context first, then artifacts', 'P16 Derived from Data stage']
     },
     {
       id: 'T38D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done'),
-      highlight: 'arch-canvas', title: 'System architecture: how a lead is handled',
-      narration: 'Follow the proposed flow from lead capture through identity matching, consent checks and journey decisions to handoff. The components show who does what; the connections show how the parts work together.', notes: [], feedback: []
+      highlight: 'arch-tabs', title: 'Architecture views: infrastructure and AI',
+      narration: 'Switch between Infrastructure and AI architecture. Both views use connected component diagrams and share the same Request changes and Approve actions for the current Design version.', notes: [], feedback: []
     },
     {
-      id: 'T39', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done', { node: 'consent' }),
-      highlight: 'node-inspector', title: 'Component details: purpose and requirements',
-      narration: 'This panel explains the selected consent component, the data it uses and the requirements it supports. Use these details to check that the proposed responsibility matches the business rule.',
+      id: 'T39', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done', { kind: 'infrastructure' }),
+      highlight: 'arch-canvas', title: 'Component details: responsibilities and connections',
+      narration: 'Select a component in the diagram to inspect its responsibility, data, controls and connections. Close the details to return to the diagram without changing the saved Design version.',
       notes: [],
       feedback: ['P16 Architecture diagram', 'P16 Node inspector traceability']
     },
@@ -452,12 +452,12 @@
     {
       id: 'T43BI', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', intro: true, params: hero('architecture', 'design.done', { kind: 'ai' }),
       highlight: 'arch-canvas', title: 'AI architecture: models, orchestration and controls',
-      narration: 'Follow the proposed AI components and their connections to understand where models, retrieval and orchestration fit. Review the safety and tracing controls around them, then check the operating limits below.', notes: [], feedback: []
+      narration: 'Follow the proposed AI components and their connections to understand where models, retrieval and orchestration fit. Review the specialist agent groups, shared model access, output validation and human approval gate.', notes: [], feedback: []
     },
     {
       id: 'T43B', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', { kind: 'ai' }),
-      highlight: 'ai-limits', title: 'AI limits: define the operating boundaries',
-      narration: 'Review the model routes, usage limits and connection settings in this section. Record the approved endpoints and permitted inputs, then include these choices in the architecture review.',
+      highlight: 'arch-canvas', title: 'AI agents: follow orchestrated responsibilities',
+      narration: 'Follow LangGraph dispatching scoped work to discovery, data, architecture, planning, coding and review agents. Select a component to inspect its responsibility, agents and connections.',
       notes: [],
       feedback: ['v2.2 04b AI limits', 'P16 Coverage-gated approval']
     },
@@ -470,23 +470,23 @@
     },
     {
       id: 'T43AR', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {kind:'ai'}),
-      highlight: 'architecture-review', title: 'Architecture review: confirm the reviewed proposal',
-      narration: 'Confirm that the system, infrastructure and AI architecture, access requirements and AI limits have been reviewed. Mark architecture reviewed records this review for the version and allows the prototype review to follow. The Plan and prototype approvals remain separate decisions.', notes: [], feedback: []
+      highlight: 'design-gate', title: 'Architecture decision: request changes or approve',
+      narration: 'Review the Infrastructure and AI diagrams, then use the single footer to request changes or approve the current Design version. Requests open a conversation linked to the selected diagram; approval moves directly to Test Cases.', notes: [], feedback: []
     },
     {
-      id: 'T40I', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', intro: true, params: hero('prototype', 'design.done'),
+      id: 'T40I', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'interactive-prototype', intro: true, params: hero('prototype', 'design.done'),
       highlight: 'design-page-intro', title: 'Prototype and review: agree the screen experience',
       narration: 'This page brings the proposed customer, advisor and manager screens together with their review. Explore the screens, check their links to requirements, resolve feedback and then review the Design decision.', notes: [], feedback: []
     },
     {
-      id: 'T43D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('prototype', 'design.done'),
+      id: 'T43D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'interactive-prototype', params: hero('prototype', 'design.done'),
       highlight: 'design-history-control', title: 'History and inputs: check the version being reviewed',
       narration: 'Open History & inputs to inspect earlier versions, review records and the inputs behind this design. Use these records to understand what changed and which approved inputs support the current version.',
       notes: [],
       feedback: ['v2.2 04c SAD', 'P16 Architecture-gated']
     },
     {
-      id: 'T40', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
+      id: 'T40', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'interactive-prototype', params: hero('prototype', 'design.done'),
       highlight: 'prototype-versions', title: 'Screen gallery: choose a role and preview a screen',
       narration: 'Use the role filters to focus on customer, advisor or manager screens. Open a screen to inspect it, or use Open full prototype to explore the application. Request change starts feedback about the selected screen.',
       notes: [],
@@ -500,21 +500,21 @@
       feedback: ['R2 Prototype opens in a new tab']
     },
     {
-      id: 'T43C', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
+      id: 'T43C', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'interactive-prototype', params: hero('prototype', 'design.done', {section:'review'}),
       highlight: 'coverage-matrix', title: 'Coverage: connect each requirement to the design',
       narration: 'Review each requirement and its linked status. Confirm that every approved requirement is represented in the prototype before sign-off. Use the review summary alongside the coverage list to return to architecture or open the screen prototype.',
       notes: [],
       feedback: ['v2.2 04c Registration', 'P16 Architecture-gated']
     },
     {
-      id: 'T41', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
+      id: 'T41', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'interactive-prototype', params: hero('prototype', 'design.done'),
       highlight: 'prototype-chat', title: 'Comments: resolve review feedback',
       narration: 'After reviewing the screens and requirement coverage above, add a comment about a screen or component here. Keep feedback and its resolution with the Design version so reviewers can settle outstanding issues before sign-off.',
       notes: [],
       feedback: ['R2 Prototype iterations by chat', 'P16 Affected requirements']
     },
     {
-      id: 'T43E', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
+      id: 'T43E', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'interactive-prototype', params: hero('prototype', 'design.done', {section:'review'}),
       highlight: 'design-gate', title: 'Design sign-off: approve the reviewed version',
       narration: 'The Business Owner and Technical Owner approve this prototype version after reviewing the screens, requirement coverage and comments. Check what the approval covers, then use each named approval action or request changes.',
       notes: [],
@@ -533,45 +533,45 @@
       narration: 'Select a phase and expand a task to review its description, owner, estimate and linked requirements. Check implementation details and dependencies before agreeing to the task boundaries.', notes: [], feedback: []
     },
     {
-      id: 'T45D', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('plan', 'plan.review', { tab: 'dependencies' }),
-      highlight: 'plan-dependencies', title: 'Dependencies: understand the build order',
+      id: 'T45D', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('plan', 'plan.review'),
+      highlight: 'requirement-plan', title: 'Dependencies: understand the build order',
       narration: 'Check which tasks must finish before another can begin. Review shared prerequisites and the order of work so the build can proceed without conflicting changes. These are planned dependencies, not execution progress.', notes: [], feedback: []
     },
     {
-      id: 'T45R', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('plan', 'plan.review', { tab: 'risks' }),
-      highlight: 'plan-risks', title: 'Risks and scope: agree the boundaries',
+      id: 'T45R', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('plan', 'plan.review'),
+      highlight: 'requirement-plan', title: 'Estimates: review the planned effort',
       narration: 'Review the assumptions, risks and scope boundaries shown here. Resolve missing inputs and unclear responsibilities before Plan approval. This view explains what the plan depends on and what needs confirmation.', notes: [], feedback: []
     },
     {
-      id: 'T47I', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('tests', 'plan.review'),
-      highlight: 'plan-page-intro', title: 'Test scenarios: check what will be verified',
+      id: 'T47I', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', intro: true, params: hero('plan', 'plan.review'),
+      highlight: 'plan-page-intro', title: 'Implementation tasks: review the delivery scope',
       narration: 'This page connects requirements, scenarios and proposed build tasks. Use the coverage tiles to inspect the expected checks, then review the Plan decision. Expected results are managed in Data · Test cases; Plan does not rewrite them.', notes: [], feedback: []
     },
     {
-      id: 'T47', chapter: 'Plan', track: FULL, oldScreens: [17], page: 'plan', params: hero('tests', 'plan.review'),
-      highlight: 'scenarios', title: 'Coverage: trace requirements to expected checks',
+      id: 'T47', chapter: 'Plan', track: FULL, oldScreens: [17], page: 'plan', params: hero('plan', 'plan.review'),
+      highlight: 'requirement-plan', title: 'Requirements: trace each task to its purpose',
       narration: 'Each tile summarizes the scenarios, cases and build tasks linked to a requirement. Open a tile to inspect its inputs and expected results in Data · Test cases. Coverage explains the planned checks; results are reviewed later in Test.', notes: [], feedback: []
     },
     {
-      id: 'T47A', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', params: hero('tests', 'plan.review'),
+      id: 'T47A', chapter: 'Plan', track: FULL, oldScreens: [], page: 'plan', params: hero('plan', 'plan.review'),
       highlight: 'plan-review-preview', title: 'Plan review: approve the agreed work',
       narration: 'Review the Build plan scope and its prerequisite checks. The Business Owner and Technical Owner each approve the same version. Request changes if tasks, dependencies or coverage need revision. Both approvals allow the workflow to continue to Build.', notes: [], feedback: []
     },
 
     {
-      id: 'T47PI', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'plan.approved'), intro: true,
+      id: 'T47PI', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'interactive-prototype', params: hero('prototype', 'plan.approved'), intro: true,
       highlight: 'preview-page-intro', title: 'Deployed preview: review readiness and acceptance',
       narration: 'This page connects an approved plan and prototype with the environment prerequisites and Business Owner’s preview review. Check readiness first, then inspect the example preview record. This walkthrough does not deploy an application.', notes: [], feedback: []
     },
     {
-      id: 'T47B', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'plan.approved'),
+      id: 'T47B', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'interactive-prototype', params: hero('prototype', 'plan.approved'),
       highlight: 'preview-build', title: 'Preview readiness: check the prerequisites',
       narration: 'Read the preparation checklist and any blockers. The current Plan, permitted access and approved development capacity must be ready before a preview can be built in an execution-enabled environment. No container is built by this tour.',
       notes: ['This is the second prototype approval. Stage 04 approved the click-through design and deployed nothing.'],
       feedback: ['v2.2 06b Prepare prototype container']
     },
     {
-      id: 'T47C', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'build.provisioning'),
+      id: 'T47C', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'interactive-prototype', params: hero('prototype', 'build.provisioning'),
       highlight: 'preview-approval', title: 'Preview acceptance: inspect the example record',
       narration: 'This bar records the Business Owner’s acceptance of a specific preview version. Its readiness checks cover the approved Build plan, preview access, completed build and architecture conditions. The sample is already accepted; viewing this record does not create a new approval or grant access.',
       notes: [],
@@ -640,12 +640,12 @@
       narration: 'Read the runtime and schema steps and their Not run status. Check the listed readiness requirements before execution can begin. This separates a reviewed candidate from a running application and a verified database.', notes: [], feedback: []
     },
     {
-      id: 'T52BI', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', intro: true, params: hero('sample-data', 'build.sampleDataReady'),
+      id: 'T52BI', chapter: 'Build', track: FULL, oldScreens: [], page: 'synthetic-data', intro: true, params: hero('data', 'build.sampleDataReady'),
       highlight: 'build-page-intro', title: 'Test inputs: preserve repeatable checks',
       narration: 'This page explains the sample inputs linked to the candidate’s checks. Its purpose is to preserve the expected behavior as the implementation changes. Review the fixtures before continuing to independent Test.', notes: [], feedback: []
     },
     {
-      id: 'T52B', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sample-data', 'build.sampleDataReady'),
+      id: 'T52B', chapter: 'Build', track: FULL, oldScreens: [], page: 'synthetic-data', params: hero('data', 'build.sampleDataReady'),
       highlight: 'sample-data-generator', title: 'Fixtures: check consent, duplicates and supplied scores',
       narration: 'Review the missing-consent, duplicate and supplied-score examples alongside their protected case links. Keep the inputs and expected outcomes fixed when correcting code. These illustrative fixtures do not create application records.', notes: [], feedback: []
     },
@@ -702,9 +702,9 @@
       narration: 'Review the evidence readiness, the corrected finding and the cases still untested. Keep open items, owners and next actions attached to the handover. This section summarizes the evidence; the Build candidate approval remains a separate earlier decision.', notes: [], feedback: []
     },
     {
-      id: 'T56H', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('evidence', 'test.evidence'),
-      highlight: 'test-handoff', title: 'Handover: keep the candidate and open items together',
-      narration: 'Use the sample handover link to inspect the candidate and its evidence together. Open items stay attached, and MetLife carries out its own SIT, QA and UAT. Copying or opening the link is not acceptance; nothing is sent by this walkthrough.', notes: [], feedback: []
+      id: 'T56H', chapter: 'Test', track: FULL, intro: true, oldScreens: [], page: 'test', params: hero('handover', 'test.evidence'),
+      highlight: 'handover-package', title: 'Handover: keep the candidate and open items together',
+      narration: 'Review the handover pack and Business UAT sheet in the same stage as application testing. Export and approval require current candidate evidence and approved test results. Business testers record their actual UAT results after handover.', notes: [], feedback: []
     },
 
     /* ---------------------------------------------------------------- 12. Handover */
@@ -854,9 +854,9 @@
     {
       id: 'T69', chapter: 'Workspace & settings', track: FULL, oldScreens: [], page: 'systems', params: { ws: IN, returning: '1', at: 'acceptance.approved' },
       highlight: 'kpis', title: 'The India portfolio',
-      narration: 'Back on the portfolio: the India Lead Nurturing System in use, with what is waiting for Priya.',
+      narration: 'Back on the portfolio: the India Lead Management System in use, with what is waiting for Priya.',
       notes: [],
-      feedback: ['P3 Lead nurturing systems']
+      feedback: ['P3 Lead management systems']
     },
     {
       id: 'T70', chapter: 'Workspace & settings', track: FULL, oldScreens: [], page: 'operations', params: { ws: IN, at: 'acceptance.approved' },
@@ -868,7 +868,7 @@
     {
       id: 'T71', chapter: 'Workspace & settings', track: FULL, oldScreens: [], page: 'workspace', params: { ws: IN },
       highlight: 'members', title: 'Workspace members',
-      narration: 'Who is in the India workspace and what each person can approve, managed through SSO groups.',
+      narration: 'Who is in the India workspace and what each person can approve, managed through workspace roles.',
       notes: [],
       feedback: ['R3 Keep people and approvals']
     },
@@ -899,6 +899,10 @@
   }).map(function (step) {
     var clean = Object.assign({}, step);
     delete clean.actions;
+    if(clean.page==='plan'){clean.narration=clean.highlight==='plan-review-preview'?'Review the tasks, estimates and dependencies. Request changes in the linked conversation, or approve this version to continue to Build.':'Review the implementation tasks by phase. Open a task for its description, dependencies, estimate and linked requirements.';}
+    if(clean.page==='cases')clean.chapter='Test Cases';
+    if(clean.page==='interactive-prototype'||clean.page==='prototype'){clean.chapter='Interactive Prototype';if(clean.page==='interactive-prototype')clean.highlight=clean.id==='T43E'?'prototype-decision':'prototype-workspace';}
+    if(clean.page==='synthetic-data'){clean.chapter='Synthetic Test Data';clean.highlight='synthetic-preview';clean.narration='Generate records from the approved ER model or upload permitted test data. Preview each table, validate constraints and approve this dataset before Implementation Planning.';}
     return clean;
-  }));
+  }).sort(function(a,b){var order=['index','systems','new-system','context','system','requirements','data','design','cases','interactive-prototype','prototype','synthetic-data','plan','build','test','go-live'];function rank(step){var index=order.indexOf(step.page);return index<0?100:index;}return rank(a)-rank(b);}));
 })();

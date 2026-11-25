@@ -24,8 +24,8 @@ test('first-time systems guide advances through visible tips and finishes', () =
   ], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const observed = JSON.parse(result.stdout)[0].eval;
-  assert.deepEqual(observed.first, { count: '1 of 2', title: 'How AIAE works', action: 'Next' });
-  assert.deepEqual(observed.second, { count: '2 of 2', title: 'Prepare before you start', action: 'Done' });
+  assert.deepEqual(observed.first, { count: '1 of 2', title: 'Your lead-management systems', action: 'Next' });
+  assert.deepEqual(observed.second, { count: '2 of 2', title: 'Help when you need it', action: 'Done' });
   assert.equal(observed.finished, true);
   assert.equal(observed.seen, true);
 });

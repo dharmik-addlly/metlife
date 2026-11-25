@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/admin.js. Owner: package B7.
+/* AIAE Lead Management — data/admin.js. Owner: package B7.
  * Sample conversations between named people and AIAE, for the administrator's read-only Conversations page.
  * Chat in the prototype is stored per system and stage, so the people who are not the signed-in demo user
  * have their sample conversations here. Each message says how many minutes ago it was sent ('ago'), so the

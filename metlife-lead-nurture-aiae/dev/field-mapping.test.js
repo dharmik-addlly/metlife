@@ -33,3 +33,50 @@ test('safe holds never fabricate consent/defaults; pending owner actions remain 
 test('supplied scores are unchanged and invalid conversion rejects',()=>{const sys=project(),src=M.sourceList(sys)[0];sys.data.sourceRecords[src.id].fields=[{name:'SCORE',type:'int',meaning:'Existing supplied score'}];const v=prepare(sys),from=M.scopeFields(v.content)[0],con=contract('int');con.conversion='multiply by 2';assert.equal(M.saveMappingDecision(sys,{from,to:'priority_score.score',contract:con},'map',opts(sys)).ok,false);con.conversion='unchanged';assert.equal(M.saveMappingDecision(sys,{from,to:'priority_score.score',contract:con},'map',opts(sys)).ok,true);});
 test('duplicate target mappings require an actual common winning source; source holds and changed owner invalidate',()=>{const sys=project();prepare(sys);finish(sys);const first=M.mappingVersion(sys).maps[0];M.saveMappingDecision(sys,{...first,precedence:'invented-source'},'map',opts(sys));assert.ok(M.mappingReasons(sys).some(r=>r.includes('conflicting sources')));finishRepair();function finishRepair(){const v=M.mappingVersion(sys),m=v.maps.find(m=>m.id===first.id),refs=M.scopeFields(v.content);M.saveMappingDecision(sys,{...m,precedence:refs[0]},'map',opts(sys));}assert.equal(M.approveMapping(sys,opts(sys)).ok,true);sys.approvers.dataOwner='p-new-owner';assert.equal(M.currentMappingApproval(sys),false);sys.casesApproved=false;assert.equal(jobs['data.match'].canStart(sys),false);assert.equal(jobs['data.flow'].canStart(sys),false);});
 test('project isolation, reload and job retry preserve saved contracts and reviews',()=>{const sys=project(),other=project();other.id='other';const before=JSON.stringify(other);prepare(sys);finish(sys);M.approveMapping(sys,opts(sys));const approved=JSON.stringify(sys.data.mapping);jobs['data.match'].complete(sys);assert.equal(JSON.stringify(sys.data.mapping),approved);assert.equal(M.currentMappingApproval(clone(sys)),true);assert.equal(JSON.stringify(other),before);});
+
+test('open prototype policy allows an unassigned user to approve mapping without changing the owner',()=>{A.prototypeApprovalsOpen=true;try{const s=project();prepare(s);finish(s);const result=M.approveMapping(s,opts(s,'p-editor'));assert.equal(result.ok,true,result.reason);assert.equal(M.currentMappingApproval(s),true);assert.equal(s.approvers.dataOwner,'p-owner');session.userId='p-new-owner';assert.equal(M.currentMappingApproval(s),true);}finally{A.prototypeApprovalsOpen=false;}});
+
+
+test('prototype source approval accepts unknown metadata without inventing owners or fields, and retains version and permission checks',()=>{
+  const sys=project();for(const rec of Object.values(sys.data.sourceRecords)){rec.ownerId=null;rec.permittedUse=null;rec.permissionNote='';rec.fields=[];rec.sourceRef=null;rec.sourceVersion=null;rec.review=null;}
+  assert.equal(M.confirmAll(sys,{}).ok,false);
+  A.prototypeApprovalsOpen=true;
+  try {
+    const options={projectId:sys.id,basis:M.mappingBasis(sys),by:'p-editor'},before=JSON.stringify(sys.data.sourceRecords);
+    for(const patch of [{projectId:'other'},{basis:'old'},{by:'missing'}]){assert.equal(M.confirmAll(sys,{...options,...patch}).ok,false);assert.equal(JSON.stringify(sys.data.sourceRecords),before);}
+    const result=M.confirmAll(sys,options);assert.equal(result.ok,true,JSON.stringify(result));
+    assert.ok(Object.values(sys.data.sourceRecords).every(rec=>rec.ownerId===null&&rec.permittedUse===null&&rec.fields.length===0&&rec.review.by==='p-editor'));
+    assert.deepEqual(Array.from(M.sourceReadiness(sys)),[]);assert.equal(sys.data.sourceApprovals.length,1);assert.equal(result.review.sources.length,M.sourceList(sys).length);
+    const first=Object.values(sys.data.sourceRecords)[0];first.version++;assert.ok(M.sourceReadiness(sys).length>0);
+    first.file={kind:'received',name:'supplied.xlsx'};assert.equal(M.confirmAll(sys,{...options,basis:M.mappingBasis(sys)}).ok,false);
+    first.file=null;sys.casesApproved=false;assert.equal(M.confirmAll(sys,{...options,basis:M.mappingBasis(sys)}).ok,false);
+  } finally {A.prototypeApprovalsOpen=false;}
+});
+
+
+test('prototype mapping review preserves unresolved contracts, records the exact version and generates no-output flow holds',()=>{
+ A.prototypeApprovalsOpen=true;
+ try {
+  const s=project(),v=prepare(s),before=JSON.stringify(v),pending=M.mappingReasons(s);assert.ok(pending.length>0);
+  const options=opts(s,'p-editor');assert.equal(M.approveMapping(s,{...options,by:'unknown'}).ok,false);assert.equal(M.approveMapping(s,options).ok,true);
+  const review=s.data.mapping.reviews.at(-1);assert.equal(review.policy,'prototype');assert.equal(JSON.stringify(review.snapshot),before);assert.equal(JSON.stringify(M.mappingVersion(s)),before);assert.equal(review.unresolved.length,pending.length);assert.equal(M.currentMappingApproval(s),true);assert.equal(M.approveMapping(s,options).ok,false);
+  A.prototypeApprovalsOpen=false;assert.equal(M.currentMappingApproval(s),false);A.prototypeApprovalsOpen=true;
+  jobs['data.flow'].complete(s);const flow=M.flowVersion(s);assert.ok(flow.stages.length>0);assert.ok(flow.stages.every(stage=>stage.mode==='hold'&&!stage.outputTargets.length&&!stage.reviewed));
+  v.changedWithoutVersion=true;assert.equal(M.currentMappingApproval(s),false);
+ }finally{A.prototypeApprovalsOpen=false;}
+});
+test('prototype mapping refresh appends a version while preserving old snapshots and contract edits',()=>{
+ A.prototypeApprovalsOpen=true;
+ try{const s=project(),v=prepare(s);v.maps.push({id:'custom',from:M.scopeFields(v.content)[0],to:'lead.email',status:'suggested',contract:{reason:'Preserve this local correction'}});const before=JSON.stringify(v);s.requirements.version++;jobs['data.match'].complete(s);const latest=M.mappingVersion(s);assert.equal(latest.id,v.id+1);assert.equal(JSON.stringify(v),before);assert.equal(latest.maps.find(m=>m.id==='custom').contract.reason,'Preserve this local correction');assert.equal(M.currentMappingApproval(s),false);}finally{A.prototypeApprovalsOpen=false;}
+});
+
+test('source checkbox selection is validated atomically and only selected sources enter the mapping',()=>{
+ A.prototypeApprovalsOpen=true;
+ try {
+  const s=project(),all=M.allSources(s),before=JSON.stringify(s),options={projectId:s.id,basis:M.mappingBasis(s),by:'p-editor'};
+  for(const ids of [[],['foreign'],[all[0].id,all[0].id]]){assert.equal(M.confirmAll(s,{...options,sourceIds:ids}).ok,false);assert.equal(JSON.stringify(s),before);}
+  const excluded=JSON.stringify(M.sourceRecord(s,all[1].id));
+  assert.equal(M.confirmAll(s,{...options,sourceIds:[all[0].id]}).ok,true);assert.equal(M.sourceList(s).length,1);assert.equal(M.allSources(s).length,all.length);assert.equal(JSON.stringify(M.sourceRecord(s,all[1].id)),excluded);
+  const v=prepare(s);assert.equal(v.content.map.nodes.length,1);assert.equal(v.content.map.nodes[0].fields[0].label,'actual_0');assert.equal(M.sourceList(clone(s)).length,1);
+ } finally {A.prototypeApprovalsOpen=false;}
+});

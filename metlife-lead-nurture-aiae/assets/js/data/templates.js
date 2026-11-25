@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/templates.js. Owner: package B2.
+/* AIAE Lead Management — data/templates.js. Owner: package B2.
  * Wizard templates (AIAE.defineTemplate). The wizard reads: market, systemType (one of the 5 type cards), name/shortName,
  * sources (setup data-source ids), channels (channel ids), scenarios, products, handoff (destination id), goal, kpis and
  * docs ({checklistItemId: docId}) to prefill the starting-documents checklist. model.templateSpine() builds the system
@@ -8,7 +8,7 @@
   var AIAE = window.AIAE;
   var JP_FLOW = [
     { id: 'capture', label: 'Newsletter / quote sign-up' }, { id: 'consent', label: 'Consent check (OPT_IN)' },
-    { id: 'routing', label: 'Journey routing' }, { id: 'nurture', label: 'Email nurture' },
+    { id: 'routing', label: 'Journey routing' }, { id: 'nurture', label: 'Email lead management' },
     { id: 'priority', label: 'Priority score' }, { id: 'handoff', label: 'Advisor handoff' }
   ];
   var JP_DOCS = {
@@ -22,8 +22,8 @@
   /* ---------------------------------------------------------------- Japan */
   AIAE.defineTemplate({
     id: 'jp-newsletter', market: 'JP', workspaceId: 'ws-jp-digital-sales', hero: true,
-    title: 'Newsletter & quote subscriber nurture', summary: 'Route newsletter and quote sign-ups into email journeys and hand engaged leads to advisors.',
-    systemType: 'subscriber', name: 'Japan Newsletter Subscriber Nurture with Consultation Handoff', shortName: 'Newsletter → Consultation',
+    title: 'Newsletter & quote subscriber lead management', summary: 'Route newsletter and quote sign-ups into email journeys and hand engaged leads to advisors.',
+    systemType: 'subscriber', name: 'Japan Newsletter Subscriber Lead Management with Consultation Handoff', shortName: 'Newsletter → Consultation',
     sourceIds: ['quote', 'consult', 'seminar', 'campaign', 'analytics', 'salesforce'], channelIds: ['email'],
     scenarios: ['Email newsletter subscriber', 'Brochure requester', 'OLB applicant', 'Seminar applicant'],
     products: ['Medical insurance', 'Savings / asset formation'], handoffId: 'salesforce',
@@ -51,12 +51,12 @@
   });
 
   /* ---------------------------------------------------------------- India */
-  /* HERO (FEEDBACK_ROUND3): one India Lead Nurturing System; the seven journeys are workflows inside it (selectable
+  /* HERO (FEEDBACK_ROUND3): one India Lead Management System; the seven journeys are workflows inside it (selectable
    * in the setup step). The three older India templates below are hidden and kept only as content references. */
   AIAE.defineTemplate({
     id: 'in-lead-nurturing', market: 'IN', workspaceId: 'ws-in-digital-marketing', hero: true,
-    title: 'India Lead Nurturing System', summary: 'One system for web and campaign leads, with workflows for every journey: young professional to web-to-call.',
-    systemType: 'lead-nurturing', name: 'India Lead Nurturing System', shortName: 'India Lead Nurturing',
+    title: 'India Lead Management System', summary: 'One system for web and campaign leads, with workflows for every journey: young professional to web-to-call.',
+    systemType: 'lead-nurturing', name: 'India Lead Management System', shortName: 'India Lead Management',
     sourceIds: ['web', 'consentdb', 'campaign', 'smsprovider', 'salesforce'], channelIds: ['email', 'sms', 'whatsapp'],
     scenarios: ['Young professional', 'Life event', 'Senior customer', 'Dormant revival', 'Active buyer', 'Face-to-face consultation', 'Web-to-call'],
     products: ['Term life', 'Medical / health insurance', 'Retirement'], handoffId: 'salesforce',
@@ -67,8 +67,8 @@
 
   AIAE.defineTemplate({
     id: 'in-yp-lifeevent', market: 'IN', workspaceId: 'ws-in-digital-marketing', hidden: true,
-    title: 'Young professional & life event nurture', summary: 'Nurture consented web leads with approved messages and pass ready leads to sales.',
-    systemType: 'capture', name: 'India Young Professional & Life Event Nurture', shortName: 'Young Professional & Life Event',
+    title: 'Young professional & life event lead management', summary: 'Manage consented web leads with approved messages and pass ready leads to sales.',
+    systemType: 'capture', name: 'India Young Professional & Life Event Lead Management', shortName: 'Young Professional & Life Event',
     sourceIds: ['web', 'consentdb', 'campaign', 'smsprovider', 'salesforce'], channelIds: ['email', 'sms'],
     scenarios: ['Young professional', 'Life event'], products: ['Term life', 'Medical / health insurance'], handoffId: 'sales',
     goal: 'Higher survey completion', kpis: ['Survey completion', 'Time to sales'], docs: IN_DOCS, contentRef: 'in-common'

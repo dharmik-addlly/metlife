@@ -2,13 +2,13 @@
 
 ## 1. Get Started
 
-This prototype shows how a business team can work with AIAE to create a lead nurturing system, from sharing the business need to reviewing, approving, testing and monitoring it.
+This prototype shows how a business team can work with AIAE to create a lead management system, from sharing the business need to reviewing, approving, testing and monitoring it.
 
 **Prototype URL:** https://staging.addlly.ai/metlife-lead-nurture-aiae/
 
 **Password:** `MetLife-AIAE@07*`
 
-Open the link in Chrome or Edge and enter the password when prompted. Click **Try Microsoft SSO (demo)** to enter the India Lead Nurturing workspace. This sign-in is simulated.
+Open the link in Chrome or Edge and enter the password when prompted. Enter **aiko.tanaka@example.com** and password **Demo123!**, then click **Sign in** to enter the Japan sample workspace. These public demo credentials are checked locally.
 
 Start with the **Demo tour**. Then try filling in information and making the sample approvals yourself.
 
@@ -73,22 +73,22 @@ Use **Try a reviewer change (demo)** at the bottom of the panel to see this with
 
 ### Read people's conversations with AIAE (administrator)
 
-On the sign-in page, click **Use another sample account** and choose **Ishaan Verma · Administrator**. You land on **Conversations**, which only administrators can open:
+On the sign-in page, enter **ishaan.verma@example.com** and password **Demo123!**, then click **Sign in**. You land on **Conversations**, which only administrators can open:
 
 1. **Read what people asked.** Each conversation shows who asked, their role, the system, the stage and, where it applies, the task it was about (for example Vikram Singh asking about *Accept the handover for India*). Select one to read the full exchange with AIAE.
 2. **Find a conversation.** Search by person, task or any word, or filter by person, system and stage.
 3. **Live chats appear too.** Anything someone asks AIAE in the prototype is added here under their name.
 4. **It is read-only.** The administrator can read but not reply, approve or change anything.
 
-To go back to the standard walkthrough, sign out and use **Try Microsoft SSO (demo)**.
+To go back to the standard walkthrough, sign out and sign in with **aiko.tanaka@example.com** and password **Demo123!**.
 
 ## 3. Try It Yourself
 
 Close the tour panel when you are ready to explore manually.
 
-1. **Create a system.** In the workspace, click **Create a lead nurturing system** or **New lead nurturing system**.
-2. **Fill in the details.** Use the system name `India Lead Nurturing Demo`. For the description, enter `Follow up with interested leads and hand over ready leads to sales`. Click **Use samples** to add example documents, then **Continue**.
-3. **Check the approvers.** Keep the sample people selected for this walkthrough. At the repository step, choose **Connect later** to continue without setting up a connection.
+1. **Create a system.** In the workspace, click **Create a lead management system** or **New lead management system**.
+2. **Fill in the details.** Use the system name `India Lead Management Demo`. For the description, enter `Follow up with interested leads and hand over ready leads to sales`. Click **Use samples** to add example documents, then **Continue**.
+3. **Choose the approvers.** Assign by stage or select one approver for all stages; the same person can cover several stages. At the repository step, use the demo GitHub PAT (`demo-github-pat`) or choose **Connect later**. The connection is simulated, and token values are never saved.
 4. **Answer AIAE's questions.** Follow the analysis and clarification screens. Use sample answers such as website and campaign leads, email follow-ups, and sales handover for interested leads. Review any assumptions shown.
 5. **Review and approve.** Check AIAE's understanding, then create and review the Context Package. Complete the review actions shown and click **Approve Context Package**. Follow any confirmation or reviewer prompts.
 6. **Continue through the stages.** Review requirements, data, design and prototype screens. Continue to planning, time and budget, build, tests, the handover, MetLife delivery, user testing, acceptance and monitoring. Use the review and approval controls where available. If an action is unavailable, complete the outstanding review or approval shown on the page.

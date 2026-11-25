@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/boards.js. Azure Boards work items (owner: package B6).
+/* AIAE Lead Management — data/boards.js. Azure Boards work items (owner: package B6).
  * Every time a stage needs a PERSON to do something (answer questions, review, resolve, sign off, approve), that
  * work is a ticket on the system's Azure Board. AIAE's own work (analysing, building, running tests) is not ticketed.
  * Tickets appear as the lifecycle unlocks each stage, in lifecycle order, and their state is DERIVED on every read
@@ -40,15 +40,15 @@
   function stageOpen(sys, gk) {
     var order = AIAE.GATE_ORDER || [];
     var i = order.indexOf(gk);
-    return i <= 0 || approved(sys, order[i - 1]);
+    return gk==='requirements' ? approved(sys,'context') : i <= 0 || approved(sys, order[i - 1]);
   }
   function openedAt(sys, gk) {
     var order = AIAE.GATE_ORDER || [];
     var i = order.indexOf(gk);
-    return i <= 0 ? (sys.createdAt || null) : (gate(sys, order[i - 1]).approvedAt || null);
+    return i <= 0 ? (sys.createdAt || null) : (gate(sys, gk==='requirements' ? 'context' : order[i - 1]).approvedAt || null);
   }
   function stageName(sys, key) { var st = AIAE.stage(key); return st ? AIAE.stageLabel(st, sys.market) : key; }
-  function space(sys) { var m = AIAE.market(sys.market) || {}; return 'Lead Nurturing · ' + (m.name || 'India'); }
+  function space(sys) { var m = AIAE.market(sys.market) || {}; return 'Lead Management · ' + (m.name || 'India'); }
   function url(sys, id) {
     var r = sys.repo || {};
     return 'https://dev.azure.com/' + (r.org || 'pnbmetlife-aiae') + '/' + encodeURIComponent(space(sys)) + '/_workitems/edit/' + id;
@@ -269,7 +269,7 @@
     var manual = (sys.boards && sys.boards.manual) || {};
     var items = [];
     PLAN.forEach(function (p, i) {
-      if(!p)return;
+      if(!p || p.gate==='repoBaseline' && AIAE.repositoryBaselineRequired===false)return;
       if (!visible(sys, p)) return;
       var d = derive(sys, p);
       var assignees = (p.kind === 'gate' ? gatePeople(sys, p.gate) : people(sys, p.role)).map(function (pid) { return { kind: 'person', id: pid }; });
@@ -317,7 +317,7 @@
   /* A sample pull request link in the same Azure DevOps project. Nothing here calls Azure. */
   function prUrl(sys, n) {
     var r = sys.repo || {};
-    return 'https://dev.azure.com/' + (r.org || 'pnbmetlife-aiae') + '/' + encodeURIComponent(r.project || 'Lead Nurturing') + '/_git/' + (r.name || sys.id) + '/pullrequest/' + n;
+    return 'https://dev.azure.com/' + (r.org || 'pnbmetlife-aiae') + '/' + encodeURIComponent(r.project || 'Lead Management') + '/_git/' + (r.name || sys.id) + '/pullrequest/' + n;
   }
 
   AIAE.boards = {

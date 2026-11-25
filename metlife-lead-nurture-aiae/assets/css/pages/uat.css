@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for uat. Owner: package B6. */
+/* AIAE Lead Management — page styles for uat. Owner: package B6. */
 @layer pages {
   body[data-page="uat"] .p-uat-stack { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
   body[data-page="uat"] .p-uat-card { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-5) var(--sp-6); box-shadow: var(--sh-xs); min-width: 0; }

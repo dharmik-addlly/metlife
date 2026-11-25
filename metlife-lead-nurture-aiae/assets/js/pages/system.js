@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/system.js. Owner: package B1.
+/* AIAE Lead Management — pages/system.js. Owner: package B1.
  * S14 System home (card-based hub, the landing page for every system; never code) and S46 system settings.
  * Reads sys.context (sources, questions), sys.artifacts, sys.sessions, gates and milestones; works with any of them empty. */
 (function () {
@@ -251,7 +251,7 @@
       { label: 'Journeys', value: arr(sys.journeys).join(' · ') },
       { label: 'Ready leads go to', value: sys.handoff && sys.handoff.destination }
     ];
-    var setup = h`<article class="p-system-card"><header class="p-system-card__head"><span class="p-system-card__icon" aria-hidden="true">${ui.icon('workflow', { size: 18 })}</span><div><h3 class="p-system-card__title">Lead nurturing setup</h3><p class="p-system-card__meta">From the setup questions</p></div></header>
+    var setup = h`<article class="p-system-card"><header class="p-system-card__head"><span class="p-system-card__icon" aria-hidden="true">${ui.icon('workflow', { size: 18 })}</span><div><h3 class="p-system-card__title">Lead management setup</h3><p class="p-system-card__meta">From the setup questions</p></div></header>
       ${ui.dl(setupRows, { stacked: true, className: 'p-system-dl' })}
       <a class="p-system-card__link" href="${ctx.nav.systemHref(sys, { view: 'settings' })}">Edit system details${ui.icon('arrow-right', { size: 14 })}</a></article>`;
     return h`<section class="p-system-sec" aria-labelledby="p-system-inputs-t"><h2 class="p-system-sec__title" id="p-system-inputs-t">Your inputs</h2><p class="p-system-sec__sub">What you gave AIAE to work from.</p>
@@ -310,7 +310,7 @@
     var protos = artsOf(sys, 'prototype').slice().sort(function (a, b) { return (a.version || 1) - (b.version || 1); });
     if (!protos.length) {
       return h`<section class="p-system-sec" aria-labelledby="p-system-proto-t"><h2 class="p-system-sec__title" id="p-system-proto-t">HTML prototype</h2>
-        <article class="p-system-proto is-pending" data-tour="prototype-card"><span class="p-system-proto__ph" aria-hidden="true">${ui.icon('smartphone', { size: 28 })}</span><div><h3 class="p-system-card__title">Your prototype appears after design</h3><p class="p-system-card__empty">AIAE builds a clickable HTML prototype of the lead nurturing app from the approved design. You open it in a new tab and ask for changes in chat.</p></div></article></section>`;
+        <article class="p-system-proto is-pending" data-tour="prototype-card"><span class="p-system-proto__ph" aria-hidden="true">${ui.icon('smartphone', { size: 28 })}</span><div><h3 class="p-system-card__title">Your prototype appears after design</h3><p class="p-system-card__empty">AIAE builds a clickable HTML prototype of the lead management app from the approved design. You open it in a new tab and ask for changes in chat.</p></div></article></section>`;
     }
     var latest = protos[protos.length - 1];
     var v = latest.version || protos.length;
@@ -353,7 +353,7 @@
     var items = [
       { title: 'Coding', icon: 'code', ok: ms(sys, 'build', 'built'), stage: 'build', view: 'build', text: 'Coding finished' },
       { title: 'Tests & sandbox', icon: 'flask', ok: approved(sys, 'uatRelease'), stage: 'test', view: ctx.nav.bestView(sys, 'test'), text: 'Evidence report approved' },
-      { title: 'Handover link', icon: 'link', ok: approved(sys, 'uatRelease'), stage: 'test', view: 'evidence', text: 'Shared from the evidence report' }
+      { title: 'Handover pack', icon: 'link', ok: approved(sys, 'golive'), stage: 'test', view: 'handover', text: 'Delivery pack and Business UAT sheet' }
     ];
     var info = L(ctx).progress(sys).stages;
     return h`<section class="p-system-sec" aria-labelledby="p-system-br-t"><details class="p-system-br" open><summary class="p-system-br__sum"><h2 class="p-system-sec__title" id="p-system-br-t">Build &amp; release</h2>${ui.icon('chevron-down', { size: 16 })}</summary>
@@ -370,7 +370,7 @@
   function overview(ctx) {
     var ui = ctx.ui, sys = ctx.sys;
     if (ctx.sim === 'loading') return h`<div class="p-system-loading">${ui.skeleton({ kind: 'text', count: 3 })}${ui.skeleton({ kind: 'card', count: 3 })}</div>`;
-    if (ctx.sim === 'error') return ui.errorState({ title: "This system didn't load", body: 'AIAE could not read this lead nurturing system. Your work is saved. Try again.', retryAction: 'p-system-retry' });
+    if (ctx.sim === 'error') return ui.errorState({ title: "This system didn't load", body: 'AIAE could not read this lead management system. Your work is saved. Try again.', retryAction: 'p-system-retry' });
     if (ctx.sim === 'empty') {
       var empty = AIAE.util.clone(sys);
       empty.artifacts = []; empty.sessions = []; empty.context = { sources: [], questions: [] };
@@ -389,11 +389,11 @@
 
     var targetAudience = arr(sys.journeys).join(', ') || 'Senior customer, Young professional';
     var channelList = arr(sys.channels).map(function (c) { return c.label; }).join(', ') || 'WhatsApp, SMS, Email';
-    var repoName = (sys.repo && sys.repo.name) || 'lead-nurturing-system';
+    var repoName = (sys.repo && sys.repo.name) || 'lead-management-system';
 
     return h`<div class="p-system-home">
       ${header(ctx)}
-      ${approved(sys, 'uatRelease') ? ui.banner({ tone: 'success', title: 'Evidence approved: the handover link is ready', body: 'AIAE work on this candidate is complete. Share the handover link from the evidence report; MetLife owns SIT, QA, UAT and acceptance in its own environments.', actions: [ui.button({ label: 'Open the handover link', variant: 'secondary', size: 'sm', href: ctx.nav.href('test', { sys: sys.id, view: 'evidence' }) })] }) : ''}
+      ${approved(sys, 'uatRelease') ? ui.banner({ tone: 'success', title: 'Evidence approved: the handover link is ready', body: 'Review and approve the Handover Pack and Business UAT sheet to complete this stage; MetLife owns SIT, QA, UAT and acceptance in its own environments.', actions: [ui.button({ label: 'Open the handover link', variant: 'secondary', size: 'sm', href: ctx.nav.href('test', { sys: sys.id, view: 'handover' }) })] }) : ''}
       ${approved(sys, 'uatRelease') ? '' : playbookSection(ctx)}
 
       ${story(ctx)}
@@ -513,7 +513,7 @@
             </div>
             <div class="u-gov-item">
               <span class="u-gov-label">Repository baseline</span>
-              <span class="u-gov-val">${ui.baselineStatus(sys)}${gate(sys, 'repoBaseline').status === 'approved' ? '' : h` <button type="button" class="u-link-action" data-action="open-repo-baseline">Verify</button>`}</span>
+              <span class="u-gov-val">${ui.baselineStatus(sys)}${gate(sys, 'repoBaseline').status === 'approved' ? '' : h` <button type="button" class="u-link-action" data-action="open-repo-baseline">${AIAE.repositoryBaselineRequired===false?'View details':'Verify'}</button>`}</span>
             </div>
           </div>
         </section>
@@ -553,7 +553,9 @@
       <section class="p-system-set" id="p-set-people" aria-labelledby="p-set-people-t">
         <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-people-t">People and approvals</h2><p class="p-system-set__sub">Who approves each stage of this system. Defaults come from ${ws.name}.</p></header>
         <form data-form="p-system-people" class="p-system-form p-system-form--grid">
-          ${APPROVER_ROLES.map(function (r) {
+          ${sys.stageApprovers ? AIAE.aiaeStages().filter(function (stage) { return stage.key in sys.stageApprovers; }).map(function (stage) {
+            return ui.peoplePicker({ name: 'stage-' + stage.key, label: stage.label + ' approver', value: sys.stageApprovers[stage.key], people: people.filter(function (person) { return !person.admin && (person.roles[sys.workspaceId] || []).some(function (role) { return role !== 'viewer'; }); }) });
+          }) : APPROVER_ROLES.map(function (r) {
             var v = sys.approvers && sys.approvers[r];
             if (Array.isArray(v)) v = v.filter(function (id) { return id !== ctx.session.userId; })[0] || v[0];
             return ui.peoplePicker({ name: r, role: r, label: AIAE.model.roleLabel(r), value: v, people: people });
@@ -564,8 +566,8 @@
       <section class="p-system-set" id="p-set-repository" data-tour="repo-settings" aria-labelledby="p-set-repo-t">
         <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-repo-t">Code repository</h2><p class="p-system-set__sub">Where AIAE stores this system's code. It works on its own branch and proposes every change for code review; it never changes the main branch directly.</p></header>
         <div class="p-system-repo">
-          <div class="p-system-repo__provider"><span class="p-system-repo__logo" aria-hidden="true">${ui.icon('git-branch', { size: 20 })}</span><div><span class="p-system-repo__name">Azure Repos</span><span class="p-system-repo__path u-mono">${repo.org}/${repo.project}/${repo.name}</span></div>${ui.statusChip(repo.status === 'connected' ? 'connected' : 'not-connected')}</div>
-          ${ui.dl([{ label: 'Organisation', value: repo.org }, { label: 'Azure area', value: repo.project }, { label: 'Repository', value: repo.name }, { label: 'Main branch', value: repo.defaultBranch }, { label: 'AIAE working branch', value: repo.workBranch }, { label: 'Connected', value: repo.connectedAt ? U.fmtDateTime(repo.connectedAt, sys.market) : '' }])}
+          <div class="p-system-repo__provider"><span class="p-system-repo__logo" aria-hidden="true">${ui.icon('git-branch', { size: 20 })}</span><div><span class="p-system-repo__name">${repo.provider === 'github' ? 'GitHub · PAT' : 'Azure Repos'}</span><span class="p-system-repo__path u-mono">${[repo.org, repo.provider === 'github' ? '' : repo.project, repo.name].filter(Boolean).join('/')}</span></div>${ui.statusChip(repo.status === 'connected' ? 'connected' : 'not-connected')}</div>
+          ${ui.dl([{ label: 'Organisation', value: repo.org }, { label: repo.provider === 'github' ? 'Authentication' : 'Azure area', value: repo.provider === 'github' ? 'Personal access token' : repo.project }, { label: 'Repository', value: repo.name }, { label: 'Main branch', value: repo.defaultBranch }, { label: 'AIAE working branch', value: repo.workBranch }, { label: 'Connected', value: repo.connectedAt ? U.fmtDateTime(repo.connectedAt, sys.market) : '' }])}
           <div class="p-system-form__foot">${ui.button({ label: 'Change repository', variant: 'secondary', icon: 'edit', action: 'p-system-change-repo' })}</div>
         </div>
       </section>
@@ -600,7 +602,7 @@
         var ui = ctx.ui, sys = ctx.sys, repo = sys.repo || {};
         ui.modal.open({
           title: 'Change repository', description: 'AIAE moves its working branch to the new repository.',
-          body: h`<div class="p-system-form">${ui.input({ name: 'org', label: 'Organisation', value: repo.org })}${ui.input({ name: 'area', label: 'Azure area', value: repo.project })}${ui.input({ name: 'name', label: 'Repository', value: repo.name })}${ui.input({ name: 'defaultBranch', label: 'Main branch', value: repo.defaultBranch })}</div>`,
+          body: h`<div class="p-system-form">${ui.input({ name: 'org', label: 'Organisation', value: repo.org })}${repo.provider === 'github' ? '' : ui.input({ name: 'area', label: 'Azure area', value: repo.project })}${ui.input({ name: 'name', label: 'Repository', value: repo.name })}${ui.input({ name: 'defaultBranch', label: 'Main branch', value: repo.defaultBranch })}</div>`,
           primary: 'Continue', secondary: 'Cancel'
         }).then(function (v) {
           if (v !== 'primary') return;
@@ -631,6 +633,24 @@
       },
       'p-system-people': function (ctx, form, data) {
         var id = ctx.sys.id;
+        if (ctx.sys.stageApprovers) {
+          var keys = AIAE.aiaeStages().map(function (stage) { return stage.key; }).filter(function (key) { return key in ctx.sys.stageApprovers; });
+          if (!keys.every(function (stage) { var person = AIAE.person(data['stage-' + stage]), roles = person && person.roles && person.roles[ctx.sys.workspaceId] || []; return person && !person.admin && roles.some(function (role) { return role !== 'viewer'; }); })) {
+            ctx.ui.toast({ tone: 'error', text: 'Choose a workspace approver for every stage.' }); return;
+          }
+          ctx.store.commit('Change stage approvers', function (state) {
+            var sys = state.systems[id], first = AIAE.aiaeStages().filter(function (stage) { return keys.indexOf(stage.key) >= 0 && sys.stageApprovers[stage.key] !== data['stage-' + stage.key]; })[0];
+            keys.forEach(function (stage) { sys.stageApprovers[stage] = data['stage-' + stage]; });
+            if (first) {
+              if (first.key === 'context' && sys.context && sys.context.packageApprovals) {
+                sys.context.packageApprovalHistory = (sys.context.packageApprovalHistory || []).concat(Object.keys(sys.context.packageApprovals).map(function (version) { return U.clone(sys.context.packageApprovals[version]); }));
+                sys.context.packageApprovals = {};
+              }
+              ctx.lifecycle.invalidate(sys, first.gate, 'Stage approver changed');
+            }
+          });
+          ctx.ui.toast({ tone: 'success', text: 'Stage approvers saved. Affected approvals must be recorded again.' }); return;
+        }
         ctx.store.commit('Edit approvers', function (st) {
           var s = st.systems[id];
           APPROVER_ROLES.forEach(function (r) {

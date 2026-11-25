@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/operations.js. Owner: package B7.
+/* AIAE Lead Management — pages/operations.js. Owner: package B7.
  * Without ?sys: monitoring list for the current workspace (data-tour monitoring-list).
  * With ?sys: views connections · overview (S38) · health (S39) · campaigns (S40) and the suggestion drawer (S41, ?rec=REC-01).
  * Params: range=24h|7d|30d (default 30d) · journey · source · rec · sim. Content: data/ops.js; changes: data/changes.js. */
@@ -114,23 +114,23 @@
   /* ---------------------------------------------------------------- connections */
   var ENVIRONMENT_FIELDS = ['url', 'environment', 'region', 'resourceGroup', 'identity', 'database', 'logs', 'metrics', 'campaign', 'sales', 'langsmith', 'alerts'];
   var SOURCE_FIELDS = [
-    { id: 'database', label: 'Application database', hint: 'Ask the Data Owner for the database resource name and the approved reporting views.', example: 'lead-nurturing-prod / monitoring views', required: true },
-    { id: 'logs', label: 'Application logs', hint: 'Ask Operations for the log workspace and the application log table.', example: 'lead-nurturing-prod-logs / AppTraces', required: true },
-    { id: 'metrics', label: 'Metrics and traces', hint: 'Select the Application Insights resource that receives metrics and traces from this system.', example: 'lead-nurturing-prod-insights', required: true },
+    { id: 'database', label: 'Application database', hint: 'Ask the Data Owner for the database resource name and the approved reporting views.', example: 'lead-management-prod / monitoring views', required: true },
+    { id: 'logs', label: 'Application logs', hint: 'Ask Operations for the log workspace and the application log table.', example: 'lead-management-prod-logs / AppTraces', required: true },
+    { id: 'metrics', label: 'Metrics and traces', hint: 'Select the Application Insights resource that receives metrics and traces from this system.', example: 'lead-management-prod-insights', required: true },
     { id: 'campaign', label: 'Campaign delivery events', hint: 'Use the connection reference for delivery, failure and unsubscribe events.', example: 'campaign-events-readonly', required: true },
     { id: 'sales', label: 'Sales handoff outcomes', hint: 'Use the read-only connection reference for handoff and first-contact results.', example: 'sales-handoff-readonly', required: true },
-    { id: 'langsmith', label: 'LangSmith AI traces', hint: 'Add the trace collection if this system uses AI. Keep sensitive prompt values redacted.', example: 'lead-nurturing-prod-traces' },
-    { id: 'alerts', label: 'Alert destination', hint: 'Use an approved Teams or email destination reference.', example: 'lead-nurturing-operations' }
+    { id: 'langsmith', label: 'LangSmith AI traces', hint: 'Add the trace collection if this system uses AI. Keep sensitive prompt values redacted.', example: 'lead-management-prod-traces' },
+    { id: 'alerts', label: 'Alert destination', hint: 'Use an approved Teams or email destination reference.', example: 'lead-management-operations' }
   ];
   function environmentConfig(ctx) {
     var saved = ctx.sys.monitor && ctx.sys.monitor.environment;
     if (saved) return saved;
     if (AIAE.preview && ctx.params.setup) return {
-      url: 'https://lead-nurturing.example.invalid', environment: 'production', region: 'India',
-      resourceGroup: 'lead-nurturing-prod', identity: 'aiae-monitoring-reader',
-      database: 'lead-nurturing-prod / monitoring views', logs: 'lead-nurturing-prod-logs / AppTraces',
-      metrics: 'lead-nurturing-prod-insights', campaign: 'campaign-events-readonly', sales: 'sales-handoff-readonly',
-      langsmith: 'lead-nurturing-prod-traces', alerts: 'lead-nurturing-operations'
+      url: 'https://lead-management.example.invalid', environment: 'production', region: 'India',
+      resourceGroup: 'lead-management-prod', identity: 'aiae-monitoring-reader',
+      database: 'lead-management-prod / monitoring views', logs: 'lead-management-prod-logs / AppTraces',
+      metrics: 'lead-management-prod-insights', campaign: 'campaign-events-readonly', sales: 'sales-handoff-readonly',
+      langsmith: 'lead-management-prod-traces', alerts: 'lead-management-operations'
     };
     return { environment: 'production', region: 'India' };
   }
@@ -534,7 +534,7 @@
   /* ---------------------------------------------------------------- operational actions */
   function reportText(ctx) {
     var c = C(ctx), r = range(ctx), f = M().funnel(ctx.sys, c, r), last = f[f.length - 1] || { label: 'Final stage', value: 0 };
-    var lines = ['AIAE Lead Nurturing · Monitoring report', ctx.sys.name, 'Version ' + liveV(ctx.sys) + ' · ' + M().RANGE[r].label + ' · times in ' + tz(ctx.sys), 'Generated ' + U.fmtDate(Date.now(), ctx.sys.market), ''];
+    var lines = ['AIAE Lead Management · Monitoring report', ctx.sys.name, 'Version ' + liveV(ctx.sys) + ' · ' + M().RANGE[r].label + ' · times in ' + tz(ctx.sys), 'Generated ' + U.fmtDate(Date.now(), ctx.sys.market), ''];
     (c.kpis || []).forEach(function (k) { lines.push(k.label + ': ' + k.values[r] + (k.unit && k.unit !== 'count' ? ' ' + k.unit : '') + (k.deltas && k.deltas[r] ? ' · ' + k.deltas[r] : '')); });
     lines.push('', 'Funnel:');
     f.forEach(function (s) { lines.push(s.label + ': ' + M().fmtN(s.value)); });
@@ -607,7 +607,7 @@
   /* ---------------------------------------------------------------- page */
   function title(ctx) { if (!ctx.sys) return 'Monitoring'; return { connections: 'Monitoring connections', overview: 'Monitoring', health: 'System health', campaigns: 'Campaign performance' }[ctx.view] || 'Monitoring'; }
   function subtitle(ctx) {
-    if (!ctx.sys) return 'Lead nurturing systems in ' + ((ctx.ws && ctx.ws.name) || 'this workspace') + '. Only this workspace is shown.';
+    if (!ctx.sys) return 'Lead management systems in ' + ((ctx.ws && ctx.ws.name) || 'this workspace') + '. Only this workspace is shown.';
     return { connections: 'The read-only evidence AIAE uses to analyse this system.', overview: 'How the system is running and how leads are moving. AIAE suggests improvements; nothing changes until the right person approves.', health: 'Is the system running reliably? Sends, delays and safety rules for Version ' + liveV(ctx.sys) + ', in ' + (ctx.sys.market === 'IN' ? 'India time (IST)' : 'Japan time (JST)') + '.', campaigns: 'Where leads move forward and where they stall, from sign-up to handoff.' }[ctx.view];
   }
   function headerActions(ctx) {
@@ -620,7 +620,7 @@
     else if (ctx.view === 'overview' && s.length) review = ui().button({ label: 'Review ' + s.length + ' suggestion' + (s.length > 1 ? 's' : ''), variant: 'primary', action: 'ops-open-rec', data: { rec: s[0].id } });
     return h`<div class="p-operations-actions">${ui().button({ label: 'Request change', variant: review ? 'secondary' : 'primary', icon: 'git-branch', action: 'ops-request-change' })}${review}</div>`;
   }
-  function hook(ctx) { syncDrawer(ctx); if (!ctx.sys) document.title = 'Monitoring · AIAE Lead Nurturing'; }
+  function hook(ctx) { syncDrawer(ctx); if (!ctx.sys) document.title = 'Monitoring · AIAE Lead Management'; }
   function connLockReason(ctx) {
     if (!ctx.sys || AIAE.preview) return null;
     var cfg = ctx.sys.monitor && ctx.sys.monitor.environment;

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/admin.js. Owner: package B7.
+/* AIAE Lead Management — pages/admin.js. Owner: package B7.
  * Administrator-only, read-only Conversations: everything people asked AIAE, who asked it, on which system and
  * stage, and the task it was about. Seeded sample conversations (data/admin.js) are merged with live chats from
  * sys.threads, which carry the sender in message.by. ?who=&sysf=&stagef=&q= filter the list, ?c= picks one. */

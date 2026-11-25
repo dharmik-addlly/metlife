@@ -1,5 +1,5 @@
-/* AIAE Lead Nurturing — page styles for prototype (standalone generated product). Owner: package B4.
- * p-proto-* = slim AIAE banner (AIAE tokens). la-* = the generated lead nurturing app (its own product look). */
+/* AIAE Lead Management — page styles for prototype (standalone generated product). Owner: package B4.
+ * p-proto-* = slim AIAE banner (AIAE tokens). la-* = the generated lead management app (its own product look). */
 @layer pages {
   body[data-page="prototype"] { background: var(--n-50); }
   body[data-page="prototype"] .p-proto { min-height: 100vh; display: flex; flex-direction: column; }
@@ -1048,3 +1048,5 @@
     gap: 14px;
   }
 }
+
+@layer pages { .pp-card--signin form, .la-email-signin { width: 100%; text-align: left; } .pp-card--signin form .pp-fine, .la-email-signin details { margin-top: 16px; font-size: 12px; } }

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/workspace.js. Owner: package B1.
+/* AIAE Lead Management — pages/workspace.js. Owner: package B1.
  * S47 workspace settings: ?tab=people|approvers|repos|about. Editable defaults are kept in the session. */
 (function () {
   'use strict';
@@ -43,7 +43,7 @@
   function groupLabel(w, id) {
     var g = (w.ssoGroups || []).filter(function (x) { return x.id === id; })[0];
     var label = g ? g.label : String(id || '').split('-').pop();
-    return label.replace(/^Lead Nurturing\s+/i, '').replace(/^Digital Sales\s+/i, '');
+    return label.replace(/^Lead Management\s+/i, '').replace(/^Digital Sales\s+/i, '');
   }
   function memberDirectory(ctx) {
     var w = ws(ctx), people = (AIAE.registry && AIAE.registry.people) || {};
@@ -109,7 +109,7 @@
         <td class="is-num">${ui.button({ label: 'Change', variant: 'tertiary', size: 'sm', action: 'p-workspace-edit-role', data: { role: r } })}</td></tr>`;
     });
     return h`<section class="p-workspace-card" aria-labelledby="p-ws-appr">
-      <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-appr">Approvers and substitutes</h2><p class="p-workspace-card__sub">New lead nurturing systems start with these approvers. A substitute can approve while the approver is away. Each system can change its own approvers in its settings.</p></div></header>
+      <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-appr">Approvers and substitutes</h2><p class="p-workspace-card__sub">New lead management systems start with these approvers. A substitute can approve while the approver is away. Each system can change its own approvers in its settings.</p></div></header>
       <div class="c-table-wrap"><table class="c-table"><caption class="sr-only">Approvers</caption><thead><tr><th scope="col">Decision</th><th scope="col">Approver</th><th scope="col">Substitute</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>
     </section>`;
   }
@@ -153,8 +153,8 @@
     var bar = ui.tabs({ id: 'p-workspace-tabs', label: 'Workspace settings', active: tab, items: TABS.map(function (t) { return { key: t.key, label: t.label, href: ctx.nav.href('workspace', t.key === 'people' ? {} : { tab: t.key }) }; }) });
     var body;
     if (ctx.sim === 'loading') body = ui.skeleton({ kind: 'table', count: 6 });
-    else if (ctx.sim === 'error') body = ui.errorState({ title: "Workspace settings didn't load", body: 'AIAE could not read the SSO groups for this workspace. Nothing was changed. Try again.', retryAction: 'p-workspace-retry' });
-    else if (ctx.sim === 'empty') body = ui.emptyState({ illustration: 'inbox', boxed: true, title: 'No access records available', body: 'Membership is managed by the Microsoft Entra ID group owner outside AIAE.' });
+    else if (ctx.sim === 'error') body = ui.errorState({ title: "Workspace settings didn't load", body: 'AIAE could not read the members for this workspace. Nothing was changed. Try again.', retryAction: 'p-workspace-retry' });
+    else if (ctx.sim === 'empty') body = ui.emptyState({ illustration: 'inbox', boxed: true, title: 'No access records available', body: 'An administrator can add people and assign workspace roles.' });
     else body = tab === 'approvers' ? approvers(ctx) : tab === 'repos' ? repos(ctx) : tab === 'about' ? about(ctx) : people(ctx);
     return h`${bar}<div class="p-workspace-body">${body}</div>`;
   }

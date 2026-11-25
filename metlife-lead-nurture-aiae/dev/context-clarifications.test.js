@@ -1,193 +1,139 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const fs = require('node:fs');
 const path = require('node:path');
-
 const root = path.resolve(__dirname, '..');
 
-test('dynamic clarifications come before the Context Package', () => {
-  const core = fs.readFileSync(path.join(root, 'assets/js/core.js'), 'utf8');
-  const create = fs.readFileSync(path.join(root, 'assets/js/pages/new-system.js'), 'utf8');
-  const tour = fs.readFileSync(path.join(root, 'assets/js/data/tour-steps.js'), 'utf8');
-  assert.match(core, /key: 'conversation', label: 'Clarification questions'[\s\S]*key: 'analysis', label: 'Understanding'[\s\S]*key: 'package', label: 'Context package'/);
-  assert.doesNotMatch(core, /key: 'clarify', label: 'Clarifications'|key: 'questions', label: 'Resolve gaps'/);
-  assert.match(create, /view: 'conversation'/);
-  assert.match(tour, /id: 'T77'[\s\S]*hero\('conversation', 'setup\.created', \{ sys: 'jp-newsletter', ws: JP \}\)[\s\S]*highlight: 'clarification-form'/);
-  assert.ok(tour.indexOf("id: 'T77'") < tour.indexOf("id: 'T12'"), 'Clarifications tour step must come before document reading');
-
-  const expression = `(() => {
-    const c = AIAE.ctx().sys.context;
-    return {
-      title: document.querySelector('h1')?.textContent,
-      form: !!document.querySelector('form[data-form="ctx-clarifications"][data-tour="clarification-form"]'),
-      visibleQuestions: document.querySelectorAll('[data-clarification]').length,
-      questionText: [...document.querySelectorAll('[data-clarification] h3')].map(el => el.textContent.trim()),
-      everyQuestionHasOther: [...document.querySelectorAll('[data-clarification]')].every(el => !!el.querySelector('input[value="__other"]')),
-      submitLabel: document.querySelector('form[data-form="ctx-clarifications"] button[type="submit"]')?.textContent.trim(),
-      sourceNames: (c.sources || []).map(s => s.name),
-      clarificationCount: (c.clarifications || []).length,
-      dynamicNamesShown: (c.sources || []).some(s => document.body.textContent.includes(s.name)),
-      understandingLocked: !!document.querySelector('[data-view="analysis"][aria-disabled="true"], [data-view="analysis"].is-locked')
-    };
-  })()`;
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9373', '--wait', '700', '--eval', expression,
-    'context.html?sys=in-lead-nurturing&view=clarify&at=setup.created&u=1'
-  ], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+function browser(expression, page, port, width = 1440) {
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--fresh', '--port', String(port), '--width', String(width), '--height', '900', '--wait', '600', '--eval', expression, page],
+    { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  const result = JSON.parse(run.stdout)[0].eval;
-  assert.equal(result.title, 'Clarification questions');
-  assert.equal(result.form, true);
-  assert.equal(result.clarificationCount, 9);
-  assert.equal(result.visibleQuestions, 9);
-  assert.equal(result.everyQuestionHasOther, true);
-  assert.match(result.submitLabel, /Continue to Understanding/i);
-  assert.equal(result.questionText.some(text => /leads and their data/i.test(text)), true);
-  assert.equal(result.questionText.some(text => /channels/i.test(text)), true);
-  assert.equal(result.questionText.some(text => /workflows|segments/i.test(text)), true);
-  assert.equal(result.questionText.some(text => /products/i.test(text)), true);
-  assert.equal(result.questionText.some(text => /qualified leads/i.test(text)), true);
-  assert.equal(result.questionText.some(text => /main goal/i.test(text)), true);
-  assert.equal(result.dynamicNamesShown, true);
+  const report = JSON.parse(run.stdout)[0];
+  assert.deepEqual(report.warnings, []);
+  assert.equal(report.eval.evalError, undefined, JSON.stringify(report.eval));
+  return report.eval;
+}
+const initial = 'context.html?sys=jp-newsletter&view=conversation&at=setup.created&u=1&coach=0';
+const answered = 'context.html?sys=jp-newsletter&view=conversation&at=context.answered&u=1&coach=0';
+
+test('each clarification offers only Answer, Skip and a text box', () => {
+  const r = browser(`(() => {
+    const form = document.querySelector('[data-form="ctx-clarifications"]'), rows = [...form.querySelectorAll('[data-clarification]')];
+    return { count: rows.length, labels: [...rows[0].querySelectorAll('.p-context-clarification__mode span')].map(el => el.textContent),
+      oneTextBox: rows.every(row => row.querySelectorAll('textarea').length === 1),
+      noExtraControls: !form.querySelector('.c-chipopt, select, input[type="checkbox"]'),
+      textVisible: rows.every(row => row.querySelector('textarea').getBoundingClientRect().height > 0),
+      status: form.querySelector('[data-clarification-save-status]').textContent,
+      submit: form.querySelector('button[type="submit"]').textContent.trim() };
+  })()`, initial, 9373);
+  assert.equal(r.count, 9);
+  assert.deepEqual(r.labels, ['Answer', 'Skip']);
+  assert.equal(r.oneTextBox, true);
+  assert.equal(r.noExtraControls, true);
+  assert.equal(r.textVisible, true);
+  assert.equal(r.status, 'Not saved yet');
+  assert.match(r.submit, /Save and continue/);
 });
 
-test('submitting all clarifications updates the system and opens Understanding', () => {
-  const expression = `(async () => {
-    AIAE.preview = false;
-    const form = document.querySelector('form[data-form="ctx-clarifications"]');
-    [...form.querySelectorAll('[data-clarification]')].forEach(row => {
-      const main = row.querySelector('.ctx-answer-details .c-field input');
-      const secondary = row.querySelector('.p-context-clarification__secondary .c-field input');
-      if (main) main.checked = true;
-      if (secondary) secondary.checked = true;
-    });
-    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await new Promise(resolve => setTimeout(resolve, 250));
-    const ctx = AIAE.ctx(), sys = ctx.sys;
-    return {
-      view: ctx.view,
-      pending: sys.context.clarifications.filter(q => q.status === 'pending').length,
-      leadSources: sys.leadSources.length,
-      channels: sys.channels.length,
-      journeys: sys.journeys.length,
-      products: sys.products.length,
-      handoff: sys.handoff && sys.handoff.destination,
-      goal: sys.goal,
-      measures: (sys.successMeasures || []).length,
-      job: sys.jobs['context.analysis'] && sys.jobs['context.analysis'].status
-    };
-  })()`;
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9344', '--wait', '700', '--eval', expression,
-    'context.html?sys=in-lead-nurturing&view=clarify&at=setup.created&u=1'],
-  { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const result = JSON.parse(run.stdout)[0].eval;
-  assert.equal(result.view, 'analysis');
-  assert.equal(result.pending, 0);
-  assert.ok(result.leadSources > 0);
-  assert.ok(result.channels > 0);
-  assert.ok(result.journeys > 0);
-  assert.ok(result.products > 0);
-  assert.ok(result.handoff);
-  assert.ok(result.goal);
-  assert.ok(result.measures > 0);
-  assert.equal(result.job, 'running');
+test('blank answers fail validation; written answers and skips save with history', () => {
+  const r = browser(`(async () => {
+    const A = AIAE; A.preview = false;
+    const form = () => document.querySelector('[data-form="ctx-clarifications"]');
+    form().requestSubmit();
+    const rejected = form().querySelectorAll('[data-error="1"]').length === 9 && A.ctx().sys.context.clarifications.every(q => q.status === 'pending');
+    const rows = [...form().querySelectorAll('[data-clarification]')];
+    rows.forEach((row, i) => { const t = row.querySelector('textarea'); t.value = i === 2 ? 'Email | LINE' : 'Written answer ' + (i + 1); t.dispatchEvent(new Event('input', { bubbles: true })); });
+    rows[0].querySelector('input[value="skip"]').click();
+    const skipHidesText = getComputedStyle(rows[0].querySelector('.p-context-clarification__answer')).display === 'none';
+    const dirty = form().querySelector('[data-clarification-save-status]').textContent;
+    A.rerender();
+    const draftKept = form().querySelector('[data-clarification] textarea').value === 'Written answer 1';
+    const progress = form().querySelector('[data-clarification-progress]').textContent;
+    form().requestSubmit(); await new Promise(r => setTimeout(r, 200)); A.jobs.stopTimers();
+    const c = A.ctx().sys.context, skipped = c.clarifications[0], q = c.clarifications[2];
+    const records = c.clarifications.every(q => !!q.answeredBy && !!q.at);
+    const exactText = q.answer === 'Email | LINE' && q.answerLabel === 'Email | LINE' && A.ctx().sys.channels[0].label === 'Email | LINE';
+    const version = c.clarificationVersions.length;
+    const chat = A.chat.history(A.ctx()).some(m => m.text.includes('Email | LINE'));
+    const understanding = A.ctx().view === 'analysis';
+    A.nav.setView('conversation'); await new Promise(r => setTimeout(r, 100));
+    return { rejected, skipHidesText, dirty, draftKept, progress, records, exactText, version, chat, understanding,
+      skipped: skipped.status === 'skipped' && skipped.skippedByChoice && skipped.answer === null,
+      saved: document.querySelector('[data-clarification-save-status]').textContent,
+      review: [...document.querySelectorAll('[data-form="ctx-clarification-review"] [data-clarification] > fieldset')].every(el => el.disabled) };
+  })()`, initial, 9344);
+  for (const key of ['rejected', 'skipHidesText', 'draftKept', 'records', 'exactText', 'chat', 'understanding', 'skipped', 'review']) assert.equal(r[key], true, key);
+  assert.equal(r.dirty, 'Unsaved changes');
+  assert.equal(r.progress, '9 of 9 responses');
+  assert.equal(r.version, 1);
+  assert.equal(r.saved, 'Saved');
 });
 
-test('answered clarifications remain a question and selected-option review', () => {
-  const expression = `(() => {
-    AIAE.preview = false;
-    const rows = [...document.querySelectorAll('[data-clarification]')];
-    const selectedBefore = document.querySelectorAll('[data-clarification] input:checked').length;
-    const edit = document.querySelector('[data-action="ctx-edit-clarifications"]');
-    const result = {
-      review: !!document.querySelector('[data-clarification-review]'),
-      cover: !!document.querySelector('.ctx-reference-cover'),
-      sidebar: !!document.querySelector('.ctx-clarification-inputs'),
-      approachCounts: rows.map(row => row.querySelectorAll('.ctx-answer-intent button').length),
-      selectedApproaches: [...document.querySelectorAll('.ctx-answer-intent [aria-pressed="true"]')].map(el => el.textContent.trim()),
-      disabledReview: rows.every(row => row.querySelector('fieldset[disabled]')),
-      questions: rows.length,
-      allHaveOptions: rows.every(row => row.querySelectorAll('.c-chipopt').length >= 3),
-      selectedBefore,
-      selectedLabels: [...document.querySelectorAll('[data-clarification] input:checked + .c-chipopt__ui')].map(el => el.textContent.trim()),
-      chatMessages: document.querySelectorAll('.c-msg').length,
-      nextLabel: document.querySelector('[data-clarification-review] a.c-btn')?.textContent.trim(),
-      editLabel: edit?.textContent.trim()
-    };
-    edit?.click();
-    result.editForm = !!document.querySelector('form[data-form="ctx-clarifications"]');
-    result.selectedAfter = document.querySelectorAll('form[data-form="ctx-clarifications"] input:checked').length;
-    result.editLayout = !!document.querySelector('.ctx-reference-cover') && !!document.querySelector('.ctx-clarification-inputs');
-    result.editApproaches = [...document.querySelectorAll('.ctx-answer-intent [aria-pressed="true"]')].map(el => el.textContent.trim());
-    document.querySelector('[data-intent="Other"]').click();
+test('saved answers can be edited or cancelled without losing older revisions', () => {
+  const r = browser(`(async () => {
+    const A = AIAE; A.preview = false;
+    const original = A.ctx().sys.context.clarifications[0].answerLabel;
+    document.querySelector('[data-action="ctx-edit-clarifications"]').click();
+    let t = document.querySelector('[data-clarification] textarea');
+    const before = t.value;
+    t.value = 'Discard this edit'; t.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('[data-action="ctx-cancel-clarification-edit"]').click();
-    result.cancelApproaches = [...document.querySelectorAll('.ctx-answer-intent [aria-pressed="true"]')].map(el => el.textContent.trim());
-    result.cancelDisabled = [...document.querySelectorAll('[data-clarification]')].every(row => row.querySelector('fieldset[disabled]'));
-    return result;
-  })()`;
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9345', '--wait', '700', '--eval', expression,
-    'context.html?sys=in-lead-nurturing&view=conversation&at=context.answered&u=1'],
-  { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const result = JSON.parse(run.stdout)[0].eval;
-  assert.equal(result.review, true);
-  assert.equal(result.cover, true);
-  assert.equal(result.sidebar, true);
-  assert.equal(result.disabledReview, true);
-  assert.equal(result.editLayout, true);
-  assert.equal(result.cancelDisabled, true);
-  assert.ok(result.approachCounts.every(count => count === 4));
-  assert.deepEqual(result.editApproaches, result.selectedApproaches);
-  assert.deepEqual(result.cancelApproaches, result.selectedApproaches);
-  assert.equal(result.questions, 9);
-  assert.equal(result.allHaveOptions, true);
-  assert.ok(result.selectedBefore >= 9);
-  assert.equal(result.selectedLabels.some(Boolean), true);
-  assert.equal(result.chatMessages, 0);
-  assert.match(result.nextLabel, /Review Understanding/i);
-  assert.match(result.editLabel, /Edit latest answers/i);
-  assert.equal(result.editForm, true);
-  assert.equal(result.selectedAfter, result.selectedBefore);
+    const cancelled = document.querySelector('[data-clarification] textarea').value === before;
+    document.querySelector('[data-action="ctx-edit-clarifications"]').click();
+    document.querySelector('[data-clarification] input[value="answer"]').click();
+    t = document.querySelector('[data-clarification] textarea');
+    t.value = 'Use the approved business brief'; t.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('[data-form="ctx-clarifications"]').requestSubmit();
+    await new Promise(r => setTimeout(r, 150)); A.jobs.stopTimers();
+    const c = A.ctx().sys.context;
+    return { cancelled, value: c.clarifications[0].answerLabel, freeText: c.clarifications[0].freeText,
+      originalPreserved: c.clarificationVersions[0].questions[0].answerLabel === original,
+      latestVersion: c.clarificationVersions.at(-1).questions[0].answerLabel === 'Use the approved business brief' };
+  })()`, answered, 9345);
+  assert.equal(r.cancelled, true);
+  assert.equal(r.value, 'Use the approved business brief');
+  assert.equal(r.freeText, true);
+  assert.equal(r.originalPreserved, true);
+  assert.equal(r.latestVersion, true);
 });
 
-test('Skip remains an explicit unanswered input when clarification answers save', () => {
-  const expression = `(async () => {
-    AIAE.preview = false;
-    const form = document.querySelector('form[data-form="ctx-clarifications"]');
-    [...form.querySelectorAll('[data-clarification]')].forEach(row => {
-      row.querySelector('.ctx-answer-details input').checked = true;
-      const secondary = row.querySelector('.p-context-clarification__secondary input');
-      if (secondary) secondary.checked = true;
-    });
-    const row = form.querySelector('[data-clarification]');
-    const id = row.dataset.clarification;
-    row.querySelector('[data-intent="Skip"]').click();
-    document.querySelector('form[data-form="ctx-clarifications"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await new Promise(resolve => setTimeout(resolve, 250));
-    const q = AIAE.ctx().sys.context.clarifications.find(q => q.id === id);
-    return { status: q.status, label: q.answerLabel, answer: q.answer, skip: q.skippedByChoice };
-  })()`;
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9387', '--wait', '700', '--eval', expression,
-    'context.html?sys=in-lead-nurturing&view=conversation&at=setup.created&u=1'],
-  { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout)[0].eval, {status: 'skipped', label: 'Skip', answer: null, skip: true});
+test('unchanged legacy answers retain their structured values, measures and source records', () => {
+  const r = browser(`(async () => {
+    const A = AIAE; A.preview = false;
+    const source = A.ctx().sys.context.sources[0];
+    A.ctx().sys.context.clarifications[0].sourceRef = {kind:'file', id:source.id, name:source.name};
+    const fields = q => ({answer:q.answer || null, label:q.answerLabel || null, secondary:q.secondaryAnswer || null, secondaryLabel:q.secondaryAnswerLabel || null, source:q.sourceRef || {kind:'person'}});
+    const before = JSON.stringify(A.ctx().sys.context.clarifications.map(fields));
+    document.querySelector('[data-action="ctx-edit-clarifications"]').click();
+    document.querySelector('[data-form="ctx-clarifications"]').requestSubmit();
+    await new Promise(r => setTimeout(r, 150)); A.jobs.stopTimers();
+    return { retained: before === JSON.stringify(A.ctx().sys.context.clarifications.map(fields)),
+      measures: A.ctx().sys.successMeasures.length > 0 };
+  })()`, answered, 9387);
+  assert.equal(r.retained, true);
+  assert.equal(r.measures, true);
 });
 
-test('pending deep link can switch back and topic navigation changes the focused topic', () => {
-  const expression = `(() => {
-    const visible = () => [...document.querySelectorAll('.u-topic')].filter(el => !el.hidden);
-    document.querySelector('[data-tab="understanding"]').click();
-    const first = visible()[0].dataset.topic;
-    document.querySelector('.ctx-reference-pager [data-topic="1"]').click();
-    return { selected: document.querySelector('#ctx-tab-understanding').getAttribute('aria-selected'),
-      pendingHidden: document.querySelector('#ctx-panel-pending').hidden,
-      first, next: visible()[0].dataset.topic, count: visible().length };
-  })()`;
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9388', '--wait', '700', '--eval', expression,
-    'context.html?sys=in-lead-nurturing&view=analysis&at=context.ready&focus=pending&u=1'],
-  { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout)[0].eval, {selected: 'true', pendingHidden: true, first: '0', next: '1', count: 1});
+test('Understanding uses a table of contents for its detailed sections', () => {
+  const r = browser(`(() => {
+    const links = [...document.querySelectorAll('.u-document-toc a')];
+    return { sections: document.querySelectorAll('.u-document-section').length,
+      linked: links.every(link => !!document.querySelector(link.getAttribute('href'))),
+      extraTabs: document.querySelectorAll('.ctx-reference-tabs').length };
+  })()`, 'context.html?sys=in-lead-nurturing&view=analysis&at=context.ready&u=1', 9388);
+  assert.ok(r.sections >= 7);
+  assert.equal(r.linked, true);
+  assert.equal(r.extraTabs, 0);
+});
+
+test('clarification save stays visible while scrolling on desktop and mobile', () => {
+  for (const [width, port] of [[1440, 9696], [390, 9697]]) {
+    const r = browser(`(async () => {
+      window.scrollTo(0, 1000); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const bar = document.querySelector('.p-context-clarifyform__toolbar'), rect = bar.querySelector('button[type="submit"]').getBoundingClientRect();
+      return { overflow: document.documentElement.scrollWidth > innerWidth, sticky: getComputedStyle(bar).position,
+        visible: rect.top >= 0 && rect.bottom <= innerHeight };
+    })()`, initial, port, width);
+    assert.deepEqual(r, {overflow:false, sticky:'sticky', visible:true});
+  }
 });

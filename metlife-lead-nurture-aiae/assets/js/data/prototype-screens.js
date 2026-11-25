@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/prototype-screens.js. Owner: package B4.
+/* AIAE Lead Management — data/prototype-screens.js. Owner: package B4.
  * Content for the generated HTML prototype (prototype.html + widgets/prototype-player.js): screens, copy (EN/JA for Japan,
  * EN/HI for India), sample leads (fictional names, sample data) and the seeded versions v1/v2 (HERO_SPEC §4).
  * Stored under content stage 'design' → prototype. Registration only, no DOM. */
@@ -10,10 +10,10 @@
     { key: 'signup', group: 'Customer', label: 'Newsletter & quote sign-up', icon: 'smartphone' },
     { key: 'preferences', group: 'Customer', label: 'Email preferences & consent', icon: 'shield-check' },
     { key: 'thanks', group: 'Customer', label: 'Thank you', icon: 'check-circle' },
-    { key: 'advisor-signin', group: 'Advisor', label: 'Sign in with MetLife SSO', icon: 'login' },
+    { key: 'advisor-signin', group: 'Advisor', label: 'Advisor sign in', icon: 'login' },
     { key: 'lead-queue', group: 'Advisor', label: 'Lead queue', icon: 'list' },
     { key: 'lead-profile', group: 'Advisor', label: 'Lead profile', icon: 'user' },
-    { key: 'nurture-timeline', group: 'Advisor', label: 'Nurture timeline', icon: 'clock' },
+    { key: 'nurture-timeline', group: 'Advisor', label: 'Lead Management timeline', icon: 'clock' },
     { key: 'handoff', group: 'Advisor', label: 'Advisor handoff', icon: 'hand-off' },
     { key: 'campaign-dashboard', group: 'Manager', label: 'Campaign dashboard', icon: 'chart-bar' }
   ];
@@ -58,7 +58,7 @@
       { id: 'L-1029', name: '鈴木 美咲', latin: 'Suzuki Misaki', score: 64, journey: 'Seminar applicant', date: '2026/10/05', email: 'misaki.suzuki@example.jp', phone: '070-0000-9012', ans: 'Just looking · Marriage · Very interested', events: ['Registered for a seminar (+40)', 'Opened 4 emails (+24)'], consult: false },
       { id: 'L-1018', name: '高橋 陽菜', latin: 'Takahashi Hina', score: 41, journey: 'OLB applicant', date: '2026/10/03', email: 'hina.takahashi@example.jp', phone: '090-0000-3456', ans: 'Just looking · None · Somewhat', events: ['Opened 5 emails (+25)', 'Clicked newsletter link (+16)'], consult: false }
     ],
-    funnel: [['Captured', 1240], ['Opted in', 930], ['In nurture', 860], ['Priority 80+', 112], ['Handed to advisors', 96]],
+    funnel: [['Captured', 1240], ['Opted in', 930], ['In lead management', 860], ['Priority 80+', 112], ['Handed to advisors', 96]],
     versions: [
       { v: 1, title: 'First draft from the approved design', summary: 'First draft from the approved design', features: [], changes: [] },
       { v: 2, title: 'Advisor queue sorted by priority score · Clearer consent wording on the sign-up form (Japanese and English)',
@@ -114,7 +114,7 @@
       { id: 'L-2197', name: 'Meera Joshi', latin: 'Meera Joshi', score: 58, journey: 'Senior', date: '2026/10/05', email: 'meera.j@example.in', phone: '+91 90000 09012', ans: 'Term cover · None · Hindi', events: ['Opened 4 emails (+24)', 'Clicked email link (+20)'], consult: false },
       { id: 'L-2181', name: 'Karan Malhotra', latin: 'Karan Malhotra', score: 36, journey: 'Dormant revival', date: '2026/10/02', email: 'karan.m@example.in', phone: '+91 90000 03456', ans: 'Not sure yet · None · English', events: ['Opened revival email (+16)'], consult: false }
     ],
-    funnel: [['Captured', 640], ['Consent given', 512], ['In nurture', 470], ['Priority 80+', 58], ['Handed to sales', 49]],
+    funnel: [['Captured', 640], ['Consent given', 512], ['In lead management', 470], ['Priority 80+', 58], ['Handed to sales', 49]],
     versions: [
       { v: 1, title: 'First draft from the approved design', summary: 'First draft from the approved design', features: [], changes: [] },
       { v: 2, title: 'Sales queue sorted by priority score · Clearer per-channel consent (English and Hindi)', summary: 'Queue sorted by priority score · Clearer consent',
@@ -138,7 +138,7 @@
 })();
 
 /* ---------------------------------------------------------------------------------------------------------------------
- * AIAE.protoApp — sample data for the full generated product (prototype.html): "MetLife India Lead Nurturing" (IN) and
+ * AIAE.protoApp — sample data for the full generated product (prototype.html): "MetLife India Lead Management" (IN) and
  * the Japan newsletter nurturing app (JP, email only). Fictional people, sample numbers. `since` = version that adds it.
  * Read by pages/prototype.js, which copies it into in-memory state per system + version. Registration only, no DOM. */
 (function () {
@@ -158,7 +158,7 @@
   }
 
   var IN = {
-    product: 'MetLife India Lead Nurturing', short: 'Lead Nurturing', org: 'PNB MetLife', tz: 'IST',
+    product: 'MetLife India Lead Management', short: 'Lead Management', org: 'PNB MetLife', tz: 'IST',
     url: 'leads.metlife-india.example', channels: ['WhatsApp', 'SMS', 'Email'],
     langs: [{ key: 'en', label: 'English' }, { key: 'hi', label: 'Hindi' }],
     user: { name: 'Kavya Iyer', role: 'Marketing operations', initials: 'KI' },
@@ -207,19 +207,19 @@
       { id: 'L-3098', name: 'Aditya Nair', city: 'Bengaluru', age: 27, wf: 'buyer', stage: 'Ready for sales', channel: 'Email', lang: 'English', score: 82, callback: false, consent: { WhatsApp: true, SMS: false, Email: true }, dnd: false,
         reasons: [['Started a premium quote', 35], ['Clicked quote reminder email', 25], ['Opened 3 emails', 22]], survey: [['Looking for', 'Term life'], ['Life event', 'New job'], ['Preferred language', 'English']],
         timeline: [['WhatsApp', 'out', 'Quote saved reminder delivered', '3 Oct · 18:40'], ['Email', 'out', 'Help offer opened, link clicked', '4 Oct · 19:02'], ['Email', 'out', 'Quote reminder opened', '5 Oct · 09:12']] },
-      { id: 'L-3087', name: 'Sneha Patil', city: 'Pune', age: 31, wf: 'life', stage: 'In nurture', channel: 'WhatsApp', lang: 'English', score: 74, callback: false, consent: { WhatsApp: true, SMS: true, Email: true }, dnd: false,
+      { id: 'L-3087', name: 'Sneha Patil', city: 'Pune', age: 31, wf: 'life', stage: 'In lead management', channel: 'WhatsApp', lang: 'English', score: 74, callback: false, consent: { WhatsApp: true, SMS: true, Email: true }, dnd: false,
         reasons: [['Replied to WhatsApp template', 30], ['Completed the survey', 24], ['Clicked life-event email', 20]], survey: [['Looking for', 'Health cover'], ['Life event', 'Marriage'], ['Preferred language', 'English']],
         timeline: [['WhatsApp', 'out', 'Congratulations message delivered', '2 Oct · 12:10'], ['WhatsApp', 'in', 'Replied "Thanks, tell me more"', '2 Oct · 13:44'], ['Email', 'out', 'Cover guide opened', '3 Oct · 09:15']] },
       { id: 'L-3072', name: 'Farhan Qureshi', city: 'Pune', age: 44, wf: 'f2f', stage: 'Handed off', channel: 'SMS', lang: 'Hindi', score: 66, callback: true, consent: { WhatsApp: true, SMS: true, Email: false }, dnd: false,
         reasons: [['Asked for a branch visit', 40], ['Opened 2 emails', 16], ['Opened confirmation SMS', 10]], survey: [['Looking for', 'Retirement'], ['Branch', 'Pune, FC Road'], ['Preferred language', 'Hindi']],
         timeline: [['WhatsApp', 'out', 'Branch visit request received', '1 Oct · 16:00'], ['SMS', 'out', 'Visit reminder delivered', '2 Oct · 10:00'], ['System', 'out', 'Handed off to branch advisor', '2 Oct · 10:05']] },
-      { id: 'L-3061', name: 'Karan Malhotra', city: 'Delhi', age: 26, wf: 'young', stage: 'In nurture', channel: 'Email', lang: 'English', score: 48, callback: false, consent: { WhatsApp: false, SMS: true, Email: true }, dnd: true,
+      { id: 'L-3061', name: 'Karan Malhotra', city: 'Delhi', age: 26, wf: 'young', stage: 'In lead management', channel: 'Email', lang: 'English', score: 48, callback: false, consent: { WhatsApp: false, SMS: true, Email: true }, dnd: true,
         reasons: [['Opened 4 emails', 24], ['Clicked calculator link', 24]], survey: [['Looking for', 'Term life'], ['Life event', 'New job'], ['Preferred language', 'English']],
         timeline: [['Email', 'out', 'Premium calculator email opened', '30 Sep · 09:40'], ['SMS', 'skip', 'Reminder not sent: number is on the DND list', '3 Oct · 09:00']] },
-      { id: 'L-3054', name: 'Meera Joshi', city: 'Ahmedabad', age: 61, wf: 'senior', stage: 'In nurture', channel: 'Email', lang: 'Hindi', score: 58, callback: false, consent: { WhatsApp: false, SMS: true, Email: true }, dnd: false, since: 2,
+      { id: 'L-3054', name: 'Meera Joshi', city: 'Ahmedabad', age: 61, wf: 'senior', stage: 'In lead management', channel: 'Email', lang: 'Hindi', score: 58, callback: false, consent: { WhatsApp: false, SMS: true, Email: true }, dnd: false, since: 2,
         reasons: [['Opened retirement guide', 20], ['Clicked health cover link', 20], ['Completed the form', 18]], survey: [['Looking for', 'Retirement and health'], ['Preferred language', 'Hindi']],
         timeline: [['Email', 'out', 'Retirement guide opened', '2 Oct · 10:30']] },
-      { id: 'L-2990', name: 'Vikram Rao', city: 'Hyderabad', age: 38, wf: 'dormant', stage: 'In nurture', channel: 'Email', lang: 'English', score: 22, callback: false, consent: { WhatsApp: true, SMS: false, Email: true }, dnd: false, since: 2,
+      { id: 'L-2990', name: 'Vikram Rao', city: 'Hyderabad', age: 38, wf: 'dormant', stage: 'In lead management', channel: 'Email', lang: 'English', score: 22, callback: false, consent: { WhatsApp: true, SMS: false, Email: true }, dnd: false, since: 2,
         reasons: [['Opened revival email', 12], ['Clicked "keep updates"', 10]], survey: [['Looking for', 'Not sure yet']],
         timeline: [['Email', 'out', 'Revival and re-consent email opened', '1 Oct · 11:00']] },
       { id: 'L-3112', name: 'Ananya Singh', city: 'Lucknow', age: 24, wf: 'young', stage: 'New', channel: 'WhatsApp', lang: 'Hindi', score: 18, callback: false, consent: { WhatsApp: true, SMS: true, Email: true }, dnd: false,
@@ -227,7 +227,7 @@
         timeline: [['WhatsApp', 'held', 'Welcome message held until 09:00 IST (form sent at 22:40)', '5 Oct · 22:40']] },
       { id: 'L-3020', name: 'Arjun Mehta', city: 'Chennai', age: 35, wf: 'life', stage: 'Paused', channel: 'Email', lang: 'English', score: 40, callback: false, consent: { WhatsApp: false, SMS: false, Email: true }, dnd: false,
         reasons: [['Completed the survey', 24], ['Opened 2 emails', 16]], survey: [['Looking for', 'Health cover'], ['Life event', 'New home']],
-        timeline: [['Email', 'out', 'Cover guide opened', '28 Sep · 09:20'], ['System', 'out', 'Nurture paused by Kavya Iyer: customer asked for a break', '29 Sep · 12:00']] },
+        timeline: [['Email', 'out', 'Cover guide opened', '28 Sep · 09:20'], ['System', 'out', 'Lead Management paused by Kavya Iyer: customer asked for a break', '29 Sep · 12:00']] },
       { id: 'L-2975', name: 'Pooja Desai', city: 'Surat', age: 33, wf: 'buyer', stage: 'Opted out', channel: 'SMS', lang: 'English', score: 30, callback: false, consent: { WhatsApp: false, SMS: false, Email: false }, dnd: true,
         reasons: [['Started a premium quote', 35], ['Replied STOP', -5]], survey: [['Looking for', 'Term life']],
         timeline: [['SMS', 'in', 'Replied STOP: all channels stopped', '27 Sep · 14:12']] }
@@ -245,7 +245,7 @@
   };
 
   var JP = {
-    product: 'MetLife Japan Newsletter Nurturing', short: 'Newsletter Nurturing', org: 'MetLife Japan', tz: 'JST',
+    product: 'MetLife Japan Newsletter Lead Management', short: 'Newsletter Lead Management', org: 'MetLife Japan', tz: 'JST',
     url: 'newsletter.metlife-japan.example', channels: ['Email'],
     langs: [{ key: 'ja', label: 'Japanese' }, { key: 'en', label: 'English' }],
     user: { name: 'Haruka Tanaka', role: 'Marketing operations', initials: 'HT' },
@@ -272,13 +272,13 @@
       { id: 'Q-26014', name: '佐藤 結衣', city: 'Tokyo', age: 33, wf: 'life', stage: 'Ready for sales', channel: 'Email', lang: 'Japanese', score: 84, callback: true, consent: { Email: true }, dnd: false,
         reasons: [['Asked for a consultation', 40], ['Clicked life event guide', 24], ['Completed the survey', 20]], survey: [['検討状況', '具体的に検討中'], ['ライフイベント', '出産']],
         timeline: [['Email', 'out', 'Life event guide opened, link clicked', '3 Oct · 09:10'], ['Email', 'out', 'Consultation offer opened', '4 Oct · 12:30']] },
-      { id: 'Q-26011', name: '鈴木 健太', city: 'Osaka', age: 41, wf: 'quote', stage: 'In nurture', channel: 'Email', lang: 'Japanese', score: 62, callback: false, consent: { Email: true }, dnd: false,
+      { id: 'Q-26011', name: '鈴木 健太', city: 'Osaka', age: 41, wf: 'quote', stage: 'In lead management', channel: 'Email', lang: 'Japanese', score: 62, callback: false, consent: { Email: true }, dnd: false,
         reasons: [['Opened 4 emails', 32], ['Asked for a quote', 30]], survey: [['検討状況', '見直しを検討中']],
         timeline: [['Email', 'out', 'Quote follow-up opened', '2 Oct · 08:30']] },
       { id: 'Q-26007', name: '高橋 美咲', city: 'Yokohama', age: 28, wf: 'welcome', stage: 'New', channel: 'Email', lang: 'Japanese', score: 36, callback: false, consent: { Email: true }, dnd: false,
         reasons: [['Completed the form', 24], ['Opened welcome email', 12]], survey: [['検討状況', '情報収集中']],
         timeline: [['Email', 'held', 'Newsletter held until 08:00 JST (signed up at 23:10)', '1 Oct · 23:10']] },
-      { id: 'Q-25980', name: '伊藤 翔', city: 'Nagoya', age: 37, wf: 'dormant', stage: 'In nurture', channel: 'Email', lang: 'Japanese', score: 14, callback: false, consent: { Email: true }, dnd: false, since: 2,
+      { id: 'Q-25980', name: '伊藤 翔', city: 'Nagoya', age: 37, wf: 'dormant', stage: 'In lead management', channel: 'Email', lang: 'Japanese', score: 14, callback: false, consent: { Email: true }, dnd: false, since: 2,
         reasons: [['Opened revival email', 14]], survey: [['検討状況', '情報収集中']],
         timeline: [['Email', 'out', 'Revival email opened', '30 Sep · 10:00']] }
     ],

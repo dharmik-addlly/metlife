@@ -1,6 +1,6 @@
 # Hero system: canonical content (binding for every page package)
 
-Every package uses these IDs, names and numbers exactly, so screens agree with each other. Hero system: `jp-newsletter`, **Japan Newsletter Subscriber Nurture with Consultation Handoff** (short name "Newsletter → Consultation"), workspace `ws-jp-digital-sales`, Japan POC. Numbers come from `sys.metrics` (CONTRACT §0.9). Sample personas are listed in CONTRACT §4.4.
+Every package uses these IDs, names and numbers exactly, so screens agree with each other. Hero system: `jp-newsletter`, **Japan Newsletter Subscriber Lead Management with Consultation Handoff** (short name "Newsletter → Consultation"), workspace `ws-jp-digital-sales`, Japan POC. Numbers come from `sys.metrics` (CONTRACT §0.9). Sample personas are listed in CONTRACT §4.4.
 
 ## 1. Inputs (context stage)
 **Uploaded in the wizard (6 files):**
@@ -45,12 +45,12 @@ The Data Owner (Kenji Sato) approves at `context.approved`.
 | id | title | statement | acceptance check | flowStage |
 |---|---|---|---|---|
 | REQ-01 | Capture and de-duplicate sign-ups | Capture newsletter, quote, consultation and seminar sign-ups, and match the same person across the three tables by email. | A person who signs up twice is stored once, with both sources recorded. | capture |
-| REQ-02 | Email only people who opted in | Send nurture email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email. | No email is queued for a lead whose opt-in is 0, missing or withdrawn. | consent |
+| REQ-02 | Email only people who opted in | Send lead management email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email. | No email is queued for a lead whose opt-in is 0, missing or withdrawn. | consent |
 | REQ-03 | Route each lead to the right journey | Route each lead using survey answers (consideration status ANS3, life event ANS4, asset formation ANS5) and age (from POWN_DOB) into four journeys: Email newsletter subscriber, Brochure requester, OLB applicant, Seminar applicant. | Each sample lead lands in exactly one journey that matches its answers and age band. | routing |
-| REQ-04 | Respect quiet hours and follow-up limits | No email 21:00–08:00 JST (proposed). At most 3 follow-ups, the first after 1 day. Skip the survey reminder if the survey is already complete. | Email due during quiet hours is held until 08:00 JST, and a 4th follow-up is never sent. | nurture |
+| REQ-04 | Respect quiet hours and follow-up limits | No email 21:00–08:00 JST (proposed). At most 3 follow-ups, the first after 1 day. Skip the survey reminder if the survey is already complete. | Email due during quiet hours is held until 08:00 JST, and a 4th follow-up is never sent. | lead management |
 | REQ-05 | Rule-based priority score | Score priority from email opens and clicks and consultation-page visits. Every score change is explainable. | Each score change lists the events that caused it. | priority |
 | REQ-06 | Hand off ready leads to advisors | Leads at priority 80+, or who request a consultation, go to the Salesforce advisor queue with an 8-field summary. | Leads at 80+ reach the advisor queue within 5 minutes with all 8 fields. | handoff |
-| REQ-07 | Slow down dormant leads | Leads with no activity for 180 days move to a monthly revival email (reference rule). | An inactive lead gets at most one email a month. | nurture |
+| REQ-07 | Slow down dormant leads | Leads with no activity for 180 days move to a monthly revival email (reference rule). | An inactive lead gets at most one email a month. | lead management |
 | REQ-08 | Record decisions and match the deployed Japan POC | Keep an audit trail of every send, hold and handoff decision with its rule and version. Outputs match the deployed Japan POC for J-01–J-04. | J-01–J-04 pass, and each decision shows its rule and version. | audit |
 
 Handoff summary fields (8): QUOTE_NO, name, email, phone, survey answers, last email clicked, consultation notes, face-to-face flag.
@@ -119,7 +119,7 @@ The customer screens have Japanese and English copy. Sample customer names: 佐�
 **Phases (5):**
 1. Prepare sandbox
 2. Build capture, consent and routing
-3. Build nurture, priority and handoff
+3. Build lead management, priority and handoff
 4. Test in sandbox
 5. Release to user testing
 
@@ -181,8 +181,8 @@ Artifacts: `art-build-plan` and `art-test-scenarios`, both approved at `plan.app
 | `src/capture/identity_match.py` | capture |
 | `src/consent/opt_in_gate.py` | consent |
 | `src/routing/journey_router.py` | routing |
-| `src/nurture/cadence_scheduler.py` | nurture |
-| `src/nurture/quiet_hours.py` | nurture |
+| `src/nurture/cadence_scheduler.py` | lead management |
+| `src/nurture/quiet_hours.py` | lead management |
 | `src/priority/priority_rules.py` | priority |
 | `src/handoff/salesforce_handoff.py` | handoff |
 | `src/audit/decision_log.py` | audit |
@@ -242,7 +242,7 @@ The release record artifact is `art-release-record`. The POC never contacts live
 ## 10. Monitoring (`acceptance.approved`, "POC · sample traffic")
 Monitoring opens only after the POC is accepted (`acceptance.approved`, by Aiko Tanaka and Mei Kobayashi), which is when Version 1 becomes live. MetLife delivery (`enterprise.deployed`) and user testing come before it.
 
-**Funnel (30 days):** 1,240 captured → 930 opted in → 860 in nurture → 112 at priority 80+ → 96 handed to advisors.
+**Funnel (30 days):** 1,240 captured → 930 opted in → 860 in lead management → 112 at priority 80+ → 96 handed to advisors.
 
 **KPIs:**
 - Opt-in rate 75%

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — diagram.css. Owner: package A2.
+/* AIAE Lead Management — diagram.css. Owner: package A2.
  * Shared diagram engine (pan/zoom canvas, nodes, ports, edges, legend, inspector), swimlanes, charts and the document viewer.
  * Prefix d-. Edge encoding never relies on colour alone: dash pattern + badge + port fill. */
 @layer diagram {

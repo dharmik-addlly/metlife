@@ -40,7 +40,7 @@ test('regional scope and repository choices are fixed', () => {
   assert.match(shell, /Selected workspace/);
   assert.doesNotMatch(signIn, /Japan · POC|India · Pilot/);
   assert.doesNotMatch(shell, /Times are shown in Japan \(JST\) or India \(IST\) time/);
-  assert.match(workspaces, /name: 'India · Lead Nurturing', shortName: 'Lead Nurturing', department: 'Lead Nurturing'/);
+  assert.match(workspaces, /name: 'India · Lead Management', shortName: 'Lead Management', department: 'Lead Management'/);
   assert.doesNotMatch(workspaces, /name: 'India · Digital Marketing'/);
   for (const source of [create, workspace, system]) assert.doesNotMatch(source, /GitHub Enterprise/);
   assert.doesNotMatch(create, /lead-nurturing-shared|digital-sales-web/);

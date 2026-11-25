@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/requirements.js. Owner: package B3.
+/* AIAE Lead Management — pages/requirements.js. Owner: package B3.
  * S15 "Check and approve your requirements": generation · document review · inline ambiguities and dependencies · in-document decision.
  * States: normal, sim=loading|empty|error, locked (shell), revising (requirements.revise running), revised (compare),
  * changes requested, approved (banner + Continue to data design + Reopen via editGuard), awaiting another approver, read-only viewer.
@@ -14,7 +14,7 @@
   var GATE = 'requirements';
 
   /* page-load UI state (not persisted) */
-  var ui$ = { editing: null, flash: null, sheetDone: false, scrolledTo: null, version: null, filter: 'all' };
+  var ui$ = { editing: null, flash: null, sheetDone: false, scrolledTo: null, version: null, filter: 'all', selected: null };
 
   /* ------------------------------------------------------------ helpers */
   var demoRequirementReviews=Object.create(null),demoRequirementAnswers=Object.create(null);
@@ -31,14 +31,14 @@
   function viewerOnly(ctx) { var r = roles(ctx); return !r.length || (r.length === 1 && r[0] === 'viewer'); }
   function ownerName(ctx) { var id = ctx.sys.approvers && ctx.sys.approvers.businessOwner; var p = AIAE.person(id); return p ? p.name : 'the Business Owner'; }
   function readOnlyReason(ctx) {
-    if (viewerOnly(ctx)) return 'You can view this lead nurturing system. ' + ownerName(ctx) + ' (Business Owner) makes changes.';
+    if (viewerOnly(ctx)) return 'You can view this lead management system. ' + ownerName(ctx) + ' (Business Owner) makes changes.';
     if (gate(ctx).status === 'awaiting' && !AIAE.lifecycle.canApprove(ctx.sys, GATE, ctx.user).roleOk) return 'Waiting for approval. Ask the approver to send it back if something needs to change.';
     return null;
   }
   function reviseJob(ctx) { return AIAE.jobs.get(ctx.sys, 'requirements.revise'); }
   function revising(ctx) { return reviseJob(ctx).status === 'running'; }
   function generationJob(ctx) { return AIAE.jobs.get(ctx.sys, 'requirements.generate'); }
-  function hasDraft(ctx) { return !!(ctx.sys.requirements && Array.isArray(ctx.sys.requirements.items)); }
+  function hasDraft(ctx) { var r=ctx.sys.requirements; return !!(r && Array.isArray(r.items) && (r.versions || []).length && !(r.versions[r.versions.length-1] || {}).legacy); }
   function currentVersion(ctx) { return slice(ctx).version || 1; }
   function selectedVersion(ctx) { var n = Number(ui$.version || currentVersion(ctx)); return (slice(ctx).versions || []).filter(function (v) { return v.number === n; })[0] || null; }
   function olderVersion(ctx) { return !!(ui$.version && Number(ui$.version) !== currentVersion(ctx)); }
@@ -69,9 +69,7 @@
   }
   function generationPending(ctx) {
     var job = generationJob(ctx);
-    if (job.status === 'running' || job.status === 'failed') return true;
-    var current = AIAE.CHECKPOINTS.indexOf(ctx.sys.checkpoint);
-    return current >= AIAE.CHECKPOINTS.indexOf('context.approved') && current < AIAE.CHECKPOINTS.indexOf('requirements.review') && job.status !== 'done';
+    return job.status === 'running' || job.status === 'failed' || !hasDraft(ctx) || !currentBasis(ctx);
   }
   function docCite(c) {
     if (!c) return null;
@@ -186,24 +184,16 @@
 
   function generationView(ctx) {
     var job = generationJob(ctx);
-    var hold = ctx.sys.requirementsGenerationHold;
-    if (hold && !hasDraft(ctx)) return ui().errorState({ title:'Requirements need current inputs', body:(hold.reasons || []).join(' ') || 'The approved inputs changed during preparation. Your prior work is safe.', actions:[ui().button({label:'Review repository baseline',variant:'secondary',action:'open-repo-baseline'}),ui().button({label:'Retry from current inputs',variant:'primary',action:'req-retry-generation',disabled:!!RM.readiness(ctx.sys).length,disabledReason:RM.readiness(ctx.sys)[0]})] });
     var blockers=RM.readiness(ctx.sys);
-    if (blockers.length) return ui().errorState({title:'Requirements are waiting for approved inputs',body:blockers.join(' '),actions:[ui().button({label:'Review repository baseline',variant:'secondary',action:'open-repo-baseline'}),ui().button({label:'Retry from current inputs',variant:'primary',action:'req-retry-generation',disabled:true,disabledReason:blockers[0]})]});
+    if (blockers.length) return ui().errorState({title:'Requirements are waiting for approved context',body:blockers.join(' '),actions:[ui().button({label:'Review Context Package',variant:'primary',href:ctx.nav.href('context',{sys:ctx.sys.id,view:'package'})})]});
     if (job.status === 'failed') return ui().errorState({
       title: 'Requirements could not be prepared',
       body: job.error || 'Your approved Context Package is safe. Try preparing the requirements again.',
       actions: [ui().button({ label: 'Try again', icon: 'refresh', variant: 'primary', action: 'req-retry-generation' })]
     });
     var pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
-    return h`<section class="p-requirements-generation" aria-live="polite" aria-busy="true">
-      <span class="p-requirements-generation__spinner" aria-hidden="true"></span>
-      <div class="p-requirements-generation__copy">
-        <h2 class="p-requirements-generation__title">Preparing requirements</h2>
-        <p>${job.steps.length ? Math.min(job.stepIndex + 1, job.steps.length) + ' of ' + job.steps.length + ' steps' : 'Starting from the approved Context Package'}</p>
-      </div>
-      <strong class="p-requirements-generation__percent">${pct}%</strong>
-    </section>`;
+    var step=job.steps[job.stepIndex || 0];
+    return h`<section class="req-generation" aria-labelledby="req-generation-title" data-tour="requirements-page-intro"><span class="req-generation-icon" aria-hidden="true">${icon('sparkles',{size:22})}</span><h2 id="req-generation-title">Preparing your requirements</h2><p>Turning the approved context into capabilities, descriptions and acceptance criteria.</p><div class="req-generation-progress"><span role="status">${step ? step.label : 'Reading the approved Context Package'}</span><strong>${pct}%</strong></div>${ui().progressBar(pct,{size:8,tone:'ai',label:'Preparing requirements',autoTone:false})}</section>`;
   }
 
   /* ------------------------------------------------------------ pieces */
@@ -288,48 +278,20 @@
     </details>`;
   }
   function reqCard(ctx, it, opts) {
-    if(AIAE.preview && Object.prototype.hasOwnProperty.call(demoRequirementReviews[demoKey(ctx)]||{},it.id))it=Object.assign({},it,{status:demoReviewed(ctx,it)?'reviewed':'drafted',pendingReview:false});
-    var ro = opts.readOnly;
-    var approved = opts.approved;
     var editing = ui$.editing && ui$.editing.id === it.id;
-    var tourHere = opts.tourId === it.id;
-    var flowKey = it.flowStage;
-    var reviewed = demoReviewed(ctx,it);
-    var acts = [];
-    if (!editing) {
-      if (!ro && !approved) {
-        if (!reviewed) acts.push(ui().button({ label: 'Looks right', icon: 'check', variant: 'secondary', size: 'sm', action: 'req-review', data: { req: it.id } }));
-        else if (reviewed) acts.push(h`<span class="p-requirements-req__done">${icon('check-circle', { size: 16 })}<span>${it.status === 'changed' ? 'Changed by you' : 'Reviewed'}</span></span>`, ui().button({ label: 'Undo', variant: 'tertiary', size: 'sm', action: 'req-unreview', data: { req: it.id } }));
-      }
-      if (it.revisedFrom) acts.push(ui().button({ label: it.revisedBy === 'ai' ? 'Revised: compare' : 'Compare', icon: 'arrow-right-left', variant: it.pendingReview ? 'secondary' : 'tertiary', size: 'sm', action: 'req-compare', data: { req: it.id }, className: it.pendingReview ? 'p-requirements-btn-ai' : '' }));
-      if (ro) acts.push(ui().button({ label: 'Suggest a change', icon: 'edit', variant: 'tertiary', size: 'sm', disabled: true, disabledReason: ro }));
-      else acts.push(ui().button({ label: 'Suggest a change', icon: 'edit', variant: 'tertiary', size: 'sm', action: 'req-edit', data: { req: it.id } }));
-    }
-    var menu = !ro && !approved && !editing ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon c-btn--sm p-requirements-req__more" data-action="req-menu" data-req="${it.id}" aria-haspopup="menu" aria-label="More actions for ${it.id}" title="More actions">${icon('more-horizontal')}</button>` : '';
-    var notes = (it.notes || []).map(function (n) {
-      return h`<p class="p-requirements-req__note">${icon('message', { size: 14 })}<span>From your answer: <strong>${n.text}</strong></span></p>`;
-    });
-    var revised = it.pendingReview && it.revisionNote ? h`<p class="p-requirements-req__revnote">${icon('sparkles', { size: 14 })}<span>${it.revisionNote}</span></p>` : '';
+    var criteria = String(it.acceptance || '').split(/\n+/).map(function (line) { return line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim(); }).filter(Boolean);
     var body = editing ? editor(ctx, it) : h`
-      <dl class="p-requirements-req__attributes"><div><dt>Type</dt><dd>${it.type || 'Functional'}</dd></div><div><dt>Priority</dt><dd>${it.priority || 'Must'}</dd></div><div><dt>Exclusions</dt><dd>${(it.exclusions || []).length ? it.exclusions.join('; ') : 'None recorded'}</dd></div></dl>
-      <div class="p-requirements-req__rule"><span class="p-requirements-req__detail-label">Business rule</span><p class="p-requirements-req__statement">${it.statement}</p></div>
-      <div class="p-requirements-req__reason"><span class="p-requirements-req__detail-label">Why it matters</span><p>${businessReason(ctx, it)}</p></div>
-      <div class="p-requirements-req__check"><span class="p-requirements-req__checkicon" aria-hidden="true">${icon('check-square', { size: 16 })}</span><div><span class="p-requirements-req__checklabel">How this will be verified</span><p>${it.acceptance}</p></div></div>
-      ${opts.historical ? h`<p class="u-subtle">Open the current version for the latest case status.</p>` : linkedChecks(ctx, it)}
-      ${dependencyBlock(ctx, it)}
-      ${opts.historical ? '' : ambiguityBlock(ctx, it, opts)}
-      ${revised}${notes}${evidenceEditor(ctx, it, ro || approved)}`;
-    return h`<article class="${'p-requirements-req' + (ui$.flash === it.id ? ' is-flash' : '') + (editing ? ' is-editing' : '') + (opts.highlight === it.id ? ' is-target' : '')}" id="p-req-${it.id}" data-req="${it.id}" data-status="${dotState(it)}"${raw(tourHere ? ' data-tour="req-card"' : '')} aria-labelledby="p-req-${it.id}-t">
-      <header class="p-requirements-req__head">
-        <span class="p-requirements-req__id">${it.id}</span>
-        <h3 class="p-requirements-req__title" id="p-req-${it.id}-t">${it.title}</h3>
-        <span class="p-requirements-req__status">${statusChip(it)}</span>
-        ${menu}
-      </header>
-      ${body}
-      <div class="p-requirements-req__meta">${cites(it.cites)}${it.origin === 'copy' ? ui().tag({ label: 'Copy', tone: 'outline' }) : ''}${it.origin === 'user' ? ui().tag({ label: 'Added by you', tone: 'outline' }) : ''}</div>
-      ${acts.length ? h`<footer class="p-requirements-req__foot">${acts}</footer>` : ''}
-    </article>`;
+      <section class="req-story-section"><h4>Description</h4><p class="p-requirements-req__statement">${it.statement}</p><p class="req-story-reason">${businessReason(ctx, it)}</p></section>
+      <section class="req-story-section req-story-criteria"><h4>Acceptance criteria</h4><ol>${criteria.map(function (criterion) { return h`<li>${icon('check', { size:15 })}<span>${criterion}</span></li>`; })}</ol></section>
+      ${(it.exclusions || []).length ? h`<section class="req-story-section"><h4>Out of scope</h4><ul>${it.exclusions.map(function (exclusion) { return h`<li>${exclusion}</li>`; })}</ul></section>` : ''}
+      ${(it.dependencies || []).length ? h`<section class="req-story-section"><h4>Dependencies</h4><div class="req-story-dependencies">${it.dependencies.map(function (id) { var linked=RM.findItem(ctx.sys,id);return ui().reqChip(id,{title:linked ? linked.title : id,action:'req-goto',data:{req:id}}); })}</div></section>` : ''}
+      ${opts.historical || AIAE.prototypeApprovalsOpen ? '' : ambiguityBlock(ctx, it, opts)}
+      ${(it.notes || []).length ? h`<section class="req-story-section"><h4>Confirmed details</h4>${it.notes.map(function (note) { return h`<p>${note.text}</p>`; })}</section>` : ''}
+      <details class="req-story-evidence"><summary>${it.scopeDecision?'Confirmed application scope':'Sources and ownership'}</summary><div class="p-requirements-req__meta">${cites(it.cites)}</div>${it.scopeDecision?h`<p>${it.scopeDecision.text}</p>`:evidenceEditor(ctx,it,opts.readOnly || opts.approved)}</details>`;
+    return h`<article class="p-requirements-req req-story${editing ? ' is-editing' : ''}" id="p-req-${it.id}" data-req="${it.id}" data-status="${dotState(it)}" data-tour="req-card" aria-labelledby="p-req-${it.id}-t">
+      <header class="req-story-head"><div class="req-story-meta"><span class="p-requirements-req__id">${it.id}</span>${ui().tag({label:it.type || 'Functional'})}${ui().tag({label:it.priority || 'Must',tone:'outline'})}${statusChip(it)}</div><h2 id="p-req-${it.id}-t">${it.title}</h2>
+        ${!editing && !opts.readOnly && !opts.approved ? h`<div class="req-story-actions">${ui().button({label:'Edit requirement',icon:'edit',size:'sm',variant:'secondary',action:'req-edit',data:{req:it.id}})}${!AIAE.prototypeApprovalsOpen ? ui().button({label:demoReviewed(ctx,it)?'Reviewed':'Mark reviewed',icon:'check',size:'sm',variant:'tertiary',action:'req-review',data:{req:it.id}}) : ''}${it.revisedFrom ? ui().button({label:'Compare changes',size:'sm',variant:'tertiary',action:'req-compare',data:{req:it.id}}) : ''}</div>` : ''}
+      </header>${body}</article>`;
   }
   function editor(ctx, it) {
     var e = ui$.editing;
@@ -337,8 +299,8 @@
     return h`<form class="p-requirements-editor" data-form="req-save" data-req="${it.id}" novalidate>
       ${e.rewritten ? ui().banner({ tone: 'ai', title: 'Local rewrite preview', body: 'A reference wording or simple local rewrite is shown. Check the meaning before you save.' }) : ''}
       ${ui().input({ name: 'title', label: 'Title', value: e.title, id: 'p-req-edit-title', data: { edit: 'title' } })}
-      ${ui().textarea({ name: 'statement', label: 'Requirement', value: e.statement, rows: 3, id: 'p-req-edit-statement', data: { edit: 'statement' } })}
-      ${ui().textarea({ name: 'acceptance', label: 'Acceptance check', value: e.acceptance, rows: 2, id: 'p-req-edit-acceptance', help: 'Something a tester can prove with sample leads.', data: { edit: 'acceptance' } })}
+      ${ui().textarea({ name: 'statement', label: 'Description', value: e.statement, rows: 3, id: 'p-req-edit-statement', data: { edit: 'statement' } })}
+      ${ui().textarea({ name: 'acceptance', label: 'Acceptance criteria', value: e.acceptance, rows: 2, id: 'p-req-edit-acceptance', help: 'Write one testable outcome per line.', data: { edit: 'acceptance' } })}
       <div class="p-requirements-editor__preview" aria-live="polite">
         <span class="p-requirements-editor__plabel">${icon('arrow-right-left', { size: 14 })}<span>Before and after</span></span>
         <div class="p-requirements-editor__diff" data-diff-for="${it.id}">${diffBlock(before, { title: e.title, statement: e.statement, acceptance: e.acceptance })}</div>
@@ -373,7 +335,6 @@
     return h`<section class="p-requirements-section" id="${id}" aria-labelledby="${id}-h">
       <div class="p-requirements-section__head">
         <div><h2 class="p-requirements-section__title" id="${id}-h">${title}<span class="p-requirements-section__count">${items.length}</span></h2><p class="p-requirements-section__intro">${description}</p></div>
-        ${opts.readOnly ? '' : ui().button({ label: 'Suggest a change', icon: 'edit', variant: 'tertiary', size: 'sm', action: 'req-section-change', data: { section: title } })}
       </div>
       <ul class="p-requirements-list">${items.map(function (x) {
         return h`<li class="p-requirements-list__item" data-kind="${kind}"><span class="p-requirements-list__icon" data-kind="${kind}" aria-hidden="true">${icon(kind === 'assumption' ? 'alert-triangle' : (kind === 'measure' ? 'target' : 'shield-check'), { size: 16 })}</span><div class="p-requirements-list__text"><div class="p-requirements-list__heading"><span class="p-requirements-list__id">${x.id}</span><span class="p-requirements-list__title">${x.title}</span></div><span class="p-requirements-list__body">${x.text}</span>${supportingDetails(x, kind)}</div></li>`;
@@ -456,35 +417,21 @@
     }
     return out;
   }
-  /* ------------------------------------------------- repository baseline (v2.2 01c)
-   * Requirements stay locked until the Repository Owner and Technical Lead verify the baseline:
-   * reachable repository, development branch, main protection (read-only claim) and component owners. */
-  function baselinePending(ctx) {
-    var g = ctx.sys.gates || {};
-    return !!(g.context && g.context.status === 'approved' && !ui().baselineVerified(ctx.sys));
-  }
-  function baselinePanel(ctx) {
-    return h`<section class="p-requirements-baseline" data-tour="repo-baseline" aria-labelledby="p-req-baseline-h">
-      <div class="p-requirements-baseline__card">
-        <h2 class="p-requirements-baseline__title" id="p-req-baseline-h">Repository baseline needs review</h2>
-        <p>Requirements use the current approved Context Package and verified repository baseline. Review the recorded evidence and named decisions before preparing a draft.</p>
-        ${ui().button({ label: 'Review repository baseline', variant: 'primary', icon: 'git-branch', action: 'open-repo-baseline' })}
-      </div>
-    </section>`;
-  }
-
-  function gateBar(ctx, inline) {
+  function gateBar(ctx, inline, selected) {
     if (AIAE.preview) {
       var counts=reviewCounts(ctx), people=ctx.sys.approvers || {};
-      return ui().signoffGate(ctx,{id:'p-req-signoff',tour:'decision-bar',code:'G2',title:'Approve requirements',approvedTitle:'Requirements approved',intro:'Both owners approve this exact version. Sources and mapping open after both decisions are recorded.',version:currentVersion(ctx),covers:[counts.total+' requirements, each with the check that proves it',counts.open ? counts.open+' decisions still to make' : 'Every open decision has a rule','The scope baseline: what is in, what is out, what it depends on'],checks:[{met:counts.reviewed===counts.total,label:counts.reviewed+' of '+counts.total+' requirements reviewed'},{met:counts.open===0,label:counts.open ? counts.open+' decisions still to make':'Every open decision has a rule'}],signers:[{id:'businessOwner',role:'Business Owner',personId:people.businessOwner,note:'Owns the scope and outcomes'},{id:'techLead',role:'Technical Owner',personId:people.techLead,note:'Owns what can be built and tested'}],requestHint:'Not right yet? Ask for changes. AIAE revises the requirements and both owners approve the new version.',continueHref:ctx.nav.href('data',{sys:ctx.sys.id,view:'sources'}),continueLabel:'Continue to Sources and mapping',confirmDescription:'You are agreeing that the requirements and the check for each are right. After both owners approve, any change needs a new version.'});
+      return ui().signoffGate(ctx,{id:'p-req-signoff',tour:'decision-bar',code:'G2',title:'Approve requirements',approvedTitle:'Requirements approved',intro:'Both owners approve this exact version. Sources and mapping open after both decisions are recorded.',version:currentVersion(ctx),covers:[counts.total+' requirements, each with the check that proves it',counts.open ? counts.open+' decisions still to make' : 'Every open decision has a rule','The scope baseline: what is in, what is out, what it depends on'],checks:AIAE.prototypeApprovalsOpen?[]:[{met:counts.reviewed===counts.total,label:counts.reviewed+' of '+counts.total+' requirements reviewed'},{met:counts.open===0,label:counts.open ? counts.open+' decisions still to make':'Every open decision has a rule'}],signers:[{id:'businessOwner',role:'Business Owner',personId:people.businessOwner,note:'Owns the scope and outcomes'},{id:'techLead',role:'Technical Owner',personId:people.techLead,note:'Owns what can be built and tested'}],requestHint:'Not right yet? Ask for changes. AIAE revises the requirements and both owners approve the new version.',continueHref:ctx.nav.href('data',{sys:ctx.sys.id,view:'sources'}),continueLabel:'Continue to Sources and mapping',confirmDescription:'You are agreeing that the requirements and the check for each are right. After both owners approve, any change needs a new version.'});
     }
     var r = slice(ctx), v = currentVersion(ctx), g = gate(ctx), cap = AIAE.lifecycle.canApprove(ctx.sys,GATE,ctx.user && ctx.user.id), reasons = RM.approvalState(ctx.sys, null, null).reasons.concat(cap.reasons || []);
     var complete = approvalCurrent(ctx), history = r.approvals && r.approvals[v];
+    if(AIAE.prototypeApprovalsOpen)return h`<section id="p-req-signoff" class="req-workspace-approval" data-tour="decision-bar"><div><strong>${complete?'Requirements approved':'Review and approve'}</strong><span>Version ${v} · ${RM.active(ctx.sys).length} requirements</span>${!complete && reasons.length ? h`<p>${Array.from(new Set(reasons)).join(' ')}</p>` : ''}</div>${!complete ? h`<div class="req-workspace-approval-actions">${ui().button({label:'Request changes',variant:'secondary',action:'req-correction',data:{req:selected&&selected.id},title:selected?'Request changes for '+selected.id+' · '+selected.title:'Request changes for requirements'})}${ui().button({label:'Approve',variant:'approve',action:'req-approve-version',data:{version:v},disabled:!!reasons.length||olderVersion(ctx)||!ctx.user,disabledReason:reasons[0]})}</div>` : ''}</section>`;
+
+
     var assigned = ctx.sys.approvers || {}, names = { businessOwner: 'Business Owner', techLead: 'Technical Lead' };
     var roles = ['businessOwner','techLead'].map(function (role) {
-      var id = Array.isArray(assigned[role]) ? assigned[role][0] : assigned[role];
+      var id = ctx.sys.stageApprovers && ctx.sys.stageApprovers.requirements || (Array.isArray(assigned[role]) ? assigned[role][0] : assigned[role]);
       var p = id && AIAE.person(id), signed = g.signoffs && g.signoffs[role];
-      var mine = !AIAE.preview && ctx.user && ctx.user.id === id;
+      var mine = !AIAE.preview && ctx.user && AIAE.canApproveAs(ctx.user.id, id);
       var state = RM.approvalState(ctx.sys, ctx.user && ctx.user.id, role);
       var initials = p ? p.name.split(/\s+/).map(function (w) { return w.charAt(0); }).slice(0, 2).join('').toUpperCase() : '?';
       return h`<div class="p-requirements-role" data-signed="${signed ? 'yes' : 'no'}"><span class="p-requirements-role__avatar" aria-hidden="true">${initials}</span><div><strong>${names[role]}</strong><span>${p ? p.name : 'Not assigned'}${signed ? ' - signed by ' + (AIAE.person(signed.by) || {}).name : ''}</span></div>${signed ? ui().statusChip({ label:'Signed', tone:'success', icon:'check' }) : ui().button({ label:'Sign as ' + names[role], variant:'secondary', size:'sm', action:'req-sign', data:{ role:role, version:v }, disabled:!mine || !state.ok || !cap.ready || olderVersion(ctx), disabledReason:mine ? (state.reasons[0] || (cap.reasons || [])[0] || null) : 'Select the named reviewer' })}</div>`;
@@ -523,10 +470,6 @@
       })}</tbody></table></div></details>`;
   }
 
-  function changeRoutes(ctx) {
-    return h`<section class="p-requirements-change-routes" aria-label="Change routes"><div><strong>Need a change?</strong><span>Correct a requirement here. If the business scope changed, return to Context so dependent approvals are recalculated.</span></div><div>${ui().button({ label: 'Correct requirements', variant: 'secondary', size: 'sm', icon: 'edit', action: 'req-correction' })}${ui().button({ label: 'Change business scope', variant: 'tertiary', size: 'sm', icon: 'layers', action: 'req-scope-change' })}</div></section>`;
-  }
-
   /* ------------------------------------------------------------ views */
   /* An approved improvement returns here as a new requirement, linked to the monitoring suggestion it came from. */
   function monitoringRequirements(ctx) {
@@ -552,11 +495,12 @@
   }
   function versionBar(ctx) {
     var r = slice(ctx), versions = r.versions || [], selected = selectedVersion(ctx);
+    if (versions.length < 2) return '';
     var number = olderVersion(ctx) && selected ? selected.number : r.version;
     var old = olderVersion(ctx);
-    return h`<section class="p-requirements-version" aria-label="Requirements versions">
-      <div><strong>Requirements Version ${number}</strong><span>${old ? 'Historical snapshot' : approvalCurrent(ctx) ? 'Current approved version' : currentBasis(ctx) ? 'Current draft' : 'Draft · inputs changed'}</span></div>
-      <div class="p-requirements-version__choices">${versions.map(function (v) { return h`<button type="button" class="c-btn c-btn--sm ${number === v.number ? 'c-btn--primary' : 'c-btn--tertiary'}" data-action="req-version" data-version="${v.number}" aria-current="${number === v.number ? 'true' : 'false'}">v${v.number}${v.legacy ? ' · provenance unknown' : ''}</button>`; })}</div>
+    return h`<section class="req-story-version" aria-label="Requirements versions">
+      <div><strong>Version ${number}</strong><span>${old ? 'Historical snapshot' : approvalCurrent(ctx) ? 'Current approved version' : currentBasis(ctx) ? 'Current draft' : 'Draft · inputs changed'}</span></div>
+      <div class="req-story-version-choices">${versions.length > 1 ? versions.map(function (v) { return h`<button type="button" class="c-btn c-btn--sm ${number === v.number ? 'c-btn--primary' : 'c-btn--tertiary'}" data-action="req-version" data-version="${v.number}" aria-current="${number === v.number ? 'true' : 'false'}">v${v.number}${v.legacy ? ' · provenance unknown' : ''}</button>`; }) : ''}</div>
     </section>`;
   }
   function render(ctx) {
@@ -581,63 +525,45 @@
       var cur = ctx.lifecycle.progress(ctx.sys).currentStage;
       return ui().lockedState({
         title: 'Requirements is locked',
-        reason: 'It unlocks when the Context package is approved and the repository baseline is verified.',
+        reason: 'It unlocks when the Context Package is approved.',
         href: cur && cur !== 'requirements' ? ctx.nav.stageHref(ctx.sys, cur) : ctx.nav.systemHref(ctx.sys, { view: 'overview' }),
         hrefLabel: cur && cur !== 'requirements' ? 'Go to ' + (ctx.lifecycle.stage(ctx.sys, cur) || {}).label : 'Open system home'
       });
     }
-    if (baselinePending(ctx) && !hasDraft(ctx)) return baselinePanel(ctx);
+    if (generationPending(ctx) && !RM.readiness(ctx.sys).length) return generationView(ctx);
     if (!hasDraft(ctx)) return generationView(ctx);
-    var c = content(ctx);
     var history = selectedVersion(ctx);
     var items = olderVersion(ctx) && history ? history.items.filter(function (it) { return !it.removed; }) : RM.active(ctx.sys);
     var ro = olderVersion(ctx) ? 'Select the current version to make changes.' : readOnlyReason(ctx);
     var approved = approvalCurrent(ctx);
     var tourId = ctx.params.req && RM.findItem(ctx.sys, ctx.params.req) ? ctx.params.req : (items[0] && items[0].id);
-    var n = olderVersion(ctx) && history ? {total:items.length,reviewed:items.filter(function(it){return !!((slice(ctx).reviewsByVersion || {})[history.number] || {})[it.id];}).length,open:(history.questions||[]).filter(function(q){return q.status!=='answered';}).length} : reviewCounts(ctx);
     var opts = { readOnly: ro, approved: approved, historical:olderVersion(ctx), tourId: tourId, highlight: ctx.params.req || null };
-    var questions = olderVersion(ctx) && history ? history.questions || [] : slice(ctx).questions || [];
-    var filtered = items.filter(function (it) { return ui$.filter === 'needs' ? decisionNeeded(ctx, it, questions) : ui$.filter === 'reviewed' ? itemReviewed(ctx, it) : ui$.filter === 'unreviewed' ? !itemReviewed(ctx, it) : true; });
-    var filters = [['all', 'All', items.length], ['needs', 'Needs decision', items.filter(function (it) { return decisionNeeded(ctx, it, questions); }).length], ['unreviewed', 'Unreviewed', items.filter(function (it) { return !itemReviewed(ctx, it); }).length], ['reviewed', 'Reviewed', items.filter(function (it) { return itemReviewed(ctx, it); }).length]];
-
-    return h`${!olderVersion(ctx) && baselinePending(ctx) ? ui().banner({ tone:'warning', title:'Approved inputs need renewed review', body:'This saved draft remains visible for correction. Generation and approval wait for the current repository baseline.', actions:[ui().button({ label:'Review repository baseline', variant:'secondary', action:'open-repo-baseline' })] }) : ''}${!olderVersion(ctx) && !currentBasis(ctx) ? ui().banner({ tone:'warning', title:'Requirements input basis changed', body:'The saved version is historical. Refresh from the current approved inputs before requesting approval.', actions:[ui().button({ label:'Refresh from current inputs', variant:'secondary', action:'req-refresh-inputs', disabled:!!RM.readiness(ctx.sys).length, disabledReason:RM.readiness(ctx.sys)[0] })] }) : ''}${olderVersion(ctx) ? '' : banners(ctx)}
-      <article class="p-requirements-document">
-        <header class="p-requirements-cover" data-tour="requirements-page-intro"><div><p class="p-requirements-cover__eyebrow">AIAE Requirements · Approval G2</p><h2>Review &amp; approve requirements</h2><p>${approved ? 'These requirements are approved and locked. Continue to the data sources.' : 'Agree what the system must do and the check that proves each rule. The Business Owner and Technical Lead both approve this version before Data opens.'}</p></div>${ui().button({ label: 'Context package', variant: 'tertiary', size: 'sm', icon: 'layers', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'package' }) })}</header>
-        ${versionBar(ctx)}
-        ${olderVersion(ctx) ? '' : approvalPath(ctx, items, questions, n)}
-        <div class="p-requirements-reference-layout"><aside>${outline(ctx, items, questions)}</aside><div class="p-requirements-reference-content">
-        ${olderVersion(ctx) ? '' : monitoringRequirements(ctx)}
-        ${summaryCard(ctx)}
-        <section class="p-requirements-section" id="p-req-sec-functional" aria-labelledby="p-req-sec-functional-h">
-          <div class="p-requirements-section__head">
-            <div><h2 class="p-requirements-section__title" id="p-req-sec-functional-h">Requirements<span class="p-requirements-section__count">${n.total}</span></h2><p class="p-requirements-section__meta">${n.reviewed} reviewed · ${n.open ? U.plural(n.open, 'decision') + ' needed' : 'No unresolved decisions'}</p>${n.open ? h`<p class="p-requirements-section__explain">A decision is needed when the approved sources do not define one clear rule. Resolve it before approval so AIAE knows exactly what to build and test.</p>` : ''}</div>
-            <div class="p-requirements-section__progress">${ui().progressBar(n.total ? n.reviewed / n.total * 100 : 0, { label: 'Requirements reviewed', size: 4 })}<span>${n.reviewed} of ${n.total}</span></div>
-          </div>
-          <p class="p-requirements-review-hint">Each rule is shown with its acceptance criterion. Mark it “Looks right” when both are correct.</p>
-          <div class="p-requirements-filters" role="tablist" aria-label="Filter requirements">${filters.map(function (filter) { return h`<button type="button" role="tab" aria-selected="${String(ui$.filter === filter[0])}" data-action="req-filter" data-filter="${filter[0]}">${filter[1]} <span>${filter[2]}</span></button>`; })}</div>
-          <div class="p-requirements-cards">${filtered.map(function (it) { return reqCard(ctx, it, opts); })}${!filtered.length ? h`<div class="p-requirements-filter-empty"><strong>Nothing in this lane.</strong><p>Switch the filter to see the rest of the requirements.</p>${ui().button({ label: 'Show all requirements', variant: 'secondary', size: 'sm', action: 'req-filter', data: { filter: 'all' } })}</div>` : ''}</div>
-        </section>
-        ${olderVersion(ctx) ? '' : questionsPanel(ctx, ro || (approved ? 'Create a new draft to change approved requirements.' : null))}
-        ${olderVersion(ctx) ? '' : h`<details id="p-req-supporting" class="p-requirements-support"><summary><span>Supporting requirements</span><span class="u-subtle">Non-functional, measures and assumptions</span>${icon('chevron-down', { size: 14 })}</summary>
-          ${listSection('p-req-sec-nfr', 'Non-functional requirements', c.nonFunctional, 'nfr', opts)}
-          ${listSection('p-req-sec-measures', 'Success measures', c.measures, 'measure', opts)}
-          ${listSection('p-req-sec-assumptions', 'Assumptions to confirm', c.assumptions, 'assumption', opts)}
-        </details>`}
-        ${olderVersion(ctx) ? '' : traceability(ctx)}
-        ${olderVersion(ctx) ? '' : changeRoutes(ctx)}
-        ${olderVersion(ctx) ? '' : gateBar(ctx, true)}
-        </div></div>
-      </article>`;
+    var selectedId = ui$.selected !== null ? ui$.selected : ctx.params.req;
+    var selected = items.find(function (it) { return it.id === selectedId; });
+    var blockers = RM.readiness(ctx.sys);
+    return h`<div class="req-workspace">
+      ${blockers.length ? ui().banner({tone:'warning',title:'The approved context needs attention',body:blockers.join(' '),actions:[ui().button({label:'Review context',variant:'secondary',href:ctx.nav.href('context',{sys:ctx.sys.id,view:'package'})})]}) : ''}
+      ${olderVersion(ctx) ? '' : banners(ctx)}
+      <div class="req-workspace-toolbar" data-tour="requirements-page-intro"><div><strong>${items.length} requirements</strong><span>Review each requirement’s description, business rules and acceptance criteria.</span></div>${versionBar(ctx)}</div>
+      <div class="req-story-layout">
+        <nav class="req-story-list" aria-label="Requirements"${raw(selected ? ' hidden' : '')}>${items.map(function (it) { var count=String(it.acceptance||'').split(/\n+/).filter(function(line){return line.trim();}).length;return h`<button type="button" class="req-story-tile" data-action="req-select" data-req="${it.id}" aria-current="false"><span class="req-story-list-id"><span>${icon('file-text',{size:16})}${it.id}</span>${icon('arrow-up-right',{size:16})}</span><strong>${it.title}</strong><span class="req-story-tile-summary">${it.statement}</span><span class="req-story-tile-meta"><span>${it.type||'Functional'} · ${it.priority||'Must'}</span><span>${count} ${count===1?'criterion':'criteria'}</span></span></button>`; })}</nav>
+        ${selected ? h`<div class="req-story-detail"><button type="button" class="req-story-back" data-action="req-view-all">${icon('arrow-left',{size:16})}All requirements</button>${reqCard(ctx,selected,opts)}</div>` : !items.length ? ui().emptyState({title:'No requirements in this version',body:'Request changes to add the capabilities you need.'}) : ''}
+      </div>
+      ${olderVersion(ctx) ? '' : gateBar(ctx,true,selected)}
+    </div>`;
   }
   function mount(ctx, el) {
     if (ctx.sim) return;
-    /* v2.2 01c: drafting waits until the repository baseline is verified. */
-    if (baselinePending(ctx) && !hasDraft(ctx)) return;
-    if (ctx.sys.requirementsGenerationHold && !hasDraft(ctx)) return;
-    if (generationPending(ctx) || !hasDraft(ctx)) {
+    if (!AIAE.preview && ctx.sys.gates.context && ctx.sys.gates.context.status === 'approved' && generationPending(ctx) && !RM.readiness(ctx.sys).length) {
       var generate = generationJob(ctx);
-      if (generate.status === 'idle' && !RM.readiness(ctx.sys).length) AIAE.jobs.start(ctx.sys.id, 'requirements.generate');
+      if (generate.status !== 'running' && generate.status !== 'failed') setTimeout(function () {
+        var current=AIAE.ctx();
+        if (current.pageKey==='requirements' && current.sys && current.sys.id===ctx.sys.id && generationPending(current) && generationJob(current).status!=='running' && generationJob(current).status!=='failed' && !RM.readiness(current.sys).length) AIAE.jobs.start(current.sys.id,'requirements.generate');
+      },0);
       return;
+    }
+    if(!AIAE.preview&&!olderVersion(ctx)&&hasDraft(ctx)&&!generationPending(ctx)&&!RM.readiness(ctx.sys).length&&!RM.hasAuthentication(ctx.sys)&&ctx.user){
+      setTimeout(function(){var current=AIAE.ctx();if(current.pageKey!=='requirements'||!current.sys||current.sys.id!==ctx.sys.id||RM.hasAuthentication(current.sys)||!current.user||RM.readiness(current.sys).length||olderVersion(current))return;current.store.commit('Add authentication to requirement scope',function(state){RM.ensureAuthentication(state.systems[current.sys.id],current.user.id);});},0);
     }
     /* live before/after preview while editing (the view element persists between renders: bind once) */
     if (!el.__pReqInput) { el.__pReqInput = true; el.addEventListener('input', function (ev) {
@@ -668,20 +594,8 @@
     if (ctx.params.sheet === 'request-changes' && !ui$.sheetDone && !isApproved(ctx) && !readOnlyReason(ctx)) {
       ui$.sheetDone = true;
       setTimeout(function () {
-        if (AIAE.shell && AIAE.shell.openAsk) {
-          AIAE.shell.openAsk(true, {
-            mode: 'request-changes',
-            gate: GATE,
-            stage: 'requirements',
-            title: 'Request changes',
-            topic: 'Requirements',
-            placeholder: 'Describe what to change in Requirements…',
-            initialMessage: 'What changes would you like to request for Requirements? Describe the requirement, acceptance criteria, or rule to adjust below.',
-            chips: ['Revise REQ-03 follow-up timing', 'Add bilingual SMS/WhatsApp requirement', 'Update DPDP consent rule', 'Clarify advisor queue SLA']
-          });
-        } else {
-          ui().requestChangesSheet(AIAE.ctx(), GATE, { targets: targetOptions(ctx), prefill: { targets: ctx.params.req ? [ctx.params.req] : [] } });
-        }
+        var current=AIAE.ctx(),item=ctx.params.req&&RM.findItem(current.sys,ctx.params.req);
+        ui().requestChangesSheet(current,GATE,{topic:item?item.id+' · '+item.title:'Requirements',targetId:item&&item.id,version:currentVersion(current),href:current.nav.href('requirements',{sys:current.sys.id,view:'review',req:item&&item.id})});
       }, 120);
     }
   }
@@ -706,16 +620,19 @@
     setTimeout(function () { var f = document.getElementById('p-req-edit-statement'); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } } }, 30);
   }
   var actions = {
+    'req-select': function (ctx,el) { ui$.selected=el.dataset.req;ui$.editing=null;ctx.rerender();var detail=document.querySelector('.req-story-detail');if(detail){detail.scrollIntoView({block:'start'});var heading=detail.querySelector('h2');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}} },
+    'req-view-all': function (ctx) { var id=ui$.selected||ctx.params.req;ui$.selected='';ui$.editing=null;ctx.rerender();var tile=document.querySelector('.req-story-tile[data-req="'+CSS.escape(id||'')+'"]');if(tile)tile.focus(); },
+    'req-story-changes': function (ctx,el) { var item=RM.findItem(ctx.sys,el.dataset.req);if(!item)return;ui().requestChangesSheet(ctx,GATE,{topic:item.id+' · '+item.title,targetId:item.id,version:currentVersion(ctx),href:ctx.nav.href('requirements',{sys:ctx.sys.id,view:'review',req:item.id})}); },
     'req-filter': function (ctx, el) { ui$.filter = el.dataset.filter; ctx.rerender(); var selected = document.querySelector('.p-requirements-filters [aria-selected="true"]'); if (selected) selected.focus(); },
     'req-section-view': function (ctx, el) { var id = el.dataset.target; ui$.filter = 'all'; ctx.rerender(); var target = document.getElementById(id); if (target) { if (target.tagName === 'DETAILS') target.open = true; target.scrollIntoView({ block: 'start', behavior: 'smooth' }); target.setAttribute('tabindex', '-1'); target.focus({ preventScroll: true }); } },
     'req-retry-generation': function (ctx) { var reasons=RM.readiness(ctx.sys); if (reasons.length) { ui().toast({tone:'warning',text:reasons[0]}); return; } ctx.store.commit('Clear requirements generation hold',function(st){delete st.systems[ctx.sys.id].requirementsGenerationHold;});ctx.jobs.start(ctx.sys.id,'requirements.generate'); },
     'req-version': function (ctx, el) { ui$.filter = 'all'; ui$.version = Number(el.dataset.version); ui$.editing = null; ctx.rerender(); },
     'req-refresh-inputs': function (ctx) {
-      if (AIAE.preview || olderVersion(ctx) || baselinePending(ctx)) return;
+      if (AIAE.preview || olderVersion(ctx)) return;
       var blockers=RM.readiness(ctx.sys); if (blockers.length) { ui().toast({tone:'warning',text:blockers[0]}); return; }
       var before = captureVersion(ctx), previous = RM.latestVersion(ctx.sys), after = RM.inputBasis(ctx.sys);
       if (previous && JSON.stringify(previous.basis) === JSON.stringify(after)) return;
-      return ui().confirm({ title:'Refresh requirements from current inputs?', body:'Create a new requirements draft linked to the current approved Context Package and repository baseline. Earlier versions and your corrections remain in history. Review each requirement and decision again.', confirmLabel:'Create refreshed draft' }).then(function (ok) {
+      return ui().confirm({ title:'Refresh requirements from current inputs?', body:'Create a new requirements draft linked to the current approved Context Package. Earlier versions and your corrections remain in history. Review each requirement and decision again.', confirmLabel:'Create refreshed draft' }).then(function (ok) {
         if (!ok || !mutationReady(AIAE.ctx(), before)) return;
         var nowBlockers=RM.readiness(AIAE.ctx().sys); if (nowBlockers.length) {ui().toast({tone:'warning',text:nowBlockers[0]});return;}
         AIAE.ctx().store.commit('Refresh requirements input basis', function (st) { var sys=st.systems[ctx.sys.id]; if (!sys || !RM.canSaveVersion(sys,before.number,before.basis)) return; RM.ensureVersion(sys); RM.saveVersion(sys,ctx.user && ctx.user.id,'Refresh from current inputs',{refresh:true}); RM.sync(sys); });
@@ -731,6 +648,7 @@
       ctx.store.commit('Request requirements review',function(st){ var sys=st.systems[ctx.sys.id]; if (!RM.approvalState(sys,null,null).ok) return; requested=AIAE.lifecycle.requestApproval(sys,'requirements',{by:ctx.user && ctx.user.id}); if (requested && requested.ok) { var r=RM.ensure(sys,AIAE.content(sys,'requirements')); r.reviewRequests=r.reviewRequests||[]; r.reviewRequests.push({projectId:sys.id,version:r.version,basis:U.clone(RM.inputBasis(sys)),by:ctx.user && ctx.user.id,at:Date.now()}); } });
       ui().toast(requested && requested.ok ? { tone:'info', text:'Review requested for Requirements Version '+currentVersion(AIAE.ctx())+'.' } : {tone:'warning',text:requested && requested.reason || 'Review request was not recorded.'});
     },
+    'req-approve-version':function(ctx,el){if(!AIAE.preview&&!olderVersion(ctx))return ui().approveVersion(ctx,'requirements',Number(el.dataset.version));},
     'req-sign': function (ctx, el) {
       if (AIAE.preview || olderVersion(ctx)) return;
       var role=el.dataset.role, version=Number(el.dataset.version), state=RM.approvalState(ctx.sys,ctx.user && ctx.user.id,role), result=null;
@@ -740,11 +658,13 @@
       ui().toast(result && result.ok ? { tone:'success', text:result.approved ? 'Both named decisions are recorded. Continue to data sources.' : 'Your decision is recorded. Waiting for the other named reviewer.' } : { tone:'warning', text:result && result.reason || 'Decision was not recorded.' });
     },
     'req-retry': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
-    'req-correction': function (ctx) {
-      ui().requestChangesSheet(ctx, GATE, { title: 'Correct requirements', topic: 'Requirement correction', targets: targetOptions(ctx), initialMessage: 'Describe the affected requirement and the correction. AIAE revises only the impacted requirements and preserves their IDs and history.' });
+    'req-correction': function (ctx, el) {
+      var id=el&&el.dataset&&el.dataset.req;
+      if(id)return actions['req-story-changes'](ctx,el);
+      ui().requestChangesSheet(ctx, GATE, { topic: 'Requirements', version:currentVersion(ctx), targets: targetOptions(ctx), initialMessage: 'Describe the affected requirement and the correction. AIAE revises only the impacted requirements and preserves their IDs and history.' });
     },
     'req-scope-change': function (ctx) {
-      ui().requestChangesSheet(ctx, 'context', { title: 'Change business scope', topic: 'Business scope change', initialMessage: 'Describe what changed in the business scope. This returns the work to Context and marks dependent approvals and evidence for renewed review.' });
+      ui().requestChangesSheet(ctx, 'context', { title: 'Change business scope', topic: 'Business scope change', href:ctx.nav.href('context',{sys:ctx.sys.id,view:'analysis'}), initialMessage: 'Describe what changed in the business scope. This returns the work to Context and marks dependent approvals and evidence for renewed review.' });
     },
     'req-review': function (ctx, el) {
       var id = el.dataset.req;
@@ -782,6 +702,7 @@
     'req-goto-view': function (ctx, el) { return actions['req-goto'](ctx, el); },
     'req-goto': function (ctx, el) {
       var id = el.dataset.req;
+      ui$.selected=id;ctx.rerender();
       var card = document.getElementById('p-req-' + id);
       if (!card && ui$.filter !== 'all') { ui$.filter = 'all'; ctx.rerender(); card = document.getElementById('p-req-' + id); }
       if (!card) return;
@@ -829,7 +750,7 @@
       var it = RM.findItem(ctx.sys, id);
       if (!it) return undefined;
       var base = captureVersion(ctx);
-      return ui().confirm({ title: 'Remove ' + id + '?', body: '“' + it.title + '” will no longer be part of this lead nurturing system. You can undo this right after.', confirmLabel: 'Remove requirement', tone: 'danger' }).then(function (ok) {
+      return ui().confirm({ title: 'Remove ' + id + '?', body: '“' + it.title + '” will no longer be part of this lead management system. You can undo this right after.', confirmLabel: 'Remove requirement', tone: 'danger' }).then(function (ok) {
         if (!ok) return;
         saveChange(AIAE.ctx(), 'Remove ' + id, 'Remove '+id, function (sys) { var x = RM.findItem(sys, id); if (x) x.removed = true; },base);
         ui().toast({ tone: 'info', title: id + ' removed', text: 'It no longer counts toward approval.', action: { label: 'Undo', action: 'req-restore', data: { req: id, version:currentVersion(AIAE.ctx()) } } });
@@ -886,20 +807,7 @@
     },
     'req-section-change': function (ctx, el) {
       var sec = el && el.dataset ? el.dataset.section : null;
-      if (AIAE.shell && AIAE.shell.openAsk) {
-        AIAE.shell.openAsk(true, {
-          mode: 'request-changes',
-          gate: GATE,
-          stage: 'requirements',
-          title: 'Request changes',
-          topic: sec ? 'Section: ' + sec : 'Requirements',
-          placeholder: 'Describe what to change in ' + (sec || 'requirements') + '…',
-          initialMessage: 'What changes would you like to request for ' + (sec ? 'section ' + sec : 'requirements') + '? Describe any statement, rule, or acceptance check to adjust.',
-          chips: ['Revise REQ-03 follow-up timing', 'Add bilingual SMS/WhatsApp requirement', 'Update DPDP consent rule', 'Clarify advisor queue SLA']
-        });
-        return;
-      }
-      ui().requestChangesSheet(ctx, GATE, { targets: targetOptions(ctx), prefill: { targets: [el.dataset.section] } });
+      ui().requestChangesSheet(ctx,GATE,{topic:sec?'Requirements · '+sec:'Requirements',version:currentVersion(ctx)});
     }
   };
   var forms = {
@@ -947,10 +855,10 @@
 
   AIAE.page('requirements', {
     stage: 'requirements', requiresSystem: true, layout: 'dashboard', stageLock: false,
-    title: function () { return 'Requirements - Review and approval'; },
+    title: function () { return 'Requirements'; },
     subtitle: function (ctx) {
       if (!ctx.sys) return '';
-      return 'Review the business rules, expected results, source evidence and required decisions.';
+      return 'Define what to build, with clear descriptions and acceptance criteria.';
     },
     headerActions: function (ctx) {
       if (!ctx.sys || ctx.sim) return '';
@@ -961,6 +869,6 @@
     },
     defaultView: function () { return 'review'; },
     actions: actions, forms: forms,
-    onLeave: function () { ui$.editing = null; ui$.version = null; }
+    onLeave: function () { ui$.editing = null; ui$.version = null; ui$.selected = null; }
   });
 })();

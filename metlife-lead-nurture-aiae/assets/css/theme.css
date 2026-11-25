@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — theme.css. The enterprise skin.
+/* AIAE Lead Management — theme.css. The enterprise skin.
  * Loaded after shell.css and every page sheet. Its layer (`theme`) is declared after `pages` in tokens.css, so these rules
  * refine the structural CSS without touching it, and no selector war or !important is needed. Delete this file and the
  * <link> tags to return to the plain system.

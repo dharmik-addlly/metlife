@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for operations (S38–S41 monitoring). Owner: package B7. Prefix p-operations-. */
+/* AIAE Lead Management — page styles for operations (S38–S41 monitoring). Owner: package B7. Prefix p-operations-. */
 @layer pages {
   body[data-page="operations"] .p-operations-stack { display: flex; flex-direction: column; gap: var(--sp-5); container-type: inline-size; min-width: 0; }
   body[data-page="operations"] .p-operations-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-6); flex-wrap: wrap; padding: var(--sp-2) var(--sp-4); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); }

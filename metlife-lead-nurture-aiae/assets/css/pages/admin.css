@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for admin (read-only Conversations). Owner: package B7. */
+/* AIAE Lead Management — page styles for admin (read-only Conversations). Owner: package B7. */
 @layer pages {
   body[data-page="admin"] .p-admin { display: flex; flex-direction: column; gap: var(--sp-4); margin-top: var(--sp-4); min-width: 0; }
 

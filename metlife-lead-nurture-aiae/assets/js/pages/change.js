@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/change.js. Owner: package B7.
+/* AIAE Lead Management — pages/change.js. Owner: package B7.
  * Governed change workspace: scope · design · build/test · code review · technical UAT · business UAT · release.
  * URL: ?sys=&change=CHG-01&view=&sim=. Content and logic: data/changes.js (AIAE.changeKit). */
 (function () {

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/diagram.js. Owner: package A2.
+/* AIAE Lead Management — widgets/diagram.js. Owner: package A2.
  * Shared diagram engine for the mapping canvas, lead-flow lanes, architecture viewer and ERD.
  *   var d = AIAE.widgets.diagram.create(el, { width, height, minScale:.75, maxScale:1.5, summaryScale:.92, padding:24,
  *                                             id, label, content, controls:true, fit:true, wheel:'zoom'|'pan', onChange(state) });

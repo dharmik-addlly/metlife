@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/budget.js. Time and budget stage: the sys.budget slice and the estimate helpers shared with
+/* AIAE Lead Management — data/budget.js. Time and budget stage: the sys.budget slice and the estimate helpers shared with
  * pages/budget.js. AIAE works the whole estimate out from the plan's task estimates and its own sample rate card: nobody types a
  * rate in. The Business Owner and the Budget Owner decide by approving the estimate or asking for changes. Every line says what
  * it is based on, and the figures are ranges and assumptions, never a promise or a guaranteed completion date. A rate set on an

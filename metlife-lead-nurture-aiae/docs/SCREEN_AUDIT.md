@@ -17,7 +17,7 @@ Each section says what the screen showed, what was wrong, and where it now lives
 6. Retired-step redirects broke routes. The Upload screen's main button looped back to itself. User-testing sign-off, handover, connect-live and change release were unreachable, so nothing could ever go live.
 7. Approve buttons were enabled before their prerequisites were met. Regenerating or saving silently wiped later approvals and bumped versions.
 8. Hard-coded screens contradicted the real state. Tests always showed 5/5. Consent was 78% on one screen and 77.5% on another. Versions v1/v2/v3 disagreed. US rules (TCPA) and US phone numbers appeared in a Japan/India product.
-9. Each screen had up to four different names (tab title, screen picker, page heading, breadcrumb). "Project" was used everywhere instead of "lead nurturing system", with generic names like "Reviewed Lead Nurturing Pilot".
+9. Each screen had up to four different names (tab title, screen picker, page heading, breadcrumb). "Project" was used everywhere instead of "lead management system", with generic names like "Reviewed Lead Management Pilot".
 10. The architecture tabs used 10px text and were clipped. The sticky chat slid under the sticky bar.
 11. "Local simulation" disclaimers were scattered through the copy. Emoji were used as icons. The file mixed inline styles, three fonts and five blues, with 212 `!important` rules across five layered style blocks.
 
@@ -27,7 +27,7 @@ Each section says what the screen showed, what was wrong, and where it now lives
 
 **What it showed**
 
-From top to bottom: (1) the legacy body .auth-stripe, a 4px blue/green gradient (line 274, CSS line 9). (2) A sticky presentation nav bar, prepended above the header (4843). It has a disabled 'Previous' button, a primary 'Next', the count '1 / 30', the phase text 'Project setup', a <select> of all 30 internal screen names ('1. Sign In' ... '30. Business Campaign Monitoring & Approval'), and a 4px segmented progress bar. (3) A white header with a 3px blue top border (2484) and the brand: a two-leaf SVG, 'Lead Nurturing AIAE', then a divider and 'MetLife'. The chat and sign-out buttons are hidden by CSS on this view (2390). (4) The body is a centred 440px column on grey: h1 'Sign in' (34px); an inline-styled paragraph 'Welcome to MetLife AIAE Guided Journey. Build, review, and govern autonomous lead-nurturing systems.'; a field labelled 'MetLife work email' prefilled with alex.morgan@metlife.com; and a full-width primary button 'Continue to AIAE' with an arrow icon. There is no sidebar, footer or chat. The browser tab reads 'AIAE | Sign In'.
+From top to bottom: (1) the legacy body .auth-stripe, a 4px blue/green gradient (line 274, CSS line 9). (2) A sticky presentation nav bar, prepended above the header (4843). It has a disabled 'Previous' button, a primary 'Next', the count '1 / 30', the phase text 'Project setup', a <select> of all 30 internal screen names ('1. Sign In' ... '30. Business Campaign Monitoring & Approval'), and a 4px segmented progress bar. (3) A white header with a 3px blue top border (2484) and the brand: a two-leaf SVG, 'Lead Management AIAE', then a divider and 'MetLife'. The chat and sign-out buttons are hidden by CSS on this view (2390). (4) The body is a centred 440px column on grey: h1 'Sign in' (34px); an inline-styled paragraph 'Welcome to MetLife AIAE Guided Journey. Build, review, and govern autonomous lead management systems.'; a field labelled 'MetLife work email' prefilled with alex.morgan@metlife.com; and a full-width primary button 'Continue to AIAE' with an arrow icon. There is no sidebar, footer or chat. The browser tab reads 'AIAE | Sign In'.
 
 **UI gaps**
 
@@ -44,11 +44,11 @@ From top to bottom: (1) the legacy body .auth-stripe, a 4px blue/green gradient 
 **Messaging problems**
 
 - 'Welcome to MetLife AIAE Guided Journey' frames the product as a demo or presentation, not an app.
-- 'Build, review, and govern autonomous lead-nurturing systems' is jargon-heavy, and 'autonomous' clashes with the human-approval message.
-- 'Continue to AIAE' leaves the acronym unexplained. AIAE is expanded elsewhere as 'Autonomous AI Engine for Lead Nurturing' (legacy line 771), not 'AI-first Adaptive Engineering'.
+- 'Build, review, and govern autonomous lead management systems' is jargon-heavy, and 'autonomous' clashes with the human-approval message.
+- 'Continue to AIAE' leaves the acronym unexplained. AIAE is expanded elsewhere as 'Autonomous AI Engine for Lead Management' (legacy line 771), not 'AI-first Adaptive Engineering'.
 - 'MetLife work email' tells the user the login is email-based, which contradicts the SSO requirement.
 - The nav phase label reads 'Project setup' on the sign-in page.
-- The product name differs across the page: brand 'Lead Nurturing AIAE', copy 'MetLife AIAE', <title> 'AIAE | Guided Lead Nurturing' (line 6), legacy 'Sign in to MetLife AIAE' / 'Enter AIAE Workbench' (770-775).
+- The product name differs across the page: brand 'Lead Management AIAE', copy 'MetLife AIAE', <title> 'AIAE | Guided Lead Management' (line 6), legacy 'Sign in to MetLife AIAE' / 'Enter AIAE Workbench' (770-775).
 
 **Broken or buggy**
 
@@ -70,16 +70,16 @@ From top to bottom: (1) the legacy body .auth-stripe, a 4px blue/green gradient 
 
 ## Old screen 2 — Your Projects
 
-**Verdict:** redesign · **Redesigned as:** S04 Lead nurturing systems
+**Verdict:** redesign · **Redesigned as:** S04 Lead management systems
 
 **What it showed**
 
-Shell: the stripe, then the sticky nav ('2 / 30', phase 'Project setup', screen select, progress), then the header. The header shows the brand, an 'AIAE Chat' pill button with a green pulsing dot and an 'ACTIVE' badge, and a sign-out icon. A 210px left sidebar has two text buttons: 'Projects' (aria-current) and 'Monitor'. Main area on light grey: h1 'Projects'; subtitle 'Your projects and connected versions.'; a secondary button '+ Create project'; then a vertical list of full-width bordered cards. Each card shows the name (h2), the objective, a 'Next:' line, a status pill and an 'Open project' button. Default data: (1) 'Reviewed Lead Nurturing Pilot' / 'Qualify consented leads and send high-intent leads to advisors.' / 'Connected v1 · Next: Review monitoring proposal' / pill 'Connected v1' (green). (2) 'MetLife Lead Nurturing Pilot' / the identical objective / 'Next: Connect repository provider' / pill 'Draft'. Projects created later are appended at the bottom.
+Shell: the stripe, then the sticky nav ('2 / 30', phase 'Project setup', screen select, progress), then the header. The header shows the brand, an 'AIAE Chat' pill button with a green pulsing dot and an 'ACTIVE' badge, and a sign-out icon. A 210px left sidebar has two text buttons: 'Projects' (aria-current) and 'Monitor'. Main area on light grey: h1 'Projects'; subtitle 'Your projects and connected versions.'; a secondary button '+ Create project'; then a vertical list of full-width bordered cards. Each card shows the name (h2), the objective, a 'Next:' line, a status pill and an 'Open project' button. Default data: (1) 'Reviewed Lead Management Pilot' / 'Qualify consented leads and send high-intent leads to advisors.' / 'Connected v1 · Next: Review monitoring proposal' / pill 'Connected v1' (green). (2) 'MetLife Lead Management Pilot' / the identical objective / 'Next: Connect repository provider' / pill 'Draft'. Projects created later are appended at the bottom.
 
 **UI gaps**
 
 - Cards have no tags: no market (Japan/India), products, channels, segments or features.
-- No flow summary per system (capture → consent → score → nurture → advisor handoff).
+- No flow summary per system (capture → consent → score → lead management → advisor handoff).
 - No progress indicator (% complete or lifecycle stage), which the meeting notes ask for.
 - No owner, team, department, created or last-updated metadata.
 - No search, filter (market, status, channel) or sort, and no grid/table toggle.
@@ -90,9 +90,9 @@ Shell: the stripe, then the sticky nav ('2 / 30', phase 'Project setup', screen 
 
 **Messaging problems**
 
-- 'Projects' should be 'Lead nurturing systems'. The platform builds only lead nurturing systems.
+- 'Projects' should be 'Lead management systems'. The platform builds only lead management systems.
 - Subtitle 'Your projects and connected versions.': 'connected versions' is internal jargon.
-- Names 'Reviewed Lead Nurturing Pilot' and 'MetLife Lead Nurturing Pilot' say nothing about market, product, channel or flow.
+- Names 'Reviewed Lead Management Pilot' and 'MetLife Lead Management Pilot' say nothing about market, product, channel or flow.
 - Both cards carry the same objective, 'Qualify consented leads and send high-intent leads to advisors.', so they cannot be told apart.
 - 'Next: Connect repository provider' and 'Next: Review monitoring proposal' use engineering wording, not business actions.
 - Status pills 'Draft', 'In review', 'Sandbox built', 'User testing approved', 'Connected v1' and 'Updating v2' (3946) are inconsistent and technical.
@@ -110,17 +110,17 @@ Shell: the stripe, then the sticky nav ('2 / 30', phase 'Project setup', screen 
 
 **Product-owner feedback that applies**
 
-- 'Projects' should instead be 'Lead Nurturing Systems'; the platform only creates lead nurturing systems.
-- The list should describe each system: replace names like 'Reviewed Lead Nurturing Pilot' with descriptive names plus TAGS for market (Japan/India), features and an overall flow summary.
+- 'Projects' should instead be 'Lead Management Systems'; the platform only creates lead management systems.
+- The list should describe each system: replace names like 'Reviewed Lead Management Pilot' with descriptive names plus TAGS for market (Japan/India), features and an overall flow summary.
 - Opening a project must never show code first (the 'Open project' destination).
 - Modern, professional app look; onboarding clarity.
 - Meeting notes: workspace creation and multiple projects, department workspaces, progress tracking with % complete, first-time vs repeat user segmentation, avoid screens busy with delivery information.
 
-**New title and main button:** "Lead nurturing systems" → **New lead nurturing system**
+**New title and main button:** "Lead management systems" → **New lead management system**
 
 ## Old screen 3 — Create a Project
 
-**Verdict:** redesign · **Redesigned as:** S05–S08 New lead nurturing system wizard (basics, leads & channels, starting documents checklist, people)
+**Verdict:** redesign · **Redesigned as:** S05–S08 New lead management system wizard (basics, leads & channels, starting documents checklist, people)
 
 **What it showed**
 
@@ -128,9 +128,9 @@ Same setup shell: stripe, sticky nav ('3 / 30', 'Project setup'), header with th
 
 **UI gaps**
 
-- No system-type choice (new lead capture and nurture, dormant-lead revival, policyholder cross-sell, event/seminar follow-up, partner or bancassurance referral).
+- No system-type choice (new lead capture and lead management, dormant-lead revival, policyholder cross-sell, event/seminar follow-up, partner or bancassurance referral).
 - No market selector (Japan/India), which should drive language, regulation (APPI vs DPDP Act) and default channels (LINE vs WhatsApp).
-- No products, customer segments, lead sources, nurture channels, advisor handoff target, CRM or KPI inputs.
+- No products, customer segments, lead sources, lead management channels, advisor handoff target, CRM or KPI inputs.
 - No artifact upload during creation. The upload input is not even in the DOM at this step (4883).
 - No guided checklist of what to upload, with Required/Recommended/Optional markers.
 - No templates or 'start from an existing system'.
@@ -140,7 +140,7 @@ Same setup shell: stripe, sticky nav ('3 / 30', 'Project setup'), header with th
 
 **Messaging problems**
 
-- 'Create project' is generic. It should say 'New lead nurturing system'.
+- 'Create project' is generic. It should say 'New lead management system'.
 - 'Business outcome' and 'Starting context' are vague labels with no helper text, examples or placeholders.
 - 'Cancel' paired with a forward arrow icon reads as 'continue'.
 - There is no subtitle telling the user why these inputs matter.
@@ -148,8 +148,8 @@ Same setup shell: stripe, sticky nav ('3 / 30', 'Project setup'), header with th
 
 **Broken or buggy**
 
-- No field is required. A blank submit creates 'MetLife Regional Lead Nurturing Pilot' with an empty objective (5112); the model default is skipped because '' is passed.
-- Every new project silently inherits 3 sample documents and the whole seeded lifecycle conversation through monitoring telemetry (2238-2240, GENUINE_LIFECYCLE_MESSAGES 399-473). It also gets provider 'Git', repository 'lead-nurturing' and branch 'main' preselected (2240), plus the fixed REQ-01..05 (5112). Nothing the user types shapes requirements, and the new project looks 'done' before any context exists.
+- No field is required. A blank submit creates 'MetLife Regional Lead Management Pilot' with an empty objective (5112); the model default is skipped because '' is passed.
+- Every new project silently inherits 3 sample documents and the whole seeded lifecycle conversation through monitoring telemetry (2238-2240, GENUINE_LIFECYCLE_MESSAGES 399-473). It also gets provider 'Git', repository 'lead management' and branch 'main' preselected (2240), plus the fixed REQ-01..05 (5112). Nothing the user types shapes requirements, and the new project looks 'done' before any context exists.
 - model.current() re-seeds sample documents and messages whenever either list is empty (2245-2250). A new system can therefore never reach a true empty state.
 - Typed values persist as step-keyed drafts in localStorage (5097, restored at 4902). Abandoning the form and returning later pre-fills the old values with no notice.
 - The nav 'Next' skips the form and opens Project settings for the previously selected project (by default the sample), not a new one.
@@ -157,12 +157,12 @@ Same setup shell: stripe, sticky nav ('3 / 30', 'Project setup'), header with th
 
 **Product-owner feedback that applies**
 
-- The create form (name / business outcome / starting context) is generic and poor. It must be lead-nurturing specific: what kind of system, which market, channels, products, segments.
+- The create form (name / business outcome / starting context) is generic and poor. It must be lead management specific: what kind of system, which market, channels, products, segments.
 - Artifacts should be uploadable right here, during creation.
-- Before chat starts, provide a guided checklist of what to upload for a basic lead nurturing context, with not every item mandatory.
+- Before chat starts, provide a guided checklist of what to upload for a basic lead management context, with not every item mandatory.
 - Meeting notes: data discovery checklist before proceeding, step-by-step guidance screens, workspace creation, tutorial for first-time users, % progress.
 
-**New title and main button:** "New lead nurturing system" → **Continue**
+**New title and main button:** "New lead management system" → **Continue**
 
 ## Old screen 4 — Project settings – Git connection
 
@@ -170,7 +170,7 @@ Same setup shell: stripe, sticky nav ('3 / 30', 'Project setup'), header with th
 
 **What it showed**
 
-Same setup shell (nav '4 / 30', 'Project setup'; header with the 'AIAE Chat ACTIVE' pill; sidebar with Projects/Monitor). Main: h1 'Project settings', with no subtitle and no indication of which project is being configured. Form: a Provider select (Git | Azure DevOps); 'Organization or repository URL', prefilled https://github.metlife.com/digital-sales/aiae-lead-nurturing; a Repository select (lead-nurturing, advisor-workbench, campaign-services); a Branch select (main, develop, pilot/lead-nurturing); the muted text 'Local simulation · no credentials or remote access.'; and a primary 'Connect repository' (or 'Save project settings' once connected). After submit, a blue notice reads 'Project settings saved. lead-nurturing / main connected in local simulation.' Below the form a note reads 'Git · lead-nurturing · main connected in simulation.', followed by a primary '→ Open project' button.
+Same setup shell (nav '4 / 30', 'Project setup'; header with the 'AIAE Chat ACTIVE' pill; sidebar with Projects/Monitor). Main: h1 'Project settings', with no subtitle and no indication of which project is being configured. Form: a Provider select (Git | Azure DevOps); 'Organization or repository URL', prefilled https://github.metlife.com/digital-sales/aiae-lead-nurturing; a Repository select (lead management, advisor-workbench, campaign-services); a Branch select (main, develop, pilot/lead-nurturing); the muted text 'Local simulation · no credentials or remote access.'; and a primary 'Connect repository' (or 'Save project settings' once connected). After submit, a blue notice reads 'Project settings saved. lead management / main connected in local simulation.' Below the form a note reads 'Git · lead management · main connected in simulation.', followed by a primary '→ Open project' button.
 
 **UI gaps**
 
@@ -196,8 +196,8 @@ Same setup shell (nav '4 / 30', 'Project setup'; header with the 'AIAE Chat ACTI
 **Broken or buggy**
 
 - The error text says 'Enter a valid HTTPS repository…', but http: URLs are accepted (5113).
-- The repository select is independent of the URL: the URL says 'aiae-lead-nurturing' while the options say 'lead-nurturing'.
-- New projects already carry provider 'Git', repository 'lead-nurturing' and branch 'main' (2240). The form looks completed before the user acts, and nextTask only gates on providerConnected.
+- The repository select is independent of the URL: the URL says 'aiae-lead-nurturing' while the options say 'lead management'.
+- New projects already carry provider 'Git', repository 'lead management' and branch 'main' (2240). The form looks completed before the user acts, and nextTask only gates on providerConnected.
 - After a successful connect the page stays put. The user has to find 'Open project' or the nav 'Next'.
 - 'Open project' goes to step 5, which auto-opens src/frontend/LeadForm.tsx in the code view (3896, 4916, 4141). That violates 'code never first' and skips any context-building view.
 - Changing settings on a connected project silently runs model.invalidate() and clears approvals (5113). The only feedback is an appended notice sentence.
@@ -219,7 +219,7 @@ Same setup shell (nav '4 / 30', 'Project setup'; header with the 'AIAE Chat ACTI
 
 **What it showed**
 
-With the default 'Reviewed Lead Nurturing Pilot' project selected (reviewedSample 2348-2352) on a desktop wider than 1100px. (1) A sticky presentation bar sits above the brand header (prepended at 4843). It holds Previous, Next, the count '5 / 30', the phase 'Project setup', a screen dropdown showing '5. Open Your Project', and a 30-segment progress bar. (2) The header has the 'Lead Nurturing AIAE / MetLife' brand, an 'AIAE Chat' button with a pulsing dot and an 'Open' pill, and Sign out. (3) Breadcrumb: Projects > Reviewed Lead Nurturing Pilot > src/frontend/LeadForm.tsx. (4) A 44px activity rail with Explorer, Source control and Monitor icons. (5) The 246px explorer is always visible. Its heading is 'Project explorer'. The 'Code' tab is active and comes first; 'Project records' is second. The code tree root 'lead-nurturing' has New file / New folder / Refresh icons and the line 'Illustrative repository · local preview'. Folders: src/frontend (LeadForm.tsx, LeadIntake.tsx), src/backend (lead_repository.py, survey_rules.py, follow_up.py, consent.py), tests, docs, README.md. (6) The main area looks like an IDE editor tab: 'TS LeadForm.tsx ×' with Edit, Local preview and Open AIAE Chat buttons. Below it is the path 'src/frontend/LeadForm.tsx', a 47-line React/MUI LeadForm with line numbers and syntax colouring, and the footnote 'Illustrative source. Edits are saved only in this browser…'. (7) The chat is hidden (chatOpen=false) and the workbench is a single column. The real case-5 overview only appears after the user clicks the small ×. It shows h1 'Project overview'; a stats row (Working version v1 · Repository lead-nurturing · Status Connected v1); the objective 'Qualify consented leads and send high-intent leads to advisors.'; a 'Next task' panel reading 'Review monitoring proposal' with a Continue button that jumps to step 38; and the buttons 'Open conversation' and 'View code'.
+With the default 'Reviewed Lead Management Pilot' project selected (reviewedSample 2348-2352) on a desktop wider than 1100px. (1) A sticky presentation bar sits above the brand header (prepended at 4843). It holds Previous, Next, the count '5 / 30', the phase 'Project setup', a screen dropdown showing '5. Open Your Project', and a 30-segment progress bar. (2) The header has the 'Lead Management AIAE / MetLife' brand, an 'AIAE Chat' button with a pulsing dot and an 'Open' pill, and Sign out. (3) Breadcrumb: Projects > Reviewed Lead Management Pilot > src/frontend/LeadForm.tsx. (4) A 44px activity rail with Explorer, Source control and Monitor icons. (5) The 246px explorer is always visible. Its heading is 'Project explorer'. The 'Code' tab is active and comes first; 'Project records' is second. The code tree root 'lead management' has New file / New folder / Refresh icons and the line 'Illustrative repository · local preview'. Folders: src/frontend (LeadForm.tsx, LeadIntake.tsx), src/backend (lead_repository.py, survey_rules.py, follow_up.py, consent.py), tests, docs, README.md. (6) The main area looks like an IDE editor tab: 'TS LeadForm.tsx ×' with Edit, Local preview and Open AIAE Chat buttons. Below it is the path 'src/frontend/LeadForm.tsx', a 47-line React/MUI LeadForm with line numbers and syntax colouring, and the footnote 'Illustrative source. Edits are saved only in this browser…'. (7) The chat is hidden (chatOpen=false) and the workbench is a single column. The real case-5 overview only appears after the user clicks the small ×. It shows h1 'Project overview'; a stats row (Working version v1 · Repository lead management · Status Connected v1); the objective 'Qualify consented leads and send high-intent leads to advisors.'; a 'Next task' panel reading 'Review monitoring proposal' with a Continue button that jumps to step 38; and the buttons 'Open conversation' and 'View code'.
 
 **UI gaps**
 
@@ -236,10 +236,10 @@ With the default 'Reviewed Lead Nurturing Pilot' project selected (reviewedSampl
 
 - The h1 is the file name 'LeadForm.tsx' instead of a task-oriented title.
 - 'Illustrative repository · local preview' and 'Illustrative source. Edits are saved only in this browser; they do not execute or change the application preview, approvals or remote repository.' are prototype disclaimers in product copy.
-- 'Working version v1', 'Status: Connected v1' and 'Repository: lead-nurturing' are engineering jargon with no business meaning for a SalesOps user.
+- 'Working version v1', 'Status: Connected v1' and 'Repository: lead management' are engineering jargon with no business meaning for a SalesOps user.
 - The 'Local preview' button gives no hint that it jumps ten screens ahead to the prototype (step 16).
 - 'Next task: Review monitoring proposal' on an 'Open your project' screen contradicts the flow.
-- The phase label 'Project setup' says 'project' while the product owner wants 'Lead Nurturing System'.
+- The phase label 'Project setup' says 'project' while the product owner wants 'Lead Management System'.
 
 **Broken or buggy**
 
@@ -320,12 +320,12 @@ Same shell as screen 5, but the count reads '6 / 30', the phase reads 'Requireme
 
 **What it showed**
 
-Shell: count '7 / 30', phase 'Requirements and data', dropdown '7. Upload Documents', breadcrumb Projects > Reviewed Lead Nurturing Pilot > Requirements and data. The explorer is open with tabs 'Code' (first) and 'Project records' (active). The project name appears as an h3, followed by record groups: Requirements (Source documents is highlighted; Confirmed requirements), Design (Delivery plan, Architecture design, Database design, Data mapping, HTML prototype), Testing (Test scenarios), Reports (Delivery evidence report), Handover (Knowledge transfer, Installation guide, Operations runbook). The MAIN area has h1 'Upload Documents & Transcripts', then a hero h2 'Document Ingestion & AI Grounding Hub' and 'Upload your Business Requirements Document (BRD), stakeholder discovery transcripts, call notes, or API specs to ground AIAE agents before requirement review.' Next is a dashed dropzone with a folder icon, 'Drop requirement files or meeting transcripts here', 'Supports .docx, .pdf, .txt, .md, .csv, .json (Max 5MB each)', and the buttons 'Browse Files' (primary) and 'Load Sample BRD & Transcript'. Three static cards follow: 'BRD & PRD / Business Requirements', 'Transcripts / Meeting Notes & MOM', 'Schemas / API & Data Contracts (Salesforce CRM payload…)'. The 'Grounded Project Documents (3)' panel carries a green 'AIAE Grounded' pill and three rows: the BRD .docx tagged BRD, the Transcript .txt tagged Transcript, and the Salesforce .csv tagged Data Spec. Each row shows size · extension · 'Attached <date>', a green 'Indexed ✓', 'View' and ×. Then comes '🤖 AIAE Grounding Analysis' with 3 cards: Consent Enforcement, Contact Attempt Limit and Advisor Handoff Approval, each 'Extracted from BRD §… & Discovery Call'. At the bottom are 'Continue to Goals & Requirements' (primary) and 'Discuss in AIAE Chat'. The CHAT PANEL on the right is open and shows exactly the same 17-bubble conversation as screen 6, including the same 3 attachments again.
+Shell: count '7 / 30', phase 'Requirements and data', dropdown '7. Upload Documents', breadcrumb Projects > Reviewed Lead Management Pilot > Requirements and data. The explorer is open with tabs 'Code' (first) and 'Project records' (active). The project name appears as an h3, followed by record groups: Requirements (Source documents is highlighted; Confirmed requirements), Design (Delivery plan, Architecture design, Database design, Data mapping, HTML prototype), Testing (Test scenarios), Reports (Delivery evidence report), Handover (Knowledge transfer, Installation guide, Operations runbook). The MAIN area has h1 'Upload Documents & Transcripts', then a hero h2 'Document Ingestion & AI Grounding Hub' and 'Upload your Business Requirements Document (BRD), stakeholder discovery transcripts, call notes, or API specs to ground AIAE agents before requirement review.' Next is a dashed dropzone with a folder icon, 'Drop requirement files or meeting transcripts here', 'Supports .docx, .pdf, .txt, .md, .csv, .json (Max 5MB each)', and the buttons 'Browse Files' (primary) and 'Load Sample BRD & Transcript'. Three static cards follow: 'BRD & PRD / Business Requirements', 'Transcripts / Meeting Notes & MOM', 'Schemas / API & Data Contracts (Salesforce CRM payload…)'. The 'Grounded Project Documents (3)' panel carries a green 'AIAE Grounded' pill and three rows: the BRD .docx tagged BRD, the Transcript .txt tagged Transcript, and the Salesforce .csv tagged Data Spec. Each row shows size · extension · 'Attached <date>', a green 'Indexed ✓', 'View' and ×. Then comes '🤖 AIAE Grounding Analysis' with 3 cards: Consent Enforcement, Contact Attempt Limit and Advisor Handoff Approval, each 'Extracted from BRD §… & Discovery Call'. At the bottom are 'Continue to Goals & Requirements' (primary) and 'Discuss in AIAE Chat'. The CHAT PANEL on the right is open and shows exactly the same 17-bubble conversation as screen 6, including the same 3 attachments again.
 
 **UI gaps**
 
 - There is no guided checklist and no required-versus-optional distinction. The three category cards are static decoration and don't show coverage.
-- The intake isn't specific to lead nurturing (lead sources, consent policy, channels, products, segments, scoring, advisor routing) or to the market (Japan or India).
+- The intake isn't specific to lead management (lead sources, consent policy, channels, products, segments, scoring, advisor routing) or to the market (Japan or India).
 - Upload happens after the 'conversation' screen. The product owner wants the checklist and upload before the chat starts, and uploads possible at creation time.
 - The document list is shown in three places at once (main inventory, chat context bar, chat attachment bubble).
 - The 'Grounding Analysis' shows constant text rather than what was actually extracted. There's no per-file analysis status (queued, reading, extracted, unreadable).
@@ -358,7 +358,7 @@ Shell: count '7 / 30', phase 'Requirements and data', dropdown '7. Upload Docume
 
 **Product-owner feedback that applies**
 
-- 'Before the chat even starts: a GUIDED CHECKLIST of what the user needs to upload for a basic lead nurturing system's context; not all items are mandatory.'
+- 'Before the chat even starts: a GUIDED CHECKLIST of what the user needs to upload for a basic lead management system's context; not all items are mandatory.'
 - 'Then a stage that shows what documents the AI has created on its own (e.g. requirements, data dictionary...). "Confirm requirements" is understood but must be clearer.'
 - 'Artifacts should be uploadable right here in creation.'
 - 'Clean the messaging everywhere.'
@@ -372,7 +372,7 @@ Shell: count '7 / 30', phase 'Requirements and data', dropdown '7. Upload Docume
 
 **What it showed**
 
-Shell: top nav bar (Previous / Next, '8 / 30', phase label 'Requirements and data', screen <select> showing '8. Approve Requirements or Request Changes', thin segmented progress strip), header with brand, an 'AIAE Chat · Active' toggle and sign-out. Breadcrumb 'Projects > Reviewed Lead Nurturing Pilot > Requirements and data'. Left: 48px VS Code-style activity bar (Explorer / Source control / Monitor icons) and a 250px Project explorer that is always expanded on desktop, with 'Code' and 'Project records' tabs (Code first) and record groups Requirements / Design / Testing / Reports / Handover. Centre: editor-style tab heading 'Confirmed requirements'. Under it, inside a <form>, a toolbar with a pill ('Approved' for the default sample project, otherwise 'Ready for review') and the text 'Editing working v1'. Then 12 numbered accordion sections (Executive Summary, Business Goals, Scope & Objectives, User Personas, Functional Requirements, Non-Functional Requirements, User Journeys, Data Requirements, Integrations, Success Metrics, Assumptions & Dependencies, Open Questions). Only #5 Functional Requirements is open. It shows 5 cards (REQ-01 Capture leads ... REQ-05 Record every decision), each with a title, an ID pill, an always-editable textarea labelled 'REQ-0n requirement', and the line 'Acceptance check: ...'. The other 11 sections are fixed hard-coded paragraphs. Below them: a 'Save requirements' submit button, then a blue note ('Approved for working v1.' or 'Awaiting your decision for working v1.') and the decision row. If not approved, the row shows a primary 'Approve requirements' plus 'Request changes'. If approved, the primary button shows the next task's label, which for the default sample project is 'Review monitoring proposal' and goes to step 38. 'Request changes' adds an inline 'Request changes' form with a 'Requested changes' textarea, 'Submit changes' and 'Cancel'. Right: a 360px AIAE Chat panel, open by default. It shows a 'Grounded:' chip bar with 📎 and 3 doc chips, then 12 seeded lifecycle messages covering intake, schema, architecture, build/tests, UAT handover and live telemetry. After those come 3 scripted Q&A pairs with fake user turns labelled 'You · Stage Review', ending in a 'Requirements' status card with a self-link plus 'Review document' / 'Request changes' / 'Approve' buttons. At the bottom: a composer with 'Attach Docs', 'No customer data or secrets' and Send, and the disclaimer 'Local scripted conversation...'.
+Shell: top nav bar (Previous / Next, '8 / 30', phase label 'Requirements and data', screen <select> showing '8. Approve Requirements or Request Changes', thin segmented progress strip), header with brand, an 'AIAE Chat · Active' toggle and sign-out. Breadcrumb 'Projects > Reviewed Lead Management Pilot > Requirements and data'. Left: 48px VS Code-style activity bar (Explorer / Source control / Monitor icons) and a 250px Project explorer that is always expanded on desktop, with 'Code' and 'Project records' tabs (Code first) and record groups Requirements / Design / Testing / Reports / Handover. Centre: editor-style tab heading 'Confirmed requirements'. Under it, inside a <form>, a toolbar with a pill ('Approved' for the default sample project, otherwise 'Ready for review') and the text 'Editing working v1'. Then 12 numbered accordion sections (Executive Summary, Business Goals, Scope & Objectives, User Personas, Functional Requirements, Non-Functional Requirements, User Journeys, Data Requirements, Integrations, Success Metrics, Assumptions & Dependencies, Open Questions). Only #5 Functional Requirements is open. It shows 5 cards (REQ-01 Capture leads ... REQ-05 Record every decision), each with a title, an ID pill, an always-editable textarea labelled 'REQ-0n requirement', and the line 'Acceptance check: ...'. The other 11 sections are fixed hard-coded paragraphs. Below them: a 'Save requirements' submit button, then a blue note ('Approved for working v1.' or 'Awaiting your decision for working v1.') and the decision row. If not approved, the row shows a primary 'Approve requirements' plus 'Request changes'. If approved, the primary button shows the next task's label, which for the default sample project is 'Review monitoring proposal' and goes to step 38. 'Request changes' adds an inline 'Request changes' form with a 'Requested changes' textarea, 'Submit changes' and 'Cancel'. Right: a 360px AIAE Chat panel, open by default. It shows a 'Grounded:' chip bar with 📎 and 3 doc chips, then 12 seeded lifecycle messages covering intake, schema, architecture, build/tests, UAT handover and live telemetry. After those come 3 scripted Q&A pairs with fake user turns labelled 'You · Stage Review', ending in a 'Requirements' status card with a self-link plus 'Review document' / 'Request changes' / 'Approve' buttons. At the bottom: a composer with 'Attach Docs', 'No customer data or secrets' and Send, and the disclaimer 'Local scripted conversation...'.
 
 **UI gaps**
 
@@ -522,7 +522,7 @@ Same shell (nav '10 / 30', select '10. Review Database Design', explorer expande
 
 **What it showed**
 
-Shell, top to bottom: (1) A sticky presentation bar sits ABOVE the app header (moved there by root.prepend at line 4843): Previous, Next, '11 / 30', phase label 'Design and planning', a screen <select> showing '11. Create Architecture and Prototype Together', and a thin segmented progress bar. (2) App header: MetLife logo with 'Lead Nurturing AIAE / MetLife', an 'AIAE Chat' button with a green pulsing dot and an 'ACTIVE' pill, and a sign-out icon. (3) Activity rail with Explorer, Source control and Monitor icons. (4) A 268px Project explorer that is always expanded above 900px wide. It has 'Code | Project records' tabs (Code first), the project name 'Reviewed Lead Nurturing Pilot', and five record groups, all open: Requirements, Design (Delivery plan, Architecture design, Database design, Data mapping, HTML prototype), Testing, Reports, Handover. Nothing is highlighted because step 14 has no record. (5) Main column: h1 'Confirmed requirements' (it does not match the screen name). The subtitle is empty and the eyebrow is hidden by CSS line 2376. The heading's right side holds a pill ('Approved' for the default sample), 'Read only · Working v1' and an 'Edit requirements' button. Below that are 12 numbered accordions: Executive Summary (open), Business Goals, Scope & Objectives, User Personas, Functional Requirements (REQ-01..05), Non-Functional, User Journeys, Data Requirements (with a 'Review data mapping' jump), Integrations, Success Metrics, Assumptions & Dependencies, Open Questions. At the very bottom is one primary button: 'Regenerate design drafts' (default sample, design already approved) or 'Generate architecture and prototype' (new project). (6) 380px AIAE Chat panel, open, containing: a 📎 'Grounded:' bar of document chips; a user message listing the attached documents with inspect and remove buttons; 12 seeded lifecycle messages (intake, data architect, solutions architect, QA, release manager, monitoring watchdog); then 6 scripted Q&A bubbles ('You · Stage Review' / 'AIAE Stage Orchestrator'), ending in an 'Architecture & prototype' card with status, two artifact links (Architecture design → 15, Application prototype → 16) and up to 5 buttons.
+Shell, top to bottom: (1) A sticky presentation bar sits ABOVE the app header (moved there by root.prepend at line 4843): Previous, Next, '11 / 30', phase label 'Design and planning', a screen <select> showing '11. Create Architecture and Prototype Together', and a thin segmented progress bar. (2) App header: MetLife logo with 'Lead Management AIAE / MetLife', an 'AIAE Chat' button with a green pulsing dot and an 'ACTIVE' pill, and a sign-out icon. (3) Activity rail with Explorer, Source control and Monitor icons. (4) A 268px Project explorer that is always expanded above 900px wide. It has 'Code | Project records' tabs (Code first), the project name 'Reviewed Lead Management Pilot', and five record groups, all open: Requirements, Design (Delivery plan, Architecture design, Database design, Data mapping, HTML prototype), Testing, Reports, Handover. Nothing is highlighted because step 14 has no record. (5) Main column: h1 'Confirmed requirements' (it does not match the screen name). The subtitle is empty and the eyebrow is hidden by CSS line 2376. The heading's right side holds a pill ('Approved' for the default sample), 'Read only · Working v1' and an 'Edit requirements' button. Below that are 12 numbered accordions: Executive Summary (open), Business Goals, Scope & Objectives, User Personas, Functional Requirements (REQ-01..05), Non-Functional, User Journeys, Data Requirements (with a 'Review data mapping' jump), Integrations, Success Metrics, Assumptions & Dependencies, Open Questions. At the very bottom is one primary button: 'Regenerate design drafts' (default sample, design already approved) or 'Generate architecture and prototype' (new project). (6) 380px AIAE Chat panel, open, containing: a 📎 'Grounded:' bar of document chips; a user message listing the attached documents with inspect and remove buttons; 12 seeded lifecycle messages (intake, data architect, solutions architect, QA, release manager, monitoring watchdog); then 6 scripted Q&A bubbles ('You · Stage Review' / 'AIAE Stage Orchestrator'), ending in an 'Architecture & prototype' card with status, two artifact links (Architecture design → 15, Application prototype → 16) and up to 5 buttons.
 
 **UI gaps**
 
@@ -550,7 +550,7 @@ Shell, top to bottom: (1) A sticky presentation bar sits ABOVE the app header (m
 
 - Title mismatch: draw() line 4876 hard-codes artifactTitles[14]='Confirmed requirements'.
 - Dead code: chatContext (3973-3986), agents (4071) and parallelCards (4070) are never called. The parallel-agents concept that defines this screen is never rendered.
-- Destructive action with no confirmation. On the default selected project ('Reviewed Lead Nurturing Pilot', fully approved and connected), the primary 'Regenerate design drafts' calls run('design') → invalidate(item,'design') (2255-2266). That deletes the design, plan, deploy and UAT approvals, evidence, the UAT deployment and the handoff, and moves the project to working v2.
+- Destructive action with no confirmation. On the default selected project ('Reviewed Lead Management Pilot', fully approved and connected), the primary 'Regenerate design drafts' calls run('design') → invalidate(item,'design') (2255-2266). That deletes the design, plan, deploy and UAT approvals, evidence, the UAT deployment and the handoff, and moves the project to working v2.
 - The generate button is only disabled while busy (line 4206), not when prerequisites are missing. Clicking it throws 'Approve data design first.' (2303) as an error notice.
 - 'Edit requirements' targets retired step 9, and move() redirects to step 10 (3872/4916), so the user leaves the design stage.
 - Chat shows seeded future events (UAT approved, handover package, live telemetry; lines 448-471) while the project is supposedly at design. The timeline is inconsistent.
@@ -566,7 +566,7 @@ Shell, top to bottom: (1) A sticky presentation bar sits ABOVE the app header (m
 - Clean the messaging everywhere
 - Meeting: progress tracking with % complete; step-by-step guidance; avoid screens overloaded with delivery information
 
-**New title and main button:** "Design your lead nurturing system" → **Start design agents**
+**New title and main button:** "Design your lead management system" → **Start design agents**
 
 ## Old screen 12 — View the Architecture Diagram
 
@@ -583,7 +583,7 @@ Shell is the same as screen 11: sticky presentation bar ('12 / 30', select '12. 
 - The tabs and toolbar are not sticky. The sticky presentation bar (2374, z-index 30, about 64-72px) covers them as soon as the user scrolls into the 370-600px-tall diagram, so switching views means scrolling back up. Three stacked top bars (presentation bar, app header, 96px editor heading) push the tabs about 240px down to begin with.
 - The diagram is illegible at normal widths. The 940-unit viewBox scales to about 500-660px (factor 0.53-0.70), so 10-11px SVG labels render at about 5-8px. There is no zoom, pan or fit control.
 - No node interaction: clicking a component shows no details, no trace to requirements (REQ-01..05), and no way to comment on a node.
-- The diagram does not show the lead journey (capture → consent → score → nurture → advisor handoff) as its backbone. It is a generic layered cloud diagram.
+- The diagram does not show the lead journey (capture → consent → score → lead management → advisor handoff) as its backbone. It is a generic layered cloud diagram.
 - No market or channel specificity: no Japan or India region, no data-residency notes (APPI / DPDP), no LINE or WhatsApp. Only SendGrid email and 'Other APIs'.
 - No empty state: when the design has not been generated, the full diagram still renders, labelled 'Reference design'.
 - …and 2 more (see design/audit_and_domain.json)
@@ -593,7 +593,7 @@ Shell is the same as screen 11: sticky presentation bar ('12 / 30', select '12. 
 - Tab names mix engineering jargon with unclear scope: 'Infra & security', 'Components', 'Deployment'.
 - The pill says 'Reference design' when the design is not generated. It is unclear whether the user is looking at the AI's output or a template.
 - Caption 'Proposed design · Working v1. Integration choices remain subject to project approval.' is legalistic and repeats version jargon.
-- The diagram mixes the AIAE delivery platform into the product architecture: 'AIAE Chat – LLM assistant', 'Admin Portal – Project & agent management', 'Planning Agent – Architecture & prototype', 'Agent Orchestrator – Task execution & routing'. The reviewer cannot tell whether this is the lead nurturing app or the AIAE platform.
+- The diagram mixes the AIAE delivery platform into the product architecture: 'AIAE Chat – LLM assistant', 'Admin Portal – Project & agent management', 'Planning Agent – Architecture & prototype', 'Agent Orchestrator – Task execution & routing'. The reviewer cannot tell whether this is the lead management app or the AIAE platform.
 - 'Stakeholders – Sales, marketing' is drawn as a client application node.
 - Components table: 'Agent orchestrator – Coordinate approved workflow tasks – Human approval before each delivery gate'. This describes AIAE delivery, not the product.
 - …and 3 more (see design/audit_and_domain.json)
@@ -614,7 +614,7 @@ Shell is the same as screen 11: sticky presentation bar ('12 / 30', select '12. 
 - Look like a modern, professional app
 - Clean the messaging everywhere
 - Project explorer collapsed by default; chat decluttered
-- Platform only builds lead nurturing systems, so show market (Japan/India), channels and flow
+- Platform only builds lead management systems, so show market (Japan/India), channels and flow
 - Meeting: avoid screens too busy with delivery information
 
 **New title and main button:** "System architecture" → **Continue to prototype**
@@ -625,14 +625,14 @@ Shell is the same as screen 11: sticky presentation bar ('12 / 30', select '12. 
 
 **What it showed**
 
-Shell is the same as screen 11 ('13 / 30', select '13. Try the Interactive Prototype'), with the explorer expanded ('HTML prototype' highlighted) and the AIAE Chat open with the same seeded and scripted messages. Main column: h1 'Prototype design'. On the right of the heading (moved there by draw()) are the pill 'Design preview', a toggle button reading 'Desktop view' (eye icon) and 'Fullscreen'. Below that is a category tab strip 'All screens (12) | Authentication (2) | Dashboard (2) | Lead management (4) | Agent workspace (2) | Reports (2)'. Then a horizontally scrolling strip of 12 thumbnails (116px each, generic SVG miniatures) labelled '1 · Landing page', '2 · Login / Sign in', '3 · Dashboard overview', '4 · Lead management', '5 · Lead details', '6 · AI agent chat', '7 · Lead intake', '8 · Intent review', '9 · Advisor handoff', '10 · Analytics', '11 · Delivery report', '12 · Activity report'. Then the prototype frame: a header with the project name 'Reviewed Lead Nurturing Pilot' and pill 'Local preview', the screen body, and a footer 'Previous screen | 1 / 12 | Next screen'. The default 'Landing page' screen is a SaaS-style marketing hero: MetLife brand; nav Product / Solutions / Resources; 'Sign in' and 'Get started'; pill 'AI-Powered Lead Nurturing'; 'Turn Leads into Lifetime Customers'; 'Watch demo'; a hero card 'Qualified leads 542 ↑ 24%'; three leads (Priya Sharma – Term insurance, Rahul Mehta – Health insurance, Ananya Singh – Investment plans); an 'AI Agents' card (Capture, Nurture, Engage, Convert); four benefit chips. Other screens: an email sign-in ('Work email', 'Continue to workspace'); a dashboard with 240 / 186 / 42 stats; a leads table with 'Synthetic lead A/B/C'; a lead intake form (Name, Phone, Interest Protection/Savings/Retirement, one consent checkbox); intent review (score 82/100); advisor handoff with 'Approve handoff' / 'Keep in nurture'; analytics bars; a 'Delivery report' of AIAE records; an 'Activity report' of the project audit log.
+Shell is the same as screen 11 ('13 / 30', select '13. Try the Interactive Prototype'), with the explorer expanded ('HTML prototype' highlighted) and the AIAE Chat open with the same seeded and scripted messages. Main column: h1 'Prototype design'. On the right of the heading (moved there by draw()) are the pill 'Design preview', a toggle button reading 'Desktop view' (eye icon) and 'Fullscreen'. Below that is a category tab strip 'All screens (12) | Authentication (2) | Dashboard (2) | Lead management (4) | Agent workspace (2) | Reports (2)'. Then a horizontally scrolling strip of 12 thumbnails (116px each, generic SVG miniatures) labelled '1 · Landing page', '2 · Login / Sign in', '3 · Dashboard overview', '4 · Lead management', '5 · Lead details', '6 · AI agent chat', '7 · Lead intake', '8 · Intent review', '9 · Advisor handoff', '10 · Analytics', '11 · Delivery report', '12 · Activity report'. Then the prototype frame: a header with the project name 'Reviewed Lead Management Pilot' and pill 'Local preview', the screen body, and a footer 'Previous screen | 1 / 12 | Next screen'. The default 'Landing page' screen is a SaaS-style marketing hero: MetLife brand; nav Product / Solutions / Resources; 'Sign in' and 'Get started'; pill 'AI-Powered Lead Management'; 'Turn Leads into Lifetime Customers'; 'Watch demo'; a hero card 'Qualified leads 542 ↑ 24%'; three leads (Priya Sharma – Term insurance, Rahul Mehta – Health insurance, Ananya Singh – Investment plans); an 'AI Agents' card (Capture, Lead Management, Engage, Convert); four benefit chips. Other screens: an email sign-in ('Work email', 'Continue to workspace'); a dashboard with 240 / 186 / 42 stats; a leads table with 'Synthetic lead A/B/C'; a lead intake form (Name, Phone, Interest Protection/Savings/Retirement, one consent checkbox); intent review (score 82/100); advisor handoff with 'Approve handoff' / 'Keep in lead management'; analytics bars; a 'Delivery report' of AIAE records; an 'Activity report' of the project audit log.
 
 **UI gaps**
 
 - Four overlapping navigation systems compete: category tabs, the thumbnail strip, Previous/Next pagination, and buttons inside the prototype. The actual prototype frame starts about 400px down the page (presentation bar + header + 96px heading + tabs + about 110px thumbnails).
 - The controls are split. The device toggle and Fullscreen sit in the page heading (4888) while the category tabs and gallery stay in the body. There is no single prototype toolbar.
-- No guided walkthrough or 'play the journey' mode that shows capture → consent → score → nurture → advisor handoff end to end.
-- The core nurture step is missing: no nurture sequence or cadence screen, no channel selection, no quiet hours, no per-channel consent preferences (LINE, email, SMS / WhatsApp).
+- No guided walkthrough or 'play the journey' mode that shows capture → consent → score → lead management → advisor handoff end to end.
+- The core lead management step is missing: no lead management sequence or cadence screen, no channel selection, no quiet hours, no per-channel consent preferences (LINE, email, SMS / WhatsApp).
 - No market switch (Japan vs India), no Japanese localisation, no currency or phone-format variation.
 - No comment or feedback pins on screens to feed the design approval.
 - No persona grouping (customer-facing vs advisor vs manager screens). The categories are technical (Authentication, Reports).
@@ -641,7 +641,7 @@ Shell is the same as screen 11 ('13 / 30', select '13. Try the Interactive Proto
 
 **Messaging problems**
 
-- Landing hero 'Turn Leads into Lifetime Customers' / 'AI-powered lead nurturing platform to acquire, engage and convert potential customers at scale.' and nav 'Product / Solutions / Resources', 'Watch demo' are generic SaaS marketing. That is wrong for a MetLife consumer campaign page or an advisor tool.
+- Landing hero 'Turn Leads into Lifetime Customers' / 'AI-powered lead management platform to acquire, engage and convert potential customers at scale.' and nav 'Product / Solutions / Resources', 'Watch demo' are generic SaaS marketing. That is wrong for a MetLife consumer campaign page or an advisor tool.
 - Sign-in 'Welcome back' / 'Sign in to the synthetic lead workspace.' / 'Work email' / 'Continue to workspace' is an email form, which conflicts with the MetLife SSO requirement.
 - 'Synthetic lead A', 'Synthetic lead B', 'Synthetic lead C', 'Synthetic campaign · Today': the word 'synthetic' everywhere breaks realism.
 - 'Delivery report – Current working version · v1' and 'Activity report – Project decisions and delivery history.' are AIAE delivery records placed inside the product prototype.
@@ -657,14 +657,14 @@ Shell is the same as screen 11 ('13 / 30', select '13. Try the Interactive Proto
 - Fullscreen clones root.querySelector('.j-preview').outerHTML into a dialog (4905). It is a static clone, so the gallery and categories are lost.
 - The phone regex /^\d{10}$/ (5120) rejects valid Japanese numbers (11 digits such as 090-xxxx-xxxx), even though Japan is the POC market.
 - 'Download evidence' is shown disabled inside the prototype's Delivery report (4108). It is a platform action that does not belong in the product demo.
-- The prototype header shows the platform project name ('Reviewed Lead Nurturing Pilot'), not the product name a user would see.
+- The prototype header shows the platform project name ('Reviewed Lead Management Pilot'), not the product name a user would see.
 - The consent model is a single checkbox 'Consent to follow-up contact' (4111). REQ-02 requires consent per channel.
 
 **Product-owner feedback that applies**
 
 - Look like a modern, professional app
 - Sign-in must clearly be MetLife enterprise SSO (applies to the generated app's advisor sign-in too)
-- Platform only creates lead nurturing systems: show market (Japan/India), channels, products, segments and the flow capture → consent → score → nurture → advisor handoff
+- Platform only creates lead management systems: show market (Japan/India), channels, products, segments and the flow capture → consent → score → lead management → advisor handoff
 - Clean the messaging everywhere
 - Meeting: sandbox prototyping workflow (access & modify sandbox → finalize); avoid screens too busy
 
@@ -703,7 +703,7 @@ Shell is the same as screen 11 ('14 / 30', select '14. Approve Both or Request C
 **Broken or buggy**
 
 - review() only disables Approve for the 'uat' key (3968). For 'design' the button is enabled even when designReady is false or data is unapproved, and clicking throws the error from model.approve (2296).
-- For the default 'Reviewed Lead Nurturing Pilot' (approved and live with a pending proposal), the primary CTA on the design gate becomes jump('Review monitoring proposal', 38) via nextTask (3938), which teleports the user to monitoring.
+- For the default 'Reviewed Lead Management Pilot' (approved and live with a pending proposal), the primary CTA on the design gate becomes jump('Review monitoring proposal', 38) via nextTask (3938), which teleports the user to monitoring.
 - architectureTab is shared with step 15 (3876). The gate can open on a table view such as 'Deployment' instead of the diagram.
 - The same tab clipping, 10px tab text, sticky-bar overlap and chat sticky-offset bugs as screen 12 (2745-2746, 3633-3635, 2374, 2594).
 - Download and Fullscreen act on the SVG only, even on the approval screen (4905, 5008).
@@ -725,7 +725,7 @@ Shell is the same as screen 11 ('14 / 30', select '14. Approve Both or Request C
 
 **What it showed**
 
-Shell: header (brand 'Lead Nurturing AIAE / MetLife', 'AIAE Chat' toggle with pulse dot and 'Active' pill, sign-out); nav strip (Previous, '15 / 30', phase 'Design and planning', screen <select> showing '15. Create Implementation Plan and Test Scenarios Together', Next, thin step-position progress stripe); VS Code-style activity rail (Explorer / Source control / Monitor icons); collapsed project explorer (Projects, Monitor, explorer toggle, Code tab placed BEFORE Project records tab per 4865); breadcrumb 'Projects > [project] > Design and planning'. Main column: h1 'Architecture design' with no subtitle; a cramped 10px control row with 6 architecture tabs (System architecture, Components, Data flow, Integrations, Infra & security, Deployment) plus a pill ('Ready for review'/'Reference design') and Download / Fullscreen buttons; then the full 940x698 architecture SVG (Azure OpenAI, PostgreSQL, Salesforce, SendGrid, Azure infra) with caption 'Proposed design · Working v1. Integration choices remain subject to project approval.'; the only plan-related element is a single primary button BELOW the diagram: 'Generate plan and scenarios' (or 'Regenerate plan and scenarios' when planReady). Right: ~380px chat panel with 'Grounded:' document chips (📎 emoji), 10 seeded full-lifecycle messages (BRD ingest, schema, architecture, sandbox tests passed, UAT approved, handover, live telemetry), then 6 scripted turns ('You · Stage Review' asking 'Can I review and approve the implementation plan and test scenarios?' etc.) ending in a status card 'Implementation plan & tests' with links to step 19 and 20 and either Generate or Approve/Request changes buttons. While running, the only progress UI is in the chat card (24% -> 58% -> 86%); after completion the user stays on the architecture diagram with a notice 'Local planning run completed. Check the implementation plan against the test scenarios, then approve or request changes.' and no link to the plan.
+Shell: header (brand 'Lead Management AIAE / MetLife', 'AIAE Chat' toggle with pulse dot and 'Active' pill, sign-out); nav strip (Previous, '15 / 30', phase 'Design and planning', screen <select> showing '15. Create Implementation Plan and Test Scenarios Together', Next, thin step-position progress stripe); VS Code-style activity rail (Explorer / Source control / Monitor icons); collapsed project explorer (Projects, Monitor, explorer toggle, Code tab placed BEFORE Project records tab per 4865); breadcrumb 'Projects > [project] > Design and planning'. Main column: h1 'Architecture design' with no subtitle; a cramped 10px control row with 6 architecture tabs (System architecture, Components, Data flow, Integrations, Infra & security, Deployment) plus a pill ('Ready for review'/'Reference design') and Download / Fullscreen buttons; then the full 940x698 architecture SVG (Azure OpenAI, PostgreSQL, Salesforce, SendGrid, Azure infra) with caption 'Proposed design · Working v1. Integration choices remain subject to project approval.'; the only plan-related element is a single primary button BELOW the diagram: 'Generate plan and scenarios' (or 'Regenerate plan and scenarios' when planReady). Right: ~380px chat panel with 'Grounded:' document chips (📎 emoji), 10 seeded full-lifecycle messages (BRD ingest, schema, architecture, sandbox tests passed, UAT approved, handover, live telemetry), then 6 scripted turns ('You · Stage Review' asking 'Can I review and approve the implementation plan and test scenarios?' etc.) ending in a status card 'Implementation plan & tests' with links to step 19 and 20 and either Generate or Approve/Request changes buttons. While running, the only progress UI is in the chat card (24% -> 58% -> 86%); after completion the user stays on the architecture diagram with a notice 'Local planning run completed. Check the implementation plan against the test scenarios, then approve or request changes.' and no link to the plan.
 
 **UI gaps**
 
@@ -754,7 +754,7 @@ Shell: header (brand 'Lead Nurturing AIAE / MetLife', 'AIAE Chat' toggle with pu
 - Seeded chat messages (399-472) describe UAT approval, handover and live telemetry - future events - while the user is still planning; inconsistent state.
 - Seeded messages use a `time` field but chatMessage()/chat() read `message.at` (4031) so no timestamps render.
 - Seeded chat claims tests T01-T05 'Contact Permission ... Access Boundary' (445) which do not match the scenarios the plan will generate (REQ-01..05 'Lead capture and duplicate check' etc., 2231-2235).
-- Regenerate on the default 'Reviewed Lead Nurturing Pilot' sample wipes all downstream approvals with one click (no confirm).
+- Regenerate on the default 'Reviewed Lead Management Pilot' sample wipes all downstream approvals with one click (no confirm).
 
 **Product-owner feedback that applies**
 
@@ -780,7 +780,7 @@ Same shell as screen 15 (header, nav '16 / 30', phase 'Design and planning', col
 - The plan doubles as a live lifecycle tracker: phase/task/deliverable pills derive from built/uatDeployed/live (4074-4087), so a fresh project shows everything 'Not started' and the default sample shows everything 'Completed' - neither is a plan.
 - Every phase bullet carries a green check icon regardless of state (4082) - reads as 'done'.
 - Tasks = requirements 1:1 (4084): no real breakdown, no estimate, no sequencing, no dependency between tasks, uniform status for all rows; all numbered '2.x' even AI/ML and Platform work.
-- Key Deliverables are generic SDLC artefacts, not lead-nurturing outcomes (no consent rules engine, scoring config, nurture cadence templates, advisor handoff queue, campaign dashboard).
+- Key Deliverables are generic SDLC artefacts, not lead management outcomes (no consent rules engine, scoring config, lead management cadence templates, advisor handoff queue, campaign dashboard).
 - No timeline/duration, no human-vs-agent ownership, no 'what we need from you' (CRM sandbox access, SMS/LINE/WhatsApp gateway, consent registry owner).
 - Test scenarios are not visible on this screen at all, yet the CTA says 'Approve plan & test scenarios'.
 - No market (Japan/India), channel or product context anywhere in the plan.
@@ -809,7 +809,7 @@ Same shell as screen 15 (header, nav '16 / 30', phase 'Design and planning', col
 - 'Same for core features & deliverables (plan) - messaging is unclear and confusing' (primary).
 - 'Modern, professional app' / 'clean the messaging everywhere'.
 - Meeting: 'avoid screens too busy with delivery information', 'progress tracking with % complete', 'segment content for first-time vs repeat users'.
-- 'Platform only creates lead nurturing systems' - plan should be in lead-nurturing terms (capture -> consent -> score -> nurture -> advisor handoff) with market tags.
+- 'Platform only creates lead management systems' - plan should be in lead management terms (capture -> consent -> score -> lead management -> advisor handoff) with market tags.
 
 **New title and main button:** "Build plan" → **Review test scenarios**
 
@@ -864,7 +864,7 @@ Same shell (nav '17 / 30', 'Design and planning', chat open). Main: h1 'Plan & s
 
 **What it showed**
 
-Shell: nav '18 / 30', phase label 'Build and test', breadcrumb '... > Build and test', chat open. Main: h1 'Set up sandbox'; a stats row with large 20px values: Environment 'Isolated sandbox' · Data 'Synthetic only' · Remote writes 'Disabled' · Repository 'lead-nurturing' · Branch 'main'; h2 'Sandbox Environment Configuration'; three file-tab buttons 'sandbox.config.yaml', 'docker-compose.yml', 'env.variables'; a code block styled as a green git DIFF with '+' prefixes and inline-styled line numbers: '+ environment: sandbox-isolated', '+ data_source: synthetic_leads_v1', '+ crm_writes: disabled', '+ consent_guard: true', '+ followup_limit: 3', '+ audit_level: verbose', '+ network: internal-only', then (at the bottom) '# MetLife Lead Nurturing Sandbox', '# Working v1 · main'. Actions: primary 'Set up sandbox' (becomes disabled 'Sandbox ready' after setup) and 'Review settings'. Chat card is titled 'Application build' asking 'What is the build progress, and what do I need to check next?' with text 'The sandbox has not been prepared. An approved delivery plan is required before setup and build.' and links 'Source changes - Build required' / 'Sandbox settings'.
+Shell: nav '18 / 30', phase label 'Build and test', breadcrumb '... > Build and test', chat open. Main: h1 'Set up sandbox'; a stats row with large 20px values: Environment 'Isolated sandbox' · Data 'Synthetic only' · Remote writes 'Disabled' · Repository 'lead management' · Branch 'main'; h2 'Sandbox Environment Configuration'; three file-tab buttons 'sandbox.config.yaml', 'docker-compose.yml', 'env.variables'; a code block styled as a green git DIFF with '+' prefixes and inline-styled line numbers: '+ environment: sandbox-isolated', '+ data_source: synthetic_leads_v1', '+ crm_writes: disabled', '+ consent_guard: true', '+ followup_limit: 3', '+ audit_level: verbose', '+ network: internal-only', then (at the bottom) '# MetLife Lead Management Sandbox', '# Working v1 · main'. Actions: primary 'Set up sandbox' (becomes disabled 'Sandbox ready' after setup) and 'Review settings'. Chat card is titled 'Application build' asking 'What is the build progress, and what do I need to check next?' with text 'The sandbox has not been prepared. An approved delivery plan is required before setup and build.' and links 'Source changes - Build required' / 'Sandbox settings'.
 
 **UI gaps**
 
@@ -955,11 +955,11 @@ Shell as screen 18 (nav '19 / 30', 'Build and test', chat open with the 'Applica
 
 **What it showed**
 
-Shell: top nav (Previous/Next, '20 / 30', phase 'Build and test', screen select '20. Build the Application', segmented progress bar). Header has the brand, an 'AIAE Chat' toggle and sign-out. Left activity rail (Explorer active, Source control, Monitor). Breadcrumb 'Projects > Reviewed Lead Nurturing Pilot > Build and test'. The project explorer is always expanded on desktop, because the collapse CSS only applies at 900px and below (2667-2679); it shows Projects, Monitor, 'Project explorer', Code/Project records tabs and record groups. Main area: eyebrow 'Build and test', h1 'Application build', then one pill: 'Build completed' on the seeded sample, which is already built (reviewedSample 2350), or 'Not built' on a new project. Below that, a 4-row j-checks list ('Validate approved plan', 'Prepare application and workflow files', 'Apply sandbox configuration', 'Create versioned build record'), each with a Done/In progress/Waiting pill, then the buttons 'Build application' (primary) and 'Review code changes'. The canvas is otherwise empty. Right side: the 380px AIAE Chat is open. It shows the '📎 Grounded:' doc chips, an attachments message, all 12 seeded lifecycle messages (BRD intake through live telemetry on connected v1), then 3 scripted 'You · Stage Review' Q&A pairs. The last pair ends in an 'Application build' status card with Review settings / Review code changes / Run sandbox tests. The build progress % (24/58/86) appears only inside that chat card (4013, 4020), never in the main content.
+Shell: top nav (Previous/Next, '20 / 30', phase 'Build and test', screen select '20. Build the Application', segmented progress bar). Header has the brand, an 'AIAE Chat' toggle and sign-out. Left activity rail (Explorer active, Source control, Monitor). Breadcrumb 'Projects > Reviewed Lead Management Pilot > Build and test'. The project explorer is always expanded on desktop, because the collapse CSS only applies at 900px and below (2667-2679); it shows Projects, Monitor, 'Project explorer', Code/Project records tabs and record groups. Main area: eyebrow 'Build and test', h1 'Application build', then one pill: 'Build completed' on the seeded sample, which is already built (reviewedSample 2350), or 'Not built' on a new project. Below that, a 4-row j-checks list ('Validate approved plan', 'Prepare application and workflow files', 'Apply sandbox configuration', 'Create versioned build record'), each with a Done/In progress/Waiting pill, then the buttons 'Build application' (primary) and 'Review code changes'. The canvas is otherwise empty. Right side: the 380px AIAE Chat is open. It shows the '📎 Grounded:' doc chips, an attachments message, all 12 seeded lifecycle messages (BRD intake through live telemetry on connected v1), then 3 scripted 'You · Stage Review' Q&A pairs. The last pair ends in an 'Application build' status card with Review settings / Review code changes / Run sandbox tests. The build progress % (24/58/86) appears only inside that chat card (4013, 4020), never in the main content.
 
 **UI gaps**
 
-- Main canvas is nearly empty: a pill, 4 static rows and 2 buttons. It does not say WHAT is being built (capture, consent, scoring, nurture cadence, advisor handoff, audit), for which market or channels, or which requirements are covered
+- Main canvas is nearly empty: a pill, 4 static rows and 2 buttons. It does not say WHAT is being built (capture, consent, scoring, lead management cadence, advisor handoff, audit), for which market or channels, or which requirements are covered
 - No progress %, ETA or per-agent activity in the main content. The run progress is only visible in the chat card
 - All 4 checklist rows switch state together (Done / In progress / Waiting from one flag), so there is no step-by-step progress
 - No prerequisites panel. The build button is enabled even when the plan isn't approved or the sandbox isn't ready, and you only get an error after clicking
@@ -971,7 +971,7 @@ Shell: top nav (Previous/Next, '20 / 30', phase 'Build and test', screen select 
 **Messaging problems**
 
 - Four names for one screen: h1 'Application build', select 'Build the Application', document.title 'AIAE | Build the Application', breadcrumb 'Build and test'
-- Checklist copy is process jargon with no lead-nurturing terms: 'Prepare application and workflow files', 'Create versioned build record', 'Apply sandbox configuration'
+- Checklist copy is process jargon with no lead management terms: 'Prepare application and workflow files', 'Create versioned build record', 'Apply sandbox configuration'
 - Pill 'Not built' has no guidance on what to do next
 - Chat copy is defensive: 'The local build is complete... A completed build is not test evidence.' and 'An approved delivery plan is required before setup and build.'
 - Scripted fake user questions labelled 'You · Stage Review' ('What is the build progress, and what do I need to check next?') read as if the user typed them
@@ -995,7 +995,7 @@ Shell: top nav (Previous/Next, '20 / 30', phase 'Build and test', screen select 
 - Meeting: progress tracking with % complete
 - Meeting: avoid screens too busy with delivery information; step-by-step guidance
 
-**New title and main button:** "Build your lead nurturing system" → **Start build**
+**New title and main button:** "Build your lead management system" → **Start build**
 
 ## Old screen 21 — Source Code Changes (code review)
 
@@ -1003,7 +1003,7 @@ Shell: top nav (Previous/Next, '20 / 30', phase 'Build and test', screen select 
 
 **What it showed**
 
-A special 3-column grid plus chat. Activity rail (Source control active). Breadcrumb 'Projects > Reviewed Lead Nurturing Pilot (Sample) > Source Code Changes'. The project explorer is replaced by a GitHub/VS Code-style 'SOURCE CHANGES 5' sidebar containing: a branch button 'feat/lead-scoring-v3' with '···'; a 'Search files (⌘K)' box and filter icon; a tree with src/frontend (LeadForm.tsx M, SurveyPage.tsx A), an empty 'components' folder, backend (lead_repository.py M, survey_rules.py M, follow_up.py A), tests (test_lead_journeys.py M) and docs (requirements.md M, README.md A). The page heading and h1 are removed (4873, CSS 2889-2892). Main area: tabs 'Changes 5 / History / Pull request'. The Changes tab shows a file header box (TS badge, filename, path, green 'Tests passing', 'Open file', '···', 'Changed by AIAE Agent · 2 hours ago · +28 -12'), a toolbar ('Side-by-side view', 'Ignore whitespace', collapse) and a side-by-side diff 'Before (main) / After (feat/lead-scoring-v3)' with line numbers, +/- gutters and a 14px minimap. History tab: 3 commits, e.g. 'feat(leads): enforce TCPA consent guard & quiet hours follow-up' c48f21a. Pull request tab: 'Open' badge, 'PR #128: Implement Lead Nurturing Qualification & Consent Guard (v3)', 'AIAE Agent wants to merge 4 commits into main from feat/lead-scoring-v3', 'All 24 automated sandbox checks passed · Reviewer: Aarav Mehta'. Actions: 'Run Sandbox Tests' (primary, only navigates to 26) and 'View Architecture' (goes to 15). The 380px chat stays open on the right, leaving about 700px for diff rows that have min-width 680px (3413).
+A special 3-column grid plus chat. Activity rail (Source control active). Breadcrumb 'Projects > Reviewed Lead Management Pilot (Sample) > Source Code Changes'. The project explorer is replaced by a GitHub/VS Code-style 'SOURCE CHANGES 5' sidebar containing: a branch button 'feat/lead-scoring-v3' with '···'; a 'Search files (⌘K)' box and filter icon; a tree with src/frontend (LeadForm.tsx M, SurveyPage.tsx A), an empty 'components' folder, backend (lead_repository.py M, survey_rules.py M, follow_up.py A), tests (test_lead_journeys.py M) and docs (requirements.md M, README.md A). The page heading and h1 are removed (4873, CSS 2889-2892). Main area: tabs 'Changes 5 / History / Pull request'. The Changes tab shows a file header box (TS badge, filename, path, green 'Tests passing', 'Open file', '···', 'Changed by AIAE Agent · 2 hours ago · +28 -12'), a toolbar ('Side-by-side view', 'Ignore whitespace', collapse) and a side-by-side diff 'Before (main) / After (feat/lead-scoring-v3)' with line numbers, +/- gutters and a 14px minimap. History tab: 3 commits, e.g. 'feat(leads): enforce TCPA consent guard & quiet hours follow-up' c48f21a. Pull request tab: 'Open' badge, 'PR #128: Implement Lead Management Qualification & Consent Guard (v3)', 'AIAE Agent wants to merge 4 commits into main from feat/lead-scoring-v3', 'All 24 automated sandbox checks passed · Reviewer: Aarav Mehta'. Actions: 'Run Sandbox Tests' (primary, only navigates to 26) and 'View Architecture' (goes to 15). The 380px chat stays open on the right, leaving about 700px for diff rows that have min-width 680px (3413).
 
 **UI gaps**
 
@@ -1185,7 +1185,7 @@ h1 'Issue Analysis & Scenario Re-Testing', then inline-styled h2 'Issue Analysis
 
 **What it showed**
 
-h1 'Delivery evidence report'. A tab strip 'Illustrative report / Project report' (aria-label 'Report data source'); illustrative is the default when there is no evidence and no results. A cover card: kicker 'DELIVERY-v1 · PROJECT RECORD', h2 'Delivery readiness & test evidence', summary 'Recorded local simulation results are available for review.' and a state pill (Ready for review / Approved / Action required / Evidence pending / Illustrative evidence). On sample data, a banner: 'Illustrative report for the walkthrough...' with 'View project status'. Stats: Scenarios, Passed, Failed, Open findings. A meta grid: Project, 'Version & environment: Working v1 · Local development sandbox', Evidence captured, 'Repository: lead-nurturing · main'. 'Requirement coverage' table (TC-01..TC-05, requirement and acceptance check, result pill, evidence 'TEST-v1-REQ-01'). 'Execution evidence' accordions (first one open) with Scenario / Expected outcome / Recorded outcome / Evidence reference. Two columns: 'Findings & resolutions' and 'Review & sign-off' (Build, Sandbox scenarios, Evidence package, UAT deployment approval). A collapsed 'Environment, controls & audit history' (consent enforcement, follow-up limit, limitations, audit trail table). Actions: 'Download report' (primary), 'Generate evidence report' (also primary), 'Review sandbox tests' (goes to 26). Explorer and chat as on the other screens.
+h1 'Delivery evidence report'. A tab strip 'Illustrative report / Project report' (aria-label 'Report data source'); illustrative is the default when there is no evidence and no results. A cover card: kicker 'DELIVERY-v1 · PROJECT RECORD', h2 'Delivery readiness & test evidence', summary 'Recorded local simulation results are available for review.' and a state pill (Ready for review / Approved / Action required / Evidence pending / Illustrative evidence). On sample data, a banner: 'Illustrative report for the walkthrough...' with 'View project status'. Stats: Scenarios, Passed, Failed, Open findings. A meta grid: Project, 'Version & environment: Working v1 · Local development sandbox', Evidence captured, 'Repository: lead management · main'. 'Requirement coverage' table (TC-01..TC-05, requirement and acceptance check, result pill, evidence 'TEST-v1-REQ-01'). 'Execution evidence' accordions (first one open) with Scenario / Expected outcome / Recorded outcome / Evidence reference. Two columns: 'Findings & resolutions' and 'Review & sign-off' (Build, Sandbox scenarios, Evidence package, UAT deployment approval). A collapsed 'Environment, controls & audit history' (consent enforcement, follow-up limit, limitations, audit trail table). Actions: 'Download report' (primary), 'Generate evidence report' (also primary), 'Review sandbox tests' (goes to 26). Explorer and chat as on the other screens.
 
 **UI gaps**
 
@@ -1230,7 +1230,7 @@ h1 'Delivery evidence report'. A tab strip 'Illustrative report / Project report
 
 **What it showed**
 
-Shell: a top bar that looks like a slideshow ('Previous' / '26 / 30' / 'User testing and handover' / a screen <select> '26. Approve Deployment for User Testing' / 'Next', plus a 30-segment progress strip, 4842-4853). Header: brand 'Lead Nurturing AIAE MetLife', an 'AIAE Chat' pill showing 'Active', and sign-out. Left side: a 56px activity rail (Explorer / Source control / Monitor, 4872) and a 268px Project explorer that is always expanded on desktop. It has 'Projects' and 'Monitor' buttons, Code/Project records tabs, the project name, and record groups Requirements / Design / Testing / Reports / Handover (4832-4833). Centre: eyebrow 'User testing and handover', H1 'Approve UAT deployment' and an empty subtitle (cleared at 4885). Under that: a stats strip 'Target: User testing sandbox', 'Version: v1', 'Evidence: Available | Not generated'; one line 'This approval deploys synthetic data to the local user-testing simulation only.'; a note 'Awaiting your decision for working vN.' or 'Approved for working vN.'; and the buttons 'Approve UAT deployment' (primary) and 'Request changes'. When already approved, the primary button becomes the nextTask label, e.g. 'Review monitoring proposal'. Right side: a 380px AIAE Chat with a 'Grounded:' doc-chip bar, a user message 'Attached these source documents for the project requirements review.' with 3 files, about 10 seeded lifecycle messages (GENUINE_LIFECYCLE_MESSAGES, ~398-472) that already claim UAT is approved, a handover package exists and live telemetry was checked, then 3 scripted 'You · Stage Review' / 'AIAE Stage Orchestrator' Q&A pairs ('Is the evidence sufficient to approve UAT deployment?') and a 'UAT deployment review' card with Review document / Request changes / Approve buttons. Most of the centre pane is empty while the chat is crowded.
+Shell: a top bar that looks like a slideshow ('Previous' / '26 / 30' / 'User testing and handover' / a screen <select> '26. Approve Deployment for User Testing' / 'Next', plus a 30-segment progress strip, 4842-4853). Header: brand 'Lead Management AIAE MetLife', an 'AIAE Chat' pill showing 'Active', and sign-out. Left side: a 56px activity rail (Explorer / Source control / Monitor, 4872) and a 268px Project explorer that is always expanded on desktop. It has 'Projects' and 'Monitor' buttons, Code/Project records tabs, the project name, and record groups Requirements / Design / Testing / Reports / Handover (4832-4833). Centre: eyebrow 'User testing and handover', H1 'Approve UAT deployment' and an empty subtitle (cleared at 4885). Under that: a stats strip 'Target: User testing sandbox', 'Version: v1', 'Evidence: Available | Not generated'; one line 'This approval deploys synthetic data to the local user-testing simulation only.'; a note 'Awaiting your decision for working vN.' or 'Approved for working vN.'; and the buttons 'Approve UAT deployment' (primary) and 'Request changes'. When already approved, the primary button becomes the nextTask label, e.g. 'Review monitoring proposal'. Right side: a 380px AIAE Chat with a 'Grounded:' doc-chip bar, a user message 'Attached these source documents for the project requirements review.' with 3 files, about 10 seeded lifecycle messages (GENUINE_LIFECYCLE_MESSAGES, ~398-472) that already claim UAT is approved, a handover package exists and live telemetry was checked, then 3 scripted 'You · Stage Review' / 'AIAE Stage Orchestrator' Q&A pairs ('Is the evidence sufficient to approve UAT deployment?') and a 'UAT deployment review' card with Review document / Request changes / Approve buttons. Most of the centre pane is empty while the chat is crowded.
 
 **UI gaps**
 
@@ -1301,7 +1301,7 @@ Same shell as screen 26: slideshow nav '27 / 30', expanded explorer and the chat
 - 'This URL opens the deployed simulation for X in this browser profile. It is not a hosted service or a shareable production endpoint. Use synthetic data only.' Together with 'A hosted HTTPS endpoint has not been provisioned.' and 'No external infrastructure is provisioned.', that is the same disclaimer three times on one screen.
 - 'Run user acceptance scenarios' implies acceptance is automated. User acceptance is a human business judgement.
 - 'Mark addressed' does not say who addressed it or how.
-- Preview content 'Turn Leads into Lifetime Customers' / 'AI-powered lead nurturing platform to acquire, engage and convert potential customers at scale.' is generic marketing copy, not the actual lead nurturing system under test. The sample leads have Indian names only, even for the Japan POC.
+- Preview content 'Turn Leads into Lifetime Customers' / 'AI-powered lead management platform to acquire, engage and convert potential customers at scale.' is generic marketing copy, not the actual lead management system under test. The sample leads have Indian names only, even for the Japan POC.
 - …and 1 more (see design/audit_and_domain.json)
 
 **Broken or buggy**
@@ -1338,9 +1338,9 @@ Same shell ('28 / 30', phase eyebrow 'Monitoring and change'), explorer expanded
 **UI gaps**
 
 - No empty state. If nothing has been connected, the page still shows 'Connected Live v1' and healthy metrics.
-- No switcher between lead nurturing systems or markets (Japan / India), although the meeting asks for multiple projects and department workspaces.
+- No switcher between lead management systems or markets (Japan / India), although the meeting asks for multiple projects and department workspaces.
 - No time-range control, trends or sparklines. Every number is a static snapshot.
-- No funnel of the actual system flow (Captured -> Consented -> Scored -> Nurturing -> Handed to advisor -> Appointment), which is the natural primary visual for this product.
+- No funnel of the actual system flow (Captured -> Consented -> Scored -> Lead Management -> Handed to advisor -> Appointment), which is the natural primary visual for this product.
 - No channel breakdown (web form, LINE, email, SMS, WhatsApp, call centre) and no product or segment breakdown.
 - No alerts or incidents feed, no on-call or owner contact, no 'last updated' time.
 - No live-vs-working version strip, although status() (3946) can already produce 'Connected v1' / 'Updating v2'.
@@ -1373,7 +1373,7 @@ Same shell ('28 / 30', phase eyebrow 'Monitoring and change'), explorer expanded
 
 - Modern professional app: the overview needs a real dashboard pattern.
 - Clean the messaging everywhere: telemetry jargon, fake 'live' claims, UTC.
-- Lead Nurturing Systems with tags: monitoring should be per system with market, feature and flow tags.
+- Lead Management Systems with tags: monitoring should be per system with market, feature and flow tags.
 - Meeting: 'source & monitoring controls'; 'connect live system for monitoring -> manage live updates'.
 - Meeting: workspace creation and multiple projects, department workspaces (system switcher).
 - Meeting: avoid screens too busy with delivery information (move plans out of the overview).
@@ -1392,7 +1392,7 @@ Shell with explorer expanded and the chat panel hidden, so the centre column is 
 **UI gaps**
 
 - No charts: no latency or error trends, retries per hour, or peak-window visualisation.
-- No component health map for the system pipeline (Lead capture API, Consent service, Intent scoring, Nurture scheduler, Channel gateways such as LINE / SMS / WhatsApp, CRM sync, Advisor queue).
+- No component health map for the system pipeline (Lead capture API, Consent service, Intent scoring, Lead Management scheduler, Channel gateways such as LINE / SMS / WhatsApp, CRM sync, Advisor queue).
 - No incident or alert timeline, no thresholds or SLOs defined, no link to logs or the audit trail.
 - No per-market split (Japan vs India infrastructure and channel providers).
 - The action plan is a static table: no scope, impact on live, risk, rollback, effort, or link to the requirements it will change.
@@ -1442,7 +1442,7 @@ Full-width centre with the chat hidden. H1 'Business Campaign Monitoring & Appro
 
 **UI gaps**
 
-- No funnel visualisation of capture -> consent -> score -> nurture -> advisor handoff -> appointment or policy.
+- No funnel visualisation of capture -> consent -> score -> lead management -> advisor handoff -> appointment or policy.
 - No breakdown by market (Japan / India), channel, product (term life, medical, savings), segment or campaign. Attribution is a single sentence in a table cell.
 - No trend over time and no comparison with the previous version or a target.
 - 'Campaign ROI' is promised in the subtitle, but no ROI, cost-per-lead or conversion value is shown.
@@ -1473,7 +1473,7 @@ Full-width centre with the chat hidden. H1 'Business Campaign Monitoring & Appro
 
 **Product-owner feedback that applies**
 
-- Lead Nurturing Systems described by market, features and flow: performance should be broken down along the same tags.
+- Lead Management Systems described by market, features and flow: performance should be broken down along the same tags.
 - Modern professional app: needs a funnel and breakdown charts.
 - Clean the messaging everywhere.
 - Meeting: 'connect live system for monitoring -> manage live updates'.

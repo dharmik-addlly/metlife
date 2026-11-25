@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for workspace settings. Owner: package B1. */
+/* AIAE Lead Management — page styles for workspace settings. Owner: package B1. */
 @layer pages {
   body[data-page="workspace"] .p-workspace-body { margin-top: var(--sp-5); }
   body[data-page="workspace"] .p-workspace-stack { display: flex; flex-direction: column; gap: var(--sp-5); }

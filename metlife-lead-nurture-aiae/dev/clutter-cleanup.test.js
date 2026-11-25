@@ -13,7 +13,7 @@ test('creation and tour definitions match the simplified product flow', () => {
   const tour = read('assets/js/data/tour-steps.js');
 
   assert.doesNotMatch(wizard, /key:\s*'setup',\s*label:\s*'Setup'/);
-  assert.doesNotMatch(core, /key:\s*'setup',\s*label:\s*'Your lead nurturing setup'/);
+  assert.doesNotMatch(core, /key:\s*'setup',\s*label:\s*'Your lead management setup'/);
   assert.match(wizard, /\{ key: 'start', label: 'Inputs' \}[\s\S]*\{ key: 'people', label: 'Approvers' \}[\s\S]*\{ key: 'repository', label: 'Repository' \}/);
   assert.match(tour, /var included = \[[\s\S]*'T07'[\s\S]*'T10'/);
   const included = tour.match(/var included = \[([\s\S]*?)\];/)[1];
@@ -36,7 +36,7 @@ test('key screens expose one clear primary interaction and compact summaries', (
       requirementCards: visible('.p-requirements-req').length,
       requirementTotal: page === 'requirements' ? AIAE.requirementsModel.active(AIAE.ctx().sys).length : 0,
       previousAnswers: visible('details.p-context-previous').length,
-      setupStep: document.body.textContent.includes('Your lead nurturing setup')
+      setupStep: document.body.textContent.includes('Your lead management setup')
     };
     if (page === 'context') {
       const button = document.querySelector('[data-action="shell-toggle-ask"]');

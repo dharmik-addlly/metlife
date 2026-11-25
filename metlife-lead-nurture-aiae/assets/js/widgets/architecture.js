@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/architecture.js. Owner: package B4.
+/* AIAE Lead Management — widgets/architecture.js. Owner: package B4.
  * Architecture viewer for design.html (design_visual_system.md §4(d)), built on AIAE.widgets.diagram.
  *   AIAE.widgets.architecture.render(el, view, { content, sys, selected, pins:{nodeId:n}, id, nodeAction }) → diagram instance
  *   AIAE.widgets.architecture.layout(view, content, sys) → { w, h, nodes, groups, edges }
@@ -77,7 +77,7 @@
   function layoutConnections(c) {
     var list = c.connections || [];
     var cx = 560, cy = 320, rx = 400, ry = 230, nodes = [], edges = [];
-    var hub = { id: 'hub', x: cx - 130, y: cy - 50, w: 260, h: 100, title: 'Lead nurturing system', sub: c.regionShort || '', icon: 'systems', reqs: [], tone: 'hub' };
+    var hub = { id: 'hub', x: cx - 130, y: cy - 50, w: 260, h: 100, title: 'Lead management system', sub: c.regionShort || '', icon: 'systems', reqs: [], tone: 'hub' };
     nodes.push(hub);
     list.forEach(function (cn, i) {
       var a = -Math.PI / 2 + i * (2 * Math.PI / list.length);
@@ -108,7 +108,7 @@
     var nodes = [], edges = [], groups = [];
     var w = 1180, hgt = 680;
     groups.push({ x: 16, y: 16, w: 1148, h: 156, label: 'Channel & Customer Intake Tier · Real-Time Lead Ingestion' });
-    groups.push({ x: 16, y: 190, w: 1148, h: 285, label: 'Core Business Logic & Nurturing Engine · Rules, Consent & Scoring' });
+    groups.push({ x: 16, y: 190, w: 1148, h: 285, label: 'Core Business Logic & Lead Management Engine · Rules, Consent & Scoring' });
     groups.push({ x: 16, y: 495, w: 1148, h: 165, label: 'Data Stores & Downstream Enterprise Integrations · India Instance' });
 
     var signup = nodeOf(c, 'signupform', 40, 44, { w: 230, h: 104, badge: 'Web Forms' });
@@ -145,7 +145,7 @@
     edges.push({ from: B(consent), to: T(leaddb), status: 'data', label: 'Customer State', axis: 'v' });
     edges.push({ from: B(consent), to: T(consentstore), status: 'data', label: 'Tamper-Evident Consent', axis: 'v' });
     edges.push({ from: B(priority), to: T(decisionlog), status: 'data', label: 'Explainable Score', axis: 'v' });
-    edges.push({ from: B(cadence), to: T(campaign), status: 'default', label: 'Bilingual Nurture', axis: 'v' });
+    edges.push({ from: B(cadence), to: T(campaign), status: 'default', label: 'Bilingual Lead Management', axis: 'v' });
     edges.push({ from: B(handoff), to: T(salesforce), status: 'control', label: 'Ready Handoff', axis: 'v' });
 
     return { w: w, h: hgt, nodes: nodes, edges: edges, groups: groups };
@@ -243,7 +243,100 @@
   function layoutEnv(c, sys) {
     return layoutInfrastructure(c, sys);
   }
-  function layout(view, c, sys) {
+  function overview(view, c, sys) {
+    var jp = !sys || sys.market !== 'IN', rows, links;
+    if (view !== 'ai') {
+      rows = [
+        ['Public edge & application access', [
+          {id:'az-appgw', title:'Application Gateway', sub:'HTTPS ingress · web application firewall'},
+          {id:'application-auth', title:'Application authentication', sub:'Email + password · session validation', icon:'lock', what:'The application authenticates users with an email address and password. Store password hashes, validate sessions and enforce application permissions.', controls:['Hashed passwords; never plaintext', 'Session expiry and sign-out', 'Permissions enforced by the API']},
+          {id:'az-keyvault', title:'Key Vault', sub:'Service credentials · encryption keys'}]],
+        ['Private application network · proposed Azure services', [
+          {id:'az-aca', title:'Container Apps', sub:'Web application · authenticated APIs'},
+          {id:'az-servicebus', title:'Service Bus', sub:'Queued work · bounded retries'},
+          {id:'az-func', title:'Functions / workers', sub:'Intake jobs · scheduled follow-ups'}]],
+        ['Data services · private access', [
+          {id:'az-sql', title:'SQL database', sub:'Leads · consent · accounts · audit'},
+          {id:'az-blob', title:'Document storage', sub:'Approved inputs · generated artifacts'},
+          {id:'az-redis', title:'Cache & rate limits', sub:'Short-lived state · duplicate locks'}]],
+        ['Operations & controlled integrations', [
+          {id:'az-monitor', title:'Application monitoring', sub:'Health · latency · failure alerts'},
+          {id:'az-loganalytics', title:'Centralized logs', sub:'Redacted diagnostics · audit queries'},
+          {id:'integration-egress', title:'Integration egress', sub:jp?'Adobe Campaign · Salesforce':'Approved contact provider · Salesforce', icon:'link', what:'Workers use controlled outbound connections to the approved contact provider and CRM. Credentials are obtained through the secret store; failures remain queued for bounded retry.', controls:['Only permitted endpoints', 'Timeouts and bounded retries', 'Record delivery and handoff failures']}]]
+      ];
+      links = [['az-appgw','az-aca','HTTPS'],['application-auth','az-aca','Session checks'],['az-keyvault','az-func','Secret refs'],['az-aca','az-servicebus','Enqueue'],['az-servicebus','az-func','Consume'],['az-aca','az-sql','Read / write'],['az-func','az-blob','Artifacts'],['az-func','az-redis','Locks'],['az-sql','az-monitor','Health'],['az-blob','az-loganalytics','Audit events'],['az-func','integration-egress','Outbound requests']];
+    } else {
+      rows = [
+        ['Approved inputs & input protection', [
+          {id:'ai-intake', title:'Approved project context', sub:'Documents · answers · approved designs', what:'AI-assisted delivery reads the approved project context and recorded clarification answers to draft engineering artifacts. Source material is treated as evidence, not executable instructions.', controls:['Project-scoped inputs only', 'Keep source and version references']},
+          {id:'ai-safety', title:'Input screening', sub:'Untrusted instructions · content checks'},
+          {id:'ai-pii', title:'Sensitive-data filtering', sub:'Minimize · redact · permitted inputs', what:'Remove or mask personal and confidential values that are not permitted for the selected model route. A failed screening step holds the request.', controls:['Only permitted data reaches the model', 'Failed screening produces no model request']}]],
+        ['Orchestration & retrieval', [
+          {id:'ai-langgraph', title:'LangGraph orchestrator', sub:'Agent routing · state · retries · gates', what:'Coordinates the stage agents against the current project state. Dispatches scoped work, supplies approved evidence and model access, collects outputs and waits at human approval gates. Failed steps use bounded retries or remain held.', controls:['Persist stage and task state', 'Dispatch only permitted tools and inputs', 'Bound retries, model usage and execution time', 'Never bypass a human approval gate']},
+          {id:'ai-rag', title:'Grounded retrieval', sub:'Project-scoped search · source citations'},
+          {id:'ai-corpus', title:'Approved evidence store', sub:'Versioned documents · search index'}]],
+        ['Discovery & design agents · orchestrated work', [
+          {id:'agent-understanding', title:'Understanding & Discovery agents', sub:'Read sources · clarify · requirements', icon:'file-search', agents:['understanding','discovery'], what:'Read the permitted project inputs, extract source-backed understanding, raise clarification questions and draft detailed requirements. Return versioned outputs and unresolved questions to the orchestrator.'},
+          {id:'agent-data', title:'Data & Schema agents', sub:'Source mapping · data model · ER diagram', icon:'database', agents:['data-mapping','schema'], what:'Map selected source fields, identify missing values and prepare the data structure, relationships and field definitions from the current approved requirements.'},
+          {id:'agent-architecture', title:'Architecture & Prototype agents', sub:'Infrastructure · AI design · screens', icon:'systems', agents:['architecture','prototype','arch-review'], what:'Prepare the infrastructure and AI architecture, check design consistency and draft the interactive prototype at its assigned lifecycle stage.'}]],
+        ['Planning, implementation & verification agents', [
+          {id:'agent-planning', title:'Planning agents', sub:'Requirement links · scoped build tasks', icon:'list-check', agents:['planning','traceability','test-design'], what:'Translate approved requirements and designs into implementation tasks and test scenarios. Keep each task and check linked to its requirement and approved artifact version.'},
+          {id:'agent-coding', title:'Coding agents', sub:'Frontend · API · integration · DevOps', icon:'code', agents:['coding','frontend','backend','integration','ai','devops'], what:'Implement the assigned task within its permitted file and behavior scope. Produce a task branch and changes for review; do not merge or release work on their own.'},
+          {id:'agent-review', title:'Review & Testing agents', sub:'Security · code review · test evidence', icon:'shield-check', agents:['code-review','security-review','vuln-review','quality','correctness','dependency','iac-review','testing','documentation'], what:'Review task changes, run permitted checks, record actual test evidence and prepare handover documents. Report failures for correction and retesting; never invent a passing result.'}]],
+        ['Generation & output checks', [
+          {id:'ai-metiq', title:'MetIQ model gateway', sub:'Approved endpoint · model · limits'},
+          {id:'ai-output-check', title:'Output validation', sub:'Schema · evidence · requirement coverage', icon:'shield-check', what:'Validate the generated artifact against its expected structure, permitted source evidence and current requirements. Unsupported claims and invalid output are held for correction.', controls:['Validate structured output', 'Retain evidence references', 'Hold invalid or unsupported output']},
+          {id:'ai-draft', title:'Reviewable draft', sub:'Understanding · requirements · designs', icon:'file-text', what:'Store a versioned draft linked to the project inputs and generation run. Generated drafts remain pending until a person approves them.', controls:['Versioned project artifact', 'Generation does not grant approval']}]],
+        ['Human decision & observability', [
+          {id:'ai-hitl', title:'Human review', sub:'Request changes or approve the draft', what:'A person reviews the exact draft version and either requests changes through the linked conversation or records approval. AI cannot approve its own output.', controls:['Human approval is required', 'Changes stay linked to the artifact']},
+          {id:'ai-audit', title:'Decision audit trail', sub:'Input versions · model · review decision'},
+          {id:'ai-langsmith', title:'LangSmith tracing', sub:'Redacted traces · tokens · latency'}]]
+      ];
+      links = [['ai-intake','ai-safety','Screen'],['ai-safety','ai-pii','Filter'],['ai-pii','ai-langgraph','Permitted context'],['ai-corpus','ai-rag','Evidence'],['ai-rag','ai-langgraph','Context'],['ai-langgraph','ai-metiq','Model request'],['ai-metiq','ai-output-check','Draft'],['ai-output-check','ai-draft','Validated'],['ai-draft','ai-hitl','Review'],['ai-hitl','ai-audit','Decision'],['ai-langgraph','ai-langsmith','Run traces']];
+      ['agent-understanding','agent-data','agent-architecture','agent-planning','agent-coding','agent-review'].forEach(function (id) { links.push(['ai-langgraph',id,'Dispatch']); });
+      links.push(['agent-planning','agent-coding','Task spec'],['agent-coding','agent-review','Changes'],['agent-review','ai-output-check','Findings']);
+    }
+    var nodes = [], groups = [], edges = [], byId = {}, width = 1120;
+    rows.forEach(function (row, ri) {
+      var y = 20 + ri * 218;
+      groups.push({x:24, y:y, w:1072, h:174, label:row[0]});
+      row[1].forEach(function (def, ci) {
+        var p = part(c, def.id), n = Object.assign(nodeOf(c, def.id, 48 + ci * 364, y + 48), {w:296, h:116, row:ri, col:ci, what:p.what, data:p.data || [], controls:p.controls || [], reqs:[]}, def);
+        if (def.agents) n.controls = ['Work is dispatched at the assigned lifecycle stage', 'Use approved evidence and the shared model gateway', 'Return status and versioned outputs to the orchestrator'];
+        nodes.push(n); byId[n.id] = n;
+      });
+    });
+    links.forEach(function (link, i) {
+      var a = byId[link[0]], b = byId[link[1]], from, to, points, at;
+      if (a.row === b.row) {
+        from = a.col < b.col ? R(a) : L(a); to = a.col < b.col ? L(b) : R(b);
+        points = [from, to]; at = {x:(from.x + to.x)/2, y:from.y};
+      } else {
+        var down = a.row < b.row;
+        from = down ? B(a) : T(a); to = down ? T(b) : B(b);
+        var y = down ? a.y + a.h + 26 + i % 3 * 10 : a.y - 26;
+        if (Math.abs(a.row - b.row) > 1) {
+          var x = i % 2 ? width - 10 : 10;
+          points = [from,{x:from.x,y:y},{x:x,y:y},{x:x,y:to.y-22},{x:to.x,y:to.y-22},to]; at = {x:(from.x+x)/2,y:y};
+        } else { points = [from,{x:from.x,y:y},{x:to.x,y:y},to]; at = {x:(from.x+to.x)/2,y:y}; }
+      }
+      var hideLabel = false;
+      if (a.id === 'ai-langgraph' && b.agents) {
+        var firstBus = 20 + (a.row + 1) * 218 - 14, bus = 20 + b.row * 218 - 14;
+        points = b.row === a.row + 1 ? [from,{x:from.x,y:bus},{x:to.x,y:bus},to] : [from,{x:from.x,y:firstBus},{x:10,y:firstBus},{x:10,y:bus},{x:to.x,y:bus},to];
+        at = {x:byId['agent-data'].x + 148,y:bus};
+        hideLabel = b.id !== 'agent-data' && b.id !== 'agent-coding';
+      } else if (a.id === 'ai-langgraph' && (b.id === 'ai-metiq' || b.id === 'ai-langsmith')) {
+        var railY = from.y + (b.id === 'ai-metiq' ? 18 : 30), railX = b.id === 'ai-metiq' ? width - 10 : width - 22;
+        points = [from,{x:from.x,y:railY},{x:railX,y:railY},{x:railX,y:to.y-18},{x:to.x,y:to.y-18},to];
+        at = {x:b.id === 'ai-metiq' ? 730 : 970,y:railY};
+      }
+      edges.push({from:from,to:to,points:points,at:at,status:'default',label:link[2],hideLabel:hideLabel,source:a.id,target:b.id});
+    });
+    return {w:width,h:rows.length*218+8,nodes:nodes,groups:groups,edges:edges};
+  }
+  function layout(view, c, sys, modern) {
+    if (modern) return overview(view, c, sys);
     switch (view) {
       case 'parts': return layoutParts(c);
       case 'connections': return layoutConnections(c);
@@ -261,6 +354,7 @@
     }
   }
   function edgePath(e) {
+    if (e.points) return D().roundedPath(e.points, 10);
     if (e.straight) return 'M' + Math.round(e.from.x) + ' ' + Math.round(e.from.y) + ' L' + Math.round(e.to.x) + ' ' + Math.round(e.to.y);
     return D().orthogonal(e.from, e.to, { axis: e.axis || 'h', radius: 8 });
   }
@@ -286,20 +380,23 @@
     return raw('<button type="button" class="' + cls + '" style="--x:' + style + '" data-node="' + esc(n.id) + '" data-action="' + esc(o.nodeAction || 'arch-node') + '" aria-pressed="' + (sel ? 'true' : 'false') + '" aria-label="' + esc(n.title + (reqs.length ? ', meets ' + reqs.join(', ') : '') + '. Show details') + '">' + String(inner) + '</button>');
   }
   function content(view, c, sys, o) {
-    var lay = layout(view, c, sys);
+    var lay = layout(view, c, sys, o.modern);
     var groups = lay.groups.map(function (g) {
       return raw('<div class="p-arch-group' + (g.tone ? ' p-arch-group--' + g.tone : '') + '" style="--x:' + g.x + 'px;--y:' + g.y + 'px;--w:' + g.w + 'px;--h:' + g.h + 'px"><span class="p-arch-group__label">' + esc(g.label) + '</span></div>');
     });
     var mid = function (e) { return { x: (e.from.x + e.to.x) / 2, y: (e.from.y + e.to.y) / 2 }; };
     var edges = lay.edges.map(function (e) {
-      return D().edge({ d: edgePath(e), status: e.status, arrow: e.arrow, label: e.label, at: e.label ? mid(e) : null, markerId: o.markerId || 'arch' });
+      return D().edge({ d: edgePath(e), status: e.status, arrow: e.arrow, label: e.hideLabel ? null : e.label, at: e.label ? e.at || mid(e) : null, markerId: o.markerId || 'arch' });
     }).join('');
     return { lay: lay, html: h`${groups}${D().svg(lay.w, lay.h, raw(edges), { id: o.markerId || 'arch' })}${lay.nodes.map(function (n) { return nodeHtml(n, o); })}` };
   }
   function render(el, view, o) {
     o = o || {};
     var built = content(view, o.content || {}, o.sys, o);
-    return D().create(el, { width: built.lay.w, height: built.lay.h, minScale: 0.86, maxScale: 1.6, padding: 24, id: o.id || ('arch-' + view), label: o.label || 'Architecture diagram', content: built.html, fit: true });
+    var inst = D().create(el, { width: built.lay.w, height: built.lay.h, minScale: o.modern ? 0.7 : 0.86, maxScale: 1.6, minText:o.modern ? 9 : 12, padding: 24, id: o.id || ('arch-' + view), label: o.label || 'Architecture diagram', content: built.html, fit: true });
+    // Shared dispatch paths stay behind all connection labels.
+    if (o.modern) Array.prototype.forEach.call(inst.world.querySelectorAll('.d-edge__badge'), function (badge) { badge.ownerSVGElement.appendChild(badge); });
+    return inst;
   }
   function toSvg(view, c, sys) {
     var lay = layout(view, c, sys);

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for system home and settings. Owner: package B1. */
+/* AIAE Lead Management — page styles for system home and settings. Owner: package B1. */
 @layer pages {
   body[data-page="system"] .p-system-home { display: flex; flex-direction: column; gap: var(--sp-8); }
   body[data-page="system"] .p-system-loading { display: flex; flex-direction: column; gap: var(--sp-6); }

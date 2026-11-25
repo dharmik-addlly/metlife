@@ -16,8 +16,7 @@ test('repository keeps its guided form, visible permissions and a working skip p
     if (actions.length !== 2) return { footerActions: actions.length };
     const mode = new URL(location.href).searchParams.get('mode');
     const guided = document.querySelector('#wz-repo-h').textContent === 'Connect your code repository';
-    const summary = document.querySelector('.p-new-system-rail').textContent;
-    const nextSteps = summary.includes('What happens next') && summary.includes('System owner');
+    const noSummary = !document.querySelector('.p-new-system-rail');
     const permissions = document.querySelector('.p-new-system-perms');
     const visiblePermissions = !!permissions && !permissions.closest('details');
     const branch = document.querySelector('[name="branch"]');
@@ -30,20 +29,17 @@ test('repository keeps its guided form, visible permissions and a working skip p
       A.runAction('wz-finish', { dataset: { later: '1' } });
       A.jobs.stopTimers();
       const sys = Object.values(A.store.get().systems).find(s => !before.includes(s.id));
-      return { footerActions: 2, guided, nextSteps, visiblePermissions, branchVisible, skipped: !!sys && sys.repo.status !== 'connected' };
+      return { footerActions: 2, guided, noSummary, visiblePermissions, branchVisible, skipped: !!sys && sys.repo.status !== 'connected' };
     }
-    A.runAction('wz-authorize', { dataset: {} });
-    const until = Date.now() + 4000;
-    while (!A.store.get().session.wizard.repo.authorized) {
-      if (Date.now() > until) throw Error('Sample authorization timed out');
-      await new Promise(r => setTimeout(r, 50));
-    }
+    const patForm = document.querySelector('form[data-form="wz-github-pat"]');
+    patForm.elements.pat.value = 'demo-github-pat';
+    patForm.requestSubmit();
     A.rerender();
     const enabledAfter = primary().getAttribute('aria-disabled') !== 'true';
     A.runAction('wz-finish', { dataset: {} });
     A.rerender();
     const busy = primary().getAttribute('aria-disabled') === 'true';
-    return { footerActions: 2, guided, nextSteps, visiblePermissions, branchVisible, disabledInitially, enabledAfter, busy };
+    return { footerActions: 2, guided, noSummary, visiblePermissions, branchVisible, disabledInitially, enabledAfter, busy };
   })()`;
   const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9553', '--wait', '700', '--eval', expression,
     'new-system.html?step=repository&u=1',
@@ -55,7 +51,7 @@ test('repository keeps its guided form, visible permissions and a working skip p
   for (const report of reports) {
     assert.equal(report.eval.footerActions, 2, report.page);
     assert.equal(report.eval.guided, true);
-    assert.equal(report.eval.nextSteps, true);
+    assert.equal(report.eval.noSummary, true);
     assert.equal(report.eval.visiblePermissions, true);
     assert.equal(report.eval.branchVisible, true);
   }

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/flow-lanes.js. Owner: package A2.
+/* AIAE Lead Management — widgets/flow-lanes.js. Owner: package A2.
  * Swimlane flow (stages × lanes) with orthogonal connectors routed through the gaps between cells.
  *   var fl = AIAE.widgets.flowLanes.render(el, {
  *     lanes:[{id,label}], stages:[{id,label,n?,meta?}],

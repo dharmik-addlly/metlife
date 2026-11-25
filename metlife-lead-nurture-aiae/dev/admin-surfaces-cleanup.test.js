@@ -138,10 +138,10 @@ test('monitoring connections are selected and stored per system', () => {
   const report = smoke(expression, ['operations.html?u=1'], 9423, ['--fresh'])[0];
   assert.deepEqual(report.errors, []);
   assert.equal(report.eval.button, true);
-  assert.match(report.eval.title, /Monitoring connections · India Lead Nurturing System/);
+  assert.match(report.eval.title, /Monitoring connections · India Lead Management System/);
   assert.doesNotMatch(report.eval.initialText, /India workspace/);
   assert.equal(report.eval.selected, 'in-lead-nurturing');
-  assert.deepEqual(report.eval.choices, ['India Lead Nurturing System', 'India Web-to-Call & Face-to-Face Fast-Track']);
+  assert.deepEqual(report.eval.choices, ['India Lead Management System', 'India Web-to-Call & Face-to-Face Fast-Track']);
   assert.equal(report.eval.names.length, 5);
   assert.match(report.eval.names.join(' '), /Application database/i);
   assert.match(report.eval.names.join(' '), /Application logs/i);

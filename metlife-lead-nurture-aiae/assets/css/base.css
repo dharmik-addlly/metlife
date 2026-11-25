@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — base.css. Owner: package A2.
+/* AIAE Lead Management — base.css. Owner: package A2.
  * Reset, document typography, links, focus, selection, scrollbars, language tuning. */
 @layer base {
   *, *::before, *::after { box-sizing: border-box; }

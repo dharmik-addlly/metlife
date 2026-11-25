@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/diff-viewer.js. Owner: package B5.
+/* AIAE Lead Management — widgets/diff-viewer.js. Owner: package B5.
  * AIAE.widgets.diff — code review diff viewer (in-canvas file list, split/unified, syntax highlight, Viewed, comments).
  *
  *   AIAE.widgets.diff.html(files, opts)        → SafeHTML (pages put it straight into their view)

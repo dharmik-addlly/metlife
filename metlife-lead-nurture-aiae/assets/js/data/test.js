@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/test.js. Owner: package B6.
+/* AIAE Lead Management — data/test.js. Owner: package B6.
  * Test stage: scenario content (Japan hero + India library), the sys.test slice, checkpoint hooks, simulated jobs
  * (test.run, test.fix, test.evidence) and a small helper library (AIAE.testLib) shared with pages/test.js and pages/uat.js.
  * Data file rule: registration helpers only, no DOM. */
@@ -506,6 +506,7 @@
   });
 
   AIAE.defineStageView('test', function (sys) {
+    if (sys.gates.uatRelease && sys.gates.uatRelease.status === 'approved') return 'handover';
     var st = sys.test || {};
     if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.run')) return 'running';
     if (!st.runs || !st.runs.length) return 'running';
