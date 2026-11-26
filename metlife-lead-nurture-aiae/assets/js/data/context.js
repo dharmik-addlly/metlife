@@ -721,23 +721,23 @@
     var allIds = usefulSources.map(function (s) { return s.id; });
     function factIds(topicPattern) { return facts.filter(function (f) { return f.available && topicPattern.test(f.topic); }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }); }
     var answerIds = (c.clarifications || []).map(function (q) { return q.sourceRef && q.sourceRef.kind === 'file' ? q.sourceRef.id : null; }).filter(function (id, i, list) { return id && allIds.indexOf(id) !== -1 && list.indexOf(id) === i; });
-    var assumptionText = brief.assumptions.length?brief.assumptions.map(function(item){return item.label+': '+item.workingBasis+' Needs confirmation: '+item.impact;}).join('\n'):'No assumptions are required from the recorded clarification answers.';
+    var assumptionText = brief.assumptions.length?brief.assumptions.map(function(item){return item.label+': '+item.workingBasis+' Confirm next: '+item.impact;}).join('\n'):'No additional assumptions are needed from the recorded answers.';
     var flow = AIAE.util.clone(sys.flow || []);
     var journeys = (sys.journeys || []).map(function (x) { return typeof x === 'string' ? x : x.label; }).filter(Boolean);
     var leadSources = (sys.leadSources || []).map(function (x) { return x.system || x.label; }).filter(Boolean);
     var handoff = sys.handoff && (sys.handoff.destination || sys.handoff.label) || null;
     var controls = facts.filter(function (f) { return f.available && /Consent|contact rules/i.test(f.topic); }).map(function (f) { return f.current; });
     var areas = [
-      { key: 'summary', title: 'Context summary', text: briefText(['overview','goal','users','scope']) || content.lead || sys.description || 'Not recorded', sourceIds: facts.filter(function (f) { return f.available; }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }) },
-      { key: 'source-register', title: 'Source register', text: 'Recorded source metadata and readiness are listed below.', sourceIds: allIds },
-      { key: 'lead-journey', title: 'Lead journey map', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys|Handoff/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
-      { key: 'assumptions', title: 'Assumptions, dependencies and exclusions', text: assumptionText, sourceIds: factIds(/Consent|Data sources/i) },
-      { key: 'workflows', title: 'Workflows', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
-      { key: 'agents', title: 'Agents', text: 'Delivery roles and technical orchestration will be refined in Solution Design; the approved understanding defines the business workflow.', sourceIds: [] },
-      { key: 'rules', title: 'Rules', text: briefText(['consent','handoff','review-decisions']) || 'Not recorded', sourceIds: factIds(/Consent|Journeys|Handoff/i) },
-      { key: 'controls', title: 'Controls', text: briefText(['consent','channels']) || 'Not recorded', sourceIds: factIds(/Consent|contact rules/i) },
-      { key: 'integrations', title: 'Integrations', text: briefText(['data','handoff']) || 'Not recorded', sourceIds: answerIds },
-      { key: 'implementation', title: 'Implementation approach', text: briefText(['tests']) || 'Not recorded', sourceIds: [] }
+      { key: 'summary', title: 'Business summary', text: briefText(['overview','goal','users','scope']) || content.lead || sys.description || 'Not recorded', sourceIds: facts.filter(function (f) { return f.available; }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }) },
+      { key: 'source-register', title: 'Documents used', text: 'The table lists each file, who is responsible for it, its version and how it may be used.', sourceIds: allIds },
+      { key: 'lead-journey', title: 'How a lead moves through the system', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys|Handoff/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
+      { key: 'assumptions', title: 'What still needs confirmation', text: assumptionText, sourceIds: factIds(/Consent|Data sources/i) },
+      { key: 'workflows', title: 'Journey overview', text: brief.sections.filter(function(section){return section.id==='journeys';}).map(function(section){return section.steps.map(function(step){return step.title;}).join(' → ');}).filter(Boolean).join('\n') || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
+      { key: 'agents', title: 'Team and AI responsibilities', text: 'The responsibilities of each team and AI assistant will be confirmed during solution design. They must support the agreed customer journey described above.', sourceIds: [] },
+      { key: 'rules', title: 'Lead follow-up and advisor rules', text: briefText(['handoff','review-decisions']) || 'Not recorded', sourceIds: factIds(/Journeys|Handoff/i) },
+      { key: 'controls', title: 'Permission and contact safeguards', text: briefText(['consent','channels']) || 'Not recorded', sourceIds: factIds(/Consent|contact rules/i) },
+      { key: 'integrations', title: 'Information and system connections', text: briefText(['data']) || 'Not recorded', sourceIds: factIds(/Data sources/i).concat(answerIds).filter(function(id,i,list){return list.indexOf(id)===i;}) },
+      { key: 'implementation', title: 'Checks and handover', text: briefText(['tests']) || 'Not recorded', sourceIds: [] }
     ].map(function (area) { area.pending = area.text === 'Not recorded' ? { ownerId: null, action: null } : null; return area; });
     return { projectId: sys.id, number: 0, at: null, by: null, status: 'draft', areas: areas,
       sources: sources, sourceDetails: basis.sourceDetails, questionnaire: basis.questionnaire, gaps: basis.gaps,
