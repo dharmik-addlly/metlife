@@ -41,7 +41,7 @@ class CodeStreamPreparer:
         correlation_id: UUID,
     ) -> PreparedAgentStream:
         """Prepare code stream for the next backend operation."""
-        if not CodeChangeConfig().AIAE_CODE_LOCAL_CHECKS_ENABLED:
+        if not CodeChangeConfig().AIAE_CODE_CHECKS_ENABLED:
             raise ConflictError("Local code checks are disabled on this server.")
         run = await CodeChangeService._load(
             session, principal, system_id, payload.run_id

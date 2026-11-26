@@ -1,0 +1,72 @@
+"""Model-selected tools and source-bound observations for provisioned stacks.
+
+Describe paged reads, literal searches, anchored edits and configured commands without
+prescribing a language, application structure or business implementation.
+"""
+
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from core.v1.services.build.editing import ProjectRepair
+from core.v1.services.build.schemas import BuildModel, BuildProject
+
+
+class SourceRead(BuildModel):
+    """Page through an authoritative source file instead of resending the project."""
+
+    path: str
+    start_line: int = Field(default=1, ge=1)
+    line_count: int = Field(default=100, ge=1, le=200)
+
+
+class SourceSearch(BuildModel):
+    """Search literal text in selected source paths; omitted paths mean all source."""
+
+    text: str = Field(min_length=1, max_length=300)
+    paths: list[str] = Field(default_factory=list, max_length=80)
+
+
+class CodingTurn(BuildModel):
+    """Choose useful inspections, edits and provisioned checks in one model turn."""
+
+    decision: Literal["continue", "finish", "blocked"]
+    rationale: str = Field(min_length=1, max_length=3000)
+    memory: str = Field(default="", max_length=6000)
+    reads: list[SourceRead] = Field(default_factory=list, max_length=6)
+    searches: list[SourceSearch] = Field(default_factory=list, max_length=4)
+    draft: BuildProject | None = None
+    patch: ProjectRepair | None = None
+    commands: list[int] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def unambiguous_action(self) -> CodingTurn:
+        """A turn cannot both replace a project and incrementally patch it."""
+        if self.draft is not None and self.patch is not None:
+            raise ValueError("Choose a new draft or an incremental patch, not both.")
+        if self.decision == "blocked" and (
+            self.draft or self.patch or self.commands or self.reads or self.searches
+        ):
+            raise ValueError("A blocked turn must not perform actions.")
+        return self
+
+
+class CodingObservation(BuildModel):
+    """Record actual tool results without treating model claims as executed evidence."""
+
+    sequence: int
+    source_sha256: str | None
+    decision: str
+    observations_json: str
+    latency_ms: int = Field(ge=0)
+    model_latency_ms: int = Field(default=0, ge=0)
+    rationale: str = ""
+    progress_sha256: str | None = None
+    executor_sha256: str | None = None
+
+
+class CodingSession(BuildModel):
+    """Keep compact task memory and a bounded resumable tool journal."""
+
+    memory: str = ""
+    observations: list[CodingObservation] = Field(default_factory=list)

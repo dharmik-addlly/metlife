@@ -241,7 +241,7 @@ class ContextPackageTests(
         )
         self.assertEqual(
             provider.requests[0].prompt_version,
-            "context-package-v9",
+            "context-package-v10",
         )
         self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertIn("FORMAL ANSWER", provider_text)

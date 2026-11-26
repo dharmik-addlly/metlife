@@ -10,7 +10,7 @@ test('a completed prototype opens every screen for a newly created system', () =
       const created = AIAE.model.createSystem({
         id,
         templateId: 'in-lead-nurturing',
-        overrides: { name: 'India Lead Nurturing System 2' }
+        overrides: { name: 'India Lead Management System 2' }
       });
       return { created: created.id };
     }

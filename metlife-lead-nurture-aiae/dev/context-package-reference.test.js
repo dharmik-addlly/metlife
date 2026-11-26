@@ -11,6 +11,6 @@ test('reference Context Package shows a proper cover and no previous-record warn
   const rs = browser(pages, `({sys:AIAE.ctx().sys.id,text:document.querySelector('main').innerText,eyebrow:document.querySelector('.p-context-package-doc__eyebrow')?.textContent,buttons:document.querySelectorAll('.p-context-package-toolbar .c-btn').length,saved:(AIAE.ctx().sys.context.packageVersions||[]).length,overflow:document.documentElement.scrollWidth>innerWidth})`, 9820);
   rs.forEach(r => {
     assert.doesNotMatch(r.text, /Previous package record|provenance unknown|Previous approval record/i, JSON.stringify(r.eyebrow));
-    assert.equal(r.eyebrow, 'Context Package · Reference version'); assert.ok(r.buttons >= 2); assert.equal(r.overflow, false);
+    assert.match(r.eyebrow, /CONTEXT · VERSION/); assert.equal(r.buttons, 0); assert.equal(r.overflow, false);
   });
 });

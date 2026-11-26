@@ -90,6 +90,38 @@ async def _all[T](coroutines: Iterable[Awaitable[T]]) -> list[T]:
         raise
 
 
+async def generate_chunk(provider: AIProvider, request: AIRequest) -> AIResult:
+    """Bound one chunk and retry malformed output without repeating other chunks."""
+    request = replace(
+        request,
+        max_output_tokens=min(
+            request.max_output_tokens or gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS,
+            gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS,
+        ),
+    )
+    for attempt in range(3):
+        try:
+            return await provider.generate(request)
+        except ProviderUnavailableError as error:
+            if error.error_code != "provider_invalid_response" or attempt == 2:
+                raise
+            request = replace(
+                request,
+                messages=(
+                    *request.messages,
+                    AIMessage(
+                        role="user",
+                        text="Return the complete assigned chunk concisely. "
+                        "Include only evidenced field content, no repeated meta "
+                        "commentary about schema compliance or your reasoning. Correct "
+                        "the actual validation error: "
+                        + getattr(error, "detail", str(error)),
+                    ),
+                ),
+            )
+    raise AssertionError("unreachable")
+
+
 async def generate_stories(
     provider: AIProvider, request: AIRequest, progress: ProgressReporter | None = None
 ) -> AIResult:
@@ -126,7 +158,8 @@ async def generate_stories(
         """Expand one planned capability without changing its assigned identity."""
         nonlocal completed
         async with semaphore:
-            result = await provider.generate(
+            result = await generate_chunk(
+                provider,
                 replace(
                     request,
                     system_instruction=(
@@ -160,7 +193,7 @@ async def generate_stories(
                         ),
                     ),
                     response_schema=RequirementOutput,
-                )
+                ),
             )
             output = RequirementOutput.model_validate(result.output)
             if output.requirement_id != story.requirement_id:
@@ -202,7 +235,8 @@ async def generate_cases(
         """Generate complete test coverage for one approved requirement."""
         nonlocal completed
         async with semaphore:
-            result = await provider.generate(
+            result = await generate_chunk(
+                provider,
                 replace(
                     request,
                     system_instruction=(
@@ -230,7 +264,7 @@ async def generate_cases(
                             ),
                         ),
                     ),
-                )
+                ),
             )
             output = TestCaseBaselineOutput.model_validate(result.output)
             if any(
@@ -285,7 +319,8 @@ async def repair_baseline(
     async def repair(key: str, review: BaseModel) -> tuple[str, AIResult]:
         """Repair one failed story or test group and preserve its stable key."""
         async with semaphore:
-            result = await provider.generate(
+            result = await generate_chunk(
+                provider,
                 replace(
                     request,
                     system_instruction=request.system_instruction
@@ -318,7 +353,7 @@ async def repair_baseline(
                     response_schema=RequirementOutput
                     if stories
                     else TestCaseBaselineOutput,
-                )
+                ),
             )
             if stories:
                 if result.output.requirement_id != key:

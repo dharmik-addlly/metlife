@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/context.js. Owner: package B2.
+/* AIAE Lead Management — data/context.js. Owner: package B2.
  * Context stage: content libraries ('jp-newsletter' hero, 'in-common' India), the sys.context slice (defineStageInit),
  * checkpoint hooks (setup.created … context.approved), jobs (context.analysis, context.package, context.revise),
  * the stage view resolver and next-step wording. No DOM access here.
@@ -36,7 +36,7 @@
         { id: 'transcripts', label: 'Call or workshop transcripts', why: 'Recordings need a transcript; AIAE reads text only.', level: 'optional', icon: 'message' },
         { id: 'chats', label: 'Chat exports and emails', why: 'Captures what was agreed outside meetings.', level: 'optional', icon: 'mail' }
       ] },
-      { id: 'workflow', label: 'Lead Management System workflow', items: [
+      { id: 'workflow', label: 'Lead management workflow', items: [
         { id: 'journeys', label: 'Journeys and scenarios', why: 'Defines who gets which messages and when.', level: 'required', icon: 'route' },
         { id: 'diagram', label: 'Workflow or process diagram', why: 'Shows how a lead moves today, from form to advisor.', level: 'recommended', icon: 'workflow' }
       ] },
@@ -83,7 +83,7 @@
       ],
       goals: ['More completed consultations within the same budget', 'Faster handoff to advisors', 'Re-engage dormant leads', 'Higher survey completion'],
       kpis: ['Consultation requests per week', 'Time to advisor', 'Open and click rate', 'Unsubscribe rate', 'Match the deployed Japan POC'],
-      flowLabels: { capture: 'Newsletter / quote sign-up', consent: 'Consent check (OPT_IN)', routing: 'Journey routing', nurture: 'Email-based lead management system', priority: 'Priority score', handoff: 'Advisor handoff' }
+      flowLabels: { capture: 'Newsletter / quote sign-up', consent: 'Consent check (OPT_IN)', routing: 'Journey routing', nurture: 'Email lead management', priority: 'Priority score', handoff: 'Advisor handoff' }
     },
 
     /* ---- analysis */
@@ -95,7 +95,7 @@
       { docId: 'doc-jp-uat', itemId: 'tests', facts: 4, steps: 'Reading 4 test cases' },
       { docId: 'doc-jp-workshop', itemId: 'notes', facts: 5, steps: 'Reading 6 pages' }
     ],
-    lead: 'This is a lead management system for newsletter subscribers in Japan. It sends email through Adobe Campaign, only to people who opted in, and hands engaged leads to advisors in Salesforce.',
+    lead: 'This is a newsletter-subscriber lead management system for Japan. It sends email through Adobe Campaign, only to people who opted in, and hands engaged leads to advisors in Salesforce.',
     topics: [
       { id: 'goal', title: 'Goal & measures', icon: 'target', facts: [
         { id: 'f-goal', text: 'Goal: more completed consultations within the same budget.', cite: cite('doc-jp-brd', 's1', 'more completed consultations within the same budget') },
@@ -296,7 +296,7 @@
       ],
       goals: ['Higher survey completion', 'Faster handoff to advisors / sales', 'Re-engage dormant leads', 'More completed consultations within the same budget'],
       kpis: ['Survey completion', 'Time to sales', 'Reply rate', 'Unsubscribe rate'],
-      flowLabels: { capture: 'Web / campaign lead capture', consent: 'Consent + do-not-contact check', routing: 'Segment', nurture: 'Lead Management System + survey reminder', priority: 'Priority check', handoff: 'Handoff to sales' }
+      flowLabels: { capture: 'Web / campaign lead capture', consent: 'Consent + do-not-contact check', routing: 'Segment', nurture: 'Lead Management + survey reminder', priority: 'Priority check', handoff: 'Handoff to sales' }
     },
     files: [
       { docId: 'doc-in-brd', itemId: 'brd', facts: 12, steps: 'Reading 9 pages' },
@@ -307,7 +307,7 @@
     ],
     lead: 'This is a journey-based lead management system for the India pilot. It sends Email, SMS and WhatsApp template messages to consented leads, in English or Hindi, and passes ready leads to sales.',
     topics: [
-      { id: 'goal', title: 'Goal & measures', icon: 'target', facts: [{ id: 'f-goal', text: 'Use the lead management system to follow up with consented leads using approved educational messages and pass ready leads to sales.', cite: cite('doc-in-brd', 's1', 'Use the lead management system to follow up with consented web and campaign leads') }] },
+      { id: 'goal', title: 'Goal & measures', icon: 'target', facts: [{ id: 'f-goal', text: 'Manage consented leads with approved educational messages and pass ready leads to sales.', cite: cite('doc-in-brd', 's1', 'Manage consented web and campaign leads') }] },
       { id: 'journeys', title: 'Journeys & scenarios', icon: 'route', facts: [
         { id: 'f-journeys', text: '7 proposed journeys, from young professional to web-to-call.', cite: cite('doc-in-brd', 's2', 'Seven proposed journeys') },
         { id: 'f-reminder', text: 'Survey reminder only for incomplete surveys.', cite: cite('doc-in-journeys', 's2', 'only to leads with an incomplete survey'), conflict: true }
@@ -341,7 +341,7 @@
     ],
     readyCovered: ['sn-sales'],
     questions: [
-      q('q1', 'Goal & measures', 'I read your files. I understand the goal as: use the lead management system to follow up with consented leads in the young professional and life event journeys and pass ready leads to sales. Is that right?', 'Every requirement traces back to this goal.', true,
+      q('q1', 'Goal & measures', 'I read your files. I understand the goal as: manage consented leads in the young professional and life event journeys and pass ready leads to sales. Is that right?', 'Every requirement traces back to this goal.', true,
         [op('yes', 'Yes, measure survey completion', 'Survey completion'), op('sales', 'Yes, measure time to sales', 'Time to sales')], { type: 'choice', panel: 'goal', answer: 'yes', reply: 'Got it — the goal is confirmed, measured by survey completion.' }),
       q('q2', 'Journeys & scenarios', 'The spreadsheet says the survey reminder goes only to incomplete surveys; the meeting note says all leads. Which applies?', 'Sending reminders to people who finished annoys them.', true,
         [op('incomplete', 'Incomplete surveys only (spreadsheet)', 'Incomplete surveys only'), op('all', 'All leads (meeting note)', 'All leads')],
@@ -382,7 +382,7 @@
     ],
     package: JP.package.map(function (d) {
       var c = { id: d.id, kind: d.kind, title: d.title, icon: d.icon, approverRole: d.approverRole, purpose: d.purpose, builtFrom: ['Your files', 'Your answers'] };
-      if (d.kind === 'context-summary') c.sections = [{ title: 'Summary', paras: ['The lead management system follows up with consented web and campaign leads using approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.'] }, { title: 'Key facts', bullets: ['Consent per channel; do-not-contact checked before every message.', 'Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.', 'Handoff to sales at a priority score of 80 (rule-based).'] }];
+      if (d.kind === 'context-summary') c.sections = [{ title: 'Summary', paras: ['Manages consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.'] }, { title: 'Key facts', bullets: ['Consent per channel; do-not-contact checked before every message.', 'Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.', 'Handoff to sales at a priority score of 80 (rule-based).'] }];
       else if (d.kind === 'journey-map') c.sections = [{ title: 'Lead flow', flow: true, rules: {} }];
       else if (d.kind === 'assumptions') c.sections = [{ title: 'Assumptions', bullets: ['Contact window 09:00–21:00 IST is proposed until Compliance confirms.', 'Wording without approval is marked "Not approved".'] }, { title: 'Dependencies', bullets: ['Adobe Campaign, an SMS provider and a WhatsApp provider (to confirm in discovery).', 'Sales queue access, read-only in the sandbox.', 'Consent and do-not-contact lists from the source systems.'] }, { title: 'Exclusions', bullets: ['Senior customer and dormant revival journeys (Version 2).', 'Real customer data in the sandbox.', 'Chatbots, cross-sell, ULIP and bancassurance.'] }];
       else c.sections = d.sections;
@@ -395,6 +395,12 @@
 
   /* ================================================================ helpers */
   var H = AIAE.contextKit = {};
+  H.isMissingAnswer=function(value){
+    var text=String(value==null?'':value).trim();
+    return !text||/^(?:(?:please )?(?:ski|skip(?:ped|ping)?)(?: this(?: question)?| for now)?|no answer|unanswered|not answered|not provided|unknown|unspecified|none|n\/?a|not applicable|null|undefined|[-—])[.!?…]*$/i.test(text);
+  };
+  H.isUnclearAnswer=function(value){return H.isMissingAnswer(value)||/^(?:yes|no|ok|okay|sure|fine|same|as above|confirmed)[.!]?$/i.test(String(value).trim())||/\b(not sure|unsure|maybe|tbd|to be decided|not decided|don.t know)\b/i.test(String(value));};
+  H.hasClearAnswer=function(question){return question.status==='answered'&&!H.isUnclearAnswer(question.answerLabel||question.answer);};
   function L() { return AIAE.lifecycle; }
   function metrics(sys) { return (sys && sys.metrics) || {}; }
   H.files = function (sys, content) {
@@ -515,11 +521,57 @@
       }
     ];
   };
+  H.factRecord = function (sys, fact) {
+    var record = ((sys.context || {}).facts || {})[fact.id] || {};
+    return fact.clarificationId && record.basis !== fact.text ? {} : record;
+  };
+  // Derive the draft from saved responses; keep reference statements separate from user answers.
+  H.understanding = function (sys, content) {
+    var c = sys.context;
+    if (!c || !Array.isArray(c.clarifications)) return content;
+    var sources = c.sources || [], records = c.clarifications;
+    function sourceFor(fact) { return sources.filter(function (source) { return fact.cite && (source.id === fact.cite.docId || source.docId === fact.cite.docId); })[0]; }
+    var topics = (content.topics || []).map(function (topic) {
+      return Object.assign({}, topic, { clarificationIds: [], pendingAnswers: [], facts: (topic.facts || []).filter(function (fact) {
+        return !fact.clarificationId && !!sourceFor(fact);
+      }) });
+    });
+    var mapping = { 'clarify-goal': 'goal', 'clarify-workflows': 'journeys', 'clarify-sources': 'data', 'clarify-data': 'data', 'clarify-channels': 'channels', 'clarify-handoff': 'handoff', 'clarify-products': 'products', 'clarify-source': 'references', 'clarify-status': 'references' };
+    var added = { products: { title: 'Products in scope', icon: 'briefcase' }, references: { title: 'Source priority & status', icon: 'file-text' } };
+    records.forEach(function (q) {
+      var key = mapping[q.id] || q.id, topic = topics.filter(function (t) { return t.id === key; })[0];
+      if (!topic) { var def = added[key] || { title: q.topic || q.text, icon: 'file-text' }; topic = { id: key, title: def.title, icon: def.icon, facts: [], clarificationIds: [], pendingAnswers: [] }; topics.push(topic); }
+      topic.clarificationIds.push(q.id);
+      if (!H.hasClearAnswer(q)) { topic.pendingAnswers.push({ id: q.id, text: q.text, status: q.status==='answered'&&H.isMissingAnswer(q.answerLabel||q.answer)?'skipped':q.status }); return; }
+      var text = q.answerLabel || q.answer || '';
+      if (q.secondaryAnswerLabel && !H.isUnclearAnswer(q.secondaryAnswerLabel)) text += '\n' + (q.secondary && q.secondary.label || 'Success measures') + ': ' + q.secondaryAnswerLabel;
+      topic.facts.push({ id: 'answer-' + q.id, text: text, clarificationId: q.id, label: q.topic || q.text, by: q.answeredBy || null, at: q.at || null,
+        cite: { kind: 'answer', label: 'Your clarification answer', quote: q.text } });
+    });
+    var excerpts = sources.filter(function (source) { return !source.docId && source.text && source.status === 'read' && !source.unreadable; }).map(function (source) {
+      var text = String(source.text).trim();
+      return { id: 'excerpt-' + source.id, text: text.slice(0, 600) + (text.length > 600 ? '…' : ''), excerpt: true, cite: { docId: source.id, label: source.name, quote: text.slice(0, 600) } };
+    });
+    if (excerpts.length) topics.push({ id: 'uploaded-documents', title: 'Uploaded document excerpts', icon: 'file-text', facts: excerpts, clarificationIds: [], pendingAnswers: [] });
+    var summary = ['clarify-goal', 'clarify-workflows'].map(function (id) {
+      var fact;
+      topics.some(function (topic) { fact = topic.facts.filter(function (f) { return f.clarificationId === id; })[0]; return !!fact; });
+      if (!fact) return '';
+      var text = H.factRecord(sys, fact).value || fact.text;
+      if (H.isUnclearAnswer(text)) return '';
+      return (id === 'clarify-goal' ? 'Goal: ' : 'Workflows: ') + text.slice(0, 240) + (text.length > 240 ? '…' : '');
+    }).filter(Boolean).join('\n');
+    var conflict = content.conflict;
+    if (conflict && ![conflict.a, conflict.b].every(function (cite) { return sources.some(function (source) { return source.id === cite.docId || source.docId === cite.docId; }); })) conflict = null;
+    return Object.assign({}, content, { topics: topics, lead: summary || 'Review the recorded answers and available document evidence below.', conflict: conflict,
+      questions: (content.questions || []).filter(function (q) { return q.type !== 'conflict' || !!conflict; }),
+      understanding: { answered: records.filter(H.hasClearAnswer).length, skipped: records.filter(function (q) { return q.status === 'skipped'||q.status==='answered'&&H.isMissingAnswer(q.answerLabel||q.answer); }).length, version: (c.clarificationVersions || []).slice(-1)[0] || null } });
+  };
   H.applyClarifications = function (sys, content) {
     var setup = (content && content.setup) || {};
     var records = (sys.context && sys.context.clarifications) || [];
-    function rec(id) { return records.filter(function (q) { return q.id === id && q.status === 'answered'; })[0] || null; }
-    function values(record, secondary) { return String(record && (secondary ? record.secondaryAnswer : record.answer) || '').split('|').filter(Boolean); }
+    function rec(id) { return records.filter(function (q) { return q.id === id && H.hasClearAnswer(q); })[0] || null; }
+    function values(record, secondary) { var value = String(record && (secondary ? record.secondaryAnswer : record.answer) || ''); return record && record.freeText && !secondary ? (value ? [value] : []) : value.split('|').filter(Boolean); }
     function labels(record, secondary) {
       var vals = values(record, secondary), opts = secondary ? ((record.secondary || {}).options || []) : (record.options || []);
       return vals.map(function (value) { var op = opts.filter(function (x) { return x.value === value; })[0]; return op ? op.label : value; });
@@ -552,7 +604,7 @@
     H.carryClarifications(sys, content);
   };
   H.carryClarifications = function (sys, content) {
-    function rec(id) { return (sys.context.clarifications || []).filter(function (q) { return q.id === id && q.status === 'answered'; })[0]; }
+    function rec(id) { return (sys.context.clarifications || []).filter(function (q) { return q.id === id && H.hasClearAnswer(q); })[0]; }
     var goalRec = rec('clarify-goal'), workflowRec = rec('clarify-workflows');
     // Match semantic topics, since question IDs differ between regional content sets.
     function carry(panel, from, answer, label) {
@@ -560,7 +612,7 @@
       if (!definition) return;
       var id = definition.id;
       var target = (sys.context.questions || []).filter(function (q) { return q.id === id; })[0];
-      if (!from || !answer || !target || (target.status !== 'pending' && !target.inheritedFrom)) return;
+      if (!from || H.isUnclearAnswer(label || answer) || !target || (target.status !== 'pending' && !target.inheritedFrom)) return;
       Object.assign(target, { status: 'answered', answer: answer, answerLabel: label, at: from.at, inheritedFrom: from.id, custom: true });
     }
     carry('goal', goalRec, goalRec && goalRec.answer, goalRec && goalRec.answerLabel);
@@ -606,9 +658,10 @@
   };
   /* Context Package snapshots are local project records. They contain only recorded values,
    * including null metadata and open responsibilities; no filename-derived versions. */
-  H.packageBasis = function (sys) {
+  H.packageBasis = function (sys, forUnderstanding) {
     var c = sys.context || {}, versions = c.clarificationVersions || [];
     return {
+      understanding: forUnderstanding ? null : c.understandingApproval ? AIAE.util.clone({number:c.understandingApproval.number,by:c.understandingApproval.by,at:c.understandingApproval.at,basis:c.understandingApproval.basis}) : null,
       sources: AIAE.util.clone((c.sources || []).map(function (s) { return {
         id: s.id, docId: s.docId || null, name: s.name, bytes: s.bytes || null, status: s.status,
         unreadable: !!s.unreadable, quarantineReason: s.quarantineReason || null,
@@ -618,22 +671,54 @@
       sourceDetails: AIAE.util.clone(c.sourceDetails || null),
       questionnaire: versions.length ? AIAE.util.clone(versions[versions.length - 1]) : { legacy: true, questions: AIAE.util.clone(c.clarifications || []) },
       gaps: AIAE.util.clone(c.gapDetails || {}), corrections: AIAE.util.clone(c.facts || {}),
-      decisions: AIAE.util.clone(c.questions || []), flow: AIAE.util.clone(sys.flow || []),
+      decisions: AIAE.util.clone((c.questions || []).concat(c.packageQuestions || [])), flow: AIAE.util.clone(sys.flow || []),
       journeys: AIAE.util.clone(sys.journeys || []), leadSources: AIAE.util.clone(sys.leadSources || []), handoff: AIAE.util.clone(sys.handoff || null)
     };
   };
+  H.understandingReviewers = function (sys) {
+    var value = sys.stageApprovers && sys.stageApprovers.context || sys.approvers && sys.approvers.dataOwner;
+    return (Array.isArray(value) ? value : [value]).filter(Boolean);
+  };
+  H.understandingBasis = function (sys, content) {
+    return { inputs: H.packageBasis(sys, true), document: H.understandingDocument(sys, content), sourceText: (sys.context.sources || []).map(function (s) { return { id: s.id, text: s.text || null }; }), reviewers: H.understandingReviewers(sys), summary: content.lead,
+      topics: content.topics.map(function (topic) { return { id: topic.id, title: topic.title, pending: topic.pendingAnswers || [], facts: topic.facts.map(function (fact) { return { id: fact.id, text: H.factRecord(sys, fact).value || fact.text, cite: fact.cite }; }) }; }) };
+  };
+  H.currentUnderstandingApproval = function (sys, content) {
+    var record = sys.context && sys.context.understandingApproval;
+    if (!record || !record.basis) return null;
+    var current = H.understandingBasis(sys, content);
+    if (JSON.stringify(record.basis) === JSON.stringify(current)) return record;
+    // A presentation update does not change the immutable document the user approved.
+    return record.document && ['inputs', 'sourceText', 'reviewers'].every(function (key) {
+      return record.basis[key] !== undefined && JSON.stringify(record.basis[key]) === JSON.stringify(current[key]);
+    }) ? record : null;
+  };
+  H.approveUnderstanding = function (sys, content, actorId) {
+    if (AIAE.preview) return { ok: false, reason: 'The preview cannot approve saved work.' };
+    if (!actorId || AIAE.store && AIAE.store.get().session.userId !== actorId || (!AIAE.prototypeApprovalsOpen && H.understandingReviewers(sys).indexOf(actorId) === -1) || !AIAE.person(actorId)) return { ok: false, reason: 'Only the assigned Context reviewer can approve this understanding.' };
+    if ((sys.context.clarifications || []).some(function (q) { return q.status === 'pending'; })) return { ok: false, reason: 'Save your clarification answers before approval.' };
+    if (!(sys.context.sources || []).length || sys.context.sources.some(function (s) { return s.status !== 'read' && s.status !== 'quarantined' && s.status !== 'unreadable'; })) return { ok: false, reason: 'Finish processing the inputs before approval.' };
+    if (H.currentUnderstandingApproval(sys, content)) return { ok: false, reason: 'This understanding is already approved.' };
+    var record = { number:(sys.context.understandingApprovals||[]).length+1,by: actorId, at: Date.now(), basis: H.understandingBasis(sys, content),document:AIAE.util.clone(H.understandingDocument(sys,content)) };
+    var c = sys.context;
+    c.understandingApprovals = c.understandingApprovals || [];
+    c.understandingApprovals.push(record); c.understandingApproval = record;
+    (c.understandingChangeRequests || []).forEach(function (request) { if (!request.resolvedAt) { request.resolvedAt = record.at; request.resolvedBy = actorId; } });
+    return { ok: true, approval: record };
+  };
   H.packageDraft = function (sys, content) {
-    var c = sys.context || {}, basis = H.packageBasis(sys), sources = basis.sources;
+    var c = sys.context || {}, basis = H.packageBasis(sys), sources = basis.sources,understanding=H.currentUnderstandingApproval(sys,content),brief=understanding&&understanding.document||H.understandingDocument(sys,content);
+    function briefText(ids){return brief.sections.filter(function(section){return ids.indexOf(section.id)>=0;}).map(function(section){return section.title+'\n'+section.paragraphs.concat(section.items.map(function(item){return (item.title?item.title+': ':'')+item.text;}),section.steps.map(function(item,index){return (index+1)+'. '+item.title+': '+item.text;})).join('\n');}).join('\n\n');}
     function sourceFor(f) { return sources.filter(function (s) { return f.cite && (s.id === f.cite.docId || s.docId === f.cite.docId); })[0] || null; }
     function held(s) { return !s || s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; }
     var conflictDef = (content.questions || []).filter(function (q) { return q.type === 'conflict'; })[0];
-    var conflictAnswer = conflictDef && (c.questions || []).filter(function (q) { return q.id === conflictDef.id && q.status === 'answered' && q.answer !== 'ask'; })[0];
+    var conflictAnswer = conflictDef && (c.questions || []).filter(function (q) { return q.id === conflictDef.id && H.hasClearAnswer(q) && q.answer !== 'ask'; })[0];
     var facts = [];
     (content.topics || []).forEach(function (topic) { (topic.facts || []).forEach(function (f) {
-      var src = f.cite && f.cite.docId ? sourceFor(f) : null, correction = (c.facts || {})[f.id] || {};
+      var src = f.cite && f.cite.docId ? sourceFor(f) : null, correction = H.factRecord(sys, f);
       facts.push({ id: f.id, topic: topic.title, original: f.text, current: correction.value || (f.conflict && conflictAnswer && conflictAnswer.answerLabel) || f.text,
         sourceId: src && src.id || null, docId: f.cite && f.cite.docId || null, sourceStatus: src ? src.status : 'not supplied',
-        available: f.cite && f.cite.docId ? !held(src) : false, assumption: !f.cite || !f.cite.docId,
+        available: f.clarificationId ? true : f.cite && f.cite.docId ? !held(src) : false, assumption: f.clarificationId ? brief.assumptions.some(function(item){return item.id===f.clarificationId;}) : (!f.cite || !f.cite.docId), clarificationId: f.clarificationId || null,
         gap: !!f.gap, conflict: !!f.conflict, correction: correction.value ? AIAE.util.clone(correction) : null });
     }); });
     var unknowns = [];
@@ -641,36 +726,37 @@
       if (q.status === 'skipped') unknowns.push({ id: q.id, text: q.text, ownerId: q.unknown && q.unknown.ownerId || null, action: q.unknown && q.unknown.action || null, sourceRef: q.sourceRef || null });
       if (q.secondaryUnknown) unknowns.push({ id: q.id + '-secondary', text: (q.secondary && q.secondary.label || 'Success measure') + ' · ' + q.text, ownerId: q.secondaryUnknown.ownerId || null, action: q.secondaryUnknown.action || null, sourceRef: q.sourceRef || null });
     });
+    brief.assumptions.forEach(function(item){if(!unknowns.some(function(row){return row.id===item.id;}))unknowns.push({id:item.id,text:item.label+' — '+item.reason,workingBasis:item.workingBasis,ownerId:null,action:null});});
     var pendingDecisions = conflictDef && !conflictAnswer ? [content.conflict && content.conflict.title || 'Conflicting sources need a decision'] : [];
     var usefulSources = sources.filter(function (s) { return !held(s); });
     var allIds = usefulSources.map(function (s) { return s.id; });
     function factIds(topicPattern) { return facts.filter(function (f) { return f.available && topicPattern.test(f.topic); }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }); }
     var answerIds = (c.clarifications || []).map(function (q) { return q.sourceRef && q.sourceRef.kind === 'file' ? q.sourceRef.id : null; }).filter(function (id, i, list) { return id && allIds.indexOf(id) !== -1 && list.indexOf(id) === i; });
-    var assumptionsDef = (content.package || []).filter(function (d) { return d.id === 'art-assumptions'; })[0];
-    var assumptionText = assumptionsDef ? (assumptionsDef.sections || []).map(function (s) { return s.title + ': ' + (s.bullets || []).join('; '); }).join('\n') : 'Not recorded';
+    var assumptionText = brief.assumptions.length?brief.assumptions.map(function(item){return item.label+': '+item.workingBasis+' Needs confirmation: '+item.impact;}).join('\n'):'No assumptions are required from the recorded clarification answers.';
     var flow = AIAE.util.clone(sys.flow || []);
     var journeys = (sys.journeys || []).map(function (x) { return typeof x === 'string' ? x : x.label; }).filter(Boolean);
     var leadSources = (sys.leadSources || []).map(function (x) { return x.system || x.label; }).filter(Boolean);
     var handoff = sys.handoff && (sys.handoff.destination || sys.handoff.label) || null;
     var controls = facts.filter(function (f) { return f.available && /Consent|contact rules/i.test(f.topic); }).map(function (f) { return f.current; });
     var areas = [
-      { key: 'summary', title: 'Context summary', text: content.lead || sys.description || 'Not recorded', sourceIds: facts.filter(function (f) { return f.available; }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }) },
+      { key: 'summary', title: 'Context summary', text: briefText(['overview','goal','users','scope']) || content.lead || sys.description || 'Not recorded', sourceIds: facts.filter(function (f) { return f.available; }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }) },
       { key: 'source-register', title: 'Source register', text: 'Recorded source metadata and readiness are listed below.', sourceIds: allIds },
-      { key: 'lead-journey', title: 'Lead journey map', text: journeys.length ? journeys.join('; ') : 'Not recorded', sourceIds: factIds(/Journeys|Handoff/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
+      { key: 'lead-journey', title: 'Lead journey map', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys|Handoff/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
       { key: 'assumptions', title: 'Assumptions, dependencies and exclusions', text: assumptionText, sourceIds: factIds(/Consent|Data sources/i) },
-      { key: 'workflows', title: 'Workflows', text: journeys.length ? journeys.join('; ') : 'Not recorded', sourceIds: factIds(/Journeys/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
-      { key: 'agents', title: 'Agents', text: 'Not recorded', sourceIds: [] },
-      { key: 'rules', title: 'Rules', text: facts.filter(function (f) { return f.available && /Consent|Journeys|Handoff/i.test(f.topic); }).map(function (f) { return f.current; }).join('\n') || 'Not recorded', sourceIds: factIds(/Consent|Journeys|Handoff/i) },
-      { key: 'controls', title: 'Controls', text: controls.join('\n') || 'Not recorded', sourceIds: factIds(/Consent|contact rules/i) },
-      { key: 'integrations', title: 'Integrations', text: leadSources.concat(handoff ? [handoff] : []).join('; ') || 'Not recorded', sourceIds: answerIds },
-      { key: 'implementation', title: 'Implementation approach', text: 'Not recorded', sourceIds: [] }
+      { key: 'workflows', title: 'Workflows', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
+      { key: 'agents', title: 'Agents', text: 'Delivery roles and technical orchestration will be refined in Solution Design; the approved understanding defines the business workflow.', sourceIds: [] },
+      { key: 'rules', title: 'Rules', text: briefText(['consent','handoff','review-decisions']) || 'Not recorded', sourceIds: factIds(/Consent|Journeys|Handoff/i) },
+      { key: 'controls', title: 'Controls', text: briefText(['consent','channels']) || 'Not recorded', sourceIds: factIds(/Consent|contact rules/i) },
+      { key: 'integrations', title: 'Integrations', text: briefText(['data','handoff']) || 'Not recorded', sourceIds: answerIds },
+      { key: 'implementation', title: 'Implementation approach', text: briefText(['tests']) || 'Not recorded', sourceIds: [] }
     ].map(function (area) { area.pending = area.text === 'Not recorded' ? { ownerId: null, action: null } : null; return area; });
     return { projectId: sys.id, number: 0, at: null, by: null, status: 'draft', areas: areas,
       sources: sources, sourceDetails: basis.sourceDetails, questionnaire: basis.questionnaire, gaps: basis.gaps,
       corrections: basis.corrections, facts: facts, flow: flow, unknowns: unknowns, pendingDecisions: pendingDecisions,
-      basis: basis, approval: null };
+      basis: basis, understandingVersion:understanding&&understanding.number||null,understanding:understanding?AIAE.util.clone({number:understanding.number,by:understanding.by,at:understanding.at,document:understanding.document}):null, approval: null };
   };
   H.savePackageVersion = function (sys, version) {
+    if(!AIAE.preview){var content=AIAE.content(sys,'context'),approved=H.currentUnderstandingApproval(sys,content);if(!approved||version.understandingVersion!==approved.number||JSON.stringify(version.basis)!==JSON.stringify(H.packageBasis(sys)))return null;}
     var c = sys.context, list = c.packageVersions || (c.packageVersions = []);
     var next = list.length ? list[list.length - 1].number + 1 : 1;
     var saved = AIAE.util.clone(version);
@@ -687,14 +773,16 @@
     var people = Object.keys(AIAE.registry.people || {}).map(function (id) { return AIAE.registry.people[id]; }).filter(function (p) { return p.market === sys.market || p.roles && p.roles[sys.workspaceId]; });
     function owner(id) { return people.some(function (p) { return p.id === id; }); }
     function held(s) { return !s || s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; }
+    if(!AIAE.preview&&!H.currentUnderstandingApproval(sys,content))reasons.push('Approve the current overall understanding before preparing or approving its Context Package.');
     if (sources.some(held)) reasons.push('Held or unreadable inputs need review, removal or replacement.');
     if ((content.topics || []).some(function (topic) { return (topic.facts || []).some(function (f) { return f.cite && f.cite.docId && held(sources.filter(function (s) { return s.id === f.cite.docId || s.docId === f.cite.docId; })[0]); }); })) reasons.push('Unavailable cited evidence needs review or replacement.');
+    if (AIAE.prototypeApprovalsOpen) return reasons;
     var reviewed = sources.map(function (s) { return { id: s.id, docId: s.docId || null, name: s.name, bytes: s.bytes || null, status: s.status, unreadable: !!s.unreadable, quarantineReason: s.quarantineReason || null, version: s.version || null, ownerId: s.ownerId || null, permittedUse: s.permittedUse || null, metadataPending: s.metadataPending ? { ownerId: s.metadataPending.ownerId || null, action: s.metadataPending.action || null } : null }; });
     if (!c.sourceDetails || !Array.isArray(c.sourceDetails.sources) || JSON.stringify(c.sourceDetails.sources) !== JSON.stringify(reviewed) || sources.some(function (s) { return (!s.version || !owner(s.ownerId) || !s.permittedUse) && !(s.metadataPending && owner(s.metadataPending.ownerId) && s.metadataPending.action); })) reasons.push('Source details need a current review and responsibility for missing metadata.');
     if (sources.some(function (s) { return !s.permittedUse; })) reasons.push('Permitted use must be recorded for every source before drafting.');
     if ((c.clarifications || []).some(function (q) { return q.status === 'skipped' && (!q.unknown || !owner(q.unknown.ownerId) || !q.unknown.action) || q.secondaryUnknown && (!owner(q.secondaryUnknown.ownerId) || !q.secondaryUnknown.action); })) reasons.push('Questionnaire unknowns need an Input owner and Next action.');
     var conflictDef = (content.questions || []).filter(function (q) { return q.type === 'conflict'; })[0];
-    var rec = conflictDef && (c.questions || []).filter(function (q) { return q.id === conflictDef.id && q.status === 'answered' && q.answer !== 'ask'; })[0];
+    var rec = conflictDef && (c.questions || []).filter(function (q) { return q.id === conflictDef.id && H.hasClearAnswer(q) && q.answer !== 'ask'; })[0];
     (content.topics || []).forEach(function (topic) { (topic.facts || []).forEach(function (f) {
       var gap = (c.gapDetails || {})[f.id];
       if ((f.gap || f.conflict && !rec) && (!gap || !owner(gap.ownerId) || !gap.action) && reasons.indexOf('Topic gaps and decisions need an accountable person and Next action.') === -1) reasons.push('Topic gaps and decisions need an accountable person and Next action.');
@@ -802,7 +890,7 @@
         steps.push({ id: 'read:' + s.id, label: (s.status === 'quarantined' ? 'Quarantined ' + s.name + ' — text kept as data, not instructions' : 'Reading ' + s.name + ' — ' + (s.unreadable ? 'couldn\'t read' : s.factsFound + ' facts')), ms: s.status === 'quarantined' ? 700 : 1100, detail: s.status === 'quarantined' ? (s.quarantineReason || 'Kept out of the understanding until the Security Owner reviews it') : (f ? f.steps : 'Reading text') });
       });
       steps.push({ id: 'cite', label: 'Linking every fact to its source passage', ms: 900, detail: '' });
-      steps.push({ id: 'coverage', label: 'Checking coverage against the lead management system checklist', ms: 900, detail: '' });
+      steps.push({ id: 'coverage', label: 'Checking coverage against the lead management checklist', ms: 900, detail: '' });
       steps.push({ id: 'conflicts', label: 'Comparing sources — ' + (metrics(sys).conflicts || 1) + ' conflict found', ms: 800, detail: '' });
       steps.push({ id: 'needs', label: 'Listing what I still need from you', ms: 700, detail: '' });
       return steps;
@@ -825,6 +913,8 @@
   });
   AIAE.defineJob('context.package', {
     agent: 'discovery', title: 'Drafting the context package',
+    canStart:function(sys){return !AIAE.preview&&!!H.currentUnderstandingApproval(sys,AIAE.content(sys,'context'));},
+    signature:function(sys){return JSON.stringify(H.packageBasis(sys));},
     steps: function (sys, content) {
       return content.package.map(function (d) { return { id: d.id, label: 'Drafting the ' + d.title.toLowerCase() + '…', ms: 900, detail: d.purpose }; });
     },
@@ -834,7 +924,7 @@
       L().upsertArtifact(sys, { id: d.id, kind: d.kind, title: d.title, stage: 'context', version: 1, status: 'draft', href: H.artifactHref(sys, d.id), builtFrom: d.builtFrom.slice() });
     },
     complete: function (sys, content) {
-      var blocked = H.packageReadiness(sys, content);
+      var blocked = H.currentUnderstandingApproval(sys,content)?[]:['Approve the current overall understanding before drafting the Context Package.'];
       if (blocked.length) { sys.context.packageDraftHold = blocked; return; }
       H.upsertPackage(sys, content, 'draft', Date.now(), false);
       sys.context.packageDraftHold = null;

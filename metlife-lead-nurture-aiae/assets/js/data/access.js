@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/access.js. v2.2 design governance (stages 04a · 04b · 04c · 06b · 06c). Registration helpers only, no DOM.
+/* AIAE Lead Management — data/access.js. v2.2 design governance (stages 04a · 04b · 04c · 06b · 06c). Registration helpers only, no DOM.
  *   - Access register (04a): every tool and service access the system needs, by owner and the gate that first uses it. Statuses are
  *     not-requested · requested · verified-grant · blocked. AIAE has no connection to MetLife support.
  *   - Registration + SAD + ARB (04c): EAI/DPC and RUBI, RUAI/PRA decisions, the versioned SAD and the ARB approval record (gate `arb`).
@@ -35,7 +35,7 @@
   ];
   /* AIAE prepares text only. MetLife IT submits and follows up with support outside AIAE. */
   var MANUAL_REQUESTS = [
-    { id: 'source', title: 'Source and repository baseline', when: 'During intake and context review (00a / 01c)', needed: 'Before AIAE reads the approved source baseline', owner: 'MetLife IT / Repository Owner', route: 'MetLife source and repository support', access: ['repo'], content: 'Grant scoped read access to the approved lead management system source repositories and write access only to the AIAE working branch. Provide the repository URL, branch, approved source inventory, named identity, scope and expiry. Do not grant main-branch write or production access.' },
+    { id: 'source', title: 'Source and repository baseline', when: 'During intake and context review (00a / 01c)', needed: 'Before AIAE reads the approved source baseline', owner: 'MetLife IT / Repository Owner', route: 'MetLife source and repository support', access: ['repo'], content: 'Grant scoped read access to the approved lead management source repositories and write access only to the AIAE working branch. Provide the repository URL, branch, approved source inventory, named identity, scope and expiry. Do not grant main-branch write or production access.' },
     { id: 'tools', title: 'Engineering tools and pipeline', when: 'Specify after architecture acceptance (04 / 04a)', needed: 'Before the linked build, scan or preview task (06)', owner: 'MetLife IT / DevSecOps', route: 'MetLife DevSecOps support', access: ['pipeline', 'sonar', 'veracode', 'containerscan', 'jfrog'], content: 'Grant this POC scoped approved runner and pipeline, SonarQube, Veracode, container scan and JFrog profiles. Identify the named service identity, approved quality profiles, permitted repository and branch, evidence of grants and expiry. No production deployment.' },
     { id: 'dev', title: 'India dev runtime, registry and network', when: 'Specify after architecture acceptance (04 / 04a)', needed: 'Before deployed preview build (06b)', owner: 'MetLife IT / Cloud and Network', route: 'MetLife cloud and network support', access: ['acr', 'cloud', 'network'], content: 'Provide approved India dev AKS or ACA capacity, scoped ACR push/pull and private network/DNS route for this POC preview. Supply approved environment, endpoint, named identity, scope, expiry and grant evidence. New capacity requires the recorded ARB and Cloud/IT approval. No SIT, UAT or production access for AIAE.' },
     { id: 'reviewers', title: 'Preview reviewer group', when: 'After reviewer names and preview architecture are approved', needed: 'Before MetLife reviews the deployed preview (06c)', owner: 'MetLife IT / Identity Owner', route: 'MetLife identity support', access: ['reviewers'], content: 'Create or grant the Entra group for named MetLife business reviewers of this POC preview only. Confirm group, reviewer list, preview URL scope, grant evidence and expiry.' },
@@ -303,8 +303,7 @@
   AIAE.defineStageView('design', function (sys) {
     var g = sys && sys.gates;
     if (!g) return null;
-    if (g.design && g.design.status === 'approved' && g.arb && g.arb.status !== 'approved') return 'governance';
-    if (g.plan && g.plan.status === 'approved' && g.preview && g.preview.status !== 'approved') return 'preview';
+    if (g.design && g.design.status === 'approved') return 'architecture';
     return null;
   });
 

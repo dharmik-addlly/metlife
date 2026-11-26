@@ -1,0 +1,281 @@
+"""Run real persisted task gates and resume handling without a live provider."""
+
+from unittest.mock import AsyncMock, patch
+from uuid import UUID, uuid4
+
+from core.v1.services.build.schemas import BuildReview
+from core.v1.services.build.task_scope import TaskBuildScope
+from core.v1.services.build.validation import files_hash
+from core.v1.services.github.task_delivery import qualified_task_build
+from core.v1.services.planning.schemas import PlanningBundle
+from tests.agent_stream_results import _agent_result
+from tests.test_github_build_delivery import GitHubDeliveryCase
+from utils.v1.errors import ConflictError
+
+
+class TaskBuildLifecycleTests(GitHubDeliveryCase):
+    async def test_failed_task_retry_preserves_user_feedback_before_generation(self):
+        from sqlalchemy import select
+
+        from model.database.v1 import Message
+
+        self.output.status = "checks_failed"
+        self.output.checks[-1].exit_code = 1
+        feedback = "Improve the approved architecture and visible product states."
+        result = await self._stream({"action": "start_build", "comment": feedback})
+        self.assertIn("workflow_failed", result.text)
+        comment = await self.session.scalar(
+            select(Message).where(Message.body == feedback)
+        )
+        self.assertIsNotNone(comment)
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.settings.AIAE_BUILD_TASK_EXECUTION_ENABLED = True
+        self.generated = []
+        self.settings_git.GITHUB_AUTO_DELIVERY = True
+        self.sid = self.system.id
+
+        async def draft(
+            provider, evidence, settings, progress, *, task_scope: TaskBuildScope
+        ):
+            plan = PlanningBundle.model_validate_json(
+                next(
+                    row.source.content
+                    for row in evidence.additional
+                    if row.source.category == "implementation_plan"
+                )
+            )
+            _, metadata = task_scope.constrain(plan, {"TC-001"})
+            result = self.output.model_copy(deep=True)
+            result.task_execution = metadata
+            if metadata.mode == "revision":
+                result.project.files[2].content += "\nCorrected setup instructions.\n"
+            result.workspace_key = uuid4().hex
+            result.checks[-1].executed_test_ids = ["TC-001"]
+            result.checks[-1].project_sha256 = files_hash(result.project.files)
+            result.checks[-1].verification_sha256 = files_hash(
+                result.verification.files
+            )
+            result.reviews = [
+                BuildReview(
+                    attempt=0,
+                    project_sha256=files_hash(result.project.files),
+                    assessment=dict(summary="Reviewed task", verdict="ready"),
+                )
+            ]
+            self.output = result
+            self.generated.append(metadata)
+            return _agent_result(result, "t")
+
+        self.task_draft = AsyncMock(side_effect=draft)
+        self.patches = [
+            patch(
+                "core.v1.services.build.task_generation.bound_source",
+                new_callable=AsyncMock,
+                return_value=[],
+            ),
+            patch(
+                "core.v1.services.build.task_generation.GitHubConfig",
+                return_value=self.settings_git,
+            ),
+            patch(
+                "core.v1.services.build.task_generation.draft_build", self.task_draft
+            ),
+        ]
+        for item in self.patches:
+            item.start()
+        self.addAsyncCleanup(self.stop_patches)
+
+    async def stop_patches(self):
+        for item in reversed(self.patches):
+            item.stop()
+
+    async def test_failed_task_is_saved_and_blocks_git_and_final_build(self):
+        self.output.status = "checks_failed"
+        self.output.checks[-1].exit_code = 1
+        with patch(
+            "core.v1.services.build.task_generation.deliver_build",
+            new_callable=AsyncMock,
+        ) as publish:
+            response = await self._stream({"action": "start_build"})
+            self.assertIn("workflow_failed", response.text)
+            publish.assert_not_awaited()
+        tasks = await self.client.get(f"/systems/{self.sid}/build-tasks")
+        self.assertEqual(tasks.status_code, 200, tasks.text)
+        rows = tasks.json()
+        self.assertEqual(len(rows), 1, rows)
+        task_id = rows[0]["artifact_id"]
+        partial = await self.client.get(f"/systems/{self.sid}/build-tasks/{task_id}")
+        self.assertEqual(partial.json()["status"], "checks_failed")
+        wrong = await self.client.get(f"/systems/{self.sid}/builds/{task_id}")
+        self.assertEqual(wrong.status_code, 404)
+        with self.assertRaises(ConflictError):
+            await qualified_task_build(
+                self.session,
+                self.principal,
+                self.system.id,
+                UUID(task_id),
+                self.storage,
+            )
+
+    async def test_task_merges_before_final_approval_and_retry_reuses_exact_source(
+        self,
+    ):
+        self.settings_git.GITHUB_AUTO_DELIVERY = True
+
+        async def publish(project, *args, **kwargs):
+            self.assertIn("feat(task-001):", kwargs["commit_text"])
+            self.expected_branch = args[1]
+            return dict(
+                base_sha="b" * 40,
+                head_sha="c" * 40,
+                source_sha256=files_hash(project.files),
+                source_policy_passed=True,
+                other_refs_unchanged=True,
+            )
+
+        with (
+            patch(
+                "core.v1.services.build.task_generation.GitHubClient",
+                return_value=self.git_client,
+            ),
+            patch(
+                "core.v1.services.github.delivery.publish_snapshot",
+                new_callable=AsyncMock,
+                side_effect=publish,
+            ) as pushed,
+        ):
+            response = await self._stream({"action": "start_build"})
+            self.assertNotIn("workflow_failed", response.text, response.text)
+            final_id = self._event_data(response, "build_completed")[
+                "build_artifact_id"
+            ]
+            self.assertEqual(self.task_draft.await_count, 1)
+            self.assertEqual(pushed.await_count, 1)
+            bundle = await self.client.get(f"/systems/{self.sid}/builds/{final_id}")
+            final = bundle.json()
+            self.assertIsNone(final["task_execution"])
+            self.assertEqual(final["task_results"][0]["status"], "merged")
+            task_id = final["task_results"][0]["artifact_id"]
+            self.assertNotEqual(final_id, task_id)
+            repeated = await self._stream({"action": "start_build"})
+            self.assertNotIn("workflow_failed", repeated.text)
+            self.assertEqual(self.task_draft.await_count, 1)
+            self.assertEqual(pushed.await_count, 1)
+        await self.add_build_input("implementation_plan", "A changed approved plan")
+        await self.session.commit()
+        with self.assertRaises(ConflictError):
+            await qualified_task_build(
+                self.session,
+                self.principal,
+                self.system.id,
+                UUID(task_id),
+                self.storage,
+            )
+
+    async def test_missing_git_connection_policy_fails_before_generation(self):
+        self.settings_git.GITHUB_AUTO_DELIVERY = False
+        self.settings.AIAE_BUILD_TASK_DELIVERY_REQUIRED = True
+        response = await self._stream({"action": "start_build"})
+        self.assertIn("workflow_failed", response.text)
+        self.task_draft.assert_not_awaited()
+
+    async def test_review_feedback_creates_fix_pr_and_handover_retains_task_evidence(
+        self,
+    ):
+        from io import BytesIO
+        from types import SimpleNamespace
+        from zipfile import ZipFile
+
+        from core.v1.services.build.handover import handover_zip
+        from core.v1.services.github.delivery import deliver_build
+
+        count = 0
+
+        async def publish(project, *args, **kwargs):
+            nonlocal count
+            count += 1
+            self.expected_branch = args[1]
+            self.pull_head = ("c" if count == 1 else "f") * 40
+            self.next_merge_sha = ("d" if count == 1 else "e") * 40
+            if count == 2:
+                self.assertTrue(kwargs["commit_text"].startswith("fix(task-001):"))
+            return dict(
+                base_sha=args[3],
+                head_sha=self.pull_head,
+                source_sha256=files_hash(project.files),
+                source_policy_passed=True,
+                other_refs_unchanged=True,
+            )
+
+        with (
+            patch(
+                "core.v1.services.build.task_generation.GitHubClient",
+                return_value=self.git_client,
+            ),
+            patch(
+                "core.v1.services.github.delivery.publish_snapshot",
+                new_callable=AsyncMock,
+                side_effect=publish,
+            ) as pushed,
+            patch(
+                "core.v1.services.build.task_generation.revision_selection",
+                new_callable=AsyncMock,
+                return_value=SimpleNamespace(task_ids=["TASK-001"]),
+            ),
+        ):
+            _, original_id = await self.start_build()
+            rejected = await self._stream(
+                dict(
+                    action="decide_build",
+                    artifact_id=original_id,
+                    decision="request_changes",
+                    comment="Correct setup instructions while preserving behavior.",
+                )
+            )
+            self.assertNotIn("workflow_failed", rejected.text, rejected.text)
+            revised = await self._stream(dict(action="revise_build"))
+            self.assertNotIn("workflow_failed", revised.text, revised.text)
+            revised_id = self._event_data(revised, "build_completed")[
+                "build_artifact_id"
+            ]
+            result = await self.client.get(f"/systems/{self.sid}/builds/{revised_id}")
+            results = result.json()["task_results"]
+            self.assertEqual(len(results), 2)
+            self.assertNotEqual(
+                results[0]["source_sha256"], results[1]["source_sha256"]
+            )
+            self.assertEqual(pushed.await_count, 2)
+            for _ in range(2):
+                approved = await self._stream(
+                    dict(
+                        action="decide_build",
+                        artifact_id=revised_id,
+                        decision="approve",
+                    )
+                )
+                self.assertNotIn("workflow_failed", approved.text, approved.text)
+            receipt = await deliver_build(
+                self.session,
+                self.principal,
+                self.sid,
+                UUID(revised_id),
+                self.storage,
+                self.git_client,
+                uuid4(),
+            )
+            self.assertEqual(receipt["delivery_mode"], "taskwise")
+            self.assertEqual(len(receipt["task_receipts"]), 2)
+            self.assertEqual(pushed.await_count, 2)
+            raw = await handover_zip(
+                self.session, self.principal, self.sid, UUID(revised_id), self.storage
+            )
+            with ZipFile(BytesIO(raw)) as pack:
+                self.assertIn(
+                    "qa/tasks/TASK-001/"
+                    + results[0]["artifact_id"]
+                    + "/build-evidence.json",
+                    pack.namelist(),
+                )
+                self.assertIn("uat-sheet.csv", pack.namelist())

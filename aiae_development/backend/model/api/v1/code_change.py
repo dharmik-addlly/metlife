@@ -10,6 +10,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from config.v1.code_change_config import CodeChangeConfig
+from model.api.v1.code_edit import CodeEdit as CodeEdit
+from model.api.v1.code_edit import CodeEditProposal as CodeEditProposal
+
 
 class CodeRunCreate(BaseModel):
     """Define the data and behavior for code run create."""
@@ -29,13 +33,13 @@ class CodeRunCreate(BaseModel):
         if len(self.allowed_paths) != len(set(self.allowed_paths)):
             raise ValueError("Allowed paths must be unique.")
         permitted = {
-            ("git", "diff", "--check"),
-            ("python", "-m", "compileall", "-q", "."),
-            ("uv", "run", "python", "-m", "unittest", "discover", "-s", "tests"),
-            ("npm", "run", "build", "--offline"),
+            tuple(profile.argv)
+            for profile in CodeChangeConfig().AIAE_CODE_CHECK_PROFILES.values()
         }
         if any(tuple(command) not in permitted for command in self.check_commands):
-            raise ValueError("Check commands must match an approved local profile.")
+            raise ValueError(
+                "Check commands must match an operator-provisioned profile."
+            )
         return self
 
 
@@ -49,26 +53,7 @@ class CodePlan(BaseModel):
     files: list[str] = Field(min_length=1, max_length=30)
     checks: list[str] = Field(default_factory=list, max_length=12)
     risks: list[str] = Field(default_factory=list, max_length=12)
-
-
-class CodeEdit(BaseModel):
-    """Define the data and behavior for code edit."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    path: str
-    expected_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    old_text: str = Field(min_length=1)
-    new_text: str
-
-
-class CodeEditProposal(BaseModel):
-    """Define the data and behavior for code edit proposal."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    rationale: str = Field(min_length=1, max_length=4000)
-    edits: list[CodeEdit] = Field(min_length=1, max_length=12)
+    verification_profile_ids: list[str] = Field(default_factory=list, max_length=8)
 
 
 class CodeBuildAssessment(BaseModel):
@@ -102,6 +87,13 @@ class CodeReviewAssessment(BaseModel):
     verdict: Literal["ready", "needs_attention"]
     findings: list[CodeReviewFinding] = Field(default_factory=list, max_length=12)
     limitations: list[str] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def reconcile_verdict(self) -> CodeReviewAssessment:
+        """Prevent a ready verdict from contradicting a material review finding."""
+        if any(finding.severity in {"high", "medium"} for finding in self.findings):
+            self.verdict = "needs_attention"
+        return self
 
 
 class CodeReviewDecision(BaseModel):

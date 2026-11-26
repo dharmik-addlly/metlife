@@ -105,6 +105,7 @@ class RequirementsPersistence:
                 "html_prototype",
                 "implementation_plan",
                 "build_candidate",
+                "task_build_candidate",
             }:
                 latest = await latest_artifact_object(
                     session, system_id, evidence.system_version_id, artifact_kind

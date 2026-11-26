@@ -6,15 +6,22 @@ failed runs stop for revision, and approved candidates advance to the Test stage
 
 from uuid import UUID
 
+import httpx
 from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
+from sqlalchemy import select
 
+from config.v1.github_config import GitHubConfig
+from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.nodes.build import build_agent
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.github.delivery import deliver_build
 from core.v1.services.requirements import RequirementsDecisionService
 from model.api.v1.requirements import RequirementsDecisionRequest
+from model.database.v1 import GitHubConnection
 from utils.v1.enum import ApprovalStatus
+from utils.v1.errors import DomainError
 
 
 async def build_decision_gate(
@@ -57,11 +64,55 @@ def attach_build_workflow(builder: StateGraph) -> None:
     """Stop failed checks; pause passed candidates for all required reviewers."""
     builder.add_node("build_agent", build_agent)
     builder.add_node("build_decision_gate", build_decision_gate)
+    builder.add_node("build_delivery", build_delivery)
     for name in ("build_agent", "build_decision_gate"):
         builder.add_conditional_edges(
             name,
             lambda state: (
-                "review" if state["phase"] == "waiting_for_build_approval" else "end"
+                "review"
+                if state["phase"] == "waiting_for_build_approval"
+                else "delivery"
+                if state["phase"] == "completed"
+                else "end"
             ),
-            {"review": "build_decision_gate", "end": END},
+            {"review": "build_decision_gate", "delivery": "build_delivery", "end": END},
         )
+    builder.add_edge("build_delivery", END)
+
+
+async def build_delivery(
+    state: ContextAgentState,
+    runtime: Runtime[AgentRuntimeContext],
+) -> dict[str, object]:
+    """Optionally deliver the approved exact build; preserve a resumable status."""
+    context = runtime.context
+    settings = GitHubConfig()
+    if not settings.GITHUB_AUTO_DELIVERY:
+        return {"github_delivery_status": "disabled"}
+    sid = UUID(state["system_id"])
+    connected = await context.session.scalar(
+        select(GitHubConnection).where(
+            GitHubConnection.system_id == sid,
+            GitHubConnection.status == "connected",
+        )
+    )
+    if connected is None:
+        return {"github_delivery_status": "not_connected"}
+    try:
+        async with httpx.AsyncClient(
+            timeout=settings.GITHUB_HTTP_TIMEOUT_SECONDS
+        ) as http:
+            data = await deliver_build(
+                context.session,
+                context.principal,
+                sid,
+                UUID(state["build_artifact_id"]),
+                context.storage,
+                GitHubClient(settings, http),
+                context.correlation_id,
+            )
+        context.results.set("build_delivery", data)
+        return {"github_delivery_status": data["status"]}
+    except DomainError:
+        await context.session.rollback()
+        return {"github_delivery_status": "blocked"}

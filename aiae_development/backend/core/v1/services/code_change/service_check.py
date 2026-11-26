@@ -5,9 +5,7 @@ code candidate. Results are persisted as evidence and returned through the share
 run response.
 """
 
-import asyncio
 import hashlib
-import os
 import shlex
 import time
 from datetime import UTC, datetime
@@ -16,8 +14,11 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.code_change_config import CodeChangeConfig
+from core.v1.services.code_change.check_execution import execute_check
+from core.v1.services.code_change.edit_authority import require_edit_authority
 from core.v1.services.code_change.repository import LocalRepository
 from core.v1.services.code_change.service_core import _response
+from core.v1.services.code_change.verification import approved_profiles
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import (
     CodeRunResponse,
@@ -41,7 +42,7 @@ class _CodeChangeCheck:
         correlation_id: UUID,
     ) -> CodeRunResponse:
         """Run the required checks for code change check."""
-        if not CodeChangeConfig().AIAE_CODE_LOCAL_CHECKS_ENABLED:
+        if not CodeChangeConfig().AIAE_CODE_CHECKS_ENABLED:
             raise ConflictError("Local code checks are disabled on this server.")
         run = await cls._load(session, principal, system_id, run_id, lock=True)
         if run.state != "edits_ready":
@@ -55,61 +56,31 @@ class _CodeChangeCheck:
         paths, _ = await LocalRepository.diff(worktree, run.allowed_paths)
         if not paths:
             raise ConflictError("No changed files to check.")
-        commands = run.check_commands or [["git", "diff", "--check"]]
+        await require_edit_authority(cls, session, principal, run)
+        profiles = await approved_profiles(session, run)
         failures = 0
-        for argv in commands:
+        reports = repo.workspace_root / ".check-reports" / str(run.id) / uuid4().hex
+        for profile in profiles:
             started_at = datetime.now(UTC)
             start = time.monotonic()
-            try:
-                process = await asyncio.create_subprocess_exec(
-                    *argv,
-                    cwd=worktree,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                    env={
-                        **os.environ,
-                        "CI": "true",
-                        "NO_COLOR": "1",
-                        "GIT_TERMINAL_PROMPT": "0",
-                        "npm_config_offline": "true",
-                    },
-                )
-            except OSError as error:
-                process = None
-                stdout, stderr = b"", str(error).encode()
-                status = "not_run"
-            else:
-                try:
-                    stdout, stderr = await asyncio.wait_for(
-                        process.communicate(), timeout=120
-                    )
-                    status = "passed" if process.returncode == 0 else "failed"
-                except TimeoutError:
-                    process.kill()
-                    stdout, stderr = await process.communicate()
-                    status = "timeout"
-                except BaseException:
-                    if process.returncode is None:
-                        process.kill()
-                        await process.communicate()
-                    raise
-            details = {
-                "argv": argv,
-                "duration_ms": round((time.monotonic() - start) * 1000),
-                "stdout": stdout[:6000].decode(errors="replace"),
-                "stderr": stderr[:6000].decode(errors="replace"),
-                "output_truncated": len(stdout) > 6000 or len(stderr) > 6000,
-                "changed_paths": paths,
-            }
+            details = await execute_check(
+                profile, worktree, reports / f"{uuid4().hex}.xml"
+            )
+            status = details.pop("status")
+            exit_code = details.pop("exit_code")
+            details.update(
+                duration_ms=round((time.monotonic() - start) * 1000),
+                changed_paths=paths,
+            )
             check_id = uuid4()
             session.add(
                 CodeCheckResult(
                     id=check_id,
                     run_id=run.id,
                     sequence=run.event_sequence + 1,
-                    check_profile="local_allowlist_v1",
-                    command_text=shlex.join(argv),
-                    exit_code=process.returncode if process else None,
+                    check_profile="project_verification_v2",
+                    command_text=shlex.join(details["argv"]),
+                    exit_code=exit_code,
                     status=status,
                     started_at=started_at,
                     completed_at=datetime.now(UTC),
@@ -143,13 +114,14 @@ class _CodeChangeCheck:
             await session.commit()
             await session.refresh(run)
             return _response(run)
+        await require_edit_authority(cls, session, principal, run, lock=True)
         cls._set_state(run, "review_ready" if failures == 0 else "repair_ready")
         cls._event(
             session,
             run,
             "ReviewPackageReady" if not failures else "RepairRequired",
             {
-                "check_count": len(commands),
+                "check_count": len(profiles),
                 "failure_count": failures,
                 "changed_paths": final_paths,
                 "diff_sha256": hashlib.sha256(final_diff.encode()).hexdigest(),

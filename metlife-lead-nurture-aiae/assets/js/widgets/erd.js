@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/erd.js. Owner: package B3.
+/* AIAE Lead Management — widgets/erd.js. Owner: package B3.
  * Entity-relationship diagram for the data model (design_visual_system.md §4e) on the shared diagram engine.
  *
  *   var e = AIAE.widgets.erd.render(el, entities, opts)
@@ -21,7 +21,7 @@
   function icon(n, o) { return ui().icon ? ui().icon(n, o) : raw(''); }
   function toArr(x) { return x === undefined || x === null ? [] : (Array.isArray(x) ? x : [x]); }
   function n1(v) { return Math.round(v * 10) / 10; }
-  var G = { cardW: 264, gapMin: 64, gapMax: 180, margin: 16, top: 20, head: 52, row: 28, pad: 8, vgap: 28 };
+  var G = { cardW: 280, gapMin: 80, gapMax: 160, margin: 24, top: 28, head: 64, row: 32, pad: 8, vgap: 36 };
   var TYPE_LABEL = { text: 'text', email: 'email', phone: 'phone', url: 'url', code: 'code', id: 'id', time: 'time', date: 'date', bool: 'yes/no', int: 'number' };
 
   function layout(entities, width) {
@@ -104,14 +104,14 @@
       <div class="p-data-erd-card__rows">${e.fields.map(function (f) {
         var isSel = sel && sel.entity === e.id && sel.field === f.id;
         var none = f.prov && f.prov.kind === 'none';
-        var key = f.pk ? icon('key', { size: 13, label: 'Primary key' }) : (f.fk ? icon('link', { size: 13, label: 'Links to ' + f.fk }) : '');
+        var key = f.pk ? h`<b class="data-model-key-badge">PK</b>` : (f.fk ? h`<b class="data-model-key-badge is-fk">FK</b>` : '');
         var tip = (tech ? f.label : f.id) + ' · ' + (TYPE_LABEL[f.type] || f.type) + (f.prov && f.prov.title ? ' · ' + f.prov.title : '') + (f.diffTitle ? ' · ' + f.diffTitle : '');
         var aria = f.label + ' (' + f.id + '), ' + (TYPE_LABEL[f.type] || f.type) + (f.pk ? ', primary key' : '') + (f.fk ? ', links to ' + f.fk : '') + (f.pii ? ', personal data' : '') + (f.prov && f.prov.title ? ', ' + f.prov.title : '') + (f.diff ? ', ' + f.diff : '');
         return h`<div class="${'p-data-erd-row' + (f.diff ? ' is-' + f.diff : '') + (none ? ' is-nosource' : '') + (f.pk ? ' is-pk' : '')}" role="button" tabindex="${isSel ? '0' : '-1'}" data-entity="${e.id}" data-field="${f.id}" data-handled title="${tip}" aria-label="${aria}"${raw(isSel ? ' aria-current="true"' : '')}>
           <span class="p-data-erd-row__key" aria-hidden="true">${f.diff === 'added' ? icon('plus', { size: 13 }) : key}</span>
           <span class="${'p-data-erd-row__label' + (tech ? ' p-data-erd-mono' : '')}">${tech ? f.id : f.label}</span>
           ${f.diff === 'changed' ? h`<span class="p-data-erd-chip is-changed" data-min-px="12">Changed</span>` : ''}
-          ${none ? h`<span class="p-data-erd-chip is-warn" data-min-px="12">No source</span>` : h`<span class="p-data-erd-type" data-min-px="12">${TYPE_LABEL[f.type] || f.type}</span>`}
+          <span class="p-data-erd-type" data-min-px="12">${TYPE_LABEL[f.type] || f.type}</span>
           ${f.pii ? h`<span class="p-data-erd-row__pii" title="Personal data">${icon('lock', { size: 12, label: 'Personal data' })}</span>` : h`<span class="p-data-erd-row__pii" aria-hidden="true"></span>`}
         </div>`;
       })}</div>
@@ -130,12 +130,12 @@
     var world = h`${raw(rel.svg)}${entities.map(function (e) { return cardHtml(e, L.pos[e.id], view, opts.selected); })}${rel.labels.length ? h`<div class="p-data-erd-rlabels" aria-hidden="true">${rel.labels}</div>` : ''}`;
     var minScale = opts.minScale || 0.93, pad = 16;
     var fit = Math.max(minScale, Math.min(1, (width - 2 - pad * 2) / L.w));
-    var canvasH = Math.max(420, Math.round(L.h * fit + pad * 2));
+    var canvasH = Math.max(540, Math.round(L.h * fit + pad * 2));
     el.classList.add('p-data-erd');
     el.innerHTML = String(h`<div class="p-data-erd__canvas" data-view="${view}"${raw(opts.tour ? ' data-tour="' + esc(opts.tour) + '"' : '')} style="--canvas-h:${canvasH}px"></div>`);
     var host = el.querySelector('.p-data-erd__canvas');
-    var d = W.diagram.create(host, { width: L.w, height: L.h, minScale: minScale, maxScale: 1.5, padding: pad, fit: true, id: opts.id || null, label: opts.label || 'Data model diagram', content: world });
-    host.insertAdjacentHTML('beforeend', String(h`<div class="d-legend d-legend--overlay p-data-erd-legend" role="group" aria-label="Legend">
+    var d = W.diagram.create(host, { width: L.w, height: L.h, minScale: minScale, maxScale: 1.5, minText: 9, padding: pad, fit: true, id: opts.id || null, label: opts.label || 'Data model diagram', content: world });
+    if (opts.legend !== false) host.insertAdjacentHTML('beforeend', String(h`<div class="d-legend d-legend--overlay p-data-erd-legend" role="group" aria-label="Legend">
       <span class="d-legend__item">${icon('key', { size: 12 })}<span>Key</span></span>
       <span class="d-legend__item">${icon('link', { size: 12 })}<span>Link to another record</span></span>
       <span class="d-legend__item">${icon('lock', { size: 12 })}<span>Personal data</span></span>
@@ -160,7 +160,7 @@
         rows.forEach(function (x) { x.setAttribute('tabindex', x === next ? '0' : '-1'); });
         try { next.focus({ preventScroll: true }); } catch (e) { next.focus(); }
         var p = L.pos[next.getAttribute('data-entity')];
-        if (p) d.focusRect({ x: p.x, y: p.rows[next.getAttribute('data-field')] - 14, w: p.w, h: 28 });
+        if (p) d.focusRect({ x: p.x, y: p.rows[next.getAttribute('data-field')] - G.row / 2, w: p.w, h: G.row });
       }
     }
     function onOver(ev) {
@@ -172,7 +172,7 @@
     worldEl.addEventListener('keydown', onKey);
     worldEl.addEventListener('mouseover', onOver);
     var inst = { el: el, diagram: d, layout: L };
-    inst.destroy = function () { worldEl.removeEventListener('click', onClick); worldEl.removeEventListener('keydown', onKey); if (d && d.destroy) d.destroy(); };
+    inst.destroy = function () { worldEl.removeEventListener('click', onClick); worldEl.removeEventListener('keydown', onKey); worldEl.removeEventListener('mouseover', onOver); if (d && d.destroy) d.destroy(); };
     el.__erd = inst;
     return inst;
   }

@@ -3,6 +3,8 @@
 import json
 import unittest
 from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -11,9 +13,93 @@ from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildCheck
 from tests.build_fixture import build_evidence
 from tests.test_build import project
+from utils.v1.errors import ProviderUnavailableError
 
 
 class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
+    async def test_wrong_schema_response_retries_without_losing_original_error(self):
+        from pydantic import BaseModel
+
+        class WrongSchema(BaseModel):
+            unrelated: str = "Wrong provider output"
+
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=WrongSchema()))
+        )
+        request = initial_request(build_evidence())
+        with self.assertRaises(ProviderUnavailableError):
+            await generate_checked(provider, request, lambda _: None)
+        self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_identical_rejected_output_stops_without_a_third_paid_request(self):
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=project()))
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            await generate_checked(
+                provider,
+                replace(
+                    initial_request(build_evidence()), response_schema=type(project())
+                ),
+                lambda _: (_ for _ in ()).throw(ValueError("Same unresolved defect")),
+            )
+        self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_provider_format_retry_preserves_prior_controller_corrections(self):
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(output=project()),
+                    ProviderUnavailableError("provider_invalid_response"),
+                    SimpleNamespace(output=project()),
+                ]
+            )
+        )
+        calls = 0
+
+        def validate(value):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ValueError("Preserve the exact approved scope")
+
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(project())
+        )
+        await generate_checked(provider, request, validate)
+        final = provider.generate.call_args.args[0]
+        self.assertIn("Preserve the exact approved scope", final.system_instruction)
+        self.assertIn("provider", final.messages[-1].text.lower())
+
+    async def test_unfinished_draft_resumes_with_real_candidate_and_all_corrections(
+        self,
+    ):
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=project()))
+        )
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(project())
+        )
+        with TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "part.repair.json"
+            with self.assertRaises(ProviderUnavailableError):
+                await generate_checked(
+                    provider,
+                    request,
+                    lambda _: (_ for _ in ()).throw(ValueError("focus assertion")),
+                    repair_checkpoint=checkpoint,
+                )
+            self.assertTrue(checkpoint.exists())
+            await generate_checked(
+                provider, request, lambda _: None, repair_checkpoint=checkpoint
+            )
+            resumed = provider.generate.call_args.args[0]
+            self.assertIn("focus assertion", resumed.system_instruction)
+            self.assertEqual(
+                json.loads(resumed.messages[-2].text), project().model_dump()
+            )
+            self.assertFalse(checkpoint.exists())
+
     async def test_structural_repairs_keep_only_latest_candidate_and_feedback(self):
         provider = SimpleNamespace(
             generate=AsyncMock(return_value=SimpleNamespace(output=project()))
@@ -32,6 +118,8 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([len(r.messages) for r in requests], [1, 3, 3])
         self.assertIn("defect-2", requests[-1].messages[-1].text)
         self.assertNotIn("defect-1", requests[-1].messages[-1].text)
+        self.assertIn("defect-1", requests[-1].system_instruction)
+        self.assertIn("defect-2", requests[-1].system_instruction)
 
     def test_xml_is_retained_once_and_runtime_failure_is_not_lost(self):
         result = BuildCheck(
@@ -84,6 +172,106 @@ class CaseOwnershipTests(unittest.TestCase):
 
 
 class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
+    async def test_diagnosed_test_defect_is_repaired_without_another_build_command(
+        self,
+    ):
+        from unittest.mock import patch
+
+        from config.v1.build_config import BuildConfig
+        from core.v1.services.build.drafting import draft_build
+        from core.v1.services.build.schemas import BuildDiagnosis, VerificationRevision
+        from model.api.v1.build_runtime import BuildRuntimeSelection
+        from model.api.v1.code_change import CodeReviewAssessment
+        from tests.agent_stream_results import LifecycleProvider, _agent_result
+        from tests.test_build import verification
+
+        original = verification()
+        revised = original.model_copy(deep=True)
+        revised.files[0].content += "\n# Corrected fixture setup\n"
+        revision = VerificationRevision(
+            previous_sha256="old",
+            revised_sha256="new",
+            changed_paths=[original.files[0].path],
+            explanation="Correct fixture setup",
+        )
+        provider = LifecycleProvider(
+            [
+                _agent_result(
+                    BuildRuntimeSelection(
+                        profile_id="python-stdlib",
+                        rationale="Compatible fixture",
+                        blockers=[],
+                    ),
+                    "environment",
+                ),
+                _agent_result(original, "qa"),
+                _agent_result(project(), "source"),
+                _agent_result(
+                    BuildDiagnosis(
+                        category="verification",
+                        explanation="Fixture error",
+                        evidence="Collection failure",
+                        affected_paths=["verification/" + original.files[0].path],
+                    ),
+                    "diagnosis",
+                ),
+                _agent_result(
+                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                ),
+            ]
+        )
+
+        def check(index):
+            return BuildCheck(
+                attempt=index,
+                runtime_id="python-stdlib",
+                project_sha256="source",
+                verification_sha256="old" if index == 0 else "new",
+                image_id="sha256:fixed",
+                exit_code=1 if index == 0 else 0,
+                timed_out=False,
+                tests_run=1,
+                failures=0,
+                errors=1 if index == 0 else 0,
+                skipped=0,
+                log="Collection failure" if index == 0 else "Passed",
+                latency_ms=1,
+            )
+
+        with (
+            TemporaryDirectory() as directory,
+            patch(
+                "core.v1.services.build.drafting.image_identity",
+                AsyncMock(return_value="sha256:fixed"),
+            ),
+            patch(
+                "core.v1.services.build.drafting.DockerBuildRunner.check",
+                AsyncMock(side_effect=[check(0), check(1)]),
+            ) as runner,
+            patch(
+                "core.v1.services.build.drafting.revise_verification",
+                AsyncMock(return_value=(revised, revision)),
+            ) as repair,
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                    AIAE_BUILD_QA_REPAIR_ENABLED=True,
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                    AIAE_BUILD_REPAIRS=0,
+                    AIAE_BUILD_ROOT=Path(directory),
+                ),
+            )
+        self.assertEqual(result.output.status, "checks_passed")
+        self.assertEqual(result.output.verification_revisions, [revision])
+        repair.assert_awaited_once()
+        self.assertEqual(runner.await_count, 2)
+        self.assertEqual(
+            runner.call_args_list[0].args[0], runner.call_args_list[1].args[0]
+        )
+
     async def test_execution_repairs_retain_latest_source_without_growing_history(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

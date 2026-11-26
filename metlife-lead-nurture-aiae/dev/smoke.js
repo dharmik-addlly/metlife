@@ -119,7 +119,7 @@ async function getWsUrl(port) {
       } else if (msg.method === 'Network.requestWillBeSent') {
         const u = msg.params.request.url;
         current.reqs[msg.params.requestId] = u;
-        if (!/^(file:|data:|blob:|about:)/.test(u)) current.external.push(u);
+        if (!/^(file:|data:|blob:|about:)/.test(u) && new URL(u).origin !== new URL(toUrl(current.page || pages[0])).origin) current.external.push(u);
       }
     };
     await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable'); await send('Page.enable');
@@ -140,6 +140,7 @@ async function getWsUrl(port) {
       }
       if (!opt.walkTour || i === 0) await send('Page.navigate', { url });
       await sleep(opt.wait);
+      if(opt.walkTour){for(let ready=0;ready<60;ready++){try{const result=await send('Runtime.evaluate',{expression:'!!(document.readyState==="complete"&&window.AIAE?.tour?.activeStep()?.id===AIAE.tour.trackSteps()['+i+']?.id&&document.querySelector(".s-tour__narration"))',returnByValue:true});if(result.result.value)break;}catch(_){}await sleep(80);}await sleep(120);}
       const evalJson = async expr => {
         const r = await send('Runtime.evaluate', { expression: `(async()=>{try{return JSON.stringify(await (${expr}))}catch(e){return JSON.stringify({evalError:String(e)})}})()`, returnByValue: true, awaitPromise: true });
         try { return JSON.parse(r.result.value); } catch (_) { return r.result.value; }
@@ -156,7 +157,7 @@ async function getWsUrl(port) {
       if (opt.walkTour) {
         entry.page = await evalJson('location.href');
         entry.walk = await evalJson(`(() => {
-          const A = window.AIAE, c = A && A.ctx && A.ctx(), list = A && A.registry.tourSteps || [];
+          const A = window.AIAE, c = A && A.ctx && A.ctx(), list = A && A.tour.trackSteps ? A.tour.trackSteps() : [];
           const active = A && A.tour.activeStep(), expected = list[${i}];
           const targets = active ? [...document.querySelectorAll(active.highlight)].filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; }) : [];
           const r = targets[0] && targets[0].getBoundingClientRect(), narration = document.querySelector('.s-tour__narration');

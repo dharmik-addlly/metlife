@@ -1,0 +1,107 @@
+"""Run the provisioned formatter in an isolated worker.
+
+Preserve protected files, file identities and executable flags before hashing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from pathlib import Path
+from uuid import uuid4
+
+from core.v1.services.build.checkpoint import save_snapshot
+from core.v1.services.build.container_process import remove_container
+from core.v1.services.build.runtime_seeds import RuntimeSeeds
+from core.v1.services.build.schemas import BuildProject
+from core.v1.services.build.validation import files_hash
+from model.api.v1.build_runtime import BuildRuntimeProfile
+
+
+async def format_project(
+    project: BuildProject,
+    profile: BuildRuntimeProfile | None,
+    image_id: str,
+    root: Path,
+) -> BuildProject:
+    """Formatting never counts as a passed check; native quality gates still run."""
+    if profile is None or profile.formatter_entrypoint is None:
+        return project
+
+    def cache_key(source_hash: str) -> str:
+        """Bind normalized bytes to the exact formatter implementation and image."""
+        return hashlib.sha256(
+            (source_hash + image_id + profile.formatter_entrypoint).encode()
+        ).hexdigest()
+
+    key = cache_key(files_hash(project.files))
+    path = root / "format-cache" / (key + ".json")
+    if path.exists():
+        value = RuntimeSeeds.model_validate_json(path.read_text())
+    else:
+        import json
+
+        name = "aiae-source-format-" + uuid4().hex
+        payload = {
+            "files": [file.model_dump() for file in project.files],
+            "protected_paths": [*profile.managed_files, "prototype.html"],
+        }
+        process = await asyncio.create_subprocess_exec(
+            "docker",
+            "run",
+            "--interactive",
+            "--rm",
+            "--name",
+            name,
+            "--pull=never",
+            "--network=none",
+            "--read-only",
+            "--user=65534:65534",
+            "--memory=512m",
+            "--pids-limit=64",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--tmpfs=/tmp:rw,size=64m",
+            "--entrypoint=python3",
+            image_id,
+            "-I",
+            profile.formatter_entrypoint,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            output, error = await asyncio.wait_for(
+                process.communicate(json.dumps(payload).encode()), timeout=60
+            )
+            if process.returncode or len(output) > 3_000_000:
+                raise ValueError(
+                    "Provisioned formatter rejected source: "
+                    + error.decode(errors="replace")[-1800:]
+                )
+            value = RuntimeSeeds.model_validate_json(output)
+        finally:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+            await asyncio.shield(remove_container(name))
+    original = {file.path: file for file in project.files}
+    if {file.path for file in value.files} != original.keys() or any(
+        file.executable != original[file.path].executable
+        or (
+            file.path in {*profile.managed_files, "prototype.html"}
+            and file != original[file.path]
+        )
+        for file in value.files
+    ):
+        raise ValueError(
+            "Formatter changed file identity or a protected runtime asset."
+        )
+    normalized = project.model_copy(update={"files": value.files})
+    # Normalization is idempotent. Validation and later unchanged checks must not
+    # launch another formatter container for the already normalized source.
+    save_snapshot(path, value)
+    normalized_path = path.with_name(cache_key(files_hash(value.files)) + ".json")
+    if normalized_path != path:
+        save_snapshot(normalized_path, value)
+    return normalized

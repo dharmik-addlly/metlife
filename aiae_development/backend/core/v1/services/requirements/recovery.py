@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.v1.services.requirements.evidence_service import ApprovedEvidence
 from model.api.v1.conversation import MessageResponse
 from model.api.v1.requirements import RequirementsArtifactResponse
-from model.database.v1 import Approval, Execution, Message
+from model.database.v1 import Approval, AuditEvent, Execution, Message
+from utils.v1.constant import EVENT_CONVERSATION_CREATED
 from utils.v1.errors import ConflictError
 
 
@@ -39,6 +40,26 @@ async def saved_deliverable(
     )
     if any(item.status == "changes_requested" for item in approvals):
         return None
+    if gate_key in {"prototype", "build"}:
+        # The reopening service already checks authority and approved input roles.
+        # Only its exact artifact/conversation audit pair permits this new revision.
+        correction_conversation = select(AuditEvent.correlation_id).where(
+            AuditEvent.system_id == system_id,
+            AuditEvent.subject_id == conversation_id,
+            AuditEvent.event_type == EVENT_CONVERSATION_CREATED,
+        )
+        reopened = await session.scalar(
+            select(AuditEvent.id)
+            .where(
+                AuditEvent.system_id == system_id,
+                AuditEvent.subject_id == evidence.prior.artifact_id,
+                AuditEvent.event_type == gate_key + ".reopened_for_qa",
+                AuditEvent.correlation_id.in_(correction_conversation),
+            )
+            .limit(1)
+        )
+        if reopened is not None:
+            return None
     execution = await session.scalar(
         select(Execution).where(
             Execution.system_id == system_id,

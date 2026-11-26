@@ -1,0 +1,400 @@
+"""Execute approved feature tasks in dependency order.
+
+Persist real checks before delivery and resume only matching source and feedback.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import replace
+from time import perf_counter
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from config.v1.build_config import BuildConfig
+from config.v1.github_config import GitHubConfig
+from config.v1.metiq_config import gemini_config
+from core.v1.integrations.github.client import GitHubClient
+from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.build.drafting import draft_build
+from core.v1.services.build.schemas import BuildBundle, TaskBuildResult
+from core.v1.services.build.task_revision import revision_selection
+from core.v1.services.build.task_scope import TaskBuildScope
+from core.v1.services.build.validation import files_hash, input_manifest, previous_build
+from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
+from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
+from core.v1.services.github.delivery import deliver_build, delivery_status
+from core.v1.services.github.source_snapshot import bound_source
+from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.requirements.evidence_queries import latest_artifact_object
+from core.v1.services.requirements.evidence_service import (
+    ApprovedEvidence,
+    PriorEvidence,
+    RequirementsEvidenceService,
+)
+from core.v1.services.requirements.generation_failures import (
+    fail_provider,
+    fail_staging,
+)
+from core.v1.services.requirements.persistence import RequirementsPersistence
+from core.v1.services.requirements.rendering import RenderedDeliverable
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.requirements import RequirementsArtifactResponse
+from model.database.v1 import GitHubConnection
+from utils.v1.enum import ArtifactClassification
+from utils.v1.errors import ConflictError
+
+
+async def task_prior(
+    session: AsyncSession,
+    system_id: UUID,
+    evidence: ApprovedEvidence,
+    storage: ArtifactStorage,
+) -> tuple[PriorEvidence | None, BuildBundle | None]:
+    """Load the actual latest task artifact for optimistic persistence and recovery."""
+    row = await latest_artifact_object(
+        session, system_id, evidence.system_version_id, "task_build_candidate"
+    )
+    if row is None:
+        return None, None
+    artifact, obj = row
+    content = (await RequirementsEvidenceService._read(storage, obj)).decode()
+    prior = PriorEvidence(
+        artifact_id=artifact.id,
+        object_id=obj.id,
+        checksum_sha256=obj.checksum_sha256,
+        classification=ArtifactClassification(artifact.classification),
+        source=AISource(
+            artifact_id=artifact.id,
+            display_name=artifact.original_filename,
+            category="prior_task_build_candidate",
+            media_type="application/json",
+            content=content,
+        ),
+    )
+    bundle = BuildBundle.model_validate_json(content)
+    return prior, bundle if bundle.inputs == input_manifest(evidence) else None
+
+
+async def persist_task(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    conversation_id: UUID,
+    evidence: ApprovedEvidence,
+    storage: ArtifactStorage,
+    correlation_id: UUID,
+    result: AIResult,
+    handle: ExecutionHandle,
+) -> RequirementsArtifactResponse:
+    """Persist checked or failed task evidence before any remote mutation."""
+    task = result.output.task_execution
+    try:
+        staged = await GeneratedArtifactService.stage_json(
+            storage, result.output.model_dump_json(), session=session, handle=handle
+        )
+    except BaseException:
+        await fail_staging(session, handle)
+        raise
+    return await RequirementsPersistence.persist(
+        session,
+        principal,
+        system_id,
+        conversation_id,
+        evidence,
+        RenderedDeliverable(
+            markdown=result.output.model_dump_json(),
+            work_items=(),
+            message_body=task.task_id + ": " + result.output.status,
+        ),
+        staged,
+        storage,
+        handle,
+        artifact_kind="task_build_candidate",
+        filename=task.task_id.lower() + "-build.json",
+        gate_key="task_build",
+        approval_roles=(),
+        event_type="build.task_created",
+        correlation_id=correlation_id,
+        result=result,
+        media_type="application/json",
+        file_extension=".json",
+    )
+
+
+async def draft_task_series(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    conversation_id: UUID,
+    provider: AIProvider,
+    storage: ArtifactStorage,
+    correlation_id: UUID,
+    evidence: ApprovedEvidence,
+    settings: BuildConfig,
+    progress: ProgressReporter | None = None,
+) -> AIResult:
+    """Resume the exact approved series; a failed task or merge stops later work."""
+    started = perf_counter()
+    import httpx
+
+    plan = PlanningBundle.model_validate_json(
+        next(
+            item.source.content
+            for item in evidence.additional
+            if item.source.category == "implementation_plan"
+        )
+    )
+    tasks = {task.task_id: task for task in plan.plan.tasks}
+    if len(tasks) != len(plan.plan.tasks):
+        raise ConflictError("Approved task IDs must be unique.")
+    git_settings = GitHubConfig()
+    bound = await session.scalar(
+        select(GitHubConnection).where(
+            GitHubConnection.system_id == system_id,
+            GitHubConnection.status == "connected",
+        )
+    )
+    use_git = git_settings.GITHUB_AUTO_DELIVERY and bound is not None
+    if settings.AIAE_BUILD_TASK_DELIVERY_REQUIRED and not use_git:
+        raise ConflictError(
+            "Task-wise PR delivery requires a connected development repository "
+            "and GITHUB_AUTO_DELIVERY=true. For explicit Git-free evaluation set "
+            "AIAE_BUILD_TASK_DELIVERY_REQUIRED=false."
+        )
+    # Reconstruct each completed task from immutable artifacts, not scratch folders.
+    prior, previous = await task_prior(session, system_id, evidence, storage)
+    records = {}
+    cursor_id, cursor = (prior.artifact_id if prior else None), previous
+    visited = set()
+    from core.v1.services.github.task_delivery import TaskBuildReader
+
+    while cursor and cursor.task_execution:
+        if str(cursor_id) in visited:
+            raise ConflictError("Task artifact history contains a cycle.")
+        visited.add(str(cursor_id))
+        records.setdefault(cursor.task_execution.task_id, (cursor_id, cursor))
+        parent = cursor.task_execution.previous_artifact_id
+        if parent is None:
+            break
+        cursor = await TaskBuildReader.bundle(
+            session, principal, system_id, UUID(parent), storage
+        )
+        if cursor.inputs != input_manifest(evidence):
+            raise ConflictError(
+                "Task predecessor belongs to a different approved baseline."
+            )
+        cursor_id = UUID(parent)
+    full_prior = previous_build(evidence)
+    revision = bool(full_prior and evidence.review_messages and full_prior.task_results)
+    if revision:
+        selection = await revision_selection(
+            provider, evidence, full_prior, plan, settings.AIAE_BUILD_ROOT
+        )
+        scheduled = [
+            task for task in plan.plan.tasks if task.task_id in selection.task_ids
+        ]
+        records = {
+            key: value
+            for key, value in records.items()
+            if value[1].task_execution.mode == "revision"
+            and value[1].task_execution.revision_fingerprint == evidence.fingerprint
+        }
+    else:
+        scheduled = plan.plan.tasks
+    completed = [task.task_id for task in plan.plan.tasks] if revision else []
+    summaries = list(full_prior.task_results) if revision else []
+    bundles, delivered = [], []
+    previous = full_prior if revision else None
+    previous_id = str(prior.artifact_id) if prior else None
+    async with httpx.AsyncClient(
+        timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS
+    ) as http:
+        client = GitHubClient(git_settings, http)
+        baseline_files = ()
+        if use_git and previous is None and not records:
+            report_progress(
+                progress,
+                stage="build",
+                step="repository_context",
+                message="Reading the pinned development source before making changes",
+            )
+            baseline_files = tuple(await bound_source(client, bound))
+        while len(delivered) < len(scheduled):
+            ready = next(
+                (
+                    task
+                    for task in scheduled
+                    if task.task_id not in delivered
+                    and set(task.depends_on) <= set(completed)
+                ),
+                None,
+            )
+            if ready is None or ready.readiness != "ready" or ready.blockers:
+                raise ConflictError("No dependency-ready approved task is available.")
+            if bound is not None:
+                await session.refresh(bound)
+            existing = records.get(ready.task_id)
+            if existing and existing[1].status == "checks_passed":
+                artifact_id, bundle = existing
+                if bundle.task_execution.completed_task_ids != completed:
+                    raise ConflictError(
+                        "Saved task differs from the current dependency chain."
+                    )
+            else:
+                prior, latest = await task_prior(session, system_id, evidence, storage)
+                retry = existing[1] if existing else previous
+                scope = TaskBuildScope(
+                    task=ready,
+                    completed_task_ids=tuple(completed),
+                    previous=retry,
+                    previous_artifact_id=str(prior.artifact_id)
+                    if latest and prior
+                    else previous_id,
+                    base_sha=bound.base_sha if bound is not None else None,
+                    revision_fingerprint=evidence.fingerprint if revision else None,
+                    baseline_files=baseline_files if retry is None else (),
+                )
+                report_progress(
+                    progress,
+                    stage="build",
+                    step="task_implementation",
+                    message=ready.task_id + ": " + ready.title,
+                    status="running",
+                )
+                handle = await ExecutionService.start(
+                    session,
+                    system_id=system_id,
+                    system_version_id=evidence.system_version_id,
+                    run_type="task_build_candidate",
+                    agent_key="build_agent",
+                    step_key=ready.task_id,
+                    input_hash=evidence.fingerprint,
+                    source_selection_text=ready.task_id,
+                    thread_id=str(conversation_id),
+                    model_name=gemini_config.GEMINI_BUILD_MODEL
+                    or gemini_config.GEMINI_MODEL,
+                    prompt_version="build-v13-tools-taskwise",
+                    correlation_id=correlation_id,
+                )
+                try:
+                    result = await draft_build(
+                        provider, evidence, settings, progress, task_scope=scope
+                    )
+                except BaseException as error:
+                    await fail_provider(session, handle, error)
+                response = await persist_task(
+                    session,
+                    principal,
+                    system_id,
+                    conversation_id,
+                    replace(evidence, prior=prior),
+                    storage,
+                    correlation_id,
+                    result,
+                    handle,
+                )
+                artifact_id, bundle = response.artifact_id, result.output
+            if bundle.status != "checks_passed":
+                raise ConflictError(
+                    ready.task_id
+                    + " failed; later tasks remain pending. Inspect /build-tasks/"
+                    + str(artifact_id)
+                )
+            receipt = {"status": "not_requested"}
+            if use_git:
+                receipt = await delivery_status(
+                    session, principal, system_id, artifact_id
+                )
+                if receipt.get("status") != "merged":
+                    receipt = await deliver_build(
+                        session,
+                        principal,
+                        system_id,
+                        artifact_id,
+                        storage,
+                        client,
+                        correlation_id,
+                        task=True,
+                    )
+                if receipt.get("status") != "merged":
+                    raise ConflictError(
+                        ready.task_id + " passed checks but its PR did not merge; "
+                        "later tasks remain pending. " + receipt.get("message", "")
+                    )
+            delivered.append(ready.task_id)
+            if ready.task_id not in completed:
+                completed.append(ready.task_id)
+            summaries.append(
+                TaskBuildResult(
+                    task_id=ready.task_id,
+                    title=ready.title,
+                    requirement_ids=ready.requirement_ids,
+                    test_ids=ready.test_ids,
+                    artifact_id=str(artifact_id),
+                    source_sha256=files_hash(bundle.project.files),
+                    status=receipt["status"],
+                    merge_sha=receipt.get("merge_sha"),
+                    pull_request_url=receipt.get("pull_request_url"),
+                )
+            )
+            bundles.append(bundle)
+            previous, previous_id = bundle, str(artifact_id)
+            report_progress(
+                progress,
+                stage="build",
+                step="task_completed",
+                message=ready.task_id
+                + ": tested"
+                + (
+                    " and merged into development"
+                    if use_git
+                    else "; Git delivery not requested"
+                ),
+                status="completed",
+            )
+    native = {case.test_id for case in previous.verification.cases}
+    if set(previous.checks[-1].executed_test_ids or []) != native:
+        raise ConflictError(
+            "Final task did not execute the complete native acceptance baseline."
+        )
+    timings: dict[str, int] = {}
+    for bundle in bundles:
+        for key, value in bundle.stage_timings_ms.items():
+            timings[key] = timings.get(key, 0) + value
+    final = previous.model_copy(
+        update={
+            "task_execution": None,
+            "task_results": summaries,
+            "model_calls": sum(bundle.model_calls for bundle in bundles),
+            "model_requests": [
+                call for bundle in bundles for call in bundle.model_requests
+            ],
+            "generation_feedback": [
+                row for bundle in bundles for row in bundle.generation_feedback
+            ],
+            "latency_ms": sum(bundle.latency_ms for bundle in bundles),
+            "invocation_latency_ms": int((perf_counter() - started) * 1000),
+            "stage_timings_ms": timings,
+            "coding_observations": [
+                row | {"task_id": bundle.task_execution.task_id}
+                for bundle in bundles
+                for row in bundle.coding_observations
+            ],
+        }
+    )
+    return AIResult(
+        output=final,
+        provider="task-series",
+        model=gemini_config.GEMINI_MODEL,
+        input_token_count=sum(call.input_tokens or 0 for call in final.model_requests),
+        output_token_count=sum(
+            call.output_tokens or 0 for call in final.model_requests
+        ),
+        latency_ms=final.latency_ms,
+        response_hash=hashlib.sha256(final.model_dump_json().encode()).hexdigest(),
+    )

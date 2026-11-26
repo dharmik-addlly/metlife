@@ -3,8 +3,16 @@
 Produce the final logical entity relationship design from the approved mapping and data
 flow while preserving their identities and unresolved decisions.
 
+Include a concise design_rationale grounded in the approved mapping and flow,
+whether the design contains entities or not. This is required output metadata.
+
 ## Rules
 
+- When approved mapping and flow need no entities, return entities=[],
+  relationships=[] and a concrete design_rationale. Do not fabricate storage for a
+  project without persistence. Logical entities can still describe stateless API,
+  CLI or library payloads: retain those approved contracts without presenting them as
+  database tables. Unknown storage decisions remain open.
 - Retain every approved target entity, field, and mapping. Use the minimum additional
   logical fields and relationships required by the approved flow.
 - Keep records with independent identity, owner, lifecycle, cardinality, or history in
@@ -32,4 +40,6 @@ flow while preserving their identities and unresolved decisions.
 Use sequential `ENT-001` and `REL-001` IDs. Before returning, verify preservation of
 every approved mapping and field, valid relationship endpoints and types, separate
 lifecycles, explicit evidence states, and unresolved key or join decisions. Return only
-the ER design schema.
+the ER design schema. If entities=[] then design_rationale must contain the specific
+reason supported by the supplied mapping, flow and requirements. Empty arrays alone
+are an incomplete response; do not omit that explanation.

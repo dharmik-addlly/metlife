@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — tour.js. Owner: package A3.
+/* AIAE Lead Management — tour.js. Owner: package A3.
  * The presenter's Demo tour (design_implementation.md §6): a floating "Demo tour" pill (bottom-right, every page),
  * a non-modal panel (chapters, narration, presenter notes, product-owner feedback tags, Prev/Next,
  * restart, first-time view, reset, spotlight toggle) and a spotlight around [data-tour="<highlight>"].
@@ -76,9 +76,9 @@
     if (!s) return { active: false, index: 0, track: 'full', open: false, spot: true };
     s.tour = s.tour || {};
     var t = s.tour;
-    if (t.stepId) { var saved = steps().findIndex(function (x) { return x.id === t.stepId; }); if (saved !== -1) t.index = saved; }
+    if (t.stepId) { var saved = steps().findIndex(function (x) { return x.id === t.stepId; }); if (saved !== -1) t.index = saved;else { t.index=0;t.stepId=null;t.active=false; } }
     if (typeof t.index !== 'number' || !steps()[t.index]) t.index = 0;
-    t.track = 'full';
+    if (!AIAE.tourTracks.some(function (item) { return item.key === t.track; })) t.track = 'full';
     if (t.spot === undefined) t.spot = true;
     if (t.size !== 'mini' && t.size !== 'full') t.size = 'auto';
     return t;
@@ -104,6 +104,7 @@
       p.sys = sel.id;
       p.ws = sel.ws;
       var sysObj = sel.obj;
+      if(s.page==='prototype'&&sysObj&&AIAE.design)p.v=AIAE.design.latest(sysObj)||p.v;
       if (s.page === 'prototype' && p.screen === 'message-templates' && sysObj && sysObj.market !== 'IN') p.screen = 'signup';
       if (p.view === 'mapping' && p.item && AIAE.dataDesignModel && sysObj) {
         var maps = AIAE.dataDesignModel.mappingMaps(sysObj);
@@ -122,16 +123,14 @@
   function routeMatches(s, c) {
     if (!s || !c || pageKey(s.page) !== c.pageKey) return false;
     var expected = stepParams(s, c), actual = c.params || {};
-    return ['view', 'step', 'at', 'sys', 'ws', 'node', 'kind', 'req', 'screen', 'phase', 'tab', 'panel'].every(function (key) {
+    return ['view', 'step', 'at', 'sys', 'ws', 'node', 'kind', 'req', 'screen', 'jpScreen', 'experience', 'delivery', 'source', 'phase', 'tab', 'panel'].every(function (key) {
       return expected[key] === undefined || String(expected[key]) === String(actual[key]);
     });
   }
-  function trackList() { return steps().map(function (s, i) { return i; }); }
+  function trackList(track) { var allowed=AIAE.tourStepsFor(track||tstate().track,marketCode(ctx())); return steps().map(function(s,i){return allowed.indexOf(s)!==-1?i:-1;}).filter(function(i){return i!==-1;}); }
   function step() { var t = tstate(); return t.active ? steps()[t.index] || null : null; }
   function stepFrom(i, dir) {
-    var all = steps();
-    for (var k = i + dir; k >= 0 && k < all.length; k += dir) return k;
-    return -1;
+    var list=trackList(),position=list.indexOf(i);return position<0?-1:list[position+dir]===undefined?-1:list[position+dir];
   }
   function inField(el) {
     if (!el || el === document.body) return false;
@@ -146,6 +145,8 @@
     if (p.view && c.view && p.view !== c.view) return false;
     if (p.step && c.view && p.step !== c.view) return false;
     if (p.sys && !(c.sys && c.sys.id === p.sys)) return false;
+    if(p.jpScreen&&p.jpScreen!==(c.params||{}).jpScreen)return false;
+    if(p.kind&&p.kind!==(c.params||{}).kind)return false;
     return true;
   }
   function oldLabel(s) {
@@ -178,19 +179,19 @@
   /* ------------------------------------------------------------------ navigation */
   tour.viewPreviewHref = function (ctx, page, view) {
     if (!ctx.sys) return null;
-    var index = steps().findIndex(function (s) { return pageKey(s.page) === pageKey(page) && s.params && s.params.view === view && s.intro; });
+    var index = steps().findIndex(function (s,i) { return trackList().indexOf(i)!==-1&&pageKey(s.page) === pageKey(page) && s.params && s.params.view === view && s.intro; });
     if (index < 0) return null;
     var s = steps()[index], active = ctx.params.tourId || ctx.params.tour !== undefined;
-    return AIAE.nav.href(page, Object.assign({}, stepParams(s, ctx), {sys:ctx.sys.id, preview:'1', freeze:'1', tour:active?index:null, tourId:active?s.id:null}));
+    return AIAE.nav.href(page, Object.assign({}, stepParams(s, ctx), {sys:ctx.sys.id, track:tstate().track, preview:'1', freeze:'1', tour:active?index:null, tourId:active?s.id:null}));
   };
   tour.stagePreviewHref = function (ctx, stageKey) {
     var stage = typeof stageKey === 'object' && stageKey ? stageKey : AIAE.stage(stageKey);
     if (!stage || !ctx.sys) return null;
     var list = steps();
-    var index = list.findIndex(function (step) { return pageKey(step.page) === stage.page && step.params && step.params.at; });
+    var index = list.findIndex(function (step,i) { return trackList().indexOf(i)!==-1&&pageKey(step.page) === stage.page && step.params && step.params.at; });
     if (index === -1) return null;
     var step = list[index];
-    var params = Object.assign({}, stepParams(step, ctx), { sys: ctx.sys.id, tour: index, tourId: step.id, preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
+    var params = Object.assign({}, stepParams(step, ctx), { sys: ctx.sys.id, track:tstate().track, tour: index, tourId: step.id, preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
     return AIAE.nav.href(stage.page, params);
   };
   function keepParams(c) {
@@ -200,12 +201,13 @@
     return out;
   }
   tour.goto = function (i) {
+    var list=trackList();if(list.indexOf(i)===-1)i=list.find(function(index){return index>=i;})||list[0];
     var s = steps()[i];
     if (!s) return;
     var t = tstate();
     t.active = true; t.index = i; t.stepId = s.id; t.open = true;
     save();
-    var params = Object.assign({}, stepParams(s, ctx()), { tour: i, tourId: s.id, demo: '1', preview: '1', freeze: '1' });
+    var params = Object.assign({}, stepParams(s, ctx()), { tour: i, tourId: s.id, track:t.track, demo: '1', preview: '1', freeze: '1' });
     AIAE.nav.go(pageKey(s.page), params);
   };
   tour.next = function () {
@@ -222,29 +224,17 @@
     if (n !== -1) tour.goto(n);
   };
   tour.restart = function () { var first = trackList()[0]; if (first !== undefined) tour.goto(first); };
+  tour.setTrack = function (value) {if(!AIAE.tourTracks.some(function(item){return item.key===value;}))return;var t=tstate(),wasActive=t.active;t.track=value;var list=trackList(value),next=list.indexOf(t.index)!==-1?t.index:list.find(function(i){return i>=t.index;});save();if(wasActive){tour.goto(next===undefined?list[0]:next);return;}var url=new URL(window.location.href);url.searchParams.set('track',value);window.history.replaceState(null,'',url.href);render();};
   tour.isOpen = function () { var t = tstate(); return !!t.open; };
   tour.open = function () { var t = tstate(); t.open = true; save(); render(); locate(true); focusPanel(); };
   tour.close = function () { var t = tstate(); t.open = false; save(); render(); placeSpot(); var pill = T.root && T.root.querySelector('.s-tour__pill'); if (pill) pill.focus(); };
   tour.toggle = function () { if (tour.isOpen()) tour.close(); else tour.open(); };
   function focusPanel() { setTimeout(function () { var el = T.root && T.root.querySelector('#s-tour-title'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } } }, 30); }
-  function resetDemo() {
-    var t = tstate();
-    var idx = t.active ? t.index : null;
-    var run = function (ok) {
-      if (!ok) return;
-      AIAE.store.reset({ silent: true });
-      if (idx !== null) tour.goto(idx);
-      else AIAE.nav.go('index', { demo: '1' });
-    };
-    if (ui().confirm) {
-      ui().confirm({ title: 'Reset the demo data?', body: 'This clears every change made in this browser and restores the sample data, then reopens the current tour step.', confirmLabel: 'Reset demo', tone: 'danger' }).then(run);
-    } else run(true);
-  }
+  function resetDemo() { tour.restart(); }
   function firstTime() {
     var c = ctx(), t = tstate();
-    AIAE.store.commit('View as first-time user', function (st) { st.session.firstRun = { welcome: true, coach: {} }; st.session.lastVisited = null; });
-    try { localStorage.removeItem('aiae.v2.coachSeen'); } catch (e) { /* storage blocked */ }
-    var p = Object.assign(keepParams(c), { firstrun: '1' });
+    var p = Object.assign(keepParams(c), { firstrun:'1',preview:'1',freeze:'1' });
+    p.track=t.track;
     if (t.active) { p.tour = t.index; p.tourId = steps()[t.index] && steps()[t.index].id; }
     if (t.open) p.demo = '1';
     AIAE.nav.go(c.pageKey || 'systems', p);
@@ -293,7 +283,7 @@
     T.raf = 0;
     if (!T.spot) return;
     var t = tstate(), s = step();
-    var onPage = t.active && t.open && s && s.highlight && onStepPage(s, ctx());
+    var onPage = !document.querySelector('dialog[open]')&&t.active && t.open && s && s.highlight && onStepPage(s, ctx());
     var target = onPage ? findTarget(s.highlight) : null;
     var tr = target ? target.getBoundingClientRect() : null;
     dock(tr && tr.width > 0 && tr.height > 0 ? tr : null);
@@ -372,7 +362,7 @@
     var t = tstate(), s = step(), c = ctx();
     var list = trackList();
     var pos = s ? list.indexOf(t.index) : -1;
-    var R = ui();
+    var R = ui(),trackDef=AIAE.tourTracks.find(function(item){return item.key===t.track;});
     var hadFocus = T.root.contains(document.activeElement) ? (document.activeElement.getAttribute('data-action') || document.activeElement.id || null) : null;
     T.root.setAttribute('data-open', t.open ? '1' : '0');
     Array.prototype.forEach.call(document.querySelectorAll('.s-tour-mobile'), function (button) {
@@ -383,11 +373,12 @@
     if (!T.root.getAttribute('data-dock')) T.root.setAttribute('data-dock', 'br');
     var miniNow = t.size === 'mini' || (t.size !== 'full' && !!T.autoMini);
     var pillStep = s ? (pos >= 0 ? (pos + 1) + ' / ' + list.length : 'Step ' + (t.index + 1)) : '';
-    var pill = h`<button type="button" class="s-tour__pill" data-action="tour-toggle" aria-expanded="${t.open ? 'true' : 'false'}" aria-controls="s-tour-panel" title="${t.open ? 'Hide the demo tour panel' : 'Show the demo tour'} (Alt+Shift+T)">${icon('play', { size: 16 })}<span>Demo tour</span>${pillStep ? h`<span class="s-tour__pillstep">${pillStep}</span>` : ''}</button>`;
-    var panel = '';
+    var pill = h`<button type="button" class="s-tour__pill" data-action="tour-toggle" aria-expanded="${t.open ? 'true' : 'false'}" aria-controls="s-tour-panel" title="${t.open ? 'Hide the demo tour panel' : 'Show the demo tour'} (Alt+Shift+T)">${icon('play', { size: 16 })}<span>${trackDef.label}</span>${pillStep ? h`<span class="s-tour__pillstep">${pillStep}</span>` : ''}</button>`;
+    var panel = h`<div id="s-tour-panel" hidden></div>`;
     if (t.open) {
       var chs = chapters();
       var curChapter = s ? (s.chapter || 'Tour') : null;
+      var audience=h`<div class="s-tour__audience"><label for="s-tour-track">Tour</label><select id="s-tour-track" class="c-select s-tour__select" data-action="tour-track">${AIAE.tourTracks.map(function(item){return h`<option value="${item.key}"${raw(t.track===item.key?' selected':'')}>${item.label}</option>`;})}</select></div>`;
       var controls = h`<div class="s-tour__controls">
         <label class="sr-only" for="s-tour-chapter">Jump to a chapter</label>
         <select id="s-tour-chapter" class="c-select s-tour__select" data-action="tour-chapter">
@@ -398,9 +389,9 @@
       var body;
       if (!s) {
         body = h`<div class="s-tour__body">
-          <p class="s-tour__meta">${U.plural(chs.length, 'chapter')} · from sign-in to monitoring</p>
-          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">Walk through AIAE Lead Management</h2>
-          <p class="s-tour__narration">Follow ${L('{persona}')}, a fictional Business Owner persona, through ${L('{market}') === 'India' ? 'an' : 'a'} ${L('{market}')} Lead Management System example. Explore each page, review the proposed work and follow the approval decisions using sample data.</p>
+          <p class="s-tour__meta">${U.plural(chs.length, 'chapter')} · from sign-in to handover</p>
+          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">${trackDef.label}</h2>
+          <p class="s-tour__narration">${trackDef.description} Explore ${L('{market}')} using isolated sample states. Saved project decisions remain unchanged.</p>
 
         </div>`;
       } else {
@@ -409,7 +400,7 @@
         body = h`<div class="s-tour__body">
           <p class="s-tour__meta"><span>${s.chapter || 'Tour'}</span><span aria-hidden="true">·</span><span>Sample walkthrough</span></p>
           <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">${L(s.title)}</h2>
-          <p class="s-tour__narration">${L(s.narration)}</p>
+          <p class="s-tour__narration">${L(s.narration)}</p>${s.explore&&here?h`<div>${R.button({label:'Explore this step',variant:'secondary',size:'sm',icon:'maximize',action:'tour-explore'})}</div>`:''}
           ${here ? '' : h`<div class="s-tour__away"><span>This step is on another screen: <strong>${AIAE.routeTitle(pageKey(s.page), (s.params || {}).view || (s.params || {}).step, null)}</strong>.</span><div>${R.button({ label: 'Open this step', variant: 'primary', size: 'sm', iconRight: 'arrow-right', action: 'tour-open-step' })}</div></div>`}
           ${c.params.presenter === '1' && (s.notes || []).length ? h`<div class="s-tour__box"><p class="s-tour__label">Presenter notes</p><ul class="s-tour__notes">${s.notes.map(function (n) { return h`<li>${L(n)}</li>`; })}</ul></div>` : ''}
           ${c.params.presenter === '1' && (s.feedback || []).length ? h`<div><p class="s-tour__label">Feedback this answers</p><div class="s-tour__feedback">${s.feedback.map(function (f) { return h`<span class="s-tour__fb">${icon('check', { size: 12 })}<span>${f}</span></span>`; })}</div></div>` : ''}
@@ -427,12 +418,12 @@
       </div>`;
       panel = h`<section class="s-tour__panel" id="s-tour-panel" role="dialog" aria-modal="false" aria-labelledby="s-tour-title">
         <div class="s-tour__head">
-          <p class="s-tour__brand">${icon('play', { size: 16 })}<span>Demo tour</span>${s && pos >= 0 ? h`<span class="s-tour__count">· ${pos + 1} of ${list.length}</span>` : ''}</p>
+          <p class="s-tour__brand">${icon('play', { size: 16 })}<span>${trackDef.label}</span>${s && pos >= 0 ? h`<span class="s-tour__count">· ${pos + 1} of ${list.length}</span>` : ''}</p>
           ${s ? h`<button type="button" class="s-iconbtn" data-action="tour-size" aria-pressed="${miniNow ? 'true' : 'false'}" aria-label="${miniNow ? 'Show the full tour panel' : 'Make the tour panel smaller'}" title="${miniNow ? 'Expand' : 'Collapse'}">${icon(miniNow ? 'maximize' : 'minimize', { size: 16 })}</button>` : ''}
           <button type="button" class="s-iconbtn" data-action="tour-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Tour options" title="Tour options">${icon('more-horizontal', { size: 18 })}</button>
           <button type="button" class="s-iconbtn" data-action="tour-close" aria-label="Hide the demo tour panel" title="Hide (Esc)">${icon('x', { size: 18 })}</button>
         </div>
-        ${s ? '' : controls}${body}${s ? h`<div class="s-tour__chapters">${controls}</div>` : ''}${foot}
+        ${audience}${s ? '' : controls}${body}${s ? h`<div class="s-tour__chapters">${controls}</div>` : ''}${foot}
       </section>`;
     }
     T.root.dataset.readable = s ? '1' : '0';
@@ -445,6 +436,8 @@
   }
 
   /* ------------------------------------------------------------------ actions */
+  A['tour-track'] = function(c,el){tour.setTrack(el.value);};
+  A['tour-explore'] = function(){var s=step(),el=s&&s.explore&&document.querySelector(s.explore);if(el&&!el.disabled)el.click();};
   A['tour-toggle'] = function () { tour.toggle(); };
   A['tour-close'] = function () { tour.close(); };
   A['tour-next'] = function () { tour.next(); };
@@ -477,7 +470,6 @@
     var p = R.popover(el, R.menu([
       { label: 'Restart from the first step', icon: 'undo', action: 'tour-restart' },
       { label: 'View as first-time user', icon: 'user', action: 'tour-firsttime' },
-      { label: 'Reset demo data', icon: 'refresh', action: 'tour-reset' },
       { label: t.spot === false ? 'Show spotlight' : 'Hide spotlight', icon: t.spot === false ? 'eye' : 'eye-off', action: 'tour-spot' },
       { label: 'Keyboard shortcuts', icon: 'key', action: 'tour-shortcuts', meta: '?' }
     ], { label: 'Tour options' }), { pad: false, role: 'presentation', placement: 'top-end', focusFirst: true });
@@ -522,6 +514,7 @@
     c = c || ctx();
     var t = tstate();
     var p = c.params || {};
+    if(AIAE.tourTracks.some(function(item){return item.key===p.track;}))t.track=p.track;
     var arrived = false;
     if (p.tourId || (p.tour !== undefined && p.tour !== '')) {
       var i = p.tourId ? indexForId(p.tourId) : -1;
@@ -530,10 +523,10 @@
         var candidates = steps().map(function (s, n) { return routeMatches(s, c) ? n : -1; }).filter(function (n) { return n !== -1; });
         if (candidates.length) i = candidates.sort(function (a, b) { return Math.abs(a - i) - Math.abs(b - i); })[0];
       }
+      if(trackList().indexOf(i)===-1)i=trackList().find(function(index){return routeMatches(steps()[index],c);});
       if (!isNaN(i) && steps()[i]) { t.active = true; t.index = i; t.stepId = steps()[i].id; arrived = true; }
     }
     if (p.demo === '1') t.open = true;
-    t.track = 'full';
     save();
     T.root = document.createElement('div');
     T.root.className = 's-tour';
@@ -575,4 +568,5 @@
     return findTarget(s.highlight) ? [] : [s.id + ': [data-tour="' + s.highlight + '"]'];
   };
   tour.steps = steps;
+  tour.trackSteps=function(){return trackList().map(function(i){return steps()[i];});};
 })();

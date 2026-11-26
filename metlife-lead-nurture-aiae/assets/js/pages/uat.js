@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/uat.js. Owner: package B6.
+/* AIAE Lead Management — pages/uat.js. Owner: package B6.
  * User testing stage (S35–S36): release (Review evidence → Approve → Set up → Invite testers) and testing
  * (Test app · Scenarios · Issues + sign-off panel). State: sys.uat (data/uat.js), jobs uat.deploy / uat.fix, gate 'uat'. */
 (function () {
@@ -654,26 +654,7 @@
         'Adjust priority scoring threshold',
         'Update quiet hours notification banner'
       ];
-      if (AIAE.shell && AIAE.shell.openAsk) {
-        AIAE.shell.openAsk(true, {
-          mode: 'request-changes',
-          gate: 'uat',
-          stage: 'uat',
-          title: 'Request changes from User Testing',
-          topic: topic,
-          placeholder: placeholder,
-          initialMessage: initialMsg,
-          chips: chips
-        });
-      } else {
-        ui().requestChangesSheet(ctx, 'uat', {
-          title: 'Request changes from User Testing',
-          topic: topic,
-          placeholder: placeholder,
-          initialMessage: initialMsg,
-          chips: chips
-        });
-      }
+      ui().requestChangesSheet(ctx,'uat',{stage:'uat',topic:topic,placeholder:placeholder,initialMessage:initialMsg,chips:chips});
     },
     'uat-copy-live-url': function () {
       var el = document.getElementById('p-uat-live-url');

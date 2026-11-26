@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/code-editor.js.
+/* AIAE Lead Management — widgets/code-editor.js.
  * The code editor on the review screen: a file explorer, an editable code pane and the AI review rail.
  *
  * The editor works on one working copy of the code: the code AIAE generated (base) and what is on the

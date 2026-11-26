@@ -1,6 +1,6 @@
 /* AIAE Lead Management — pages/systems.js. Owner: package B1.
- * S03/S04: "Start here" (first-time / empty workspace: hero, illustrated journey, prepare checklist, templates)
- * and the portfolio (KPIs, filters, grid/table, system cards, continue row). ?firstrun=1 · ?returning=1 · ?sim=loading|empty|error. */
+ * Project portfolio, with optional getting-started guidance and an empty-workspace state.
+ * ?firstrun=1 · ?returning=1 · ?sim=loading|empty|error. */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
@@ -43,12 +43,12 @@
   };
   var FALLBACK_TEMPLATES = {
     JP: [
-      { id: 'jp-newsletter', name: 'Newsletter subscriber lead management system with consultation handoff', description: 'Email journeys for newsletter and quote sign-ups; engaged leads go to advisors.', journeys: ['Newsletter subscriber', 'Consultation request'], icon: 'mail' },
+      { id: 'jp-newsletter', name: 'Newsletter subscriber lead management with consultation handoff', description: 'Email journeys for newsletter and quote sign-ups; engaged leads go to advisors.', journeys: ['Newsletter subscriber', 'Consultation request'], icon: 'mail' },
       { id: 'jp-brochure-seminar', name: 'Brochure and seminar applicant follow-up', description: 'Helpful follow-up emails for brochure requesters and seminar applicants.', journeys: ['Brochure requester', 'Seminar applicant'], icon: 'calendar' },
       { id: 'jp-consultation', name: 'Consultation request fast-track', description: 'Moves consultation and web-to-call requests to advisors with a full summary.', journeys: ['Face-to-face consultation', 'Web-to-call'], icon: 'hand-off' }
     ],
     IN: [
-      { id: 'in-yp-lifeevent', name: 'Young professional and life event lead management system', description: 'Educational messages in English or Hindi, with survey reminders and a sales handoff.', journeys: ['Young professional', 'Life event'], icon: 'users' },
+      { id: 'in-yp-lifeevent', name: 'Young professional and life event lead management', description: 'Educational messages in English or Hindi, with survey reminders and a sales handoff.', journeys: ['Young professional', 'Life event'], icon: 'users' },
       { id: 'in-web2call', name: 'Web-to-call and face-to-face fast-track', description: 'Moves active buyers and call-back requests to sales with a complete record.', journeys: ['Web-to-call', 'Active buyer'], icon: 'phone' },
       { id: 'in-senior-dormant', name: 'Senior customer and dormant lead revival', description: 'Re-engages quiet leads with consent rechecked before every message.', journeys: ['Senior customer', 'Dormant revival'], icon: 'refresh' }
     ]
@@ -100,19 +100,17 @@
           <span class="p-systems-jstep__band">${s.band}</span>
           <span class="p-systems-jstep__head"><span class="p-systems-jstep__n" aria-hidden="true">${i + 1}</span><span class="p-systems-jstep__title"><span class="sr-only">Step ${i + 1}: </span>${s.title}</span></span>
           ${opts.compact ? '' : h`<span class="p-systems-jstep__body">${s.body}</span>`}
-          ${s.gate ? h`<span class="p-systems-gate">${ctx.ui.icon('user-check', { size: 14 })}<span>Named review</span><span class="sr-only">: ${s.gate}</span></span>` : ''}
         </li>`;
       })}</ol>
-      <p class="p-systems-journey__note">AIAE prepares the application and development-check evidence for handover. MetLife owns formal QA, UAT and acceptance after handover.</p>
+      <p class="p-systems-journey__note">Named people review Context, Requirements, Design and Handover. MetLife owns formal QA, UAT and acceptance after handover.</p>
     </div>`;
   }
   function prepareCard(ctx) {
     var ui = ctx.ui;
-    var sampleTpl = marketOf(ctx) === 'IN' ? (templatesFor(ctx)[0] || {}).id : 'jp-newsletter';
     var item = function (it, must) {
       return h`<li class="p-systems-prep__item"><span class="p-systems-prep__icon" data-must="${must ? '1' : '0'}" aria-hidden="true">${ui.icon(must ? 'check-circle' : 'circle-dashed', { size: 16 })}</span><span><span class="p-systems-prep__label">${it.label}</span>${it.detail ? h`<span class="p-systems-prep__detail">${it.detail}</span>` : ''}</span></li>`;
     };
-    return h`<section class="p-systems-panel p-systems-prep" data-tour="prepare-checklist">
+    return h`<section class="p-systems-panel p-systems-prep">
       <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('list-check', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-prep-t">Prepare before you start</h2><p class="p-systems-panel__sub">Start with the inputs you have. AIAE asks for what is missing; unresolved required information holds the affected work.</p></div></div>
       <div class="p-systems-prep__cols">
         <div><h3 class="p-systems-prep__h">Most useful</h3><ul class="p-systems-prep__list">${PREPARE.must.map(function (x) { return item(x, true); })}</ul></div>
@@ -120,25 +118,26 @@
       </div>
     </section>`;
   }
-  function startHere(ctx, withPortfolio) {
-    var ui = ctx.ui;
-    var ws = wsOf(ctx);
-    return h`<section class="p-systems-start${withPortfolio ? ' p-systems-start--inline' : ''}" aria-labelledby="p-systems-hero-t">
-      <div class="p-systems-hero" data-tour="welcome-cards">
-        <div class="p-systems-hero__text" data-tour="systems-page-intro">
-          <p class="p-systems-hero__eyebrow">${ui.marketTag(ws.market || 'JP')}<span>${withPortfolio ? 'Welcome to AIAE Lead Management' : 'Start here'}</span></p>
-          <h1 class="p-systems-hero__title" id="p-systems-hero-t">Create your first lead-management project</h1>
-          <p class="p-systems-hero__sub">Turn business requirements into a reviewable application with AI assistance and human approval.</p>
-          ${ws.market === 'JP' ? h`<p class="p-systems-hero__sub">Project: Japan lead-management POC</p>` : ''}
-          <div class="p-systems-hero__actions">
-            ${ui.button({ label: 'Create a project', variant: 'primary', size: 'lg', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}
-
-          </div>
-        </div>
-        <h2 class="p-systems-hero__how">How it works</h2>
-        ${journey(ctx, { compact: true })}
-      </div>
-      <div class="p-systems-start__cards">${prepareCard(ctx)}</div>
+  function pageHeader(ctx, list) {
+    return h`<header class="s-pagehead p-systems-head" data-tour="welcome-cards">
+      <div class="s-pagehead__text" data-tour="systems-page-intro"><h1 class="s-pagehead__title" id="s-page-title">Your projects</h1>
+        <p class="s-pagehead__sub">${wsOf(ctx).name || 'Your workspace'} <span aria-hidden="true">·</span> ${U.plural(list.length, 'project')}</p></div>
+      ${list.length ? h`<div class="s-pagehead__actions">${ctx.ui.button({ label: 'New project', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</div>` : ''}
+    </header>`;
+  }
+  function guidance(ctx) {
+    /* Reveal guidance during the demo tour so its existing spotlights stay useful. */
+    var open = ctx.params.tour !== undefined;
+    return h`<section class="p-systems-guidance" aria-label="Getting started">
+      <p class="p-systems-guidance__label" data-tour="getting-started">Getting started</p>
+      <details class="p-systems-guide" data-tour="how-it-works"${raw(open ? ' open' : '')}>
+        <summary>${ctx.ui.icon('route', { size: 18 })}<span>How AIAE works</span><span class="p-systems-guide__hint">From requirements to handover</span>${ctx.ui.icon('chevron-down', { size: 16 })}</summary>
+        <div class="p-systems-guide__body">${journey(ctx, { compact: true, tour: false })}</div>
+      </details>
+      <details class="p-systems-guide" data-tour="prepare-checklist"${raw(open ? ' open' : '')}>
+        <summary>${ctx.ui.icon('list-check', { size: 18 })}<span>Prepare before you start</span><span class="p-systems-guide__hint">Requirements, sources and business rules</span>${ctx.ui.icon('chevron-down', { size: 16 })}</summary>
+        <div class="p-systems-guide__body">${prepareCard(ctx)}</div>
+      </details>
     </section>`;
   }
 
@@ -149,8 +148,8 @@
     var waiting = pendingHere(ctx).length;
     var hand = inUse.reduce(function (n, s) { return n + handoffs(s); }, 0);
     return h`<div class="p-systems-kpis" data-tour="kpis">
-      ${ui.kpiTile({ label: 'In progress', value: list.length - inUse.length, hint: 'Being designed, built or tested' })}
-      ${ui.kpiTile({ label: 'Projects with outcome data', value: inUse.length, hint: 'Sample data' })}
+      ${ui.kpiTile({ label: 'In progress', value: list.length - inUse.length, hint: 'Design, build and review' })}
+      ${ui.kpiTile({ label: 'With outcome data', value: inUse.length, hint: 'Sample data' })}
       ${ui.kpiTile({ label: 'Waiting for you', value: waiting, href: ctx.nav.href('approvals', {}), hint: waiting ? 'Open your approvals' : 'Nothing to approve' })}
       ${ui.kpiTile({ label: 'Advisor handoffs', value: hand ? hand.toLocaleString('en-US') : 0, hint: 'Sample data' })}
     </div>`;
@@ -168,7 +167,7 @@
   function filters(ctx, list) {
     var ui = ctx.ui;
     return h`<div class="p-systems-filters" role="search" aria-label="Filter projects">
-      ${ui.input({ name: 'p-q', label: 'Search projects', hideLabel: true, icon: 'search', placeholder: 'Search by name, journey or channel', value: F.q, data: { pfilter: 'q' }, className: 'p-systems-filters__q' })}
+      ${ui.input({ name: 'p-q', label: 'Search projects', hideLabel: true, icon: 'search', placeholder: 'Search projects', value: F.q, data: { pfilter: 'q' }, className: 'p-systems-filters__q' })}
       ${ui.select({ name: 'p-stage', label: 'Stage', hideLabel: true, value: F.stage, options: stageOptions(ctx, list), data: { pfilter: 'stage' } })}
       ${ui.select({ name: 'p-journey', label: 'Journey', hideLabel: true, value: F.journey, options: distinct(list, function (s) { return arr(s.journeys).map(function (j) { return { value: j, label: j }; }); }, 'All journeys'), data: { pfilter: 'journey' } })}
       ${ui.select({ name: 'p-channel', label: 'Channel', hideLabel: true, value: F.channel, options: distinct(list, function (s) { return arr(s.channels).filter(function (c) { return c.tier !== 'future'; }).map(function (c) { return { value: c.label, label: c.label }; }); }, 'All channels'), data: { pfilter: 'channel' } })}
@@ -195,17 +194,17 @@
     var owner = ownerId(s);
     var body = inUse
       ? h`<div class="p-systems-card__live">
-          <span class="p-systems-health"><span class="p-systems-health__dot" aria-hidden="true"></span>Business outcomes</span>
           <div class="p-systems-card__livegrid"><span class="p-systems-card__stat"><span class="p-systems-card__statv">${handoffs(s).toLocaleString('en-US')}</span><span class="p-systems-card__statl">Advisor handoffs · Sample data</span></span>
           <span class="p-systems-card__spark">${AIAE.widgets && AIAE.widgets.charts ? AIAE.widgets.charts.sparkline(spark(s), { width: 120, height: 32, label: 'Illustrative trend' }) : ''}<span>Illustrative trend</span></span></div>
         </div>`
-      : h`<div class="p-systems-card__prog"><div class="p-systems-card__progrow"><span>${AIAE.stageLabel(stageKey, s.market)}</span><span class="p-systems-card__pct">${prog.overallPct}%</span></div>${ui.progressBar(prog.overallPct, { size: 4, label: 'Sample progress', autoTone: false })}</div>`;
+      : h`<div class="p-systems-card__prog"><div class="p-systems-card__progrow"><span>Overall progress</span><span class="p-systems-card__pct">${prog.overallPct}%</span></div>${ui.progressBar(prog.overallPct, { size: 4, label: 'Sample progress', autoTone: false })}</div>`;
     return h`<li class="p-systems-cell"${dataAttrsFor(ctx, s)}><article class="p-systems-card${needs ? ' is-needs' : ''}"${raw(i === 0 ? ' data-tour="system-card"' : '')} aria-labelledby="p-sc-${s.id}">
-      <div class="p-systems-card__top"><h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${s.name}</a></h3><span class="p-systems-card__state">${inUse ? 'Outcome data' : ownerState}</span></div>
+      <div class="p-systems-card__top"><span class="p-systems-card__stage" data-live="${inUse ? '1' : '0'}">${inUse ? 'Business outcomes' : AIAE.stageLabel(stageKey, s.market)}</span><span class="p-systems-card__state">${inUse ? 'Sample data' : ownerState}</span></div>
+      <h2 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${s.name}</a></h2>
       <p class="p-systems-card__desc">${inUse ? String(s.description || '').replace(/ Running in the Japan POC environment on sample traffic\.$/, '') + ' · Sample data' : s.description}</p>
       ${body}
       <div class="p-systems-card__foot">
-        <a class="p-systems-card__next" href="${next.href}">${inUse ? '' : h`<span class="p-systems-card__ownertag" data-owner="${next.ownerType}">${next.ownerShort || 'Next step'}</span>`}<span class="p-systems-card__nextv">${next.label}</span>${ui.icon('arrow-right', { size: 14 })}</a>
+        <a class="p-systems-card__next" href="${next.href}"><span class="p-systems-card__nextv">${next.label}</span>${ui.icon('arrow-right', { size: 14 })}</a>
         <span class="p-systems-card__meta">${s.fixture ? 'Sample state' : 'Updated ' + U.relTime(s.updatedAt || s.createdAt)}</span>
       </div>
     </article></li>`;
@@ -257,13 +256,10 @@
       </div>
     </section>`;
   }
-  function portfolio(ctx, list, showHead) {
+  function portfolio(ctx, list) {
     var ui = ctx.ui;
     var returning = !firstTime(ctx);
     return h`
-      ${showHead ? h`<header class="s-pagehead p-systems-head"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead-management projects</h1><p class="s-pagehead__sub">Review projects in this workspace, their current stage and the next action needed from you.</p></div>
-        <div class="s-pagehead__actions">${returning ? ui.button({ label: 'How AIAE works', variant: 'tertiary', icon: 'help', action: 'p-systems-how' }) : ''}${ui.button({ label: 'New project', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</div></header>`
-      : h`<header class="p-systems-subhead"><h2 class="p-systems-subhead__title">Projects in ${wsOf(ctx).name || 'this workspace'}</h2>${ui.button({ label: 'New project', variant: 'secondary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</header>`}
       ${returning ? continueRow(ctx, list) : ''}
       ${kpis(ctx, list)}
       ${filters(ctx, list)}
@@ -280,9 +276,13 @@
       return h`<header class="s-pagehead"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead-management projects</h1></div></header>${ui.errorState({ title: 'Sample state: projects did not load', body: 'This simulated error changed no project data. Try again.', retryAction: 'p-systems-retry' })}`;
     }
     var list = ctx.sim === 'empty' ? [] : systemsHere(ctx);
-    if (!list.length) return startHere(ctx, false);
-    if (firstTime(ctx)) return h`${startHere(ctx, true)}${portfolio(ctx, list, false)}`;
-    return portfolio(ctx, list, true);
+    return h`${pageHeader(ctx, list)}
+      ${list.length ? portfolio(ctx, list) : h`<div class="p-systems-empty">${ui.emptyState({
+        illustration: 'folder', title: 'Start your first project',
+        body: 'Bring your requirements. AIAE helps you turn them into a reviewable application.',
+        actions: [ui.button({ label: 'Create a project', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })], boxed: true
+      })}</div>`}
+      ${guidance(ctx)}`;
   }
 
   function applyFilters(el) {

@@ -12,10 +12,8 @@ from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.build.schemas import ProjectFile, VerificationSuite
 
 
-def validate_case_links(
-    suite: VerificationSuite, sources: tuple[AISource, ...]
-) -> None:
-    """Preserve each rendered baseline case's exact requirement ownership."""
+def baseline_case_links(sources: tuple[AISource, ...]) -> dict[str, set[str]]:
+    """Read exact baseline ownership without interpreting execution responsibility."""
     expected: dict[str, set[str]] = {}
     for source in sources:
         if source.category != "test_case_baseline":
@@ -33,7 +31,9 @@ def validate_case_links(
                     f"Missing or duplicate baseline requirement ownership: {key}"
                 )
             expected[key] = links
-        referenced = set(re.findall(r"\bTC-\d{3,}\b", source.content))
+        referenced = set(
+            re.findall(r"(?m)^(?:#{1,6}\s+)?(TC-\d{3,})\b", source.content)
+        )
         if not referenced <= expected.keys():
             raise ValueError(
                 "Unparsed baseline cases: "
@@ -41,9 +41,17 @@ def validate_case_links(
             )
     if not expected:
         raise ValueError("A parseable test-case baseline is required.")
+    return expected
+
+
+def validate_case_links(
+    suite: VerificationSuite, sources: tuple[AISource, ...]
+) -> None:
+    """Preserve exact ownership across runtime and controller-executed cases."""
+    expected = baseline_case_links(sources)
     mismatches = [
         case.test_id
-        for case in suite.cases
+        for case in [*suite.cases, *suite.platform_cases]
         if case.test_id not in expected
         or set(case.requirement_ids) != expected[case.test_id]
     ]

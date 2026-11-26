@@ -121,6 +121,7 @@ class _BuildDecision:
             "ReviewDecisionRecorded",
             {
                 "decision": decision.decision,
+                "comment": decision.comment,
                 "diff_sha256": decision.diff_sha256,
                 "next_state": run.state,
             },

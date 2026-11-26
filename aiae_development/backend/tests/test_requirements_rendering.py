@@ -53,13 +53,17 @@ class RequirementsRenderingTests(unittest.TestCase):
         for category in ("Positive", "Negative", "Boundary", "Edge"):
             self.assertIn(f"· {category} ·", rendered.markdown)
 
-    def test_requirement_story_rejects_duplicate_core_scenario_category(self) -> None:
-        """Reject four scenarios when they do not cover all four core types."""
+    def test_requirement_can_have_one_evidenced_acceptance_scenario(self) -> None:
+        """Do not force artificial scenario categories onto a simple obligation."""
         output = self._requirement_baseline()
-        output.requirements[0].acceptance_scenarios[-1].scenario_type = "positive"
-
-        with self.assertRaises(ProviderUnavailableError):
-            RequirementsRenderer.requirements(output, self._evidence())
+        payload = output.model_dump()
+        payload["requirements"][0]["acceptance_scenarios"] = payload["requirements"][0][
+            "acceptance_scenarios"
+        ][:1]
+        output = RequirementsBaselineOutput.model_validate(payload)
+        rendered = RequirementsRenderer.requirements(output, self._evidence())
+        self.assertEqual(len(rendered.work_items), 1)
+        self.assertNotIn("· Boundary ·", rendered.markdown)
 
     def test_test_case_baseline_rejects_uncovered_requirement(self) -> None:
         """Reject a category-complete baseline that omits a requirement."""
@@ -83,6 +87,8 @@ class RequirementsRenderingTests(unittest.TestCase):
         )
 
         self.assertEqual(len(rendered.work_items), 12)
+        self.assertIn("- **Audience:** business", rendered.markdown)
+        self.assertIn("- **Business workflow:** Consent workflow", rendered.markdown)
         self.assertIn("REQ-002", rendered.markdown)
         self.assertLess(len(rendered.message_body), len(rendered.markdown))
 
@@ -99,23 +105,18 @@ class RequirementsRenderingTests(unittest.TestCase):
         self.assertIn("1. Open the form\n2. Submit the form", rendered.markdown)
         self.assertNotIn("1. 1.", rendered.markdown)
 
-    def test_test_case_baseline_rejects_missing_category_for_one_story(self) -> None:
-        """Reject global category coverage when one story lacks an edge case."""
+    def test_case_categories_do_not_replace_actual_scenario_coverage(self) -> None:
+        """Accept relevant checks without a quota, but reject an omitted outcome."""
         output = self._baseline(last_requirement_id="REQ-002")
-        next(
-            case
-            for case in output.cases
-            if case.requirement_ids == ["REQ-002"] and case.category == "edge"
-        ).category = "recovery"
-
-        with self.assertRaises(ProviderUnavailableError) as raised:
+        output.cases = [output.cases[0]]
+        rendered = RequirementsRenderer.test_cases(
+            output, {"REQ-001"}, {"REQ-001-SC-01"}
+        )
+        self.assertEqual(len(rendered.work_items), 1)
+        with self.assertRaises(ProviderUnavailableError):
             RequirementsRenderer.test_cases(
-                output,
-                {"REQ-001", "REQ-002"},
-                self._scenario_ids("REQ-001", "REQ-002"),
+                output, {"REQ-001"}, {"REQ-001-SC-01", "REQ-001-SC-02"}
             )
-        self.assertIn("REQ-002", raised.exception.detail)
-        self.assertIn("edge", raised.exception.detail)
 
     def test_test_case_baseline_rejects_unknown_scenario_reference(self) -> None:
         output = self._baseline(last_requirement_id="REQ-002")
@@ -163,6 +164,8 @@ class RequirementsRenderingTests(unittest.TestCase):
                 steps=["Execute the governed scenario."],
                 expected_result="The expected governed outcome is recorded.",
                 mandatory=True,
+                audience="business",
+                business_workflow="Consent workflow",
             )
             for index, category in enumerate(categories, 1)
         ]
@@ -180,6 +183,8 @@ class RequirementsRenderingTests(unittest.TestCase):
                     steps=["Execute the governed scenario."],
                     expected_result="The expected governed outcome is recorded.",
                     mandatory=True,
+                    audience="business",
+                    business_workflow="Consent workflow",
                 )
                 for index, category in enumerate(
                     ("positive", "negative", "boundary", "edge"),

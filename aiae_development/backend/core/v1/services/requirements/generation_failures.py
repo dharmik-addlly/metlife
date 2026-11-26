@@ -9,7 +9,7 @@ import asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import DomainError, ProviderUnavailableError
 
 
 async def fail_provider(
@@ -21,6 +21,8 @@ async def fail_provider(
     code = (
         exc.error_code
         if isinstance(exc, ProviderUnavailableError)
+        else "execution_blocked"
+        if isinstance(exc, DomainError)
         else "provider_unavailable"
     )
     await asyncio.shield(
@@ -28,10 +30,10 @@ async def fail_provider(
             session,
             handle,
             error_code=code,
-            result_summary="Requirements generation failed.",
+            result_summary="Generation stopped before a deliverable was saved.",
         )
     )
-    if isinstance(exc, asyncio.CancelledError | ProviderUnavailableError):
+    if isinstance(exc, asyncio.CancelledError | DomainError):
         raise exc
     if isinstance(exc, Exception):
         raise ProviderUnavailableError("provider_unavailable") from None

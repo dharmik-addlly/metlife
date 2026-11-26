@@ -41,10 +41,18 @@ class DataSource(StructuredOutput):
     source_references: list[str] = Field(min_length=1)
 
 
+class NonDataRequirement(StructuredOutput):
+    """Explain why one approved requirement has no operational data dependency."""
+
+    requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class DataSourceCatalog(StructuredOutput):
     """Return the complete reviewed source inventory and unresolved questions."""
 
-    sources: list[DataSource] = Field(min_length=1)
+    sources: list[DataSource]
+    non_data_requirements: list[NonDataRequirement] = Field(default_factory=list)
     unresolved_questions: list[str]
 
 
@@ -93,6 +101,8 @@ class FeatureFeasibility(StructuredOutput):
 
     requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
     feature: str = Field(min_length=1, max_length=200)
+    data_dependency: Literal["required", "none", "unknown"] = "required"
+    data_dependency_rationale: str = ""
     status: Literal[
         "fully_feasible", "partially_feasible", "not_feasible", "needs_information"
     ]
@@ -113,7 +123,14 @@ class UnmappedSourceField(StructuredOutput):
 class MappingFeasibilityDesign(StructuredOutput):
     """Return canonical targets, field mappings and per feature feasibility."""
 
-    target_entities: list[TargetEntity] = Field(min_length=1)
+    target_entities: list[TargetEntity]
+    design_rationale: str = Field(
+        min_length=1,
+        description=(
+            "Explain the evidence-backed design, including "
+            "why entities may be unnecessary."
+        ),
+    )
     mappings: list[FieldMapping]
     unmapped_fields: list[UnmappedSourceField] = Field(default_factory=list)
     feature_feasibility: list[FeatureFeasibility] = Field(min_length=1)
@@ -141,18 +158,11 @@ class DataFlowStep(StructuredOutput):
     requirement_ids: list[str]
 
 
-class NonDataRequirement(StructuredOutput):
-    """Explain why one approved requirement has no data-flow behavior."""
-
-    requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
-    reason: str = Field(min_length=1, max_length=500)
-
-
 class DataFlowDesign(StructuredOutput):
     """Return a connected start to finish flow with operating gaps."""
 
-    start_step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
-    steps: list[DataFlowStep] = Field(min_length=1)
+    start_step_id: str | None = Field(pattern=r"^STEP-[0-9]{3}$")
+    steps: list[DataFlowStep]
     non_data_requirements: list[NonDataRequirement] = Field(default_factory=list)
     unresolved_questions: list[str]
 
@@ -201,7 +211,14 @@ class Relationship(StructuredOutput):
 class EntityRelationshipDesign(StructuredOutput):
     """Return the final logical entity model and unresolved design decisions."""
 
-    entities: list[Entity] = Field(min_length=1)
+    entities: list[Entity]
+    design_rationale: str = Field(
+        min_length=1,
+        description=(
+            "Explain the evidence-backed design, including "
+            "why entities may be unnecessary."
+        ),
+    )
     relationships: list[Relationship]
     data_controls: list[str]
     unresolved_questions: list[str]

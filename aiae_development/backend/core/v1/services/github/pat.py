@@ -1,4 +1,4 @@
-"""Connect one repository using an encrypted, project-bound fine-grained PAT.
+"""Connect one repository using an encrypted, project-bound PAT.
 
 Live GitHub reads verify identity and repository/branch access. They cannot prove
 the token grants write permissions; future write operations must enforce those at
@@ -20,7 +20,7 @@ from core.v1.services.github.access import access, audit, response
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.github import GitHubConnectionResponse, GitHubPATRequest
 from model.database.v1.github import GitHubAuthFlow, GitHubConnection
-from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
 
 
 def cipher(settings: GitHubConfig) -> Fernet:
@@ -48,8 +48,12 @@ def stored_token(value: GitHubConnection, settings: GitHubConfig) -> str:
 
 
 async def verified_repository(
-    client: GitHubClient, name: str, token: str
-) -> tuple[dict, str]:
+    client: GitHubClient,
+    name: str,
+    token: str,
+    *,
+    allow_missing_development: bool = False,
+) -> tuple[dict, str | None]:
     """Read one active writable-account repository and its existing development SHA."""
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", name):
         raise GitHubUnavailableError()
@@ -67,9 +71,14 @@ async def verified_repository(
         or str(item.get("full_name", "")).lower() != name.lower()
     ):
         raise GitHubUnavailableError()
-    branch = await client.request(
-        "GET", "/repos/" + name + "/branches/development", token
-    )
+    try:
+        branch = await client.request(
+            "GET", "/repos/" + name + "/branches/development", token
+        )
+    except NotFoundError:
+        if allow_missing_development:
+            return item, None
+        raise
     sha = (branch.get("commit") or {}).get("sha")
     if (
         branch.get("name") != "development"
@@ -95,7 +104,9 @@ async def connect_pat(
     user = await client.request("GET", "/user", token)
     if type(user.get("id")) is not int or not 0 < user["id"] < 2**63:
         raise GitHubUnavailableError()
-    item, sha = await verified_repository(client, payload.repository_full_name, token)
+    item, sha = await verified_repository(
+        client, payload.repository_full_name, token, allow_missing_development=True
+    )
     value = await session.scalar(
         select(GitHubConnection)
         .where(GitHubConnection.system_id == system_id)
@@ -150,7 +161,10 @@ async def refresh_binding(
     if repository_id != value.repository_id:
         raise AuthorizationError("Reconnect with a token for the selected repository.")
     item, sha = await verified_repository(
-        client, value.repository_full_name, stored_token(value, client.settings)
+        client,
+        value.repository_full_name,
+        stored_token(value, client.settings),
+        allow_missing_development=True,
     )
     if item["id"] != value.repository_id:
         raise AuthorizationError("Repository identity changed. Reconnect the project.")

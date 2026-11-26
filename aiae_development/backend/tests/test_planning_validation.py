@@ -140,9 +140,11 @@ class PlanningValidationTests(unittest.TestCase):
             ],
         )
         plan.criterion_coverage[0].task_ids = ["TASK-999"]
-        bind_criterion_tasks(plan, tasks)
         with self.assertRaises(ProviderUnavailableError):
             validate_plan(plan, {"REQ-001"}, tasks)
+        bind_criterion_tasks(plan, tasks)
+        validate_plan(plan, {"REQ-001"}, tasks)
+        self.assertNotIn("TASK-999", plan.criterion_coverage[0].task_ids)
 
     def test_every_task_outcome_has_verbatim_evidence_and_separate_readiness(self):
         source = "# REQ-001\nOnly contact leads with confirmed consent."

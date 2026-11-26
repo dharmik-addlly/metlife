@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/workspace.js. Owner: package B1.
+/* AIAE Lead Management — pages/workspace.js. Owner: package B1.
  * S47 workspace settings: ?tab=people|approvers|repos|about. Editable defaults are kept in the session. */
 (function () {
   'use strict';
@@ -43,7 +43,7 @@
   function groupLabel(w, id) {
     var g = (w.ssoGroups || []).filter(function (x) { return x.id === id; })[0];
     var label = g ? g.label : String(id || '').split('-').pop();
-    return label.replace(/^Lead (?:Management System|Nurturing)\s+/i, '').replace(/^Digital Sales\s+/i, '');
+    return label.replace(/^Lead Management\s+/i, '').replace(/^Digital Sales\s+/i, '');
   }
   function memberDirectory(ctx) {
     var w = ws(ctx), people = (AIAE.registry && AIAE.registry.people) || {};
@@ -69,7 +69,7 @@
         <td class="p-workspace-member-actions" data-label="Actions">${ui.iconButton({ label: 'Edit ' + p.name, icon: 'edit', size: 'sm', action: 'p-workspace-edit-member', data: { member: m.userId } })}${ui.iconButton({ label: 'Remove ' + p.name, icon: 'trash', size: 'sm', action: 'p-workspace-remove-member', data: { member: m.userId } })}</td></tr>`;
     });
     return h`<section class="p-workspace-card p-workspace-members" data-tour="members" aria-labelledby="p-ws-members">
-      <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-members">People</h2><p class="p-workspace-card__sub">${U.plural((w.members || []).length, 'person', 'people')} · access is managed through Microsoft Entra ID.</p></div><div class="p-workspace-card__actions">${ui.button({ label: 'Add person', variant: 'primary', size: 'sm', icon: 'plus', action: 'p-workspace-add-member' })}</div></header>
+      <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-members">People</h2><p class="p-workspace-card__sub">${U.plural((w.members || []).length, 'person', 'people')} · workspace roles determine access.</p></div><div class="p-workspace-card__actions">${ui.button({ label: 'Add person', variant: 'primary', size: 'sm', icon: 'plus', action: 'p-workspace-add-member' })}</div></header>
       <div class="c-table-wrap"><table class="c-table"><caption class="sr-only">People with access</caption><thead><tr><th scope="col">Person</th><th scope="col">Roles</th><th scope="col">Access group</th><th scope="col" class="is-num">Actions</th></tr></thead><tbody>${rows}</tbody></table></div>
     </section>`;
   }
@@ -82,7 +82,7 @@
     return h`<div class="p-workspace-form">
       ${ui.select({ name: 'person', label: 'Person', value: member ? member.userId : '', disabled: editing, placeholder: 'Select an approved directory user', options: directory.map(function (p) { return { value: p.id, label: p.name + ' · ' + p.title }; }) })}
       ${ui.chipSelect({ name: 'roles', label: 'Roles', value: roles, options: MEMBER_ROLES.map(function (r) { return { value: r, label: roleLabel(r) }; }) })}
-      ${ui.select({ name: 'group', label: 'Access group', value: member ? member.ssoGroup : '', placeholder: 'Select a Microsoft Entra group', options: (w.ssoGroups || []).map(function (g) { return { value: g.id, label: groupLabel(w, g.id) }; }) })}
+      ${ui.select({ name: 'group', label: 'Access group', value: member ? member.ssoGroup : '', placeholder: 'Select an access group', options: (w.ssoGroups || []).map(function (g) { return { value: g.id, label: groupLabel(w, g.id) }; }) })}
     </div>`;
   }
   function saveMember(ctx, member, data) {
@@ -153,8 +153,8 @@
     var bar = ui.tabs({ id: 'p-workspace-tabs', label: 'Workspace settings', active: tab, items: TABS.map(function (t) { return { key: t.key, label: t.label, href: ctx.nav.href('workspace', t.key === 'people' ? {} : { tab: t.key }) }; }) });
     var body;
     if (ctx.sim === 'loading') body = ui.skeleton({ kind: 'table', count: 6 });
-    else if (ctx.sim === 'error') body = ui.errorState({ title: "Workspace settings didn't load", body: 'AIAE could not read the SSO groups for this workspace. Nothing was changed. Try again.', retryAction: 'p-workspace-retry' });
-    else if (ctx.sim === 'empty') body = ui.emptyState({ illustration: 'inbox', boxed: true, title: 'No access records available', body: 'Membership is managed by the Microsoft Entra ID group owner outside AIAE.' });
+    else if (ctx.sim === 'error') body = ui.errorState({ title: "Workspace settings didn't load", body: 'AIAE could not read the members for this workspace. Nothing was changed. Try again.', retryAction: 'p-workspace-retry' });
+    else if (ctx.sim === 'empty') body = ui.emptyState({ illustration: 'inbox', boxed: true, title: 'No access records available', body: 'An administrator can add people and assign workspace roles.' });
     else body = tab === 'approvers' ? approvers(ctx) : tab === 'repos' ? repos(ctx) : tab === 'about' ? about(ctx) : people(ctx);
     return h`${bar}<div class="p-workspace-body">${body}</div>`;
   }
@@ -164,13 +164,13 @@
     layout: 'dashboard',
     title: function (ctx) { return 'Workspace settings · ' + (ws(ctx).name || ''); },
     subtitle: function () { return 'Manage access, approvers and repository defaults.'; },
-    headerActions: function (ctx) { return ctx.ui.tag({ label: 'India workspace · region locked', icon: 'lock' }); },
+    headerActions: function (ctx) { return ctx.ui.tag({ label: (AIAE.market(ws(ctx).market) || {}).name + ' workspace · region locked', icon: 'lock' }); },
     render: render,
     actions: {
       'p-workspace-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
       'p-workspace-add-member': function (ctx) {
         var ui = ctx.ui;
-        ui.sheet.open({ title: 'Add person', description: 'Choose an approved India directory user, their roles and access group.', body: memberForm(ctx, null), primary: 'Add person', secondary: 'Cancel', onPrimary: function (d) { return saveMember(ctx, null, d); } });
+        ui.sheet.open({ title: 'Add person', description: 'Choose a ' + (AIAE.market(ws(ctx).market) || {}).name + ' directory user, their roles and access group.', body: memberForm(ctx, null), primary: 'Add person', secondary: 'Cancel', onPrimary: function (d) { return saveMember(ctx, null, d); } });
       },
       'p-workspace-edit-member': function (ctx, el) {
         var id = el.getAttribute('data-member'), member = (ws(ctx).members || []).filter(function (m) { return m.userId === id; })[0];
@@ -195,7 +195,7 @@
       'p-workspace-edit-about': function (ctx) {
         var ui = ctx.ui, w = ws(ctx);
         ui.modal.open({
-          title: 'Edit workspace details', description: 'The India region and AIAE instance stay fixed.',
+          title: 'Edit workspace details', description: 'The ' + (AIAE.market(w.market) || {}).name + ' region and AIAE instance stay fixed.',
           body: h`<div class="p-workspace-form">${ui.input({ name: 'department', label: 'Department', value: w.department })}${ui.textarea({ name: 'description', label: 'Description', rows: 3, value: w.description })}</div>`,
           primary: { label: 'Save changes', icon: 'check' }, secondary: 'Cancel'
         }).then(function (v) {

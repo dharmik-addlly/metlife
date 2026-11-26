@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/build.js. Owner: package B5.
+/* AIAE Lead Management — data/build.js. Owner: package B5.
  * Build stage: sandbox facts, provisioning, safety rules (guardrails), build steps, the changed files with diff hunks,
  * change cards and the review checklist (JP hero 'jp-newsletter' + India 'in-common'), plus stage init, jobs
  * (sandbox.provision, build.run, build.revise) and checkpoint hooks. Diff lines start with ' ', '+' or '-'. */
@@ -209,7 +209,7 @@
     ]),
     f('src/nurture/cadence_scheduler.py', 'M', 'nurture', 'python', 18, 18, [[
       ' from src.consent.opt_in_gate import can_email',
-      '+from src.nurture.quiet_hours import next_allowed_time',
+      '+from src.lead management.quiet_hours import next_allowed_time',
       ' ',
       '-MAX_FOLLOW_UPS = 5',
       '+MAX_FOLLOW_UPS = 3          # REQ-04 approved policy',
@@ -844,7 +844,7 @@
     {
       id: 'handoff-threshold', path: 'src/handoff/sales_handoff.py', severity: 'blocker', req: 'REQ-05', scenarios: ['SC-13'],
       title: 'Leads are handed over below the approved priority score',
-      detail: 'REQ-05 hands a lead to sales at a priority score of 80. A lower score sends leads that should continue receiving follow-ups through the lead management system.',
+      detail: 'REQ-05 hands a lead to sales at a priority score of 80. A lower score sends leads that should keep lead management.',
       question: 'The handoff threshold is not 80. Shall I set it back to the approved score?',
       detect: function (t) { var n = numberAfter(t, /THRESHOLD\s*=\s*(\d+)/); return (n === null || n === 80) ? false : findLine(splitText(t), 'THRESHOLD') + 1; },
       fix: function (t) { return replaceLine(t, 'THRESHOLD', 'THRESHOLD = 80'); }
@@ -1106,12 +1106,13 @@
     var out = [];
     if (!A.planModel.currentApproval(sys)) out.push('Approve the exact current Plan task contracts first.');
     if (!A.requirementsModel.currentCasesApproval(sys)) out.push('Current approved cases are required; Build cannot change expected results.');
-    if (!A.ui || !A.ui.baselineVerified || !A.ui.baselineVerified(sys)) out.push('Verify the current repository baseline first.');
+    if (A.repositoryBaselineRequired !== false && (!A.ui || !A.ui.baselineVerified || !A.ui.baselineVerified(sys))) out.push('Verify the current repository baseline first.');
     return out;
   }
   function executionReasons(sys) {
     var out = inputReasons(sys);
-    if (!sys.gates.preview || sys.gates.preview.status !== 'approved') out.push('Review the required deployed preview before execution.');
+    if (!A.syntheticData || !A.syntheticData.currentApproval(sys)) out.push('Approve the current ER-based test dataset before execution.');
+    if (!sys.gates.preview || sys.gates.preview.status !== 'approved') out.push('Approve the current Interactive Prototype before execution.');
     if (A.accessKit && A.accessKit.missingGrants(sys,['repo','boards','pipeline','jfrog']).length) out.push('Confirm current permitted repository and build-tool access.');
     out.push('No isolated execution adapter is connected. Build, tests, scans, migrations and deployment remain unrun.');
     return out;

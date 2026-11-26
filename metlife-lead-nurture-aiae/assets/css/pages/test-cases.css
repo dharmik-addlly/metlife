@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for the Test cases view of the Data stage (flow stage 6). Prefix p-reqcases-. Tokens only.
+/* AIAE Lead Management — page styles for the Test cases view of the Data stage (flow stage 6). Prefix p-reqcases-. Tokens only.
  * Moved here from requirements.css when the cases left the Requirements page. */
 @layer pages {
 body[data-page="data"] .p-reqcases-tile {

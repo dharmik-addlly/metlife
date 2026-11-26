@@ -77,7 +77,11 @@ class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 ContextPackageService,
                 "_request_markdown",
-                new=AsyncMock(side_effect=[(initial, "draft"), (reviewed, "reviewed")]),
+                new=AsyncMock(return_value=(initial, "draft")),
+            ),
+            patch(
+                "core.v1.services.context.context_package_service.revise_package",
+                new=AsyncMock(return_value=reviewed),
             ),
             patch.object(
                 ContextPackageService, "_render_markdown", return_value="reviewed"
@@ -120,6 +124,7 @@ class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         review = AsyncMock(side_effect=[finding, repaired])
+        targeted = AsyncMock(return_value=repaired)
         generation = AsyncMock(
             side_effect=[
                 (candidate, "draft"),
@@ -131,6 +136,10 @@ class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
                 ContextPackageService, "_provider_request", return_value=request
             ),
             patch.object(ContextPackageService, "_request_markdown", new=generation),
+            patch(
+                "core.v1.services.context.context_package_service.revise_package",
+                new=targeted,
+            ),
             patch.object(
                 ContextPackageService, "_render_markdown", return_value="fixed"
             ),
@@ -143,9 +152,7 @@ class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
                 None, None, None, None, ()
             )
         self.assertEqual(result.output, repaired.output)
-        self.assertIn(
-            "retention", generation.call_args_list[-1].args[1].messages[-1].text
-        )
+        self.assertIn("retention", targeted.call_args.args[3])
         self.assertEqual(review.await_count, 2)
 
     def test_generated_context_can_exceed_chat_message_length(self):

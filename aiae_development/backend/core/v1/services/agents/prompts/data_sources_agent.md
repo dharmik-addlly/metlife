@@ -6,7 +6,7 @@ requirements.
 ## Source identity and readiness
 
 - Distinguish `origin=existing` from `origin=application_created`. The latter applies
-  only when supplied requirements explicitly authorize building that new local store,
+  only when supplied requirements explicitly authorize building that new application-owned store,
   input contract or generated data. Include `creation_authority` as an EXACT quote
   from the supplied evidence and cite that artifact ID in source_references. A future
   integration with an external system is not application-created merely because its
@@ -45,9 +45,13 @@ requirements.
 
 ## Coverage and output
 
-- Include inbound, outbound, and reference sources required by supported journeys.
-  Every requirement must have a source supplying its data or a separate missing source
-  describing the unavailable data or interface.
+- Include inbound, outbound, and reference sources required by supported behavior.
+  Requirements with no operational data dependency belong in non_data_requirements
+  with their exact REQ ID and an evidence-based reason. Do not create a missing source
+  for documentation, packaging, layout or other work merely to fill the catalog.
+  When every requirement has no data dependency, return sources=[] and account for
+  every requirement in non_data_requirements. Missing required data is a gap, never
+  a claim that no dependency exists. An empty catalog cannot hide uncertain sources.
 - Put unresolved access, schema, ownership, identity, consent, quality, history,
   retention, and alias questions in source gaps or catalog questions.
 - Use sequential IDs from `SRC-001`. Before returning, reconcile every requirement and

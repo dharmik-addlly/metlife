@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/mapping-canvas.js. Owner: package B3.
+/* AIAE Lead Management — widgets/mapping-canvas.js. Owner: package B3.
  * Visual multi-source field mapping (design_visual_system.md §4b) on the shared diagram engine (pan/zoom/fit).
  *
  *   var m = AIAE.widgets.mapping.render(el, data, opts)
@@ -193,7 +193,7 @@
       body = h`${note}${n.fields.map(function (fl, i) {
         var isSel = sel && ((sel.kind === 'field' && sel.id === fl.ref) || (sel.kind === 'mapping' && (edgesByRef[fl.ref] || []).some(function (m) { return m.id === sel.id; })));
         return h`<div class="p-data-map-row" role="button" tabindex="-1" data-ref="${fl.ref}" data-side="source" data-state="${fl.state}" data-handled aria-label="${rowName(fl, 'source', edgesByRef)}"${raw(isSel ? ' aria-current="true"' : '')} title="${fl.label}${fl.note ? ' · ' + fl.note : ''}">
-          <span class="p-data-map-row__name">${fl.id}</span>${fl.state === 'unmapped' ? h`<span class="p-data-map-row__flag" data-min-px="12">Not mapped</span>` : (fl.state === 'not-needed' ? h`<span class="p-data-map-row__flag is-muted" data-min-px="12">Not needed</span>` : '')}${typeChip(fl.type)}${lock(fl.pii)}
+          <span class="p-data-map-row__name">${fl.label||fl.id}</span>${fl.state === 'unmapped' ? h`<span class="p-data-map-row__flag" data-min-px="12">Not mapped</span>` : (fl.state === 'not-needed' ? h`<span class="p-data-map-row__flag is-muted" data-min-px="12">Not needed</span>` : '')}${typeChip(fl.type)}${lock(fl.pii)}
           ${n.outOfScope ? '' : raw('<span class="d-port p-data-map-port" data-port-ref="' + esc(fl.ref) + '" data-side="source" data-status="' + esc(fl.status || (fl.state === 'unmapped' ? 'empty' : 'default')) + '" data-handled title="Drag to a field in the data model to map it"></span>')}
         </div>`;
       })}${n.more ? h`<div class="p-data-map-node__more" title="${n.moreNote || ''}">${icon('more-horizontal', { size: 12 })}<span>${n.more} more ${n.more === 1 ? 'field' : 'fields'} not used in Version 1</span></div>` : ''}`;
@@ -295,7 +295,7 @@
     var lanes = h`<div class="p-data-map-lanes" aria-hidden="true">
       <span class="p-data-map-lane" style="--x:${L.X.src}px;--w:${G.srcW}px">${icon('database', { size: 14 })}Sources<span class="p-data-map-lane__n">${toArr(data.nodes).length}</span></span>
       <span class="p-data-map-lane" style="--x:${L.X.tr}px;--w:${G.trW}px">${icon('workflow', { size: 14 })}Conversion rules<span class="p-data-map-lane__n">${toArr(data.transforms).length}</span></span>
-      <span class="p-data-map-lane" style="--x:${L.X.tg}px;--w:${G.tgW}px">${icon('table', { size: 14 })}Lead Management System data model<span class="p-data-map-lane__n">${toArr(data.targets).length}</span></span>
+      <span class="p-data-map-lane" style="--x:${L.X.tg}px;--w:${G.tgW}px">${icon('table', { size: 14 })}Lead management data model<span class="p-data-map-lane__n">${toArr(data.targets).length}</span></span>
     </div>`;
     var world = h`${lanes}${raw(edgesSvg(segs, sel, data.dim, L))}
       ${toArr(data.transforms).map(function (t) { return L.pos.transforms[t.id] ? transformNode(t, L.pos.transforms[t.id], sel, edges) : ''; })}

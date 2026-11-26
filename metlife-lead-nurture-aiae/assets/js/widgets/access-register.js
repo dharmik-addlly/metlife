@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/access-register.js. Read-only access needs and human-reported MetLife approvals.
+/* AIAE Lead Management — widgets/access-register.js. Read-only access needs and human-reported MetLife approvals.
  * AIAE prepares ticket text but never submits or monitors MetLife support tickets. */
 (function () {
   'use strict';

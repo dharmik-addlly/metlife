@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/people.js. Owner: package A1.
+/* AIAE Lead Management — data/people.js. Owner: package A1.
  * Fictional sample personas with role labels (CONTRACT §4.4). Aiko Tanaka is the default Japan sample user; India personas remain available.
  * roles: workspaceId → role keys (requester, businessOwner, budgetOwner, dataOwner, designReviewer, securityOwner, prReviewer,
  * uatTech, uatBiz, deploymentOwner, opsOwner, compliance, viewer). Approvals use sys.approvers, not these roles. */
@@ -27,7 +27,7 @@
     { id: 'p-hana', name: 'Hana Ogawa', initials: 'HO', title: 'Finance Business Partner', roleLabel: 'Budget Owner', market: 'JP', persona: true, tone: 5, roles: roles(JP, ['budgetOwner']) },
     { id: 'p-emi', name: 'Emi Nakamura', initials: 'EN', title: 'Compliance Officer · Governance', roleLabel: 'Compliance', market: 'JP', persona: true, tone: 4, roles: roles(JP, ['compliance', 'governanceOwner']) },
 
-    /* India · Lead Nurturing (PNB MetLife) */
+    /* India · Lead Management (PNB MetLife) */
     {
       id: 'p-priya', name: 'Priya Sharma', initials: 'PS', title: 'Head of Digital Marketing, PNB MetLife India', roleLabel: 'Business Owner',
       market: 'IN', persona: true, tone: 5,

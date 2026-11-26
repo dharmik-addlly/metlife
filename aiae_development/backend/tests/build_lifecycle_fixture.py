@@ -1,5 +1,6 @@
 """Rollback-isolated Build API setup with real artifact and review persistence."""
 
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
@@ -61,6 +62,15 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
             for evidence in (fixture, *fixture.additional):
                 content = evidence.source.content
                 kind = evidence.source.category
+                if kind == "test_case_baseline":
+                    content = (
+                        re.sub(
+                            r"(?m)^(TC-\d+):([^\n]*)$",
+                            r"## \1 ·\2\n\n- **Audience:** technical",
+                            content,
+                        )
+                        + "\n\n"
+                    )
                 schema = {
                     "implementation_plan": PlanningBundle,
                     "html_prototype": PrototypeBundle,
@@ -110,6 +120,7 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
                 workspace_key=uuid4().hex,
             )
             self.settings = BuildConfig(
+                AIAE_BUILD_TASK_EXECUTION_ENABLED=False,
                 AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                 AIAE_BUILD_ENABLED=True,
                 AIAE_BUILD_ROOT=Path(self.directory.name),

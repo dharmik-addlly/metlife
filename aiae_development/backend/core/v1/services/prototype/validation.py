@@ -4,6 +4,8 @@ Business screen choices remain model judgments. Python enforces complete require
 accounting, valid links and self-contained documents; sandbox/CSP enforce isolation.
 """
 
+import hashlib
+import json
 import re
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING
@@ -33,12 +35,51 @@ def invalid(detail: str) -> None:
     raise error
 
 
+def criterion_task_links(tasks: TaskPlan) -> dict[tuple[str, str, str], set[str]]:
+    """Derive task identities from the approved exact acceptance outcomes."""
+    expected: dict[tuple[str, str, str], set[str]] = {}
+    for task in tasks.tasks:
+        for criterion in task.source_criteria:
+            for outcome in criterion.acceptance_criteria:
+                expected.setdefault(
+                    (criterion.requirement_id, criterion.source_quote, outcome), set()
+                ).add(task.task_id)
+    return expected
+
+
+def criterion_catalog(tasks: TaskPlan) -> dict[str, tuple[str, str, str]]:
+    """Identify approved obligations without asking a model to recopy their text."""
+    return {
+        "CRIT-" + hashlib.sha256(json.dumps(key).encode()).hexdigest()[:16]: key
+        for key in criterion_task_links(tasks)
+    }
+
+
 def bind_criterion_tasks(plan: PrototypePlan, tasks: TaskPlan | None) -> None:
-    """Derive additive UI-task links from the model's explicit criterion/view edges."""
+    """Bind approved task identities while preserving AI criterion/view decisions."""
     if tasks is None:
         return
     by_id = {task.task_id: task for task in tasks.tasks}
+    canonical = criterion_task_links(tasks)
+    catalog = criterion_catalog(tasks)
     for item in plan.criterion_coverage:
+        if item.criterion_id is not None:
+            if item.criterion_id not in catalog:
+                invalid("Unknown approved criterion_id: " + item.criterion_id)
+            requirement_id, quote, outcome = catalog[item.criterion_id]
+            if item.requirement_id != requirement_id:
+                invalid("Criterion identity belongs to a different requirement.")
+            if (item.source_quote and item.source_quote != quote) or (
+                item.acceptance_criterion and item.acceptance_criterion != outcome
+            ):
+                invalid(
+                    "Omit copied text when using criterion_id; "
+                    "the host binds the exact approved text."
+                )
+            item.source_quote, item.acceptance_criterion = quote, outcome
+        key = (item.requirement_id, item.source_quote, item.acceptance_criterion)
+        if key in canonical:
+            item.task_ids = sorted(canonical[key])
         linked = {
             key
             for key in item.task_ids
@@ -127,24 +168,54 @@ def validate_plan(
 
 def validate_criterion_coverage(plan: PrototypePlan, tasks: TaskPlan) -> None:
     """Carry every quoted planning obligation into explicit screen or no-UI coverage."""
-    expected = {}
-    for task in tasks.tasks:
-        for criterion in task.source_criteria:
-            expected.setdefault(
-                (criterion.requirement_id, criterion.source_quote), set()
-            ).add(task.task_id)
+    expected = criterion_task_links(tasks)
     if not expected:  # Previously saved planning versions remain readable.
         return
-    actual = [(c.requirement_id, c.source_quote) for c in plan.criterion_coverage]
+    actual = [
+        (c.requirement_id, c.source_quote, c.acceptance_criterion)
+        for c in plan.criterion_coverage
+    ]
     if len(actual) != len(set(actual)) or set(actual) != expected.keys():
         invalid(
-            "Account for every exact planning source criterion once "
-            "in criterion_coverage."
+            "Account for every exact planning acceptance outcome once "
+            "in criterion_coverage. Copy exact strings; do not merge outcomes. "
+            + json.dumps(
+                {
+                    "missing": sorted(expected.keys() - set(actual)),
+                    "unexpected": sorted(set(actual) - expected.keys()),
+                    "duplicates": sorted(
+                        {key for key in actual if actual.count(key) > 1}
+                    ),
+                }
+            )
         )
     screens = {screen.screen_id: screen for screen in plan.screens}
     for item in plan.criterion_coverage:
-        if set(item.task_ids) != expected[(item.requirement_id, item.source_quote)]:
-            invalid("Criterion task links must match the approved plan.")
+        if (
+            set(item.task_ids)
+            != expected[
+                (item.requirement_id, item.source_quote, item.acceptance_criterion)
+            ]
+        ):
+            invalid(
+                f"{item.requirement_id}: criterion task links must match "
+                "the approved plan: "
+                + json.dumps(
+                    {
+                        "acceptance_criterion": item.acceptance_criterion,
+                        "expected_task_ids": sorted(
+                            expected[
+                                (
+                                    item.requirement_id,
+                                    item.source_quote,
+                                    item.acceptance_criterion,
+                                )
+                            ]
+                        ),
+                        "actual_task_ids": item.task_ids,
+                    }
+                )
+            )
         if not set(item.screen_ids) <= screens.keys():
             invalid("Criterion coverage references an unknown screen.")
         if item.disposition == "screens":
@@ -176,10 +247,24 @@ class PreviewDocument(HTMLParser):
         self.targets: set[str] = set()
         self.screen_ids: list[str] = []
         self.review_hidden = False
+        self.scripts: list[str] = []
+        self.in_script = False
+
+    def handle_data(self, data: str) -> None:
+        """Collect inline script text for unsupported browser API checks."""
+        if self.in_script:
+            self.scripts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        """Stop collecting script text when its element closes."""
+        if tag == "script":
+            self.in_script = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         """Reject embeds and external resources while collecting preview links."""
         self.tags.add(tag)
+        if tag == "script":
+            self.in_script = True
         values = dict(attrs)
         if tag in {"iframe", "frame", "frameset", "object", "embed", "base", "link"}:
             invalid(f"Preview cannot contain {tag}.")
@@ -233,6 +318,18 @@ def validate_document(
     """Validate self-contained markup and return its declared UI controls."""
     parser = PreviewDocument()
     parser.feed(html)
+    if re.search(
+        r"\b(?:localStorage|sessionStorage|indexedDB)\s*[.\[]"
+        r"|\b(?:window|self|globalThis)\s*\[\s*['\"]"
+        r"(?:localStorage|sessionStorage|indexedDB)['\"]\s*\]"
+        r"|\bdocument\s*(?:\.\s*cookie\b|\[\s*['\"]cookie['\"]\s*\])",
+        "\n".join(parser.scripts),
+    ):
+        invalid(
+            "Browser storage and cookies are unavailable in the opaque-origin "
+            "preview sandbox. Keep simulated records and sessions in memory; "
+            "do not add credential or server-setup screens."
+        )
     if not {"html", "head", "body", "style", "title"} <= parser.tags:
         invalid("Return a complete styled HTML document with a title.")
     if not re.match(r"\s*<!doctype\s+html\b", html, re.I):
@@ -306,4 +403,4 @@ def validate_application(
             f"{sorted(required - parser.targets)}; present: {sorted(parser.targets)}"
         )
     if "prototypePreview" not in application.html:
-        invalid("Expose the prototypePreview navigate, setState and currentScreen API.")
+        invalid("Expose prototypePreview.navigate; the host owns inspection APIs.")

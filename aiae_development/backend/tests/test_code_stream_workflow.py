@@ -78,7 +78,7 @@ class CodeStreamWorkflowTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch(
                 "core.v1.services.agents.workflow.code_stream.CodeChangeConfig",
-                return_value=SimpleNamespace(AIAE_CODE_LOCAL_CHECKS_ENABLED=True),
+                return_value=SimpleNamespace(AIAE_CODE_CHECKS_ENABLED=True),
             ),
             patch(
                 "core.v1.services.agents.workflow.code_stream.CodeChangeService._load",

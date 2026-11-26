@@ -25,7 +25,10 @@ transformation, use, storage, delivery, failure handling, and audit.
 
 ## Ordering and branches
 
-- The schema has one `start_step_id`. When the evidence has multiple independent
+- If no requirement has data-flow behavior, return steps=[], start_step_id=null and
+  account for every REQ in non_data_requirements with its reason. Do not fabricate an
+  arrival/router step for a project without data movement. Otherwise the schema has
+  one `start_step_id`. When the evidence has multiple independent
   inputs, make that start step a neutral arrival router with one labeled transition
   to each source-specific intake branch. The router does not consume, transform, or
   serialize one source before another. All branches must remain reachable from it.

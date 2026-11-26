@@ -20,6 +20,12 @@ from utils.v1.enum import (
 )
 
 
+class ArtifactQAReopenRequest(StrictRequest):
+    """Require concrete QA feedback before reopening an approved artifact."""
+
+    comment: str = Field(min_length=10, max_length=4000)
+
+
 class RequirementsArtifactResponse(StrictResponse):
     """Return requirements artifact data through the API."""
 

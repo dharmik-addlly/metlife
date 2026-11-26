@@ -69,6 +69,30 @@ async def reviewed_draft(
             except ValidationError, ProviderUnavailableError:
                 pass
     current = request
+    rejected = 0
+    repair_key = key + ".repair.json"
+    if storage is not None:
+        saved = await read_json(storage, repair_key, 5_000_000)
+        if saved:
+            try:
+                candidate = request.response_schema.model_validate(saved["candidate"])
+                detail = saved["feedback"]
+                if not isinstance(detail, str):
+                    raise ValueError
+                rejected = int(saved.get("rejected_candidates", 0))
+                current = replace(
+                    request,
+                    messages=(
+                        *request.messages,
+                        AIMessage(role="assistant", text=candidate.model_dump_json()),
+                        AIMessage(
+                            role="user",
+                            text="Continue repairing this rejected draft. " + detail,
+                        ),
+                    ),
+                )
+            except ValidationError, KeyError, ValueError, TypeError:
+                pass
     for attempt in range(3):
         result = None
         try:
@@ -79,9 +103,36 @@ async def reviewed_draft(
             usage.append(await review_artifact(provider, request, output, focus=focus))
             if storage is not None:
                 await save_json(storage, key, output.model_dump(mode="json"))
+                await save_json(
+                    storage,
+                    key + ".feedback.json",
+                    {
+                        "rejected_candidates": rejected,
+                        "status": "reviewed",
+                        "candidate_sha256": hashlib.sha256(
+                            output.model_dump_json().encode()
+                        ).hexdigest(),
+                    },
+                )
+                await storage.delete(repair_key)
             return output
         except ProviderUnavailableError as exc:
-            if exc.error_code != "provider_invalid_response" or attempt == 2:
+            if exc.error_code != "provider_invalid_response":
+                raise
+            rejected += 1
+            if storage is not None and result is not None:
+                await save_json(
+                    storage,
+                    repair_key,
+                    {
+                        "candidate": result.output.model_dump(mode="json"),
+                        "feedback": getattr(
+                            exc, "detail", "Invalid structured response."
+                        ),
+                        "rejected_candidates": rejected,
+                    },
+                )
+            if attempt == 2:
                 raise
             report_progress(
                 progress,
@@ -90,9 +141,9 @@ async def reviewed_draft(
                 message=f"Refining {stage} after validation and review",
             )
             current = replace(
-                current,
+                request,
                 messages=(
-                    *current.messages,
+                    *request.messages,
                     *(
                         (
                             AIMessage(

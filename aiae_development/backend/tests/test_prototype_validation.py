@@ -14,6 +14,38 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_sandbox_storage_is_rejected_while_visible_text_remains_allowed(self):
+        plan = prototype_plan()
+        original = application_output()
+        for script in (
+            'localStorage.setItem("secret", "value")',
+            'window["localStorage"].getItem("records")',
+            'sessionStorage["token"] = "value"',
+            'indexedDB.open("records")',
+            'document.cookie = "session=value"',
+            'document["cookie"]',
+        ):
+            changed = original.model_copy(
+                update={
+                    "html": original.html.replace(
+                        "</body>", f"<script>{script}</script></body>"
+                    )
+                }
+            )
+            with (
+                self.subTest(script=script),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                validate_application(changed, plan)
+        text_only = original.model_copy(
+            update={
+                "html": original.html.replace(
+                    "</body>", "<p>Do not use localStorage.getItem here.</p></body>"
+                )
+            }
+        )
+        validate_application(text_only, plan)
+
     def test_connected_application_requires_exact_views_while_host_owns_tools(self):
         application = application_output()
         validate_application(application, prototype_plan())
@@ -42,9 +74,9 @@ class PrototypeValidationTests(unittest.TestCase):
         self.assertNotIn("<iframe", html)
         self.assertIn("window.prototypePreview", html)
         self.assertIn("form-action &#x27;none&#x27;", html)
-        self.assertIn('data-preview-tools hidden', html)
+        self.assertIn("data-preview-tools hidden", html)
         self.assertIn('name="aiae-preview-notice"', html)
-        self.assertIn('[data-preview-tools]:not([hidden])', html)
+        self.assertIn("[data-preview-tools]:not([hidden])", html)
         self.assertIn("'submit',event=>event.preventDefault()", html)
 
     def test_complete_project_specific_inventory_and_documents_pass(self):
@@ -70,7 +102,7 @@ class PrototypeValidationTests(unittest.TestCase):
             '<form action="/api/submit">',
             '<script>alert("Preview action")</script>',
             '<script>window.confirm("Preview action")</script>',
-            '<button onclick="prompt(\'Preview action\')">Action</button>',
+            "<button onclick=\"prompt('Preview action')\">Action</button>",
             '<button onclick="localHandler()">Unavailable global handler</button>',
             '<button data-screen-target="SCR-999">Bad target</button>',
             '<a data-screen-target="SCR-002">Unfocusable link</a>',

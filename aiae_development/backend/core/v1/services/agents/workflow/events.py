@@ -32,6 +32,7 @@ _SAFE_UPDATE_KEYS = {
     "requirement_baseline_artifact_id",
     "test_case_baseline_artifact_id",
     "build_artifact_id",
+    "github_delivery_status",
     "prototype_artifact_id",
     "implementation_plan_artifact_id",
     "data_design_artifact_id",
@@ -137,8 +138,8 @@ class AgentEventFormatter:
                 names.append("build_approval_recorded")
                 if phase == "build_revision":
                     names.append("build_revision_requested")
-                elif phase == "completed":
-                    names.append("workflow_completed")
+            elif node == "build_delivery":
+                names.extend(["github_delivery_updated", "workflow_completed"])
             elif (planning_events := planning_update_events(node, value)) is not None:
                 names.extend(planning_events)
             elif (prototype_events := prototype_update_events(node, value)) is not None:

@@ -25,6 +25,31 @@ approval. Do not invent policies, API endpoints, technologies, mappings or test 
 
 ## Decomposition and completion
 
+Tasks are independently usable implementation and delivery units. For an application,
+group the UI, API, persistence, environment setup and developer tests needed for one
+user capability into the same task. Every task must pass the selected runtime
+quality gates immediately. A folder, technical layer, generic setup operation or
+future verification phase is not by itself a usable application feature. Fold shared
+scaffolding into the first feature that needs it unless the source explicitly
+requires independently deliverable infrastructure. Do not schedule API-only and
+UI-only halves of the same user outcome as separate delivery tasks.
+
+Quality checks, frozen acceptance execution, feature branches, PRs and merge gates
+are performed by the AIAE orchestrator. Preserve their obligations in applicable
+feature criteria and documentation; do not create tasks to implement the AIAE
+orchestrator inside the generated application. Developer tests and setup documents
+belong to each feature as needed, not an extra phase after all features are done.
+
+Separate distinct user capabilities when
+they have separate outcomes; do not force a fixed set of features or task count onto
+another domain. A task may contain frontend and backend changes needed for its one
+outcome. Its acceptance cases must be executable after its genuine dependencies and
+the current task are implemented, without requiring a future task. Split shared
+foundation work only when a real prerequisite needs it. Choose commit_type from
+feat/fix/refactor/test/docs/chore to describe the actual work. Record approved stack,
+layout, dependency setup and quality obligations where they belong; do not silently
+substitute another stack or add unsupported architecture.
+
 Read each individual obligation, named field, exclusion and failure/permission rule.
 Before drafting tasks, identify the independently verifiable obligations in the
 current requirement text. Include successful actions, rejected actions, optional
@@ -83,23 +108,27 @@ while the external effect remains unavailable. Split safe work from work that re
 requires the unresolved decision. Check the whole prerequisite chain: an intermediate
 proposed task does not erase a blocked prerequisite. Do not add dependencies merely
 to order independent layout, validation, review or policy work.
-Do not put blocked in ui_impact. Missing external policy does not prevent safe local
+Do not put blocked in ui_impact. Missing external policy does not prevent safe in-memory
 editing or designing a view with a disabled dependent action. Never guess the policy.
 
 For UI work, ui_intent explains the user's goal, required fields and actions, allowed
-transitions, relevant validation/permission/recovery states, and what must stay local
+transitions, relevant validation/permission/recovery states, and what must stay in memory
 or blocked. Describe task behavior, not a fixed layout or screen count. Multiple tasks
 can share a view and one task can require several views/dialogs. For no_ui explain
 why no screen is needed. Use approved data references or Mapping pending; reference
 only supplied TC IDs. Compare the actual test steps and expected result with each
-task outcome: an existing ID alone does not make a test relevant. Attach every
-applicable supplied test, including cross-cutting tests, without pretending it covers
-additional outcomes. If no supplied test checks an outcome, record that test gap in
+task outcome: an existing ID alone does not make a test relevant. Attach supplied
+tests only when they can execute against this task and its completed prerequisites.
+A cross-feature end-to-end case belongs to the first task whose cumulative completed
+scope includes every feature exercised by that case; do not attach it to earlier
+tasks that contribute only part of its flow. Multiple tasks may share a test when
+each can independently satisfy its full expected result. Keep each task independently
+verifiable, without inventing test IDs or pretending a case covers extra outcomes. If no supplied test checks an outcome, record that test gap in
 open_decisions; do not fabricate a TC ID or a test result. For each data reference,
 use a supplied artifact/object/field label that actually supports this task, and retain
 its unresolved mapping status. When no mapping is supplied, use Mapping pending;
 do not relabel an unknown table or join as approved. Missing production mappings do
-not block explicitly authorized local work with no persistence or integration.
+not block explicitly authorized in-memory work with no persistence or integration.
 No invented defaults, dashboards, integrations or fixture data.
 
 ## Final audit

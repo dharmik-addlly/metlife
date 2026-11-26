@@ -32,13 +32,13 @@ test('the fixed workspace and global system selector appear on workspace and sys
     'context.html?sys=in-lead-nurturing&view=conversation&at=context.questions&u=1'
   ], 9441);
   reports.forEach(report => assert.deepEqual(report.errors, []));
-  assert.match(reports[0].eval.workspace, /India · Lead Nurturing/);
+  assert.match(reports[0].eval.workspace, /India · Lead Management/);
   assert.match(reports[0].eval.selector, /All systems/);
   assert.equal(reports[0].eval.all, true);
   assert.ok(reports[0].eval.optionRoles.length > 0 && reports[0].eval.optionRoles.every(role => role === 'menuitem'));
-  assert.ok(reports[0].eval.options.some(x => /India Lead Nurturing System/.test(x) && /Context|Requirements|Data|Design|Plan|Build|Test|User testing|Go live|Monitor/.test(x)));
+  assert.ok(reports[0].eval.options.some(x => /India Lead Management System/.test(x) && /Context|Requirements|Data|Design|Plan|Build|Test|User testing|Go live|Monitor/.test(x)));
   assert.equal(reports[1].eval.current, 'in-lead-nurturing');
-  assert.match(reports[1].eval.selector, /India Lead Nurturing System/);
+  assert.match(reports[1].eval.selector, /India Lead Management System/);
   assert.equal(reports[1].eval.overflow, false);
 });
 

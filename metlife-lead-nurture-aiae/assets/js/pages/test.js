@@ -1,6 +1,4 @@
-/* AIAE Lead Nurturing — pages/test.js. Owner: package B6.
- * Test stage (S31–S34): running · results · evidence. Failed-scenario decisions stay inside Results.
- * test.run / test.fix / test.evidence. Every number on screen is derived from that state. */
+/* Final prototype regression, inspectable execution evidence and artifact previews. */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
@@ -278,7 +276,7 @@
     var evReady = evidenceReady(s);
     var gate = sys.gates && sys.gates.uatRelease;
     var approved = gate && gate.status === 'approved';
-    var apprName = (gate && (gate.approvedBy || AIAE.model.stageApprovers(sys, 'test').uatBiz)) ? person(gate.approvedBy || AIAE.model.stageApprovers(sys, 'test').uatBiz) : 'Business Owner';
+    var apprName = (gate && (gate.approvedBy || sys.approvers.uatBiz)) ? person(gate.approvedBy || sys.approvers.uatBiz) : 'Business Owner';
 
     var title, subtitle, actionsHtml;
 
@@ -351,7 +349,7 @@
       topBanner = ui().banner({
         tone: 'success',
         title: 'Test release approved',
-        body: 'Approved by ' + person(sys.gates.uatRelease.approvedBy || AIAE.model.stageApprovers(sys, 'test').uatBiz) + ' · Version v' + ((sys.revision && sys.revision.working) || 1) + ' released to User Testing.',
+        body: 'Approved by ' + person(sys.gates.uatRelease.approvedBy || sys.approvers.uatBiz) + ' · Version v' + ((sys.revision && sys.revision.working) || 1) + ' released to User Testing.',
         actions: [
           { label: 'View Evidence report', variant: 'secondary', href: href(ctx, 'evidence') },
           { label: 'Go to User Testing', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('uat', { sys: sys.id, view: 'testing' }) }
@@ -885,13 +883,13 @@
         ${s.issue ? h`<div class="p-test-evissue"><div class="p-test-evissue__head">${ui().tag({ label: s.issue.id, icon: 'flag' })}<strong>${iss.title}</strong>${s.issue.status === 'resolved' ? ui().statusChip('resolved') : ui().statusChip({ label: 'Accepted', tone: 'warning' })}</div>
           ${ui().dl([{ label: 'Found', value: iss.scenario + ' · ' + U.fmtDateTime(s.issue.detectedAt, sys.market) }, { label: 'Cause', value: iss.why }, s.issue.status === 'resolved' ? { label: 'Fix', value: iss.fix } : { label: 'Reason accepted', value: s.issue.acceptReason }, { label: 'Re-test evidence', value: retest ? retest.passed + ' of ' + retest.total + ' scenarios passed · ' + iss.leads + ' targeted cases passed · ' + U.fmtDateTime(retest.at, sys.market) : 'Not re-tested (accepted)' }])}</div>` : h`<p class="u-muted">No scenarios failed.</p>`}
       </section>
-      <section id="ev-signoff" class="p-test-doc__sec"><h3>Sign-off</h3><p class="u-muted">The test release needs approval from every assigned person before user testing starts.</p><ul class="p-test-signs">${signoff}</ul></section>
+      <section id="ev-signoff" class="p-test-doc__sec"><h3>Sign-off</h3><p class="u-muted">The test release needs both approvals before user testing starts.</p><ul class="p-test-signs">${signoff}</ul></section>
       <section id="ev-environment" class="p-test-doc__sec"><h3>Environment</h3>
         <details class="p-test-acc"><summary>${icon('server', { size: 16 })}<span class="p-test-acc__title">Sandbox, data and controls</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-acc__body">${ui().dl((c.environment || []).concat([{ label: 'Approved controls', value: (c.safety || []).join(' · ') }]))}</div></details>
       <footer class="p-context-package-doc__review u-pkg-footer" data-tour="evidence-approval-footer">
         <div>
           <strong>${sys.gates.uatRelease.status === 'approved' ? 'Evidence report approved · Version v' + ((s.evidence && s.evidence.version) || 1) + ' released to User Testing' : 'Evidence report approval · Version v' + ((s.evidence && s.evidence.version) || 1)}</strong>
-          <span>${sys.gates.uatRelease.status === 'approved' ? 'Approved by ' + person(sys.gates.uatRelease.approvedBy || AIAE.model.stageApprovers(sys, 'test').uatBiz) + '. Test application is unlocked for user testing.' : 'Review requirement coverage, test scenarios, and sandbox evidence, then approve to release to User Testing.'}</span>
+          <span>${sys.gates.uatRelease.status === 'approved' ? 'Approved by ' + person(sys.gates.uatRelease.approvedBy || sys.approvers.uatBiz) + '. Test application is unlocked for user testing.' : 'Review requirement coverage, test scenarios, and sandbox evidence, then approve to release to User Testing.'}</span>
         </div>
         <div class="u-pkg-actions">
           ${sys.gates.uatRelease.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
@@ -911,7 +909,7 @@
         { label: 'No unresolved failed scenarios', ok: !issueOpen(s) },
         { label: 'Evidence report created', ok: evidenceReady(s) }
       ],
-      approveConfirm: { body: 'You approve the test release as Business Owner. ' + person(AIAE.model.stageApprovers(sys, 'test').uatTech) + ' (Technical UAT approver) is asked to approve next.', startsNext: [person(AIAE.model.stageApprovers(sys, 'test').uatTech) + ' reviews this evidence report and approves.', 'User testing unlocks: AIAE sets up a test app with sample data.'] }
+      approveConfirm: { body: 'You approve the test release as Business Owner. ' + person(sys.approvers.uatTech) + ' (Technical UAT approver) is asked to approve next.', startsNext: [person(sys.approvers.uatTech) + ' reviews this evidence report and approves.', 'User testing unlocks: AIAE sets up a test app with sample data.'] }
     });
     var approved = g.status === 'approved';
     return h`<aside class="p-test-evrail" aria-label="Approval">
@@ -1097,7 +1095,7 @@
       top = ui().banner({
         tone: 'success',
         title: 'Final evidence approved',
-        body: 'Approved by ' + person(g.approvedBy || AIAE.model.stageApprovers(sys, 'test').uatBiz) + ' · Version v' + ((s.evidence && s.evidence.version) || (sys.revision && sys.revision.working) || 1) + '. Next, share the handover link below.'
+        body: 'Approved by ' + person(g.approvedBy || sys.approvers.uatBiz) + ' · Version v' + ((s.evidence && s.evidence.version) || (sys.revision && sys.revision.working) || 1) + '. Next, share the handover link below.'
       });
     }
     var linkPanel = T.finalDone(sys) && evidenceReady(s) ? handoverPanel(ctx, { approved: !!(g && g.status === 'approved') }) : '';
@@ -1521,7 +1519,7 @@
   }
   function downloadText(ctx) {
     var sys = ctx.sys, c = C(ctx), s = st(ctx), last = T.lastRun(sys);
-    var lines = ['AIAE Lead Management · Evidence report · Version ' + ((s.evidence && s.evidence.version) || 1), sys.name, 'Sample data only. Nothing connects to MetLife systems or customers.', ''];
+    var lines = ['AIAE Lead Nurturing · Evidence report · Version ' + ((s.evidence && s.evidence.version) || 1), sys.name, 'Sample data only. Nothing connects to MetLife systems or customers.', ''];
     if (last) {
       var totalCases = last.totalCases || (last.total * caseTypeCount());
       var passedCases = last.passedCases || (last.passed * caseTypeCount() - (last.failed.length ? 1 : 0));

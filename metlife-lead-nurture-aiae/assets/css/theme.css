@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — theme.css. The enterprise skin.
+/* AIAE Lead Management — theme.css. The enterprise skin.
  * Loaded after shell.css and every page sheet. Its layer (`theme`) is declared after `pages` in tokens.css, so these rules
  * refine the structural CSS without touching it, and no selector war or !important is needed. Delete this file and the
  * <link> tags to return to the plain system.
@@ -17,10 +17,10 @@
 
   /* ================================================================ app bar: navy chrome */
   .s-appbar {
-    background: linear-gradient(180deg, var(--chrome-bg-2) 0%, var(--chrome-bg) 100%);
+    background: var(--chrome-bg);
     backdrop-filter: none; -webkit-backdrop-filter: none;
     border-bottom: 0;
-    box-shadow: 0 1px 0 rgba(0,0,0,.25), 0 4px 16px -6px rgba(10,34,64,.35);
+    box-shadow: 0 1px 0 var(--chrome-line);
     color: var(--chrome-text);
   }
   /* MetLife blue → green brand thread along the bottom edge. */
@@ -80,23 +80,23 @@
   .s-nav__item { height: 36px; color: var(--n-700); }
   .s-nav__item[aria-current="page"], .s-nav__item[aria-pressed="true"],
   .s-rail__item[data-active="1"] > .s-rail__row {
-    background: linear-gradient(90deg, var(--blue-50) 0%, var(--blue-25) 100%); color: var(--blue-800);
+    background: var(--blue-50); color: var(--blue-800);
   }
   .s-nav__item[aria-current="page"]::before, .s-nav__item[aria-pressed="true"]::before,
   .s-rail__item[data-active="1"] > .s-rail__row::after { left: -8px; width: 3px; height: 18px; background: var(--primary); }
 
   /* The "current system" card at the top of the system sidebar. */
   .s-mini {
-    border-radius: var(--r-lg); background: linear-gradient(180deg, #fff 0%, var(--n-25) 100%);
+    border-radius: var(--r-lg); background: var(--bg-surface);
     border-color: var(--border); box-shadow: var(--sh-xs);
   }
   .s-mini__name { letter-spacing: var(--track-snug); }
-  .s-nav__heading, .s-sidebar .s-rail__heading { font-size: 11px; letter-spacing: .08em; color: var(--n-500); }
+  .s-nav__heading, .s-sidebar .s-rail__heading { font-size: 12px; letter-spacing: .08em; color: var(--n-500); }
 
   /* ================================================================ system header and tabs */
-  .s-shell { --sysheader-h: 76px; --tabs-h: 44px; }
+  .s-shell { --sysheader-h: 56px; --tabs-h: 40px; }
   .s-sysheader { border-bottom: 0; padding-top: var(--sp-3); padding-bottom: var(--sp-2); }
-  .s-sysheader__name { font-size: 22px; line-height: 30px; font-weight: var(--fw-semibold); letter-spacing: -.022em; color: var(--n-900); }
+  .s-sysheader__name { font-size: 18px; line-height: 24px; font-weight: var(--fw-semibold); letter-spacing: -.022em; color: var(--n-900); }
   .s-viewtabs { border-bottom: 1px solid var(--border); background: var(--bg-surface); }
   .s-viewtabs .c-tab { font-weight: var(--fw-medium); color: var(--text-2); }
   /* Underline only. No filled pill behind the active tab. */
@@ -113,7 +113,7 @@
   .s-subhead__stage { font-size: 15px; line-height: 22px; letter-spacing: -.012em; }
   .s-subhead__sub { font-size: var(--fs-13); line-height: 22px; color: var(--text-2); }
   .s-pagehead__title { letter-spacing: -.022em; }
-  .s-pagehead__eyebrow, .c-card__eyebrow { font-size: 11px; letter-spacing: .08em; }
+  .s-pagehead__eyebrow, .c-card__eyebrow { font-size: 12px; letter-spacing: .08em; }
   .s-sample-notice { border-bottom-style: solid; border-bottom-color: var(--border); }
 
   .s-hbtn, .s-chipbtn { border-color: var(--border-strong); }
@@ -123,10 +123,10 @@
   /* ================================================================ buttons */
   .c-btn { border-radius: var(--r-md); font-weight: var(--fw-medium); letter-spacing: -.003em; }
   .c-btn--primary {
-    background: linear-gradient(180deg, #0D63BF 0%, var(--blue-700) 100%); border-color: #09468F; font-weight: var(--fw-semibold);
-    box-shadow: 0 1px 2px rgba(8,58,114,.28), inset 0 1px 0 rgba(255,255,255,.14);
+    background: var(--primary); border-color: var(--primary); font-weight: var(--fw-semibold);
+    box-shadow: none;
   }
-  .c-btn--primary:hover { background: linear-gradient(180deg, #0B58AE 0%, var(--blue-800) 100%); box-shadow: 0 2px 6px rgba(8,58,114,.3), inset 0 1px 0 rgba(255,255,255,.12); }
+  .c-btn--primary:hover { background: var(--primary-hover); box-shadow: none; }
   .c-btn--primary:active { background: var(--primary-active); box-shadow: inset 0 1px 3px rgba(0,0,0,.28); }
   .c-btn--primary:disabled, .c-btn--primary[aria-disabled="true"] { background: var(--n-100); border-color: var(--n-200); color: var(--text-disabled); box-shadow: none; }
   .c-btn--primary:disabled span, .c-btn--primary[aria-disabled="true"] span,
@@ -137,10 +137,10 @@
   .c-btn[data-action*="approve"],
   .c-btn[data-action="gate-approve"],
   .c-btn[data-action="design-approve-arch"],
-  .c-btn[data-action="design-approve-stage"] { box-shadow: 0 1px 2px rgba(17,106,56,.28), inset 0 1px 0 rgba(255,255,255,.14); }
+  .c-btn[data-action="design-approve-stage"] { box-shadow: none; }
 
   /* ================================================================ surfaces */
-  .c-card, .c-table-wrap { border-color: var(--border); box-shadow: 0 1px 2px rgba(10,34,64,.04); }
+  .c-card, .c-table-wrap { border-color: var(--border); box-shadow: none; }
   .c-card--link:hover { border-color: var(--blue-300); box-shadow: var(--sh-md); }
   .c-card__title { letter-spacing: -.012em; }
   .c-card__icon { border-radius: var(--r-md); background: var(--blue-25); color: var(--blue-700); box-shadow: inset 0 0 0 1px var(--blue-100); }
@@ -148,7 +148,7 @@
   .c-card[data-tone="success"] .c-card__icon { box-shadow: inset 0 0 0 1px var(--success-200); }
 
   /* Tables: a flat, dense grid. Small-caps header, zebra-free rows, hairline separators. */
-  .c-table th { background: var(--n-50); color: var(--n-600); font-size: 11px; letter-spacing: .07em; border-bottom-color: var(--border); }
+  .c-table th { background: var(--n-50); color: var(--n-600); font-size: 12px; letter-spacing: .07em; border-bottom-color: var(--border); }
   .c-table td { border-bottom-color: var(--n-100); }
   .c-table tbody tr:hover td { background: var(--blue-25); }
 
@@ -170,7 +170,7 @@
   .c-banner[data-tone="neutral"]::before { background: var(--n-400); }
 
   /* Monitoring: the same leading-edge treatment for the handover confirmation and the surrounding panels. */
-  body[data-page="operations"] .p-operations-handover { position: relative; overflow: hidden; border-radius: var(--r-lg); background: linear-gradient(90deg, var(--success-50) 0%, #F3FAF6 100%); }
+  body[data-page="operations"] .p-operations-handover { position: relative; overflow: hidden; border-radius: var(--r-lg); background: var(--success-50); }
   body[data-page="operations"] .p-operations-handover::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--success-600); }
   body[data-page="operations"] .p-operations-ready,
   body[data-page="operations"] .p-operations-card,
@@ -184,7 +184,45 @@
 
   /* ================================================================ demo tour pill */
   [data-region="tour"] .s-tour-pill, .s-tour-pill {
-    background: linear-gradient(180deg, #12305C 0%, var(--chrome-bg) 100%); box-shadow: 0 8px 24px -6px rgba(10,34,64,.5), inset 0 0 0 1px rgba(255,255,255,.1);
+    background: var(--chrome-bg); box-shadow: 0 8px 24px -6px rgba(10,34,64,.5), inset 0 0 0 1px rgba(255,255,255,.1);
+  }
+
+  .s-sysheader { height:var(--sysheader-h); padding-block:8px; gap:16px; }
+  .s-sysheader__main { min-width:0; }
+  .s-sysheader__name { display:block; min-width:0; white-space:normal; overflow:visible; }
+  .s-sysheader__nametext { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  .s-subhead { position:static; padding:0 0 20px; background:transparent; box-shadow:none; border:0; }
+  .s-subhead__inner { gap:4px 16px; }
+  .s-subhead__stage { font-size:14px; line-height:20px; }
+  .s-subhead__sub { font-size:13px; line-height:20px; }
+  .s-pagehead { margin-bottom:24px; }
+  .s-view > :is(.wf-page,.p-plan-page,.delivery-page) { padding:0 0 32px; }
+  .s-pagehead__title { font-size:28px; line-height:34px; }
+  .s-pagehead__sub { max-width:75ch; }
+  .c-table thead th { font-size:12px; letter-spacing:.03em; }
+  .c-table tbody th { background:transparent; color:var(--text); font-family:var(--font-sans); font-size:14px; letter-spacing:normal; text-transform:none; }
+  .c-btn--secondary { box-shadow:none; }
+  .c-btn { transition:background-color var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast); }
+  .c-btn:focus-visible { outline:2px solid var(--focus); outline-offset:3px; }
+  :is(.c-table-wrap,.wf-table-wrap,.data-source-fields):focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+  .c-input::placeholder,.c-textarea::placeholder { color:var(--text-3); opacity:1; }
+  .c-menu,.c-popover { max-width:calc(100vw - 32px); }
+  @media(max-width:767px) {
+    .s-shell { --sysheader-h:64px; --tabs-h:44px; }
+    .s-sysheader { padding-inline:16px; gap:12px; }
+    .s-sysheader__name { font-size:15px; line-height:21px; }
+    .s-sysheader__end { gap:4px; }
+    .s-stagestat { display:none; }
+    .s-sysheader .s-hbtn { width:40px; height:40px; padding:0; justify-content:center; }
+    .s-sysheader .s-hbtn__label,.s-sysheader .s-hbtn__count { display:none; }
+    .s-subhead { padding-bottom:16px; }
+    .s-subhead__inner { flex-direction:column; align-items:flex-start; gap:4px; }
+    .s-subhead__actions { margin-top:4px; }
+    .s-pagehead__title { font-size:24px; line-height:30px; }
+    :is(.c-btn,.s-iconbtn,.c-tab) { min-height:44px; }
+    .s-hbtn,.s-iconbtn { min-width:40px; }
+    :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=range]) { font-size:16px; }
+    .c-composer__input { font-size:16px; }
   }
 
   /* Print and forced-colours keep the structural look. */

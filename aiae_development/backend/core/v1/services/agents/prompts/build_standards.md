@@ -4,6 +4,48 @@ Business code, screens and architecture come from approved project evidence. The
 selected runtime profile defines the stack's environment, tools and coding checks.
 Never apply one language's conventions or virtualenv rules to every application.
 
+## Architecture and responsibility boundaries
+
+For an existing repository, preserve its established layout and conventions. For a
+new browser application with an approved React/TypeScript and Python/FastAPI stack,
+keep frontend/ and backend/ separate. Do not embed the working UI in Python strings
+or replace either approved framework with a smaller demonstration runtime.
+
+Use AIAE's Python responsibility boundaries when that layout is approved:
+backend/core/v1/api/ owns thin HTTP routes and dependencies;
+backend/core/v1/services/ owns application behavior;
+backend/model/api/v1/ owns typed request/response contracts;
+backend/model/database/v1/ owns persistence entities;
+backend/config/v1/ owns validated environment configuration;
+backend/utils/v1/ contains genuinely shared technical helpers.
+Keep tests/, alembic/ when migrations are required, and dockerfiles/ separate.
+Create only modules needed by the current scope, without empty architectural layers.
+Follow the conventions within those folders, not just their names. For the approved
+Python layout, group cohesive routes and services by capability (for example,
+core/v1/api/<capability>/<capability>_api.py and core/v1/services/<capability>/),
+keep request/response contracts in model/api/v1/<capability>.py, and compose routers
+in core/fastapi_blueprint.py. Versioned internal folders do not authorize changing
+an existing public URL or response contract. Config concerns use typed validated
+settings in config/v1/<concern>_config.py; do not pass secrets and numbers around in
+untyped string dictionaries or read environment variables throughout request handlers.
+If pydantic-settings is provisioned, use it for settings and secret-safe errors.
+Create database engines/session factories once per application lifecycle, release
+them on shutdown, and inject scoped sessions from utils/v1/connections/. Entity
+modules define persistence models, not connection managers. Routes delegate behavior;
+queries, password operations and transactions belong to the owning service. Shared
+authentication dependencies/helpers belong under utils/v1/auth/ when needed. Keep
+domain/application errors separate from HTTP response translation; do not scatter
+HTTP exceptions and SQL queries through unrelated layers. Use explicit typed public
+interfaces and concise module/public function docstrings. Avoid pass-through layers.
+React components, pages, typed API clients and component tests belong in frontend/src/;
+API secrets, password operations and persistence belong on the backend.
+Adapt these boundaries to other approved languages rather than imposing Python paths.
+
+Reuse established libraries for authentication, validation and persistence when the
+approved stack provides them. Avoid handwritten cryptography or a bespoke JWT codec
+when a provisioned maintained library covers the requirement. Do not import AIAE's
+agent orchestration, market policies or other unrelated platform behavior into products.
+
 ## Environment and dependencies
 
 - Respect approved runtime/framework versions and repository conventions. Use the
@@ -20,6 +62,11 @@ Never apply one language's conventions or virtualenv rules to every application.
 - Include README.md with prerequisites, environment setup, dependency installation,
   run, coding checks, build and test commands for this stack. Document configuration,
   writable data locations, architecture, requirement/task links and limitations.
+  Export the actual quality configuration used by documented commands. Ordinary
+  setup must use project-relative environments and installed tools; paths such as
+  /work, /opt/wheels or an operator's shared config are not portable prerequisites.
+  Worker-only offline procedures may be documented separately. Generate an external
+  signing secret at setup; never copy the worker's evaluation secret into source/docs.
   Use placeholders for secrets. Never export secrets, virtualenvs, node_modules,
   caches, binaries, build outputs or databases as generated source files.
   Set executable=true for wrappers or script entrypoints that must be executable.
@@ -32,6 +79,13 @@ Never apply one language's conventions or virtualenv rules to every application.
 - Use the profile's linter/formatter/type checker when configured. Do not pretend
   a successful syntax check proves lint or type correctness. Document public contracts
   and add type information where the selected stack calls for it.
+- Quality requires actual format checks, the configured lint rules, type checks where
+  provisioned, meaningful tests and a real build. Do not silently replace broader lint
+  with syntax-only rules, disable strictness, add blanket ignores or use empty tests.
+  Missing quality tools are environment blockers, never a reason to print success.
+- Keep routes thin, use typed service boundaries, explicit error handling and dependency
+  injection. Keep database operations and transactions out of UI code. Follow the
+  approved configuration and migration conventions; never hardcode credentials.
 - Each declared check/build script must process the actual intended files. Respect
   tool argument and discovery behavior; passing several filenames to a single-file
   tool does not prove all were checked. If no compilation is needed, validate or
@@ -42,6 +96,15 @@ Never apply one language's conventions or virtualenv rules to every application.
 - Implement approved scope with requirement/task traceability. Test valid operations,
   boundaries, invalid inputs, failure paths and persistence where required. For projects with a UI, preserve
   minimal responsive layouts, associated labels and keyboard use.
+- UI quality includes deliberate typography, spacing, alignment, color contrast,
+  consistent component states, clear content hierarchy and responsive proportions.
+  Minimal scope still requires a finished visual design. Translate the approved
+  design into reusable pages/components, a typed API boundary and cohesive CSS;
+  avoid a single oversized component with repeated inline style objects. Use only
+  required product copy and controls; remove implementation notes, test badges and
+  invented marketing sections from user flows. Pending, error, success and focus
+  states must remain polished and usable. A UI authentication success must depend
+  on every required protected operation succeeding, not just the credential response.
 
 ## Verification and evidence
 
@@ -57,3 +120,8 @@ Never apply one language's conventions or virtualenv rules to every application.
 - Independent AI review checks business fidelity and maintainability. Automated
   assurance is limited to the tools actually configured and executed for this profile;
   no universal claim of full security, accessibility or production certification.
+
+Cross-language validation must use the same contract units on every boundary. For
+Unicode text, distinguish code points from UTF-16 code units or encoded bytes; do
+not silently reject, truncate or transform otherwise permitted user input. Cover
+relevant non-ASCII boundaries when text length is part of the requirement.

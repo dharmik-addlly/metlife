@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Workspace remains fixed to `India · Lead Nurturing`.
+- Workspace remains fixed to `India · Lead Management`.
 - The selector appears on every framed screen and lists only systems in the active workspace.
 - Workspace screens support `All systems`; system screens show the active system.
 - Every option includes the system's current lifecycle stage.

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/new-system.css. Owner: package B2. The 4-step create wizard. */
+/* AIAE Lead Management — pages/new-system.css. Owner: package B2. The 4-step create wizard. */
 @layer pages {
   body[data-page="new-system"] .p-new-system { display: flex; flex-direction: column; gap: var(--sp-6); }
   body[data-page="new-system"] .p-new-system .c-stepper-wrap { padding: 8px 0 16px; border-bottom: 1px solid var(--border); }
@@ -284,23 +284,23 @@ body[data-page="new-system"] .p-new-system--repository input[readonly] { backgro
 }
 .p-new-system-trustchip .c-icon { flex: none; margin-top: 1px; color: var(--ai-600); }
 
-/* GitHub PAT connection uses a transient, masked field outside the saved draft. */
+/* Stage assignments support one reviewer across the workflow or a different person per stage. */
 @layer pages {
-  body[data-page="new-system"] .p-new-system-pat { display:grid; gap:8px; margin:0 0 24px; padding:18px; border:1px solid var(--border); border-radius:var(--r-md); background:var(--n-25); }
-  body[data-page="new-system"] .p-new-system-pat__heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
-  body[data-page="new-system"] .p-new-system-pat__heading .c-label { margin:0; font-size:13px; font-weight:var(--fw-semibold); }
-  body[data-page="new-system"] .p-new-system-pat__heading .c-link-btn { font-size:12px; }
-  body[data-page="new-system"] .p-new-system-pat__row { display:flex; align-items:start; gap:10px; }
-  body[data-page="new-system"] .p-new-system-pat__field { flex:1; min-width:0; position:relative; }
-  body[data-page="new-system"] .p-new-system-pat__field .c-input { width:100%; min-height:38px; padding-right:58px; font-family:var(--font-mono); font-size:13px; }
-  body[data-page="new-system"] .p-new-system-pat__field .c-input[aria-invalid="true"] { border-color:var(--danger-600); }
-  body[data-page="new-system"] .p-new-system-pat__toggle { position:absolute; top:5px; right:6px; bottom:5px; padding:0 7px; border:0; border-radius:var(--r-sm); background:transparent; color:var(--blue-700); font:inherit; font-size:12px; cursor:pointer; }
-  body[data-page="new-system"] .p-new-system-pat__toggle:hover { background:var(--blue-50); }
-  body[data-page="new-system"] .p-new-system-pat__toggle:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
-  body[data-page="new-system"] .p-new-system-pat__help { margin:0; font-size:12px; line-height:19px; color:var(--text-2); }
-  body[data-page="new-system"] .p-new-system-pat__error { margin:0; font-size:12px; line-height:19px; color:var(--danger-700); }
-  body[data-page="new-system"] .p-new-system-pat-ready { display:flex; align-items:start; gap:10px; margin-bottom:24px; padding:15px 18px; border:1px solid var(--success-200); border-radius:var(--r-md); background:var(--success-50); }
-  body[data-page="new-system"] .p-new-system-pat-ready > .c-icon { margin-top:2px; color:var(--success-600); }
-  body[data-page="new-system"] .p-new-system-pat-ready strong { font-size:14px; }
-  body[data-page="new-system"] .p-new-system-pat-ready p { margin:4px 0 0; font-size:12px; line-height:19px; color:var(--text-2); }
+  .p-new-system-approval-mode { display: flex; padding-block: 4px; }
+  .p-new-system-stage-approvers { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+  .p-new-system-stage-approvers > li { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(180px, 38%); gap: 16px; align-items: center; padding: 18px 0; border-top: 1px solid var(--border); }
+  .p-new-system-stage-approvers__number { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--border); border-radius: 50%; color: var(--text-2); font-size: 11px; }
+  .p-new-system-stage-approvers strong { font-size: 13px; font-weight: var(--fw-semibold); }
+  .p-new-system-stage-approvers p { margin-top: 4px; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .p-new-system-stage-approvers .c-field { min-width: 0; margin: 0; }
+  .p-new-system-single-approver { max-width: 460px; padding-block: 12px; }
+  .p-new-system-single-approver > .c-help { display: block; margin-top: 12px; }
+  .p-new-system-pat-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  .p-new-system-repoform [hidden] { display: none; }
+  .p-new-system-repoform .p-new-system-auth-ready { flex-wrap: wrap; }
+  @media (max-width: 760px) {
+    .p-new-system-stage-approvers > li { grid-template-columns: 28px minmax(0, 1fr); gap: 10px 12px; }
+    .p-new-system-stage-approvers .c-field { grid-column: 2; }
+    .p-new-system-approval-mode .c-segmented { max-width: 100%; }
+  }
 }

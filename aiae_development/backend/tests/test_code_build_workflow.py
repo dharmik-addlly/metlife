@@ -22,7 +22,7 @@ class CodeBuildWorkflowTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 build_runner,
                 "CodeChangeConfig",
-                return_value=SimpleNamespace(AIAE_CODE_LOCAL_CHECKS_ENABLED=True),
+                return_value=SimpleNamespace(AIAE_CODE_CHECKS_ENABLED=True),
             ),
             patch.object(
                 CodeChangeService,
@@ -46,7 +46,7 @@ class CodeBuildWorkflowTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 build_runner,
                 "CodeChangeConfig",
-                return_value=SimpleNamespace(AIAE_CODE_LOCAL_CHECKS_ENABLED=True),
+                return_value=SimpleNamespace(AIAE_CODE_CHECKS_ENABLED=True),
             ),
             patch.object(
                 CodeChangeService,
@@ -98,7 +98,7 @@ class CodeBuildWorkflowTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 build_runner,
                 "CodeChangeConfig",
-                return_value=SimpleNamespace(AIAE_CODE_LOCAL_CHECKS_ENABLED=True),
+                return_value=SimpleNamespace(AIAE_CODE_CHECKS_ENABLED=True),
             ),
             patch.object(
                 CodeChangeService,

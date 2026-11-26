@@ -1,0 +1,271 @@
+"""Let the model inspect, patch and check a candidate with bounded tools.
+
+Keep model-selected actions, compact task memory and source-bound developer outcomes
+inside one resumable coding loop. Independent acceptance remains outside this loop.
+"""
+
+import asyncio
+import hashlib
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from pathlib import Path
+from time import perf_counter
+
+from config.v1.build_config import BuildConfig
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.build.checkpoint import save_snapshot
+from core.v1.services.build.coding_contracts import (
+    CodingObservation,
+    CodingSession,
+    CodingTurn,
+)
+from core.v1.services.build.coding_tools import (
+    read_source,
+    search_source,
+    source_inventory,
+    tool_context,
+)
+from core.v1.services.build.coding_workspace import CodingWorkspace
+from core.v1.services.build.editing import apply_repair
+from core.v1.services.build.model_generation import generate_checked
+from core.v1.services.build.schemas import BuildProject
+from core.v1.services.build.validation import (
+    executor_identity,
+    files_hash,
+    validate_files,
+)
+from core.v1.services.build.verification_generation import prototype_context
+from model.api.v1.build_runtime import BuildRuntimeProfile
+from utils.v1.errors import ConflictError
+
+
+async def code_with_tools(
+    provider: AIProvider,
+    request: AIRequest,
+    project: BuildProject | None,
+    profile: BuildRuntimeProfile,
+    workspace: CodingWorkspace,
+    settings: BuildConfig,
+    journal_path: Path,
+    normalize: Callable[[BuildProject], Awaitable[BuildProject]],
+    validate: Callable[[BuildProject], Awaitable[None]],
+    commit: Callable[[BuildProject, dict | None], None],
+    *,
+    allowed_tasks: dict[str, set[str]],
+    protected_paths: frozenset[str],
+) -> BuildProject:
+    """Choose actions dynamically; finish only after real current-source checks."""
+    session = (
+        CodingSession.model_validate_json(journal_path.read_text())
+        if journal_path.exists()
+        else CodingSession()
+    )
+    request = prototype_context(request)
+    request = replace(
+        request,
+        sources=tuple(
+            replace(
+                source,
+                content="Pinned repository files are available through "
+                "the source inventory, reads and searches; inspect relevant files.",
+            )
+            if source.category == "repository_baseline"
+            else source
+            for source in request.sources
+        ),
+        response_schema=CodingTurn,
+        system_instruction=request.system_instruction
+        + "\n\n"
+        + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
+        prompt_version=request.prompt_version + "-tools-v1",
+    )
+    catalog = [
+        {"index": i, **c.model_dump()}
+        for i, c in enumerate(profile.commands)
+        if c.stage != "acceptance"
+    ]
+    required_commands = {
+        i
+        for i, command in enumerate(profile.commands)
+        if command.stage not in {"setup", "install", "acceptance"}
+    }
+    deadline = perf_counter() + settings.AIAE_BUILD_AGENT_SECONDS
+    executor_sha = executor_identity()
+    turn_end = len(session.observations) + settings.AIAE_BUILD_AGENT_TURNS
+    async with asyncio.timeout(settings.AIAE_BUILD_AGENT_SECONDS):
+        for sequence in range(len(session.observations), turn_end):
+            started = perf_counter()
+            recent = []
+            used = 0
+            for observation in reversed(session.observations):
+                compact = tool_context(observation.observations_json)
+                if used + len(compact) > 40000 and recent:
+                    break
+                recent.insert(
+                    0, observation.model_dump() | {"observations_json": compact}
+                )
+                used += len(compact)
+            context = {
+                "inventory": source_inventory(project),
+                "task_mappings": [t.model_dump() for t in project.tasks]
+                if project
+                else [],
+                "memory": session.memory,
+                "recent_tool_results": recent,
+                "developer_commands": catalog,
+                "required_finish_commands": sorted(required_commands),
+                "turns_remaining": turn_end - sequence,
+            }
+            current = replace(
+                request,
+                messages=(
+                    *request.messages,
+                    AIMessage(role="user", text=json.dumps(context)),
+                ),
+            )
+            model_started = perf_counter()
+            turn = await generate_checked(provider, current, lambda _: None)
+            model_latency_ms = int((perf_counter() - model_started) * 1000)
+            if turn.decision == "blocked":
+                raise ConflictError("Coding agent blocked: " + turn.rationale)
+            observed: dict = {}
+            try:
+                if turn.draft is not None:
+                    if project is not None:
+                        raise ValueError(
+                            "Existing source requires a patch, not a new draft."
+                        )
+                    if {t.task_id for t in turn.draft.tasks} - allowed_tasks.keys():
+                        raise ValueError(
+                            "Draft names a task outside the approved scope."
+                        )
+                    project = await normalize(turn.draft)
+                    validate_files(project.files)
+                    commit(project, None)
+                    observed["draft"] = "saved"
+                if turn.patch is not None:
+                    if project is None:
+                        raise ValueError("Create the first draft before patching.")
+                    candidate = apply_repair(
+                        project,
+                        turn.patch,
+                        allowed_tasks=allowed_tasks,
+                        protected_paths=protected_paths,
+                    )
+                    validate_files(candidate.files)
+                    project = candidate
+                    commit(project, None)
+                    observed["patch"] = "saved"
+                if turn.reads or turn.searches or turn.commands:
+                    if project is None:
+                        raise ValueError(
+                            "No source exists yet; create the first draft."
+                        )
+                    observed["reads"] = [read_source(project, r) for r in turn.reads]
+                    observed["searches"] = [
+                        search_source(project, s) for s in turn.searches
+                    ]
+                if turn.commands:
+                    project = await normalize(project)
+                    commit(project, None)
+                    observed["execution"] = await workspace.execute(
+                        project,
+                        turn.commands,
+                        min(
+                            settings.AIAE_BUILD_TIMEOUT_SECONDS,
+                            max(0.01, deadline - perf_counter()),
+                        ),
+                    )
+                if turn.decision == "finish":
+                    if project is None:
+                        raise ValueError("No implemented source to finish.")
+                    await validate(project)
+                    sha = files_hash(project.files)
+                    executions = [
+                        json.loads(o.observations_json).get("execution")
+                        for o in session.observations
+                        if o.source_sha256 == sha and o.executor_sha256 == executor_sha
+                    ]
+                    executions.append(observed.get("execution"))
+                    executions = [
+                        e for e in executions if e and e.get("source_sha256") == sha
+                    ]
+                    latest = {
+                        c["index"]: c["exit_code"]
+                        for e in executions
+                        if e and e.get("source_sha256") == sha
+                        for c in e["commands"]
+                        if profile.commands[c["index"]].stage
+                        not in {"setup", "install"}
+                    }
+                    missing = sorted(required_commands - latest.keys())
+                    if (
+                        not required_commands
+                        or missing
+                        or any(latest.values())
+                        or any(
+                            e.get("exit_code") or e.get("timed_out")
+                            for e in executions[-1:]
+                            if e
+                        )
+                    ):
+                        raise ValueError(
+                            "Finish requires successful developer checks on current "
+                            "source; repair observed failures first. "
+                            f"Missing command indices: {missing}."
+                        )
+                    observed["finish"] = "Independent acceptance remains required."
+            except ValueError as error:
+                observed["tool_error"] = str(error)
+            session.memory = turn.memory
+            execution = observed.get("execution", {})
+            progress_key = {
+                "source": files_hash(project.files) if project else None,
+                "reads": [read.model_dump() for read in turn.reads],
+                "searches": [search.model_dump() for search in turn.searches],
+                "commands": turn.commands,
+                "tool_error": observed.get("tool_error"),
+                "exit_code": execution.get("exit_code"),
+                "timed_out": execution.get("timed_out"),
+                "results": [
+                    (command["index"], command["exit_code"])
+                    for command in execution.get("commands", [])
+                ],
+            }
+            result = CodingObservation(
+                sequence=sequence,
+                source_sha256=files_hash(project.files) if project else None,
+                decision=turn.decision,
+                observations_json=json.dumps(observed),
+                latency_ms=int((perf_counter() - started) * 1000),
+                model_latency_ms=model_latency_ms,
+                rationale=turn.rationale,
+                progress_sha256=hashlib.sha256(
+                    json.dumps(progress_key, sort_keys=True).encode()
+                ).hexdigest(),
+                executor_sha256=executor_sha,
+            )
+            session.observations.append(result)
+            save_snapshot(journal_path, session)
+            if project is not None:
+                commit(project, result.model_dump())
+            if observed.get("finish"):
+                return project
+            if (
+                len(session.observations) >= 3
+                and len(
+                    {
+                        o.progress_sha256 or (o.source_sha256, o.observations_json)
+                        for o in session.observations[-3:]
+                    }
+                )
+                == 1
+            ):
+                raise ConflictError(
+                    "Coding agent repeated an unchanged action without progress."
+                )
+    raise ConflictError(
+        "Coding tool budget exhausted; source and observations retained for review."
+    )

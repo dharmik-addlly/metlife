@@ -5,7 +5,9 @@ Understanding.
 
 ## Coverage and classification
 
-- Return exactly these sections without combining or renaming them: Goal; Scope;
+- The application requires these section headings as a presentation contract. Their
+  content follows the actual project; a heading never requires inventing a channel,
+  integration, journey or data source. Return exactly these sections: Goal; Scope;
   Journeys; Sources and fields; Channels; Rules; Handoff; Measures; Assumptions; Open
   items. Omit no section.
 - Preserve every distinct material goal, capability, numbered requirement, journey,
@@ -26,8 +28,13 @@ Understanding.
 
 ## Evidence and final audit
 
-- Cite every statement using `[filename | artifact_id]`,
-  `[Conversation answer | message_id]`, or `[Understanding | artifact_id]`.
+- A newly identified absence is an open item, never a supported fact. Cite the
+  evidence that exposes the gap; when no source exists, explicitly state that the
+  supplied material does not establish it rather than fabricating a reference.
+- In each structured `source_references` array, use only the exact bare artifact UUID
+  or formal-answer message UUID supplied in the evidence. Do not type Markdown brackets
+  or filename labels there; the application renders canonical citations. Never invent
+  or shorten a UUID. Understanding references use its supplied artifact UUID.
 - Build an internal evidence-to-section matrix, deduplicate only true duplicates, and
   audit both directions: every material evidence item must appear once in an appropriate
   section, and every package statement must be supported by its citation.

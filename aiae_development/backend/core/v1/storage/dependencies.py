@@ -14,7 +14,7 @@ from core.v1.storage.local_artifact_storage import LocalArtifactStorage
 @lru_cache(maxsize=1)
 def get_artifact_storage() -> ArtifactStorage:
     """Return artifact storage."""
-    if artifact_storage_config.ARTIFACT_STORAGE_PROVIDER == "local":
+    if artifact_storage_config.ARTIFACT_STORAGE_PROVIDER == "filesystem":
         return LocalArtifactStorage(artifact_storage_config)
     raise ValueError(
         "Unsupported artifact storage provider: "

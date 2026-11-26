@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from core.v1.services.build.container_process import remove_container, run_container
 from core.v1.services.build.native_contract import (
+    executed_acceptance_names,
     failed_acceptance_names,
     native_evidence,
     native_reports,
@@ -38,8 +39,28 @@ class ProfileBuildRunner:
         attempt: int,
         *,
         negative_control: bool = False,
+        case_ids: set[str] | None = None,
     ) -> BuildCheck:
         """Collect actual setup, build, native test and cleanup evidence."""
+        selected = verification.model_copy(
+            update={
+                "cases": [
+                    case
+                    for case in verification.cases
+                    if case_ids is None or case.test_id in case_ids
+                ]
+            }
+        )
+        if (
+            not selected.cases
+            or case_ids is not None
+            and {c.test_id for c in selected.cases} != case_ids
+        ):
+            raise ValueError("Task checks require known, nonempty native case IDs.")
+        if case_ids is not None and not self.profile.acceptance_filter_args:
+            raise ValueError(
+                "Task execution requires a provisioned native test selector."
+            )
         base = workspace / f"attempt-{attempt}"
         base.mkdir(parents=True, exist_ok=False)
         for folder, files in (
@@ -82,10 +103,14 @@ class ProfileBuildRunner:
                 "checks",
                 [
                     *controller,
-                    "probe" if negative_control else "checks",
+                    "probe"
+                    if negative_control
+                    else "task"
+                    if case_ids is not None
+                    else "checks",
                     *(
-                        [case.test_name for case in verification.cases]
-                        if negative_control
+                        [case.test_name for case in selected.cases]
+                        if negative_control or case_ids is not None
                         else []
                     ),
                 ],
@@ -109,7 +134,7 @@ class ProfileBuildRunner:
         reports = {}
         try:
             reports = native_reports(log)
-            summary, reports = native_evidence(log, verification, self.profile)
+            summary, reports = native_evidence(log, selected, self.profile)
         except ValueError as error:
             summary = getattr(error, "summary", summary)
             reports = getattr(error, "reports", reports)
@@ -128,6 +153,11 @@ class ProfileBuildRunner:
             image_id=self.image_id,
             executor_sha256=executor_identity(),
             purpose="negative_control" if negative_control else "baseline",
+            executed_test_ids=sorted(
+                case.test_id
+                for case in selected.cases
+                if case.test_name in executed_acceptance_names(reports)
+            ),
             runtime_id=self.profile.id,
             runtime_sha256=profile_hash(self.profile),
             test_reports=reports,
@@ -145,6 +175,7 @@ class ProfileBuildRunner:
         command = [
             "docker",
             "run",
+            "--rm",
             "--detach",
             "--init",
             "--name",

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for requirements (S15). Owner: package B3.
+/* AIAE Lead Management — page styles for requirements (S15). Owner: package B3.
  * Reading + rail layout: outline (200) · requirement cards · questions rail (300). Prefix p-requirements-. Tokens only. */@layer pages {
   body[data-page="requirements"] .p-requirements-banner,
   body[data-page="requirements"] .s-view > .c-banner,
@@ -508,4 +508,80 @@ body[data-page="requirements"] .p-requirements-generation__percent { font-size: 
   body[data-page="requirements"] .p-requirements-approval-covers h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; color: var(--text-2); letter-spacing: .05em; }
   body[data-page="requirements"] .p-requirements-approval-covers ul { margin: 0; padding-left: 18px; }
   body[data-page="requirements"] .p-requirements-reference-content [id] { scroll-margin-top: 120px; }
+}
+
+/* Story workspace: browse capabilities, review one requirement, then approve the version. */
+@layer pages {
+  body[data-page="requirements"] .req-workspace { display:flex; flex-direction:column; gap:20px; }
+  body[data-page="requirements"] .req-workspace-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  body[data-page="requirements"] .req-workspace-toolbar > div:first-child { display:flex; flex-direction:column; gap:4px; }
+  body[data-page="requirements"] .req-workspace-toolbar > div:first-child > strong { font-size:16px; color:var(--text); }
+  body[data-page="requirements"] .req-workspace-toolbar > div:first-child > span { font-size:13px; line-height:20px; color:var(--text-2); }
+  body[data-page="requirements"] .req-story-version { display:flex; align-items:center; flex-wrap:wrap; gap:12px; font-size:12px; color:var(--text-2); }
+  body[data-page="requirements"] .req-story-version > div:first-child { display:flex; flex-direction:column; gap:4px; }
+  body[data-page="requirements"] .req-story-version-choices { display:flex; flex-wrap:wrap; gap:4px; }
+  body[data-page="requirements"] .req-story-layout { display:flex; flex-direction:column; gap:20px; min-width:0; }
+  body[data-page="requirements"] .req-story-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
+  body[data-page="requirements"] .req-story-list[hidden] { display:none; }
+  body[data-page="requirements"] .req-story-tile { display:flex; flex-direction:column; align-items:stretch; gap:14px; min-width:0; min-height:216px; padding:22px; text-align:left; color:var(--text); background:var(--bg-surface); border:1px solid var(--border); border-radius:14px; box-shadow:var(--sh-xs); cursor:pointer; transition:border-color 150ms,box-shadow 150ms; }
+  body[data-page="requirements"] .req-story-tile:hover { border-color:var(--blue-300); box-shadow:var(--sh-sm); }
+  body[data-page="requirements"] .req-story-tile:focus-visible { outline:2px solid var(--blue-600); outline-offset:3px; }
+  body[data-page="requirements"] .req-story-tile > strong { font-size:16px; line-height:24px; font-weight:600; letter-spacing:-.015em; overflow-wrap:anywhere; }
+  body[data-page="requirements"] .req-story-list-id { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; color:var(--blue-700); font-weight:600; }
+  body[data-page="requirements"] .req-story-list-id > span { display:flex; align-items:center; gap:8px; }
+  body[data-page="requirements"] .req-story-list-id > .c-icon { color:var(--text-3); }
+  body[data-page="requirements"] .req-story-tile-summary { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; color:var(--text-2); font-size:13px; line-height:21px; }
+  body[data-page="requirements"] .req-story-tile-meta { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-top:auto; padding-top:12px; border-top:1px solid var(--border); color:var(--text-3); font-size:11px; line-height:17px; }
+  body[data-page="requirements"] .req-story-back { display:inline-flex; align-items:center; gap:8px; padding:0; margin-bottom:16px; color:var(--blue-700); background:none; border:0; font-size:13px; cursor:pointer; }
+  body[data-page="requirements"] .req-story-back:hover { text-decoration:underline; }
+  body[data-page="requirements"] .req-story-back:focus-visible { outline:2px solid var(--blue-600); outline-offset:4px; }
+  body[data-page="requirements"] .req-story-detail { min-width:0; scroll-margin-top:80px; }
+  body[data-page="requirements"] .p-requirements-req.req-story { padding:28px; gap:28px; border-radius:16px; box-shadow:var(--sh-xs); }
+  body[data-page="requirements"] .req-story::before { display:none; }
+  body[data-page="requirements"] .req-story-head { display:flex; flex-direction:column; gap:16px; padding-bottom:24px; border-bottom:1px solid var(--border); }
+  body[data-page="requirements"] .req-story-meta { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+  body[data-page="requirements"] .req-story-head h2 { font-size:24px; line-height:32px; letter-spacing:-.025em; font-weight:600; }
+  body[data-page="requirements"] .req-story-actions { display:flex; flex-wrap:wrap; gap:8px; }
+  body[data-page="requirements"] .req-story-section { display:flex; flex-direction:column; gap:12px; }
+  body[data-page="requirements"] .req-story-section h4 { display:flex; align-items:center; gap:8px; color:var(--text); font-size:14px; font-weight:600; }
+  body[data-page="requirements"] .req-story-section p { margin:0; color:var(--text); font-size:14px; line-height:24px; white-space:pre-line; }
+  body[data-page="requirements"] .req-story-section .req-story-reason { color:var(--text-2); }
+  body[data-page="requirements"] .req-story-criteria ol { display:flex; flex-direction:column; gap:10px; margin:0; padding:16px; background:var(--n-50); border:1px solid var(--border); border-radius:10px; list-style:none; }
+  body[data-page="requirements"] .req-story-criteria li { display:flex; align-items:flex-start; gap:10px; color:var(--text); font-size:14px; line-height:24px; }
+  body[data-page="requirements"] .req-story-criteria li > .c-icon { flex:none; margin-top:4px; color:var(--success-600); }
+  body[data-page="requirements"] .req-story-section > ul { padding-left:20px; font-size:14px; line-height:24px; }
+  body[data-page="requirements"] .req-story-dependencies { display:flex; flex-wrap:wrap; gap:8px; }
+  body[data-page="requirements"] .req-story-evidence { border-top:1px solid var(--border); padding-top:16px; font-size:12px; color:var(--text-2); }
+  body[data-page="requirements"] .req-story-evidence > summary { cursor:pointer; }
+  body[data-page="requirements"] .req-story-evidence[open] > .p-requirements-req__meta { margin-top:16px; }
+  body[data-page="requirements"] .req-workspace-approval { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:20px 24px; background:var(--bg-surface); border:1px solid var(--border); border-radius:14px; }
+  body[data-page="requirements"] .req-workspace-approval > div:first-child { display:flex; flex-direction:column; gap:5px; }
+  body[data-page="requirements"] .req-workspace-approval strong { font-size:14px; }
+  body[data-page="requirements"] .req-workspace-approval > div:first-child > span { font-size:12px; color:var(--text-2); }
+  body[data-page="requirements"] .req-workspace-approval p { max-width:65ch; font-size:12px; line-height:20px; color:var(--warning-700); }
+  body[data-page="requirements"] .req-workspace-approval-actions { display:flex; flex:none; flex-wrap:wrap; gap:10px; }
+  @media(max-width:800px) {
+    body[data-page="requirements"] .p-requirements-req.req-story { padding:20px; gap:24px; }
+    body[data-page="requirements"] .req-story-head h2 { font-size:22px; line-height:30px; }
+    body[data-page="requirements"] :is(.req-workspace-toolbar,.req-workspace-approval) { align-items:flex-start; flex-direction:column; gap:16px; }
+    body[data-page="requirements"] .req-workspace-approval-actions { width:100%; }
+    body[data-page="requirements"] .req-workspace-approval-actions > .c-btn { flex:1; }
+  }
+}
+@layer pages {
+  body[data-page="requirements"] .req-generation { display:flex; flex-direction:column; gap:16px; width:min(600px,100%); margin:48px auto 0; padding:28px; border:1px solid var(--border); border-radius:16px; background:var(--bg-surface); box-shadow:var(--sh-xs); }
+  body[data-page="requirements"] .req-generation-icon { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; background:var(--ai-100); color:var(--ai-700); }
+  body[data-page="requirements"] .req-generation h2 { font-size:22px; line-height:30px; letter-spacing:-.025em; }
+  body[data-page="requirements"] .req-generation p { color:var(--text-2); font-size:14px; line-height:24px; }
+  body[data-page="requirements"] .req-generation-progress { display:flex; justify-content:space-between; gap:16px; font-size:13px; line-height:20px; color:var(--text-2); }
+  body[data-page="requirements"] .req-generation-progress strong { flex:none; color:var(--ai-700); }
+}
+
+@layer pages {
+  .req-detail-modal .req-story-detail { max-width:75ch; margin:0 auto; }
+  .req-detail-modal .req-story { border:0; border-radius:0; box-shadow:none; padding:0; }
+  .req-detail-modal .req-story-head h2 { display:none; }
+  .req-detail-modal .req-story-section { margin-block:24px; }
+  .req-detail-modal .req-story-section p,.req-detail-modal .req-story-section li { font-size:15px; line-height:25px; }
+  .req-story-tile[aria-current="true"] { border-color:var(--primary); background:var(--blue-25); }
 }

@@ -98,6 +98,17 @@ class BuildRuntimeProfile(ProjectEnvironmentPlan):
     image: str = Field(min_length=1, max_length=300)
     controller: str = "python3"
     verification_batch_size: int = Field(default=0, ge=0, le=12)
+    verification_file_globs: list[str] = Field(default_factory=list, max_length=40)
+    managed_files: dict[str, str] = Field(default_factory=dict, max_length=20)
+    formatter_entrypoint: str | None = None
+    platform_verification_capabilities: list[
+        Literal[
+            "git.source_policy",
+            "git.development_only",
+            "git.tests_required",
+            "delivery.handover",
+        ]
+    ] = Field(default_factory=list, max_length=4)
     allow_project_commands: bool = False
     allowed_executables: list[str] = Field(default_factory=list)
     acceptance_filter_args: list[str] = Field(default_factory=list, max_length=8)
@@ -112,6 +123,15 @@ class BuildRuntimeProfile(ProjectEnvironmentPlan):
     @model_validator(mode="after")
     def command_policy(self) -> BuildRuntimeProfile:
         """Constrain AI-selected tools to the operator-provisioned executable list."""
+        for source in [
+            *self.managed_files.values(),
+            *([self.formatter_entrypoint] if self.formatter_entrypoint else []),
+        ]:
+            path = PurePosixPath(source)
+            if not path.is_absolute() or ".." in path.parts or "\\" in source:
+                raise ValueError(
+                    "Image tool and seed paths must be absolute and bounded."
+                )
         if self.allow_project_commands:
             if not self.allowed_executables:
                 raise ValueError("Dynamic profiles require allowed_executables.")

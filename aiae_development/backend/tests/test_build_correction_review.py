@@ -1,0 +1,200 @@
+"""Reject correction closure without complete, current-source evidence."""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.build.correction_review import (
+    CorrectionCheck,
+    CorrectionCriteria,
+    CorrectionCriterion,
+    CorrectionEvidence,
+    CorrectiveReview,
+    correction_criteria,
+    reconcile_corrections,
+)
+from core.v1.services.build.model_generation import review_candidate
+from core.v1.services.build.runtime_selection import initial_request
+from tests.agent_stream_results import _agent_result
+from tests.build_fixture import build_evidence
+from tests.test_build import project, verification
+from tests.test_build_resilience import check
+
+
+class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_display_indentation_anchors_to_actual_consecutive_source_lines(self):
+        candidate = project()
+        criteria = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id="COR-001",
+                    feedback_quote="Fix",
+                    obligation="Fix behavior",
+                )
+            ]
+        )
+        actual = candidate.files[0].content.splitlines()[2:4]
+        citation = CorrectionEvidence(
+            path="app.py", quote="\n".join(line.strip() for line in actual)
+        )
+        assessment = CorrectiveReview(
+            summary="Source reviewed",
+            verdict="ready",
+            correction_checks=[
+                CorrectionCheck(
+                    criterion_id="COR-001",
+                    status="resolved",
+                    rationale="Actual code",
+                    evidence=[citation],
+                )
+            ],
+        )
+        reconcile_corrections(assessment, criteria, candidate)
+        self.assertEqual(citation.quote, "\n".join(actual))
+        citation.quote = "\n".join(reversed(actual))
+        with self.assertRaisesRegex(ValueError, "exact current source"):
+            reconcile_corrections(assessment, criteria, candidate)
+
+    async def test_correction_review_withholds_passing_counts_and_unrelated_context(
+        self,
+    ):
+        candidate = project()
+        criteria = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id="COR-001",
+                    feedback_quote="Portable setup",
+                    obligation="Commands must run from the checkout",
+                )
+            ]
+        )
+        assessment = CorrectiveReview(
+            summary="Needs correction",
+            verdict="needs_attention",
+            correction_checks=[
+                CorrectionCheck(
+                    criterion_id="COR-001",
+                    status="open",
+                    rationale="Inspect setup",
+                    evidence=[
+                        CorrectionEvidence(
+                            path="README.md",
+                            quote=candidate.files[2].content[:30],
+                        )
+                    ],
+                )
+            ],
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                return_value=_agent_result(assessment, "correction-review")
+            )
+        )
+        result = check()
+        result.log = "UNRELATED_PASS_HALO"
+        with patch(
+            "core.v1.services.build.correction_review.correction_criteria",
+            AsyncMock(return_value=criteria),
+        ):
+            _, ready = await review_candidate(
+                provider,
+                initial_request(build_evidence()),
+                candidate,
+                result,
+                verification(),
+                review_messages=(AIMessage(role="user", text="Portable setup"),),
+            )
+        self.assertFalse(ready)
+        request = provider.generate.call_args.args[0]
+        self.assertNotIn("UNRELATED_PASS_HALO", str(request.messages))
+        self.assertTrue(
+            all(
+                s.category
+                in {"requirement_baseline", "build_task_scope", "html_prototype"}
+                for s in request.sources
+            )
+        )
+        self.assertIn("counterexamples", request.messages[0].text)
+
+    async def test_catalog_rejects_invented_feedback_and_caches_exact_obligations(self):
+        valid = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id="COR-001",
+                    feedback_quote="Keep routes thin",
+                    obligation="Move data operations to the service boundary",
+                )
+            ]
+        )
+        invalid = valid.model_copy(deep=True)
+        invalid.criteria[0].feedback_quote = "Invented obligation"
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(output=invalid),
+                    SimpleNamespace(output=valid),
+                ]
+            )
+        )
+        request = initial_request(build_evidence())
+        feedback = (AIMessage(role="user", text="Keep routes thin"),)
+        with TemporaryDirectory() as directory:
+            for _ in range(2):
+                value = await correction_criteria(
+                    provider,
+                    request,
+                    feedback,
+                    root=Path(directory),
+                )
+                self.assertEqual(value, valid)
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(
+            provider.generate.call_args.args[0].max_output_tokens,
+            request.max_output_tokens,
+        )
+        self.assertFalse(provider.generate.call_args.args[0].sources)
+        self.assertNotIn(
+            project().model_dump_json(),
+            provider.generate.call_args.args[0].messages[0].text,
+        )
+
+    async def test_missing_or_fabricated_source_evidence_cannot_close_a_correction(
+        self,
+    ):
+        candidate = project()
+        file = candidate.files[0]
+        criteria = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id="COR-001",
+                    feedback_quote="Correction",
+                    obligation="Fix behavior",
+                )
+            ]
+        )
+        assessment = CorrectiveReview(
+            summary="Reviewed candidate", verdict="ready", correction_checks=[]
+        )
+        with self.assertRaisesRegex(ValueError, "every exact correction"):
+            reconcile_corrections(assessment, criteria, candidate)
+        check = CorrectionCheck(
+            criterion_id="COR-001",
+            status="resolved",
+            rationale="Fixed in source",
+            evidence=[CorrectionEvidence(path=file.path, quote="invented source")],
+        )
+        assessment.correction_checks = [check]
+        with self.assertRaisesRegex(ValueError, "exact current source"):
+            reconcile_corrections(assessment, criteria, candidate)
+        check.evidence[0].quote = file.content[:60]
+        self.assertEqual(
+            reconcile_corrections(assessment, criteria, candidate).verdict, "ready"
+        )
+        check.status = "open"
+        check.rationale = "A required correction still needs implementation"
+        outcome = reconcile_corrections(assessment, criteria, candidate)
+        self.assertEqual(outcome.verdict, "needs_attention")
+        self.assertEqual(outcome.findings[0].severity, "medium")

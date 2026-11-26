@@ -25,7 +25,7 @@ class ProjectFile(BuildModel):
     """Carry one bounded text file under a generated project root."""
 
     path: str = Field(min_length=1, max_length=180)
-    content: str = Field(max_length=100_000)
+    content: str = Field(max_length=500_000)
     executable: bool = False
 
     @field_validator("path")
@@ -97,12 +97,44 @@ class VerificationCase(BuildModel):
     test_name: str = Field(min_length=1, max_length=240)
 
 
+class PlatformVerificationCase(BuildModel):
+    """Reserve an operational case for a provisioned controller capability."""
+
+    test_id: str
+    requirement_ids: list[str] = Field(min_length=1)
+    capability: Literal[
+        "git.source_policy",
+        "git.development_only",
+        "git.tests_required",
+        "delivery.handover",
+    ]
+    rationale: str = Field(min_length=1)
+
+
 class VerificationSuite(BuildModel):
     """Freeze independent tests before the coding model sees any failures."""
 
     contract: str = Field(min_length=1)
-    files: list[ProjectFile] = Field(min_length=1, max_length=20)
+    files: list[ProjectFile] = Field(min_length=1, max_length=200)
     cases: list[VerificationCase] = Field(min_length=1)
+    platform_cases: list[PlatformVerificationCase] = Field(default_factory=list)
+
+
+class VerificationRevision(BuildModel):
+    """Record an independently reviewed QA correction without changing its baseline."""
+
+    previous_sha256: str
+    revised_sha256: str
+    changed_paths: list[str] = Field(min_length=1)
+    explanation: str = Field(min_length=1)
+    previous_artifact_id: str | None = None
+
+
+class VerificationFileRepair(BuildModel):
+    """Return only diagnosed test-file corrections; metadata is host-owned."""
+
+    files: list[ProjectFile] = Field(min_length=1, max_length=8)
+    explanation: str = Field(min_length=1)
 
 
 class BuildCheck(BuildModel):
@@ -126,6 +158,7 @@ class BuildCheck(BuildModel):
     failed_test_names: list[str] = Field(default_factory=list)
     executor_sha256: str | None = None
     purpose: Literal["baseline", "negative_control"] = "baseline"
+    executed_test_ids: list[str] | None = None
 
     @property
     def passed(self) -> bool:
@@ -145,6 +178,24 @@ class BuildReview(BuildModel):
     attempt: int
     project_sha256: str
     assessment: CodeReviewAssessment
+    correction_checks: list[dict] = Field(default_factory=list)
+
+
+class VerificationControlEvidence(BuildModel):
+    """Quote unchanged source that makes a proposed fault ineffective."""
+
+    path: str
+    quote: str = Field(min_length=1, max_length=3000)
+
+
+class VerificationControlReview(BuildModel):
+    """Separate ineffective mutations from genuine gaps in acceptance coverage."""
+
+    verdict: Literal["equivalent", "coverage_gap", "unknown"]
+    explanation: str = Field(min_length=1, max_length=3000)
+    evidence: list[VerificationControlEvidence] = Field(
+        default_factory=list, max_length=6
+    )
 
 
 class VerificationExperiment(BuildModel):
@@ -157,6 +208,7 @@ class VerificationExperiment(BuildModel):
     detected: bool
     verification_files: list[str] = Field(default_factory=list)
     trials: list[BuildCheck] = Field(default_factory=list)
+    control_reviews: list[VerificationControlReview] = Field(default_factory=list)
 
 
 class BuildDiagnosis(BuildModel):
@@ -183,6 +235,67 @@ class ModelCall(BuildModel):
     error_code: str | None = None
 
 
+class GenerationFeedback(BuildModel):
+    """Measure a checked revision without treating revision count as accuracy."""
+
+    schema_name: str
+    case_ids: list[str] = Field(default_factory=list)
+    attempt: int
+    candidate_sha256: str | None = None
+    accepted: bool
+    blocking_findings: int | None = None
+    detail: str = ""
+    improved_from_previous: bool | None = None
+
+
+class ReadinessDecision(BuildModel):
+    """Explain a note's effect on implementation, with approved source evidence."""
+
+    decision_id: str
+    disposition: Literal["blocking", "engineering_choice", "out_of_scope", "deferred"]
+    rationale: str = Field(min_length=1)
+    implementation_choice: str = ""
+    evidence_id: str | None = None
+    source_artifact_id: str = ""
+    source_quote: str = ""
+
+
+class ReadinessAssessment(BuildModel):
+    """Keep engineering choices visible without silently approving business policy."""
+
+    decisions: list[ReadinessDecision] = Field(min_length=1)
+
+
+class TaskBuildExecution(BuildModel):
+    """Host-owned scope for one independently tested implementation task."""
+
+    task_id: str = Field(pattern=r"^TASK-[0-9]{3,}$")
+    title: str
+    requirement_ids: list[str]
+    mode: Literal["implementation", "revision"] = "implementation"
+    revision_fingerprint: str | None = None
+    completed_task_ids: list[str]
+    active_test_ids: list[str]
+    pending_test_ids: list[str]
+    previous_artifact_id: str | None = None
+    base_sha: str | None = None
+    commit_type: Literal["feat", "fix", "refactor", "test", "docs", "chore"] = "feat"
+
+
+class TaskBuildResult(BuildModel):
+    """Map one approved task to its tested source and actual delivery outcome."""
+
+    task_id: str
+    title: str
+    requirement_ids: list[str]
+    test_ids: list[str]
+    artifact_id: str
+    source_sha256: str
+    status: Literal["merged", "not_requested"]
+    merge_sha: str | None = None
+    pull_request_url: str | None = None
+
+
 class BuildBundle(BuildModel):
     """Save the source, protected checks and complete repair history together."""
 
@@ -204,3 +317,10 @@ class BuildBundle(BuildModel):
     verification_experiments: list[VerificationExperiment] = Field(default_factory=list)
     resumed: bool = False
     invocation_latency_ms: int | None = None
+    generation_feedback: list[GenerationFeedback] = Field(default_factory=list)
+    readiness_assessment: ReadinessAssessment | None = None
+    verification_revisions: list[VerificationRevision] = Field(default_factory=list)
+    task_execution: TaskBuildExecution | None = None
+    task_results: list[TaskBuildResult] = Field(default_factory=list)
+    coding_observations: list[dict[str, str | int | None]] = Field(default_factory=list)
+    repository_baseline: dict[str, str] | None = None

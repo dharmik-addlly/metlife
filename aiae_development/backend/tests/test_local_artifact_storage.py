@@ -32,7 +32,7 @@ class LocalArtifactStorageTests(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.temporary_directory.name)
         self.config = ArtifactStorageConfig(
             _env_file=None,
-            LOCAL_ARTIFACT_STORAGE_ROOT=self.root,
+            ARTIFACT_STORAGE_ROOT=self.root,
             MAX_ARTIFACT_SIZE_BYTES=8,
             ARTIFACT_STREAM_CHUNK_BYTES=3,
         )

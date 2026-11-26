@@ -1,4 +1,4 @@
-"""Validated local artifact-storage settings.
+"""Validated filesystem artifact-storage settings.
 
 This module defines validated configuration loaded from environment variables and
 fails early when settings are unsafe.
@@ -20,8 +20,8 @@ from utils.v1.constant import (
 class ArtifactStorageConfig(BaseSettingsWrapper):
     """Hold validated artifact storage settings loaded from the environment."""
 
-    ARTIFACT_STORAGE_PROVIDER: Literal["local"] = "local"
-    LOCAL_ARTIFACT_STORAGE_ROOT: Path = DEFAULT_ARTIFACT_STORAGE_ROOT
+    ARTIFACT_STORAGE_PROVIDER: Literal["filesystem"] = "filesystem"
+    ARTIFACT_STORAGE_ROOT: Path = DEFAULT_ARTIFACT_STORAGE_ROOT
     MAX_ARTIFACT_SIZE_BYTES: int = Field(
         default=DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
         gt=0,

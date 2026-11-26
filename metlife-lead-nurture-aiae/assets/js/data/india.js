@@ -1,5 +1,5 @@
-/* AIAE Lead Nurturing — data/india.js. India-first demo (docs/design/FEEDBACK_ROUND3.md, HERO_SPEC §12).
- * Content for the India hero system 'in-lead-nurturing' ("India Lead Nurturing System"): one lead nurturing system with
+/* AIAE Lead Management — data/india.js. India-first demo (docs/design/FEEDBACK_ROUND3.md, HERO_SPEC §12).
+ * Content for the India hero system 'in-lead-nurturing' ("India Lead Management System"): one lead management system with
  * seven workflows (journeys) inside it, versions as workflows are added. Everything here is registered with
  * AIAE.defineDocuments / AIAE.defineContent and keyed by 'in-lead-nurturing', so it merges on top of the India base
  * library 'in-common' (AIAE.content resolves in-common ← in-lead-nurturing). Pages that are still being built
@@ -36,7 +36,7 @@
   /* ================================================================ sample documents */
   AIAE.defineDocuments([
     {
-      id: 'doc-inl-brd', name: 'PNBMetLife_Lead_Nurturing_BRD_v1.0.docx', short: 'Lead Management System BRD v1.0', kind: 'brd', bytes: 212992, market: 'IN',
+      id: 'doc-inl-brd', name: 'PNBMetLife_Lead_Nurturing_BRD_v1.0.docx', short: 'Lead management BRD v1.0', kind: 'brd', bytes: 212992, market: 'IN',
       sections: [
         { id: 's1', title: '1. Purpose', body: 'Build one lead management system for PNB MetLife India digital leads. It should move more qualified leads to sales, faster, within the contact rules. Pilot in the India AIAE instance; all times in IST.' },
         { id: 's2', title: '2. Workflows in scope', body: 'The system holds seven workflows: young professional, life event, senior customer, dormant revival, active buyer, face-to-face consultation and web-to-call. Version 1 should cover the workflows with approved templates; the rest follow in later versions.' },
@@ -131,7 +131,7 @@
       ],
       goals: ['More qualified leads reach sales, faster, within the contact rules', 'Higher survey completion', 'Faster call-backs', 'Re-engage dormant leads'],
       kpis: ['Survey completion', 'Time to sales', 'Performance against proposed call-back target', 'Unsubscribe rate'],
-      flowLabels: { capture: 'Web / campaign lead capture', consent: 'Consent + do-not-contact check', routing: 'Workflow routing', nurture: 'Lead Management System: Email, SMS and WhatsApp', priority: 'Priority score', handoff: 'Sales / call-centre handoff' }
+      flowLabels: { capture: 'Web / campaign lead capture', consent: 'Consent + do-not-contact check', routing: 'Workflow routing', nurture: 'Email, SMS, WhatsApp lead management', priority: 'Priority score', handoff: 'Sales / call-centre handoff' }
     },
 
     files: [
@@ -277,7 +277,7 @@
       { id: 'art-context-summary', kind: 'context-summary', title: 'Context summary', icon: 'file-text', approverRole: 'dataOwner',
         purpose: 'What AIAE understood, with a source for every fact and how the conflict was settled.', builtFrom: ['6 files', '12 answers'],
         sections: [
-          { title: 'Summary', paras: ['One proposed lead management system pilot for PNB MetLife India. The draft first version contains five workflow candidates. Channels, templates, source connections and handoff destinations remain subject to discovery and named approvals. Sample data only; times in IST.'] },
+          { title: 'Summary', paras: ['One proposed lead management pilot for PNB MetLife India. The draft first version contains five workflow candidates. Channels, templates, source connections and handoff destinations remain subject to discovery and named approvals. Sample data only; times in IST.'] },
           { title: 'Key facts', bullets: ['Consent per channel from the consent store; DND checked before every message.', 'Contact window 09:00-21:00 IST; WhatsApp until 20:00 IST (proposed, confirm with Compliance).', 'At most 3 follow-ups per workflow, 2 days apart (5 for seniors).', 'Priority score 80 to the Salesforce sales queue; call-back and branch requests straight to the call centre.'], cites: ['doc-inl-consent', 'doc-inl-workflows'] },
           { title: 'Conflict settled', table: { columns: ['Topic', 'Sources', 'Decision'], rows: [['WhatsApp timing', 'Contact rules 21:00 · Workshop notes 20:00', 'WhatsApp 09:00-20:00 IST, others 09:00-21:00 (proposed)']] } }
         ] },
@@ -328,7 +328,7 @@
     rq('REQ-08', 'Handle branch consultation requests', 'handoff',
       'Create one call-centre task to arrange the branch and time. Acknowledge the request using an approved template only when channel consent, DND and contact-window checks allow it. Do not claim the appointment is booked.',
       'One task records branch_city. With valid consent and policy checks, one acknowledgement is sent; without consent, no message is sent and the request is held for policy review.',
-      [rcite('doc-inl-brd', 'Lead Management System BRD · Handoff', 'face-to-face requests go straight to the call-centre queue')]),
+      [rcite('doc-inl-brd', 'Lead management BRD · Handoff', 'face-to-face requests go straight to the call-centre queue')]),
     rq('REQ-09', 'Active buyer: remind to finish the quote', 'nurture',
       'If a lead started a quote and did not finish it within 1 day, send one reminder on a consented channel. It counts toward the 3 follow-ups.',
       'A lead who finishes the quote gets no reminder; nobody gets more than one.',
@@ -336,7 +336,7 @@
     rq('REQ-10', 'Record every decision with its rule and version', 'audit',
       'Log every send, hold, block and handoff with the rule, the workflow and the system version that decided it.',
       'Every decision in the log names its rule, workflow and version.',
-      [rcite('doc-inl-brd', 'Lead Management System BRD · Purpose')])
+      [rcite('doc-inl-brd', 'Lead management BRD · Purpose')])
   ]);
   // Keep the package preview and Requirements screen on the same sample rule set.
   var contextPackage = clone(AIAE.registry.content[REF].context.package);
@@ -346,13 +346,13 @@
   AIAE.defineContent(REF, 'context', { package: contextPackage });
   AIAE.defineContent(REF, 'requirements', {
     summary: {
-      body: 'Capture leads, follow up with them through the lead management system within approved contact rules, and hand qualified leads to sales or the call centre.',
+      body: 'Capture leads, manage them within approved contact rules, and hand qualified leads to sales or the call centre.',
       facts: [
         { label: 'Scope', value: 'Five proposed Version 1 workflows; senior customer and dormant revival remain later candidates.' },
         { label: 'Channels', value: 'Email (Adobe Campaign), SMS, WhatsApp template messages' },
         { label: 'Handoff', value: 'Salesforce sales queue at score 80; call centre for call-back and branch requests' }
       ],
-      cites: [rcite('doc-inl-brd', 'Lead Management System BRD · Purpose'), rcite('doc-inl-workshop', 'Discovery workshop notes')]
+      cites: [rcite('doc-inl-brd', 'Lead management BRD · Purpose'), rcite('doc-inl-workshop', 'Discovery workshop notes')]
     },
     items: HERO_REQ,
     nonFunctional: clone(base('requirements').nonFunctional || []),
@@ -423,7 +423,7 @@
     stageReqs: { capture: ['REQ-01'], dedupe: ['REQ-01'], consent: ['REQ-02'], segment: ['REQ-03'], nurture: ['REQ-04', 'REQ-06', 'REQ-09'], priority: ['REQ-05'], handoff: ['REQ-05', 'REQ-07', 'REQ-08'] },
     layers: [
       { id: 'touch', label: 'Customer and sales screens', parts: ['signupform', 'advisorapp', 'dashboard'] },
-      { id: 'app', label: 'Lead Management System', parts: ['ingest', 'identity', 'consent', 'router', 'cadence', 'priority', 'handoff', 'callback'] },
+      { id: 'app', label: 'Lead management application', parts: ['ingest', 'identity', 'consent', 'router', 'cadence', 'priority', 'handoff', 'callback'] },
       { id: 'data', label: 'Data', parts: ['leaddb', 'decisionlog'] },
       { id: 'ext', label: 'Connected PNB MetLife systems', parts: ['forms', 'consentstore', 'campaign', 'messaging', 'salesforce', 'callcentre'] }
     ],
@@ -503,7 +503,7 @@
       { workflow: 'Face-to-face consultation', channel: 'WhatsApp', approved: true, en: 'Hi {name}, we have your request to meet an advisor in {city}. Our team will call to fix a time.', hi: 'नमस्ते {name}, {city} में सलाहकार से मिलने का आपका अनुरोध मिल गया है। समय तय करने के लिए हमारी टीम कॉल करेगी।' }
     ],
     versions: [
-      { v: 1, title: 'First version of the lead management system: 5 workflows, consent and DND checks, Salesforce handoff', summary: 'First version · 5 workflows', features: [], changes: [] },
+      { v: 1, title: 'First version of the lead management app: 5 workflows, consent and DND checks, Salesforce handoff', summary: 'First version · 5 workflows', features: [], changes: [] },
       { v: 2, title: 'Senior customer and dormant revival workflows', summary: 'Senior and dormant workflows',
         request: 'Add a senior customer workflow (age 55+, handed to the senior desk) and a dormant revival workflow with a re-consent email after 90 days of no activity.',
         features: ['queueByScore', 'seniorWorkflow', 'dormantWorkflow'],
@@ -569,7 +569,7 @@
   /* ================================================================ build */
   AIAE.defineContent(REF, 'build', {
     sandbox: {
-      name: 'Test sandbox · India Lead Management System', leads: 600,
+      name: 'Test sandbox · India Lead Management', leads: 600,
       facts: [
         { icon: 'users', title: '600 sample Indian leads only', body: 'Shaped like the landing-page, campaign and call-back forms. No customer data.' },
         { icon: 'mail', title: 'Email, SMS and WhatsApp are simulated', body: 'Messages are recorded, never delivered.' },
@@ -622,7 +622,7 @@
     issue: { leads: 5, title: '5 consented leads were held back', happened: 'Five sample leads with active consent never received their first message. The consent check treated them as not consented. No message was sent to anyone without consent.' },
     environment: [
       { label: 'Version', value: 'Version 1 · Build #1' },
-      { label: 'Sandbox', value: 'Test sandbox · India Lead Management System (sample data only)' },
+      { label: 'Sandbox', value: 'Test sandbox · India Lead Management (sample data only)' },
       { label: 'Data', value: '600 sample India leads · no customer data' },
       { label: 'Messages', value: 'Email, SMS and WhatsApp simulated · nothing sent' },
       { label: 'Queues', value: 'Salesforce sales and call-centre queues, read-only' }

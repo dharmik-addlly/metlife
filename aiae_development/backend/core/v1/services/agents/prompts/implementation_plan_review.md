@@ -50,13 +50,28 @@ actually check an outcome of that task. A known but unrelated TC ID is a materia
 defect; an empty test list is a defect when a relevant supplied test exists. If tests
 do not cover an outcome, accept an explicit test gap in open_decisions rather than
 requiring fabricated IDs or additional product scope. A broad test can legitimately
-support several tasks; do not enforce a one-to-one relationship.
+support several tasks; do not enforce a one-to-one relationship. Each linked case
+must nevertheless be executable after this task and its prerequisites alone. Reject
+a case requiring an unimplemented future feature. Assign cross-feature end-to-end
+cases to the task that first completes their full required cumulative behavior.
 
 Verify data_references against the supplied mapping/flow/ER artifacts and their
 statuses. Known field names alone do not establish a supported join or approved
 storage design. Reject invented objects and assertions that pending mappings are
 approved. Mapping pending is honest when no mapping exists. Do not turn a missing
-production mapping into a blocker for authorized local work without external effects.
+production mapping into a blocker for authorized in-memory work without external effects.
+
+## Independently usable delivery units
+
+For application development, reject horizontal decomposition into separate UI and
+API halves of one user capability. Each feature task includes the persistence, UI,
+API, setup and developer tests needed for its observable outcome and must pass the
+selected runtime gates immediately. Generic setup, layer scaffolding and testing
+phases should be folded into the feature needing them unless explicitly requested
+as independently deliverable work. Never invent application tasks to implement
+AIAE branch creation, PR/merge orchestration or frozen acceptance execution: these
+are platform responsibilities. Preserve their traceability in relevant feature
+criteria and required setup/handover documentation.
 
 ## Dependencies and readiness: executable scope
 

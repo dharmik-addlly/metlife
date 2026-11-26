@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — shell.css. Owner: package A3.
+/* AIAE Lead Management — shell.css. Owner: package A3.
  * App frame (prefix s-): app bar, sidebar (workspace mode / system mode with the lifecycle rail), system header,
  * view tabs, main + page header, explorer and Ask AIAE drawers, shell popovers and sheets, and the Demo tour
  * (pill, panel, spotlight). Tokens only (tokens.css). Layout: design_visual_system.md §2.
@@ -244,8 +244,8 @@
   .s-rail__item:last-child::before { display: none; }
   .s-rail__item[data-status="done"]::before { background: var(--success-200); }
   .s-rail__row {
-    position: relative; z-index: 1; display: flex; align-items: center; gap: calc(var(--sp-2) + var(--sp-0-5)); height: 38px; padding: 0 var(--sp-2) 0 calc(var(--sp-2) + var(--sp-0-5));
-    border-radius: var(--r-md); color: var(--n-800); font-size: var(--fs-14); font-weight: var(--fw-medium); text-decoration: none; white-space: nowrap;
+    position: relative; z-index: 1; display: flex; align-items: center; gap: calc(var(--sp-2) + var(--sp-0-5)); min-height: 38px; padding: 8px var(--sp-2) 8px calc(var(--sp-2) + var(--sp-0-5));
+    border-radius: var(--r-md); color: var(--n-800); font-size: var(--fs-14); font-weight: var(--fw-medium); text-decoration: none; white-space: normal;
     transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
   }
   .s-rail__row:hover { background: var(--n-100); color: var(--n-900); text-decoration: none; }
@@ -263,7 +263,7 @@
   .s-rail__item[data-status="locked"] .c-ring { color: var(--n-400); }
   .s-rail__item[data-status="locked"] .c-ring__value { color: var(--n-400); }
   .s-rail__item[data-status="available"] .c-ring__track, .s-rail__item[data-status="current"] .c-ring__track { stroke: var(--n-300); }
-  .s-rail__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .s-rail__label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .s-rail__pct { font-size: var(--fs-12); color: var(--text-2); font-variant-numeric: tabular-nums; }
   .s-rail__pct.is-ai { color: var(--ai-700); font-weight: var(--fw-semibold); }
   .s-pill {
@@ -1093,4 +1093,20 @@
   line-height: 22px;
   color: var(--text, var(--n-700));
   margin: 0;
+}
+
+.s-ask__document {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px; margin-bottom: 10px;
+  border: 1px solid var(--ai-200); border-radius: 10px;
+  color: var(--text); background: var(--ai-25); text-decoration: none;
+}
+.s-ask__document:hover { border-color: var(--ai-500); background: var(--ai-50); }
+.s-ask__document:focus-visible { outline: 2px solid var(--ai-600); outline-offset: 2px; }
+.s-ask__document > .c-icon { flex: none; color: var(--ai-600); margin-top: 2px; }
+.s-ask__document > span { flex: 1; min-width: 0; }
+.s-ask__document strong { display: block; margin: 3px 0; font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
+.s-ask__document small { display: block; color: var(--text-3); font-size: 12px; line-height: 17px; }
+.s-ask__document small:first-child { color: var(--ai-700); font-weight: 600; }
+@layer shell {
+.s-tour__audience{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--bg-surface)}.s-tour__audience label{font-size:12px;color:var(--text-2);font-weight:600}.s-tour__audience select{flex:1;min-width:0;height:36px}.s-tour__head,.s-tour__audience,.s-tour__foot{flex-shrink:0}.s-tour__body{min-height:0}.s-tour[data-mini="1"] .s-tour__audience{padding:8px 12px}.s-tour__body:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
 }

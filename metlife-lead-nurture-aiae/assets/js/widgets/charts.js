@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — widgets/charts.js. Owner: package A2.
+/* AIAE Lead Management — widgets/charts.js. Owner: package A2.
  * Inline SVG/HTML charts, no libraries. Text is HTML (never scaled), so it stays ≥12px at any width.
  * Every chart has a text summary (aria-label) and a "View as table" fallback. Colours come from --series-* / --flow-* tokens.
  *   AIAE.widgets.charts.sparkline(values, {width, height, currentFrom, area, label})              → SafeHTML <svg>

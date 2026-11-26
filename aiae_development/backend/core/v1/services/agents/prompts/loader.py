@@ -57,6 +57,7 @@ class AgentPromptName(StrEnum):
     CLARIFICATION = "clarification_agent"
     UNDERSTANDING = "understanding_agent"
     CONTEXT_PACKAGE = "context_package_agent"
+    CONTEXT_PACKAGE_REPAIR = "context_package_repair"
     CONTEXT_CHAT = "context_chat_agent"
     REQUIREMENTS = "requirements_agent"
     TEST_CASES = "test_cases_agent"
@@ -70,15 +71,26 @@ class AgentPromptName(StrEnum):
     IMPLEMENTATION_PLAN_REVIEW = "implementation_plan_review"
     PROTOTYPE = "prototype_agent"
     PROTOTYPE_APPLICATION = "prototype_application"
+    BUILD_TASK_REVISION = "build_task_revision"
     BUILD_REVIEW = "build_review"
+    BUILD_CORRECTION_CRITERIA = "build_correction_criteria"
+    BUILD_CORRECTION_REVIEW = "build_correction_review"
+    BUILD_DIAGNOSIS_REPAIR = "build_diagnosis_repair"
     BUILD = "build_agent"
+    BUILD_CODING_TOOLS = "build_coding_tools"
     BUILD_STANDARDS = "build_standards"
     BUILD_REPAIR = "build_repair"
     BUILD_RUNTIME = "build_runtime"
+    BUILD_VERIFICATION_CONTRACT = "build_verification_contract"
     BUILD_VERIFICATION = "build_verification"
+    BUILD_VERIFICATION_REPAIR = "build_verification_repair"
     BUILD_DIAGNOSIS = "build_diagnosis"
     BUILD_SENSITIVITY = "build_sensitivity"
+    BUILD_SENSITIVITY_REVIEW = "build_sensitivity_review"
     BUILD_VERIFICATION_REVIEW = "build_verification_review"
+    BUILD_READINESS = "build_readiness"
+    BUSINESS_UAT_SCOPE = "business_uat_scope"
+    CODE_CONTEXT = "code_context_agent"
     CODE_PLAN = "code_plan_agent"
     CODE_CODING = "code_coding_agent"
     CODE_BUILD = "code_build_agent"
@@ -106,7 +118,12 @@ def load_agent_prompt(name: AgentPromptName | str) -> str:
         ) from error
     if not content:
         raise RuntimeError(f"The {prompt_name.value} prompt is empty.")
-    if prompt_name in {AgentPromptName.BUILD, AgentPromptName.BUILD_REVIEW}:
+    if prompt_name in {
+        AgentPromptName.BUILD,
+        AgentPromptName.BUILD_REVIEW,
+        AgentPromptName.CODE_CODING,
+        AgentPromptName.CODE_REPAIR,
+    }:
         content += "\n\n" + load_agent_prompt(AgentPromptName.BUILD_STANDARDS)
     if prompt_name.value in _MODEL_NEUTRAL_PROMPTS:
         return f"{_MODEL_NEUTRAL_CONTRACT.strip()}\n\n{content}"

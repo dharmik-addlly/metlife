@@ -14,6 +14,14 @@ class ApplicationRouteTests(FoundationApplicationCase):
             for method, details in methods.items()
         ]
         expected = {
+            ("/api/v1/systems/{system_id}/build-tasks", "GET"),
+            ("/api/v1/systems/{system_id}/build-tasks/{artifact_id}", "GET"),
+            ("/api/v1/systems/{system_id}/build-tasks/{artifact_id}/delivery", "POST"),
+            ("/api/v1/systems/{system_id}/builds/{artifact_id}/delivery", "GET"),
+            ("/api/v1/systems/{system_id}/builds/{artifact_id}/delivery", "POST"),
+            ("/api/v1/systems/{system_id}/builds/{artifact_id}/handover.zip", "GET"),
+            ("/api/v1/systems/{system_id}/builds/{artifact_id}/reopen", "POST"),
+            ("/api/v1/systems/{system_id}/prototypes/{artifact_id}/reopen", "POST"),
             ("/api/v1/systems/{system_id}/builds", "GET"),
             ("/api/v1/systems/{system_id}/builds/{artifact_id}", "GET"),
             ("/api/v1/systems/{system_id}/builds/{artifact_id}/source.zip", "GET"),

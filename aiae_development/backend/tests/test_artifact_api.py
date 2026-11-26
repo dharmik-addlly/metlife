@@ -79,7 +79,7 @@ class ArtifactUploadServiceTests(
         self.storage = LocalArtifactStorage(
             ArtifactStorageConfig(
                 _env_file=None,
-                LOCAL_ARTIFACT_STORAGE_ROOT=self.storage_root,
+                ARTIFACT_STORAGE_ROOT=self.storage_root,
                 MAX_ARTIFACT_SIZE_BYTES=1024,
                 ARTIFACT_STREAM_CHUNK_BYTES=4,
             )
@@ -555,7 +555,7 @@ class ArtifactUploadRouteTests(
         self.storage = LocalArtifactStorage(
             ArtifactStorageConfig(
                 _env_file=None,
-                LOCAL_ARTIFACT_STORAGE_ROOT=Path(self.temporary_directory.name),
+                ARTIFACT_STORAGE_ROOT=Path(self.temporary_directory.name),
                 MAX_ARTIFACT_SIZE_BYTES=1024,
                 ARTIFACT_STREAM_CHUNK_BYTES=4,
             )
@@ -625,7 +625,7 @@ class ArtifactReadServiceTests(
         self.storage = LocalArtifactStorage(
             ArtifactStorageConfig(
                 _env_file=None,
-                LOCAL_ARTIFACT_STORAGE_ROOT=self.storage_root,
+                ARTIFACT_STORAGE_ROOT=self.storage_root,
                 MAX_ARTIFACT_SIZE_BYTES=1024,
                 ARTIFACT_STREAM_CHUNK_BYTES=4,
             )
@@ -957,7 +957,7 @@ class ArtifactReadRouteTests(
         self.storage = LocalArtifactStorage(
             ArtifactStorageConfig(
                 _env_file=None,
-                LOCAL_ARTIFACT_STORAGE_ROOT=Path(self.temporary_directory.name),
+                ARTIFACT_STORAGE_ROOT=Path(self.temporary_directory.name),
                 MAX_ARTIFACT_SIZE_BYTES=1024,
                 ARTIFACT_STREAM_CHUNK_BYTES=4,
             )

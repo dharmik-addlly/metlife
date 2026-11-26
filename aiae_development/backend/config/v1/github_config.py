@@ -23,6 +23,7 @@ class GitHubConfig(BaseSettingsWrapper):
     APP_ENVIRONMENT: str = "development"
     GITHUB_ENABLED: bool = False
     GITHUB_PAT_ENABLED: bool = False
+    GITHUB_AUTO_DELIVERY: bool = False
     GITHUB_TOKEN_ENCRYPTION_KEY: SecretStr | None = None
     GITHUB_APP_ID: int | None = Field(default=None, gt=0)
     GITHUB_APP_SLUG: str | None = Field(default=None, pattern=r"^[a-z0-9-]+$")
@@ -73,7 +74,7 @@ class GitHubConfig(BaseSettingsWrapper):
             if value is None:
                 continue
             parsed = urlsplit(value)
-            local = self.APP_ENVIRONMENT == "development" and parsed.hostname in {
+            loopback = self.APP_ENVIRONMENT == "development" and parsed.hostname in {
                 "localhost",
                 "127.0.0.1",
                 "::1",
@@ -85,17 +86,18 @@ class GitHubConfig(BaseSettingsWrapper):
                 or parsed.query
                 or parsed.fragment
                 or (
-                    parsed.scheme != "https" and not (local and parsed.scheme == "http")
+                    parsed.scheme != "https"
+                    and not (loopback and parsed.scheme == "http")
                 )
             ):
                 raise ValueError(
-                    "GitHub redirect URLs require HTTPS or local development HTTP."
+                    "GitHub redirect URLs require HTTPS or development loopback HTTP."
                 )
         return self
 
     @property
     def cookie_secure(self) -> bool:
-        """Allow insecure cookies only for the validated local HTTP callback."""
+        """Allow insecure cookies only for the validated loopback HTTP callback."""
         return not (self.GITHUB_CALLBACK_URL or "").startswith("http://")
 
 

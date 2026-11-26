@@ -94,7 +94,19 @@
     "workspace_mb": 1536,
     "tmp_mb": 256,
     "pids": 256,
-    "verification_batch_size": 10,
-    "acceptance_filter_args": ["-k", "${TEST_NAMES}"]
+    "verification_batch_size": 3,
+    "acceptance_filter_args": [
+      "-k",
+      "${TEST_NAMES}"
+    ],
+    "platform_verification_capabilities": [
+      "git.source_policy",
+      "git.development_only"
+    ],
+    "verification_file_globs": [
+      "test_*.py",
+      "conftest.py",
+      "pytest.ini"
+    ]
   }
 ]

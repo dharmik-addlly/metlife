@@ -210,7 +210,7 @@ class RequirementsGenerationService:
                 message=(
                     "Creating detailed user stories and scenarios"
                     if stage == "requirements"
-                    else ("Creating positive, negative, boundary, and edge test cases")
+                    else ("Creating evidence-based acceptance test cases")
                 ),
             )
             review_request = request

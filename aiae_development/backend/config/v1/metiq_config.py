@@ -20,23 +20,29 @@ class GeminiConfig(BaseSettingsWrapper):
     GOOGLE_CLOUD_PROJECT: str | None = None
     GOOGLE_CLOUD_LOCATION: str = "global"
     GOOGLE_APPLICATION_CREDENTIALS: Path | None = None
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-3.6-flash"
+    GEMINI_BUILD_MODEL: str | None = None
+    GEMINI_REQUEST_TIMEOUT_SECONDS: float = Field(default=300, ge=1, le=1800)
+    GEMINI_CHUNK_MAX_OUTPUT_TOKENS: int = Field(default=16384, ge=4096, le=32768)
+    GEMINI_BUILD_MAX_OUTPUT_TOKENS: int = Field(default=65536, ge=4096, le=65536)
     GEMINI_REVIEW_MODEL: str | None = None
     GEMINI_MAX_OUTPUT_TOKENS: int = Field(default=4096, gt=0)
     GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
     GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = "high"
+    GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
     GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v5"
     GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v3"
-    GEMINI_UNDERSTANDING_PROMPT_VERSION: str = "understanding-v10"
-    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v9"
-    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v11"
-    GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v10"
-    GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v6"
-    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v8"
-    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v7"
-    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v6"
-    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v10"
-    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v14"
+    GEMINI_UNDERSTANDING_PROMPT_VERSION: str = "understanding-v11"
+    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v10"
+    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v12"
+    GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v12"
+    GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v7"
+    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v9"
+    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v8"
+    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v7"
+    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v11"
+    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v20"
+    GEMINI_PROTOTYPE_MAX_OUTPUT_TOKENS: int = Field(default=32768, ge=1024, le=65536)
     GEMINI_HISTORY_MESSAGE_LIMIT: int = Field(default=40, gt=0)
     GEMINI_MAX_SOURCE_ARTIFACTS: int = Field(default=20, gt=0)
     GEMINI_MAX_SOURCE_CHARACTERS: int = Field(default=300_000, gt=0)

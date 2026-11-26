@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing - MetLife delivery: MetLife runs its own PR and CI checks and deploys the exact approved image to UAT. */
+/* AIAE Lead Management - MetLife delivery: MetLife runs its own PR and CI checks and deploys the exact approved image to UAT. */
 (function () {
   'use strict';
 

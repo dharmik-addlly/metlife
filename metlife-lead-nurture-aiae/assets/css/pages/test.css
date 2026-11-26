@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for test. Owner: package B6. */
+/* AIAE Lead Management — page styles for test. Owner: package B6. */
 @layer pages {
   body[data-page="test"] .p-test-stack { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
   body[data-page="test"] .p-test-narrow { max-width: var(--w-reading); }

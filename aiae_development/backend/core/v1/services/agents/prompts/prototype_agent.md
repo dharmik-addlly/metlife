@@ -34,11 +34,16 @@ Account for each REQ once in coverage (screens, no_ui or blocked with a reason).
 When a requirement needs a visible disabled control or pending-policy explanation,
 its coverage is screens, even if its task readiness is blocked. Derive screen_ids
 from the exact inverse of screen.requirement_ids; do not maintain contradictory maps.
-Copy every distinct (requirement_id, source_quote) from the plan's source_criteria into
-criterion_coverage exactly once. Merge duplicate quotes and cite ALL their task IDs;
-map each obligation to implementing screen IDs, or explain its no_ui/blocked status.
-The application derives additive UI-task links from these declared criterion/view
-edges. It does not create screens or alter their fields, behavior or requirement links.
+For each distinct (requirement_id, source_quote, acceptance_criterion) in the plan's
+source_criteria, create one criterion_coverage entry. When an approved criterion identity
+catalog is supplied, return its criterion_id and requirement_id, selecting the appropriate
+screen_ids, disposition and rationale. Omit copied source_quote, acceptance_criterion and
+task_ids; the host binds their exact approved values. Never invent or omit criterion IDs.
+Without a catalog, copy exact outcome strings and task IDs. Do not merge outcomes sharing
+a quote. One covered outcome never proves another.
+The application binds canonical task IDs from each exact approved outcome and derives
+additive UI-task links from your criterion/view edges. It never fills missing outcomes,
+creates screens or alters their fields, behavior, dispositions or requirement links.
 Do not reduce criterion-level evidence to a title-level REQ checklist. Read original
 requirements as well: a defective plan never justifies omitting required behavior.
 
@@ -81,7 +86,7 @@ Use only supplied permitted fixtures or reviewer-entered values. No invented peo
 books, records, policies, IDs, scores, approvals, audit events or successful execution.
 Unknown data gets an honest empty state. Placeholder hints are examples, not prefilled
 records. A requirement to obtain approval does not assert approval already exists.
-Safe local drafts, selection, filtering and user-entered list edits work if required.
+Safe in-memory drafts, selection, filtering and user-entered list edits work if required.
 Business writes/sends/approvals without an actual permitted connection stay disabled
 with a reason. Simulation never creates a fabricated result. Preserve unrelated drafts.
 

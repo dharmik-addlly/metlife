@@ -131,6 +131,22 @@ class GitHubPATTests(GitHubDatabaseCase):
                 self.session, self.principal, self.system.id, self.github
             )
 
+    async def test_classic_pat_uses_the_same_encrypted_repository_binding(self):
+        self.token = "ghp_" + "A1b2C3" * 6
+        response = await self.browser.post(
+            self.prefix + "/pat",
+            json={"token": self.token, "repository_full_name": "example/project"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn(self.token, response.text)
+        value = await self.session.scalar(
+            select(GitHubConnection).where(GitHubConnection.system_id == self.system.id)
+        )
+        self.assertNotIn(self.token, value.token_ciphertext)
+        self.assertEqual(stored_token(value, self.settings), self.token)
+        self.assertEqual(value.authorized_repository_ids, [101])
+        self.assertEqual(value.base_branch, "development")
+
     async def test_revoked_pat_blocks_access_and_disconnect_erases_ciphertext(
         self,
     ):

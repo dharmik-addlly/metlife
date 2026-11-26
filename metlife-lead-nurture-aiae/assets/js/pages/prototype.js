@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/prototype.js. Owner: package B4.
+/* AIAE Lead Management — pages/prototype.js. Owner: package B4.
  * The generated product, opened in a new tab: prototype.html?sys=&v=&screen=&id=&mode=
  * A slim AIAE banner (version, sample data, back to AIAE; mode=uat adds "User testing" and "Report an issue") on top of
  * the full lead management app AIAE builds: sign in → dashboard, leads (+ detail), workflows (+ step editor), templates,
@@ -24,16 +24,16 @@
     { key: 'signup', label: 'Newsletter & quote sign-up', group: 'Customer' },
     { key: 'preferences', label: 'Email preferences & consent', group: 'Customer' },
     { key: 'thanks', label: 'Thank you', group: 'Customer' },
-    { key: 'advisor-signin', label: 'Sign in with MetLife SSO', group: 'Sales' },
+    { key: 'advisor-signin', label: 'Advisor sign in', group: 'Sales' },
     { key: 'lead-queue', label: 'Lead queue', group: 'Sales' },
     { key: 'lead-profile', label: 'Lead profile', group: 'Sales' },
-    { key: 'nurture-timeline', label: 'Lead Management System timeline', group: 'Sales' },
+    { key: 'nurture-timeline', label: 'Lead Management timeline', group: 'Sales' },
     { key: 'handoff', label: 'Advisor handoff', group: 'Sales' },
     { key: 'campaign-dashboard', label: 'Campaign dashboard', group: 'Manager' }
   ];
   var HERO_KEYS = HERO_SCREENS.map(function (s) { return s.key; });
   var SCREENS = ['signin', 'lead', 'workflow'].concat(NAV.map(function (n) { return n.key; }));
-  var STAGES = ['New', 'In the lead management system', 'Ready for sales', 'Handed off', 'Paused', 'Opted out'];
+  var STAGES = ['New', 'In lead management', 'Ready for sales', 'Handed off', 'Paused', 'Opted out'];
 
   function screenChoices(ctx) {
     var prototype = AIAE.content(ctx.sys, 'design').prototype || {};
@@ -106,7 +106,7 @@
 
   /* ---------- small pieces */
   function stageTag(st) {
-    var tone = { 'New': 'blue', 'In the lead management system': 'teal', 'Ready for sales': 'amber', 'Handed off': 'green', 'Paused': 'grey', 'Opted out': 'red' }[st] || 'grey';
+    var tone = { 'New': 'blue', 'In lead management': 'teal', 'Ready for sales': 'amber', 'Handed off': 'green', 'Paused': 'grey', 'Opted out': 'red' }[st] || 'grey';
     return h`<span class="la-tag" data-tone="${tone}">${st}</span>`;
   }
   function statusTag(st) {
@@ -137,13 +137,14 @@
   function banner(ctx) {
     var v = curV(ctx), sys = ctx.sys, uat = ctx.params.mode === 'uat';
     var sc = heroScreen(ctx);
+    if(ctx.params.embed==='1'||window.self!==window.top)return h`<header class="p-proto-banner"><div class="p-proto-banner__start"><span class="p-proto-ver">v${v}</span><label for="p-proto-screen-sel">Screen</label><select id="p-proto-screen-sel" class="p-proto-screen-select" data-action="proto-switch-screen">${screenChoices(ctx).map(function(screen){return h`<option value="${screen.key}"${sel(screen.key===sc)}>${screen.label}</option>`;})}</select></div><span class="p-proto-uat">Interactive preview</span></header>`;
     var g = (ctx.sys.gates && ctx.sys.gates.design) || {};
-    var isApproved = (g.status === 'approved');
+    var isApproved = AIAE.workflow.currentPrototypeApproval(ctx.sys);
     var isRevising = ctx.jobs && ctx.jobs.isRunning(ctx.sys, 'design.prototype-revise');
 
     return h`<header class="p-proto-banner" data-tour="prototype-banner">
       <div class="p-proto-banner__start">
-        <a class="p-proto-back" href="${ctx.nav.stageHref(sys, 'design', { view: 'prototype' })}">${icon('arrow-left', { size: 14 })}<span>Back to Design</span></a>
+        <a class="p-proto-back" href="${ctx.nav.href('interactive-prototype', {sys:sys.id,view:'prototype'})}">${icon('arrow-left', { size: 14 })}<span>Back to Prototype review</span></a>
         <span class="p-proto-sep" aria-hidden="true"></span>
         <span class="p-proto-ver">v${v}</span>
         <span class="p-proto-name" title="${sys.name}">${sys.name}</span>
@@ -167,7 +168,7 @@
         <button type="button" class="p-proto-btn p-proto-btn--edit" data-action="proto-open-change" data-screen="${sc}"${raw(AIAE.preview ? ' disabled title="Return to saved work to request changes"' : '')}>
           ${icon('edit', { size: 14 })}<span>Request change on this screen</span>
         </button>
-        ${AIAE.preview ? h`<a class="p-proto-btn p-proto-btn--approve" href="${ctx.nav.href('design', { sys: sys.id, view: 'prototype' })}">Review prototype</a>` : isApproved ? h`<span class="p-proto-approved">${icon('check-circle', { size: 14 })}<span>Design approved</span></span><a class="p-proto-btn p-proto-btn--plan" href="${ctx.nav.stageHref(sys, 'plan')}"><span>Build Plan</span>${icon('arrow-right', { size: 12 })}</a>` : h`<button type="button" class="p-proto-btn p-proto-btn--approve" data-action="proto-approve-btn">
+        ${AIAE.preview ? h`<a class="p-proto-btn p-proto-btn--approve" href="${ctx.nav.href('interactive-prototype', { sys: sys.id, view: 'prototype' })}">Review prototype</a>` : isApproved ? h`<span class="p-proto-approved">${icon('check-circle', { size: 14 })}<span>Prototype approved</span></span><a class="p-proto-btn p-proto-btn--plan" href="${ctx.nav.stageHref(sys, 'synthetic')}"><span>Test Data</span>${icon('arrow-right', { size: 12 })}</a>` : h`<button type="button" class="p-proto-btn p-proto-btn--approve" data-action="proto-approve-btn">
           ${icon('check', { size: 14 })}<span>Review prototype</span>
         </button>`}
         ${uat ? h`<a class="p-proto-report" href="${ctx.nav.href('uat', { sys: sys.id, view: 'testing', tab: 'issues' })}">${icon('flag', { size: 14 })}<span>Report an issue</span></a>` : ''}
@@ -207,9 +208,7 @@
     return h`<div class="la-signin"><div class="la-signin__card">
       <span class="la-signin__logo">${logo()}</span>
       <h1 class="la-h1">${s.product}</h1>
-      <p class="la-sub">Sign in with your MetLife account to manage leads through the lead management system.</p>
-      <button type="button" class="la-btn la-btn--primary la-btn--block" data-action="la-signin">${icon('login', { size: 16 })}<span>Sign in with MetLife SSO</span></button>
-      <p class="la-fine">${icon('lock', { size: 12 })}<span>Single sign-on. No separate password for this app.</span></p>
+      <form data-form="la-email-signin" class="la-email-signin"><label class="la-field">Email address<input type="email" name="email" autocomplete="username" required placeholder="advisor@example.test"></label><label class="la-field">Password<input type="password" name="password" autocomplete="current-password" required></label><button type="submit" class="la-btn la-btn--primary la-btn--block">Sign in</button><details><summary>Demo credentials</summary><p>advisor@example.test · Demo123!</p></details></form>
     </div></div>`;
   };
 
@@ -219,7 +218,7 @@
     var activeWf = s.workflows.filter(function (w) { return w.active; });
     var allSum = s.workflows.reduce(function (a, w) { return a + w.leads; }, 0) || 1;
     var nurture = Math.round(t.nurture * activeWf.reduce(function (a, w) { return a + w.leads; }, 0) / allSum);
-    var kpis = [['Leads', fmt(t.leads), 'Last 30 days', 'users'], ['Consented', fmt(t.consented), Math.round(t.consented / t.leads * 100) + '% of leads', 'shield-check'], ['In the lead management system', fmt(nurture), activeWf.length + ' of ' + s.workflows.length + ' workflows on', 'workflow'], ['Handed to sales', fmt(handed), 'Priority ' + s.rules.threshold + '+ or call-back', 'hand-off'], ['Converted', fmt(t.converted), (t.converted / Math.max(1, handed) * 100).toFixed(1) + '% of handoffs', 'target']];
+    var kpis = [['Leads', fmt(t.leads), 'Last 30 days', 'users'], ['Consented', fmt(t.consented), Math.round(t.consented / t.leads * 100) + '% of leads', 'shield-check'], ['In lead management', fmt(nurture), activeWf.length + ' of ' + s.workflows.length + ' workflows on', 'workflow'], ['Handed to sales', fmt(handed), 'Priority ' + s.rules.threshold + '+ or call-back', 'hand-off'], ['Converted', fmt(t.converted), (t.converted / Math.max(1, handed) * 100).toFixed(1) + '% of handoffs', 'target']];
     var funnel = [['Captured', t.leads], ['Consented', t.consented], ['In a workflow', nurture], ['Handed to sales', handed], ['Converted', t.converted]];
     var pending = s.templates.filter(function (x) { return x.status !== 'Approved'; });
     var off = s.workflows.filter(function (w) { return !w.active; });
@@ -229,7 +228,7 @@
     if (pending.length) alerts.push(['message', 'amber', pending.length + ' ' + (pending.length === 1 ? 'template is' : 'templates are') + ' waiting for approval', pending.map(function (x) { return x.name + (x.lang === 'hi' ? ' (Hindi)' : ''); }).join(', '), 'templates']);
     off.forEach(function (w) { alerts.push(['power', 'grey', w.name + ' workflow is off', 'New leads for this workflow wait in "New" until it is switched on.', 'workflows']); });
     var maxC = Math.max.apply(null, s.workflows.map(function (w) { return w.conv; }));
-    return h`${pageHead('Dashboard', 'Lead Management System at a glance · last 30 days · sample data')}
+    return h`${pageHead('Dashboard', 'Lead management at a glance · last 30 days · sample data')}
       <div class="la-kpis">${kpis.map(function (k) { return h`<div class="la-kpi"><span class="la-kpi__icon">${icon(k[3])}</span><span class="la-kpi__label">${k[0]}</span><span class="la-kpi__n">${k[1]}</span><span class="la-kpi__sub">${k[2]}</span></div>`; })}</div>
       <div class="la-grid2">
         <section class="la-card"><h2 class="la-h2">Funnel</h2>
@@ -292,14 +291,14 @@
     return h`<button type="button" class="la-back" data-action="la-go" data-screen="leads">${icon('arrow-left', { size: 14 })}All leads</button>
       ${pageHead(l.name, l.id + ' · ' + l.city + ' · age ' + l.age + ' · ' + (w ? w.name : '') + ' workflow', h`${stageTag(l.stage)}${score(s, l.score)}`)}
       <div class="la-actions">
-        ${btn(paused ? 'Resume follow-ups in the lead management system' : 'Pause follow-ups in the lead management system', 'la-pause', { data: { id: l.id }, icon: paused ? 'play' : 'pause', disabled: done })}
+        ${btn(paused ? 'Resume lead management' : 'Pause lead management', 'la-pause', { data: { id: l.id }, icon: paused ? 'play' : 'pause', disabled: done })}
         ${btn('Send re-consent request', 'la-reconsent', { data: { id: l.id }, icon: 'refresh', disabled: l.stage === 'Opted out' })}
         ${btn(l.stage === 'Handed off' ? 'Handed off' : 'Hand off to sales', 'la-handoff', { data: { id: l.id }, variant: 'primary', icon: 'hand-off', disabled: done })}
       </div>
       <div class="la-grid3">
         <div class="la-stack">
           <section class="la-card"><h2 class="la-h2">Profile</h2><dl class="la-dl">
-            <dt>Preferred channel</dt><dd>${l.channel}</dd><dt>Language</dt><dd>${l.lang}</dd><dt>Workflow</dt><dd>${w ? w.name : '—'}</dd><dt>Owner</dt><dd>${l.stage === 'Handed off' ? s.advisor.name : 'Lead Management System (automatic)'}</dd></dl></section>
+            <dt>Preferred channel</dt><dd>${l.channel}</dd><dt>Language</dt><dd>${l.lang}</dd><dt>Workflow</dt><dd>${w ? w.name : '—'}</dd><dt>Owner</dt><dd>${l.stage === 'Handed off' ? s.advisor.name : 'Lead Management (automatic)'}</dd></dl></section>
           <section class="la-card"><h2 class="la-h2">Consent by channel</h2><ul class="la-consentlist">
             ${s.channels.map(function (c) {
               var blocked = l.dnd && c === 'SMS';
@@ -311,7 +310,7 @@
         <div class="la-stack">
           <section class="la-card"><h2 class="la-h2">Why priority ${l.score}</h2><p class="la-sub">Rule-based. Each event adds points. Handoff at ${s.rules.threshold}.</p>
             <ul class="la-reasons">${l.reasons.map(function (r) { return h`<li><span>${r[0]}</span><span class="${'la-pts' + (r[1] < 0 ? ' is-neg' : '')}">${r[1] > 0 ? '+' : ''}${r[1]}</span></li>`; })}<li class="la-reasons__total"><span>Total</span><span>${total}</span></li></ul>
-            <p class="la-note">${icon('target', { size: 14 })}<span>${l.score >= s.rules.threshold ? 'At or above ' + s.rules.threshold + ': ready for sales.' : l.callback ? 'Call-back requested: goes to sales whatever the score.' : (s.rules.threshold - l.score) + ' points below the handoff threshold: stays in the lead management system.'}</span></p></section>
+            <p class="la-note">${icon('target', { size: 14 })}<span>${l.score >= s.rules.threshold ? 'At or above ' + s.rules.threshold + ': ready for sales.' : l.callback ? 'Call-back requested: goes to sales whatever the score.' : (s.rules.threshold - l.score) + ' points below the handoff threshold: stays in lead management.'}</span></p></section>
           <section class="la-card"><h2 class="la-h2">Handoff summary</h2>
             <p class="la-summary">${l.name}, ${l.age}, ${l.city}. ${l.survey[0][1]}. Prefers ${l.lang} on ${l.channel}. ${l.callback ? 'Asked for a call back. ' : ''}Top signal: ${l.reasons[0][0].toLowerCase()}.</p>
             <p class="la-fine">${icon('database', { size: 12 })}<span>Sent to ${s.rules.queue}</span></p></section>
@@ -451,7 +450,7 @@
   R.reports = function (ctx) {
     var s = S(ctx);
     var maxL = Math.max.apply(null, s.workflows.map(function (w) { return w.leads; }));
-    return h`${pageHead('Reports', 'Output of the lead management system · last 30 days · sample data', btn('Download CSV', 'la-csv', { icon: 'download' }))}
+    return h`${pageHead('Reports', 'Output of lead management · last 30 days · sample data', btn('Download CSV', 'la-csv', { icon: 'download' }))}
       <section class="la-card la-card--flush"><h2 class="la-h2 la-pad">Performance by workflow</h2><table class="la-table">
         <thead><tr><th>Workflow</th><th>Status</th><th>Leads</th><th class="la-num">Handed off</th><th class="la-num">Conversion</th></tr></thead>
         <tbody>${s.workflows.map(function (w) { return h`<tr><td><strong>${w.name}</strong></td><td>${w.active ? h`<span class="la-tag" data-tone="green">On</span>` : h`<span class="la-tag" data-tone="grey">Off</span>`}</td><td><span class="la-barcell">${bar(w.leads / maxL * 100)}<span>${fmt(w.leads)}</span></span></td><td class="la-num">${w.handed}</td><td class="la-num">${w.conv.toFixed(1)}%</td></tr>`; })}</tbody></table></section>
@@ -491,6 +490,7 @@
           if (ctx.sim === 'loading') return h`<div class="p-proto-empty">${ui().skeleton({ kind: 'card', count: 2 })}</div>`;
           if (ctx.sim === 'error') return h`<div class="p-proto-empty">${ui().errorState({ title: "The prototype didn't load", body: 'Something went wrong while opening the prototype. Try again.', retryAction: 'proto-retry' })}</div>`;
           if (ctx.sim === 'empty' || !curV(ctx)) return empty(ctx);
+          if(ctx.sys.market==='JP'&&AIAE.japanPrototype&&(ctx.params.experience==='japan'||!ctx.params.screen))return AIAE.japanPrototype.render(ctx,curV(ctx));
           title(ctx);
           var scParam = ctx.params.screen;
           var sc = heroScreen(ctx);
@@ -527,11 +527,15 @@
           var body = scParam === 'signin' ? R.signin(ctx) : shell(ctx, scParam === 'lead' ? 'leads' : scParam === 'workflow' ? 'workflows' : scParam, R[scParam] ? R[scParam](ctx) : R.dashboard(ctx));
           return h`<div class="p-proto" data-tour="prototype-app">${banner(ctx)}<h1 class="sr-only">Prototype v${curV(ctx)} of ${ctx.sys.name}</h1>${body}</div>`;
         },
-        mount: function (ctx) { if (curV(ctx)) title(ctx); }
+        mount: function (ctx) { if(ctx.sys.market==='JP'&&AIAE.japanPrototype&&(ctx.params.experience==='japan'||!ctx.params.screen)){AIAE.japanPrototype.mount(ctx);return;}if (curV(ctx)) title(ctx); }
       }
     },
     defaultView: function () { return 'app'; },
     actions: {
+      'jp-go':function(ctx,el){AIAE.japanPrototype.go(ctx,el.dataset.screen,el.dataset.id);},
+      'jp-action':function(ctx,el){return AIAE.japanPrototype.action(ctx,el);},
+      'jp-search':function(ctx,el){return AIAE.japanPrototype.search(ctx,el);},
+      'jp-pick':function(ctx,el){AIAE.japanPrototype.go(ctx,el.value);},
       'proto-retry': function (ctx) { ctx.nav.setView('app', { sim: null }); },
       'proto-switch-screen': function (ctx, el) {
         ctx.nav.setView('app', { screen: el.value });
@@ -568,7 +572,7 @@
           'signup': ['Shorter 1-line consent', 'Add phone number field', 'Remove life event question', 'Add instant quote preview'],
           'preferences': [ctx.sys.market==='JP'?'Clarify email consent wording':'Add WhatsApp opt-in toggle', 'Set default quiet hours 21:00-08:00', 'Add channel frequency slider'],
           'thanks': [ctx.sys.market==='JP'?'Add Japanese thank-you message':'Add Hindi thank-you message', 'Add policy brochure download link', 'Show advisor contact card'],
-          'advisor-signin': ['Add MetLife Okta SSO button', 'Remember device toggle', 'Role switcher demo'],
+          'advisor-signin': ['Improve email and password sign in', 'Remember device toggle', 'Role switcher demo'],
           'lead-queue': ['Show priority score & reason on card', 'Add filter by product interest', 'Sort by SLA deadline'],
           'lead-profile': ['Highlight recent life events', 'Add income bracket tier', 'Show consultation notes history'],
           'nurture-timeline': ['Highlight clicked email events', ctx.sys.market==='JP'?'Show email delivery status':'Show WhatsApp delivery status', 'Filter by channel'],
@@ -617,9 +621,7 @@
         });
       },
       'proto-approve-btn': function (ctx) {
-        var result,options=AIAE.design.options(ctx.sys),v=curV(ctx);
-        AIAE.store.commit('Review prototype from player',function(state){result=AIAE.design.review(state.systems[ctx.sys.id],'prototype',v,options);});
-        ui().toast({tone:result.ok?'success':'warning',title:result.ok?'Prototype review recorded':'Review not recorded',text:result.ok?'Complete the separate Design decision in Prototype & review.':result.reason});
+        window.location.href=ctx.nav.href('interactive-prototype',{sys:ctx.sys.id,view:'prototype'});
         ctx.rerender();
       },
       'la-signin': function (ctx) { toast('Signed in as ' + S(ctx).user.name + ' (sample account).'); go(ctx, 'dashboard'); },
@@ -631,9 +633,9 @@
       'la-pause': function (ctx, el) {
         var s = S(ctx), l = leadOf(s, el.dataset.id); if (!l) return;
         var resume = l.stage === 'Paused';
-        l.stage = resume ? 'In the lead management system' : 'Paused';
-        l.timeline.push(['System', 'out', (resume ? 'Follow-ups in the lead management system resumed by ' : 'Follow-ups in the lead management system paused by ') + s.user.name, now(s)]);
-        toast(resume ? 'Follow-ups in the lead management system resumed for ' + l.name + '.' : 'Follow-ups in the lead management system paused for ' + l.name + '. No more messages until you resume.');
+        l.stage = resume ? 'In lead management' : 'Paused';
+        l.timeline.push(['System', 'out', (resume ? 'Lead Management resumed by ' : 'Lead Management paused by ') + s.user.name, now(s)]);
+        toast(resume ? 'Lead Management resumed for ' + l.name + '.' : 'Lead Management paused for ' + l.name + '. No more messages until you resume.');
         ctx.rerender();
       },
       'la-reconsent': function (ctx, el) {
@@ -676,6 +678,9 @@
       'la-csv': function () { ui().toast({ tone: 'info', text: 'In the real app this downloads the report. The prototype uses sample data only.' }); }
     },
     forms: {
+      'jp-form':function(ctx,form,data){return AIAE.japanPrototype.submit(ctx,form,data);},
+      'pp-signin':function(ctx,form,data){var ok=data.email==='advisor@example.test'&&data.password==='Demo123!';form.elements.password.value='';if(!ok){toast('Use the sample credentials shown under Demo credentials.');return;}ctx.nav.setView('app',{screen:'lead-queue'});},
+      'la-email-signin':function(ctx,form,data){var ok=data.email==='advisor@example.test'&&data.password==='Demo123!';form.elements.password.value='';if(!ok){toast('Use the sample credentials shown under Demo credentials.');return;}go(ctx,'dashboard');},
       'pp-signup': function (ctx, form, d) {
         if(!String(d.name||'').trim()||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.email||''))||d.consent!=='1'){ui().toast({tone:'warning',text:'Enter a name and valid email, and confirm consent before continuing.'});return;}
         var s = S(ctx);

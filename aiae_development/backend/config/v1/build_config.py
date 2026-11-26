@@ -1,4 +1,4 @@
-"""Limits for Git-free application builds in disposable Docker containers."""
+"""Execution limits for application builds in disposable Docker containers."""
 
 from pathlib import Path
 
@@ -12,6 +12,11 @@ class BuildConfig(BaseSettingsWrapper):
     """Keep execution policy outside generated projects and model instructions."""
 
     AIAE_BUILD_ENABLED: bool = False
+    AIAE_BUILD_TASK_EXECUTION_ENABLED: bool = True
+    AIAE_BUILD_TASK_DELIVERY_REQUIRED: bool = True
+    AIAE_BUILD_AGENT_ENABLED: bool = True
+    AIAE_BUILD_AGENT_TURNS: int = Field(default=16, ge=2, le=64)
+    AIAE_BUILD_AGENT_SECONDS: int = Field(default=600, ge=30, le=1800)
     AIAE_BUILD_BUILTIN_RUNTIME_ENABLED: bool = False
     AIAE_BUILD_ROOT: Path = Path(__file__).resolve().parents[2] / ".data/builds"
     AIAE_BUILD_IMAGE: str = "python:3.14-slim"
@@ -25,6 +30,10 @@ class BuildConfig(BaseSettingsWrapper):
             / "dockerfiles/Dockerfile",
             "aiae-python-browser:build": Path(__file__).resolve().parents[2]
             / "dockerfiles/python-browser.Dockerfile",
+            "aiae-react-fastapi:build": Path(__file__).resolve().parents[2]
+            / "dockerfiles/react-fastapi.Dockerfile",
+            "aiae-web-toolchains:build": Path(__file__).resolve().parents[2]
+            / "dockerfiles/typescript-web.Dockerfile",
         }
     )
     AIAE_BUILD_PROFILES: list[BuildRuntimeProfile] = Field(default_factory=list)
@@ -32,6 +41,8 @@ class BuildConfig(BaseSettingsWrapper):
     AIAE_BUILD_TIMEOUT_SECONDS: int = Field(default=60, ge=1, le=3600)
     AIAE_BUILD_REPAIRS: int = Field(default=2, ge=0, le=3)
     AIAE_BUILD_VERIFICATION_PROBES: int = Field(default=1, ge=0, le=3)
+    AIAE_BUILD_QA_REPAIR_ENABLED: bool = False
+    AIAE_BUILD_QA_REPAIR_LIMIT: int = Field(default=3, ge=0, le=10)
 
     @model_validator(mode="after")
     def load_profiles_file(self) -> BuildConfig:

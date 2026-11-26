@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/markets.js. Owner: package A1.
+/* AIAE Lead Management — data/markets.js. Owner: package A1.
  * Japan (proof of concept) and India (pilot). Each region has its own AIAE instance; data, rules and approvals never
  * cross. Rules and laws are sample references to confirm with Compliance; unconfirmed values are marked (proposed). */
 (function () {
@@ -33,7 +33,7 @@
     monitoringChip: 'POC · sample traffic',
     envLabel: 'Japan POC environment · sample traffic',
     uatCases: [
-      { id: 'J-01', title: 'A newsletter sign-up with email opt-in gets the first email from the lead management system in the right journey' },
+      { id: 'J-01', title: 'A newsletter sign-up with email opt-in gets the first lead management email in the right journey' },
       { id: 'J-02', title: 'A lead whose OPT_IN is missing or withdrawn gets no email' },
       { id: 'J-03', title: 'No email is sent between 21:00 and 08:00 JST (proposed quiet hours)' },
       { id: 'J-04', title: 'A lead reaching priority score 80 is handed to an advisor with a consultation summary' }

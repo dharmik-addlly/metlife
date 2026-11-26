@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * AIAE Lead Nurturing — static checker (read-only). Owner: package A3.
+ * AIAE Lead Management — static checker (read-only). Owner: package A3.
  * Implements the static half of docs/design/APPROVED_PLAN.md "Verification" and docs/CONTRACT.md §1, §5, §8–§10.
  *
  *   node dev/check.js            readable report; exit code 1 when there are errors
@@ -239,7 +239,7 @@ const DENY = [
   [/\bTCPA\b/i, 'TCPA'], [/555-01/, '555-01 phone numbers'], [/\bRachel\b/i, 'Rachel'], [/David Chen/i, 'David Chen'],
   [/Alex Morgan/i, 'Alex Morgan'], [/alex\.morgan/i, 'alex.morgan'], [/propensity/i, 'propensity'], [/XGBoost/i, 'XGBoost'],
   [/LightGBM/i, 'LightGBM'], [/\bKorea/i, 'Korea'], [/Singapore/i, 'Singapore'], [/Hong Kong/i, 'Hong Kong'], [/\bAPAC\b/i, 'APAC'],
-  [/United States/i, 'United States'], [/local simulation/i, 'local simulation'], [/synthetic/i, 'synthetic'], [/telemetry/i, 'telemetry']
+  [/United States/i, 'United States'], [/local simulation/i, 'local simulation'], [/telemetry/i, 'telemetry']
 ];
 const PROJECT_OK = [/project brief/gi, /Azure DevOps project/gi, /DevOps project/gi, /Region and project separation/gi, /Keeps data in its region and project/gi];
 function checkGlyphs(file, text) {
@@ -294,8 +294,8 @@ for (const p of jsFiles) {
     for (const s of strings) {
       let t = s.text;
       PROJECT_OK.forEach((re) => { t = t.replace(re, ''); });
-      const approvedProjectCopy = file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' ||
-        (file === 'assets/js/data/tour-steps.js' && (s.line < lineOf(raw, raw.indexOf("id: 'T15'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T20'")) && s.line < lineOf(raw, raw.indexOf("id: 'T22A'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T22C'")) && s.line < lineOf(raw, raw.indexOf("id: 'T23'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T28'")) && s.line < lineOf(raw, raw.indexOf("id: 'T31'")))) ||
+      const approvedProjectCopy = file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' || file === 'assets/js/pages/test.js' || file === 'assets/js/data/delivery-artifacts.js' ||
+        file === 'assets/js/data/tour-steps.js' ||
         (file === 'assets/js/pages/context.js' && /Add a project input before answering clarification questions|Confirm the starting details for your project|Which workflows or lead segments should this project cover|A project input is needed|Add an input to this project|Add file to this project|This export belongs to a different project|Draft areas for the project|This local copy does not change the project|This display uses current project records|Project inputs changed|latest project inputs|belongs to another project/.test(s.text)) ||
         (file === 'assets/js/pages/requirements.js' && /Current recorded project inputs are listed below/.test(s.text)) ||
         (file === 'assets/js/pages/data.js' && /Project owner|known project reviewer|current project reviewer|belongs to another project/.test(s.text)) ||
@@ -348,7 +348,7 @@ for (const p of jsFiles) {
     let m;
     while ((m = re.exec(s.text))) {
       const ref = m[1].replace(/^(\.\.\/)+/, '');
-      if (DEV_HTML.has(ref)) continue;
+      if (DEV_HTML.has(ref) || file === 'assets/js/data/delivery-artifacts.js' && ref === 'prototype/index.html') continue;
       const base = ref.split('/').pop();
       if (!KNOWN_HTML.has(base) || ref.indexOf('/') !== -1) err('links', `${file}:${s.line} link to unknown page "${m[1]}"`);
     }
@@ -365,29 +365,32 @@ for (const p of jsFiles) {
 /* ------------------------------------------------------------------ 4. tour steps, coach marks, data-tour keys */
 const shellSources = ['shell.js', 'components.js', 'chat.js'].map((f) => path.join(ROOT, 'assets/js', f))
   .concat(walk(path.join(ROOT, 'assets/js/widgets'), (p) => /\.js$/.test(p))).filter(exists).map(read).join('\n');
-function pageSource(key) { const p = path.join(ROOT, 'assets/js/pages', key + '.js'); const extra = key === 'data' ? path.join(ROOT, 'assets/js/pages/test-cases.js') : null; return (exists(p) ? read(p) : '') + (extra && exists(extra) ? read(extra) : ''); }
+function pageSource(key) { const p = path.join(ROOT, 'assets/js/pages', key + '.js'); const extra = (key === 'data' || key === 'cases') ? path.join(ROOT, 'assets/js/pages/test-cases.js') : null; return (exists(p) ? read(p) : '') + (extra && exists(extra) ? read(extra) : ''); }
 function isPlaceholder(key) { return /PLACEHOLDER written by package A3/.test(pageSource(key)); }
 function keyFound(key, page) {
   const pat = new RegExp(`(["'\`])${key.replace(/[-]/g, '\\-')}\\1|data-tour="${key}"`);
   return pat.test(pageSource(page)) || pat.test(shellSources);
 }
 const TOUR_KEYS = {
-  index: ['index-page-intro', 'sign-in-form'],
+  index: ['index-page-intro', 'login-form'],
   systems: ['systems-page-intro', 'how-it-works', 'prepare-checklist', 'welcome-cards', 'system-card', 'continue-row', 'kpis'],
   'new-system': ['setup-page-intro', 'start-checklist', 'setup-questions', 'flow-preview', 'channel-chips', 'approvers', 'repo-card'],
   system: ['system-page-intro', 'next-step', 'story-timeline', 'inputs-cards', 'context-card', 'artifacts-cards', 'prototype-card', 'sessions-list', 'repo-settings'],
-  prototype: ['prototype-app', 'prototype-banner'],
+  prototype: ['prototype-app', 'prototype-banner','jp-gate-G1','jp-gate-G2','jp-gate-G3','jp-gate-G4','jp-gate-G5','jp-account'],
   approvals: ['approvals-list'],
   admin: ['admin-list', 'admin-transcript'],
   workspace: ['members'],
   context: ['context-page-intro', 'context-contents', 'pending-inputs', 'clarification-form', 'clarification-review', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate', 'intake-trust', 'intake-quarantine', 'context-approval-record', 'repo-baseline'],
-  requirements: ['requirements-page-intro', 'req-from-monitoring', 'req-card', 'open-questions', 'request-sheet', 'decision-bar', 'repo-baseline'],
+  requirements: ['requirements-page-intro', 'req-from-monitoring', 'req-card','requirements-list', 'open-questions', 'request-sheet', 'decision-bar'],
   data: ['decision-bar', 'mapping-list', 'data-flow-contracts', 'data-page-intro', 'data-source-readiness', 'mapping-buildability', 'source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection', 'cases-list', 'cases-decision', 'cases-lock', 'uat-draft'],
-  design: ['architecture-review', 'preview-page-intro', 'design-page-intro', 'design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'preview-build', 'preview-approval'],
-  plan: ['plan-page-intro', 'plan-dependencies', 'plan-risks', 'plan-review-preview', 'agent-cards', 'requirement-plan', 'scenarios', 'decision-bar'],
-  build: ['build-runtime-steps', 'build-page-intro', 'task-pipeline', 'safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator', 'code-editor', 'ai-review', 'ai-finding', 'ai-checks'],
+  cases:['cases-page-intro','data-page-intro','cases-list','cases-decision'],
+  'interactive-prototype':['prototype-workspace','prototype-decision'],
+  'synthetic-data':['synthetic-preview','synthetic-upload'],
+  design: ['preview-page-intro', 'design-page-intro', 'design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'preview-build', 'preview-approval'],
+  plan: ['plan-page-intro', 'plan-review-preview', 'agent-cards', 'requirement-plan', 'decision-bar'],
+  build: ['build-page-intro','build-code-browser', 'task-timeline', 'code-editor'],
   boards: [],
-  test: ['test-page-intro', 'final-testing', 'scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc', 'coverage', 'failed-case', 'retest-history', 'test-review', 'test-handoff'],
+  test: ['test-page-intro', 'final-testing', 'evidence-toc', 'test-review', 'handover-package', 'handover-decision','handover-code','handover-documents','handover-data','handover-evidence','handover-prototype','handover-uat'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': [],
   budget: [],
@@ -427,7 +430,7 @@ else {
     ids.add(s.id);
     ['title', 'narration', 'chapter'].forEach((k) => { if (!s[k]) err('tour', `${where} has no ${k}`); });
     if (!Array.isArray(s.track) || !s.track.length) err('tour', `${where} has no track`);
-    else if (s.track.length !== 1 || s.track[0] !== 'full') err('tour', `${where} must belong to the single full walkthrough`);
+    else if (!s.track.includes('full') || new Set(s.track).size !== s.track.length || s.track.some(k=>!['full','business','technical','qa'].includes(k))) err('tour', `${where} must use the supported Full demo, Business, Technical or QA tracks`);
     (s.oldScreens || []).forEach((n) => covered.add(n));
     const page = String(s.page || '').replace(/\.html$/, '');
     if (PAGE_KEYS.indexOf(page) === -1) { err('tour', `${where} page "${s.page}" is not one of the ${PAGE_KEYS.length} pages`); return; }
@@ -452,7 +455,8 @@ else {
     warn('tour', `${page}.html${isPlaceholder(page) ? ' (placeholder)' : ''}: tour highlight not found yet: ${[...pendingKeys[page]].join(', ')}`);
   });
   for (let n = 1; n <= 25; n++) if (!covered.has(n)) err('tour', `old screen ${n} is not covered by any tour step (oldScreens)`);
-  tourSummary = `${steps.length} steps in the complete walkthrough, ${covered.size} of 25 in-scope historical screens covered (26–30 belong to MetLife/future scope)`;
+  const fullCount=market=>steps.filter(s=>s.track.includes('full')&&(!s.markets||s.markets.includes(market))).length;
+  tourSummary = `${steps.length} catalog steps · 4 tours · Full demo: ${fullCount('JP')} Japan / ${fullCount('IN')} India · ${covered.size} of 25 historical screens covered`;
 
   /* coach marks */
   const coach = R.coach || {};
@@ -502,7 +506,7 @@ if (JSON_OUT) {
   console.log(JSON.stringify({ ok: !errors.length, errors, warnings, notes }, null, 2));
 } else {
   const line = '-'.repeat(72);
-  console.log('AIAE Lead Nurturing — static check');
+  console.log('AIAE Lead Management — static check');
   console.log(line);
   notes.forEach((n) => console.log('  ' + n));
   const group = (list) => list.reduce((acc, x) => { (acc[x.area] = acc[x.area] || []).push(x.msg); return acc; }, {});

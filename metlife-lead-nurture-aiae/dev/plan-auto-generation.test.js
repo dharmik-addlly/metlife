@@ -23,7 +23,7 @@ test('saved Plan does not generate without current Design approval',()=>{
  const [r]=browser(`(()=>{AIAE.preview=false;AIAE.jobs.startGroup(AIAE.ctx().sys.id,['plan.planning']);return {current:AIAE.planModel.current(AIAE.ctx().sys),ready:!!AIAE.planModel.ready(AIAE.ctx().sys),running:AIAE.jobs.isRunning(AIAE.ctx().sys,'plan.planning')};})()`,['plan.html?sys=jp-newsletter&view=plan&at=plan.ready&preview=1&freeze=1&u=1'],9572);
  assert.equal(r.current,null);assert.equal(!!r.ready,false);assert.equal(r.running,false);
 });
-test('reference case links do not claim saved approval or expose a case generator',()=>{
+test('legacy reference route shows only the implementation plan',()=>{
  const [r]=browser(`({text:document.querySelector('main').textContent,links:[...document.querySelectorAll('main a')].map(a=>a.getAttribute('href')),agents:document.querySelectorAll('.p-plan-agent').length})`,['plan.html?sys=jp-newsletter&view=tests&at=plan.review&preview=1&freeze=1&u=1'],9573);
- assert.match(r.text,/Test scenarios/);assert.ok(r.links.some(href=>/data\.html.*view=cases/.test(href)));assert.equal(r.agents,0);
+ assert.match(r.text,/Implementation Plan/);assert.doesNotMatch(r.text,/Test scenarios/);assert.equal(r.links.some(href=>/data\.html.*view=cases/.test(href)),false);assert.equal(r.agents,0);
 });

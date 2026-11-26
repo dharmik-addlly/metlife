@@ -7,21 +7,124 @@ only expose authorized, integrity-checked saved artifacts and source archives.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.api.agents.build_review_api import router as review_router
+from core.v1.integrations.github.client import GitHubClient, get_github_client
 from core.v1.services.auth import get_current_principal
-from core.v1.services.build import BuildBundle, BuildReader
+from core.v1.services.build import BuildBundle, BuildReader, handover_zip
+from core.v1.services.github import TaskBuildReader, deliver_build, delivery_status
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from utils.v1.connections import get_db
+from utils.v1.request_context import get_request_correlation_id
 
 router = APIRouter()
+router.include_router(review_router)
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
+
+
+@router.get("/{system_id}/build-tasks")
+async def list_task_builds(
+    system_id: UUID, principal: Principal, session: Session
+) -> list[dict]:
+    """List partial task evidence separately from final application candidates."""
+    return await TaskBuildReader.versions(session, principal, system_id)
+
+
+@router.get("/{system_id}/build-tasks/{artifact_id}")
+async def read_task_build(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Storage,
+) -> BuildBundle:
+    """Expose actual task scope, pending cases and cumulative execution evidence."""
+    return await TaskBuildReader.bundle(
+        session, principal, system_id, artifact_id, storage
+    )
+
+
+@router.post("/{system_id}/build-tasks/{artifact_id}/delivery")
+async def retry_task_delivery(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Storage,
+    request: Request,
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+) -> dict:
+    """Retry the same task PR without generating another feature branch."""
+    return await deliver_build(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        storage,
+        client,
+        get_request_correlation_id(request),
+        task=True,
+    )
+
+
+@router.get("/{system_id}/builds/{artifact_id}/handover.zip")
+async def download_handover(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Storage,
+) -> Response:
+    """Download tested source, QA evidence and a draft business UAT sheet."""
+    return Response(
+        await handover_zip(session, principal, system_id, artifact_id, storage),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="handover-{artifact_id}.zip"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/{system_id}/builds/{artifact_id}/delivery")
+async def publish_build(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Storage,
+    request: Request,
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+) -> dict:
+    """Run development-only delivery after exact-build QA and approval gates."""
+    return await deliver_build(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        storage,
+        client,
+        get_request_correlation_id(request),
+    )
+
+
+@router.get("/{system_id}/builds/{artifact_id}/delivery")
+async def read_delivery(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+) -> dict:
+    """Read a receipt without returning GitHub credentials."""
+    return await delivery_status(session, principal, system_id, artifact_id)
 
 
 @router.get("/{system_id}/builds")

@@ -15,6 +15,66 @@ from utils.v1.enum import ArtifactClassification
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_exhausted_draft_resumes_with_last_rejected_candidate_and_feedback(
+        self,
+    ):
+        from core.v1.services.agents.runtime.contracts import AIRequest
+        from core.v1.services.prototype.draft_cache import reviewed_draft
+        from core.v1.services.prototype.schemas import PrototypePlan
+        from core.v1.services.prototype.validation import validate_plan
+        from utils.v1.errors import ProviderUnavailableError
+
+        storage = MemoryArtifactStorage()
+        broken = prototype_plan()
+        broken.coverage[0].screen_ids = []
+        request = AIRequest(
+            system_instruction="Prototype fixture",
+            messages=(),
+            sources=(),
+            response_schema=PrototypePlan,
+            model="fixture",
+            prompt_version="fixture",
+            max_output_tokens=None,
+            thinking_level="low",
+        )
+        failing = LifecycleProvider([_agent_result(broken, str(i)) for i in range(3)])
+        with self.assertRaises(ProviderUnavailableError):
+            await reviewed_draft(
+                failing,
+                request,
+                lambda p: validate_plan(p, {"REQ-001"}),
+                "coverage",
+                [],
+                None,
+                storage,
+            )
+        # Every retry preserves the original instructions and only the latest
+        # rejected candidate; earlier failed HTML must not grow the context.
+        self.assertEqual([len(r.messages) for r in failing.requests], [0, 2, 2])
+        recovered = LifecycleProvider([_agent_result(prototype_plan(), "fixed")])
+        await reviewed_draft(
+            recovered,
+            request,
+            lambda p: validate_plan(p, {"REQ-001"}),
+            "coverage",
+            [],
+            None,
+            storage,
+        )
+        self.assertIn("Continue repairing", recovered.requests[0].messages[-1].text)
+        self.assertEqual(recovered.requests[0].messages[-2].role, "assistant")
+        self.assertFalse(any(key.endswith(".repair.json") for key in storage.values))
+        import json
+
+        report = json.loads(
+            next(
+                value
+                for key, value in storage.values.items()
+                if key.endswith(".feedback.json")
+            )
+        )
+        self.assertEqual(report["rejected_candidates"], 3)
+
     async def test_headless_brief_skips_html_generation_and_exports_review_notice(self):
         from core.v1.services.prototype.preview import render_preview
 

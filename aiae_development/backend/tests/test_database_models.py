@@ -34,6 +34,7 @@ from model.database.v1 import (
 )
 
 EXPECTED_AIAE_TABLES = {
+    "github_deliveries",
     "github_connections",
     "github_auth_flows",
     "github_webhook_deliveries",

@@ -41,6 +41,7 @@ class DockerBuildRunner:
         attempt: int,
         *,
         negative_control: bool = False,
+        case_ids: set[str] | None = None,
     ) -> BuildCheck:
         """Write a fresh attempt; the coding model never modifies protected tests."""
         if self.profile:
@@ -54,6 +55,7 @@ class DockerBuildRunner:
                 workspace,
                 attempt,
                 negative_control=negative_control,
+                case_ids=case_ids,
             )
         base = workspace / f"attempt-{attempt}"
         for folder, files in (
@@ -107,16 +109,27 @@ class DockerBuildRunner:
         command.extend([self.image_id, "python", "-I", "/harness.py"])
         if negative_control:
             command.append("--negative-control")
-        command.extend(c.test_name for c in verification.cases)
+        selected = [
+            c for c in verification.cases if case_ids is None or c.test_id in case_ids
+        ]
+        if (
+            not selected
+            or case_ids is not None
+            and {c.test_id for c in selected} != case_ids
+        ):
+            raise ValueError("Task checks require known, nonempty native case IDs.")
+        command.extend(c.test_name for c in selected)
         started = perf_counter()
         exit_code, timed_out, log = await run_container(
             command, name, self.settings.AIAE_BUILD_TIMEOUT_SECONDS
         )
         summary = dict(tests_run=0, failures=0, errors=1, skipped=0)
+        reported = False
         for line in log.splitlines():
             if line.startswith("AIAE_CHECK_RESULT="):
                 with suppress(ValueError):
                     summary = json.loads(line.partition("=")[2])
+                    reported = True
         return BuildCheck(
             runtime_id="python-stdlib",
             attempt=attempt,
@@ -125,6 +138,7 @@ class DockerBuildRunner:
             image_id=self.image_id,
             executor_sha256=executor_identity(),
             purpose="negative_control" if negative_control else "baseline",
+            executed_test_ids=sorted(c.test_id for c in selected) if reported else [],
             exit_code=exit_code,
             timed_out=timed_out,
             log=log,

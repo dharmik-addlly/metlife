@@ -1,7 +1,7 @@
 """Reduce provider grammar complexity without relaxing local output validation.
 
-Gemini can reject nested bounded collections before generation. On a 400 response,
-omit upper size bounds from the wire schema only; the original Pydantic model still
+Gemini can reject nested bounded collections before generation. Omit upper size
+bounds from the initial wire schema; the original Pydantic model still
 validates every returned value and retains all application limits.
 """
 

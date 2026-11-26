@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/golive.js. Owner: package B7.
+/* AIAE Lead Management — data/golive.js. Owner: package B7.
  * Hand over (Japan POC) / Go live (India pilot): readiness items, hand-over package, comparison with the deployed Japan POC,
  * connections (credentials stay in the vault), compliance check, decision owners, window and release steps.
  * Registers: content 'golive' for 'jp-newsletter' (Japan base) and 'in-common' (India base), the 'golive' stage init,

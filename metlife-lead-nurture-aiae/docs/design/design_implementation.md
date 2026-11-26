@@ -1,4 +1,4 @@
-# AIAE Lead Nurturing v2: implementation architecture plan
+# AIAE Lead Management v2: implementation architecture plan
 
 This plan is based on these sources:
 - Every per-screen record (proposal, components, copy) and the domain extraction in the audit JSON.
@@ -12,7 +12,7 @@ This plan is based on these sources:
 1. **Workspaces are region instances, so the portfolio is scoped to one workspace.** The domain says Japan and India data and approvals never cross. `systems.html` should show only the systems in the current workspace. The workspace switcher acts as an instance switch: "Switching to India · Digital Marketing". The tour switches workspace when it shows India systems. Only the Approvals inbox lists other-workspace items, grouped by workspace, each with a "Switch" link.
 2. **The wizard should have 7 steps.** The domain `createWizard` has a "Starting rules" step: consent model, contact hours, maximum follow-ups, handoff score, do-not-contact list. Proposed steps: 1 Market and workspace (plus new / change / build for another region) · 2 System type, journeys, products, goal, name · 3 Lead sources, channels, languages, handoff · 4 Starting rules (prefilled from market defaults, "Not sure, AI will ask") · 5 Starting documents (checklist) · 6 Approvers · 7 Connect repository.
 3. **Repository provider is Azure Repos only.** That is what the blueprint specifies. Show GitHub Enterprise disabled with "Not enabled for this instance", or leave it out.
-4. **Japan channels:** email through Adobe Campaign is the only active channel. LINE and SMS are "Future tier" chips that cannot be selected. Several audit proposals assume LINE nurture in Japan; do not port that.
+4. **Japan channels:** email through Adobe Campaign is the only active channel. LINE and SMS are "Future tier" chips that cannot be selected. Several audit proposals assume LINE lead management in Japan; do not port that.
 5. **Japan cannot "go live".** It is a POC. Drive the wording from market config, not code branches:
    - Japan: `goLiveMode:'poc'` gives "Release to Japan POC environment". Operations shows "POC environment · sample traffic".
    - India: `goLiveMode:'pilot'` gives "Go live (pilot)", noted "after the pilot decision, 11–12 Feb 2027".
@@ -22,7 +22,7 @@ This plan is based on these sources:
    - `workspace.html` covers members, roles, approver lists and SSO groups. This answers "login management" in the meeting notes.
    - `operations.html` without `?sys` becomes the Monitoring portfolio, which is the left-nav target.
 8. **No real-looking names.** People are role personas such as "Data Owner · Japan". The demo user is "You (demo user)" and holds Requester, Business Owner and Design Reviewer. Gates that need other roles are approved by a simulated approver (section 5).
-9. **Never say "project" in the UI.** Everything is a "lead nurturing system". One route-title map drives the h1, document.title, breadcrumb and tour labels. This fixes the 3-4 names per screen in the old file (2229, 4851, 4876).
+9. **Never say "project" in the UI.** Everything is a "lead management system". One route-title map drives the h1, document.title, breadcrumb and tour labels. This fixes the 3-4 names per screen in the old file (2229, 4851, 4876).
 
 ---
 
@@ -94,7 +94,7 @@ Every HTML page is a thin skeleton of about 15 lines:
 
 ```html
 <!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>AIAE Lead Nurturing</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>AIAE Lead Management</title>
 <link rel="stylesheet" href="assets/css/tokens.css"> <!-- base, components, shell, widgets, pages/context.css -->
 </head><body data-page="context"><a class="skip-link" href="#main">Skip to content</a>
 <div id="app"></div><div id="overlays"></div>
@@ -284,7 +284,7 @@ Timestamps are stored as offsets (`atOffsetMin:-120`) and resolved at seed time,
 - "algorithmic propensity score" (369, 394, 1886, 4061). Use "rule-based priority score".
 - Claude, XGBoost and LightGBM mentions from the JP docs.
 - "Local simulation / scripted" disclaimers (3451, 4038, 4053).
-- "Reviewed Lead Nurturing Pilot" (2348).
+- "Reviewed Lead Management Pilot" (2348).
 - Emoji and glyph UI (4029-4030, 4224-4332, 4360-4398).
 - Inline styles in the old screen 22-24 markup, `!important` stacks (3653-3675) and repeated `.j-workbench` rules.
 - The GitHub PR clone page (4776-4822).
@@ -425,7 +425,7 @@ All helpers return HTML strings; the `html` tag escapes interpolated values.
 `shell.js` renders the frame from `PAGES[key]`:
 
 - **App bar:**
-  - Left: MetLife logo (735) and "AIAE Lead Nurturing", then the workspace switcher.
+  - Left: MetLife logo (735) and "AIAE Lead Management", then the workspace switcher.
   - Centre: search. A client-side index over systems, tags and AI documents, with a results popover.
   - Right: Approvals bell with a count from `pendingApprovals`; Help (Start welcome tour, Show tips again, Glossary, Reset demo); avatar menu (role, sign out → `index.html?view=signin&sim=signedout`); a single "Demo environment" badge.
 - **Left nav:** Systems, Approvals, Monitoring, with Workspace settings at the bottom. It collapses to icons and auto-collapses inside a system and at widths of 1279px or less.

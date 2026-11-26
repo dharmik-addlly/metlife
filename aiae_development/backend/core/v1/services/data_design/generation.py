@@ -439,7 +439,7 @@ class DataDesignGenerationService:
     ) -> RenderedDataDesign:
         """Select the integrity checks for the active Data Design step."""
         if spec.step is DataDesignStep.SOURCES:
-            return DataDesignRenderer.sources(output)
+            return DataDesignRenderer.sources(output, requirement_ids)
         inputs = {
             item.source.category: json.loads(item.source.content)
             for item in evidence.inputs

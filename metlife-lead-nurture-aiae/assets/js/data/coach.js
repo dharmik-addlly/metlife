@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/coach.js. Owner: package A3 (Workflow C may refine wording).
+/* AIAE Lead Management — data/coach.js. Owner: package A3 (Workflow C may refine wording).
  * First-visit coach marks (design_journey_messaging.md §4, "First-time" column), shown once per key by AIAE.ui.coach.
  * Key = "<page>.<view>" (or "<page>" for pages without views). The shell shows a key automatically about 1 s after a view
  * opens for the first time, only when at least one target is on screen, never while the Demo tour panel is open,
@@ -11,19 +11,17 @@
   AIAE.defineCoach({
     /* workspace pages */
     'systems': [
-      s('how-it-works', 'How AIAE works', 'Seven steps from your documents to a tested system. You approve key gates.'),
-      s('prepare-checklist', 'Prepare before you start', 'Have these ready if you can. Anything missing can be described in words or added later.'),
-      s('system-card', 'Your lead management systems', 'Each card shows the stage, how far along it is and what is needed next.'),
-      s('continue-row', 'Pick up where you left off', 'Go straight back to the exact step you were on.')
+      s('system-card', 'Your lead-management systems', 'Open a system to see its current stage and take the next action.'),
+      s('getting-started', 'Help when you need it', 'Expand How AIAE works or Prepare before you start below your saved work.')
     ],
     'approvals': [
       s('approvals-list', 'Approval queues', 'Use the tabs to see your decisions, requests sent to others and completed approvals.')
     ],
     'workspace': [
-      s('members', 'Access comes from SSO groups', 'Roles decide who can create, review and approve in this workspace.')
+      s('members', 'Access comes from workspace roles', 'Roles decide who can create, review and approve in this workspace.')
     ],
 
-    /* new lead nurturing system */
+    /* new lead management system */
     'new-system.start': [
       s('start-checklist', 'Add what you have', 'Upload or describe each item in a sentence. Nothing here blocks you; anything else can be added later.')
     ],
@@ -84,32 +82,23 @@
       s('arch-tabs', 'Choose a view', 'Each tab says what it shows. Start with the lead journey.'),
       s('arch-canvas', 'Click any part', 'See what it does and which requirements it meets.')
     ],
-    'design.prototype': [
-      s('prototype-versions', 'Versions', 'Each change you ask for becomes a new version.'),
-      s('prototype-chat', 'Ask for a change', 'Describe it in plain words. AIAE plans it and builds the next version.'),
-      s('open-prototype', 'Open in a new tab', 'Try the prototype as a customer, an advisor or a campaign manager.'),
-      s('design-gate', 'Review and approve here', 'Mark the selected version reviewed, check coverage and approve without leaving the prototype screen.')
+    'interactive-prototype.prototype': [
+      s('prototype-workspace', 'Explore the application', 'Review the connected screens and request any changes before approval.'),
+      s('prototype-decision', 'Approve this version', 'The assigned reviewer approves this prototype before test data preparation.')
     ],
 
     /* plan */
     'plan.plan': [
-      s('requirement-plan', 'Open a requirement', 'See its tasks, dependencies, owner and estimate.')
-    ],
-    'plan.tests': [
-      s('scenarios', 'Scenarios and cases', 'Each requirement has scenarios with Positive, Negative, Boundary, Failure, Consent, Permission and Recovery cases.')
+      s('requirement-plan', 'Review the implementation tasks', 'Filter by phase and open a task for its description, requirements, dependencies and estimate.')
     ],
 
     /* build */
     'build.build': [
       s('task-timeline', 'Built step by step', 'The build follows the lead flow. Nothing is released until you review the changes.')
     ],
-    'build.changes': [
-      s('change-cards', 'Summary first', 'What changed, by flow step. The code is in the next tab.')
-    ],
-
     /* test */
-    'test.running': [
-      s('scenario-progress', 'Scenarios and cases', 'Each requirement keeps its scenario IDs, case IDs, steps, expected result, actual result and current status together.')
+    'test.final': [
+      s('test-page-intro', 'Scenarios and cases', 'Each requirement keeps its scenario IDs, case IDs, steps, expected result, actual result and current status together.')
     ],
     'test.evidence': [
       s('evidence-toc', 'The evidence report', 'Everything approvers need, for the exact version tested.')

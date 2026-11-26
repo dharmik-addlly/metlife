@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — a11y.js. Owner: package A2.
+/* AIAE Lead Management — a11y.js. Owner: package A2.
  *   AIAE.a11y.focusables(root)                     → Array of tabbable elements
  *   AIAE.a11y.trapFocus(el, {initial})             → release()  (Tab/Shift+Tab cycle inside el)
  *   AIAE.a11y.rememberFocus()                      → the element that had focus (pass to restoreFocus)
@@ -133,7 +133,19 @@
     setTimeout(function () { el.textContent = msg; }, 60);
   }
 
+  function prepareScrollRegions(root) {
+    (root || document).querySelectorAll('.c-table-wrap, .wf-table-wrap, .jp-table-wrap, .la-card--flush').forEach(function (el) {
+      el.tabIndex = 0;
+      el.setAttribute('role', 'region');
+      if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) {
+        var caption = el.querySelector('caption'), heading = el.closest('section, article')?.querySelector('h2, h3');
+        el.setAttribute('aria-label', (caption || heading)?.textContent.trim() || 'Data table');
+      }
+    });
+  }
+
   AIAE.a11y = {
+    prepareScrollRegions: prepareScrollRegions,
     focusables: focusables,
     trapFocus: trapFocus,
     rememberFocus: rememberFocus,

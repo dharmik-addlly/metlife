@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — shell.js. Owner: package A3.
+/* AIAE Lead Management — shell.js. Owner: package A3.
  * The app frame around every signed-in page (docs/CONTRACT.md §6, design_visual_system.md §2):
  * app bar · sidebar (workspace mode / system mode with the vertical lifecycle rail) · system header · view tabs ·
  * <main id="main"> with the page header · left explorer drawer · right Ask AIAE drawer.
@@ -85,7 +85,7 @@
     return def.shell === false || reg.shell === false;
   }
   function pageStage(ctx) { var st = AIAE.stageByPage(ctx.pageKey); return st ? st.key : (ctx.page && ctx.page.stage) || null; }
-  function isSystemMode(ctx) { return !!ctx.sys; }
+  function isSystemMode(ctx) { return !!ctx.sys && ctx.pageKey !== 'new-system'; }
   function viewDef(ctx) { var d = ctx.page || {}; return d.views && ctx.view ? d.views[ctx.view] || null : null; }
   function registryViews(pageKey) {
     var st = AIAE.stageByPage(pageKey);
@@ -96,7 +96,7 @@
   function pageViews(ctx) {
     var def = ctx.page || {};
     var base = registryViews(ctx.pageKey);
-    if(ctx.pageKey==='design')return base;
+    if(ctx.pageKey==='design'||ctx.pageKey==='data')return base;
     if (def.views && Object.keys(def.views).length) {
       return Object.keys(def.views).map(function (k) {
         var known = base.filter(function (b) { return b.key === k; })[0];
@@ -137,13 +137,12 @@
         '<div class="s-frame">' +
           '<aside class="s-sidebar" data-region="sidebar" aria-label="Navigation"></aside>' +
           '<div data-region="sbcollapse"></div>' +
-          '<aside class="s-explorer" data-region="explorer" aria-label="Files" hidden></aside>' +
+          '<aside id="s-explorer" class="s-explorer" data-region="explorer" aria-label="Files" hidden></aside>' +
           '<div class="s-col">' +
             '<div class="s-sysheader" data-region="sysheader" hidden></div>' +
             '<div class="s-viewtabs" data-region="tabs" hidden></div>' +
-            '<div class="s-subhead" data-region="subhead" hidden></div>' +
             '<main id="main" class="s-main" tabindex="-1" aria-labelledby="s-page-title">' +
-              '<div class="s-content"><div data-region="pagehead"></div><div class="s-view" data-region="view"></div></div>' +
+              '<div class="s-content"><div class="s-subhead" data-region="subhead" hidden></div><div data-region="pagehead"></div><div class="s-view" data-region="view"></div></div>' +
             '</main>' +
           '</div>' +
           '<aside class="s-drawer" data-region="drawer" aria-label="Ask AIAE" hidden></aside>' +
@@ -190,7 +189,7 @@
     var w = width();
     var hasSys = isSystemMode(ctx);
     var sub = S.regions.subhead;
-    var subOn = !!(sub && !sub.hidden && sub.offsetHeight);
+    var subOn = false; // Stage guidance scrolls with the content; only navigation stays sticky.
     /* The sub head is sticky, so --s-top must include its measured height or content hides under it. */
     if (subOn) { root.setAttribute('data-subhead', '1'); root.style.setProperty('--subhead-h', sub.offsetHeight + 'px'); }
     else { root.setAttribute('data-subhead', ''); root.style.removeProperty('--subhead-h'); }
@@ -227,10 +226,10 @@
     return stageLabel(progress.currentStage || 'context', sys);
   }
   function renderSystemContext(ctx) {
-    var sys = ctx.sys;
+    var sys = isSystemMode(ctx) ? ctx.sys : null;
     return h`<button type="button" class="s-system-context" data-action="shell-system-menu" data-system-id="${sys ? sys.id : ''}" aria-haspopup="menu" aria-expanded="false" title="${sys ? sys.name : 'All projects'}">
       <span class="s-system-context__prefix">Project:</span>
-      <span class="s-system-context__name">${sys ? sys.name : 'All projects'}</span>
+      <span class="s-system-context__name">${sys ? sys.shortName || sys.name : 'All projects'}</span>
       ${icon('chevron-down', { size: 14 })}
     </button>`;
   }
@@ -381,7 +380,7 @@
       : label + ' · ' + (status === 'done' ? 'Done' : status === 'invalidated' ? 'Needs redo' : (isRunning ? 'AIAE is working · ' : '') + (info.pct || 0) + '%');
     var subs = stageSubs(ctx, st, info);
     var srStatus = status === 'done' ? 'done' : status === 'locked' ? 'locked' : status === 'invalidated' ? 'needs redo' : (needs ? 'needs you, ' : '') + (st.key === 'monitor' ? '' : (info.pct || 0) + '%');
-    return h`<li class="s-rail__item" data-status="${isRunning ? 'running' : status}"${raw(onStage ? ' data-active="1"' : '')}${raw(subs ? ' data-expanded="1"' : '')}>
+    return h`<li class="s-rail__item" data-stage="${st.key}" data-status="${isRunning ? 'running' : status}"${raw(onStage ? ' data-active="1"' : '')}${raw(subs ? ' data-expanded="1"' : '')}>
       <a class="s-rail__row" href="${previewHref || nav().stageHref(sys, st.key)}" title="${title}" aria-label="${previewHref ? title : label + ', ' + (info.gateStatus === 'awaiting' ? 'in review' : srStatus)}"${raw(onStage ? ' aria-current="step"' : '')}${raw(status === 'locked' && !previewHref ? ' aria-describedby="' + reasonId + '"' : '')}>
         <span class="s-rail__icon" aria-hidden="true">${previewHref && status === 'locked' ? icon('circle', { size: 22 }) : railRing(info, isRunning)}</span>
         <span class="s-rail__label">${label}</span>
@@ -463,18 +462,18 @@
   }
   function renderSysHeader(ctx) {
     var sys = ctx.sys;
-    if (!sys) return '';
+    if (!isSystemMode(ctx)) return '';
     var R = ui();
     var ss = stageStatus(ctx);
     var onOverview = ctx.pageKey === 'system' && ctx.view === 'overview';
-    var nameInner = h`<span class="s-sysheader__nametext">${sys.name}</span>`;
+    var nameInner = h`<span class="s-sysheader__nametext">${sys.shortName || sys.name}</span><span class="sr-only">${sys.shortName && sys.shortName !== sys.name ? ' · ' + sys.name : ''}</span>`;
     var files = filesCount(sys);
     return h`<div class="s-sysheader__main">
         ${onOverview ? h`<span class="s-sysheader__name" title="${sys.name}">${nameInner}</span>` : h`<a class="s-sysheader__name" href="${nav().systemHref(sys, { view: 'overview' })}" title="${sys.name} (open system home)">${nameInner}</a>`}
       </div>
       <div class="s-sysheader__end">
         <span class="s-stagestat" title="${ss.label}">${R.progressRing ? R.progressRing(ss.pct, { size: 24, tone: ss.tone, icon: ss.icon, spin: ss.spin, showValue: false, label: ss.label }) : ''}<span class="s-stagestat__label" aria-hidden="true"><span class="s-stagestat__name">${ss.name} · </span>${ss.value}</span></span>
-        <button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-pressed="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: inputs and generated documents">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>
+        <button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-expanded="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: inputs and generated documents">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>
         <button type="button" class="s-hbtn s-hbtn--ai" data-action="shell-toggle-ask" data-tour="ask-aiae" aria-pressed="${S.ask ? 'true' : 'false'}" title="System conversation">${icon('chat', { size: 16 })}<span class="s-hbtn__label">Conversation</span></button>
         <button type="button" class="s-iconbtn" data-action="shell-sys-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for this system" title="More">${icon('more-horizontal', { size: 20 })}</button>
       </div>`;
@@ -530,6 +529,9 @@
     if (!info || info.status !== 'locked') return null;
     var prog = safeProgress(ctx.sys);
     var cur = prog ? prog.currentStage : null;
+    var preceding = AIAE.aiaeStages().slice(0, AIAE.aiaeStages().map(function (stage) { return stage.key; }).indexOf(key));
+    var missing = preceding.find(function (stage) { return safeStage(ctx.sys, stage.key).status !== 'done'; });
+    if (missing) cur = missing.key;
     return {
       title: stageLabel(key, ctx.sys) + ' is locked',
       reason: (info.blockers && info.blockers[0]) || 'It unlocks when the previous stage is approved.',
@@ -547,7 +549,7 @@
     if (eyebrow === null && key && ctx.sys) {
       var st = AIAE.stage(key);
       var idx = AIAE.stages.indexOf(st);
-      eyebrow = ctx.pageKey === 'requirements' && ctx.view === 'review' ? 'Requirements - Review and approval' : ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : ctx.pageKey === 'context' && ctx.view === 'analysis' ? 'Context · Understanding' : ctx.pageKey === 'context' && ctx.view === 'package' ? 'Context · Context package' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + AIAE.aiaeStages().length + ' · ' + stageLabel(key, ctx.sys);
+      eyebrow = ctx.pageKey === 'requirements' && ctx.view === 'review' ? '' : ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : ctx.pageKey === 'context' && ctx.view === 'analysis' ? 'Context · Understanding' : ctx.pageKey === 'context' && ctx.view === 'package' ? 'Context · Context package' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + AIAE.aiaeStages().length + ' · ' + stageLabel(key, ctx.sys);
     }
     /* Compact head: when the tab bar is visible it already names the view, so the big h1 is
        dropped and only the stage + "what happens next" line is shown, in the subhead slot
@@ -628,7 +630,7 @@
     { kind: 'database-design', title: 'ER diagram', stage: 'data', view: 'model', icon: 'database' },
     { kind: 'architecture', title: 'System and infrastructure architecture', stage: 'design', view: 'architecture', icon: 'systems' },
     { kind: 'ai-architecture', title: 'AI architecture', stage: 'design', view: 'architecture', icon: 'sparkles' },
-    { kind: 'prototype', title: 'HTML prototype', stage: 'design', view: 'prototype', icon: 'smartphone' },
+    { kind: 'prototype', title: 'HTML prototype', stage: 'prototype', view: 'prototype', icon: 'smartphone' },
     { kind: 'build-plan', title: 'Build plan', stage: 'plan', view: 'plan', icon: 'plan' },
     { kind: 'evidence-report', title: 'Evidence report', stage: 'test', view: 'evidence', icon: 'shield-check' }
   ];
@@ -680,7 +682,7 @@
       <p class="s-exsec__label">Documents you added</p>
       ${docRows.length ? h`<ul class="s-exlist">${docRows}</ul>` : h`<p class="s-exempty">No documents yet. ${raw('<a href="' + U.esc(href('context', { sys: sys.id, view: 'analysis' })) + '">Add your starting documents</a>')}</p>`}
       ${qs.length ? h`<p class="s-exsec__label">Your answers</p><ul class="s-exlist">${exRow({ icon: 'message', title: answered + ' of ' + qs.length + ' questions answered', href: href('context', { sys: sys.id, view: 'questions' }) })}</ul>` : ''}
-      ${setup.length ? h`<p class="s-exsec__label">Lead Management System setup</p><ul class="s-exlist">${setup}</ul>` : ''}`;
+      ${setup.length ? h`<p class="s-exsec__label">Lead management setup</p><ul class="s-exlist">${setup}</ul>` : ''}`;
     /* Created by AIAE */
     var arts = arr(sys.artifacts).slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
     var have = {};
@@ -731,7 +733,7 @@
       if (!codeRows.length) codeRows = [exRow({ icon: 'code', title: 'Review what changed', meta: U.plural((sys.metrics && sys.metrics.filesChanged) || 0, 'file') + ' changed', href: href('build', { sys: sys.id, view: 'changes' }) })];
       codeSec = explorerSection('code', 'Code', files.length || null, h`<ul class="s-exlist">${codeRows}</ul>`, false);
     }
-    return h`<div class="s-explorer__head" id="s-explorer">
+    return h`<div class="s-explorer__head">
         <div><h2 class="s-explorer__title">Files</h2><p class="s-explorer__sub">${sys.shortName || sys.name}</p></div>
         <button type="button" class="s-iconbtn" data-action="shell-close-explorer" aria-label="Close files" title="Close (Esc)">${icon('x', { size: 18 })}</button>
       </div>
@@ -751,11 +753,16 @@
   function askMessages(ctx, stage) {
     var prov = askProvider(stage), pm = prov && prov.messages(ctx);
     if (pm) return pm.list;
-    return AIAE.chat ? AIAE.chat.stageMessages(ctx, stage) : [];
+    var messages=AIAE.chat ? AIAE.chat.stageMessages(ctx, stage) : [];
+    return AIAE.preview?messages.concat((S.askPreviewMessages||{})[askKey(ctx,stage)]||[]):messages;
   }
   function askKey(ctx, stage) { return ((ctx.sys && ctx.sys.id) || 'system') + '|' + (stage || 'system'); }
-  function askAttachments(ctx, stage) { return S.askAttachments[askKey(ctx, stage)] || []; }
-  function askDraft(ctx, stage) { return S.askDrafts[askKey(ctx, stage)] || ''; }
+  function askDraftKey(ctx, stage) {
+    var doc = S.askOpts && S.askOpts.document;
+    return askKey(ctx, stage) + (doc ? '|request|' + doc.href + '|' + doc.title + '|' + doc.version : '');
+  }
+  function askAttachments(ctx, stage) { return S.askAttachments[askDraftKey(ctx, stage)] || []; }
+  function askDraft(ctx, stage) { return S.askDrafts[askDraftKey(ctx, stage)] || ''; }
   function requirementAmbiguity(ctx, stage) {
     if (stage !== 'requirements' || !ctx.sys || !ctx.sys.requirements || !ctx.sys.requirements.activeAmbiguity) return null;
     var qid = ctx.sys.requirements.activeAmbiguity;
@@ -771,7 +778,7 @@
     var reg = (AIAE.registry.assistant || {})[stage] || {};
     var msgs = askMessages(ctx, stage);
     var prov = askProvider(stage), provMsgs = prov && prov.messages(ctx);
-    var ambiguity = requirementAmbiguity(ctx, stage);
+    var ambiguity = S.askOpts && S.askOpts.mode === 'request-changes' ? null : requirementAmbiguity(ctx, stage);
     if (ambiguity) msgs = msgs.concat([{
       id: 'active-' + ambiguity.record.id,
       role: 'assistant', at: U.now(), text: ambiguity.definition.text,
@@ -780,7 +787,7 @@
     var about = S.askOpts && S.askOpts.topic ? S.askOpts.topic : (stage === 'system' ? 'System home' : stage === 'change' ? 'Change' : stageLabel(stage, sys));
     var title = (S.askOpts && S.askOpts.title) || (S.askOpts && S.askOpts.mode === 'request-changes' ? 'Request changes' : 'Conversation');
     var greeting = (S.askOpts && S.askOpts.initialMessage) || (chat.greeting ? chat.greeting(ctx, stage) : 'Ask me about this stage.');
-    var chips = (S.askOpts && S.askOpts.chips && S.askOpts.chips.length) ? S.askOpts.chips : arr(reg.chips).slice(0, 4);
+    var chips = S.askOpts && Array.isArray(S.askOpts.chips) ? S.askOpts.chips : arr(reg.chips).slice(0, 4);
     var placeholder = (S.askOpts && S.askOpts.placeholder) || (prov && prov.placeholder && prov.placeholder(ctx)) || ('Ask about ' + about.toLowerCase() + '…');
     var thread = '';
     var greetMsg = { id: 's-greet', role: 'assistant', text: greeting, chips: chips };
@@ -800,16 +807,17 @@
     return h`<div class="s-ask" id="s-ask"${raw(isReqChangeMode ? ' data-tour="request-sheet"' : '')}>
       <div class="s-ask__head">
         ${ui().avatar ? ui().avatar('ai', { size: 28 }) : ''}
-        <div class="s-ask__headtext"><h2 class="s-ask__title">${title}</h2><p class="s-ask__sub">${about}</p></div>
+        <div class="s-ask__headtext"><h2 class="s-ask__title">${title}</h2><p class="s-ask__sub">${S.askOpts && S.askOpts.document ? stageLabel(stage, sys) : about}</p></div>
         <button type="button" class="s-iconbtn" data-action="history-new-conversation" aria-label="New conversation" title="New conversation">${icon('plus', { size: 18 })}</button>
         <button type="button" class="s-iconbtn" data-action="conversation-history" aria-label="Search conversation history" title="Search conversation history">${icon('history', { size: 18 })}</button>
         <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close conversation" title="Close (Esc)">${icon('x', { size: 18 })}</button>
       </div>
       <div class="s-ask__body" data-preserve-scroll="ask">${thread}</div>
       <div class="s-ask__foot">
-        ${prov && prov.toolbar ? prov.toolbar(ctx) : ''}
-        ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: placeholder, hint: false, label: 'Message AIAE', value: askDraft(ctx, stage), attach: 'shell-chat-attach', fileInput: true, multiple: true, attachments: askAttachments(ctx, stage), removeAttachment: 'shell-chat-remove-file', allowEmpty: true }) : ''}
-        <p class="s-ask__note">${icon('info', { size: 12 })}<span>AIAE answers from this system's documents and decisions. It never approves anything.</span></p>
+        ${isReqChangeMode && S.askOpts.document ? h`<a class="s-ask__document" href="${S.askOpts.document.href}">${icon('file-text',{size:18})}<span><small>Requesting changes to</small><strong>${S.askOpts.document.title}</strong><small>${chat.documentMeta(ctx,S.askOpts.document)} · View item</small></span>${icon('arrow-up-right',{size:16})}</a>` : ''}
+        ${!isReqChangeMode && prov && prov.toolbar ? prov.toolbar(ctx) : ''}
+        ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: placeholder, hint: false, label: isReqChangeMode ? 'Changes requested for ' + about : 'Message AIAE', value: askDraft(ctx, stage), attach: 'shell-chat-attach', fileInput: true, multiple: true, attachments: askAttachments(ctx, stage), removeAttachment: 'shell-chat-remove-file', allowEmpty: true }) : ''}
+        <p class="s-ask__note">${icon(isReqChangeMode ? 'link' : 'info', { size: 12 })}<span>${isReqChangeMode ? 'Your message will be saved as a change request for this item.' : "AIAE answers from this system's documents and decisions. It never approves anything."}</span></p>
       </div>
     </div>`;
   }
@@ -820,9 +828,27 @@
     var sysId = ctx.sys.id, key = stage || 'system';
     if (!t) t = 'Shared ' + attachments.map(function (file) { return file.name; }).join(', ');
 
+    if(S.askOpts&&S.askOpts.mode==='request-changes'){
+      var requestOpts=S.askOpts,documentRef=U.clone(requestOpts.document||{title:requestOpts.topic,href:location.pathname+location.search}),actor=ctx.user&&ctx.user.id;
+      if(!actor)return;
+      var at=U.now(),message={id:U.uid('m'),role:'user',by:actor,at:at,text:t,attachments:attachments,kind:'change-request',document:documentRef,links:[{label:documentRef.title+' · '+AIAE.chat.documentMeta(ctx,documentRef),href:documentRef.href}]};
+      var reply={id:U.uid('m'),role:'assistant',at:at,text:'Your change request is recorded for '+documentRef.title+'. Review the revised version before approving.',links:message.links};
+      if(AIAE.preview){S.askPreviewMessages=S.askPreviewMessages||{};var previewKey=askKey(ctx,key);S.askPreviewMessages[previewKey]=(S.askPreviewMessages[previewKey]||[]).concat([message,reply]);}
+      else ctx.store.commit('Request document changes',function(state){
+        var sys=state.systems[sysId];if(!sys)return;
+        sys.threads=sys.threads||{};var thread=sys.threads[key]=sys.threads[key]||[];thread.push(message);
+        if(requestOpts.onRequest)requestOpts.onRequest(sys,t,documentRef);
+        else if(L()&&sys.gates&&sys.gates[requestOpts.gate])L().requestChanges(sys,requestOpts.gate,[{target:requestOpts.topic,problem:t,document:documentRef}],{by:actor});
+        thread.push(reply);
+      });
+      S.askDrafts[askDraftKey(ctx,key)]='';S.askAttachments[askDraftKey(ctx,key)]=[];
+      if(requestOpts.onRecorded)requestOpts.onRecorded();
+      rerenderNow();requestAnimationFrame(function(){var body=document.querySelector('.s-ask__body');if(body)body.scrollTop=body.scrollHeight;});return;
+    }
+
     var prov = askProvider(stage || 'system');
     if (prov && prov.send && !attachments.length && prov.send(ctx, t)) {
-      S.askDrafts[askKey(ctx, stage || 'system')] = '';
+      S.askDrafts[askDraftKey(ctx, stage || 'system')] = '';
       return;
     }
 
@@ -993,8 +1019,8 @@
       var ses = lc.startSession(sys, { id: 'ses-ask-' + (stage || 'system'), title: 'Ask AIAE: ' + clip(t, 52), stage: sesStage, view: ctx.view || null });
       lc.updateSession(sys, ses.id, { messageCount: n });
     }
-    S.askAttachments[askKey(ctx, key)] = [];
-    S.askDrafts[askKey(ctx, key)] = '';
+    S.askAttachments[askDraftKey(ctx, key)] = [];
+    S.askDrafts[askDraftKey(ctx, key)] = '';
     ctx.store.commit(attachments.length ? 'Share conversation documents' : 'Ask AIAE', function (st) {
       var sys = st.systems[sysId];
       if (!sys) return;
@@ -1039,6 +1065,7 @@
     ensureFrame(app, 'bare');
     var replaced = setRegion('view', renderViewBody(ctx), false);
     mountView(ctx, replaced);
+    AIAE.a11y.prepareScrollRegions(document);
   }
   shell.render = function (ctx) {
     ctx = ctx || AIAE.ctx();
@@ -1049,7 +1076,7 @@
       renderBare(ctx, app);
     } else {
       ensureFrame(app, 'full');
-      if (!ctx.sys) { S.explorer = false; S.ask = false; }
+      if (!isSystemMode(ctx)) { S.explorer = false; S.ask = false; }
       setRegion('appbar', renderAppbar(ctx), false);
       setRegion('sidebar', renderSidebar(ctx), false);
       setRegion('sbcollapse', sidebarCollapseControl(), false);
@@ -1102,6 +1129,7 @@
     fitObserver.observe(head);
   }
   function afterRender(ctx) {
+    AIAE.a11y.prepareScrollRegions(document);
     fitTags();
     watchTags();
     if (S.ask && ctx.sys) {
@@ -1160,12 +1188,12 @@
     if (S.ask) {
       S.explorer = false;
       S.askCount = -1;
+      S.askOpts = opts || null;
+      S.askStageOverride = opts && opts.stage || null;
       if (opts) {
-        S.askOpts = opts;
-        if (opts.stage) S.askStageOverride = opts.stage;
         if (opts.draft !== undefined) {
           var targetStage = opts.stage || askStage(ctx) || 'system';
-          S.askDrafts[askKey(ctx, targetStage)] = opts.draft;
+          S.askDrafts[askDraftKey(ctx, targetStage)] = opts.draft;
         }
       }
     } else {
@@ -1179,6 +1207,7 @@
     else focusLater('.s-sysheader [data-action="shell-toggle-ask"]');
   };
   shell.toggleAsk = function () { shell.openAsk(!S.ask); };
+  shell.isRequestChanges = function(){return !!(S.askOpts&&S.askOpts.mode==='request-changes');};
   shell.isAskOpen = function () { return S.ask; };
   shell.isExplorerOpen = function () { return S.explorer; };
   shell.closeDrawers = function () {
@@ -1310,8 +1339,8 @@
     var ms = function (stage, id) { return !!(sys && sys.milestones && sys.milestones[stage] && sys.milestones[stage][id] >= 0.999); };
     var anyGate = !!(sys && AIAE.GATE_ORDER.some(function (k) { return sys.gates[k] && sys.gates[k].status === 'approved'; }));
     return [
-      { label: 'Sign in with MetLife SSO', ok: !!s.signedIn, detail: 'Your MetLife account. No separate password.' },
-      { label: 'Open your assigned region', ok: !!s.signedIn && !!s.workspaceId, detail: 'Fixed by this deployment and your Entra ID group.' },
+      { label: 'Sign in with email and password', ok: !!s.signedIn, detail: 'Use your email address and password.' },
+      { label: 'Open your assigned region', ok: !!s.signedIn && !!s.workspaceId, detail: 'Assigned to your account for this deployment.' },
       { label: 'Create your first lead management system', ok: !!sys, detail: 'Pick a type, add what you have and connect a repository.', href: href('new-system', { step: 'start' }) },
       { label: 'Check what AIAE understood from your documents', ok: ms('context', 'analysisDone'), detail: 'Source-linked facts, conflicts and what is still missing.', href: sys ? href('context', { sys: sys.id, view: 'analysis' }) : null },
       { label: "Answer AIAE's questions", ok: ms('context', 'questionsResolved'), detail: 'One question at a time; skip anything you are unsure about.', href: sys ? href('context', { sys: sys.id, view: 'questions' }) : null },
@@ -1575,7 +1604,7 @@
       sectionsHtml = h`<div class="u-prev-doc-body">
         <section class="u-prev-sec">
           <h3 class="u-prev-sec__title">01. Context Summary</h3>
-          <p class="u-prev-sec__body">The lead management system follows up with consented web and campaign leads using approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.</p>
+          <p class="u-prev-sec__body">Manages consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.</p>
         </section>
         <section class="u-prev-sec">
           <h3 class="u-prev-sec__title">02. Lead Journey Map &amp; Controls</h3>
@@ -1610,7 +1639,7 @@
           <div class="u-prev-trace">
             <span class="u-trace-title">Synthesised from source inputs:</span>
             <div class="u-trace-chips">
-              <span class="u-trace-chip">${ui.icon("file-text", { size: 12 })} Lead Management System BRD v1.0</span>
+              <span class="u-trace-chip">${ui.icon("file-text", { size: 12 })} Lead management BRD v1.0</span>
               <span class="u-trace-chip">${ui.icon("table", { size: 12 })} Workflows sheet v3</span>
               <span class="u-trace-chip">${ui.icon("shield", { size: 12 })} Consent rules</span>
               <span class="u-trace-chip">${ui.icon("message", { size: 12 })} 9 Clarification answers</span>
@@ -1641,7 +1670,7 @@
   };
   SA['shell-chat-remove-file'] = function (ctx, el) {
     var stage = el.getAttribute('data-stage') || askStage(ctx);
-    var key = askKey(ctx, stage);
+    var key = askDraftKey(ctx, stage);
     var id = el.getAttribute('data-file');
     S.askAttachments[key] = askAttachments(ctx, stage).filter(function (file) { return file.id !== id; });
     rerenderNow();
@@ -1692,7 +1721,7 @@
       if (!input || !input.matches || !input.matches('input[data-shell-chat-files]')) return;
       var ctx = AIAE.ctx();
       var stage = input.getAttribute('data-stage') || askStage(ctx);
-      var key = askKey(ctx, stage);
+      var key = askDraftKey(ctx, stage);
       var pendingFiles = askAttachments(ctx, stage).slice();
       Array.prototype.slice.call(input.files || []).forEach(function (file) {
         var duplicate = pendingFiles.some(function (item) { return item.name === file.name && item.bytes === file.size && item.lastModified === file.lastModified; });
@@ -1708,7 +1737,7 @@
       if (!input || input.id !== 's-ask-input') return;
       var ctx = AIAE.ctx();
       var stage = input.closest('form') && input.closest('form').getAttribute('data-stage') || askStage(ctx);
-      S.askDrafts[askKey(ctx, stage)] = input.value;
+      S.askDrafts[askDraftKey(ctx, stage)] = input.value;
     });
     document.addEventListener('keydown', function (ev) {
       if (S.kind !== 'full') return;

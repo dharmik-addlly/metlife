@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/agents.js. Owner: package A1.
+/* AIAE Lead Management — data/agents.js. Owner: package A1.
  * Blueprint agents by lifecycle stage (domain workflowStages). Agent names appear only on progress cards
  * ("Architecture agent"); in chat AIAE speaks as one persona. AIAE.agentsForStage(stageKey) lists them. */
 (function () {

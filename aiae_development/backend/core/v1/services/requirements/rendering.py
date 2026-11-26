@@ -17,13 +17,6 @@ from core.v1.services.requirements.evidence_service import ApprovedEvidence
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.errors import ProviderUnavailableError
 
-_CORE_CASE_CATEGORIES = {
-    "positive",
-    "negative",
-    "boundary",
-    "edge",
-}
-
 
 @dataclass(frozen=True, slots=True)
 class WorkItemDraft:
@@ -77,19 +70,6 @@ class RequirementsRenderer:
             if any(not value.startswith(expected_prefix) for value in scenario_ids):
                 raise ProviderUnavailableError("provider_invalid_response")
             all_scenario_ids.extend(scenario_ids)
-            scenario_types = {
-                scenario.scenario_type for scenario in item.acceptance_scenarios
-            }
-            if not _CORE_CASE_CATEGORIES.issubset(scenario_types):
-                error = ProviderUnavailableError("provider_invalid_response")
-                error.detail = (
-                    f"{item.requirement_id} is missing scenario categories: "
-                    f"{sorted(_CORE_CASE_CATEGORIES - scenario_types)}. "
-                    "Use positive, negative, boundary and edge for the core cases; "
-                    "permission or consent labels do not replace these categories. "
-                    "Preserve every other story and its stable ID."
-                )
-                raise error
             references = RequirementsRenderer._references(
                 item.source_references,
                 canonical,
@@ -181,13 +161,10 @@ class RequirementsRenderer:
         if not isinstance(output, TestCaseBaselineOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         RequirementsRenderer._require_unique(item.case_id for item in output.cases)
-        lines = ["# Test and Draft UAT Case Baseline", ""]
+        lines = ["# Acceptance Test Case Baseline", ""]
         drafts: list[WorkItemDraft] = []
         referenced_requirement_ids: set[str] = set()
         referenced_scenario_ids: set[str] = set()
-        coverage: dict[str, set[str]] = {
-            requirement_id: set() for requirement_id in requirement_ids
-        }
         for item in output.cases:
             if not set(item.requirement_ids).issubset(requirement_ids):
                 raise ProviderUnavailableError("provider_invalid_response")
@@ -203,8 +180,6 @@ class RequirementsRenderer:
                 raise ProviderUnavailableError("provider_invalid_response")
             referenced_requirement_ids.update(item.requirement_ids)
             referenced_scenario_ids.update(item.scenario_ids)
-            for requirement_id in item.requirement_ids:
-                coverage[requirement_id].add(item.category)
             preconditions = "\n".join(f"- {value}" for value in item.preconditions)
             if not preconditions:
                 preconditions = "- None recorded"
@@ -220,6 +195,12 @@ class RequirementsRenderer:
                     f"- **Scenarios:** {', '.join(item.scenario_ids)}",
                     f"- **Category:** {item.category}",
                     f"- **Mandatory:** {'Yes' if item.mandatory else 'No'}",
+                    f"- **Audience:** {item.audience}",
+                    *(
+                        [f"- **Business workflow:** {item.business_workflow}"]
+                        if item.audience == "business" and item.business_workflow
+                        else []
+                    ),
                     "- **Preconditions:**",
                     preconditions,
                     "- **Steps:**",
@@ -248,27 +229,10 @@ class RequirementsRenderer:
             raise ProviderUnavailableError("provider_invalid_response")
         if referenced_scenario_ids != scenario_ids:
             raise ProviderUnavailableError("provider_invalid_response")
-        if any(
-            not _CORE_CASE_CATEGORIES.issubset(categories)
-            for categories in coverage.values()
-        ):
-            missing = {
-                requirement_id: sorted(_CORE_CASE_CATEGORIES - categories)
-                for requirement_id, categories in coverage.items()
-                if not _CORE_CASE_CATEGORIES.issubset(categories)
-            }
-            error = ProviderUnavailableError("provider_invalid_response")
-            error.detail = (
-                "Test coverage is missing mandatory core categories: "
-                f"{missing}. Add those cases without replacing supported consent, "
-                "permission, failure, or recovery cases. Preserve all requirement "
-                "and acceptance-scenario coverage."
-            )
-            raise error
         return RequirementsRenderer._finish(
             lines,
             drafts,
-            title="Test and Draft UAT Case Baseline",
+            title="Acceptance Test Case Baseline",
         )
 
     @staticmethod

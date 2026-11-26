@@ -1,0 +1,223 @@
+"""Real Docker checks for reuse, source integrity and complete process cleanup."""
+
+import asyncio
+import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from core.v1.services.build.coding_workspace import CodingWorkspace
+from core.v1.services.build.schemas import BuildProject
+from model.api.v1.build_runtime import BuildRuntimeProfile, RuntimeCommand
+
+
+def coding_profile() -> BuildRuntimeProfile:
+    """Provision tiny standard-library commands; this is a tool fixture only."""
+    return BuildRuntimeProfile(
+        id="coding-fixture",
+        image="python:3.14-slim",
+        description="Standard library coding workspace fixture",
+        instructions="Run the configured fixture checks; no application template.",
+        required_files=["sample.py"],
+        developer_test_globs=["test_*.py"],
+        commands=[
+            RuntimeCommand(
+                stage="setup",
+                argv=[
+                    "python3",
+                    "-c",
+                    "from pathlib import Path; p=Path('/work/install-count'); "
+                    "p.write_text(str(int(p.read_text())+1) if p.exists() else '1')",
+                ],
+            ),
+            RuntimeCommand(
+                stage="lint",
+                argv=["python3", "-c", "from sample import value; assert value()==7"],
+            ),
+            RuntimeCommand(
+                stage="build", argv=["python3", "-m", "compileall", "-q", "."]
+            ),
+            RuntimeCommand(
+                stage="test",
+                argv=[
+                    "python3",
+                    "-c",
+                    "from pathlib import Path; "
+                    "assert Path('/work/install-count').read_text()=='1'; "
+                    "assert not list(Path('/verification').iterdir())",
+                ],
+            ),
+            RuntimeCommand(
+                stage="acceptance",
+                argv=["python3", "-c", "raise RuntimeError('Must remain independent')"],
+            ),
+        ],
+    )
+
+
+def coding_project() -> BuildProject:
+    """Supply a bounded fixture whose bytes must remain host-authoritative."""
+    return BuildProject(
+        title="Source integrity fixture",
+        runtime_id="coding-fixture",
+        files=[dict(path="sample.py", content="def value(): return 7\n")],
+        tasks=[
+            dict(
+                task_id="TASK-001",
+                requirement_ids=["REQ-001"],
+                paths=["sample.py"],
+                explanation="Exercise tools",
+            )
+        ],
+        limitations=["Not a generated-application quality benchmark"],
+    )
+
+
+@unittest.skipUnless(
+    os.environ.get("AIAE_RUN_CONTAINER_TESTS") == "1",
+    "Enable Docker tool integration checks",
+)
+class CodingWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_quiet_junit_failure_reaches_the_coding_observation(self):
+        profile = coding_profile()
+        profile.developer_reports = ["developer.xml"]
+        profile.commands[3].argv = [
+            "python3",
+            "-c",
+            "from pathlib import Path; "
+            "Path('/work/reports/developer.xml').write_text("
+            "'<testsuite><testcase><failure>Expected a visible control; received none'"
+            "'</failure></testcase></testsuite>'); "
+            "raise SystemExit(1)",
+        ]
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                result = await workspace.execute(coding_project(), [3], 30)
+                self.assertEqual(result["exit_code"], 1)
+                self.assertIn("AIAE_CODING_TEST_FAILURE=", result["output"])
+                self.assertIn(
+                    "Expected a visible control; received none", result["output"]
+                )
+            finally:
+                await workspace.close()
+
+    async def test_four_projects_execute_concurrently_without_shared_source_or_state(
+        self,
+    ):
+        """Equal source paths in concurrent jobs must retain separate values/state."""
+        with TemporaryDirectory() as directory:
+
+            async def execute(number):
+                profile = coding_profile()
+                source = coding_project()
+                source.files[0].content = f"def value(): return {number}\n"
+                profile.commands[1].argv = [
+                    "python3",
+                    "-c",
+                    "from sample import value; from pathlib import Path; "
+                    f"assert value() == {number}; "
+                    "p=Path('/work/project-isolation'); "
+                    "assert not p.exists(); p.write_text('created'); "
+                    "print('project-check-passed')",
+                ]
+                workspace = CodingWorkspace(
+                    profile, profile.image, Path(directory) / str(number)
+                )
+                try:
+                    result = await workspace.execute(source, [1], 30)
+                    self.assertEqual(result["exit_code"], 0, result["output"])
+                    self.assertIn("project-check-passed", result["output"])
+                    return workspace.name
+                finally:
+                    await workspace.close()
+
+            names = await asyncio.gather(*(execute(n) for n in range(4)))
+            self.assertEqual(len(set(names)), 4)
+
+    async def test_dependency_network_is_detached_before_first_developer_command(self):
+        profile = coding_profile()
+        profile.dependency_network = "bridge"
+        profile.commands[1].argv = [
+            "python3",
+            "-c",
+            "from pathlib import Path; "
+            "assert not any(line.split()[1]=='00000000' "
+            "for line in Path('/proc/net/route').read_text().splitlines()[1:])",
+        ]
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                result = await workspace.execute(coding_project(), [1], 20)
+                self.assertEqual(result["exit_code"], 0, result["output"])
+            finally:
+                await workspace.close()
+
+    async def test_reuse_preserves_setup_and_never_mounts_acceptance_implementation(
+        self,
+    ):
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(
+                coding_profile(), "python:3.14-slim", Path(directory)
+            )
+            try:
+                first = await workspace.execute(coding_project(), [1, 2, 3], 20)
+                second = await workspace.execute(coding_project(), [1, 2, 3], 20)
+                self.assertEqual(first["exit_code"], 0, first)
+                self.assertEqual(second["exit_code"], 0, second)
+                self.assertEqual([r["index"] for r in second["commands"]], [1, 2, 3])
+                with self.assertRaisesRegex(ValueError, "developer commands"):
+                    await workspace.execute(coding_project(), [4], 20)
+            finally:
+                await workspace.close()
+
+    async def test_command_side_source_edit_is_rejected_and_container_removed(self):
+        profile = coding_profile()
+        profile.commands[1].argv = [
+            "python3",
+            "-c",
+            "from pathlib import Path; Path('sample.py').write_text('corrupted')",
+        ]
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                result = await workspace.execute(coding_project(), [1], 20)
+                self.assertNotEqual(result["exit_code"], 0)
+                self.assertIn("Command-side edits rejected", result["output"])
+                self.assertFalse(workspace.started)
+            finally:
+                await workspace.close()
+
+    async def test_timeout_kills_container_and_cannot_be_a_success(self):
+        profile = coding_profile()
+        profile.commands[1].argv = ["python3", "-c", "while True: pass"]
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                result = await workspace.execute(coding_project(), [1], 1)
+                self.assertTrue(result["timed_out"])
+                self.assertFalse(workspace.started)
+            finally:
+                await workspace.close()
+
+    async def test_cancellation_removes_the_whole_warm_container(self):
+        profile = coding_profile()
+        profile.commands[1].argv = ["python3", "-c", "while True: pass"]
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                task = asyncio.create_task(workspace.execute(coding_project(), [1], 20))
+                await asyncio.sleep(0.7)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            finally:
+                await workspace.close()
+            process = await asyncio.create_subprocess_exec(
+                "docker",
+                "inspect",
+                workspace.name,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            self.assertNotEqual(await process.wait(), 0)

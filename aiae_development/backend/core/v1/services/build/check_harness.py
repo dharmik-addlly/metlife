@@ -63,7 +63,7 @@ def main() -> None:
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             loader = unittest.TestLoader()
-            if probe and prefix == "aiae_verification":
+            if wanted and prefix == "aiae_verification":
                 loader.testNamePatterns = ["*." + name for name in wanted]
             suite.addTests(loader.loadTestsFromModule(module))
         return suite

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/test.js. Owner: package B6.
+/* AIAE Lead Management — data/test.js. Owner: package B6.
  * Test stage: scenario content (Japan hero + India library), the sys.test slice, checkpoint hooks, simulated jobs
  * (test.run, test.fix, test.evidence) and a small helper library (AIAE.testLib) shared with pages/test.js and pages/uat.js.
  * Data file rule: registration helpers only, no DOM. */
@@ -506,6 +506,7 @@
   });
 
   AIAE.defineStageView('test', function (sys) {
+    if (sys.gates.uatRelease && sys.gates.uatRelease.status === 'approved') return 'handover';
     var st = sys.test || {};
     if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.run')) return 'running';
     if (!st.runs || !st.runs.length) return 'running';
@@ -545,6 +546,7 @@
 
   /* ------------------------------------------------------------------ jobs */
   AIAE.defineJob('test.run', {
+    canStart: function () { return !!AIAE.preview; },
     agent: 'testing', title: 'Testing in the sandbox',
     steps: function (sys, c) {
       var leads = lib.leads(sys, c);
@@ -581,6 +583,7 @@
     }
   });
   AIAE.defineJob('test.fix', {
+    canStart: function () { return !!AIAE.preview; },
     agent: 'testing', title: 'Applying the fix and re-testing',
     steps: function (sys, c) {
       var iss = c.issue || {};
@@ -597,6 +600,7 @@
     complete: function (sys, c) { lib.applyFix(sys, c, Date.now()); }
   });
   AIAE.defineJob('test.final', {
+    canStart: function () { return !!AIAE.preview; },
     agent: 'testing', title: 'Final system testing',
     steps: function (sys, c) {
       var out = lib.finalKinds(sys, c).map(function (k) { return { id: 'f-' + k.id, label: k.label + ': ' + k.total + ' checks', detail: k.detail, ms: 900 }; });
@@ -606,6 +610,7 @@
     complete: function (sys, c) { lib.applyFinal(sys, c, Date.now()); lib.applyEvidence(sys, c, Date.now()); }
   });
   AIAE.defineJob('test.evidence', {
+    canStart: function () { return !!AIAE.preview; },
     agent: 'testing', title: 'Writing the evidence report',
     steps: function (sys, c) {
       return [

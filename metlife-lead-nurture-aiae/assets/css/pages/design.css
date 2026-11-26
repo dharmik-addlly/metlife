@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for design. Owner: package B4. Prefix p-design- (plus p-arch-* for the architecture
+/* AIAE Lead Management — page styles for design. Owner: package B4. Prefix p-design- (plus p-arch-* for the architecture
  * widget and p-thumb for SVG wireframes, both rendered only on this page). */
 @layer pages {
   body[data-page="design"] .p-design-gap { height: var(--sp-6); }
@@ -1403,8 +1403,8 @@
   .p-design-support-drawer .p-design-access-options { grid-auto-columns: 142px; }
 }
 .p-design-snapshot { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; color: var(--text-2); background: #f7f9fc; padding: 18px; border: 1px solid var(--border); border-radius: 7px; }
-dialog.c-sheet.p-design-history-sheet { width: min(900px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
-dialog.c-sheet.p-design-coverage-sheet { width: min(520px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
+dialog.c-sheet.p-design-history-sheet:not(.is-maximized) { width: min(900px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+dialog.c-sheet.p-design-coverage-sheet:not(.is-maximized) { width: min(520px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
 @media (max-width: 760px) {
   .p-design-review-rail__head { padding: 16px 18px; }
   .p-design-review-rail__head h3 { margin-bottom: 0; font-size: 18px; }
@@ -1590,3 +1590,54 @@ dialog.c-sheet.p-design-coverage-sheet { width: min(520px, calc(100vw - 24px)); 
   body[data-page="design"] .p-design-integrated .u-badge--medium { border-color:var(--ai-200); background:var(--ai-50); color:var(--ai-700); }
   body[data-page="design"] .p-design-integrated .u-badge--high { border-color:var(--success-200); background:var(--success-50); color:var(--success-700); }
 }
+
+/* Connected architecture diagrams with one version-level review action. */
+body[data-page="design"] .architecture-modern { display: grid; gap: 20px; min-width: 0; }
+body[data-page="design"] .architecture-modern-tabs { display: flex; gap: 6px; padding: 6px; width: fit-content; max-width: 100%; background: #e9eef6; border: 1px solid #dce3ef; border-radius: 12px; }
+body[data-page="design"] .architecture-modern-tabs button { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 11px 18px; border-radius: 8px; color: #596b85; font-size: 14px; font-weight: 600; }
+body[data-page="design"] .architecture-modern-tabs button[aria-pressed="true"] { color: #1559b0; background: white; box-shadow: 0 2px 5px rgb(20 45 80 / 8%); }
+body[data-page="design"] .architecture-modern-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+body[data-page="design"] .architecture-modern-workspace { overflow: hidden; min-width: 0; border: 1px solid #d5deec; border-radius: 16px; background: white; box-shadow: 0 4px 20px rgb(20 45 80 / 4%); }
+body[data-page="design"] .architecture-modern-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 23px 26px; }
+body[data-page="design"] .architecture-modern-heading h2 { margin: 0 0 6px; font-size: 21px; line-height: 1.3; letter-spacing: -.4px; }
+body[data-page="design"] .architecture-modern-heading p { margin: 0; font-size: 13px; color: var(--text-2); }
+body[data-page="design"] .architecture-modern-tools { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+body[data-page="design"] .architecture-modern-version { color: var(--text-2); font-size: 12px; }
+body[data-page="design"] .architecture-modern .p-design-canvas { --canvas-h: 770px; min-height: 0; border: 0; border-top: 1px solid #e1e7f0; border-radius: 0; background: #f9fbfe; }
+body[data-page="design"] .architecture-modern .p-arch-group { background: #f0f5fc; border: 1px solid #dfe7f3; border-radius: 14px; }
+body[data-page="design"] .architecture-modern .p-arch-group__label { left: 20px; top: 14px; color: #58708f; font-size: 13px; font-weight: 600; }
+body[data-page="design"] .architecture-modern .p-arch-node { padding: 18px; gap: 9px; background: white; border: 1px solid #cdd9eb; border-radius: 12px; box-shadow: 0 3px 9px rgb(34 66 108 / 5%); text-align: left; }
+body[data-page="design"] .architecture-modern .p-arch-node:hover { border-color: #6894d5; background: #fbfdff; box-shadow: 0 4px 12px rgb(34 66 108 / 9%); }
+body[data-page="design"] .architecture-modern .p-arch-node__head { align-items: center; gap: 10px; }
+body[data-page="design"] .architecture-modern .p-arch-node__icon { width: 30px; height: 30px; border-radius: 8px; color: #2461b5; background: #eaf1ff; }
+body[data-page="design"] .architecture-modern[data-kind="ai"] .p-arch-node__icon { color: #7051bf; background: #f1ebff; }
+body[data-page="design"] .architecture-modern[data-kind="infrastructure"] .p-arch-node__icon { color: #167a84; background: #e5f5f5; }
+body[data-page="design"] .architecture-modern .p-arch-node__title { font-size: 15px; line-height: 21px; font-weight: 600; }
+body[data-page="design"] .architecture-modern .p-arch-node__sub { font-size: 13px; line-height: 19px; white-space: normal; }
+body[data-page="design"] .architecture-modern .p-arch-node__foot:empty { display: none; }
+body[data-page="design"] .architecture-modern .d-edge__line { stroke: #7391b7; stroke-width: 1.7; }
+body[data-page="design"] .architecture-modern .d-edge__badge rect { fill: #f9fbfe; stroke: none; }
+body[data-page="design"] .architecture-modern .d-edge__badge text { font-size: 12px; fill: #526d91; }
+body[data-page="design"] .architecture-modern-approval { display: flex; justify-content: flex-end; gap: 12px; padding: 0 0 16px; }
+.architecture-component-detail section { padding: 18px 0; border-bottom: 1px solid var(--border); }
+.architecture-component-detail h3 { margin: 0 0 9px; font-size: 13px; color: var(--text-2); }
+.architecture-component-detail p, .architecture-component-detail ul { margin: 0; font-size: 14px; line-height: 1.8; }
+.architecture-component-detail ul { padding-left: 20px; }
+.architecture-component-detail li > span { display: block; color: var(--text-2); }
+@media (max-width: 800px) {
+ body[data-page="design"] .architecture-modern-tabs { width: 100%; gap: 4px; }
+ body[data-page="design"] .architecture-modern-tabs button { flex: 1; padding: 10px 6px; font-size: 12px; }
+ body[data-page="design"] .architecture-modern-tabs button > .c-icon { display: none; }
+ body[data-page="design"] .architecture-modern-heading { flex-direction: column; align-items: flex-start; padding: 18px; gap: 12px; }
+ body[data-page="design"] .architecture-modern-tools { width: 100%; justify-content: space-between; }
+ body[data-page="design"] .architecture-modern .p-design-canvas { --canvas-h: 690px; }
+}
+
+body[data-page="design"] .architecture-modern .p-arch-group__label { z-index: 1; background: #f0f5fc; padding: 0 4px; }
+
+body[data-page="design"] .architecture-modern[data-kind="ai"] .p-design-canvas { --canvas-h: 1120px; }
+body[data-page="design"] .architecture-modern .p-arch-node[data-node="ai-langgraph"] { background: #f7f2ff; border-color: #a38bd5; }
+body[data-page="design"] .architecture-modern .p-arch-node[data-node^="agent-"] .p-arch-node__icon { background: #eaf0ff; color: #3263b1; }
+
+body[data-page="design"] .architecture-modern .p-arch-node { padding: 16px; }
+body[data-page="design"] .architecture-modern .p-arch-node__foot { display: none; }

@@ -7,6 +7,7 @@ from pydantic import Field
 
 from model.api.v1.conversation import StrictRequest
 from model.api.v1.requirements import RequirementsDecisionRequest
+from utils.v1.constant import MAX_MESSAGE_BODY_LENGTH
 
 
 class StartBuildAction(StrictRequest):
@@ -15,6 +16,9 @@ class StartBuildAction(StrictRequest):
     action: Literal["start_build"]
     conversation_id: UUID | None = None
     view_key: str = Field(default="build", min_length=1, max_length=80)
+    comment: str | None = Field(
+        default=None, min_length=1, max_length=MAX_MESSAGE_BODY_LENGTH
+    )
 
 
 class DecideBuildAction(RequirementsDecisionRequest):
@@ -29,3 +33,6 @@ class ReviseBuildAction(StrictRequest):
 
     action: Literal["revise_build"]
     conversation_id: UUID
+    comment: str | None = Field(
+        default=None, min_length=1, max_length=MAX_MESSAGE_BODY_LENGTH
+    )

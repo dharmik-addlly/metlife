@@ -65,7 +65,10 @@ async def available(
     """Restrict live installation discovery to repositories explicitly authorized."""
     if value.auth_type == "pat":
         item, _ = await verified_repository(
-            client, value.repository_full_name, stored_token(value, client.settings)
+            client,
+            value.repository_full_name,
+            stored_token(value, client.settings),
+            allow_missing_development=True,
         )
         if (
             item["id"] != value.repository_id

@@ -19,7 +19,10 @@ from core.v1.services.build.schemas import (
     BuildDiagnosis,
     BuildProject,
     BuildReview,
+    GenerationFeedback,
     ModelCall,
+    VerificationRevision,
+    VerificationSuite,
 )
 
 
@@ -75,8 +78,29 @@ class BuildCheckpoint(BaseModel):
     checks: list[BuildCheck] = Field(default_factory=list)
     reviews: list[BuildReview] = Field(default_factory=list)
     diagnoses: list[BuildDiagnosis] = Field(default_factory=list)
+    verification: VerificationSuite | None = None
+    verification_revisions: list[VerificationRevision] = Field(default_factory=list)
     feedback: str = ""
     transient_retries: int = 0
     model_requests: list[ModelCall] = Field(default_factory=list)
+    generation_feedback: list[GenerationFeedback] = Field(default_factory=list)
     elapsed_ms: int = Field(default=0, ge=0)
     stage_timings_ms: dict[str, int] = Field(default_factory=dict)
+    coding_observations: list[dict[str, str | int | None]] = Field(default_factory=list)
+
+
+def recover_checkpoint(
+    current: Path, previous_executor: Path | None
+) -> BuildCheckpoint | None:
+    """Keep exact-input source across executor upgrades; require new execution."""
+    if current.is_file():
+        return BuildCheckpoint.model_validate_json(current.read_text())
+    if previous_executor is None or not previous_executor.is_file():
+        return None
+    state = BuildCheckpoint.model_validate_json(previous_executor.read_text())
+    state.phase = "coding"
+    state.feedback += (
+        "\nTrusted executor changed. Retain the edited source and diagnostics, "
+        "but rerun current developer and independent acceptance checks."
+    )
+    return state

@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — pages/approvals.js. Owner: package B1.
+/* AIAE Lead Management — pages/approvals.js. Owner: package B1.
  * S13 approvals inbox: Waiting for you · Waiting for others · Done (?tab=you|others|done), scoped to the signed-in region. */
 (function () {
   'use strict';
@@ -22,6 +22,7 @@
       var sys = ctx.state.systems[id];
       if (sys.workspaceId !== ctx.session.workspaceId) return;
       AIAE.GATE_ORDER.forEach(function (k, i) {
+        if (k==='repoBaseline' && AIAE.repositoryBaselineRequired===false) return;
         var g = sys.gates[k];
         if (g.status !== 'awaiting' && g.status !== 'ready') return;
         var c = ctx.lifecycle.canApprove(sys, k, ctx.user);

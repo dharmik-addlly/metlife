@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/documents.js. Owner: package B2.
+/* AIAE Lead Management — data/documents.js. Owner: package B2.
  * Sample source documents (fictional sample content only). Section ids are cited by facts in data/context.js.
  * Shape: {id, name, short, kind, bytes, market, sections:[{id, title, body}]}. Plain-text bodies ("- " = bullet). */
 (function () {
@@ -75,7 +75,7 @@
     {
       id: 'doc-in-brd', name: 'IN_Lead_Nurture_BRD_v0.9.docx', short: 'India BRD v0.9', kind: 'brd', bytes: 158720, market: 'IN',
       sections: [
-        { id: 's1', title: '1. Purpose', body: 'Use the lead management system to follow up with consented web and campaign leads using approved educational messages and pass ready leads to sales. Pilot in the India instance (PNB MetLife), times in IST.' },
+        { id: 's1', title: '1. Purpose', body: 'Manage consented web and campaign leads with approved educational messages and pass ready leads to sales. Pilot in the India instance (PNB MetLife), times in IST.' },
         { id: 's2', title: '2. Journeys', body: 'Seven proposed journeys: young professional, life event, senior customer, dormant revival, active buyer, face-to-face consultation, web-to-call.' },
         { id: 's3', title: '3. Handoff', body: 'Leads at a priority score of 80 go to the sales / consultation destination (to be confirmed in discovery).' }
       ]

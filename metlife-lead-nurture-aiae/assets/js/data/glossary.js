@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/glossary.js. Owner: package A1.
+/* AIAE Lead Management — data/glossary.js. Owner: package A1.
  * Plain-language glossary (domain glossaryPlainLanguage, reworded to the messaging rules). Shown from Help → Glossary. */
 (function () {
   'use strict';
@@ -7,7 +7,7 @@
 
   AIAE.defineGlossary([
     g('AIAE', 'AI-first Adaptive Engineering. MetLife’s workspace for creating, changing and monitoring lead management systems. AI agents do the groundwork; named people approve key delivery gates.', 'Basics'),
-    g('Lead Management System', 'An application that captures interested customers, checks they agreed to be contacted, follows up with helpful messages and passes ready ones to an advisor.', 'Basics'),
+    g('Lead management system', 'An application that captures interested customers, checks they agreed to be contacted, follows up with helpful messages and passes ready ones to an advisor.', 'Basics'),
     g('Lead', 'A person who has shown interest, for example by signing up for a newsletter or asking for a consultation.', 'Basics'),
     g('Workspace', 'A department’s area that groups its systems, documents and people within one region.', 'Basics'),
     g('Region / instance', 'Japan or India. Each has its own separate copy of AIAE, so data, rules and approvals never cross.', 'Basics'),
@@ -16,16 +16,16 @@
     g('Sample data', 'Made-up records used for building, testing and this demo. Nothing connects to MetLife systems or customers.', 'Basics'),
     g('Version', 'A numbered state of your system, such as Version 1. Approvals always apply to one version.', 'Basics'),
 
-    g('Consent', 'The customer’s permission to be contacted on a specific channel, such as email or SMS.', 'Lead Management System'),
-    g('Opt-out / do-not-contact', 'The customer has said stop, or is on a list of people who must not be contacted.', 'Lead Management System'),
-    g('Contact window (quiet hours)', 'The hours when contacting customers is allowed.', 'Lead Management System'),
-    g('Journey', 'The path a type of lead follows, for example young professional, life event or dormant revival.', 'Lead Management System'),
-    g('Segment', 'A group of leads that get the same messages and follow-ups.', 'Lead Management System'),
-    g('Priority score (rule-based)', 'A number showing how ready a lead is to talk to an advisor, worked out from agreed rules. Above the agreed threshold, the lead is handed off.', 'Lead Management System'),
-    g('Handoff', 'Passing a ready lead, with their history, to sales or an advisor.', 'Lead Management System'),
-    g('Dormant revival', 'Trying again with leads who have gone quiet for a long time.', 'Lead Management System'),
-    g('Web-to-call', 'A lead who asks online to be called back.', 'Lead Management System'),
-    g('Baseline', 'The results before a change, used for comparison.', 'Lead Management System'),
+    g('Consent', 'The customer’s permission to be contacted on a specific channel, such as email or SMS.', 'Lead management'),
+    g('Opt-out / do-not-contact', 'The customer has said stop, or is on a list of people who must not be contacted.', 'Lead management'),
+    g('Contact window (quiet hours)', 'The hours when contacting customers is allowed.', 'Lead management'),
+    g('Journey', 'The path a type of lead follows, for example young professional, life event or dormant revival.', 'Lead management'),
+    g('Segment', 'A group of leads that get the same messages and follow-ups.', 'Lead management'),
+    g('Priority score (rule-based)', 'A number showing how ready a lead is to talk to an advisor, worked out from agreed rules. Above the agreed threshold, the lead is handed off.', 'Lead management'),
+    g('Handoff', 'Passing a ready lead, with their history, to sales or an advisor.', 'Lead management'),
+    g('Dormant revival', 'Trying again with leads who have gone quiet for a long time.', 'Lead management'),
+    g('Web-to-call', 'A lead who asks online to be called back.', 'Lead management'),
+    g('Baseline', 'The results before a change, used for comparison.', 'Lead management'),
 
     g('Context package', 'The approved documents and data that describe what to build.', 'Building a system'),
     g('System memory', 'What AIAE remembers about your system: conversations, approved requirements and progress so far.', 'Building a system'),

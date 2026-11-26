@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — page styles for approvals. Owner: package B1. */
+/* AIAE Lead Management — page styles for approvals. Owner: package B1. */
 @layer pages {
   body[data-page="approvals"] .p-approvals-body { display: flex; flex-direction: column; gap: var(--sp-5); margin-top: var(--sp-4); }
   body[data-page="approvals"] .p-approvals-empty { align-items: flex-start; min-height: 0; padding: var(--sp-8) 0; text-align: left; }

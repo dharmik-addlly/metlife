@@ -37,8 +37,8 @@ class GitHubClient:
         """Receive validated server settings and an injectable HTTP transport."""
         self.settings, self.http = settings, http
 
-    async def request(self, method: str, path: str, token: str, **kwargs: Any) -> dict:
-        """Call a fixed GitHub API origin and return only JSON objects."""
+    async def request(self, method: str, path: str, token: str, **kwargs: Any) -> Any:
+        """Call a fixed origin and enforce the declared JSON response type."""
         if not path.startswith("/") or path.startswith("//") or "://" in path:
             raise ValueError("GitHub API path must be relative.")
         return await self._json(
@@ -52,7 +52,9 @@ class GitHubClient:
             **kwargs,
         )
 
-    async def _json(self, method: str, url: str, **kwargs: Any) -> dict:
+    async def _json(
+        self, method: str, url: str, *, expected_type: type = dict, **kwargs: Any
+    ) -> Any:
         """Translate errors without logging response text, URLs or token values."""
         try:
             response = await self.http.request(
@@ -70,7 +72,10 @@ class GitHubClient:
             if response.status_code >= 400 or response.is_redirect:
                 raise GitHubUnavailableError()
             value = response.json()
-            if not isinstance(value, dict):
+            if not isinstance(value, expected_type) or (
+                isinstance(value, list)
+                and any(not isinstance(item, dict) for item in value)
+            ):
                 raise GitHubUnavailableError()
             return value
         except (httpx.HTTPError, ValueError) as exc:
@@ -116,10 +121,18 @@ class GitHubClient:
         return value
 
     async def installation_token(
-        self, installation_id: int, repository_id: int | None = None
+        self,
+        installation_id: int,
+        repository_id: int | None = None,
+        *,
+        write: bool = False,
     ) -> str:
-        """Mint a read-only discovery token, optionally restricted to one repository."""
+        """Mint discovery access or explicit single-repository delivery access."""
         body = {"permissions": {"metadata": "read", "contents": "read"}}
+        if write:
+            if repository_id is None:
+                raise ValueError("Write tokens require one bound repository.")
+            body["permissions"].update(contents="write", pull_requests="write")
         if repository_id is not None:
             body["repository_ids"] = [repository_id]
         result = await self.request(

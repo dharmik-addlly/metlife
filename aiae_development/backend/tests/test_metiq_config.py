@@ -16,8 +16,10 @@ class GeminiConfigTests(unittest.TestCase):
         self.assertIsNone(config.GOOGLE_CLOUD_PROJECT)
         self.assertEqual(config.GOOGLE_CLOUD_LOCATION, "global")
         self.assertIsNone(config.GOOGLE_APPLICATION_CREDENTIALS)
-        self.assertEqual(config.GEMINI_MODEL, "gemini-3.5-flash-lite")
+        self.assertEqual(config.GEMINI_MODEL, "gemini-3.6-flash")
         self.assertIsNone(config.GEMINI_REVIEW_MODEL)
+        self.assertIsNone(config.GEMINI_BUILD_MODEL)
+        self.assertEqual(config.GEMINI_BUILD_MAX_OUTPUT_TOKENS, 65536)
         self.assertEqual(config.GEMINI_MAX_OUTPUT_TOKENS, 4096)
         self.assertNotIn(
             "GEMINI_REQUIREMENTS_MAX_OUTPUT_TOKENS", type(config).model_fields
@@ -37,14 +39,14 @@ class GeminiConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             config.GEMINI_UNDERSTANDING_PROMPT_VERSION,
-            "understanding-v10",
+            "understanding-v11",
         )
         self.assertEqual(
             config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
-            "context-package-v9",
+            "context-package-v10",
         )
-        self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v11")
-        self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v10")
+        self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v12")
+        self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v12")
         self.assertEqual(config.GEMINI_HISTORY_MESSAGE_LIMIT, 40)
         self.assertEqual(config.GEMINI_MAX_SOURCE_ARTIFACTS, 20)
         self.assertEqual(config.GEMINI_MAX_SOURCE_CHARACTERS, 300_000)

@@ -159,7 +159,7 @@ class CodeRun(Base):
         CheckConstraint(
             "state IN ('created','context_ready','planning','awaiting_plan_approval',"
             "'workspace_ready','coding','edits_ready','integrating','local_build',"
-            "'repair_ready','repairing','review_ready','reviewing',"
+            "'repair_ready','repairing','review_ready','reviewing','needs_context',"
             "'awaiting_review_approval','awaiting_pr_ci','ready_for_pr_ci',"
             "'ready_for_sit','blocked','paused','stuck','failed','cancelled','completed')",
             name="ck_code_runs_state",

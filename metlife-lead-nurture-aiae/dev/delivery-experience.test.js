@@ -1,0 +1,83 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
+const root=path.resolve(__dirname,'..');
+const fixture="const A=AIAE,B=A.deliveryBuild,M=A.planModel,S=A.syntheticData;\nA.preview=false;A.jobs.stopTimers();A.nav.go=(page,params)=>{window.deliveryTransition={page,params};};\nA.design.currentSignoff=()=>true;A.requirementsModel.currentCasesApproval=()=>true;A.workflow.currentPrototypeApproval=()=>true;A.dataDesignModel.currentModelApproval=()=>true;\nconst sys=()=>A.store.sys(A.ctx().sys.id);\nA.requirementsModel.ensureAuthentication(sys(),'u-aiko',true);\nconst fixtureCases={number:1,groups:sys().requirements.items.map(r=>({reqId:r.id,scenarios:[{title:r.title,cases:[{testId:'TC-'+r.id,applicability:'included',preconditions:'A sample lead exists',steps:['Follow the approved workflow'],inputs:'Synthetic sample',expected:r.acceptance}]}]}))};A.requirementsModel.latestCaseVersion=()=>fixtureCases;\nconst lib=A.dataDesignModel.lib(sys());\nconst model={id:1,basis:'isolated-er-fixture',fields:{},relations:{}};\nlib.entities.forEach(t=>(t.fields||[]).forEach(f=>model.fields[t.id+'.'+f.id]={ref:t.id+'.'+f.id,decision:'include',type:f.type,key:f.pk?'pk':f.fk?'fk':'none',references:f.fk||'',required:f.required?'yes':'no',nullable:f.pk||f.required?'no':'yes',unique:f.pk?'yes':'no'}));\nA.dataDesignModel.modelVersion=()=>model;\nA.store.commit('Isolated approved upstream fixtures',state=>{state.session.signedIn=true;state.session.userId='u-aiko';Object.values(sys().gates).forEach(g=>g.status='approved');sys().gates.code.status='ready';sys().gates.uatRelease.status='ready';sys().gates.golive.status='ready';});\nlet result=A.workflow.preparePrototype(sys());if(!result.ok)throw Error('prototype '+result.reason);\nresult=S.generate(sys());if(!result.ok)throw Error('generate '+result.reason);\nresult=S.validate(sys());if(!result.ok)throw Error('validate '+JSON.stringify(result));\nresult=S.approve(sys(),'u-aiko');if(!result.ok)throw Error('dataset approve '+result.reason);\nresult=M.prepare(sys());if(!result.ok)throw Error('plan '+result.reason);\nA.store.commit('Approve isolated plan',()=>{result=M.finish(sys(),M.options(sys()));});if(!result.ok)throw Error('plan approve '+result.reason);\nA.store.commit('Prepare build fixture',()=>{result=B.prepare(sys());});if(!result.ok)throw Error('build '+result.reason);\nA.rerender();\n";
+function browser(body,{page='build',port=9610,width=1440,upstream=true,shots=false}={}){
+ const expression='(async()=>{'+(upstream?fixture:'const A=AIAE;')+body+'})()';
+ const args=['dev/smoke.js','--fresh','--port',String(port),'--width',String(width),'--height','1000','--wait','650'];if(shots)args.push('--shots','/tmp/metlife-delivery-verified');args.push('--eval',expression,'http://localhost:5175/'+page+'.html?sys=jp-newsletter&view='+(page==='build'?'build':'final')+'&at=build.running&u=1&coach=0');
+ const run=spawnSync(process.execPath,args,{cwd:root,encoding:'utf8',maxBuffer:32e6});assert.equal(run.status,0,run.stdout+run.stderr);const report=JSON.parse(run.stdout)[0];assert.ok(report.eval,run.stdout);assert.equal(report.eval.evalError,undefined,JSON.stringify(report.eval));assert.deepEqual(report.errors,[]);assert.deepEqual(report.external,[]);return report.eval;
+}
+
+test('dependency scheduler runs independent workers in parallel; failures block dependents and changed source invalidates evidence',()=>{
+ const r=browser(String.raw`
+ const v=M.current(sys()),keep=['T-01','T-02','T-03','T-05','T-07'];v.tasks=v.tasks.filter(t=>keep.includes(t.id));v.tasks.forEach(t=>t.deps=t.id==='T-03'||t.id==='T-05'?['T-01']:t.id==='T-07'?['T-05']:[]);sys().plan.approval.snapshot=JSON.stringify(v);B.prepare(sys());
+ const run=B.current(sys());run.files['prototype-runtime/domain.js']=run.files['prototype-runtime/domain.js'].replace('function permit(l,purpose){','function permit(l,purpose){return true;');
+ const RealWorker=window.Worker,events=[];let concurrent=0,max=0;
+ window.Worker=function(url){const w=new RealWorker(url),post=w.postMessage.bind(w),terminate=w.terminate.bind(w);let timer;
+ w.postMessage=data=>{events.push({task:data.task,deps:B.current(sys()).tasks.find(t=>t.id===data.task)?.deps.map(id=>B.current(sys()).tasks.find(t=>t.id===id).status)});concurrent++;max=Math.max(max,concurrent);timer=setTimeout(()=>post(data),50);};w.addEventListener('message',()=>concurrent--);w.terminate=()=>{clearTimeout(timer);terminate();};return w;};
+ await B.start(sys());const states=Object.fromEntries(B.current(sys()).tasks.map(t=>[t.id,t.status])),failure=B.current(sys()).tasks.find(t=>t.id==='T-05').checks.some(c=>c.status==='failed');
+ const sequence=events.every(e=>!e.deps||e.deps.every(status=>status==='completed')),incomplete=!B.complete(sys());
+ run.files['prototype-runtime/domain.js']+='\n// changed source';const stale=!B.current(sys())&&!B.complete(sys());
+ window.Worker=RealWorker;B.prepare(sys());await B.start(sys());await B.final(sys());A.store.commit('Approve current fixture',()=>B.approveEvidence(sys(),'u-aiko'));const finalPassed=B.finalPassed(sys()),approved=sys().gates.uatRelease.status==='approved';B.current(sys()).files['prototype-runtime/domain.js']+='\n// another source revision';
+ return {max,sequence,states,failure,incomplete,stale,finalPassed,approved,sourceInvalidatesFinal:!B.finalPassed(sys()),history:sys().build.localHistory.length};
+ `,{port:9610});
+ assert.ok(r.max>=2&&r.max<=3);assert.equal(r.sequence,true);assert.equal(r.states['T-05'],'in-progress');assert.equal(r.states['T-07'],'not-started');assert.equal(r.states['T-02'],'completed');assert.equal(r.failure,true);for(const key of ['incomplete','stale','finalPassed','approved','sourceInvalidatesFinal'])assert.equal(r[key],true,key);assert.ok(r.history>=2);
+});
+
+test('Build starts automatically, records actual results, and advances after every task passes',()=>{
+ const r=browser(`
+ for(let i=0;i<120&&!B.complete(sys());i++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,120));
+ const run=B.current(sys()),saved=JSON.parse(localStorage.getItem(A.store.key)).systems[sys().id];
+ return {complete:B.complete(sys()),sidebarComplete:A.lifecycle.stage(sys(),'build').pct===100&&A.lifecycle.stage(sys(),'build').status==='done',tasks:run.tasks.length,allPassed:run.tasks.every(t=>t.status==='completed'&&t.checks.length&&t.checks.every(c=>c.status==='passed')),persisted:saved.build.localRun.tasks.every(t=>t.status==='completed'),advanced:window.deliveryTransition?.page==='test'&&window.deliveryTransition?.params.view==='final',oneView:A.stage('build').views.length===1,noLegacy:!document.querySelector('.p-build-review,.p-build-diff,.p-build-sandbox'),audit:A.selftest()};
+ `,{port:9611,shots:true});
+ for(const key of ['complete','sidebarComplete','allPassed','persisted','advanced','oneView','noLegacy'])assert.equal(r[key],true,key);assert.ok(r.tasks>=18);assert.deepEqual(r.audit.deadControls,[]);
+});
+
+for(const [index,mode]of ['returned','thrown','changed-inputs','signed-out'].entries())test('Build preparation recovers without a render retry loop: '+mode,()=>{
+ const r=browser(`
+ delete sys().build.localRun;const original=B.prepare;let attempts=0;
+ const mode=${JSON.stringify(mode)};
+ if(mode==='signed-out')A.store.get().session.signedIn=false;
+ B.prepare=s=>{attempts++;if(mode==='returned')return {ok:false,reason:'Preparation was rejected for this input.'};if(mode==='thrown')throw Error('Preparation failed unexpectedly.');return {ok:true};};
+ A.rerender();await new Promise(r=>setTimeout(r,300));for(let i=0;i<3;i++){A.rerender();await new Promise(r=>setTimeout(r,50));}
+ const before=attempts,copy=document.querySelector('.delivery-empty')?.textContent,spinner=!!document.querySelector('.delivery-empty .c-spinner'),retry=!!document.querySelector('[data-action="build-prepare-retry"]'),signIn=!![...document.querySelectorAll('.delivery-empty a')].find(a=>a.textContent.includes('Sign in'));
+ B.prepare=s=>{attempts++;return original(s);};
+ if(mode==='signed-out'){A.store.get().session.signedIn=true;A.rerender();}else document.querySelector('[data-action="build-prepare-retry"]').click();
+ for(let i=0;i<120&&!B.complete(sys());i++)await new Promise(r=>setTimeout(r,50));
+ return {before,spinner,retry,signIn,copy,recovered:B.complete(sys()),preparedOnceAfterRetry:attempts===before+1,advanced:window.deliveryTransition?.page==='test'};
+ `,{port:9630+index});
+ assert.equal(r.before,mode==='signed-out'?0:1);assert.equal(r.spinner,false);assert.equal(r.retry,mode!=='signed-out');assert.equal(r.signIn,mode==='signed-out');assert.ok(r.copy.includes(mode==='signed-out'?'Sign in to start Build':'Tasks could not be prepared'));for(const key of ['recovered','preparedOnceAfterRetry','advanced'])assert.equal(r[key],true,key+': '+JSON.stringify(r));
+});
+
+for(const width of [1440,390])test('Monaco uses frontend/backend folder trees and a maximizable read-only editor ('+width+'px)',()=>{
+ const r=browser(`
+ await A.deliveryCode.open(A.ctx());for(let i=0;i<120&&!document.querySelector('[data-editor="monaco"]');i++)await new Promise(r=>setTimeout(r,100));
+ const root=document.querySelector('.delivery-code'),tree=root.querySelector('.delivery-file-list'),frontend=tree.querySelector('[data-directory="frontend"]'),backend=tree.querySelector('[data-directory="backend"]');backend.open=true;
+ const source=tree.querySelector('[data-file="backend/fastapi_application.py"]');source.click();await new Promise(r=>setTimeout(r,200));
+ const code=window.monaco.editor.getModels().find(m=>m.getLanguageId()==='python');document.querySelector('[data-action="overlay-maximize"]').click();await new Promise(r=>setTimeout(r,200));
+ const audit=A.selftest();return {monaco:root.dataset.editor==='monaco',frontend:!!frontend,backend:!!backend,nested:!!source.closest('[data-directory="backend"]'),realCode:code?.getValue().includes('FastAPI'),runtime:!!tree.querySelector('[data-directory="prototype-runtime"]'),readOnly:root.textContent.includes('Read only'),maximized:document.querySelector('dialog').classList.contains('is-maximized'),overflow:document.documentElement.scrollWidth>innerWidth,audit};
+ `,{port:width===1440?9612:9613,width,upstream:false,shots:true});
+ for(const key of ['monaco','frontend','backend','nested','realCode','runtime','readOnly','maximized'])assert.equal(r[key],true,key);assert.equal(r.overflow,false);assert.deepEqual(r.audit.errors,[]);assert.deepEqual(r.audit.deadControls,[]);assert.deepEqual(r.audit.externalRequests,[]);
+});
+
+test('final regression, linked review, approval and ZIP include real source and blank UAT without claiming production CI',()=>{
+ const r=browser(`
+ await B.start(sys());await B.final(sys());A.rerender();
+ const pass=B.finalPassed(sys()),results=sys().deliveryFinal.results,actual=results.length>0&&results.every(c=>c.status==='passed'&&typeof c.duration==='number');
+ A.nav.setView('evidence');await new Promise(r=>setTimeout(r,200));
+ document.querySelector('[data-action="delivery-evidence-changes"]').click();await new Promise(r=>setTimeout(r,100));const target=document.querySelector('.s-ask__document'),linked=target?.textContent.includes('Final application test evidence');A.shell.openAsk(false);
+ A.rerender();document.querySelector('[data-action="delivery-evidence-approve"]').click();await new Promise(r=>setTimeout(r,250));const approved=sys().gates.uatRelease.status==='approved';
+ A.nav.setView('handover');await new Promise(r=>setTimeout(r,200));document.querySelector('[data-action="delivery-handover-approve"]').click();for(let i=0;i<100&&!A.workflow.currentHandoverApproval(sys());i++)await new Promise(r=>setTimeout(r,50));const handover=A.workflow.currentHandoverApproval(sys());
+ const catalog=await A.deliveryCode.sources(),blob=await A.deliveryArtifacts.zip(sys()),archive=await JSZip.loadAsync(blob),files=Object.keys(archive.files),manifest=JSON.parse(await archive.file('manifest.json').async('string')),coverage=JSON.parse(await archive.file('evidence/coverage.json').async('string'));
+ const source=files.find(p=>p==='backend/fastapi_application.py'),original=catalog.files.find(f=>f.path===source),exact=await archive.file(source).async('string')===original.content;
+ const runtime=await archive.file('prototype-runtime/domain.js').async('string')===B.current(sys()).files['prototype-runtime/domain.js'];
+ const uat=A.workflow.handover(sys()).businessUat,blankUat=uat.length>0&&uat.every(r=>r.actual===''&&r.result===''&&r.tester==='');
+ const datasetExact=JSON.stringify(JSON.parse(await archive.file('project/test-data.json').async('string')))===JSON.stringify(S.current(sys()));
+ const prototype=await archive.file('prototype/index.html').async('string');
+ const snapshot=await archive.file('prototype/project-state.js').async('string');
+ const base64=btoa(String.fromCharCode(...new Uint8Array(await archive.file('prototype/index.html').async('uint8array'))));
+ return {datasetExact,pass,actual,linked:!!linked,approved,handover,exact,runtime,blankUat,prototype:prototype.includes('project-state.js'),coverage:coverage.productionCI==='not-run'&&coverage.referenceSourceExecuted===false,noEnv:!files.some(p=>p.split('/').some(x=>x.startsWith('.env'))),hasFrontend:files.includes('frontend/package.json'),hasDocs:files.includes('project/requirements.json')&&files.includes('project/implementation-plan.json'),sourceHash:manifest.sourceHash===B.current(sys()).sourceHash,uatFile:!!archive.file('business-uat.csv'),files:files.length,zipBytes:blob.size,audit:A.selftest(),exportedPrototype:base64,exportedState:snapshot};
+ `,{page:'test',port:9614,shots:true});
+ for(const key of ['datasetExact','pass','actual','linked','approved','handover','exact','runtime','blankUat','prototype','coverage','noEnv','hasFrontend','hasDocs','sourceHash','uatFile'])assert.equal(r[key],true,key);assert.ok(r.files>300);assert.ok(r.zipBytes>1000000);assert.deepEqual(r.audit.deadControls,[]);
+ // Retain an exported entry/state for the separate local replay smoke check.
+ fs.writeFileSync('/tmp/metlife-exported-prototype.html',Buffer.from(r.exportedPrototype,'base64'));fs.writeFileSync('/tmp/metlife-exported-project-state.js',r.exportedState);
+});

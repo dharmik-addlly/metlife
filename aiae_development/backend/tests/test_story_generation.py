@@ -3,6 +3,7 @@
 import re
 import unittest
 from dataclasses import replace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIRequest
@@ -16,6 +17,7 @@ from core.v1.services.requirements.story_generation import (
     PlannedStory,
     StoryPlan,
     generate_cases,
+    generate_chunk,
     generate_stories,
     repair_baseline,
 )
@@ -94,6 +96,22 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             "v1",
             None,
             "medium",
+        )
+
+    async def test_malformed_chunk_retries_only_that_bounded_request(self):
+        provider = AsyncMock()
+        good = requirements_result(uuid4())
+        provider.generate.side_effect = [
+            ProviderUnavailableError("provider_invalid_response"),
+            good,
+        ]
+        result = await generate_chunk(provider, self.request())
+        self.assertEqual(result, good)
+        self.assertEqual(provider.generate.await_count, 2)
+        for call in provider.generate.await_args_list:
+            self.assertEqual(call.args[0].max_output_tokens, 16384)
+        self.assertIn(
+            "assigned chunk", provider.generate.call_args.args[0].messages[-1].text
         )
 
     async def test_every_planned_story_is_expanded(self):

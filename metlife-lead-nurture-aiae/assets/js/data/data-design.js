@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — data/data-design.js. Owner: package B3.
+/* AIAE Lead Management — data/data-design.js. Owner: package B3.
  * Data stage (S16–S19): content libraries ('jp-newsletter' hero, 'in-common' India), the data slice (defineStageInit),
  * checkpoint hooks (data.sources, data.mapping, data.model, data.approved), jobs (data.match, data.revise) and
  * AIAE.dataDesignModel (pure helpers shared by the page, widgets, hooks and jobs; no DOM).
@@ -12,6 +12,7 @@
  *   modelContracts:{versions:[],currentId,reviews:[]} } */
 (function () {
   'use strict';
+  function dataReviewer(sys) { var roles = sys.approvers || {}; return sys.stageApprovers && sys.stageApprovers.data || roles.dataOwner; }
   var AIAE = window.AIAE;
   var U = AIAE.util;
   function cite(docId, label) { return { docId: docId, label: label }; }
@@ -182,7 +183,7 @@
     ],
     complianceNote: 'Sample references. Confirm each item with Compliance (Emi Nakamura) before release.',
     flow: {
-      lanes: [{ id: 'src', label: 'Sources' }, { id: 'sys', label: 'Lead Management System' }, { id: 'dst', label: 'Destinations' }],
+      lanes: [{ id: 'src', label: 'Sources' }, { id: 'sys', label: 'Lead management system' }, { id: 'dst', label: 'Destinations' }],
       stages: {
         capture: {
           cards: [
@@ -212,7 +213,7 @@
         },
         nurture: {
           cards: [
-            { lane: 'sys', title: 'Send email from the lead management system', body: 'Up to 3 follow-ups · quiet hours 21:00–08:00 JST (proposed)', req: ['REQ-04', 'REQ-07'] },
+            { lane: 'sys', title: 'Send lead management email', body: 'Up to 3 follow-ups · quiet hours 21:00–08:00 JST (proposed)', req: ['REQ-04', 'REQ-07'] },
             { lane: 'dst', title: 'Adobe Campaign', body: 'Sends the emails · sample data only', tone: 'system' },
             { lane: 'dst', title: 'LINE and SMS', body: 'Future channels for Japan', tone: 'future' }
           ],
@@ -408,7 +409,7 @@
     ],
     complianceNote: 'Sample references. Confirm each item with Compliance (Sanjay Kulkarni) before the pilot.',
     flow: {
-      lanes: [{ id: 'src', label: 'Sources' }, { id: 'sys', label: 'Lead Management System' }, { id: 'dst', label: 'Destinations' }],
+      lanes: [{ id: 'src', label: 'Sources' }, { id: 'sys', label: 'Lead management system' }, { id: 'dst', label: 'Destinations' }],
       stages: {
         capture: {
           cards: [{ lane: 'src', title: 'Web / campaign lead forms', body: 'Form submissions', tone: 'data' }, { lane: 'sys', title: 'Capture the lead', body: 'Phone normalised to E.164 (+91)', req: ['REQ-01'] }],
@@ -477,8 +478,9 @@
     if (!Array.isArray(sys.data.extra)) sys.data.extra = [];
     return sys.data;
   }
-  function sourceList(sys) { return (lib(sys).sources || []).concat((sys.data && sys.data.added) || []); }
-  function sourceDef(sys, id) { return sourceList(sys).filter(function (s) { return s.id === id; })[0] || null; }
+  function allSources(sys) { return (lib(sys).sources || []).concat((sys.data && sys.data.added) || []); }
+  function sourceList(sys) { var ids=sys.data && sys.data.selectedSourceIds;return allSources(sys).filter(function(src){return !Array.isArray(ids)||ids.indexOf(src.id)!==-1;}); }
+  function sourceDef(sys, id) { return allSources(sys).filter(function (s) { return s.id === id; })[0] || null; }
   function approvedInput(sys, src) {
     var RM = AIAE.requirementsModel, list = RM && RM.sourceChoices ? RM.sourceChoices(sys) : [];
     return list.filter(function (s) { return src && src.cite && s.docId && s.docId === src.cite.docId; })[0] || null;
@@ -495,7 +497,7 @@
       ownerId:null, permittedUse:null, permissionNote:'', provenance:src.added ? 'manual description' : 'documented reference', fields:src.added ? [] : documentedFields(sys,src),
       preview:[], file:null, pending:null, review:null, history:[] };
   }
-  function knownActor(sys, id) { var p = id && AIAE.person(id), roles = p && p.roles && p.roles[sys.workspaceId] || []; return !!(p && roles.length && !(roles.length === 1 && roles[0] === 'viewer')); }
+  function knownActor(sys, id) { var p = id && AIAE.person(id), roles = p && p.roles && p.roles[sys.workspaceId] || []; return !!(p && (AIAE.prototypeApprovalsOpen || roles.length && !(roles.length === 1 && roles[0] === 'viewer'))); }
   function validFields(fields, complete) {
     if (!Array.isArray(fields) || !fields.length) return false;
     var names = {};
@@ -533,21 +535,23 @@
       if (!choice || !choice.eligible) out.push('Linked Context source is held or no longer permitted.');
       else if (rec.sourceVersion && choice.version && rec.sourceVersion!==choice.version) out.push('Linked source version changed; review this record again.');
     }
+    if (rec.file && rec.permittedUse !== 'synthetic-sample') out.push('Supplied local files require explicit permitted synthetic or non-production use.');
+    if (!AIAE.prototypeApprovalsOpen) {
     if (!rec.ownerId || !knownActor(sys,rec.ownerId)) out.push('Record a known project owner.');
     if ((rec.permittedUse !== 'contract-only' && rec.permittedUse !== 'synthetic-sample') || typeof rec.permissionNote !== 'string' || !rec.permissionNote.trim()) out.push('Record permitted use and its basis.');
-    if (rec.file && rec.permittedUse !== 'synthetic-sample') out.push('Supplied local files require explicit permitted synthetic or non-production use.');
     if (!validFields(rec.fields,true)) out.push('Record unique fields with name, type and meaning.');
     if (rec.file && rec.file.kind === 'received' && (!Array.isArray(rec.fields) || !rec.fields.length)) out.push('Workbook received; define its fields manually before review.');
     if (rec.provenance === 'documented reference' && !rec.sourceRef) out.push('Link the approved document source.');
     if ((!rec.sourceVersion || !rec.sourceRef) && (!rec.pending || !knownActor(sys,rec.pending.ownerId) || !rec.pending.action)) out.push('Record a pending owner and action for missing source metadata.');
+    }
     return out;
   }
   function currentSourceReview(sys,id) { var rec=sourceRecord(sys,id); return !!(rec && rec.projectId===sys.id && rec.review && rec.review.version===rec.version && knownActor(sys,rec.review.by) && rec.review.at && !sourceReasons(sys,id).length); }
-  function sourceReadiness(sys) {
+  function sourceReadiness(sys, beforeReview) {
     var out=[], RM=AIAE.requirementsModel;
     if (!AIAE.preview && (!RM || !RM.currentRequirementsApproval || !RM.currentRequirementsApproval(sys))) out.push('Approve the current Requirements before Data sources.');
     if (!sourceList(sys).length) out.push('Add at least one source record before mapping.');
-    sourceList(sys).forEach(function (src) { var reasons=sourceReasons(sys,src.id); reasons.forEach(function (reason) { out.push(src.name + ': ' + reason); }); if (!reasons.length && !currentSourceReview(sys,src.id)) out.push(src.name + ': review and confirm this version.'); });
+    sourceList(sys).forEach(function (src) { var reasons=sourceReasons(sys,src.id); reasons.forEach(function (reason) { out.push(src.name + ': ' + reason); }); if (!beforeReview && !reasons.length && !currentSourceReview(sys,src.id)) out.push(src.name + ': review and confirm this version.'); });
     return out;
   }
   function splitRef(ref) { var i = String(ref).indexOf('.'); return { node: String(ref).slice(0, i), field: String(ref).slice(i + 1) }; }
@@ -573,7 +577,7 @@
     var r=sys.requirements || {}, g=sys.gates || {};
     var rv=(r.versions || []).slice(-1)[0];
     function approval(key){var gate=g[key] || {};return {version:gate.version,status:gate.status,signoffs:gate.signoffs,approvedBy:gate.approvedBy,approvedAt:gate.approvedAt};}
-    return JSON.stringify({project:sys.id,requirements:[r.version,rv && rv.number,rv && rv.at],requirementsApproval:approval('requirements'),dataOwner:AIAE.model.stageApprovers(sys, 'data').dataOwner,
+    return JSON.stringify({project:sys.id,requirements:[r.version,rv && rv.number,rv && rv.at],requirementsApproval:approval('requirements'),dataOwner:dataReviewer(sys),
       sources:sourceList(sys).map(function(src){var rec=U.clone(sourceRecord(sys,src.id));delete rec.history;delete rec.preview;return rec;}),targets:lib(sys).entities,required:lib(sys).map.required,transforms:lib(sys).map.transforms});
   }
   function fieldId(name) { return 'field-' + encodeURIComponent(name).replace(/\./g,'%2E'); }
@@ -702,14 +706,21 @@
   }
   function currentMappingApproval(sys) {
     var v=mappingVersion(sys), store=sys.data && sys.data.mapping;
-    return !!(v && store && store.reviews.some(function(r){return r.version===v.id && r.projectId===sys.id && r.basis===v.basis && r.by===(AIAE.model.stageApprovers(sys, 'data').dataOwner) && knownActor(sys,r.by) && r.at;}) && !mappingReasons(sys).length);
+    if(!v||!store||v.basis!==mappingBasis(sys)||sourceReadiness(sys).length)return false;
+    return store.reviews.some(function(r){
+      if(r.version!==v.id||r.projectId!==sys.id||r.basis!==v.basis||!knownActor(sys,r.by)||!r.at)return false;
+      if(r.policy==='prototype')return !!(AIAE.prototypeApprovalsOpen&&JSON.stringify(r.snapshot)===JSON.stringify(v));
+      return !!((AIAE.prototypeApprovalsOpen&&AIAE.person(r.by)||r.by===dataReviewer(sys))&&!mappingReasons(sys).length);
+    });
   }
   function approveMapping(sys, opts) {
     var reason=mappingGuard(sys,opts);if(reason)return {ok:false,reason:reason};
-    if(opts.by!==(AIAE.model.stageApprovers(sys, 'data').dataOwner))return {ok:false,reason:'Only the configured Data Owner can approve this version.'};
-    var reasons=mappingReasons(sys);if(reasons.length)return {ok:false,reason:reasons[0]};
-    var v=mappingVersion(sys);mappingStore(sys).reviews.push({projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()});
-    artMapping(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:Date.now()});sync(sys);return {ok:true};
+    if(!AIAE.prototypeApprovalsOpen && opts.by!==(dataReviewer(sys)))return {ok:false,reason:'Only the configured Data Owner can approve this version.'};
+    var reasons=mappingReasons(sys);if(reasons.length&&!AIAE.prototypeApprovalsOpen)return {ok:false,reason:reasons[0]};
+    var v=mappingVersion(sys),review={projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()};
+    if(AIAE.prototypeApprovalsOpen){review.policy='prototype';review.snapshot=U.clone(v);review.unresolved=U.clone(reasons);}
+    mappingStore(sys).reviews.push(review);
+    artMapping(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:review.at});sync(sys);return {ok:true};
   }
 
   /* Page14: flow contracts describe intended local behavior; they never execute records. */
@@ -728,12 +739,18 @@
   }
   function flowLineage(sys) {
     var m=mappingVersion(sys);if(!m)return null;
-    return U.clone({mappingVersion:m.id,maps:m.maps,exclusions:m.exclusions,rules:m.rules,nodes:m.content.map.nodes,entities:m.content.entities,required:m.content.map.required});
+    var lineage=U.clone({mappingVersion:m.id,maps:m.maps,exclusions:m.exclusions,rules:m.rules,nodes:m.content.map.nodes,entities:m.content.entities,required:m.content.map.required});
+    var review=(mappingStore(sys).reviews||[]).find(function(r){return r.version===m.id&&r.policy==='prototype'&&JSON.stringify(r.snapshot)===JSON.stringify(m);});
+    if(review&&review.unresolved&&review.unresolved.length){
+      lineage.unresolved=U.clone(review.unresolved);
+      lineage.required.forEach(function(target){if(!lineage.rules[target.field]&&!lineage.maps.some(function(map){return map.to===target.field&&map.status==='confirmed';}))lineage.rules[target.field]={to:target.field,reviewed:false,contract:{failure:'No output until the missing mapping rule is resolved.',reference:'Unresolved prototype mapping review'}};});
+    }
+    return lineage;
   }
   function flowStageId(id) { return 'step-'+encodeURIComponent(id).replace(/[!'()*]/g,function(c){return '%'+c.charCodeAt(0).toString(16).toUpperCase();}); }
   function flowProposals(lineage) {
     if(!lineage)return [];
-    var held=Object.keys(lineage.rules), stages=lineage.maps.map(function(m){var con=m.contract||{};return {id:flowStageId(m.id),title:'Mapping to '+m.to,purpose:'',mappingIds:[m.id],holdTargets:[],inputTargets:[],outputTargets:held.length ? [] : [m.to],dependsOn:[],branches:[],mode:held.length ? 'hold' : 'process',constraints:'',ruleRefs:con.reference||'',failure:con.failure||'No output; preserve the approved mapping hold.',reason:'',ownerId:null,connection:'none',interfaceRef:'',authorizationRef:'',evidence:'',pendingOwner:'',pendingAction:'',reviewed:false};});
+    var held=Object.keys(lineage.rules),blocked=!!(lineage.unresolved&&lineage.unresolved.length), stages=lineage.maps.map(function(m){var con=m.contract||{};return {id:flowStageId(m.id),title:'Mapping to '+m.to,purpose:'',mappingIds:[m.id],holdTargets:[],inputTargets:[],outputTargets:blocked||held.length ? [] : [m.to],dependsOn:[],branches:[],mode:blocked||held.length ? 'hold' : 'process',constraints:'',ruleRefs:con.reference||'',failure:con.failure||'No output; preserve the approved mapping hold.',reason:'',ownerId:null,connection:'none',interfaceRef:'',authorizationRef:'',evidence:'',pendingOwner:'',pendingAction:'',reviewed:false};});
     held.forEach(function(ref){var rule=lineage.rules[ref],con=(rule&&rule.contract)||{};stages.push({id:flowStageId('hold-'+ref),title:'Hold '+ref,purpose:'',mappingIds:[],holdTargets:[ref],inputTargets:[ref],outputTargets:[],dependsOn:[],branches:[],mode:'hold',constraints:'No output; preserve the approved mapping hold.',ruleRefs:con.reference||'',failure:con.failure||'No output; preserve the approved mapping hold.',reason:'',ownerId:null,connection:'none',interfaceRef:'',authorizationRef:'',evidence:'',pendingOwner:'',pendingAction:'',reviewed:false});});
     return stages;
   }
@@ -823,10 +840,21 @@
     Object.keys(v.lineage.rules).forEach(function(ref){if(!v.stages.some(function(s){return s.mode==='hold' && s.holdTargets.indexOf(ref)>=0;}))out.push(ref+': retain an explicit no-output hold stage.');});
     var graph=flowGraphReason(v.stages);if(graph)out.push(graph);return out;
   }
-  function currentFlowApproval(sys) { var v=flowVersion(sys), store=sys.data && sys.data.flowContracts;return !!(v && store && !flowReasons(sys).length && store.reviews.some(function(r){return r.projectId===sys.id && r.version===v.id && r.basis===v.basis && r.by===(AIAE.model.stageApprovers(sys, 'data').dataOwner) && knownActor(sys,r.by) && r.at;})); }
+  function currentFlowApproval(sys) {
+    var v=flowVersion(sys),store=sys.data&&sys.data.flowContracts;
+    if(!v||!store||v.basis!==flowBasis(sys)||!currentMappingApproval(sys))return false;
+    return store.reviews.some(function(r){
+      if(r.projectId!==sys.id||r.version!==v.id||r.basis!==v.basis||!knownActor(sys,r.by)||!r.at)return false;
+      if(r.policy==='prototype')return !!(AIAE.prototypeApprovalsOpen&&JSON.stringify(r.snapshot)===JSON.stringify(v));
+      return !!((AIAE.prototypeApprovalsOpen||r.by===dataReviewer(sys))&&!flowReasons(sys).length);
+    });
+  }
   function approveFlow(sys,opts) {
-    var reason=flowGuard(sys,opts);if(reason)return {ok:false,reason:reason};if(opts.by!==(AIAE.model.stageApprovers(sys, 'data').dataOwner))return {ok:false,reason:'Only the configured Data Owner may approve this flow version.'};
-    var reasons=flowReasons(sys);if(reasons.length)return {ok:false,reason:reasons[0]};var v=flowVersion(sys);flowStore(sys).reviews.push({projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()});
+    var reason=flowGuard(sys,opts);if(reason)return {ok:false,reason:reason};if(!AIAE.prototypeApprovalsOpen && opts.by!==(dataReviewer(sys)))return {ok:false,reason:'Only the configured Data Owner may approve this flow version.'};
+    var reasons=flowReasons(sys);if(reasons.length&&!AIAE.prototypeApprovalsOpen)return {ok:false,reason:reasons[0]};
+    var v=flowVersion(sys),review={projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()};
+    if(AIAE.prototypeApprovalsOpen){review.policy='prototype';review.snapshot=U.clone(v);review.unresolved=U.clone(reasons);}
+    flowStore(sys).reviews.push(review);
     artFlow(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:Date.now()});sync(sys);return {ok:true};
   }
 
@@ -1099,13 +1127,20 @@
   }
   function currentModelApproval(sys) {
     var v=modelVersion(sys),store=sys.data&&sys.data.modelContracts;
-    return !!(v&&store&&!modelReasons(sys).length&&store.reviews.some(function(r){return r.projectId===sys.id&&r.version===v.id&&r.basis===v.basis&&r.by===(AIAE.model.stageApprovers(sys, 'data').dataOwner)&&knownActor(sys,r.by)&&r.at;}));
+    if(!v||!store||v.basis!==modelBasis(sys)||!currentFlowApproval(sys))return false;
+    return store.reviews.some(function(r){
+      if(r.projectId!==sys.id||r.version!==v.id||r.basis!==v.basis||!knownActor(sys,r.by)||!r.at)return false;
+      if(r.policy==='prototype')return !!(AIAE.prototypeApprovalsOpen&&JSON.stringify(r.snapshot)===JSON.stringify(v));
+      return !!((AIAE.prototypeApprovalsOpen||r.by===dataReviewer(sys))&&!modelReasons(sys).length);
+    });
   }
   function approveModel(sys,opts) {
     var reason=modelGuard(sys,opts);if(reason)return {ok:false,reason:reason};
-    if(opts.by!==(AIAE.model.stageApprovers(sys, 'data').dataOwner))return {ok:false,reason:'Only the configured Data Owner may approve this data model version.'};
-    var reasons=modelReasons(sys);if(reasons.length)return {ok:false,reason:reasons[0]};
-    var v=modelVersion(sys);modelStore(sys).reviews.push({projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()});
+    if(!AIAE.prototypeApprovalsOpen && opts.by!==(dataReviewer(sys)))return {ok:false,reason:'Only the configured Data Owner may approve this data model version.'};
+    var reasons=modelReasons(sys);if(reasons.length&&!AIAE.prototypeApprovalsOpen)return {ok:false,reason:reasons[0]};
+    var v=modelVersion(sys),review={projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()};
+    if(AIAE.prototypeApprovalsOpen){review.policy='prototype';review.snapshot=U.clone(v);review.unresolved=U.clone(reasons);}
+    modelStore(sys).reviews.push(review);
     artModel(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:Date.now()});sync(sys);return {ok:true};
   }
   /* The whole Data stage sign-off stays a separate human decision. It never approves the schema for someone else. */
@@ -1242,7 +1277,29 @@
     return {ok:true,review:s.sourceRecords[id].review};
   }
   function unconfirmSource(sys, id, opts) { var s=st(sys), rec=s.sourceRecords[id]; opts=opts || {}; if (!rec || !rec.review || opts.projectId!==sys.id || Number(opts.version)!==rec.version || !knownActor(sys,opts.by)) return false; rec.history=rec.history || []; rec.history.push({version:rec.version,review:U.clone(rec.review)}); rec.review=null; s.sources[id]={status:'found',at:Date.now()}; sync(sys); return true; }
-  function confirmAll() { return {ok:false,reasons:['Review each source individually.']}; }
+  function confirmAll(sys, opts) {
+    if (!AIAE.prototypeApprovalsOpen) return {ok:false,reasons:['Review each source individually.']};
+    opts=opts||{};
+    if (!sys || opts.projectId!==sys.id || opts.basis!==mappingBasis(sys)) return {ok:false,reasons:['The source list changed. Review the current version.']};
+    var ids=opts.sourceIds===undefined?sourceList(sys).map(function(src){return src.id;}):opts.sourceIds;
+    if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(function(id){return !sourceDef(sys,id);}))return {ok:false,reasons:['Select at least one source from this project.']};
+    var candidate=Object.assign({},sys,{data:Object.assign({},sys.data,{selectedSourceIds:ids})});
+    var reasons=sourceReadiness(candidate,true), RM=AIAE.requirementsModel;
+    if (!RM || !RM.currentRequirementsApproval || !RM.currentRequirementsApproval(sys)) reasons.push('Approve the current Requirements first.');
+    if (!knownActor(sys,opts.by)) reasons.push('Sign in to approve these sources.');
+    if (reasons.length) return {ok:false,reasons:reasons};
+    var sources=sourceList(candidate);
+    // Validate every record before recording the single review across the source list.
+    if (sources.some(function(src){return sourceRecord(sys,src.id).projectId!==sys.id;})) return {ok:false,reasons:['Review sources from this project only.']};
+    var at=Date.now();
+    st(sys).selectedSourceIds=ids.slice();
+    sources.forEach(function(src){confirmSource(sys,src.id,{projectId:sys.id,version:sourceRecord(sys,src.id).version,by:opts.by,at:at});});
+    var data=st(sys);
+    data.sourceApprovals=data.sourceApprovals||[];
+    var review={projectId:sys.id,number:data.sourceApprovals.length+1,by:opts.by,at:at,basis:mappingBasis(sys),selectedSourceIds:ids.slice(),sources:sources.map(function(src){return U.clone(sourceRecord(sys,src.id));})};
+    data.sourceApprovals.push(review);
+    return {ok:true,review:review};
+  }
   function addSource(sys, src) {
     if (!src || !knownActor(sys,src.by)) return null;
     var s = st(sys);
@@ -1324,7 +1381,7 @@
     requiredOpen: requiredOpen, counts: counts, sync: sync, accept: accept, acceptHigh: acceptHigh, remove: remove, restore: restore,
     changeTransform: changeTransform, resolveConflict: resolveConflict, connect: connect, markNotNeeded: markNotNeeded, undoNotNeeded: undoNotNeeded,
     decideRequired: decideRequired, undoRequired: undoRequired, confirmSource: confirmSource, unconfirmSource: unconfirmSource, confirmAll: confirmAll,
-    addSource: addSource, sourceList: sourceList, sourceRecord: sourceRecord, saveSource: saveSource, sourceReasons: sourceReasons, sourceReadiness: sourceReadiness, currentSourceReview: currentSourceReview,
+    addSource: addSource, allSources: allSources, sourceList: sourceList, sourceRecord: sourceRecord, saveSource: saveSource, sourceReasons: sourceReasons, sourceReadiness: sourceReadiness, currentSourceReview: currentSourceReview,
     setProtection: setProtection, provenance: provenance, refLabel: refLabel, href: href, artMapping: artMapping, artModel: artModel, artFlow: artFlow, approveDesign: approveDesign, reopenDesign: reopenDesign, designApproved: designApproved,
     completeMapping: completeMapping, TYPE_GROUP: TYPE_GROUP
   };
@@ -1335,14 +1392,14 @@
   AIAE.onCheckpoint('data.sources', function (sys) { st(sys); sync(sys); });
   AIAE.onCheckpoint('data.mapping', function (sys, content, market, t) {
     var s = st(sys);
-    var by = AIAE.model.stageApprovers(sys, 'data').dataOwner;
+    var by = dataReviewer(sys);
     (content.sources || []).forEach(function (x) { s.sources[x.id] = { status: 'confirmed', at: t, by: by }; });
     s.matched = true;
     artMapping(sys, { status: 'draft', at: t });
     sync(sys);
   });
   AIAE.onCheckpoint('data.model', function (sys, content, market, t) {
-    var owner = AIAE.model.stageApprovers(sys, 'data').dataOwner;
+    var owner = dataReviewer(sys);
     /* Reaching the ER diagram does not approve anything: each design keeps its own exact-version review. */
     if (currentMappingApproval(sys)) artMapping(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 2 * 60e3, at: t });
     if (currentFlowApproval(sys)) artFlow(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 60e3, at: t });
@@ -1352,9 +1409,9 @@
   AIAE.onCheckpoint('data.approved', function (sys, content, market, t) {
     var s = st(sys);
     completeMapping(sys, content, t);
-    mappings(sys, content).forEach(function (m) { if (m.status === 'suggested') setMap(sys, m.id, { status: 'confirmed', by: AIAE.model.stageApprovers(sys, 'data').dataOwner, at: t }); });
+    mappings(sys, content).forEach(function (m) { if (m.status === 'suggested') setMap(sys, m.id, { status: 'confirmed', by: dataReviewer(sys), at: t }); });
     var g = sys.gates.data || {};
-    var appr = { status: 'approved', approvedBy: g.approvedBy || (AIAE.model.stageApprovers(sys, 'data').dataOwner), approvedAt: g.approvedAt || t };
+    var appr = { status: 'approved', approvedBy: g.approvedBy || (dataReviewer(sys)), approvedAt: g.approvedAt || t };
     /* Each artifact is only marked approved when its own current, exact-version review exists. */
     if (currentMappingApproval(sys)) artMapping(sys, Object.assign({ at: t }, appr));
     if (currentFlowApproval(sys)) artFlow(sys, Object.assign({ at: t }, appr));
@@ -1396,8 +1453,9 @@
     complete: function (sys) {
       if(sourceReadiness(sys).length){sys.dataMatchingHold={at:Date.now(),reasons:sourceReadiness(sys)};return;}
       delete sys.dataMatchingHold;
-      // Existing versions are never replaced by an automatic job or retry.
-      if(!mappingVersion(sys))publishMapping(sys,mappingRefreshPreview(sys),null);
+      // Append a prototype refresh when inputs change; earlier snapshots remain untouched.
+      var current=mappingVersion(sys);
+      if(!current||AIAE.prototypeApprovalsOpen&&current.basis!==mappingBasis(sys))publishMapping(sys,mappingRefreshPreview(sys),null);
       sync(sys);
     }
   });
@@ -1410,7 +1468,7 @@
       {id:'lineage',label:'Listing source, rule and target bindings',ms:900,detail:'No remote service or record execution'},
       {id:'holds',label:'Preparing human review and no-output holds',ms:900,detail:'Reference stages remain proposals'}
     ];},
-    complete:function(sys){if(!currentMappingApproval(sys))return;if(!flowVersion(sys))publishFlow(sys,flowRefreshPreview(sys),null);sync(sys);}
+    complete:function(sys){if(!currentMappingApproval(sys))return;var current=flowVersion(sys);if(!current||AIAE.prototypeApprovalsOpen&&current.basis!==flowBasis(sys))publishFlow(sys,flowRefreshPreview(sys),null);sync(sys);}
   });
   AIAE.defineJob('data.model', {
     agent: 'schema', title: 'Preparing the Entity Relationship Diagram (ERD)',

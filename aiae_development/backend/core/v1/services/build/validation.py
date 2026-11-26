@@ -28,7 +28,26 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
 
-def source_contract(evidence: ApprovedEvidence) -> tuple[PlanningBundle, set[str]]:
+def open_build_decisions(evidence: ApprovedEvidence) -> set[str]:
+    """Collect notes without deciding which ones require business authority."""
+    sources = {
+        row.source.category: row.source.content
+        for row in (evidence, *evidence.additional)
+    }
+    plan = PlanningBundle.model_validate_json(sources["implementation_plan"]).plan
+    prototype = PrototypeBundle.model_validate_json(sources["html_prototype"]).plan
+    return set(
+        plan.open_decisions
+        + prototype.open_decisions
+        + [note for task in plan.tasks for note in task.open_decisions]
+        + [note for screen in prototype.screens for note in screen.open_decisions]
+    )
+
+
+def source_contract(
+    evidence: ApprovedEvidence,
+    resolved_decisions: set[str] = frozenset(),
+) -> tuple[PlanningBundle, set[str]]:
     """Require the exact same approved baseline in the plan and prototype."""
     rows = (evidence, *evidence.additional)
     sources = {r.source.category: r.source.content for r in rows}
@@ -48,13 +67,8 @@ def source_contract(evidence: ApprovedEvidence) -> tuple[PlanningBundle, set[str
         if expected != {i for i in actual if i[2] not in excluded}:
             raise ConflictError("Build inputs differ from the approved plan/prototype.")
     if (
-        plan.plan.open_decisions
-        or prototype.plan.open_decisions
-        or any(
-            t.readiness != "ready" or t.blockers or t.open_decisions
-            for t in plan.plan.tasks
-        )
-        or any(s.open_decisions for s in prototype.plan.screens)
+        open_build_decisions(evidence) - resolved_decisions
+        or any(t.readiness != "ready" or t.blockers for t in plan.plan.tasks)
         or any(c.disposition == "blocked" for c in prototype.plan.coverage)
     ):
         raise ConflictError("Resolve approved-plan/prototype blockers before Build.")
@@ -84,7 +98,7 @@ def validate_files(files: list[ProjectFile]) -> None:
     names = [f.path.casefold() for f in files]
     if (
         len(names) != len(set(names))
-        or sum(len(f.content.encode()) for f in files) > 750_000
+        or sum(len(f.content.encode()) for f in files) > 1_500_000
     ):
         raise ValueError("Duplicate paths or excessive project size.")
     if any(b.startswith(a + "/") for a in names for b in names):
@@ -188,8 +202,14 @@ def validate_suite(
                 ):
                     raise ValueError("An independent test has no assertion.")
                 methods.add(node.name)
-    if len(suite.cases) != len(cases) or {c.test_id for c in suite.cases} != cases:
+    all_cases = [*suite.cases, *suite.platform_cases]
+    if len(all_cases) != len(cases) or {c.test_id for c in all_cases} != cases:
         raise ValueError("Independent verification must cover every baseline case.")
+    allowed = set(profile.platform_verification_capabilities) if profile else set()
+    if any(c.capability not in allowed for c in suite.platform_cases):
+        raise ValueError(
+            "A platform case requires a provisioned controller capability."
+        )
     for case in suite.cases:
         if (
             case.test_name not in methods
@@ -222,6 +242,13 @@ def executor_identity() -> str:
         "profile_harness.py",
         "native_contract.py",
         "container_process.py",
+        "formatting.py",
+        "runtime_seeds.py",
+        "coding_harness.py",
+        "coding_workspace.py",
+        "coding_agent.py",
+        "coding_tools.py",
+        "coding_contracts.py",
     ):
         digest.update(name.encode() + b"\0" + (root / name).read_bytes())
     return digest.hexdigest()

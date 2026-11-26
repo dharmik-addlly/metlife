@@ -1,4 +1,4 @@
-/* AIAE Lead Nurturing — jobs.js. Owner: package A1.
+/* AIAE Lead Management — jobs.js. Owner: package A1.
  * Simulated AI agent jobs (design_implementation.md §5.1). Definitions come from AIAE.defineJob(key, def):
  *
  *   AIAE.defineJob('design.architecture', {

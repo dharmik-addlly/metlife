@@ -6,6 +6,7 @@ services remain provider independent.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -164,6 +165,16 @@ class GeminiAIProvider:
         return self._client
 
     async def generate(self, request: AIRequest) -> AIResult:
+        """Bound the complete request, including cache work and SDK wire retries."""
+        try:
+            async with asyncio.timeout(self._config.GEMINI_REQUEST_TIMEOUT_SECONDS):
+                return await self._generate(request)
+        except TimeoutError as error:
+            failure = ProviderUnavailableError("provider_unavailable")
+            failure.detail = "Model request exceeded its configured time budget."
+            raise failure from error
+
+    async def _generate(self, request: AIRequest) -> AIResult:
         """Generate, validate, and measure one governed Gemini request."""
         started_at = perf_counter()
         try:
@@ -172,10 +183,12 @@ class GeminiAIProvider:
             cache_name, prefix_count = await self._prompt_cache.get(
                 client, request, contents
             )
+            wire_schema = (
+                compact_schema(request.response_schema) or request.response_schema
+            )
 
             async def send(
                 cached_content: str | None,
-                schema: type[BaseModel] | dict | None = None,
             ) -> GeminiResponse:
                 """Send one request with an optional explicit evidence cache."""
                 return await client.aio.models.generate_content(
@@ -188,7 +201,7 @@ class GeminiAIProvider:
                         cached_content=cached_content,
                         max_output_tokens=request.max_output_tokens,
                         response_mime_type="application/json",
-                        response_schema=schema or request.response_schema,
+                        response_schema=wire_schema,
                         thinking_config=types.ThinkingConfig(
                             thinking_level=self._thinking_level(request.thinking_level)
                         ),
@@ -196,23 +209,12 @@ class GeminiAIProvider:
                 )
 
             try:
-                try:
-                    response = await send(cache_name)
-                except genai_errors.APIError as exc:
-                    if not cache_name or exc.code not in {400, 403, 404}:
-                        raise
-                    self._prompt_cache.invalidate(cache_name)
-                    response = await send(None)
+                response = await send(cache_name)
             except genai_errors.APIError as exc:
-                if exc.code != 400 or not (
-                    schema := compact_schema(request.response_schema)
-                ):
+                if not cache_name or exc.code not in {400, 403, 404}:
                     raise
-                logger.info(
-                    "Retrying Gemini with compact schema=%s",
-                    request.response_schema.__name__,
-                )
-                response = await send(None, schema)
+                self._prompt_cache.invalidate(cache_name)
+                response = await send(None)
             output = self._validate_output(response, request.response_schema)
         except (DefaultCredentialsError, RefreshError) as exc:
             self._raise_unavailable("provider_authentication", exc)
@@ -328,9 +330,24 @@ class GeminiAIProvider:
                     return schema.model_validate_json(raw_text)
                 except ValidationError as exc:
                     logger.warning(
-                        "Gemini structured response rejected schema=%s issues=%s",
+                        "Gemini structured response rejected schema=%s issues=%s "
+                        "finish_reasons=%s thoughts_tokens=%s output_tokens=%s",
                         schema.__name__,
                         [(error["loc"], error["type"]) for error in exc.errors()],
+                        [
+                            str(getattr(c, "finish_reason", None))
+                            for c in getattr(response, "candidates", None) or ()
+                        ],
+                        getattr(
+                            getattr(response, "usage_metadata", None),
+                            "thoughts_token_count",
+                            None,
+                        ),
+                        getattr(
+                            getattr(response, "usage_metadata", None),
+                            "candidates_token_count",
+                            None,
+                        ),
                     )
                     raise GeminiAIProvider._schema_error(schema, exc) from exc
             raise ProviderUnavailableError("provider_invalid_response")
@@ -357,7 +374,15 @@ class GeminiAIProvider:
             + " schema errors: "
             + json.dumps(
                 [
-                    {"path": item["loc"], "issue": item["type"]}
+                    {
+                        "path": item["loc"],
+                        "issue": item["type"],
+                        **(
+                            {"message": item["msg"]}
+                            if item["type"] == "json_invalid"
+                            else {}
+                        ),
+                    }
                     for item in cause.errors()
                 ]
             )

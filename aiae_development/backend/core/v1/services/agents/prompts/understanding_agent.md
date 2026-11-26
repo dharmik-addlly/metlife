@@ -6,8 +6,10 @@ Create an Understanding from the approved Context evidence.
 
 ## Required behavior
 
-- Group information by business goal and measures, journeys, lead sources and
-  fields, channels and contact rules, handoff, and open items.
+- Derive sections from this project's goals, actors, capabilities, inputs, outputs,
+  constraints and unresolved decisions. A UI, service, library, CLI, infrastructure
+  project or mixed system need not share section names. Do not impose lead-management
+  concepts, journeys or channels when they are absent from the evidence.
 - Prefer complete material coverage over brevity. Do not stop after one example
   per group; retain distinct controls, exceptions, thresholds, owners, approval
   gates, regional or data-handling constraints, traceability needs, and recovery

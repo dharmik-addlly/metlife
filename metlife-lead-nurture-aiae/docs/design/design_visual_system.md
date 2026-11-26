@@ -1,4 +1,4 @@
-# AIAE Lead Nurturing v2: visual design system and complex component spec
+# AIAE Lead Management v2: visual design system and complex component spec
 
 This spec is read-only. Nothing was created or changed. Brand hex values are close approximations of MetLife's palette and should be checked against the MetLife brand portal. All contrast ratios below were calculated (WCAG 2.x). The chart palette and the flow-stage colour ramp were run through the dataviz validator and passed.
 
@@ -174,7 +174,7 @@ Explorer drawer 300 opens between the sidebar and the content (left; collapsed b
 **App bar (48px, white, 1px bottom border n-200), left to right:**
 - Sidebar toggle (32px icon button).
 - MetLife logo, 20px tall. Placeholder SVG of the two-leaf mark plus wordmark, to be swapped for the official asset.
-- 1px divider, then "AIAE Lead Nurturing" 14/600.
+- 1px divider, then "AIAE Lead Management" 14/600.
 - Workspace switcher: a 32px button with a region monogram tile (20px, "JP"/"IN" 12/600) and "Japan · Digital Sales".
 - Search: 360px wide at ≥1440, 280 at 1280, 200 at 1024, icon only at 768. Shows a `Ctrl K` hint.
 - "Demo environment" badge: n-100 background, flask icon, 12/500. This is the only disclaimer in the app.
@@ -328,7 +328,7 @@ All components get a `:focus-visible` ring (`--ring`). Every disabled control ex
   - "Stop" ghost link.
   - Announces per finished file only.
 - *Complete ("What I found"):*
-  - Lead sentence, 16/24: "This is a newsletter-subscriber nurture system for Japan. It sends email through Adobe Campaign and hands consultation requests to advisors in Salesforce."
+  - Lead sentence, 16/24: "This is a newsletter-subscriber lead management system for Japan. It sends email through Adobe Campaign and hands consultation requests to advisors in Salesforce."
   - Fact groups in a 2-column grid when the column is ≥720 (else 1): Goal, Lead sources, Consent & contact, Journeys, Channels, Handoff.
   - Each group: 13/600 heading and up to 3 facts (14px), each with citation chips. "Show 6 more" disclosure.
   - Conflicts block: warning-50 card, "2 things don't agree", side-by-side quotes.
@@ -400,7 +400,7 @@ All components get a `:focus-visible` ring (`--ring`). Every disabled control ex
 |---|---|---|
 | Sources | 0–280 | 280 |
 | Transform rules | 440–660 | 220 |
-| Lead nurturing data model | 820–1100 | 280 |
+| Lead management data model | 820–1100 | 280 |
 
 - Gutters 160. Lane top padding 56. Node vertical gap 24.
 - Source and target node:
@@ -417,7 +417,7 @@ All components get a `:focus-visible` ring (`--ring`). Every disabled control ex
 - Scale floor 0.75 (16 × 0.75 = 12). Range 0.75–1.5.
 
 **Layout algorithm** (deterministic, rerun on data, filter or collapse changes; nodes animate 200ms):
-1. Targets in canonical order: Lead, Consent, Interaction, Nurture step, Advisor handoff, Campaign. Required fields first.
+1. Targets in canonical order: Lead, Consent, Interaction, Lead Management step, Advisor handoff, Campaign. Required fields first.
 2. Sort source nodes by barycentre (mean y of the target ports they map to). Keep field order inside each node as in the schema, because people recognise it. Optional "Sort fields by target" toggle.
 3. Each transform node goes to y = mean of its connected source and target port y. Resolve overlaps top-down with a 16px minimum gap. Then run the barycentre pass twice more.
 4. Reserve corridors: after placing transforms, each gap between transform nodes is grown to `24 + 6·k` px, where k is the number of direct (no-transform) edges assigned to that corridor.
@@ -504,8 +504,8 @@ All components get a `:focus-visible` ring (`--ring`). Every disabled control ex
 ### (c) Lead-flow swimlane (data.html: Lead flow tab; reused compact in architecture)
 
 **Model:**
-- Stages (hero system): Sources · 1 Registration · 2 Consent check · 3 Journey routing · 4 Email nurture · 5 Engagement priority · 6 Advisor handoff · Monitor.
-- Lanes: Customer · Lead nurturing system · Data · Connected systems.
+- Stages (hero system): Sources · 1 Registration · 2 Consent check · 3 Journey routing · 4 Email lead management · 5 Engagement priority · 6 Advisor handoff · Monitor.
+- Lanes: Customer · Lead management system · Data · Connected systems.
 
 **Orientation is automatic, with a toggle:**
 - Horizontal (stages as columns) needs 152 + 8×168 + 7×40 ≈ 1,776px even when compact, which only fits at very wide screens.
@@ -580,7 +580,7 @@ All components get a `:focus-visible` ring (`--ring`). Every disabled control ex
 | Tab | Layout |
 |---|---|
 | Lead journey | Columns = the 6 flow stages at 200px pitch, 1–3 components stacked per column (≈1,248 wide → Fit ≈0.9 at 1280 with the sidebar collapsed) |
-| System map | 4 horizontal bands, 120 tall each, with a 140px label column: Customer touchpoints / Lead nurturing application / Data / Connected MetLife systems. The AIAE platform is hidden behind a "Show delivery tooling" toggle |
+| System map | 4 horizontal bands, 120 tall each, with a 140px label column: Customer touchpoints / Lead management application / Data / Connected MetLife systems. The AIAE platform is hidden behind a "Show delivery tooling" toggle |
 | Integrations | Hub-and-spoke: centre node 220×80, spokes at radius 260 (≤8), edge labels 12px on white pills ("Batch read · nightly", "REST · handoff", "Events · email engagement") |
 | Data & privacy | Region boundary (2px dashed blue-600, r-xl, label "Japan region · data stays in Japan") around data stores with classification badges (Personal data / Contact data / Consent record). Only "Aggregated, no personal data" flows cross the boundary |
 | Environments | Sandbox (sample data) → User testing (sample data) → Production. Gates show person icon + role on the arrows. In the Japan POC, Production is shown disabled: "Not used in POC (no live customers)" |
@@ -601,7 +601,7 @@ All components get a `:focus-visible` ring (`--ring`). Every disabled control ex
   - Up to 10 visible rows, then "+4 more fields".
 - Layout:
   - Columns at x = 0 / 328 / 656 / 984 (248 card + 80 routing gap).
-  - Breadth-first from Lead: parents and lookups at depth −1 (Campaign, Source system); Lead at depth 0; children at +1 (Consent per channel, Interaction, Nurture step, Advisor handoff); grandchildren at +2.
+  - Breadth-first from Lead: parents and lookups at depth −1 (Campaign, Source system); Lead at depth 0; children at +1 (Consent per channel, Interaction, Lead Management step, Advisor handoff); grandchildren at +2.
   - Barycentre ordering in each column, 32px vertical gap.
 - Relationships: orthogonal, 1.5px n-600, anchored to the exact FK row on the child and PK row on the parent, routed through the 80px gap.
 - Crow's-foot markers (12px):
@@ -674,7 +674,7 @@ All components get a `:focus-visible` ring (`--ring`). Every disabled control ex
 - Label column 180: stage 13px + count 14/600 tabular.
 - Track n-100, full width. Bar 20px tall in `--flow-n` for that stage, 4px rounded data end, square at the baseline.
 - Between rows: conversion "77%" 12 n-600.
-- Biggest drop: warning icon + text "Biggest drop: 45% of scored leads don't start nurture".
+- Biggest drop: warning icon + text "Biggest drop: 45% of scored leads don't start lead management".
 - Previous period: 2px n-500 tick at the old value.
 - Tooltip: count, conversion, Δ vs previous period and vs previous live version.
 

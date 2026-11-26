@@ -5,6 +5,7 @@ and application use the existing bounded review/cache pipeline before persistenc
 """
 
 import hashlib
+import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
@@ -30,6 +31,7 @@ from core.v1.services.prototype.schemas import (
 )
 from core.v1.services.prototype.validation import (
     bind_criterion_tasks,
+    criterion_catalog,
     invalid,
     validate_application,
     validate_plan,
@@ -70,13 +72,37 @@ async def draft_prototype(
                 text="Design the complete screen inventory. "
                 "Account for every requirement.",
             ),
+            *(
+                (
+                    AIMessage(
+                        role="user",
+                        text="Approved criterion catalog: return each criterion_id "
+                        "once with requirement_id, AI-selected disposition, "
+                        "screen_ids and rationale. Omit copied criterion text "
+                        "and task_ids; the host binds their exact approved values.\n"
+                        + json.dumps(
+                            [
+                                {
+                                    "criterion_id": key,
+                                    "requirement_id": value[0],
+                                    "source_quote": value[1],
+                                    "acceptance_criterion": value[2],
+                                }
+                                for key, value in criterion_catalog(tasks).items()
+                            ]
+                        ),
+                    ),
+                )
+                if tasks
+                else ()
+            ),
             *evidence.review_messages,
         ),
         sources=(*sources, *((evidence.prior.source,) if evidence.prior else ())),
         response_schema=PrototypePlan,
         model=gemini_config.GEMINI_MODEL,
         prompt_version=gemini_config.GEMINI_PROTOTYPE_PROMPT_VERSION,
-        max_output_tokens=None,
+        max_output_tokens=gemini_config.GEMINI_PROTOTYPE_MAX_OUTPUT_TOKENS,
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
     )
     usage: list[AIResult] = []
