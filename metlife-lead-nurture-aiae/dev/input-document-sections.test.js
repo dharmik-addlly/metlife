@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
-test('each input section accepts multiple documents and includes Other', () => {
+test('each input section accepts multiple documents and includes reports and supporting notes', () => {
   const expression = `(async () => {
     const A = window.AIAE;
     const sections = [...document.querySelectorAll('[data-document-section]')];
@@ -37,7 +37,7 @@ test('each input section accepts multiple documents and includes Other', () => {
   { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const result = JSON.parse(run.stdout)[0].eval;
-  assert.deepEqual(result.labels, ['Requirements & notes', 'Workflows & messages', 'Data & rules', 'Other']);
+  assert.deepEqual(result.labels, ['Business requirements', 'Customer journeys & messages', 'Data & business rules', 'Reports & supporting notes']);
   assert.equal(result.allMultiple, true);
   assert.deepEqual(result.workflows, ['journey-a.txt', 'journey-b.txt']);
   assert.deepEqual(result.other, ['extra-a.txt', 'extra-b.txt']);

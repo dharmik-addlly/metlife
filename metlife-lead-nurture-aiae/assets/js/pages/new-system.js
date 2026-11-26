@@ -30,10 +30,10 @@
     { key: 'test', label: 'Application Testing & Handover', role: 'qaLead', help: 'Regression, test evidence, the handover pack and Business UAT sheet.' }
   ];
   var INPUT_SECTIONS = [
-    { id: 'requirements', label: 'Requirements & notes', icon: 'file-text' },
-    { id: 'workflows', label: 'Workflows & messages', icon: 'route' },
-    { id: 'data', label: 'Data & rules', icon: 'database' },
-    { id: 'other', label: 'Other', icon: 'folder' }
+    { id: 'requirements', label: 'Business requirements', icon: 'file-text', examples: 'BRD, project brief or completed market validation', description: 'Goals, problems to solve, what the system should cover, and agreed requirements. Examples: a BRD, project brief or completed market validation.' },
+    { id: 'workflows', label: 'Customer journeys & messages', icon: 'route', examples: 'Process flows, follow-up journeys or approved messages', description: 'Steps from enquiry to sale, customer groups, follow-up timing and approved messages. Examples: journey maps, process diagrams or message templates.' },
+    { id: 'data', label: 'Data & business rules', icon: 'database', examples: 'Data sources, lead assignment, consent or approval rules', description: 'Where lead information comes from, what each field means, and rules for assigning leads, contact permission and approvals. Examples: data-source lists, field descriptions or consent rules.' },
+    { id: 'other', label: 'Reports & supporting notes', icon: 'folder', examples: 'Performance reports, meeting notes or existing test cases', description: 'Current results, success measures, meeting decisions and examples of expected behaviour. Examples: performance reports, meeting notes or test cases.' }
   ];
   var timers = [];
 
@@ -146,9 +146,9 @@
   /* ------------------------------------------------------------------ derived */
   function documentIds(w) { return Object.keys(w.docs).filter(function (id) { return ['ready', 'described', 'uploading', 'checking', 'unreadable'].indexOf(w.docs[id].status) !== -1; }); }
   function sectionForItem(itemId) {
-    if (/^(brief|brd|notes|transcripts|chats)$/.test(itemId)) return 'requirements';
+    if (/^(brief|brd)$/.test(itemId)) return 'requirements';
     if (/^(journeys|diagram|templates)$/.test(itemId)) return 'workflows';
-    if (/^(sources|fields|samples|consent|tests|kpis)$/.test(itemId)) return 'data';
+    if (/^(sources|fields|samples|consent)$/.test(itemId)) return 'data';
     return 'other';
   }
   function documentSection(w, itemId) { return (w.docs[itemId] && w.docs[itemId].section) || sectionForItem(itemId); }
@@ -162,7 +162,7 @@
     var dest = (L.setup.handoff.filter(function (x) { return x.id === w.setup.handoff; })[0] || {}).id;
     var names = {
       capture: m + ' New Lead Capture & Lead Management', dormant: m + ' Dormant Lead Revival', fasttrack: m + ' Consultation Request Fast-Track',
-      seminar: m + ' Seminar & Event Follow-up', subscriber: m + ' Newsletter Subscriber Lead Management'
+      seminar: m + ' Seminar & Event Follow-up', subscriber: w.market === 'JP' ? 'Japan Lead Management System' : m + ' Newsletter Subscriber Lead Management'
     };
     var base = names[t.id];
     if (t.id !== 'fasttrack' && dest) base += w.market === 'IN' ? ' with Sales Handoff' : ' with Consultation Handoff';
@@ -338,12 +338,12 @@
     return h`<section class="p-new-system-docsection" data-document-section="${def.id}" aria-labelledby="${inputId}-h">
       <header class="p-new-system-docsection__head">
         <span class="p-new-system-docsection__icon" aria-hidden="true">${AIAE.ui.icon(def.icon, { size: 16 })}</span>
-        <h3 id="${inputId}-h">${def.label}</h3>
+        <h3 id="${inputId}-h">${def.label}<span class="p-new-system-docsection__info" tabindex="0" role="img" aria-label="${def.description}" title="${def.description}">${AIAE.ui.icon('info', { size: 16 })}</span></h3>
         ${sectionIds.length ? h`<span class="p-new-system-docsection__count">${sectionIds.length}</span>` : ''}
         ${fileInput(inputId, 'multiple data-section="' + def.id + '" aria-label="Upload documents for ' + def.label + '" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.ppt,.pptx,.vtt"')}
         ${uploadLabel(inputId, 'Upload documents', { variant: 'tertiary' })}
       </header>
-      ${sectionIds.length ? h`<ul class="p-new-system-docs p-new-system-docs--compact">${sectionIds.map(function (id) { return docRow(w, id); })}</ul>` : h`<p class="p-new-system-docsection__empty">No files</p>`}
+      ${sectionIds.length ? h`<ul class="p-new-system-docs p-new-system-docs--compact">${sectionIds.map(function (id) { return docRow(w, id); })}</ul>` : h`<p class="p-new-system-docsection__empty">No files — ${def.examples}.</p>`}
     </section>`;
   }
   function viewStart(ctx) {
@@ -361,7 +361,7 @@
       ${ui.input({ name: 'description', label: 'Description', optional: true, value: w.description || '', action: 'wz-desc', placeholder: 'Purpose of this project' })}
     </section>`;
     var checklist = section({ id: 'wz-docs', tour: 'start-checklist', title: 'Documents', className: 'p-new-system-card--checklist',
-      sub: 'Add permitted requirements, workflows, approved test data, rules or supplied API contracts. Start with what you have; unresolved required inputs hold the affected work.',
+      sub: 'Add what you have. AIAE will read your documents and ask about anything missing or unclear. You don\'t need a file for every category.',
       actions: ui.button({ label: 'Use samples', variant: 'tertiary', size: 'sm', icon: 'flask', action: 'wz-samples' }),
       body: h`${errDocs ? ui.banner({ tone: 'info', title: 'Upload a document to continue' }) : ''}
         ${ids.length ? h`<p class="p-new-system-filehint">${U.plural(ids.length, 'item')} added</p>` : ''}

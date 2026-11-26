@@ -181,7 +181,8 @@
   body[data-page="new-system"] .p-new-system-docsection__head { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 48px; padding: 8px 8px 8px 14px; background: var(--n-25); }
   body[data-page="new-system"] .p-new-system-docsection__head .c-btn { grid-column: 4; }
   body[data-page="new-system"] .p-new-system-docsection__icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-sm); background: var(--blue-50); color: var(--primary); }
-  body[data-page="new-system"] .p-new-system-docsection__head h3 { font-size: 14px; line-height: 20px; font-weight: 600; }
+  body[data-page="new-system"] .p-new-system-docsection__head h3 { display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; font-weight: 600; }
+  body[data-page="new-system"] .p-new-system-docsection__info { display: inline-flex; flex-shrink: 0; color: var(--text-3); cursor: help; }
   body[data-page="new-system"] .p-new-system-docsection__count { grid-column: 3; min-width: 22px; padding: 0 7px; border-radius: var(--r-full); background: var(--n-100); text-align: center; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--text-2); }
   body[data-page="new-system"] .p-new-system-docsection__empty { margin: 0; padding: 10px 14px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-3); }
   body[data-page="new-system"] .p-new-system-docsection .p-new-system-docs { margin: 0; border-top: 0; }

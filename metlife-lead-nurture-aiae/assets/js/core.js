@@ -485,7 +485,16 @@
     return version;
   }
   // The terminology release changes seed labels, while existing project records stay intact.
-  function compatibleSeed(snapshot) { return snapshot.seedVersion === currentSeedVersion() || ['2026-10-05-india1.55hwaj','2026-10-05-india1.1kdcynl'].indexOf(snapshot.seedVersion) !== -1; }
+  function compatibleSeed(snapshot) { return snapshot.seedVersion === currentSeedVersion() || ['2026-10-05-india1.55hwaj','2026-10-05-india1.1kdcynl','2026-10-05-india1.1h3kyvz'].indexOf(snapshot.seedVersion) !== -1; }
+  function refreshProjectNames(snapshot) {
+    var records = Object.keys(snapshot.systems).map(function (id) { return snapshot.systems[id]; });
+    if (snapshot.session && snapshot.session.wizard) records.push(snapshot.session.wizard);
+    records.forEach(function (record) {
+      if (record.market !== 'JP') return;
+      if (['Japan Newsletter Subscriber Lead Management with Consultation Handoff', 'Japan Newsletter Subscriber Nurture with Consultation Handoff', 'Japan Newsletter Subscriber Lead Management'].indexOf(record.name) !== -1) record.name = 'Japan Lead Management System';
+      if (record.name === 'Japan Lead Management System' && 'shortName' in record) record.shortName = record.name;
+    });
+  }
   function defaultUserId() {
     var ids = Object.keys(R.people);
     for (var i = 0; i < ids.length; i++) if (R.people[ids[i]].demoUser) return ids[i];
@@ -571,6 +580,7 @@
        * at load time); boot will build the real one. */
       if (bootStarted && AIAE.model) persist();
     }
+    refreshProjectNames(state);
     if(bootStarted&&AIAE.model)Object.keys(state.systems).forEach(function(id){AIAE.model.refreshGates(state.systems[id]);});
     return state;
   }
@@ -595,6 +605,7 @@
     try { result = typeof fn === 'function' ? fn(state) : undefined; }
     finally { commitDepth -= 1; if (originalSystems) state.systems = originalSystems; }
     if (commitDepth > 0) return result;        // nested commit: the outer one persists
+    refreshProjectNames(state);
     afterCommitHooks.forEach(function (h) {
       try { h(state, label); } catch (e) { console.error('AIAE: after-commit hook failed', e); }
     });

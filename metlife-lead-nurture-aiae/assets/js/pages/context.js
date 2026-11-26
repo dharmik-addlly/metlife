@@ -294,8 +294,8 @@
       return p.market === ctx.sys.market || (p.roles && p.roles[ctx.sys.workspaceId]);
     });
   }
-  function currentClarificationText(q) { return q.id === 'clarify-workflows' ? 'Which workflows or lead segments should this project cover?' : q.text; }
-  function currentClarificationWhy(q) { return q.id === 'clarify-goal' ? 'AIAE traces requirements and expected business outcomes to this goal.' : q.why; }
+  function currentClarificationText(q) { return q.text; }
+  function currentClarificationWhy(q) { return q.why; }
   function clarificationResponse(q, readOnly) {
     var name = 'clarify-' + q.id, draft = !readOnly && (q.additional?page.additionalDraft:page.clarifyDraft);
     var storedSkip=q.status==='skipped'||q.status==='answered'&&K().isMissingAnswer(q.answerLabel||q.answer);
@@ -381,6 +381,7 @@
 
   function additionalClarifications(ctx) {
     var c=ctxSlice(ctx),rows=[];
+    if ((c.clarifications || []).some(function (q) { return q.id === 'clarify-readiness'; })) return (c.packageQuestions || []).map(function(q){return Object.assign({},q,{additional:true,origin:'package'});});
     qDefs(ctx).forEach(function(def){
       var rec=(c.questions||[]).find(function(q){return q.id===def.id;});
       if(!rec||rec.inheritedFrom||['goal','journeys','measures'].indexOf(def.panel)>=0||!def.required&&def.type!=='conflict')return;
@@ -398,6 +399,9 @@
     </div>`;
   }
   function viewConversation(ctx) {
+    if (!AIAE.preview && !ctx.sim && (ctx.sys.context.clarifications || []).length && !ctx.sys.context.clarifications.some(function (q) { return q.id === 'clarify-readiness'; })) {
+      commitSys(ctx, 'Update clarification questions', function (sys) { K().refreshClarifications(sys); });
+    }
     if (ctx.sim === 'loading') return h`<div class="p-context-clarify"><p role="status">Loading clarification questions — simulated state</p>${ctx.ui.skeleton({ kind: 'card', count: 2 })}</div>`;
     if (ctx.sim === 'error') return ctx.ui.errorState({ title: 'Clarification loading error — simulated state', body: 'Saved answers and files are unchanged. Try again to return to the conversation.', retryAction: 'ctx-retry-conversation' });
     if (ctx.sim === 'empty') return ctx.ui.emptyState({ illustration: 'documents', boxed: true, title: 'No clarification inputs — simulated state', body: 'Saved answers and files are unchanged. Return to the conversation to continue.', actions: [ctx.ui.button({ label: 'Return to saved conversation', variant: 'primary', action: 'ctx-retry-conversation' })] });

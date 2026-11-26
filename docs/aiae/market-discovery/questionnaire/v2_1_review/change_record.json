@@ -1,0 +1,398 @@
+{
+  "source": "C:\\Users\\mallickramtirth\\Downloads\\MetLife_Cross_Market_Lead_Generation_Management_Questionnaire_v2.0_REVIEWED AG.xlsx",
+  "source_sha256": "791845170d28d87aa0abd02196fccb7ba675f4b74d87699a03435e69c2d2acf5",
+  "full_workbook": "D:\\Addlly\\MetLife\\metlife\\docs\\aiae\\market-discovery\\questionnaire\\MetLife_Cross_Market_Lead_Generation_Management_Questionnaire_v2.1.xlsx",
+  "first_wave_attachment": "D:\\Addlly\\MetLife\\metlife\\docs\\aiae\\market-discovery\\questionnaire\\MetLife_Bangladesh_Lead_Management_First_Wave_v2.1.xlsx",
+  "counts": {
+    "Must Have": 58,
+    "Good To Have": 10,
+    "Initial Discovery": 12
+  },
+  "first_wave_ids": [
+    "NEW-01",
+    "NEW-02",
+    "MH-01",
+    "MH-04",
+    "MH-20",
+    "MH-38",
+    "NEW-03",
+    "NEW-04",
+    "NEW-05",
+    "NEW-06",
+    "MH-33",
+    "MH-35"
+  ],
+  "moved_to_introductory_profile": "MH-02",
+  "changed_questions": {
+    "NEW-01": {
+      "question": {
+        "before": "What are the top 3 business problems you want this platform to help solve (for example slow follow-up, leads going cold, no visibility of what happens after handoff), and how will you judge success after launch?",
+        "after": "What are the three main business problems you want to address, who is affected, and which measures would show improvement?"
+      },
+      "why": {
+        "before": "Gives every later answer a purpose, lets AIAE prioritise capabilities by market need, and defines what success means before design starts.",
+        "after": "Establishes market priorities and distinguishes desired business value from initial validation criteria."
+      },
+      "format": {
+        "before": "Ranked list of up to 3 problems; for each: who is affected, size of the problem today (number or estimate), target improvement, and measure used.",
+        "after": "Up to three ranked problems; affected users/process; desired improvement; success measure; what the initial validation should demonstrate."
+      },
+      "guidance": {
+        "before": "Latest management report, dashboard or agent survey showing the problem. Estimates are fine if labelled. Detailed KPI definitions go in MH-46; targets beyond launch in GH-09.",
+        "after": "Examples: slow follow-up, leads going cold, or limited visibility after handoff. Keep baseline numbers in NEW-06. Describe desired improvements without treating them as approved delivery commitments."
+      }
+    },
+    "MH-01": {
+      "question": {
+        "before": "What must the initial platform deliver, and which products, lead/customer types, segments, distribution routes and geographic areas are in or out of scope?",
+        "after": "Using the capability grid below, which business activities and populations should the agreed initial validation represent, and which are future requests or not applicable?"
+      },
+      "why": {
+        "before": "Sets the build boundary and required business outcomes; optional ambitions do not become delivery commitments.",
+        "after": "Defines the proposed validation coverage within the approved delivery boundary and separates it from future rollout requests."
+      },
+      "format": {
+        "before": "Scope table: capability/population; today; required at launch; excluded; intended outcome; approving owner.",
+        "after": "For each capability/population: current use; proposed initial validation / future request / not applicable; required behaviour; owner; unresolved decision."
+      },
+      "guidance": {
+        "before": "Identify new prospects and existing customers separately. Confirm which digital and any other sources are included. Record POC versus production scope explicitly if relevant.",
+        "after": "Capability grid:\n- Lead intake and identity\n- Qualification and prioritisation\n- Allocation and advisor handoff\n- Lead nurturing\n- Existing-customer journeys\n- Outcome capture and reporting\nPopulation grid: products; prospect/customer types; segments; distribution routes; geographic areas.\nAIAE will reconcile preferences against approved scope. The current POC is simulated development validation; production rollout and live contact are separate decisions. D2C intake/routing, chatbot creation and campaign operation are excluded from current delivery."
+      }
+    },
+    "MH-03": {
+      "question": {
+        "before": "Which differences, pain points or planned changes materially affect the initial build, and what treatment is proposed for each?",
+        "after": "After reviewing the baseline journey in MH-20 and controls in MH-36, what are the three main differences or constraints that could stop or delay the agreed validation?"
+      },
+      "format": {
+        "before": "Difference/constraint; linked question or stage; current fact; required change; impact; proposed treatment; owner; decision/date.",
+        "after": "Baseline stage/control; actual difference or constraint; impact; proposed treatment; owner; next action and date."
+      },
+      "guidance": {
+        "before": "Highlight the three most material differences. Treatments: standard, local configuration, material exception, not ready. Include vendor restrictions, workarounds or system replacements only where they affect this build; future ideas go in GH-01. Confirm treatment jointly with AIAE.",
+        "after": "Complete as the final discovery summary. Distinguish current facts from preferences and unknowns. Treatments to agree with AIAE: standard, local configuration, material exception or not ready. Include material vendor restrictions, system replacements or approval dependencies; use GH-01 for non-blocking future ideas."
+      }
+    },
+    "NEW-02": {
+      "question": {
+        "before": "Who sponsors this initiative in the market, what is the target launch window, and what internal approvals, team availability and competing programmes could affect delivery?",
+        "after": "Who sponsors and coordinates this initiative, when would the market prefer discovery and validation, and what approvals, people or adoption barriers could affect readiness?"
+      },
+      "format": {
+        "before": "Sponsor name/role; target pilot and go-live dates; approvals needed (security, privacy, vendor, regulator) with typical lead times; named team and % availability; conflicting programmes or change freezes.",
+        "after": "Sponsor; delivery/change lead; preferred discovery/validation window; team availability (indicative is fine); approvals and lead times; competing programmes/freezes; main adoption barrier; owner and next step."
+      },
+      "guidance": {
+        "before": "Approval process documents or timelines of recent comparable projects. Mark each item Ready / At risk / Not started with owner and date. Use MH-03 for specific blockers.",
+        "after": "Use Ready / At risk / Not started / Unknown. Include business, technology and approval owners. Record a production go-live aspiration separately as uncommitted. A brief adoption assessment is enough now; detailed training and incentive impacts follow later."
+      }
+    },
+    "MH-04": {
+      "guidance": {
+        "before": "Check organic, paid, agent-led, D2C and existing-customer app/portal enquiries without assuming all exist. Add other digital or non-digital sources and flag scope differences. Intake mechanics belong in MH-05; channel share is optional in GH-03.",
+        "after": "Inventory actual sources, such as organic, paid, agent-led or app/portal enquiries, and identify their owners. Separate current-market sources from proposed validation inputs. D2C, non-digital or other sources may be context without being in delivery scope. Detailed intake requirements follow later."
+      }
+    },
+    "MH-06": {
+      "guidance": {
+        "before": "Describe agent changes or missing agent IDs. Use MH-11 for cross-agent duplicates and MH-17 for downstream allocation. If excluded, state why and stop here.",
+        "after": "Confirm the agreed return-to-sharing-agent rule, agent identifier and consent continuity. Describe missing IDs or agent changes. Use MH-11 for duplicates and MH-17 for allocation. For current POC validation, use permitted test records and approved APIs or mocks."
+      }
+    },
+    "MH-07": {
+      "guidance": {
+        "before": "Include organic/paid route selection where applicable and abandoned journeys. Identify what AIAE must do or observe versus what another system handles; do not assume AIAE performs policy decisions.",
+        "after": "D2C intake/routing is excluded from current POC delivery. Complete only as future-market context when relevant; it is not a prerequisite for current validation. Any proposed inclusion requires a separate scope decision. Do not assume AIAE makes policy decisions."
+      }
+    },
+    "MH-08": {
+      "guidance": {
+        "before": "Cover contact details, anonymous behaviour where available, lead/customer IDs, source/partner/campaign/agent IDs and consent references. Record missing required fields and a resolution. Use masked examples; detailed interface mappings go in MH-40.",
+        "after": "Cover contact details, anonymous behaviour where available, lead/customer IDs, source/partner/campaign/agent IDs and consent references. Record missing required fields and a resolution. Use approved synthetic examples; detailed interface mappings go in MH-40."
+      }
+    },
+    "MH-10": {
+      "guidance": {
+        "before": "Explain whether a single lead/customer ID exists and how it is carried across systems. Give masked match/non-match examples. State what happens if customer status cannot be established.",
+        "after": "Explain whether a single lead/customer ID exists and how it is carried across systems. Give synthetic match/non-match examples. State what happens if customer status cannot be established."
+      }
+    },
+    "MH-14": {
+      "guidance": {
+        "before": "A rule-based priority or explicit no-scoring decision is valid. State whether AIAE consumes or produces the result, what happens when it is missing/stale, and where approved rules/model documentation can be found. Model improvements go in GH-05.",
+        "after": "Distinguish approved business priority/status rules from existing model scores. Identify the supplied batch output or approved endpoint and permitted score use; supplied scores stay unchanged. Specify missing/stale/disputed-result treatment and reviewer. No model creation, training, tuning or recalibration is included."
+      }
+    },
+    "MH-16": {
+      "guidance": {
+        "before": "Examples from the Request: scoring, lead insights, advisor coaching/role-play and content generation. Record none if appropriate. Effectiveness results and speculative opportunities are optional in GH-06/GH-05; policy limits belong in MH-35.",
+        "after": "Examples: existing scoring, lead insights and content-generation tools. Describe dependencies and current practice. Coaching/role-play and model development are outside current delivery; mention them only as background. Optional historical results belong in GH-06; policy limits in MH-35."
+      }
+    },
+    "MH-17": {
+      "format": {
+        "before": "Eligible recipient; routing criteria/priority; capacity rule; owner at each handoff; existing-customer ownership; no-match fallback.",
+        "after": "Eligible recipient; routing criteria/priority; capacity rule; owner at handoff; receiving tool from NEW-03; tool/control owner; existing-customer ownership; no-match fallback."
+      },
+      "guidance": {
+        "before": "Examples only: territory, product, language, partner or servicing advisor. Use MH-06 for agent-origin ownership and MH-19 for handoff content. Record whether call-centre handling exists.",
+        "after": "Use NEW-03 for where recipients work and who controls the tool. Include location, language, capacity and skills where relevant. Confirm the return-to-sharing-agent rule in MH-06. Use MH-19 for required handoff and feedback content."
+      }
+    },
+    "NEW-03": {
+      "question": {
+        "before": "Where do agents, advisors and call-centre staff see and work their leads today (which application, device and channel), and who owns and can change that tool?",
+        "after": "Where do agents, advisors and call-centre staff view and update leads today, who owns each tool, and who can authorise changes or integration?"
+      },
+      "format": {
+        "before": "One row per agent type (tied, independent, broker, bancassurance, call-centre): tool/app; owner (MetLife, partner or agent); device/access; what the agent can view; what the agent can update; current integrations; ability to change or integrate by launch.",
+        "after": "One row per applicable user group: tool/app; device/access; MetLife/partner/agent ownership; view/update capability; current connection or manual transfer; integration/change authoriser; known constraint."
+      },
+      "guidance": {
+        "before": "Masked screenshot of the lead view; fields visible and editable; share of agents actively using the tool. State if some agents use personal tools such as WhatsApp or spreadsheets. Interface mechanics belong in MH-39.",
+        "after": "List actual groups and tools only. Include separate agency/partner systems, personal messaging tools or spreadsheets where used. A description or customer-free screen layout is sufficient; no record extract is requested. Unknown integration capability can be confirmed by the tool owner. Detailed interface contracts follow later."
+      }
+    },
+    "MH-19": {
+      "question": {
+        "before": "At each ownership handoff, what information must the recipient receive, how do they acknowledge it, and what actions or progress must be returned?",
+        "after": "For the required future process, what information must be handed to the recipient, how is receipt acknowledged, and what progress/outcome feedback must return?"
+      },
+      "format": {
+        "before": "Handoff; sender/recipient system/team; minimum information; delivery/acknowledgement; action/status feedback; return timing; failure owner.",
+        "after": "Handoff; sender/recipient and tool; minimum information; acknowledgement; required returned status/action; feedback timing; reconciliation owner; failure/escalation action."
+      },
+      "guidance": {
+        "before": "Include relevant engagement history, consent, qualification and next action. Map needs discovery, advice, quote/application, KYC, underwriting, payment and issuance only where progress affects AIAE. Use MH-45 for outcome codes and MH-39/MH-40 for technical exchanges.",
+        "after": "Use NEW-04 for current practice and NEW-03 for recipient tools. Preserve both forward handoff and return-feedback requirements. Include consent, qualification, next action and relevant engagement history. Use MH-43 for authoritative conversion evidence, MH-45 for dispositions and MH-39/MH-40 for exchanges."
+      }
+    },
+    "NEW-04": {
+      "question": {
+        "before": "Today, how do agents report what happened to a lead after handoff (contacted, interested, quote given, sold, lost and why), how quickly, and what share of leads end up with a recorded outcome?",
+        "after": "How do agents report lead progress and final outcomes today, how long do updates take, and how complete is the recorded feedback?"
+      },
+      "why": {
+        "before": "Agent outcome feedback is the main signal telling AIAE which leads converted, why others did not, when to stop or resume nurturing, and whether prioritisation works. If it is late, partial or missing, conversion has to be inferred from other systems and AI learning is limited.",
+        "after": "Identifies the current feedback needed for nurture decisions, outcome visibility, attribution and assessment of prioritisation rules."
+      },
+      "format": {
+        "before": "Per route/agent type: update method (system, app, call, spreadsheet, none); status and lost-reason codes used; expected vs typical actual delay; % of handed-off leads with an outcome within 7/30/90 days; who monitors and enforces; incentive or consequence for updating; whether the outcome is also visible in the policy system.",
+        "after": "Per route/group: update method; interim and final status/reason codes; expected/typical actual delay; defined handoff cohort and observation window; percentage with a final recorded outcome; monitoring owner; agent-reported versus policy-confirmed result."
+      },
+      "guidance": {
+        "before": "Latest completeness report or labelled estimate; status and lost-reason code list; one masked lead timeline. If feedback is largely absent, say so - that is a valid and important answer. Future feedback design stays in MH-19; conversion proof in MH-43; outcome codes in MH-45.",
+        "after": "Agree one cohort and observation window initially; estimates or \"not measured\" are valid. State numerator/denominator and distinguish any update from a final outcome. Do not count unknown outcomes as lost. Reference this completeness figure in NEW-06. Describe how conflicting agent/policy results are resolved; required future feedback is specified later in MH-19."
+      }
+    },
+    "MH-21": {
+      "guidance": {
+        "before": "Validate Request definitions: lead = interested person/organisation with contact details; new prospect = not an existing customer; existing customer = in-force/recently lapsed policyholder. Also define contactable, qualified, converted, closed and dormant. Flag differences; conversion evidence is detailed in MH-43.",
+        "after": "Baseline definitions to confirm or correct: lead = interested person/organisation with contact details; new prospect = not an existing customer; existing customer = in-force/recently lapsed policyholder. Define contactable, qualified, converted, closed and dormant locally. Conversion evidence is detailed in MH-43."
+      }
+    },
+    "MH-26": {
+      "guidance": {
+        "before": "Examples only: email, SMS, phone, messaging app, push or advisor contact. Identify differences for agent-led, D2C and existing customers. Detail technical connectivity in MH-39.",
+        "after": "Examples: email, SMS, phone, messaging apps, push or advisor contact. Record current availability separately from the agreed simulated validation. Live customer communication is outside the current POC; required test connections or mocks are detailed in MH-39."
+      }
+    },
+    "MH-31": {
+      "guidance": {
+        "before": "Cover acquisition, nurturing, recontact and applicable customer journeys. Confirm whether consent is checked before every send as assumed in Request §11, or explain the local requirement. Use MH-32 for enforcement across systems.",
+        "after": "State the required permission check before each contact and any expiry, withdrawal or suppression rule. Confirm or correct the baseline assumption that permission is rechecked before every send. POC checks use simulated contact only. Use MH-32 for enforcement and stop propagation."
+      }
+    },
+    "MH-33": {
+      "question": {
+        "before": "Which local laws, internal/partner rules and privacy restrictions affect acquisition, nurturing, handoff, data use or storage for this build?",
+        "after": "What known legal, privacy, partner or internal-policy restrictions could prevent the proposed validation, permitted contact scenarios, integrations or data use?"
+      },
+      "format": {
+        "before": "Rule/policy and owner; affected data/process; permitted purpose; storage/processing location; cross-border restriction; required build action.",
+        "after": "First wave: restriction or unknown; affected activity/data/channel; permitted purpose; data-location/cross-border constraint; approval owner; next action/date. Follow-up: approved requirement/control details."
+      },
+      "guidance": {
+        "before": "Include customer data used for marketing/analytics and communication/audit data. Attach approved guidance; do not assume a particular consent framework or jurisdiction. AI-specific limits go in MH-35; technical controls in MH-42.",
+        "after": "Include known prohibited channels, consent/contact restrictions and approval dependencies. Confirm no live contact is authorised by this questionnaire. This is an initial screen; detailed channel, consent and suppression rules are collected in follow-up. Compliance/Privacy should confirm uncertain answers. Do not include customer data."
+      }
+    },
+    "MH-35": {
+      "format": {
+        "before": "Use case; allowed/prohibited/conditional; governing rule; required review/evidence; owner; unresolved approval.",
+        "after": "First wave: proposed AI/automation use; allowed/prohibited/conditional/unknown; governing policy if known; required review; owner and next action. Detailed controls follow once scope is agreed."
+      },
+      "guidance": {
+        "before": "Separate current permission from a desired future use. State how constraints affect the capabilities in MH-16 and the human gates in MH-36. If no AI is in scope, confirm that boundary and any relevant platform restrictions.",
+        "after": "Identify approval blockers for simulated customer interactions, prioritisation and content. Existing model scores remain unchanged; new model creation/training/tuning is outside current scope. Required human approvals remain applicable. Unknown policy status needs a responsible reviewer; it is not permission."
+      }
+    },
+    "MH-36": {
+      "format": {
+        "before": "One row per gate: A/B/C/D today; difference; required launch control; decision maker/approver and deputy; override rights; evidence recorded. Add or remove gates with reasons.",
+        "after": "One row per gate: A/B/C/D today; required validation control; trigger; mandatory/optional; approver/deputy; escalation; evidence; authorised change. Only optional gates may be disabled."
+      }
+    },
+    "MH-38": {
+      "question": {
+        "before": "Which systems hold or act on lead, customer, policy, servicing, consent and interaction data, and which record is authoritative for each domain?",
+        "after": "Which systems and agent tools hold or act on lead, customer, policy, consent and interaction data, and which source is authoritative for each?"
+      },
+      "format": {
+        "before": "System/purpose/owner; lifecycle stage; data domains; authoritative record; current connections; role at launch.",
+        "after": "First wave: system/tool; business purpose; MetLife/partner/agent owner; data held; authoritative source; existing connection or manual handoff; known access restriction."
+      },
+      "guidance": {
+        "before": "Include source, campaign, assignment, advisor action and conversion records. Name the market's actual tools; no CRM/LMS/AMS is presumed. Explain conflicting sources of truth.",
+        "after": "Include the tools agents actually use, referencing NEW-03 rather than duplicating its detail. Name existing systems without assuming a particular CRM or other platform. Identify conflicting sources of truth. API specifications and technical field mappings will be requested in follow-up."
+      }
+    },
+    "MH-40": {
+      "format": {
+        "before": "Interface ID; source/target field; meaning/type; required/optional; transformation; lead/customer/event key; allowed values; contract/version; masked payload.",
+        "after": "Interface ID; source/target field; meaning/type; required/optional; transformation; lead/customer/event key; allowed values; contract/version; synthetic example payload."
+      }
+    },
+    "MH-43": {
+      "question": {
+        "before": "What exact event proves conversion for each journey/product, which system records it, and how is it linked to the lead and source?",
+        "after": "What event proves conversion for each journey/product, where is it recorded, and which source is authoritative when agent-reported and policy-system outcomes disagree?"
+      },
+      "format": {
+        "before": "Journey/product; conversion event; source system; status/timestamp; lead/customer/policy/source/campaign/advisor keys; missing-link treatment.",
+        "after": "Journey/product; conversion event; agent report/policy confirmation; authoritative source; conflict/unmatched-case treatment; status/timestamp; lead/customer/policy/source linkage."
+      },
+      "guidance": {
+        "before": "Confirm or correct Request's policy-sold definition: policy issued or sale completed and accepted. Distinguish quote/application from sale. Use the interface mapping in MH-40 for exchanged fields.",
+        "after": "Baseline definition for confirmation: policy sold means a policy issued or a sale completed and accepted. Distinguish quote/application from sale. Reference NEW-04 for current feedback and MH-40 for exchanged fields. In POC validation, label supplied/mock outcomes and retain their test-data origin."
+      }
+    },
+    "MH-45": {
+      "guidance": {
+        "before": "Consider rejection, cancellation, unreachable, duplicate, expired and missing feedback where applicable. Include delays or reversals that change a recorded conversion. Reference MH-25 for recontact decisions.",
+        "after": "Use NEW-04 for current final-outcome completeness and missing-outcome frequency; do not ask for the same figures again. Define required rejection, cancellation, unreachable, duplicate, expired and late/unmatched dispositions here. Unknown does not mean lost. Reference MH-25 for recontact rules."
+      }
+    },
+    "NEW-05": {
+      "topic": {
+        "before": "Historical lead and outcome data",
+        "after": "Historical-data and synthetic-test-data readiness"
+      },
+      "question": {
+        "before": "What historical lead-level data with known outcomes exists (volume, period, fields, system), and can it be made available in masked form to baseline performance and, where in scope, to configure or tune scoring?",
+        "after": "A. What historical lead-and-outcome information and approved aggregate reports are available?\nB. Who at MetLife will provide the approved synthetic datasets needed for the agreed development, testing and improvement simulation?"
+      },
+      "why": {
+        "before": "Prioritisation, qualification rules and any model need past leads linked to outcomes. Volume, history length and linkage quality determine what AIAE can do at launch.",
+        "after": "Separates useful historical context from the supplied synthetic fixtures required to build and validate the agreed solution."
+      },
+      "respondent": {
+        "before": "Analytics + Data/IT + Data Owner + Privacy",
+        "after": "MetLife Data Owner (market/regional) + Analytics + Data/IT + Privacy"
+      },
+      "format": {
+        "before": "Dataset; system; period covered; number of leads and number converted; fields held; lead-to-outcome linkage (key and match rate); known quality gaps; permitted use and release conditions; time to extract.",
+        "after": "A. System/dataset; period/approximate volume; available fields; lead-outcome linkage and known gaps; available aggregate report/data dictionary; owner.\nB. MetLife owner; dataset/version; schema; scenarios and expected outcomes; development/test/simulation coverage; approval/readiness; delivery date or next action."
+      },
+      "guidance": {
+        "before": "Data dictionary or masked sample extract. Having little or no history is a valid answer. Channel trends sit in GH-03; model results in GH-06.",
+        "after": "Do not attach customer-level historical records or masked production extracts. Little/no history is a valid answer and does not automatically block the POC. MetLife supplies synthetic datasets; Addlly imports, maps, validates and uses them, but does not create them. Confirm whether provision is regional or market-owned; do not assume Bangladesh must create a new dataset. Existing model outputs are consumed unchanged; model training/tuning is outside current scope. Unknown required fixture details need an owner/date."
+      }
+    },
+    "MH-46": {
+      "guidance": {
+        "before": "Review visitor-to-lead, response time, contact rate, lead-to-policy conversion, cost per policy sold, lead-to-issue time, re-engagement, cross-sell and satisfaction; mark unsupported/out-of-scope measures. Include required feedback to marketing/sales/partners. Historical baselines and stretch targets go in GH-09; optional reports in GH-10.",
+        "after": "Use NEW-06 and NEW-04 for current baseline values and outcome completeness. Define required calculations, reporting periods and acceptance criteria here. Keep simulated business outcomes separate from test execution counts. Historical detail and aspirational improvements remain optional in GH-09."
+      }
+    },
+    "NEW-06": {
+      "question": {
+        "before": "What are the current values (or best estimates) for a few core measures: leads per month, time to first contact, contact rate, lead-to-policy conversion, and share of leads with no recorded outcome?",
+        "after": "For one agreed reporting period, what measured values or best estimates are available for lead volume, first-contact time, contact rate and lead-to-policy conversion?"
+      },
+      "why": {
+        "before": "Without a pre-launch baseline AIAE cannot show improvement. A minimal baseline is required; richer history and targets remain optional in GH-09.",
+        "after": "Establishes an indicative business baseline and measurement gaps. Unavailable history does not automatically prevent simulated validation."
+      },
+      "format": {
+        "before": "Metric; value; period; source; how calculated; confidence (measured or estimated); split by source/route if available.",
+        "after": "Metric; value or \"not measured\"; reporting period; source; calculation/denominator; measured/estimated; owner. Reference NEW-04 for final-outcome completeness instead of recalculating it."
+      },
+      "guidance": {
+        "before": "Latest 6-12 months. Indicative figures are accepted if labelled as estimates. Definitions are agreed in MH-21/MH-46.",
+        "after": "Use a recent representative period; 6–12 months or source breakdowns are optional if readily available. Keep business baseline figures separate from test-run results. Missing values need a measurement owner/next step. Any later claim of business improvement requires an agreed comparable baseline; detailed definitions follow in MH-46."
+      }
+    },
+    "MH-49": {
+      "guidance": {
+        "before": "Include market/AIAE/partner responsibilities where relevant and approvals needed for recovery actions. Business KPI reports are specified once in MH-46.",
+        "after": "For current scope, distinguish development support and independent MetLife handover from future production operations. Production release, monitoring and maintenance require separate delivery decisions. Business reports are specified in MH-46."
+      }
+    },
+    "NEW-07": {
+      "question": {
+        "before": "How will agents, advisors and sales/marketing teams be informed, trained and encouraged to use the new lead process, and which existing practices or incentives (commission, lead ownership, targets) could help or hinder it?",
+        "after": "Who owns adoption of the proposed lead process, what barriers are expected, and which existing incentive or working practices affect lead ownership, action or outcome updates?"
+      },
+      "why": {
+        "before": "Platform value depends on agents acting on leads and updating outcomes; incentives and habits often decide this more than the technology.",
+        "after": "Identifies operational rules that affect design and the owners needed for adoption planning."
+      },
+      "format": {
+        "before": "Group (agent type/team); training and communication channel; incentive or compensation rules affecting lead handling; expected adoption blockers; planned mitigation; owner.",
+        "after": "User group; change/training owner; relevant workflow or incentive rule; adoption barrier; mitigation; readiness/next step. Detailed training plan only when available."
+      },
+      "guidance": {
+        "before": "Existing training or communication plan, non-confidential summary of incentive rules, experience with similar tools. Record 'none planned' where applicable.",
+        "after": "NEW-02 captures an initial readiness summary. Here describe only non-confidential incentive effects; compensation amounts are not requested. Rules affecting routing, ownership or required feedback must be resolved before the affected design. Detailed training schedules and optional adoption enhancements can follow later."
+      }
+    },
+    "MH-50": {
+      "question": {
+        "before": "What non-production environments, test identities, synthetic/masked data and access approvals are available for integration and validation?",
+        "after": "Which non-production environments, approved synthetic datasets, test identities and access approvals are ready for integration and validation?"
+      },
+      "format": {
+        "before": "Environment/interface; available test data and identity; access/approval owner; readiness date; gap and resolution.",
+        "after": "Environment/interface; dataset/version from NEW-05; scenario/expected-result coverage; access and approval owner; readiness date; missing dependency and resolution."
+      },
+      "guidance": {
+        "before": "Cover included channels and downstream feedback where applicable. Do not provide credentials or real unmasked customer records. Record unavailable dependencies and an agreed test alternative.",
+        "after": "Follow up on NEW-05: MetLife supplies synthetic data for development, testing and improvement simulation; Addlly does not generate it. Record unavailable interfaces as mocked or untested as appropriate. No production records or credentials may be supplied as fixtures; masking alone does not authorise their use."
+      }
+    },
+    "MH-51": {
+      "guidance": {
+        "before": "Cover in-scope journeys and integrations, plus duplicate intake, missing consent, opt-out, handoff failure and unmatched outcomes where applicable. Use synthetic/masked examples. Separate checking today's process from validating required behaviour; historical case studies are optional in GH-07.",
+        "after": "Cover in-scope journeys and integrations, plus duplicate intake, missing consent, opt-out, handoff failure and unmatched outcomes where applicable. Use synthetic/approved synthetic examples. Separate checking today's process from validating required behaviour; historical case studies are optional in GH-07."
+      }
+    },
+    "GH-07": {
+      "format": {
+        "before": "Up to three masked timelines: steps; systems; owner changes; outcome; lesson or issue.",
+        "after": "Up to three synthetic timelines: steps; systems; owner changes; outcome; lesson or issue."
+      },
+      "guidance": {
+        "before": "Use approved masked examples or screenshots. Real historical case studies are optional; do not delay the synthetic/representative acceptance cases required in MH-51.",
+        "after": "Provide a narrative, customer-free process diagram or synthetic illustrative timeline. Do not attach real customer-level histories or masked production screenshots. Historical illustrations are optional and separate from the required acceptance fixtures in MH-51."
+      }
+    },
+    "GH-09": {
+      "guidance": {
+        "before": "Examples: contactability, qualification, conversion, re-engagement or cross-sell rates. Separate aspirational business targets from mandatory acceptance criteria already captured in MH-46/MH-51.",
+        "after": "Use NEW-06 for the initial baseline and NEW-04 for outcome completeness. This optional question collects additional history, source comparisons and aspirational targets, without repeating the first-wave figures. Separate business aspirations from agreed validation criteria."
+      }
+    },
+    "MH-20": {
+      "format": {
+        "before": "One row per stage: A/B/C/D; current sequence; differences/pain points; owner/team; system; manual/automated; needed at launch; required change. Add missing stages and identify merged or skipped stages by lead type.",
+        "after": "First wave: per baseline stage, A/B/C/D; main local difference; proposed validation need. Identify missing, merged or skipped stages. Step-level owners, systems and detailed rules follow after scope discussion."
+      }
+    }
+  },
+  "output_sha256": {
+    "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Cross_Market_Lead_Generation_Management_Questionnaire_v2.1.xlsx": "39ec76a68b9598bc7cb04015ede211447eb305926bfcb50a17af638260368464",
+    "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Bangladesh_Lead_Management_First_Wave_v2.1.xlsx": "0f76b91c6f3746e375e87423d437606fc63073ad4b004d3068ff35e437d7cc54"
+  }
+}

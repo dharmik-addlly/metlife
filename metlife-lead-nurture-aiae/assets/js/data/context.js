@@ -452,13 +452,8 @@
     return sys.context.sources.length !== before;
   };
   H.clarificationsFor = function (sys, sources, content) {
-    sources = sources || [];
     content = content || AIAE.content(sys, 'context') || {};
     var setup = content.setup || {};
-    var names = sources.map(function (s) { return s.name; });
-    var sourceOptions = sources.map(function (s) { var held = s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; return { value: s.id, label: s.name + (held ? ' · unavailable (' + (s.status === 'quarantined' ? 'quarantined' : 'unreadable') + ')' : ''), disabled: held }; });
-    sourceOptions.push({ value: 'ask-on-conflict', label: 'Ask me whenever sources conflict' });
-    var typed = sources.filter(function (s) { return /\.(csv|xls|xlsx)$/i.test(s.name); }).length;
     function options(list, idKey, labelKey) {
       return (list || []).filter(function (item) { return typeof item !== 'object' || item[idKey || 'id'] !== 'other'; }).map(function (item) {
         return typeof item === 'object' ? { value: item[idKey || 'id'], label: item[labelKey || 'label'] } : { value: item, label: item };
@@ -466,60 +461,54 @@
     }
     return [
       {
-        id: 'clarify-source', status: 'pending', topic: 'Source priority',
-        text: sources.length > 1 ? 'If the uploaded documents disagree, which source should AIAE treat as the current source of truth?' : 'Should AIAE treat ' + (names[0] || 'this document') + ' as the current source of truth?',
-        why: 'AIAE records this choice and still shows every conflict it finds.', required: true, options: sourceOptions
+        id: 'clarify-readiness', status: 'pending', topic: 'Lead readiness',
+        text: 'What should make a lead ready to be passed to an advisor?',
+        why: 'JP_Nurture_Journeys_Survey_Routing.pptx sets a handoff score of 80, but does not explain how activities such as opening emails or clicking links contribute to that score.',
+        required: true, options: [op('unknown', 'Not sure')]
       },
       {
-        id: 'clarify-sources', status: 'pending', topic: 'Lead sources and data',
-        text: 'Where do your leads and their data come from?',
-        why: 'Each confirmed source becomes a node in the data mapping.', required: true, multiple: true,
-        options: options(setup.sources)
+        id: 'clarify-followups', status: 'pending', topic: 'Follow-up timing and stopping rules',
+        text: 'How often should follow-up messages be sent, and when should they stop?',
+        why: 'JP_Nurture_Journeys_Survey_Routing.pptx allows three follow-ups, starting one day after sign-up, but does not specify the spacing between later messages or all conditions for stopping early.',
+        required: true, options: [op('unknown', 'Not sure')]
       },
       {
-        id: 'clarify-channels', status: 'pending', topic: 'Channels',
-        text: 'Which channels will contact your leads?',
-        why: 'Every channel needs consent, contact rules and approved wording.', required: true, multiple: true,
-        options: options(setup.channels)
+        id: 'clarify-customer-triggers', status: 'pending', topic: 'Existing-customer follow-ups',
+        text: 'Which events should trigger a follow-up with an existing customer?',
+        why: 'JP_System_Data_Requirements_v1.2.docx and JP_Nurture_Journeys_Survey_Routing.pptx describe prospect follow-ups, but do not define triggers for existing-customer follow-ups if these are included.',
+        required: true, options: [op('unknown', 'Not sure')]
       },
       {
-        id: 'clarify-workflows', status: 'pending', topic: 'Workflows and segments',
-        text: 'Which workflows or lead segments should this project cover?',
-        why: 'This defines the journeys included in the first version.', required: true, multiple: true,
-        options: options(setup.scenarios)
-      },
-      {
-        id: 'clarify-products', status: 'pending', topic: 'Products',
-        text: 'Which products are in scope?',
-        why: 'Messages may use only approved information for the selected products.', required: true, multiple: true,
-        options: options(setup.products)
-      },
-      {
-        id: 'clarify-handoff', status: 'pending', topic: 'Qualified lead handoff',
-        text: 'Where should qualified leads go?',
-        why: 'The destination receives the lead and the advisor summary.', required: true,
-        options: options(setup.handoff)
+        id: 'clarify-message-approval', status: 'pending', topic: 'Message approval',
+        text: 'Who should approve new customer messages before they are sent?',
+        why: 'JP_Consent_Contact_Rules.pdf calls for Compliance to confirm wording, but neither it nor Discovery_Workshop_Notes_2026-09.docx identifies the responsible reviewer or the approval process.',
+        required: true, options: [op('unknown', 'Not sure')]
       },
       {
         id: 'clarify-goal', status: 'pending', topic: 'Goal and measures',
-        text: 'What is the main goal and how will success be measured?',
-        why: 'AIAE traces requirements and expected business outcomes to this goal.', required: true,
+        text: 'Which results should measure the system’s success, and what targets should apply?',
+        why: 'JP_System_Data_Requirements_v1.2.docx lists consultation requests, time to advisor and email engagement measures, but does not provide current results or agreed targets.', required: true,
         options: options(setup.goals),
         secondary: { label: 'Success measures', required: true, multiple: true, options: options(setup.kpis) }
       },
       {
-        id: 'clarify-status', status: 'pending', topic: 'Document status',
-        text: 'Are the ' + sources.length + ' uploaded ' + (sources.length === 1 ? 'item' : 'items') + ' approved references, working drafts, or a mix?',
-        why: 'Working drafts are never presented as approved policy or approved message wording.', required: true,
-        options: [{ value: 'approved', label: 'Approved references' }, { value: 'drafts', label: 'Working drafts' }, { value: 'mixed', label: 'A mix of both' }]
-      },
-      {
-        id: 'clarify-data', status: 'pending', topic: 'Data interpretation',
-        text: typed ? 'I found ' + typed + ' spreadsheet or field-list ' + (typed === 1 ? 'file' : 'files') + '. Should AIAE use every column as a candidate field?' : 'I did not find a field list. Should AIAE infer candidate fields from the uploaded documents?',
-        why: 'This controls the first data-mapping draft; every mapped field is still reviewed later.', required: true,
-        options: typed ? [{ value: 'all', label: 'Use every column as a candidate' }, { value: 'selected', label: 'Use only fields confirmed later' }] : [{ value: 'infer', label: 'Infer candidate fields' }, { value: 'later', label: 'Wait for a field list' }]
+        id: 'clarify-consent-source', status: 'pending', topic: 'Contact permission',
+        text: 'Where should the system check whether a customer has agreed to be contacted?',
+        why: 'JP_Consent_Contact_Rules.pdf identifies permission for newsletter and quote registrations, but JP_Lead_Tables_Schema.xlsx shows no permission field for consultation requests. The permission source for those requests needs clarification.',
+        required: true, options: [op('unknown', 'Not sure')]
       }
     ];
+  };
+  H.refreshClarifications = function (sys) {
+    var c = sys.context;
+    if (!c || !(c.clarifications || []).length || c.clarifications.some(function (q) { return q.id === 'clarify-readiness'; })) return false;
+    var previous = AIAE.util.clone(c.clarifications), versions = c.clarificationVersions || [];
+    if (previous.some(function (q) { return q.status !== 'pending'; }) && (!versions.length || JSON.stringify(versions[versions.length - 1].questions) !== JSON.stringify(previous))) {
+      versions.push({ number: versions.length ? versions[versions.length - 1].number + 1 : 0, at: null, by: null, legacy: true, questions: previous });
+    }
+    c.clarificationVersions = versions;
+    c.clarifications = H.clarificationsFor(sys, c.sources);
+    return true;
   };
   H.factRecord = function (sys, fact) {
     var record = ((sys.context || {}).facts || {})[fact.id] || {};
@@ -600,7 +589,7 @@
       sys.handoff = Object.assign({}, sys.handoff || {}, { destination: handoff ? handoff.destination : (labels(handoffRec)[0] || 'To confirm') });
     }
     var goalRec = rec('clarify-goal');
-    if (goalRec) { sys.goal = labels(goalRec)[0] || sys.goal; sys.successMeasures = labels(goalRec, true); }
+    if (goalRec) { sys.goal = labels(goalRec)[0] || sys.goal; sys.successMeasures = labels(goalRec, true).length ? labels(goalRec, true) : labels(goalRec); }
     H.carryClarifications(sys, content);
   };
   H.carryClarifications = function (sys, content) {

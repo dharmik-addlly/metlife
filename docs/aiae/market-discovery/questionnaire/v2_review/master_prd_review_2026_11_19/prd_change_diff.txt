@@ -1,0 +1,357 @@
+--- PRD-cover before 17 Nov
++++ PRD-cover updated
+@@ -1,14 +1,14 @@
+-AI-first Adaptive Engineering
+-AIAE Lead Management POC
++AI-First Agent Engineering
++AIAE Engineering Platform POC
+ Product Requirements
+ Document owner Priscilla
+-What AIAE will deliver, how the Japan POC will be checked, and where delivery responsibility ends.
++What AIAE will deliver, how the POC Dataset will be checked, and where delivery responsibility ends.
+ From a business-team request to an application prototype
+ 01 Business request The need and expected result
+ 02 AIAE platform Design, generate and check
+ 03 POC handover Independent MetLife operation
+ Version 0.2
+-Date 13 November 2026
++Date 17 November 2026
+ Prepared by Addlly AI
+ Prepared for MetLife Asia
+-Page 28 of 242
++Page 42 of 242
+--- PRD-contents before 17 Nov
++++ PRD-contents updated
+@@ -1,6 +1,6 @@
+ AIAE · Product Requirements
+ Contents
+ Product Requirements
+-Section Page 01 Purpose and scope 30 02 AIAE features 31 – 33 03 POC capabilities across MetLife stages 34 – 38 04 Japan POC features and journeys 39 – 50 05 External integrations and dependencies 51 06 Acceptance, quality and handover 52 – 53 07 Business rules 54 08 Exclusions, product decisions and future scope 55 – 58 09 Glossary and definitions 59
+-← Blueprint contents
+-Page 29 of 242
++Section Page 01 Purpose and scope 44 02 AIAE features 45 – 47 03 Platform support for BRD stages and exclusions 48 – 54 04 External integrations and dependencies 55 05 Acceptance, quality and handover 56 – 57 06 Exclusions, product decisions and future scope 58 07 Glossary and definitions 59
++Business reference, journeys and cases → BRD · Blueprint contents
++Page 43 of 242
+--- PRD-summary before 17 Nov
++++ PRD-summary updated
+@@ -1,22 +1,23 @@
+ 02 / Product Requirements · Review draft
+ Product requirements / 01 · Purpose and scope
+ Purpose and scope
+-AIAE Lead Management POC
+-Validate AIAE by generating a usable Japan lead-management application from cleaned, agreed requirements.
+-01 · Agree Japan baseline
+-Requirements, business rules and expected results.
++AIAE Engineering Platform POC
++Validate the market-agnostic AIAE platform by generating a simulated regional E2E Lead Management Validation Output.
++AIAE core platform capabilities are market agnostic. Market-specific business requirements, workflows, rules, integrations and governance controls are supplied through configurable context rather than hard-coded into the AIAE core. The POC Dataset is used as the reference dataset to generate the Validation Output for simulated validation.
++01 · Agree POC Dataset + BRD
++Reference inputs and approved business criteria.
+ 02 · Generate AIAE platform
+-Design, build, review and test the candidate.
++Generate and check the Validation Output.
+ 03 · Validate MetLife review
+-Assess the evidence and take over operation.
++Separate platform review and business UAT.
+ Deliverable What MetLife receives
+-AIAE platform Discovery, context, projects/versions, generation, review and controlled change capabilities.
+-Japan application Runnable application with a usable interface and the agreed lead-management behaviour. Exact reproduction of the reference UI is not required.
+-Validation evidence Platform feature checks, Japan UAT mapping, automated results, code differences and recorded decisions.
+-Independent operation Versioned platform/application code, configuration, setup, operating guidance and knowledge transfer. The Japan improvement simulation follows review and handover.
++AIAE platform Discovery, saved context/versions, generation, review and controlled changes.
++Validation Output Simulated regional E2E Lead Management solution, with BRD-defined behaviour.
++Validation evidence Separate business/platform checks, exact versions, differences and decisions.
++Independent operation Versioned code, setup, operating guidance and handover; later simulated improvement.
+ Current boundary
+-Japan only, in a development environment. Supplied approved APIs or mocks use permitted test data. Delivery exclusions define the limits.
++Simulated validation in development with approved non-production inputs and APIs or mocks. The BRD governs business scope.
+ Labels: Planned / New shows origin; listed features are in scope. Delivery requires evidence.
+ Unavailable input or tool
+-Record the affected requirement, owner and next step. A draft approach is not a completed feature; mark its check untested with the blocking reason. Any scope change needs an explicit product decision.
+-Page 30 of 242
++Record missing inputs/tools, the owner and next action. Keep blocked checks untested; preserve the prior saved version.
++Page 44 of 242
+--- PRD-01 before 17 Nov
++++ PRD-01 updated
+@@ -4,10 +4,10 @@
+ All features: Planned · In scope
+ AIAE capability Required behaviour Acceptance evidence
+ Discovery and questionnaire
+-Capture Japan goals, users, journeys, products, channels, policies, data, connectors and constraints through interviews and questionnaires. Retain each answer’s source, owner and unknowns.
++Capture business goals, users, journeys, products, channels, policies, data, connectors and constraints through interviews and questionnaires. Retain each answer’s source, owner and unknowns.
+ Acceptance Two saved questionnaire versions reopen correctly. Conflicting answers can be corrected; each requirement links to its source and owner.
+ Initial gap assessment
+-Before build, compare Japan’s current process with the reference. Separate facts, assumptions and missing inputs; record each gap’s impact, priority, owner and treatment.
++Before build, compare the supplied business context with the approved BRD. Separate facts, assumptions and missing inputs; record each gap’s impact, priority, owner and treatment.
+ Acceptance Each reviewed gap links to its source and resulting requirement or recorded hold.
+ Context and solution plan
+ Create an editable context package: workflows, agents, rules, controls, integrations and implementation plan. Link requirements, assumptions and dependencies.
+@@ -16,6 +16,6 @@
+ Validate edited context against its project, structure and baseline. Preview conflicts before updating workflows, rules or generated agents.
+ Acceptance A valid change is applied. Invalid or stale input is rejected without overwriting the prior version or another project.
+ Projects and versions
+-Keep project files, workflows, permissions, reviewers, candidate versions and results together. Separate the Japan reference from generated candidates.
++Keep project files, workflows, permissions, reviewers, candidate versions and results together. Separate the POC Dataset reference from generated candidates.
+ Acceptance Two projects, each with two workflows, retain their saved versions. Changes leave the other project’s files, permissions and results unchanged.
+-Page 31 of 242
++Page 45 of 242
+--- PRD-BUILD-FEATURES before 17 Nov
++++ PRD-BUILD-FEATURES updated
+@@ -15,4 +15,4 @@
+ Human approval gates
+ Configure named review, approval and escalation for workflows and decisions. Only optional gates may be disabled; MetLife retains UAT authority.
+ Acceptance Optional gates can be changed and escalation is demonstrated. Required approval cannot be bypassed.
+-Page 32 of 242
++Page 46 of 242
+--- PRD-DELIVERY-FEATURES before 17 Nov
++++ PRD-DELIVERY-FEATURES updated
+@@ -13,7 +13,7 @@
+ Run unit/automated checks, including invalid and denied actions. Transfer platform/POC code, configuration, setup, operating guidance, results, limitations and knowledge to MetLife.
+ Acceptance MetLife configures, builds, starts/stops and tests the delivery, reviews/applies an approved change and demonstrates recovery without vendor-only access.
+ Post-handover simulation
+-After review and handover, upload Japan business/technical results linked to the tested version. Prioritise application recommendations by impact, effort and cost, with evidence and uncertainty.
++After review and handover, upload simulated business/technical results from the Validation Output, linked to its tested version. Prioritise application recommendations by impact, effort and cost, with evidence and uncertainty.
+ Acceptance Incomplete or mismatched evidence is flagged. Human decisions are recorded; only approved changes are replayed on the same fixtures, with outcomes and regressions compared.
+ Simulation recommends changes to the generated application; AIAE’s own agents, services, models and guardrails remain unchanged.
+-Page 33 of 242
++Page 47 of 242
+--- PRD-02 before 17 Nov
++++ PRD-02 updated
+@@ -1,7 +1,7 @@
+ 02 / Product Requirements · Review draft
+ Product requirements / 03 · POC capabilities across MetLife stages
+ Traffic generation and lead intent
+-Stages 1–2 · Prepare the audience and understand the enquiry.
++Platform capabilities below support the approved BRD business stages. Final journey-flow confirmation follows the prototype/V1 demo; business requirements and acceptance remain in the BRD.
+ In-scope capability Required behaviour Acceptance evidence
+ Audiences and campaign briefs New · In scope
+ Define audiences from approved data; prepare briefs with objective, audience, product and expected response.
+@@ -17,4 +17,4 @@
+ Acceptance Intent results match the agreed examples for signals before and after lead creation.
+ Test capture, not a live acquisition channel
+ Forms and source fixtures validate the approved journey. Agent-led intake/routing is included. Business exclusions cover campaign operation, D2C and chatbots.
+-Page 34 of 242
++Page 48 of 242
+--- PRD-03 before 17 Nov
++++ PRD-03 updated
+@@ -1,7 +1,7 @@
+ 02 / Product Requirements · Review draft
+ Product requirements / 03 · POC capabilities across MetLife stages
+ Lead capture and identity
+-Stage 3 · Receive permitted test leads and establish a reliable record.
++Stage 3 · Receive permitted test leads and establish a reliable record. Configure the business behaviour from the approved BRD; these are platform support capabilities.
+ In-scope capability Required behaviour Acceptance evidence
+ Lead sources and attribution Planned · In scope
+ Read source-tagged organic, paid and app test records through approved API or mock intake. Retain source/channel through the agent-led journey.
+@@ -21,4 +21,4 @@
+ Consent history New · In scope
+ Record permission source, changes and withdrawal.
+ Acceptance The record shows permission source, subsequent changes and withdrawal in the correct order.
+-Page 35 of 242
++Page 49 of 242
+--- PRD-QUALIFICATION before 17 Nov
++++ PRD-QUALIFICATION updated
+@@ -1,7 +1,7 @@
+ 02 / Product Requirements · Review draft
+ Product requirements / 03 · POC capabilities across MetLife stages
+ Permission, qualification and priority
+-Stages 3–4 · Decide whether and how a lead may progress.
++Stages 3–4 · Decide whether and how a lead may progress. Configure the business behaviour from the approved BRD; these are platform support capabilities.
+ In-scope capability Required behaviour Acceptance evidence
+ Contact permissions Planned · In scope
+ Check permission before simulated contact; enforce preferences, quiet hours and frequency limits.
+@@ -17,4 +17,4 @@
+ Acceptance Uncertain persona/score decisions reach the required human review under the agreed rule.
+ Rules need business authority
+ The business-rule register identifies the values and examples to agree before affected build and tests. In-scope features remain included while those inputs are confirmed.
+-Page 36 of 242
++Page 50 of 242
+--- PRD-04 before 17 Nov
++++ PRD-04 updated
+@@ -1,10 +1,10 @@
+ 02 / Product Requirements · Review draft
+ Product requirements / 03 · POC capabilities across MetLife stages
+ Allocation, engagement and advice
+-Stages 5–7 · Route the lead, support contact and prepare the advisor.
++Stages 5–7 · Route the lead, support contact and prepare the advisor. Configure the business behaviour from the approved BRD; these are platform support capabilities.
+ In-scope capability Required behaviour Acceptance evidence
+ Journey routing and revival Planned · In scope
+-Respond to changing signals and priorities by moving between nurture, hold, suppression, revival and advisor handoff within Japan rules. Explain the transition.
++Respond to changing signals and priorities by moving between nurture, hold, suppression, revival and advisor handoff under BRD-approved rules supplied through context. Explain the transition.
+ Acceptance Each permitted transition matches its rule and records a reason, including changed signals, early decisions, route changes and revival priorities.
+ Advisor matching New · In scope
+ Match by location, language, capacity and skills.
+@@ -21,4 +21,4 @@
+ Advisor support Planned · In scope
+ Provide context, previous contact, signals and handoff reason; suggest next actions and talking points.
+ Acceptance The brief matches the source context and handoff reason; suggested actions remain subject to advisor review.
+-Page 37 of 242
++Page 51 of 242
+--- PRD-06 before 17 Nov
++++ PRD-06 updated
+@@ -1,7 +1,7 @@
+ 02 / Product Requirements · Review draft
+ Product requirements / 03 · POC capabilities across MetLife stages
+ Conversion, nurture and reporting
+-Stages 8–11 · Record outcomes, manage follow-up and assess the journey.
++Stages 8–11 · Record outcomes, manage follow-up and assess the journey. Configure the business behaviour from the approved BRD; these are platform support capabilities.
+ In-scope capability Required behaviour Acceptance evidence
+ Conversion and nurture Planned · In scope
+ Record application/sale test outcomes through approved APIs or mocks; nurture, recycle, revive or retire non-converted leads using engagement and permitted reasons.
+@@ -13,9 +13,11 @@
+ Support agreed retention, renewal, referral, up-sell and cross-sell test journeys within purpose and permissions.
+ Acceptance Each agreed existing-customer journey produces the expected outcome using the permitted purpose and contact permissions.
+ Policy and servicing context New · In scope
+-Use approved test policy/servicing fields for selected Japan journeys.
+-Acceptance Only agreed policy/servicing fields are used in the selected Japan journeys.
++Use approved test policy/servicing fields for selected BRD journeys.
++Acceptance Only agreed policy/servicing fields are used in the selected BRD journeys.
+ Source-to-sale reporting Planned · In scope
+ Report accepted handoffs, supplied/mock sales, contact timing and nurture outcomes separately from POC test events.
+ Acceptance Report totals, source attribution and contact timings reconcile with the underlying test events.
+-Page 38 of 242
++Platform support for BRD-owned rules
++Accept versioned rules, workflows, integrations, expected cases and governance through validated context. Flag missing/conflicting inputs; enforce named human gates and trace outcomes. Business rule values and functional acceptance remain in the approved BRD.
++Page 52 of 242
+--- PRD-platform-scope before 17 Nov
++++ PRD-platform-scope updated
+@@ -1,5 +1,5 @@
+ 02 / Product Requirements · Review draft
+-Product requirements / 08 · Exclusions, product decisions and future scope
++Product requirements / 03 · Platform scope and exclusions
+ Platform exclusions and ownership
+ These enterprise responsibilities remain with MetLife; they are not AIAE product features.
+ Excluded capability Reason and delivery boundary
+@@ -10,4 +10,4 @@
+ ARB workflow, enterprise approval/evidence administration, and budget/time management have one decision record covering their impact and outstanding business agreement.
+ Approval controls still apply
+ Excluding enterprise administration does not remove required POC human gates, audit history, test evidence or MetLife’s formal sign-off.
+-Page 55 of 242
++Page 53 of 242
+--- OOS-PRD-removals before 17 Nov
++++ OOS-PRD-removals updated
+@@ -1,12 +1,12 @@
+ 02 / Product Requirements · Review draft
+-Product requirements / 08 · Exclusions, product decisions and future scope
+-Recorded product removals
++Product requirements / 03 · Platform scope and exclusions
++Platform exclusions · recorded decisions
+ Decision maker: Priscilla Huang · Decision date: 11 November 2026.
+ These three items are removed by product decision.
+ Removed capability Rationale and impact
+ Architecture Review Board (ARB) workflow Use MetLife’s architecture process. AIAE supplies review documents; MetLife submits, tracks and approves them. There is no AIAE ARB administration screen.
+ Enterprise approval / evidence administration Use MetLife’s governance tools for formal administration and records. POC human gates, traceability, check results and handover evidence remain included.
+ Budget and time management Use MetLife’s project processes for budgets, cost approvals, schedules and time records. Agreed engineering measurement can still be performed.
+-Business agreement is not recorded
+-For each removal, Agnisha must record agreement or disagreement, date and treatment of the impact. The product removal is recorded; business closure is not claimed.
+-Page 58 of 242
++Governance split
++These are platform exclusions under PRD Section 03. Business-feature exclusions remain in the BRD. Required POC human gates, audit history and evidence remain included. Development may proceed; revised-document final sign-off is pending.
++Page 54 of 242
+--- PRD-INTEGRATION before 17 Nov
++++ PRD-INTEGRATION updated
+@@ -1,5 +1,5 @@
+ 02 / Product Requirements · Review draft
+-Product requirements / 05 · External integrations and dependencies
++Product requirements / 04 · External integrations and dependencies
+ External integrations and dependencies
+ Approved API integration: Planned · In scope
+ AIAE capability Required behaviour Acceptance evidence
+@@ -13,4 +13,4 @@
+ Unrelated application code Do not import or maintain applications AIAE did not generate. Connect through an approved API. AIAE-built code remains editable after human development.
+ Connection approval
+ MetLife’s service owner authorises the operation, access and test data before connection. Missing contract details block the affected adapter; other work may continue.
+-Page 51 of 242
++Page 55 of 242
+--- PRD-ACCEPTANCE before 17 Nov
++++ PRD-ACCEPTANCE updated
+@@ -1,15 +1,15 @@
+ 02 / Product Requirements · Review draft
+-Product requirements / 06 · Acceptance, quality and handover
++Product requirements / 05 · Acceptance, quality and handover
+ Acceptance and validation evidence
+-Agree expected results, pass thresholds, permitted differences and simulation criteria before UAT. The two validation tracks serve different purposes.
++Expected results and pass thresholds against agreed business test criteria and AIAE platform test criteria, including usability, output and build time where agreed; permitted differences and simulation criteria.
+ Evidence area Required evidence
+-AIAE platform Demonstrate the checks beside each AIAE feature, including provided APIs, context/version protection, human gates, code changes, recovery and independent handover.
+-Generated Japan application Account for all 58 original UAT cases with their IDs, applicability and expected results. Map them to the stage and detailed Japan requirements; add checks for in-scope behaviour the original pack does not cover.
++AIAE platform Demonstrate the agreed platform criteria: context/version protection, project isolation, configured human gates, generation, code changes, recovery and independent handover. Priscilla reviews/approves usability and technical output; measure build time where agreed.
++Validation Output Assess business functionality and test cases against the functional acceptance framework defined in the approved BRD. Business UAT acceptance provides approval of those cases and functionality; source case counts do not set PRD acceptance.
+ Automated checks Record unit/automated results for expected, invalid, denied-access and failure cases against the exact candidate and approved data.
+-Post-handover simulation Use the approved upload, recommendation, human-decision and replay checks in simulated improvement . Keep this evidence separate from the initial Japan validation.
++Post-handover simulation Use the approved upload, recommendation, human-decision and replay checks in simulated improvement . Keep this evidence separate from the initial simulated validation.
+ One result record per check
+ Requirement or case ID · candidate/context/data version · expected and actual result · Passed / Failed / Untested · evidence · reviewer. Failed or untested results need a reason, owner and next action.
+ MetLife acceptance
+-QA accounts for every case; Priscilla and Agnisha record the product/business decision and date. Untested does not mean passed. Permitted differences and failed-case treatment must be explicitly agreed; sign-off remains Approved or Not approved.
+-The 58 cases do not by themselves prove every AIAE platform feature.
+-Page 52 of 242
++Business UAT accepts the test cases and business functionality under the approved BRD. Priscilla separately reviews/approves usability and technical output. Record each decision, tested version, evidence and date. Untested is not passed; permitted differences and failed-case treatment must be agreed.
++Business functionality and AIAE platform capabilities have separate criteria and approval records. No dedicated Japan reviewer is assumed.
++Page 56 of 242
+--- PRD-QUALITY before 17 Nov
++++ PRD-QUALITY updated
+@@ -1,14 +1,14 @@
+ 02 / Product Requirements · Review draft
+-Product requirements / 06 · Acceptance, quality and handover
++Product requirements / 05 · Acceptance, quality and handover
+ POC quality and operating checks
+ These checks apply to the platform and generated application where relevant. They do not assert production readiness.
+ Quality area Evidence required
+ Access and project separation Using agreed roles, show that an unauthorised user cannot read, change or approve another project’s records. Keep project data and results isolated.
+ Data and credentials Use approved non-production/synthetic fixtures and access. Check exported evidence and logs for secrets and unnecessary customer data.
+-Usability and Japanese output An intended MetLife user completes the agreed tasks; validation errors and review outcomes are understandable. The qualified Japanese reviewer checks agreed terminology, disclosures and examples.
++Usability and technical output Priscilla reviews/approves usability and technical output against agreed tasks and output criteria. Business UAT accepts business functionality and test cases under the approved BRD; language-specific examples are included only as agreed business criteria.
+ Recovery and integrity Retain valid prior context/code versions and traceable results after a failed change. Demonstrate the recovery check in controlled deployment without silently overwriting accepted work.
+ Performance and capacity Record the environment, workload and observed task times. Agree expected volume, concurrency and response targets before a performance pass/fail claim; proposed technical limits are not approved acceptance targets.
+ Independent operation The receiving MetLife team performs the handover check with the supplied package and access. List unresolved external services or permissions explicitly.
+ Measurement decisions remain open
+-Agree any recovery-time/data-loss targets and whether time-to-build is compared with the Japan POC. If build time is measured, record matching scope, start/stop points, human effort and excluded waiting time.
+-Page 53 of 242
++Agree recovery-time/data-loss targets and whether build time will be measured against an agreed comparable engineering baseline. If measured, record matching scope, start/stop points, human effort and excluded waiting time. The POC Dataset is an input, not a build-time benchmark.
++Page 57 of 242
+--- PRD-scope before 17 Nov
++++ PRD-scope updated
+@@ -1,13 +1,13 @@
+ 02 / Product Requirements · Review draft
+-Product requirements / 08 · Exclusions, product decisions and future scope
++Product requirements / 06 · Exclusions, product decisions and future scope
+ Delivery exclusions
+ Out of scope Reason / responsibility boundary
+ Synthetic-data creation Addlly will not create or generate synthetic data. MetLife will provide the synthetic datasets required for POC development, testing and the continuous-improvement simulation. Importing, mapping, validating and using the supplied data remain in scope.
+ Production data and credentials The POC uses approved non-production/synthetic data. Production customer, lead, policy and business records, production reads/writes and credentials are excluded; do not copy real customer data into fixtures.
+ Production operation The POC validates a development candidate. Live customer communication, production release, monitoring and maintenance remain MetLife’s separate delivery responsibility.
+ Unapproved external access Only authorised supplied APIs and legacy ML routes may be used. Direct external database access and unapproved operations are excluded. Integration boundaries also cover unrelated code and new model development.
+-Other markets and regional sharing Japan is the sole POC market. India discovery, localisation, hosting validation and portability tests are excluded. Other markets need separately agreed workflows, data, technology, compliance rules and expected results. Rollout and cross-region sharing of project/customer data, memory, indexes, logs, telemetry or backups require separate scope and activation approval.
++Validation inputs and regional sharing The POC Dataset is the current validation input. India data may be included for additional simulated validation if it becomes available within a timeframe Addlly can accommodate without impacting delivery, subject to agreement (TBD). This does not commit to another market rollout or permit cross-region data sharing. Any rollout and cross-region sharing of project/customer data, memory, indexes, logs, telemetry or backups requires separate authorisation.
+ AIAE platform self-improvement The included simulation changes the generated business application after human approval. Autonomous modification of AIAE agents, services, models, permissions or guardrails is excluded.
+ Future scope · separate decision
+-Production operation, additional markets and improvement from live market outcomes may be considered after the POC. No later-phase feature, date or delivery commitment is approved by this PRD.
+-Page 56 of 242
++Additional India validation data may be considered on the no-delivery-impact basis above. Production operation, market rollout and improvement from live outcomes remain separate scope decisions; no future delivery date is committed.
++Page 58 of 242
+--- PRD-glossary before 17 Nov
++++ PRD-glossary updated
+@@ -1,17 +1,17 @@
+ 02 / Product Requirements · Review draft
+-Product requirements / 09 · Glossary and definitions
++Product requirements / 07 · Glossary and definitions
+ Glossary and definitions
+ Term Meaning
+-AIAE AI-First Adaptive Engineering: the platform being validated.
+-Japan reference / candidate Existing Japan lead-management baseline / the comparable application generated by AIAE.
++AIAE AI-First Agent Engineering: the platform being validated.
++POC Dataset / Validation Output POC Dataset: existing Japan POC dataset used solely as validation input. Validation Output: AIAE-generated simulated regional E2E Lead Management solution.
+ Development environment Controlled non-production environment for building, deploying and testing with approved data and APIs or mocks.
+ Context package Versioned requirements, workflows, agents, rules, controls, integrations and implementation plan.
+ Human gate Named review, approval or escalation at a required stage. Mandatory controls cannot be disabled.
+ API / CRM Service interface with an endpoint and request/response contract / customer relationship management application.
+ Batch / live model endpoint Existing model output supplied as a dataset or through an approved service. AIAE consumes the result; it does not build the model.
+ Mock Controlled substitute for an unavailable service. Results prove only the behaviour tested against that substitute.
+-UAT MetLife user acceptance testing of the generated application against agreed cases and expected outcomes.
+-Improvement simulation Post-handover upload of Japan results, recommendations, human decision and approved application replay; no AIAE platform modification.
++UAT Business acceptance of test cases and functionality under the approved BRD framework. Platform validation is recorded separately.
++Improvement simulation Post-handover upload of versioned simulated results, recommendations, human decision and approved Validation Output replay; no AIAE platform modification.
+ Planned / New Earlier-plan requirement / added requirement. Both are in scope in the feature tables; neither means completed or demonstrated.
+ Out of scope / Removed / Future Excluded now / explicitly removed by product decision / subject to a separate later delivery decision.
+ Page 59 of 242

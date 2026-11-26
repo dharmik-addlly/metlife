@@ -1,0 +1,307 @@
+{
+  "start": "2026-11-16",
+  "as_of": "2026-11-25",
+  "planned_handover": "2027-01-01",
+  "workstreams": [
+    [
+      "BRD review + scope",
+      1,
+      1,
+      "Final review pending",
+      "BRD, business scope and delivery plan prepared.",
+      "Business owner review and final BRD sign-off pending."
+    ],
+    [
+      "PRD review + sign-off",
+      1,
+      1,
+      "Signed off",
+      "PRD signed off by Priscilla.",
+      "No further sign-off pending for the current PRD."
+    ],
+    [
+      "AIAE platform prototype",
+      1,
+      1,
+      "Completed (25 Nov)",
+      "Prototype completed as of 25 November 2026, including application screens, navigation, editors and stage views.",
+      "None for the completed prototype."
+    ],
+    [
+      "MetLife services + access",
+      1,
+      3,
+      "Pending",
+      "VDI setup completed; development environment ready. Calvin is progressing ARB.",
+      "CAF cloud infrastructure and MetIQ project API access depend on ARB approval. Database access and other technical readiness items remain pending."
+    ],
+    [
+      "AIAE platform foundation",
+      2,
+      3,
+      "In progress",
+      "Backend authentication, project/version APIs, database migrations, file storage and durable workflow execution implemented.",
+      "Connect sign-in, project creation and intake screens to real services; validate persistence and restart behaviour."
+    ],
+    [
+      "Requirements-to-code workflow",
+      3,
+      4,
+      "In progress",
+      "Backend Context, Requirements, Data Design, Planning and prototype generation implemented. A dedicated Planning page has API calls.",
+      "Replace sample/session-based screens with saved backend data. Connect the active prototype page and validate the full workflow."
+    ],
+    [
+      "Generated POC build",
+      4,
+      6,
+      "In progress",
+      "Backend code generation, container execution, protected checks, repair and build-download APIs implemented.",
+      "Connect Build screens to real candidates, execution and results; generate and validate the agreed POC."
+    ],
+    [
+      "Guardrails + evaluators",
+      4,
+      6,
+      "In progress",
+      "Backend input/version checks, protected test artifacts, restricted execution and verification controls implemented.",
+      "Run integrated security, access, invalid-input, failure and recovery checks."
+    ],
+    [
+      "Configured reviews + returned results",
+      3,
+      6,
+      "In progress",
+      "Backend version-bound decisions, reviewer checks and stage gates implemented; review screens exist.",
+      "Replace session-only review state with persisted decisions and verify stale or unauthorised actions are blocked."
+    ],
+    [
+      "Development checks + evidence",
+      5,
+      6,
+      "In progress",
+      "Backend build-check execution and automated test suites implemented; Test screens contain sample results.",
+      "Connect real execution and result history, replace timed demonstrations and run integrated platform/POC checks."
+    ],
+    [
+      "Controlled change + corrections",
+      6,
+      7,
+      "In progress",
+      "Backend code-change pilot supports plan review, file checks, bounded edits and diff review.",
+      "Connect the UI to real change runs; integrate the pilot with the governed workflow and verify preservation of human edits."
+    ],
+    [
+      "Regression + KT + handover pack",
+      6,
+      7,
+      "Planned",
+      "Setup guidance, development documentation and package export capabilities available.",
+      "Complete end-to-end regression, receiving-team setup, knowledge transfer and final platform/POC handover packages."
+    ],
+    [
+      "AIAE handover",
+      7,
+      7,
+      "Planned",
+      "Handover target and required deliverables defined.",
+      "Confirm readiness and receipt of verified packages, results and outstanding items."
+    ]
+  ],
+  "dependencies": [
+    [
+      "ARB approval",
+      0,
+      0,
+      "In progress",
+      "Calvin",
+      "Calvin is working on ARB; no current blocker reported. Final approval and timing remain to be confirmed."
+    ],
+    [
+      "Database + resource access",
+      7,
+      7,
+      "Pending",
+      "MetLife",
+      "Depends on ARB approval."
+    ],
+    [
+      "VDI setup",
+      7,
+      7,
+      "Completed",
+      "MetLife",
+      "Development environment ready."
+    ],
+    [
+      "CAF \u2014 cloud infrastructure",
+      null,
+      null,
+      "Pending",
+      "MetLife",
+      "Depends on ARB approval."
+    ],
+    [
+      "MetIQ \u2014 project API access",
+      7,
+      7,
+      "Pending",
+      "MetLife",
+      "Depends on ARB approval."
+    ],
+    [
+      "Platform deployment + hosting setup",
+      7,
+      18,
+      "Pending",
+      "AIAE + MetLife",
+      "Platform installation depends on CAF cloud infrastructure and required service access."
+    ],
+    [
+      "Development hosting ready",
+      18,
+      18,
+      "Pending",
+      "MetLife",
+      "Hosted platform startup and readiness checks remain pending after CAF provisioning."
+    ],
+    [
+      "Generated POC deployment",
+      42,
+      44,
+      "Planned",
+      "AIAE + MetLife",
+      "Deploy after POC build and environment readiness."
+    ],
+    [
+      "Deployment verification",
+      45,
+      46,
+      "Planned",
+      "AIAE + MetLife",
+      "Verify startup, access, migrations and smoke tests before handover."
+    ]
+  ],
+  "technical_targets": [
+    [
+      "Readiness and version reconciliation",
+      "26 Nov 2026",
+      "Addlly lead",
+      "To complete",
+      "Reconcile the 109-item inventory with current application packages; identify missing access, conditional selections and owners. Confirm commitments with Bhagath/Yash."
+    ],
+    [
+      "AIAE sign-in and roles",
+      "26 Nov 2026",
+      "Addlly + MetLife",
+      "Approach to confirm",
+      "AIAE authentication is separate from company GitHub SSO. Confirm user roles and the sign-in approach; direct Entra/MSAL applies only if selected."
+    ],
+    [
+      "Company GitHub SSO",
+      "30 Nov 2026",
+      "Bhagath / Yash*",
+      "Availability to confirm",
+      "Identity/GitHub administrators to confirm account type, organisation policy and Microsoft Entra SSO. Company GitHub access does not grant AIAE administrator rights."
+    ],
+    [
+      "GitHub App and repo access",
+      "27 Nov 2026",
+      "Bhagath / Yash*",
+      "Availability to confirm",
+      "Organisation-owner approval, registered App, selected repositories and development branch; scoped repo permissions and server-side credential delivery. Live access depends on SSO."
+    ],
+    [
+      "GitHub callbacks and connection",
+      "30 Nov 2026",
+      "Addlly + MetLife",
+      "Integration pending",
+      "Same-site UI/API HTTPS, callback/webhook URLs and signatures; verify repo listing, branch binding and denied/revoked access. Local Git/source ZIP remains a fallback."
+    ],
+    [
+      "CAF \u2014 cloud infrastructure",
+      "30 Nov 2026",
+      "Bhagath / Yash*",
+      "Pending",
+      "Depends on ARB approval. Approved subscription, resource group, region and quota; AKS frontend/API/worker, ACR pinned images and trusted-worker persistent disk provisioned."
+    ],
+    [
+      "Isolated build/test environment",
+      "30 Nov 2026",
+      "Bhagath / Yash*",
+      "Availability to confirm",
+      "Dedicated runner pool/namespace and disposable sandboxed Jobs. Generated code needs restricted network/filesystem access, no platform secrets and no Docker socket."
+    ],
+    [
+      "Database and artifact storage",
+      "30 Nov 2026",
+      "Bhagath / Yash*",
+      "Pending",
+      "PostgreSQL and Blob resources/access available; direct runner database access blocked. Addlly to complete and verify the Blob adapter and storage integration."
+    ],
+    [
+      "Secrets, network and HTTPS",
+      "30 Nov 2026",
+      "Bhagath / Yash*",
+      "Availability to confirm",
+      "Key Vault, Workload Identity, VNet/private rules, DNS/TLS and ingress available; scoped model, registry and GitHub routes. No platform identity in generated-code Jobs."
+    ],
+    [
+      "MetIQ \u2014 project API access",
+      "30 Nov 2026",
+      "Bhagath / Yash*",
+      "Pending",
+      "Depends on ARB approval. Approved endpoint, authentication, model route and quota need confirmation. The current model adapter uses Vertex/Gemini; MetIQ compatibility and integration need verification."
+    ],
+    [
+      "Libraries and package access",
+      "27 Nov 2026",
+      "Addlly + MetLife",
+      "Approval to confirm",
+      "Approve selected versions and registry access for backend, analysis, frontend and supporting libraries. Reconcile pyjwt, pwdlib, Redux Toolkit, react-redux and axios; conditional packages are not automatic requirements."
+    ],
+    [
+      "Core development CLI (P0)",
+      "27 Nov 2026",
+      "Bhagath / Yash*",
+      "Availability to confirm",
+      "Git, rg, Python 3.14.7, uv, Node, npm and Docker/buildx available in the appropriate trusted build/worker environment; Addlly to verify locked installation and build commands."
+    ],
+    [
+      "Deployment CLI (P1)",
+      "30 Nov 2026",
+      "Bhagath / Yash*",
+      "Availability to confirm",
+      "az and kubectl available to scoped operators/pipelines; Terraform only if selected. Generated-code Jobs receive no cluster credentials."
+    ],
+    [
+      "Generated-project toolchains",
+      "30 Nov 2026",
+      "Addlly + MetLife",
+      "Selection pending",
+      "Qualify selected language/runtime, compiler, package manager, lint and test tools inside isolated runners. Language servers apply where the selected analysis scope requires them."
+    ],
+    [
+      "Observability and recovery",
+      "04 Dec 2026",
+      "Addlly + MetLife",
+      "Pending",
+      "Monitor/Log Analytics, redaction and retention configured; database, artifact and workspace backup/restore verified with scoped deployment access."
+    ],
+    [
+      "Integrated hosting readiness",
+      "04 Dec 2026",
+      "Addlly + MetLife",
+      "Planned",
+      "Verify startup, migrations, access, storage, model calls, runner isolation and recovery after preceding dependencies are ready. Missing items need an owner and recovery date."
+    ]
+  ],
+  "notes": [
+    "BRD review and PRD sign-off are tracked separately. PRD is signed off by Priscilla; BRD final review remains pending.",
+    "Development progress reflects current application implementation. Existing screens and backend code do not establish completed end-to-end integration.",
+    "VDI setup is completed; the development environment is ready. CAF cloud infrastructure and MetIQ project API access are pending and depend on ARB approval. Calvin is progressing ARB; database access remains pending.",
+    "Frontend build verification is blocked by local dependency setup. Backend runtime and full end-to-end tests have not been rerun for this update.",
+    "Bars show planned windows, not actual completion dates or percentage estimates. PRD is signed off; its actual sign-off date has not been supplied. BRD final review remains pending.",
+    "The 1 January 2027 handover target depends on pending approvals/access, integration, regression and year-end availability. Formal MetLife QA/UAT and acceptance follow separately."
+  ]
+}
