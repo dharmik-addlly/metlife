@@ -1093,6 +1093,7 @@
       applyFrameAttrs(ctx);
       afterRender(ctx);
     }
+    if(AIAE.contextHelp)AIAE.contextHelp.enhance(app,ctx);
     document.title = AIAE.documentTitle(ctx.pageKey, ctx.view, ctx.sys);
     scheduleCoach(ctx);
   };

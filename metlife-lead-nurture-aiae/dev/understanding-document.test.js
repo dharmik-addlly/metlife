@@ -104,7 +104,7 @@ test('the detailed document has a working TOC and only the two final actions on 
       const target=doc.querySelector(links[2].getAttribute('href')); links[2].click();
       await new Promise(r=>setTimeout(r,150));
       const jumped=Math.abs(target.getBoundingClientRect().top-parseFloat(getComputedStyle(target).scrollMarginTop))<3;
-      const actions=[...doc.querySelectorAll('button')].map(b=>b.textContent.trim());
+      const actions=[...doc.querySelectorAll('button:not(.c-context-help)')].map(b=>b.textContent.trim());
       const extra=!!doc.querySelector('.ctx-reference-tabs,.ctx-reference-stats,.u-drawer,.ctx-reference-pager');
       return {linked,jumped,actions,extra,overflow:document.documentElement.scrollWidth>innerWidth};
     })()`,ready,port,width);

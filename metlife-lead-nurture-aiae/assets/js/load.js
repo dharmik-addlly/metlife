@@ -5,7 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261126-54';
+  var revision = '20261126-58';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   if (page === 'go-live') {
     var handoverRoute = new URL('test.html', window.location.href);
@@ -28,7 +28,7 @@
     'data/prototype-screens.js', 'data/plan.js', 'data/budget.js', 'data/build.js', 'data/boards.js', 'data/test.js', 'data/test-reference.js',
     'data/uat.js', 'data/golive.js', 'data/golive-reference.js', 'data/delivery.js', 'data/ops.js', 'data/changes.js', 'data/india.js',
     'data/synthetic-data.js', 'data/workflow.js', 'data/delivery-runtime.js', 'data/delivery-build.js', 'data/assistant.js', 'data/admin.js', 'data/tour-steps.js',
-    'model.js', 'jobs.js', 'components.js', 'chat.js',
+    'model.js', 'jobs.js', 'components.js', 'widgets/context-help.js', 'chat.js',
     'widgets/charts.js', 'widgets/diagram.js', 'widgets/doc-viewer.js', 'widgets/flow-lanes.js',
     'widgets/mapping-canvas.js', 'widgets/erd.js', 'widgets/architecture.js', 'widgets/access-register.js',
     'widgets/prototype-player.js', 'widgets/diff-viewer.js', 'widgets/code-editor.js',
