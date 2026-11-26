@@ -1,4 +1,4 @@
-/* One maintained catalog for Full demo, Business, Technical and QA tours. */
+/* Shared screen references, with short, ordered itineraries for each audience. */
 (function () {
   'use strict';
   var A=window.AIAE,ALL=['business','technical','qa'],BT=['business','technical'],TQ=['technical','qa'],BQ=['business','qa'],steps=[];
@@ -95,6 +95,64 @@
   add('T56HP','Application Testing & Handover','test',params('handover','test.evidence',{delivery:'handover'}),'handover-package','Preview the complete handover pack','The pack contains available source, project documents, approved data, test evidence, the interactive prototype and a blank Business UAT sheet. Every artifact has a maximizable preview.',ALL,{intro:true});
   [['code','Source code','Inspect the frontend, backend and prototype runtime files in Monaco before exporting the complete pack.', ['technical']],['documents','Project documents','Preview the exact context, requirements, architecture, ER model, implementation plan and approval records included in the pack.',BT],['data','Test dataset','Preview the exact sample records by ER table, including pagination and the stored column values.',TQ],['evidence','Execution evidence','Preview individual results and source references in the handover pack. Sample demonstrations do not attest to production execution.',TQ],['prototype','Interactive application','Open the maximizable application preview directly from handover, or explore it in a new tab.',ALL],['uat','Business UAT sheet','Inspect requirement-linked cases, inputs and expected outcomes. Actual results, tester and sign-off stay blank until business testing is performed.',BQ]].forEach(function(item){add('HANDOVER-'+item[0],'Application Testing & Handover','test',params('handover','test.evidence',{delivery:'handover'}),'handover-'+item[0],'Preview '+item[1].toLowerCase(),item[2]+' Close the preview to return to the tour.',item[3],{explore:'[data-action="delivery-artifact-preview"][data-kind="'+item[0]+'"]'});});
   add('T56H','Application Testing & Handover','test',params('handover','test.evidence',{delivery:'handover'}),'handover-decision','Finish with a reviewed handover','In saved work, approve the handover after reviewing its artifacts. The complete ZIP includes source, documents, prototype, data, evidence and the blank UAT sheet. Finish closes this read-only tour.',ALL);
+  // Each itinerary is a deliberate story. Optional screen references above are not additional tour stops.
+  var itineraries = {
+    full: ['T00I','T03I','T07I','T10I','T11I','T77I','T13','T22','T28','T31','T32','T34','T35I','T38II','T43BI','T30A','T40I',
+      'JP-LOGIN','JP-DASHBOARD','JP-CAPTURE','JP-IDENTITY','JP-LEAD','JP-CONSENT','JP-AGENTS','JP-SCOPE','JP-CAMPAIGNS','JP-HANDOFF','JP-APPLICATIONS','JP-REVIVAL','JP-CUSTOMERS','JP-ANALYTICS',
+      'T43E','T52BI','T45','T48','T51','T53I','T55','T56EI','T56H'],
+    business: ['T00I','T07I','T77I','T22','T28','T40I','JP-LEAD','JP-SCOPE','JP-HANDOFF','JP-APPLICATIONS','JP-ANALYTICS','T56H'],
+    technical: ['T00I','T11I','T13','T28','T31','T32','T34','T35I','T38II','T43BI','JP-AGENTS','T52BI','T45','T48','T51','T53I','T56EI','T56H'],
+    qa: ['T00I','T77I','T28','T34','T35I','T30A','T40I','JP-CONSENT','JP-SCOPE','JP-APPLICATIONS','T52BI','T48T','T55','T56EI','T56H']
+  };
+  // The India sample has its own screens; never send its tour to the Japan application.
+  var indiaScreens = {'JP-LOGIN':'IN-APP-2','JP-DASHBOARD':'IN-APP-3','JP-CAPTURE':'IN-APP-0','JP-IDENTITY':'IN-APP-4','JP-LEAD':'IN-APP-4',
+    'JP-CONSENT':'IN-APP-1','JP-AGENTS':'IN-APP-5','JP-SCOPE':'IN-APP-5','JP-CAMPAIGNS':'IN-APP-7','JP-HANDOFF':'IN-APP-6','JP-APPLICATIONS':'IN-APP-6',
+    'JP-REVIVAL':'IN-APP-5','JP-CUSTOMERS':'IN-APP-1','JP-ANALYTICS':'IN-APP-7'};
+  A.tourItineraries = itineraries;
+  A.tourStepsFor = function (track, market) {
+    track = A.tourTracks.some(function (t) { return t.key === track; }) ? track : 'full';
+    var ids = itineraries[track], seen = {};
+    return ids.map(function (id) { return market === 'IN' ? indiaScreens[id] || id : id; }).filter(function (id) {
+      if (seen[id]) return false; seen[id] = true; return true;
+    }).map(function (id) { return steps.find(function (s) { return s.id === id; }); }).filter(function (s) { return s && (!s.markets || s.markets.indexOf(market) !== -1); });
+  };
+  steps.forEach(function (s) {
+    s.track = Object.keys(itineraries).filter(function (track) { return ['JP','IN'].some(function (market) { return A.tourStepsFor(track, market).indexOf(s) !== -1; }); });
+    s.referenceOnly = !s.track.length;
+  });
+  function explain(id, title, narration, extra) {
+    var s = steps.find(function (step) { return step.id === id; });
+    Object.assign(s, { title:title, narration:narration }, extra || {});
+  }
+  explain('T00I','Start a focused lead management tour','Sign-in protects the workspace. Choose a focused audience tour, then follow the selected project from its inputs to delivery. Sample states leave saved project decisions unchanged.');
+  explain('T07I','Create the project and attach its inputs','Name the application and upload requirements, journeys, data rules or other documents. Missing information becomes a clarification or assumption. One reviewer can cover every stage, or stages can have different reviewers.');
+  explain('T77I','Clarify the current market process','Answer six questions from the Market Validation Request about channels, existing customers, contact rules, systems, automation and measures. Save responses for Understanding, or skip unknown items.');
+  explain('T13','Review the overall Understanding','Review scope, people, end-to-end behaviour, data and controls using the contents. Clear answers are confirmed inputs; missing or unclear answers create working assumptions. Approve this version to prepare its Context Package.',{intro:true});
+  explain('T22','Review and approve the application context','The Context Package carries the approved Understanding, source basis and working assumptions. Questions stay in Clarification questions. Request changes opens the linked conversation; approval continues to Requirements.',{intro:true});
+  explain('T28','Review a requirement and its acceptance criteria','Open a capability card to inspect its description, rules and measurable acceptance criteria. Close the detail to request changes or approve the requirement set. Implementation tasks are defined later.',{intro:true});
+  explain('T31','Select the proposed data sources','Choose relevant source checkboxes and review the proposed contracts. POC workbooks do not prove production access. Approve the selection to continue to field mapping.',{intro:true});
+  explain('T32','Inspect field origins and transformations','Follow source fields through conversions to target entities. Uncertain code meanings and joins remain explicit. Fit, zoom or expand the diagram, then request changes or approve this version.',{intro:true});
+  explain('T34','Follow the connected application flow','Trace sign-in, capture, identity, permission, processing, advisor handoff, policy outcomes and sign-out. Decision branches show holds, human reviews, retries and return paths without losing lead context.',{intro:true});
+  explain('T35I','Review the ER model and its constraints','Inspect entities, primary and foreign keys, types and relationships. This model defines the generated or uploaded test dataset. Request changes or approve the diagram to continue to Solution Design.');
+  explain('T43BI','Inspect AI architecture and controlled orchestration','Trace orchestration, agents, model access, retrieval, evidence, privacy controls and observability. Only approved inputs and actions may execute. Review failure and human-return paths, then use the architecture review footer.');
+  explain('T30A','Inspect requirement-linked test coverage','Open a case for its preconditions, inputs, steps and expected result. Check happy paths, invalid inputs, permissions, boundaries, duplicate events and failure handling. Close the detail to request changes or approve the proposed case set.',{intro:true});
+  explain('T40I','Explore the proposed application experience','Expand the interactive application and follow a customer from enquiry to outcome. Its navigation remains available for optional screens. Review the experience before synthetic data and implementation planning.');
+  explain('JP-LOGIN','Review application access and account controls','The delivered application has its own sign-in, registration and account controls. Explore the sample forms and sign-out behaviour; the walkthrough does not authenticate against production systems.');
+  explain('JP-LEAD','Inspect a lead and its operating context','Review identity, needs, purpose/channel permission, supplied score, engagement and decision history. The next action explains the pending agent or human step. Advisor handoff and policy sale remain distinct.');
+  explain('JP-AGENTS','Trace orchestration, agents and decision history','Follow the connected LangGraph flow and the selected lead state. Inspect agent inputs, outputs, retries and human-return paths; use Activity for the decision history. These local samples do not call external model or delivery services.');
+  explain('JP-SCOPE','Review S1–S7 and all five human gates','Inspect the journeys and G1 content review, G2 uncertain routing, G3 dormant revival, G4 advisor acceptance and G5 borderline priority. Holds and rejection return work for correction. Open individual reviews when more detail is needed.');
+  explain('JP-CONSENT','Check permission, withdrawal and suppression','Inspect permission by purpose and channel. Withdrawal must affect queued and future contact; missing or conflicting permission cannot authorise sending. Check the contact-window and frequency cases before release.');
+  explain('JP-APPLICATIONS','Separate advisor handoff from application and sale','Follow application, identity checks, underwriting and authoritative policy outcomes. Retried events must not duplicate sales. After an actual sale, permitted onboarding, renewal and retention journeys continue in Customers.');
+  explain('T52BI','Generate or upload ER-aligned test data','Generate records or upload Excel, CSV or JSON, then preview and validate types, keys and relationships. Business tables default to 50 rows; small authentication/reference tables use fewer. Approve the dataset before planning.');
+  explain('T45','Inspect implementation scope, libraries and dependencies','Open a task for what to develop, implementation steps, proposed libraries, interfaces, code locations and acceptance checks. Dependencies distinguish parallel work from sequential work. Review and approve the plan on this page.',{intro:true});
+  explain('T48','Build tasks automatically with dependency and test gates','Independent tasks run in parallel; dependent tasks wait. Inspect Not started, In progress and Completed. A task completes only after its checks pass; failures stay visible for fixing and retesting. The tour shows sample states.');
+  explain('T53I','Run final application regression after Build','Final regression starts after the task checks pass. It tests the integrated application, not just individual tasks. This read-only sample shows progress; saved execution records the tested source, plan and dataset.');
+  explain('T56EI','Inspect passed, failed and unexecuted evidence','Check suite totals and open an individual result for expected versus actual behaviour, duration and evidence. Separate final regression, task checks and business cases that were not run. A demonstration is not production execution.',{explore:'[data-action="delivery-result-detail"]'});
+  explain('T56H','Review artifacts, business UAT and handover','Preview source code, documents, ER-aligned data, evidence and the application; download the complete ZIP. Business UAT keeps actual results, tester and sign-off blank until users test. Explore the UAT sheet, then finish this read-only tour.',{intro:true,explore:'[data-action="delivery-artifact-preview"][data-kind="uat"]'});
+  steps.find(function(s){return s.id==='T56H';}).narrationByTrack = {
+    business:'Review the working application, agreed scope, final evidence and Business UAT sheet. Preview the artifacts or download the ZIP. Actual UAT results and sign-off stay blank until business users perform the checks.',
+    technical:'Review frontend/backend source, manifests, setup instructions, documents, data, prototype and exact-version evidence. Preview the artifacts and download the ZIP. External deployment and business UAT remain separate responsibilities.',
+    qa:'Trace cases to final results and evidence, then preview the Business UAT sheet. Confirm its expected outcomes and inputs; actual results, tester and sign-off remain blank until users execute the checks. The handover ZIP retains all available artifacts.'
+  };
   A.defineTourSteps(steps);
-  A.tourStepsFor=function(track,market){track=A.tourTracks.some(function(t){return t.key===track;})?track:'full';return steps.filter(function(s){return s.track.indexOf(track)!==-1&&(!s.markets||s.markets.indexOf(market)!==-1);});};
 })();

@@ -114,7 +114,8 @@
     finally{if(active[sys.id]===controller)delete active[sys.id];A.rerender();}
   }
   function approveEvidence(sys,by){
-    if(A.preview||!actor()||actor().id!==by||!finalPassed(sys))return {ok:false,reason:'Pass the current final prototype checks before approval.'};
+    var run=current(sys),evidence=sys.deliveryFinal;
+    if(A.preview||!actor()||actor().id!==by||!run||!evidence||evidence.buildId!==run.id||evidence.sourceHash!==run.sourceHash||evidence.basis!==run.basis||evidence.status==='running'||!A.prototypeApprovalsOpen&&!finalPassed(sys))return {ok:false,reason:'Review the current final test results before approval.'};
     var g=sys.gates.uatRelease;if(g.status==='approved')return {ok:false,reason:'This evidence is already approved.'};
     g.status='approved';g.approvedBy=by;g.approvedAt=Date.now();g.version=state(sys).id;g.scope='browser-prototype';g.signoffs={qaLead:{by:by,at:g.approvedAt,scope:g.scope}};(g.history||(g.history=[])).push({status:'approved',by:by,at:g.approvedAt,sourceHash:state(sys).sourceHash,scope:g.scope});sys.deliveryFinal.approval={by:by,at:g.approvedAt,sourceHash:state(sys).sourceHash};return {ok:true};
   }

@@ -685,8 +685,8 @@
   H.approveUnderstanding = function (sys, content, actorId) {
     if (AIAE.preview) return { ok: false, reason: 'The preview cannot approve saved work.' };
     if (!actorId || AIAE.store && AIAE.store.get().session.userId !== actorId || (!AIAE.prototypeApprovalsOpen && H.understandingReviewers(sys).indexOf(actorId) === -1) || !AIAE.person(actorId)) return { ok: false, reason: 'Only the assigned Context reviewer can approve this understanding.' };
-    if ((sys.context.clarifications || []).some(function (q) { return q.status === 'pending'; })) return { ok: false, reason: 'Save your clarification answers before approval.' };
-    if (!(sys.context.sources || []).length || sys.context.sources.some(function (s) { return s.status !== 'read' && s.status !== 'quarantined' && s.status !== 'unreadable'; })) return { ok: false, reason: 'Finish processing the inputs before approval.' };
+    if (!AIAE.prototypeApprovalsOpen && (sys.context.clarifications || []).some(function (q) { return q.status === 'pending'; })) return { ok: false, reason: 'Save your clarification answers before approval.' };
+    if (!AIAE.prototypeApprovalsOpen && (!(sys.context.sources || []).length || sys.context.sources.some(function (s) { return s.status !== 'read' && s.status !== 'quarantined' && s.status !== 'unreadable'; }))) return { ok: false, reason: 'Finish processing the inputs before approval.' };
     if (H.currentUnderstandingApproval(sys, content)) return { ok: false, reason: 'This understanding is already approved.' };
     var record = { number:(sys.context.understandingApprovals||[]).length+1,by: actorId, at: Date.now(), basis: H.understandingBasis(sys, content),document:AIAE.util.clone(H.understandingDocument(sys,content)) };
     var c = sys.context;
@@ -745,7 +745,7 @@
       basis: basis, understandingVersion:understanding&&understanding.number||null,understanding:understanding?AIAE.util.clone({number:understanding.number,by:understanding.by,at:understanding.at,document:understanding.document}):null, approval: null };
   };
   H.savePackageVersion = function (sys, version) {
-    if(!AIAE.preview){var content=AIAE.content(sys,'context'),approved=H.currentUnderstandingApproval(sys,content);if(!approved||version.understandingVersion!==approved.number||JSON.stringify(version.basis)!==JSON.stringify(H.packageBasis(sys)))return null;}
+    if(!AIAE.preview&&!AIAE.prototypeApprovalsOpen){var content=AIAE.content(sys,'context'),approved=H.currentUnderstandingApproval(sys,content);if(!approved||version.understandingVersion!==approved.number||JSON.stringify(version.basis)!==JSON.stringify(H.packageBasis(sys)))return null;}
     var c = sys.context, list = c.packageVersions || (c.packageVersions = []);
     var next = list.length ? list[list.length - 1].number + 1 : 1;
     var saved = AIAE.util.clone(version);
@@ -759,13 +759,13 @@
   };
   H.packageReadiness = function (sys, content) {
     var c = sys.context || {}, sources = c.sources || [], reasons = [];
+    if (AIAE.prototypeApprovalsOpen) return reasons;
     var people = Object.keys(AIAE.registry.people || {}).map(function (id) { return AIAE.registry.people[id]; }).filter(function (p) { return p.market === sys.market || p.roles && p.roles[sys.workspaceId]; });
     function owner(id) { return people.some(function (p) { return p.id === id; }); }
     function held(s) { return !s || s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; }
     if(!AIAE.preview&&!H.currentUnderstandingApproval(sys,content))reasons.push('Approve the current overall understanding before preparing or approving its Context Package.');
     if (sources.some(held)) reasons.push('Held or unreadable inputs need review, removal or replacement.');
     if ((content.topics || []).some(function (topic) { return (topic.facts || []).some(function (f) { return f.cite && f.cite.docId && held(sources.filter(function (s) { return s.id === f.cite.docId || s.docId === f.cite.docId; })[0]); }); })) reasons.push('Unavailable cited evidence needs review or replacement.');
-    if (AIAE.prototypeApprovalsOpen) return reasons;
     var reviewed = sources.map(function (s) { return { id: s.id, docId: s.docId || null, name: s.name, bytes: s.bytes || null, status: s.status, unreadable: !!s.unreadable, quarantineReason: s.quarantineReason || null, version: s.version || null, ownerId: s.ownerId || null, permittedUse: s.permittedUse || null, metadataPending: s.metadataPending ? { ownerId: s.metadataPending.ownerId || null, action: s.metadataPending.action || null } : null }; });
     if (!c.sourceDetails || !Array.isArray(c.sourceDetails.sources) || JSON.stringify(c.sourceDetails.sources) !== JSON.stringify(reviewed) || sources.some(function (s) { return (!s.version || !owner(s.ownerId) || !s.permittedUse) && !(s.metadataPending && owner(s.metadataPending.ownerId) && s.metadataPending.action); })) reasons.push('Source details need a current review and responsibility for missing metadata.');
     if (sources.some(function (s) { return !s.permittedUse; })) reasons.push('Permitted use must be recorded for every source before drafting.');
@@ -902,7 +902,7 @@
   });
   AIAE.defineJob('context.package', {
     agent: 'discovery', title: 'Drafting the context package',
-    canStart:function(sys){return !AIAE.preview&&!!H.currentUnderstandingApproval(sys,AIAE.content(sys,'context'));},
+    canStart:function(sys){return !AIAE.preview&&(AIAE.prototypeApprovalsOpen||!!H.currentUnderstandingApproval(sys,AIAE.content(sys,'context')));},
     signature:function(sys){return JSON.stringify(H.packageBasis(sys));},
     steps: function (sys, content) {
       return content.package.map(function (d) { return { id: d.id, label: 'Drafting the ' + d.title.toLowerCase() + '…', ms: 900, detail: d.purpose }; });
@@ -913,7 +913,7 @@
       L().upsertArtifact(sys, { id: d.id, kind: d.kind, title: d.title, stage: 'context', version: 1, status: 'draft', href: H.artifactHref(sys, d.id), builtFrom: d.builtFrom.slice() });
     },
     complete: function (sys, content) {
-      var blocked = H.currentUnderstandingApproval(sys,content)?[]:['Approve the current overall understanding before drafting the Context Package.'];
+      var blocked = AIAE.prototypeApprovalsOpen||H.currentUnderstandingApproval(sys,content)?[]:['Approve the current overall understanding before drafting the Context Package.'];
       if (blocked.length) { sys.context.packageDraftHold = blocked; return; }
       H.upsertPackage(sys, content, 'draft', Date.now(), false);
       sys.context.packageDraftHold = null;

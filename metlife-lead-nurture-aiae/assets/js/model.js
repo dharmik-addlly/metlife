@@ -637,13 +637,19 @@
     if (!g || !def) { res.reasons.push('This approval does not exist.'); return res; }
     if(def.retired){res.reasons.push('This workflow was removed.');return res;}
     var uid = userIdOf(user);
+    // Prototype reviews are acknowledgements; they do not alter execution/check results.
+    if (AIAE.prototypeApprovalsOpen && !def.auto && gateKey !== 'code') {
+      res.approved = g.status === 'approved';
+      res.pendingRoles = pendingRoles(sys, gateKey);
+      res.role = res.pendingRoles[0] || null;
+      res.roleOk = !!AIAE.person(uid);
+      res.ready = !res.approved;
+      res.ok = res.ready && res.roleOk;
+      if (!res.roleOk) res.reasons.push('Sign in to record your approval.');
+      return res;
+    }
     if(gateKey==='design'){res.approved=!!(AIAE.design&&AIAE.design.currentSignoff(sys));res.reasons.push('Use the exact-version Design review sign-off.');return res;}
     if (def.auto && g.status !== 'approved') { res.reasons.push('This is an automatic check. It passes by itself when its checks are complete.'); return res; }
-    if(gateKey==='context'&&AIAE.prototypeApprovalsOpen&&!AIAE.preview&&AIAE.contextKit){
-      var kit=AIAE.contextKit,content=AIAE.content(sys,'context'),versions=sys.context&&sys.context.packageVersions||[],latest=versions[versions.length-1];
-      res.reasons=res.reasons.concat(kit.packageReadiness(sys,content));
-      if(!latest||JSON.stringify(latest.basis)!==JSON.stringify(kit.packageBasis(sys)))res.reasons.push('Review the latest Context Package generated from the approved Understanding.');
-    }
     if (gateKey === 'repoBaseline') {
       var baselineCheck = baselineState(sys, null);
       res.reasons = res.reasons.concat(baselineCheck.reasons);

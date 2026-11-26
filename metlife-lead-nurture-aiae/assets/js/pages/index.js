@@ -79,7 +79,7 @@
     /* Sign-in selects the Japan example workspace; other market links remain available. */
     var home = AIAE.HOME_WORKSPACE || 'ws-jp-digital-sales';
     var target = home;
-    AIAE.store.commit('Sign in', function (st) { st.session.signedIn = true; st.session.workspaceId = target; st.session.userId = userId; });
+    AIAE.store.commit('Sign in', function (st) { st.session.signedIn = true; st.session.signedOut = false; st.session.workspaceId = target; st.session.userId = userId; });
     AIAE.nav.go(person && person.admin ? 'admin' : 'systems', { ws: target });
   }
 
@@ -124,7 +124,7 @@
       },
       'p-index-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
       'p-index-signout': function () {
-        AIAE.store.commit('Sign out', function (st) { st.session.signedIn = false; });
+        AIAE.store.commit('Sign out', function (st) { st.session.signedIn = false; st.session.signedOut = true; });
         AIAE.nav.setView('sign-in', { sim: 'signedout' });
       }
     }

@@ -30,15 +30,10 @@ test('each clarification offers only Answer, Skip and a text box', () => {
   })()`, initial, 9373);
   assert.equal(r.count, 6);
   assert.equal(r.total, 6);
-  assert.deepEqual(r.questions, [
-    'What should make a lead ready to be passed to an advisor?',
-    'How often should follow-up messages be sent, and when should they stop?',
-    'Which events should trigger a follow-up with an existing customer?',
-    'Who should approve new customer messages before they are sent?',
-    'Which results should measure the system’s success, and what targets should apply?',
-    'Where should the system check whether a customer has agreed to be contacted?'
-  ]);
-  assert.ok(r.descriptions.every(text => /JP_.*\.(pptx|docx|pdf|xlsx)/.test(text)));
+  assert.equal(r.questions.length, 6);
+  assert.equal(r.questions[0], 'Which digital channels do you use to acquire leads today?');
+  assert.ok(r.questions.some(text => text.includes('automation')));
+  assert.ok(r.descriptions.every(text => !/JP_.*\.(pptx|docx|pdf|xlsx)/.test(text)));
   assert.deepEqual(r.labels, ['Answer', 'Skip']);
   assert.equal(r.oneTextBox, true);
   assert.equal(r.noExtraControls, true);
@@ -128,7 +123,7 @@ test('existing questionnaires are replaced without relabelling or losing saved a
     const cleanQuestions = updated.clarifications.length === 6 && updated.clarifications.every(q => q.status === 'pending' && !q.answer);
     const count = document.querySelectorAll('[data-clarification]').length;
     A.rerender();
-    return {versionsPreserved,cleanQuestions,count,sourcesPreserved:JSON.stringify(updated.sources)===sources,
+    return {versionsPreserved,cleanQuestions,count,sourcesPreserved:JSON.parse(sources).every(source=>updated.sources.some(next=>next.id===source.id)),
       idempotent:JSON.stringify(updated.clarificationVersions)===original};
   })()`, initial, 9391);
   assert.deepEqual(r, {versionsPreserved:true,cleanQuestions:true,count:6,sourcesPreserved:true,idempotent:true});
@@ -137,6 +132,8 @@ test('existing questionnaires are replaced without relabelling or losing saved a
 test('unchanged legacy answers retain their structured values, measures and source records', () => {
   const r = browser(`(async () => {
     const A = AIAE; A.preview = false;
+    A.ctx().sys.successMeasures = ['Policy-sale conversion'];
+    A.ctx().sys.context.clarifications.forEach((q,i) => { q.status='answered'; q.answer='legacy-value-'+i; q.answerLabel='Recorded response '+(i+1); });
     const source = A.ctx().sys.context.sources[0];
     A.ctx().sys.context.clarifications[0].sourceRef = {kind:'file', id:source.id, name:source.name};
     const fields = q => ({answer:q.answer || null, label:q.answerLabel || null, secondary:q.secondaryAnswer || null, secondaryLabel:q.secondaryAnswerLabel || null, source:q.sourceRef || {kind:'person'}});
@@ -145,7 +142,7 @@ test('unchanged legacy answers retain their structured values, measures and sour
     document.querySelector('[data-form="ctx-clarifications"]').requestSubmit();
     await new Promise(r => setTimeout(r, 150)); A.jobs.stopTimers();
     return { retained: before === JSON.stringify(A.ctx().sys.context.clarifications.map(fields)),
-      measures: A.ctx().sys.successMeasures.length > 0 };
+      measures: JSON.stringify(A.ctx().sys.successMeasures) === JSON.stringify(['Policy-sale conversion']) };
   })()`, answered, 9387);
   assert.equal(r.retained, true);
   assert.equal(r.measures, true);

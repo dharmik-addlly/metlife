@@ -81,3 +81,19 @@ test('final regression, linked review, approval and ZIP include real source and 
  // Retain an exported entry/state for the separate local replay smoke check.
  fs.writeFileSync('/tmp/metlife-exported-prototype.html',Buffer.from(r.exportedPrototype,'base64'));fs.writeFileSync('/tmp/metlife-exported-project-state.js',r.exportedState);
 });
+
+test('prototype evidence and handover approvals accept an unassigned reviewer without changing failed results',()=>{
+ const r=browser(`
+ await B.start(sys());await B.final(sys());
+ sys().deliveryFinal.status='failed';sys().deliveryFinal.results[0].status='failed';sys().deliveryFinal.results[0].message='Unresolved fixture failure';
+ A.store.get().session.userId='p-priya';
+ const evidenceBefore=JSON.stringify({status:sys().deliveryFinal.status,results:sys().deliveryFinal.results});
+ A.nav.setView('evidence');A.rerender();const evidenceButton=document.querySelector('[data-action="delivery-evidence-approve"]');
+ const evidenceEnabled=!!evidenceButton&&!evidenceButton.disabled;evidenceButton.click();await new Promise(r=>setTimeout(r,150));
+ A.nav.setView('handover');A.rerender();const handoverButton=document.querySelector('[data-action="delivery-handover-approve"]');
+ const handoverEnabled=!!handoverButton&&!handoverButton.disabled;handoverButton.click();
+ for(let i=0;i<100&&!A.workflow.currentHandoverApproval(sys());i++)await new Promise(r=>setTimeout(r,50));
+ return {evidenceEnabled,handoverEnabled,evidenceApproved:sys().gates.uatRelease.approvedBy==='p-priya',handoverApproved:A.workflow.currentHandoverApproval(sys()),notPassed:!B.finalPassed(sys()),resultsUnchanged:evidenceBefore===JSON.stringify({status:sys().deliveryFinal.status,results:sys().deliveryFinal.results})};
+ `,{page:'test',port:9863});
+ for(const [key,value]of Object.entries(r))assert.equal(value,true,key);
+});

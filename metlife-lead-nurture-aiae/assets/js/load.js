@@ -5,7 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261126-58';
+  var revision = '20261126-67';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   if (page === 'go-live') {
     var handoverRoute = new URL('test.html', window.location.href);
@@ -23,12 +23,12 @@
   var files = [
     'core.js', 'a11y.js', 'widgets/icons.js',
     'data/markets.js', 'data/people.js', 'data/workspaces.js', 'data/agents.js', 'data/glossary.js',
-    'data/coach.js', 'data/templates.js', 'data/documents.js', 'data/systems.js',
+    'data/coach.js', 'data/templates.js', 'data/documents.js', 'data/japan-documents.js', 'data/systems.js',
     'data/context.js', 'data/understanding.js', 'data/requirements.js', 'data/preview-fixtures.js', 'data/data-design.js', 'data/design.js', 'data/access.js',
     'data/prototype-screens.js', 'data/plan.js', 'data/budget.js', 'data/build.js', 'data/boards.js', 'data/test.js', 'data/test-reference.js',
     'data/uat.js', 'data/golive.js', 'data/golive-reference.js', 'data/delivery.js', 'data/ops.js', 'data/changes.js', 'data/india.js',
     'data/synthetic-data.js', 'data/workflow.js', 'data/delivery-runtime.js', 'data/delivery-build.js', 'data/assistant.js', 'data/admin.js', 'data/tour-steps.js',
-    'model.js', 'jobs.js', 'components.js', 'widgets/context-help.js', 'chat.js',
+    'data/japan-reference.js', 'model.js', 'jobs.js', 'components.js', 'widgets/context-help.js', 'chat.js',
     'widgets/charts.js', 'widgets/diagram.js', 'widgets/doc-viewer.js', 'widgets/flow-lanes.js',
     'widgets/mapping-canvas.js', 'widgets/erd.js', 'widgets/architecture.js', 'widgets/access-register.js',
     'widgets/prototype-player.js', 'widgets/diff-viewer.js', 'widgets/code-editor.js',
@@ -54,6 +54,7 @@
   if (page === 'build' || page === 'test') files.push('../vendor/jszip/jszip.min.js', 'widgets/delivery-code.js', 'data/delivery-artifacts.js');
   if (page === 'prototype') files.push('widgets/japan-prototype.js');
   if (page === 'synthetic-data') files.push('../vendor/sheetjs/xlsx.full.min.js');
+  if (page === 'new-system') files.push('../vendor/jszip/jszip.min.js');
   if (PAGE_KEYS.indexOf(page) !== -1) files.push('pages/' + page + '.js');
   files.push('boot.js');
   window.AIAE_LOAD = { base: base, page: page, revision: revision, files: files, loaded: [], failed: [] };

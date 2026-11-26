@@ -133,14 +133,16 @@
   }
   function currentApproval(sys) {
     var s = sys.syntheticData, v = current(sys), a = s && s.approval, check = s && s.validation;
+    if (A.prototypeApprovalsOpen && a && a.policy === 'prototype') return !!(v && a.version === v.id && a.signature === signature(v) && A.person(a.by) && sys.gates.synthetic.status === 'approved');
     return !!(ready(sys) && v && a && check && check.ok && a.version === v.id && check.version === v.id && a.basis === basis(sys) && v.basis === a.basis && check.signature === signature(v) && a.signature === check.signature && (A.prototypeApprovalsOpen && A.person(a.by) || reviewers(sys).indexOf(a.by) >= 0) && sys.gates.synthetic && sys.gates.synthetic.status === 'approved');
   }
   function approve(sys, by) {
     var s = state(sys), v = current(sys), check = s.validation;
     if (A.preview || by !== actor() || (!A.prototypeApprovalsOpen && reviewers(sys).indexOf(by) < 0) || !A.person(by)) return { ok: false, reason: 'Only the assigned Synthetic Test Data reviewer can approve.' };
     if (currentApproval(sys)) return { ok: false, reason: 'This dataset version is already approved.' };
-    if (!ready(sys) || !v || v.basis !== basis(sys) || !check || !check.ok || check.version !== v.id || check.signature !== signature(v)) return { ok: false, reason: 'Validate the current dataset successfully before approval.' };
-    s.approval = { version: v.id, basis: v.basis, signature: check.signature, by: by, at: Date.now() };
+    if (!v || !A.prototypeApprovalsOpen && (!ready(sys) || v.basis !== basis(sys) || !check || !check.ok || check.version !== v.id || check.signature !== signature(v))) return { ok: false, reason: 'Validate the current dataset successfully before approval.' };
+    s.approval = { version: v.id, basis: v.basis, signature: signature(v), by: by, at: Date.now() };
+    if (A.prototypeApprovalsOpen) s.approval.policy = 'prototype';
     (s.approvals || (s.approvals = [])).push(U.clone(s.approval));
     var gate = sys.gates.synthetic; gate.status = 'approved'; gate.approvedBy = by; gate.approvedAt = s.approval.at; gate.version = v.id; gate.signoffs = { qaLead: { by: by, at: gate.approvedAt, version: v.id } };
     return { ok: true };

@@ -530,6 +530,7 @@
   function sourceReasons(sys, id) {
     var rec = sourceRecord(sys,id), out = [];
     if (!rec) return ['Source is not in this project.'];
+    if (AIAE.prototypeApprovalsOpen) return out;
     if (rec.sourceRef && rec.sourceRef !== 'manual') {
       var RM=AIAE.requirementsModel, choice=RM && RM.sourceChoices && RM.sourceChoices(sys).filter(function (s) { return s.id===rec.sourceRef; })[0];
       if (!choice || !choice.eligible) out.push('Linked Context source is held or no longer permitted.');
@@ -706,7 +707,7 @@
   }
   function currentMappingApproval(sys) {
     var v=mappingVersion(sys), store=sys.data && sys.data.mapping;
-    if(!v||!store||v.basis!==mappingBasis(sys)||sourceReadiness(sys).length)return false;
+    if(!v||!store||!AIAE.prototypeApprovalsOpen&&(v.basis!==mappingBasis(sys)||sourceReadiness(sys).length))return false;
     return store.reviews.some(function(r){
       if(r.version!==v.id||r.projectId!==sys.id||r.basis!==v.basis||!knownActor(sys,r.by)||!r.at)return false;
       if(r.policy==='prototype')return !!(AIAE.prototypeApprovalsOpen&&JSON.stringify(r.snapshot)===JSON.stringify(v));
@@ -714,7 +715,8 @@
     });
   }
   function approveMapping(sys, opts) {
-    var reason=mappingGuard(sys,opts);if(reason)return {ok:false,reason:reason};
+    var reason=mappingGuard(sys,opts,AIAE.prototypeApprovalsOpen);if(reason)return {ok:false,reason:reason};
+    if(!mappingVersion(sys))return {ok:false,reason:'Prepare the mapping diagram first.'};
     if(!AIAE.prototypeApprovalsOpen && opts.by!==(dataReviewer(sys)))return {ok:false,reason:'Only the configured Data Owner can approve this version.'};
     var reasons=mappingReasons(sys);if(reasons.length&&!AIAE.prototypeApprovalsOpen)return {ok:false,reason:reasons[0]};
     var v=mappingVersion(sys),review={projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()};
@@ -732,6 +734,7 @@
     opts=opts || {};var v=flowVersion(sys);
     if(AIAE.preview || opts.projectId!==sys.id || !knownActor(sys,opts.by) || opts.by!==mappingOptions(sys).by)return 'A known current reviewer must act in this saved record.';
     if(opts.version!==(v && v.id) || opts.basis!==flowBasis(sys))return 'The flow or inputs changed. Keep your edits and review the latest version.';
+    if(AIAE.prototypeApprovalsOpen && v)return null;
     if(!currentMappingApproval(sys))return 'Current mapping approval is required.';
     if(!refresh && (!v || v.basis!==flowBasis(sys)))return 'Preview and apply a refresh from the current mapping first.';
     if(!draft && currentFlowApproval(sys))return 'Create a new draft before editing an approved flow.';
@@ -842,7 +845,7 @@
   }
   function currentFlowApproval(sys) {
     var v=flowVersion(sys),store=sys.data&&sys.data.flowContracts;
-    if(!v||!store||v.basis!==flowBasis(sys)||!currentMappingApproval(sys))return false;
+    if(!v||!store||!AIAE.prototypeApprovalsOpen&&(v.basis!==flowBasis(sys)||!currentMappingApproval(sys)))return false;
     return store.reviews.some(function(r){
       if(r.projectId!==sys.id||r.version!==v.id||r.basis!==v.basis||!knownActor(sys,r.by)||!r.at)return false;
       if(r.policy==='prototype')return !!(AIAE.prototypeApprovalsOpen&&JSON.stringify(r.snapshot)===JSON.stringify(v));
@@ -888,6 +891,7 @@
     opts=opts||{};var v=modelVersion(sys);
     if(AIAE.preview||opts.projectId!==sys.id||!knownActor(sys,opts.by)||opts.by!==modelOptions(sys).by)return 'A known current reviewer must act in this saved record.';
     if(opts.version!==(v&&v.id)||opts.basis!==modelBasis(sys))return 'The data model or its inputs changed. Keep your edits and review the latest version.';
+    if(AIAE.prototypeApprovalsOpen && v)return null;
     if(!currentFlowApproval(sys))return 'Current Data Flow approval is required.';
     if(!refresh&&(!v||v.basis!==modelBasis(sys)))return 'Preview and apply a refresh from the current flow first.';
     if(!draft&&currentModelApproval(sys))return 'Create a new draft before editing an approved data model.';
@@ -1127,7 +1131,7 @@
   }
   function currentModelApproval(sys) {
     var v=modelVersion(sys),store=sys.data&&sys.data.modelContracts;
-    if(!v||!store||v.basis!==modelBasis(sys)||!currentFlowApproval(sys))return false;
+    if(!v||!store||!AIAE.prototypeApprovalsOpen&&(v.basis!==modelBasis(sys)||!currentFlowApproval(sys)))return false;
     return store.reviews.some(function(r){
       if(r.projectId!==sys.id||r.version!==v.id||r.basis!==v.basis||!knownActor(sys,r.by)||!r.at)return false;
       if(r.policy==='prototype')return !!(AIAE.prototypeApprovalsOpen&&JSON.stringify(r.snapshot)===JSON.stringify(v));
@@ -1285,7 +1289,7 @@
     if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(function(id){return !sourceDef(sys,id);}))return {ok:false,reasons:['Select at least one source from this project.']};
     var candidate=Object.assign({},sys,{data:Object.assign({},sys.data,{selectedSourceIds:ids})});
     var reasons=sourceReadiness(candidate,true), RM=AIAE.requirementsModel;
-    if (!RM || !RM.currentRequirementsApproval || !RM.currentRequirementsApproval(sys)) reasons.push('Approve the current Requirements first.');
+    if (!AIAE.prototypeApprovalsOpen && (!RM || !RM.currentRequirementsApproval || !RM.currentRequirementsApproval(sys))) reasons.push('Approve the current Requirements first.');
     if (!knownActor(sys,opts.by)) reasons.push('Sign in to approve these sources.');
     if (reasons.length) return {ok:false,reasons:reasons};
     var sources=sourceList(candidate);

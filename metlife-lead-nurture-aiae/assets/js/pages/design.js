@@ -25,7 +25,7 @@
   function hasDesign(ctx) { return !!art(ctx, 'art-architecture') && versions(ctx).length > 0; }
   function gate(ctx) { return ctx.sys.gates.design; }
   function approved(ctx) { return AIAE.design.currentSignoff(ctx.sys); }
-  function requirementsApproved(ctx) {return !!AIAE.preview || AIAE.design.inputReady(ctx.sys);}
+  function requirementsApproved(ctx) {return !!AIAE.preview || AIAE.prototypeApprovalsOpen&&!!AIAE.design.current(ctx.sys) || AIAE.design.inputReady(ctx.sys);}
   function mk(ctx) { return ctx.sys.market; }
   function href(ctx, view, extra) { return ctx.nav.href('design', Object.assign({ sys: ctx.sys.id, view: view }, extra || {})); }
   function protoHref(ctx, v, extra) { return ctx.nav.href('prototype', Object.assign({ sys: ctx.sys.id, v: v }, extra || {})); }

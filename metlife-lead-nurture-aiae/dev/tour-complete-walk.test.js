@@ -7,8 +7,9 @@ const vm = require('node:vm');
 const { spawn } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 let steps;
+const app = { defineTourSteps(value) { steps = value; } };
 vm.runInNewContext(fs.readFileSync(path.join(root, 'assets/js/data/tour-steps.js'), 'utf8'), {
-  window: { AIAE: { defineTourSteps(value) { steps = value; } } }
+  window: { AIAE: app }
 });
 function tabKey(step) {
   const p = step.params || {};
@@ -54,7 +55,7 @@ test('every toured tab starts with its purpose, followed by distinct detail expl
 });
 
 function walk(market, index, folder,track,width=1440) {
-  const expected=steps.filter(s=>s.track.includes(track)&&(!s.markets||s.markets.includes(market.name==='japan'?'JP':'IN')));
+  const expected=app.tourStepsFor(track,market.name==='japan'?'JP':'IN');
   const params = new URLSearchParams({ view: 'sign-in', sys: market.sys, tsys: market.sys, ws: market.ws,
     tour: '0', tourId: steps[0].id,track:track, demo: '1', preview: '1', freeze: '1', coach: '0', u: '1' });
   return new Promise((resolve, reject) => {

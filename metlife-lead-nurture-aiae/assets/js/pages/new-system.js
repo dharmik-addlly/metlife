@@ -33,7 +33,8 @@
     { id: 'requirements', label: 'Business requirements', icon: 'file-text', examples: 'BRD, project brief or completed market validation', description: 'Goals, problems to solve, what the system should cover, and agreed requirements. Examples: a BRD, project brief or completed market validation.' },
     { id: 'workflows', label: 'Customer journeys & messages', icon: 'route', examples: 'Process flows, follow-up journeys or approved messages', description: 'Steps from enquiry to sale, customer groups, follow-up timing and approved messages. Examples: journey maps, process diagrams or message templates.' },
     { id: 'data', label: 'Data & business rules', icon: 'database', examples: 'Data sources, lead assignment, consent or approval rules', description: 'Where lead information comes from, what each field means, and rules for assigning leads, contact permission and approvals. Examples: data-source lists, field descriptions or consent rules.' },
-    { id: 'other', label: 'Reports & supporting notes', icon: 'folder', examples: 'Performance reports, meeting notes or existing test cases', description: 'Current results, success measures, meeting decisions and examples of expected behaviour. Examples: performance reports, meeting notes or test cases.' }
+    { id: 'reports', label: 'Reports & supporting notes', icon: 'folder', examples: 'Performance reports, meeting notes or existing test cases', description: 'Current results, success measures, meeting decisions and examples of expected behaviour. Examples: performance reports, meeting notes or test cases.' },
+    { id: 'other', label: 'Other documents', icon: 'file', examples: 'Additional reference material that does not fit another category', description: 'Add relevant reference documents here when none of the other categories fits. Explain their purpose in the description.' }
   ];
   var timers = [];
 
@@ -146,9 +147,10 @@
   /* ------------------------------------------------------------------ derived */
   function documentIds(w) { return Object.keys(w.docs).filter(function (id) { return ['ready', 'described', 'uploading', 'checking', 'unreadable'].indexOf(w.docs[id].status) !== -1; }); }
   function sectionForItem(itemId) {
-    if (/^(brief|brd)$/.test(itemId)) return 'requirements';
+    if (/^(brief|brd|regional-brd|validation-request)$/.test(itemId)) return 'requirements';
     if (/^(journeys|diagram|templates)$/.test(itemId)) return 'workflows';
     if (/^(sources|fields|samples|consent)$/.test(itemId)) return 'data';
+    if (/^(notes|tests|kpis|validation-approach)$/.test(itemId)) return 'reports';
     return 'other';
   }
   function documentSection(w, itemId) { return (w.docs[itemId] && w.docs[itemId].section) || sectionForItem(itemId); }
@@ -214,12 +216,32 @@
   function readFile(file, done) {
     var ext = String(file.name).split('.').pop().toLowerCase();
     var unreadable = !/^(pdf|doc|docx|xls|xlsx|csv|txt|md|ppt|pptx|vtt)$/.test(ext) || file.size > 20 * 1024 * 1024 || !file.size;
-    if (/^(txt|md|csv|vtt)$/.test(ext) && !unreadable && typeof FileReader !== 'undefined') {
+    if (ext === 'docx' && !unreadable && window.JSZip) {
+      file.arrayBuffer().then(function (buffer) {
+        return window.JSZip.loadAsync(buffer).then(function (zip) {
+          var part = zip.file('word/document.xml');
+          if (!part || !part._data || part._data.uncompressedSize > 2 * 1024 * 1024) throw new Error('Document text exceeds 2 MB');
+          return part.async('string');
+        }).then(function (xml) {
+          if (xml.length > 2 * 1024 * 1024) throw new Error('Document text exceeds 2 MB');
+          var parsed = new DOMParser().parseFromString(xml, 'application/xml');
+          if (parsed.querySelector('parsererror')) throw new Error('Invalid document');
+          var text = Array.from(parsed.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'p')).map(function (p) {
+            return Array.from(p.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 't')).map(function (t) { return t.textContent; }).join('');
+          }).join('\n\n');
+          return crypto.subtle.digest('SHA-256', buffer).then(function (hash) {
+            var digest = Array.from(new Uint8Array(hash)).map(function (n) { return n.toString(16).padStart(2, '0'); }).join('');
+            var known = Object.values(AIAE.registry.documents).find(function (d) { return d.sha256 === digest; });
+            done({ text: text.slice(0, 20000), docId: known ? known.id : null, unreadable: !text.trim() });
+          });
+        });
+      }).catch(function () { done({ text: null, unreadable: true }); });
+    } else if (/^(txt|md|csv|vtt)$/.test(ext) && !unreadable && typeof FileReader !== 'undefined') {
       var fr = new FileReader();
       fr.onload = function () { done({ text: String(fr.result || '').slice(0, 20000), unreadable: false }); };
       fr.onerror = function () { done({ text: null, unreadable: true }); };
       try { fr.readAsText(file); } catch (e) { done({ text: null, unreadable: true }); }
-    } else done({ text: null, unreadable: unreadable });
+    } else done({ text: null, unreadable: unreadable, previewUnavailable: !unreadable });
   }
   function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
   function uploadItem(itemId, file, sectionId) {
@@ -230,6 +252,8 @@
         if (!d || d.name !== file.name) return;
         d.status = res.unreadable ? 'unreadable' : 'ready';
         d.text = res.text;
+        d.docId = res.docId || null;
+        d.previewUnavailable = !!res.previewUnavailable;
         d.unreadable = res.unreadable;
         d.error = !file.size ? 'Empty file' : file.size > 20 * 1024 * 1024 ? 'Exceeds 20 MB' : 'Unsupported or unreadable file';
       });
@@ -325,9 +349,9 @@
       file.description = d.text;
       file.icon = 'file-text';
     } else {
-      file.detail = d.status === 'ready' ? (d.docId ? 'Sample' : 'Added') : d.status === 'unreadable' ? (d.error || 'Could not read this file') : 'Loading';
+      file.detail = d.status === 'ready' ? (d.docId ? AIAE.document(d.docId).original ? 'Supplied draft reference' : 'Working sample' : d.previewUnavailable ? 'File added · text preview unavailable' : 'Added') : d.status === 'unreadable' ? (d.error || 'Could not read this file') : 'Loading';
     }
-    if (d.status === 'ready' && d.text) acts.push(ui.iconButton({ label: 'Preview ' + d.name, icon: 'eye', size: 'sm', action: 'wz-preview', data: { item: id } }));
+    if (d.status === 'ready' && d.text && !d.docId) acts.push(ui.iconButton({ label: 'Preview ' + d.name, icon: 'eye', size: 'sm', action: 'wz-preview', data: { item: id } }));
     if (d.status === 'ready' && d.docId) acts.push(ui.iconButton({ label: 'Preview ' + d.name, icon: 'eye', size: 'sm', action: 'open-cite', data: { doc: d.docId } }));
     acts.push(ui.iconButton({ label: 'Remove ' + (d.name || 'note'), icon: 'trash', size: 'sm', action: 'wz-clear', data: { item: id } }));
     return h`<li class="p-new-system-docrow" data-state="${d.status}">${ui.fileRow({ file: file, status: d.status, actions: acts })}</li>`;
