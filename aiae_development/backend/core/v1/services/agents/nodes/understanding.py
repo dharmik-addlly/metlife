@@ -34,12 +34,13 @@ async def understanding_agent(
         context.provider,
         context.storage,
         context.correlation_id,
-        allow_post_batch_evidence=state["operation"] == "revision",
+        allow_post_batch_evidence=state["operation"]
+        in {"revision", "understanding_revision"},
         progress=runtime.stream_writer,
     )
     context.results.set("understanding", response)
     return {
         "understanding_message_id": str(response.message.id),
         "understanding_artifact_id": str(response.artifact_id),
-        "phase": "understanding_completed",
+        "phase": "waiting_for_understanding_approval",
     }

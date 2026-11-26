@@ -1,0 +1,254 @@
+"""Rollback-isolated API tests for architecture, data import, review and metrics."""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+
+from core.v1.api.agents.delivery_stage_api import router as stage_router
+from core.v1.api.agents.metrics_api import router as metrics_router
+from core.v1.services.context.generated_artifact_service import (
+    GeneratedArtifactMetadata,
+    GeneratedArtifactService,
+)
+from core.v1.services.requirements.evidence_queries import required_roles
+from model.database.v1 import AccessAssignment, Approval
+from tests.agent_stream_results import LifecycleProvider, _agent_result
+from tests.delivery_stage_results import architecture, dataset, er_model
+from tests.prototype_fixture import (
+    PrototypeLifecycleCase,
+    prototype_plan,
+    application_output,
+)
+from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
+from core.v1.services.prototype.schemas import PrototypeBundle
+from utils.v1.enum import ArtifactClassification, LifecycleStage, RoleKey
+
+
+class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
+    add_input = PrototypeLifecycleCase.add_input
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.app.include_router(stage_router, prefix="/systems")
+        self.app.include_router(metrics_router, prefix="/systems")
+        roles = set(
+            await self.session.scalars(
+                select(AccessAssignment.role_key).where(
+                    AccessAssignment.user_id == self.principal.user_id,
+                    AccessAssignment.system_id == self.system.id,
+                )
+            )
+        )
+        for role in (
+            RoleKey.DATA_OWNER,
+            RoleKey.BUSINESS_OWNER,
+            RoleKey.TECHNICAL_OWNER,
+            RoleKey.QA_LEAD,
+        ):
+            if role not in roles:
+                self.grant_roles(role)
+        await self.session.flush()
+        self.input_artifacts = []
+        for kind in (
+            "requirement_baseline",
+            "context_package",
+            "data_mapping_feasibility",
+            "data_flow_design",
+            "test_case_baseline",
+        ):
+            self.input_artifacts.append(await self.add_input(kind))
+        await self.artifact("entity_relationship_design", er_model())
+
+    async def artifact(self, kind, output):
+        staged = await GeneratedArtifactService.stage_json(
+            self.storage, output.model_dump_json()
+        )
+        artifact = await GeneratedArtifactService.add_models(
+            self.session,
+            staged,
+            GeneratedArtifactMetadata(
+                system_id=self.system.id,
+                system_version_id=self.system.working_version_id,
+                created_by_id=self.principal.user_id,
+                kind=kind,
+                filename=kind + ".json",
+                classification=ArtifactClassification.INTERNAL,
+                media_type="application/json",
+                file_extension=".json",
+            ),
+        )
+        await self.session.flush()
+        for role in required_roles(kind):
+            assignment = await self.session.scalar(
+                select(AccessAssignment).where(
+                    AccessAssignment.user_id == self.principal.user_id,
+                    AccessAssignment.system_id == self.system.id,
+                    AccessAssignment.role_key == role,
+                    AccessAssignment.status == "active",
+                )
+            )
+            self.session.add(
+                Approval(
+                    id=uuid4(),
+                    approval_group_id=uuid4(),
+                    system_id=self.system.id,
+                    system_version_id=self.system.working_version_id,
+                    gate_key=kind,
+                    subject_type=kind,
+                    subject_id=artifact.id,
+                    evidence_artifact_id=artifact.id,
+                    required_role_key=role,
+                    requested_by_id=self.principal.user_id,
+                    approver_id=self.principal.user_id,
+                    authority_assignment_id=assignment.id,
+                    subject_hash=staged.stored_object.checksum_sha256,
+                    status="approved",
+                    requested_at=datetime.now(UTC),
+                    decided_at=datetime.now(UTC),
+                )
+            )
+        await self.session.commit()
+        return artifact
+
+    async def stage(self, name):
+        self.system.current_stage = name
+        self.conversation.stage_key = name
+        self.conversation.status = "open"
+        await self.session.commit()
+
+    async def test_architecture_revisions_are_immutable_and_approvals_advance_to_cases(
+        self,
+    ):
+        await self.stage(LifecycleStage.SOLUTION_DESIGN)
+        self.provider = LifecycleProvider([_agent_result(architecture(), "a")])
+        response = await self._stream({"action": "start_architecture"})
+        self.assertNotIn(
+            "workflow_failed",
+            [
+                n
+                for n, _ in __import__(
+                    "tests.agent_stream_fakes", fromlist=["parse_sse"]
+                ).parse_sse(response.text)
+            ],
+            response.text,
+        )
+        first = self._event_data(response, "architecture_completed")[
+            "architecture_artifact_id"
+        ]
+        changed = await self._stream(
+            {
+                "action": "decide_architecture",
+                "artifact_id": first,
+                "decision": "request_changes",
+                "comment": "Clarify the owner isolation boundary.",
+            }
+        )
+        self.assertIn("architecture_revision_requested", changed.text)
+        revised = architecture()
+        revised.decisions = ["Owner identity is checked on every CRUD request."]
+        self.provider = LifecycleProvider([_agent_result(revised, "b")])
+        response = await self._stream({"action": "revise_architecture"})
+        second = self._event_data(response, "architecture_completed")[
+            "architecture_artifact_id"
+        ]
+        self.assertNotEqual(first, second)
+        for _ in range(2):
+            response = await self._stream(
+                {
+                    "action": "decide_architecture",
+                    "artifact_id": second,
+                    "decision": "approve",
+                }
+            )
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, LifecycleStage.TEST_CASES)
+        rows = (
+            await self.client.get(f"/systems/{self.system.id}/architectures")
+        ).json()
+        self.assertEqual(len(rows), 2)
+        report = (
+            await self.client.get(f"/systems/{self.system.id}/workflow-metrics")
+        ).json()
+        self.assertTrue(report["observations"])
+        self.assertEqual(
+            sum(s["request_changes"] for s in report["stages"].values()), 1
+        )
+        self.assertTrue(all(r["accuracy"] is None for r in report["observations"]))
+
+    async def test_generated_and_uploaded_auth_crud_data_are_validated_and_approved(
+        self,
+    ):
+        await self.artifact("entity_relationship_design", er_model())
+        await self.artifact("architecture_design", architecture())
+        await self.artifact(
+            "html_prototype",
+            PrototypeBundle(
+                prompt_version="fixture",
+                inputs=[],
+                plan=prototype_plan(),
+                application=application_output(),
+                screens=[],
+            ),
+        )
+        await self.stage(LifecycleStage.SYNTHETIC_DATA)
+        self.provider = LifecycleProvider([_agent_result(dataset(), "d")])
+        response = await self._stream({"action": "start_synthetic_data"})
+        self.assertNotIn("workflow_failed", response.text, response.text)
+        identity = self._event_data(response, "synthetic_data_completed")[
+            "synthetic_data_artifact_id"
+        ]
+        preview = await self.client.get(
+            f"/systems/{self.system.id}/synthetic-data/{identity}"
+        )
+        self.assertEqual(len(preview.json()["tables"][1]["rows"]), 50)
+        # Upload preview performs no model call and retains every original record.
+        before = len(self.provider.requests)
+        uploaded = await self.client.post(
+            f"/systems/{self.system.id}/synthetic-data/import",
+            data={"conversation_id": str(self.conversation.id)},
+            files={
+                "file": (
+                    "existing.json",
+                    dataset().model_dump_json(),
+                    "application/json",
+                )
+            },
+        )
+        self.assertEqual(uploaded.status_code, 200, uploaded.text)
+        self.assertTrue(uploaded.json()["validation"]["ok"])
+        self.assertEqual(len(self.provider.requests), before)
+        saved = await self.client.post(
+            f"/systems/{self.system.id}/synthetic-data/import",
+            data={"conversation_id": str(self.conversation.id), "save": "true"},
+            files={
+                "file": (
+                    "existing.json",
+                    dataset().model_dump_json(),
+                    "application/json",
+                )
+            },
+        )
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertTrue(saved.json()["run_id"])
+        identity = saved.json()["artifact_id"]
+        # The queued start only adopts the pending uploaded artifact; no model request.
+        adopted = await self._stream({"action": "start_synthetic_data"})
+        self.assertNotIn("workflow_failed", adopted.text, adopted.text)
+        self.assertEqual(
+            self._event_data(adopted, "synthetic_data_completed")[
+                "synthetic_data_artifact_id"
+            ],
+            identity,
+        )
+        self.assertEqual(len(self.provider.requests), before)
+        for _ in range(2):
+            response = await self._stream(
+                {
+                    "action": "decide_synthetic_data",
+                    "artifact_id": identity,
+                    "decision": "approve",
+                }
+            )
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, LifecycleStage.PLANNING)

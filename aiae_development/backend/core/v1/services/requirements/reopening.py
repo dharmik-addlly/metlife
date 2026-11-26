@@ -37,7 +37,7 @@ async def reopen_artifact_for_qa(
     expected, target, view = {
         "html_prototype": (
             LifecycleStage.BUILD,
-            LifecycleStage.SOLUTION_DESIGN,
+            LifecycleStage.INTERACTIVE_PROTOTYPE,
             "prototype",
         ),
         "build_candidate": (LifecycleStage.TEST, LifecycleStage.BUILD, "build"),
@@ -59,7 +59,16 @@ async def reopen_artifact_for_qa(
         )
     if (
         scope.system.working_version_id != version_id
-        or scope.system.current_stage != expected
+        or scope.system.current_stage
+        not in (
+            {
+                LifecycleStage.SYNTHETIC_DATA,
+                LifecycleStage.PLANNING,
+                LifecycleStage.BUILD,
+            }
+            if artifact_kind == "html_prototype"
+            else {expected}
+        )
     ):
         raise ConflictError(
             "QA reopening requires the immediately following lifecycle stage."

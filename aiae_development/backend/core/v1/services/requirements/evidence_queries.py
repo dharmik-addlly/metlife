@@ -114,8 +114,16 @@ async def review_comments(
 
 def required_roles(artifact_kind: str) -> tuple[RoleKey, ...]:
     """Return the roles required to approve roles."""
+    if artifact_kind == "final_test_report":
+        return (RoleKey.QA_LEAD,)
+    if artifact_kind == "architecture_design":
+        return (RoleKey.TECHNICAL_OWNER, RoleKey.BUSINESS_OWNER)
+    if artifact_kind == "synthetic_dataset":
+        return (RoleKey.DATA_OWNER, RoleKey.QA_LEAD)
     if artifact_kind == "build_candidate":
         return (RoleKey.TECHNICAL_OWNER, RoleKey.QA_LEAD)
+    if artifact_kind == "understanding":
+        return (RoleKey.DATA_OWNER,)
     if artifact_kind == "context_package":
         return (RoleKey.DATA_OWNER,)
     if artifact_kind == "requirement_baseline":
@@ -138,29 +146,33 @@ def deliverable_inputs(artifact_kind: str) -> tuple[str, ...]:
         "data_flow_design",
         "entity_relationship_design",
     )
+    common = ("context_package", *design)
+    if artifact_kind == "architecture_design":
+        return common
     if artifact_kind == "test_case_baseline":
-        return design
-    if artifact_kind in {
-        "implementation_plan",
-        "html_prototype",
-        "build_candidate",
-        "task_build_candidate",
-    }:
+        return (*design, "architecture_design")
+    if artifact_kind == "html_prototype":
+        return (*common, "architecture_design", "test_case_baseline")
+    if artifact_kind == "synthetic_dataset":
+        return (*common, "architecture_design", "test_case_baseline", "html_prototype")
+    if artifact_kind == "implementation_plan":
         return (
-            "context_package",
-            *design,
+            *common,
+            "architecture_design",
             "test_case_baseline",
-            *(
-                ("implementation_plan",)
-                if artifact_kind
-                in {"html_prototype", "build_candidate", "task_build_candidate"}
-                else ()
-            ),
-            *(
-                ("html_prototype",)
-                if artifact_kind in {"build_candidate", "task_build_candidate"}
-                else ()
-            ),
+            "html_prototype",
+            "synthetic_dataset",
+        )
+    if artifact_kind == "final_test_report":
+        return (*deliverable_inputs("build_candidate"), "build_candidate")
+    if artifact_kind in {"build_candidate", "task_build_candidate"}:
+        return (
+            *common,
+            "architecture_design",
+            "test_case_baseline",
+            "html_prototype",
+            "synthetic_dataset",
+            "implementation_plan",
         )
     return ()
 
@@ -168,9 +180,15 @@ def deliverable_inputs(artifact_kind: str) -> tuple[str, ...]:
 def deliverable_stage(artifact_kind: str) -> LifecycleStage:
     """Select the owning stage for a generated baseline, plan or prototype."""
     return {
+        "understanding": LifecycleStage.CONTEXT,
+        "context_package": LifecycleStage.CONTEXT,
         "build_candidate": LifecycleStage.BUILD,
         "task_build_candidate": LifecycleStage.BUILD,
         "requirement_baseline": LifecycleStage.REQUIREMENTS,
         "implementation_plan": LifecycleStage.PLANNING,
-        "html_prototype": LifecycleStage.SOLUTION_DESIGN,
+        "html_prototype": LifecycleStage.INTERACTIVE_PROTOTYPE,
+        "architecture_design": LifecycleStage.SOLUTION_DESIGN,
+        "synthetic_dataset": LifecycleStage.SYNTHETIC_DATA,
+        "test_case_baseline": LifecycleStage.TEST_CASES,
+        "final_test_report": LifecycleStage.TEST,
     }.get(artifact_kind, LifecycleStage.DATA_DESIGN)

@@ -126,7 +126,7 @@ class AgentStreamApiCase(unittest.IsolatedAsyncioTestCase):
             workspace_role=RoleKey.DATA_OWNER,
             is_workspace_admin=False,
         )
-        self.invocation = SimpleNamespace(state={"safe": "state"}, runtime=object())
+        self.invocation = SimpleNamespace(state={"safe": "state", "system_version_id": str(uuid4())}, runtime=object())
         self.app = FastAPI()
 
         @self.app.exception_handler(DomainError)
@@ -153,6 +153,7 @@ class AgentStreamApiCase(unittest.IsolatedAsyncioTestCase):
         self.app.dependency_overrides[get_agent_graph] = lambda: graph
         lock = SimpleNamespace(acquire=AsyncMock(), release=AsyncMock())
         with (
+            patch("core.v1.services.telemetry.observations.WorkflowObservations.persist", new_callable=AsyncMock),
             patch(
                 "core.v1.services.agents.workflow.service."
                 "AgentWorkflowService._create_invocation",

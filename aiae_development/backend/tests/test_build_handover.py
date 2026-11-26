@@ -75,6 +75,15 @@ class HandoverTests(unittest.TestCase):
         bundle = SimpleNamespace(verification=suite, checks=[check], task_results=[])
         self.assertEqual(acceptance_results(bundle)[0]["automated_result"], "failed")
         check.test_reports = {
+            "acceptance/report.xml": f'<testsuite><testcase name="{name}">'
+            '<skipped message="Runtime capability unavailable"/></testcase></testsuite>'
+        }
+        skipped = acceptance_results(bundle)[0]
+        self.assertEqual(skipped["automated_result"], "skipped")
+        self.assertEqual(
+            skipped["diagnostics"][0]["message"], "Runtime capability unavailable"
+        )
+        check.test_reports = {
             "developer/report.xml": f'<testsuite><testcase name="{name}"/></testsuite>'
         }
         self.assertEqual(acceptance_results(bundle)[0]["automated_result"], "not_run")

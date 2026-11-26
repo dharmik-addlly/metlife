@@ -12,6 +12,13 @@ from uuid import UUID
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 
 WORKFLOW_STARTED_EVENTS = {
+    "start_final_tests": "final_tests_started",
+    "revise_understanding": "understanding_revision_started",
+    "start_test_cases": "test_cases_started",
+    "start_architecture": "architecture_started",
+    "revise_architecture": "architecture_revision_started",
+    "start_synthetic_data": "synthetic_data_started",
+    "revise_synthetic_data": "synthetic_data_revision_started",
     "start_context": "clarification_started",
     "submit_answers": "understanding_started",
     "revise_context_package": "revision_started",

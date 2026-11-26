@@ -16,6 +16,15 @@ is false or lacks necessary proof, mark open, explain the specific remaining def
 and cite the relevant current source. Record material feedback omitted from the
 catalog as ordinary findings. Do not invent extra features or policies.
 
+Earlier feedback describes an earlier candidate. Re-evaluate its reproduction through
+the complete current control flow, including guards and exception handlers. Mark a
+correction resolved when the current source blocks the reported failure and you cannot
+identify an actual bypass. For every open finding, give a concrete input or action and
+explain how it reaches the failure despite the current guards. Quoting a defensive
+check, requesting that the same check be added again, or expressing general uncertainty
+does not establish a defect. Keep the catalog obligation's scope; do not silently
+replace a repaired reproduction with an unrelated broader allegation.
+
 Copy short source quotations verbatim, preserving whitespace and line breaks.
 Never join lines, paraphrase an import, invent a filename or cite a heading as proof
 of unrelated implementation. A quotation demonstrating the reported defect must

@@ -294,6 +294,7 @@ async def review_candidate(
         review_request = replace(
             review_request,
             response_schema=CorrectiveReview,
+            prompt_version=request.prompt_version + "-corrections-v2",
             system_instruction=load_agent_prompt(
                 AgentPromptName.BUILD_CORRECTION_REVIEW
             )

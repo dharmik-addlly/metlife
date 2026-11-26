@@ -1,5 +1,6 @@
 """Reject correction closure without complete, current-source evidence."""
 
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -119,6 +120,31 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("counterexamples", request.messages[0].text)
 
+    async def test_catalog_binds_json_escaped_feedback_to_original_literal_bytes(self):
+        detail = 'POST returned {"price":1.0} for a boolean input'
+        feedback = (AIMessage(role="user", text=json.dumps({"detail": detail})),)
+        value = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id="COR-001",
+                    feedback_quote=detail,
+                    obligation="Reject a boolean price before persistence",
+                )
+            ]
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=value))
+        )
+        with TemporaryDirectory() as directory:
+            result = await correction_criteria(
+                provider,
+                initial_request(build_evidence()),
+                feedback,
+                root=Path(directory),
+            )
+        self.assertIn(result.criteria[0].feedback_quote, feedback[0].text)
+        self.assertEqual(result.criteria[0].feedback_quote, json.dumps(detail)[1:-1])
+
     async def test_catalog_rejects_invented_feedback_and_caches_exact_obligations(self):
         valid = CorrectionCriteria(
             criteria=[
@@ -151,6 +177,7 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(value, valid)
         self.assertEqual(provider.generate.await_count, 2)
+        self.assertIn("COR-001", provider.generate.call_args.args[0].messages[-1].text)
         self.assertEqual(
             provider.generate.call_args.args[0].max_output_tokens,
             request.max_output_tokens,

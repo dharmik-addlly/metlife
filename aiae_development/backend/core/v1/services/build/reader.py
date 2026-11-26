@@ -93,7 +93,7 @@ class BuildReader(ReviewedArtifactReader[BuildBundle]):
         ]
 
     @staticmethod
-    def _zip(files: list[tuple[str, str, bool]]) -> bytes:
+    def _zip(files: list[tuple[str, str | bytes, bool]]) -> bytes:
         """Preserve source bytes and executable permissions in either download."""
         output = BytesIO()
         with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:

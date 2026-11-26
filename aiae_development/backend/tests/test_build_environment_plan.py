@@ -99,7 +99,7 @@ class ProjectEnvironmentTests(unittest.IsolatedAsyncioTestCase):
         selected = await select_runtime(
             provider,
             initial_request(build_evidence()),
-            BuildConfig(AIAE_BUILD_PROFILES=[base]),
+            BuildConfig(_env_file=None, AIAE_BUILD_PROFILES=[base]),
             previous,
         )
         self.assertEqual(selected.commands[0].cwd, "client")
@@ -122,5 +122,5 @@ class ProjectEnvironmentTests(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "profiles.json"
             path.write_text(json.dumps([profile.model_dump(mode="json")]))
-            settings = BuildConfig(AIAE_BUILD_PROFILES_FILE=path)
+            settings = BuildConfig(_env_file=None, AIAE_BUILD_PROFILES_FILE=path)
         self.assertEqual(settings.AIAE_BUILD_PROFILES[0].id, profile.id)

@@ -1,0 +1,114 @@
+"""Exercise architecture references and actual ER-bound uploaded dataset values."""
+
+import io
+import json
+import unittest
+
+from openpyxl import Workbook
+
+from core.v1.services.delivery_stages.importing import import_report
+from core.v1.services.delivery_stages.validation import (
+    validate_architecture,
+    validate_dataset,
+)
+from tests.delivery_stage_results import architecture, dataset, er_model
+from utils.v1.errors import ProviderUnavailableError
+
+
+class DeliveryStageTests(unittest.TestCase):
+    def test_cardinality_is_validated_without_inventing_junction_tables(self):
+        model = er_model()
+        model.relationships[0].cardinality = "one_to_one"
+        report = validate_dataset(dataset(), model)
+        self.assertTrue(any("One-to-one" in e["message"] for e in report["errors"]))
+        model.relationships[0].cardinality = "many_to_many"
+        report = validate_dataset(dataset(), model)
+        self.assertFalse(report["ok"])
+        self.assertTrue(any("junction" in e["message"] for e in report["errors"]))
+
+    def test_multiple_csv_tables_retain_exact_values_and_validate_together(self):
+        import csv
+        from io import StringIO
+        from core.v1.services.delivery_stages.importing import parse_datasets
+
+        source = dataset()
+        files = []
+        for table in source.tables:
+            output = StringIO()
+            writer = csv.writer(output)
+            writer.writerow(table.columns)
+            writer.writerows(table.rows)
+            files.append((table.entity_id + ".csv", output.getvalue().encode()))
+        uploaded = parse_datasets(tuple(files), er_model())
+        self.assertTrue(validate_dataset(uploaded, er_model())["ok"])
+        self.assertEqual(uploaded.tables[1].rows, source.tables[1].rows)
+        with self.assertRaises(ValueError):
+            parse_datasets((files[0], files[0]), er_model())
+
+    def test_auth_crud_architecture_is_connected_and_covered(self):
+        validate_architecture(architecture(), {"REQ-001"})
+        broken = architecture()
+        broken.views[0].edges[0].target = "invented"
+        with self.assertRaises(ProviderUnavailableError):
+            validate_architecture(broken, {"REQ-001"})
+        with self.assertRaises(ProviderUnavailableError):
+            validate_architecture(architecture(), {"REQ-001", "REQ-002"})
+
+    def test_auth_and_crud_rows_have_real_keys_and_measured_constraint_results(self):
+        report = validate_dataset(dataset(), er_model())
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["records"], 53)
+        broken = dataset()
+        broken.tables[1].rows[7][1] = 999
+        report = validate_dataset(broken, er_model())
+        self.assertFalse(report["ok"])
+        self.assertTrue(any("Foreign key" in r["message"] for r in report["errors"]))
+        self.assertEqual(broken.tables[1].rows[7][1], 999)
+
+    def test_json_upload_preserves_values_and_does_not_generate_missing_tables(self):
+        raw = dataset().model_dump_json().encode()
+        parsed, report = import_report(raw, "existing.json", er_model())
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(parsed.origin, "uploaded")
+        self.assertEqual(parsed.tables, dataset().tables)
+        existing = dataset()
+        existing.tables[1].rows = []
+        empty, report = import_report(
+            existing.model_dump_json().encode(), "existing.json", er_model()
+        )
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(empty.tables[1].rows, [])
+        partial, report = import_report(
+            b"id,email\n1,one@example.test\n", "users.csv", er_model(), "ENT-001"
+        )
+        self.assertFalse(report["ok"])
+        self.assertEqual(len(partial.tables), 1)
+
+    def test_excel_upload_uses_all_er_tables_and_rejects_executable_formulas(self):
+        book = Workbook()
+        book.remove(book.active)
+        for t in dataset().tables:
+            sheet = book.create_sheet(t.entity_id)
+            sheet.append(t.columns)
+            for row in t.rows:
+                sheet.append(row)
+        stream = io.BytesIO()
+        book.save(stream)
+        parsed, report = import_report(stream.getvalue(), "existing.xlsx", er_model())
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(parsed.tables[1].rows[0], [1, 2, "Product 1"])
+        book["ENT-002"]["C2"] = "=1+1"
+        stream = io.BytesIO()
+        book.save(stream)
+        with self.assertRaises(ValueError):
+            import_report(stream.getvalue(), "existing.xlsx", er_model())
+
+    def test_duplicate_keys_and_wrong_types_are_failed_not_silently_fixed(self):
+        broken = dataset()
+        broken.tables[1].rows[1][0] = 1
+        broken.tables[0].rows[0][0] = True
+        report = validate_dataset(broken, er_model())
+        self.assertFalse(report["ok"])
+        messages = [e["message"] for e in report["errors"]]
+        self.assertTrue(any("Duplicate" in m for m in messages))
+        self.assertTrue(any("type" in m for m in messages))

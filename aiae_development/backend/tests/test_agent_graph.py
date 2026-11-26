@@ -36,7 +36,10 @@ from model.api.v1.context import (
     GeneratedDocumentResponse,
 )
 from model.api.v1.conversation import MessageResponse
-from model.api.v1.requirements import RequirementsArtifactResponse
+from model.api.v1.requirements import RequirementsArtifactResponse, RequirementsDecisionResponse
+from model.api.v1.delivery_stage import DecideUnderstandingAction
+from core.v1.services.agents.graph.validation import graph_config
+from core.v1.services.agents.graph.resume import prepare_requirements_decision_resume
 from utils.v1.enum import (
     ApprovalStatus,
     ContextDecision,
@@ -135,7 +138,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(return_value=package),
             ),
         ):
-            reviewed = await self.manager.resume_answers(
+            reviewed = await self.resume_and_approve_understanding(
                 self._state("lifecycle"),
                 ClarificationAnswersRequest(
                     question_batch_id=clarification.question_batch_id,
@@ -275,6 +278,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             revised = await self.manager.invoke(self._state("revision"), runtime)
+            revised = await self.approve_understanding(revised,runtime)
 
         self.assertEqual(revised.state["phase"], "waiting_for_approval")
         self.assertEqual(
@@ -329,7 +333,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(return_value=self._package()),
             ),
         ):
-            lifecycle = await self.manager.resume_answers(
+            lifecycle = await self.resume_and_approve_understanding(
                 self._state("lifecycle"),
                 ClarificationAnswersRequest(
                     question_batch_id=clarification.question_batch_id,
@@ -350,7 +354,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ClarificationService, "save_answers", save_answers),
             self.assertRaisesRegex(ConflictError, "waiting for answers"),
         ):
-            await self.manager.resume_answers(
+            await self.resume_and_approve_understanding(
                 self._state("lifecycle"),
                 ClarificationAnswersRequest(question_batch_id=uuid4(), answers=[]),
                 self._runtime(),
@@ -468,8 +472,8 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             result = await self.manager.invoke(
                 self._state("understanding"), self._runtime()
             )
-        self.assertEqual(result.state["phase"], "understanding_completed")
-        self.assertEqual(result.interrupts, ())
+        self.assertEqual(result.state["phase"], "waiting_for_understanding_approval")
+        self.assertEqual(result.interrupts[0]["kind"], "understanding_decision")
 
         with patch.object(
             ContextPackageService,
@@ -525,7 +529,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(return_value=self._package()),
             ),
         ):
-            resumed = await self.manager.resume_answers(
+            resumed = await self.resume_and_approve_understanding(
                 self._state("lifecycle"),
                 ClarificationAnswersRequest(
                     question_batch_id=clarification.question_batch_id,
@@ -552,6 +556,19 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(events, ["enter", "setup", "exit"])
         self.assertFalse(manager.is_connected)
+
+    async def approve_understanding(self, result, runtime):
+        self.assertEqual(result.state["phase"], "waiting_for_understanding_approval")
+        response = RequirementsDecisionResponse(approval_id=uuid4(),status=ApprovalStatus.APPROVED,remaining_roles=[],current_stage=LifecycleStage.CONTEXT,conversation_status=ConversationStatus.OPEN)
+        request = DecideUnderstandingAction(action="decide_understanding",conversation_id=self.conversation_id,artifact_id=UUID(result.state["understanding_artifact_id"]),decision="approve")
+        with patch("core.v1.services.context.understanding_approval.decide_understanding",AsyncMock(return_value=response)):
+            config, command = await prepare_requirements_decision_resume(self.manager._graph,self._state("lifecycle"),request,runtime)
+            output = await self.manager._graph.ainvoke(command,config=config,context=runtime)
+        return self.manager._run_result(output,runtime.results)
+
+    async def resume_and_approve_understanding(self, state, request, runtime):
+        result = await self.manager.resume_answers(state,request,runtime)
+        return await self.approve_understanding(result,runtime)
 
     async def _advance_to_decision(self) -> ContextPackageResponse:
         clarification = ClarificationBatchResponse(
@@ -587,7 +604,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(return_value=package),
             ),
         ):
-            await self.manager.resume_answers(
+            await self.resume_and_approve_understanding(
                 self._state("lifecycle"),
                 ClarificationAnswersRequest(
                     question_batch_id=clarification.question_batch_id,

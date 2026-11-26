@@ -28,6 +28,12 @@ from model.api.v1.context import (
     ContextPackageDecisionRequest,
 )
 from model.api.v1.data_design import DecideDataDesignAction, StartDataDesignAction
+from model.api.v1.delivery_stage import (
+    DecideArchitectureAction,
+    DecideFinalTestsAction,
+    DecideSyntheticDataAction,
+    DecideUnderstandingAction,
+)
 from model.api.v1.planning import DecidePlanningAction
 from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import DecideRequirementsAction, DecideTestCasesAction
@@ -57,6 +63,9 @@ class AgentGraphStreaming:
             "data_mapping_revision": "data_mapping_revision",
             "data_flow_revision": "data_flow_revision",
             "data_model_revision": "data_model_revision",
+            "understanding_revision": "understanding_revision",
+            "architecture_revision": "architecture_revision",
+            "synthetic_data_revision": "synthetic_data_revision",
             "planning_revision": "planning_revision",
             "prototype_revision": "prototype_revision",
             "build_revision": "build_revision",
@@ -129,7 +138,11 @@ class AgentGraphStreaming:
         | DecideTestCasesAction
         | DecidePrototypeAction
         | DecidePlanningAction
-        | DecideBuildAction,
+        | DecideBuildAction
+        | DecideArchitectureAction
+        | DecideSyntheticDataAction
+        | DecideFinalTestsAction
+        | DecideUnderstandingAction,
         runtime_context: AgentRuntimeContext,
     ) -> AsyncIterator[dict[str, object]]:
         """Prepare requirements decision stream for the next backend operation."""

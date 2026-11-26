@@ -793,11 +793,11 @@ class ContextChatServiceTests(
         self.assertEqual(started.status_code, 200)
         self.assertEqual(continued.status_code, 200)
         self.assertEqual(
-            [name for name, _ in started_events],
+            [name for name, _ in started_events if name != "workflow_observation"],
             ["conversation_started", "message_accepted", "chat_completed"],
         )
         self.assertEqual(
-            [name for name, _ in self._parse_sse(continued.text)],
+            [name for name, _ in self._parse_sse(continued.text) if name != "workflow_observation"],
             ["message_accepted", "chat_completed"],
         )
         conversation = await self.session.get(Conversation, conversation_id)

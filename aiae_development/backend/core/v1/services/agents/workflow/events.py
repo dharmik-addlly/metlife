@@ -1,8 +1,8 @@
 """Unified application boundary for governed agent workflows and chat.
 
-The formatter converts raw graph and code-run updates into stable events consumed by the
-server-sent-event API. It includes accepted identifiers, completion data and safe
-failure information without exposing internal objects.
+The formatter converts raw graph and code-run updates into stable events
+consumed by the server-sent-event API. It includes accepted identifiers,
+completion data and safe failure information without exposing internal objects.
 """
 
 from collections.abc import AsyncIterator, Mapping
@@ -23,6 +23,9 @@ from core.v1.services.agents.workflow.types import (
 )
 
 _SAFE_UPDATE_KEYS = {
+    "final_tests_artifact_id",
+    "architecture_artifact_id",
+    "synthetic_data_artifact_id",
     "question_batch_id",
     "understanding_artifact_id",
     "context_package_artifact_id",
@@ -126,6 +129,32 @@ class AgentEventFormatter:
                     names.append("revision_completed")
             elif node == "context_chat_agent":
                 names.append("chat_completed")
+            elif node in {
+                "architecture_agent",
+                "synthetic_data_agent",
+                "final_tests_agent",
+            }:
+                names.append(node.removesuffix("_agent") + "_completed")
+            elif node in {
+                "architecture_decision_gate",
+                "synthetic_data_decision_gate",
+                "final_tests_decision_gate",
+            }:
+                stage = node.removesuffix("_decision_gate")
+                names.append(stage + "_approval_recorded")
+                if phase == stage + "_revision":
+                    names.append(stage + "_revision_requested")
+                elif phase == "completed":
+                    names.append("workflow_completed")
+            elif node == "understanding_decision_gate" and phase in {
+                "context_package_started",
+                "understanding_revision",
+            }:
+                names.append(
+                    "understanding_approval_recorded"
+                    if phase == "context_package_started"
+                    else "understanding_revision_requested"
+                )
             elif node == "requirements_agent":
                 names.append("requirements_completed")
             elif node == "test_cases_agent":
@@ -192,6 +221,17 @@ class AgentEventFormatter:
                 return "waiting_for_test_case_approval"
             if value.get("kind") == "planning_decision":
                 return "waiting_for_planning_approval"
+            if value.get("kind") in {
+                "architecture_decision",
+                "synthetic_data_decision",
+                "understanding_decision",
+                "final_tests_decision",
+            }:
+                return (
+                    "waiting_for_"
+                    + str(value["kind"]).removesuffix("_decision")
+                    + "_approval"
+                )
             if value.get("kind") == "build_decision":
                 return "waiting_for_build_approval"
             if value.get("kind") == "prototype_decision":

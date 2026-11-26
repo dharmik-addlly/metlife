@@ -165,8 +165,8 @@ class PrototypeLifecycleCase(RequirementsLifecycleCase):
 
     async def setup_prototype(self):
         self.app.include_router(prototype_router, prefix="/systems")
-        self.system.current_stage = LifecycleStage.SOLUTION_DESIGN
-        self.conversation.stage_key = LifecycleStage.SOLUTION_DESIGN
+        self.system.current_stage = LifecycleStage.INTERACTIVE_PROTOTYPE
+        self.conversation.stage_key = LifecycleStage.INTERACTIVE_PROTOTYPE
         from sqlalchemy import select
 
         existing = set(

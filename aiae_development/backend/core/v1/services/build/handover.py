@@ -47,14 +47,14 @@ def acceptance_results(bundle: BuildBundle, delivery: dict | None = None) -> lis
         status = "not_run"
         if matches:
             status = (
-                "passed"
-                if all(
-                    node.find("failure") is None
-                    and node.find("error") is None
-                    and node.find("skipped") is None
+                "failed"
+                if any(
+                    node.find("failure") is not None or node.find("error") is not None
                     for node in matches
                 )
-                else "failed"
+                else "skipped"
+                if any(node.find("skipped") is not None for node in matches)
+                else "passed"
             )
         rows.append(
             {
@@ -62,6 +62,15 @@ def acceptance_results(bundle: BuildBundle, delivery: dict | None = None) -> lis
                 "requirement_ids": case.requirement_ids,
                 "test_name": case.test_name,
                 "automated_result": status,
+                "diagnostics": [
+                    {
+                        "kind": child.tag,
+                        "message": (child.get("message") or child.text or "")[:2000],
+                    }
+                    for node in matches
+                    for child in node
+                    if child.tag in {"failure", "error", "skipped"}
+                ],
             }
         )
     for case in bundle.verification.platform_cases:
@@ -180,6 +189,22 @@ async def handover_zip(
     bundle = await approved_build(
         session, principal, system_id, artifact_id, storage, write=False
     )
+    from core.v1.services.build.final_evidence import approved_final_report
+    from core.v1.services.conversation.scope_service import ConversationScopeService
+
+    project_scope = await ConversationScopeService.load_visible(
+        session, principal, system_id
+    )
+    final = await approved_final_report(
+        session,
+        principal,
+        system_id,
+        project_scope.system.working_version_id,
+        artifact_id,
+        bundle,
+        storage,
+    )
+    bundle = bundle.model_copy(update={"checks": [final.check]})
     source = next(item for item in bundle.inputs if item.kind == "test_case_baseline")
     obj = await session.scalar(
         select(ArtifactObject).where(
@@ -199,6 +224,7 @@ async def handover_zip(
     passed = sum(row["automated_result"] == "passed" for row in cases)
     summary = {
         "artifact_id": str(artifact_id),
+        "final_regression": final.model_dump(mode="json"),
         "source_sha256": files_hash(bundle.project.files),
         "acceptance_cases": cases,
         "acceptance_pass_percentage": 100 * passed / len(cases),
@@ -244,6 +270,34 @@ async def handover_zip(
                 )
                 for name in qa.namelist()
             )
+    # Include the exact generation inputs, never a newer unrelated document revision.
+    for item in bundle.inputs:
+        document = await session.scalar(
+            select(ArtifactObject).where(
+                ArtifactObject.id == item.object_id,
+                ArtifactObject.artifact_id == item.artifact_id,
+                ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
+            )
+        )
+        if document is None or document.checksum_sha256 != item.checksum_sha256:
+            raise ConflictError("A handover input document is unavailable or changed.")
+        payload = await RequirementsEvidenceService._read(storage, document)
+        text = payload.decode("utf-8") if isinstance(payload, bytes) else payload
+        extension = "json" if text.lstrip().startswith(("{", "[")) else "md"
+        files.append(("documents/" + item.kind + "." + extension, text, False))
+        if item.kind == "html_prototype":
+            from core.v1.services.prototype.schemas import PrototypeBundle
+
+            prototype = PrototypeBundle.model_validate_json(text)
+            files.append(("prototype/index.html", prototype.application.html, False))
+    from core.v1.services.build.handover_sources import source_documents
+
+    files.extend(await source_documents(session, principal, system_id, bundle, storage))
+    from core.v1.services.telemetry.metrics import workflow_metrics
+
+    metrics = await workflow_metrics(system_id, principal, session)
+    files.append(("workflow-metrics.json", json.dumps(metrics, indent=2), False))
+    files.append(("qa/final-test-report.json", final.model_dump_json(indent=2), False))
     files.extend(
         [
             ("uat-sheet.csv", uat_csv(bundle, content, delivery, scope=scope), False),

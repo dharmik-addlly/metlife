@@ -1,7 +1,8 @@
 # Application Build without Git
 
 The Build lifecycle now consumes the latest approved requirements, Context Package,
-data mapping, flow, ER model, test cases, implementation plan and HTML prototype.
+data mapping, flow, ER model, infrastructure/AI architecture, test cases, HTML prototype,
+synthetic test data and implementation plan.
 Their exact artifact/object IDs and hashes must match across the plan and prototype.
 Unapproved, stale or blocked inputs stop generation.
 
@@ -40,9 +41,10 @@ temporary database migrated to the current schema.
 
 ## UI and API
 
-From an approved prototype choose **Build approved prototype**, or open
-`/systems/<system-id>/application-build` in the UI. Source, task links, actual test logs,
-repair attempts, code review and exact-version approval decisions are shown there.
+After the implementation plan is approved, start Build using the agent command below.
+The static prototype demonstrates the Build UI; it is not a live integration with these
+backend endpoints. API responses expose source, task links, actual test logs, repair
+attempts, code review and exact-version approval decisions for frontend integration.
 
 Submit through `POST /api/v1/systems/{system_id}/agent-runs`:
 
@@ -60,7 +62,7 @@ The synchronous agent-stream transport accepts the same actions. Follow-up comma
 ```
 
 Technical Owner and QA Lead must both approve the exact passing candidate before
-advancement to Test. Failed checks or unresolved code review create no approval requests.
+advancement to Application Testing & Handover. Failed checks or unresolved code review create no approval requests.
 A revision preserves the verification contract and AI environment plan when its
 approved input manifest and provisioned runtime policy are unchanged.
 This is not formal MetLife UAT or acceptance.
@@ -388,3 +390,6 @@ Business UAT exports review a business-readable scenario, steps and expected res
 even when the original test already has an approved audience classification. Mixed
 technical assertions remain in complete QA evidence. The projection is cached for
 unchanged evidence; business execution always remains `not_run`.
+
+See [delivery lifecycle and measurements](lifecycle-delivery-stages.md) for the current
+stage order, parallel task integration, final regression and handover approval contract.

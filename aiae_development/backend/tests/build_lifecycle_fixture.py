@@ -11,6 +11,7 @@ from sqlalchemy import select
 from config.v1.build_config import BuildConfig
 from core.v1.api.agents.build_api import router
 from core.v1.services.build.schemas import BuildBundle, BuildCheck
+from core.v1.services.build.validation import files_hash
 from core.v1.services.context.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
@@ -102,8 +103,8 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
                     BuildCheck(
                         runtime_id="python-stdlib",
                         attempt=0,
-                        project_sha256="a" * 64,
-                        verification_sha256="b" * 64,
+                        project_sha256=files_hash(project().files),
+                        verification_sha256=files_hash(verification().files),
                         image_id="sha256:fixture",
                         exit_code=0,
                         timed_out=False,
@@ -119,12 +120,48 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
                 latency_ms=1,
                 workspace_key=uuid4().hex,
             )
+
+            async def native_check(project, verification, *_args, **_kwargs):
+                return self.output.checks[-1].model_copy(
+                    update={
+                        "project_sha256": files_hash(project.files),
+                        "verification_sha256": files_hash(verification.files),
+                        "test_reports": {
+                            "acceptance/report.xml": "<testsuite>"
+                            + "".join(
+                                '<testcase name="' + case.test_name + '"/>'
+                                for case in verification.cases
+                            )
+                            + "</testsuite>"
+                        },
+                    }
+                )
+
+            self.final_runner = patch(
+                "core.v1.services.build.final_testing.DockerBuildRunner.check",
+                AsyncMock(side_effect=native_check),
+            )
+            self.final_runner.start()
+            self.addCleanup(self.final_runner.stop)
             self.settings = BuildConfig(
                 AIAE_BUILD_TASK_EXECUTION_ENABLED=False,
+                AIAE_BUILD_TASK_DELIVERY_REQUIRED=False,
                 AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                 AIAE_BUILD_ENABLED=True,
                 AIAE_BUILD_ROOT=Path(self.directory.name),
             )
+            graph_config = patch(
+                "core.v1.services.agents.graph.build.BuildConfig",
+                return_value=self.settings,
+            )
+            final_config = patch(
+                "core.v1.services.build.final_testing.BuildConfig",
+                return_value=self.settings,
+            )
+            graph_config.start()
+            final_config.start()
+            self.addCleanup(graph_config.stop)
+            self.addCleanup(final_config.stop)
             self.config_patch = patch(
                 "core.v1.services.build.generation.BuildConfig",
                 return_value=self.settings,

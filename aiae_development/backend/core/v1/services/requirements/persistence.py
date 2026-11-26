@@ -1,8 +1,8 @@
 """Atomically persist a generated Requirements-stage baseline.
 
-This service writes the generated artifact, work items, traceability and approval inputs
-in one transaction. It checks the expected lifecycle version and cleans up staged
-storage if the database operation fails.
+This service writes the generated artifact, work items, traceability and
+approval inputs in one transaction. It checks the expected lifecycle version and
+cleans up staged storage if the database operation fails.
 """
 
 from uuid import UUID, uuid4
@@ -74,6 +74,7 @@ class RequirementsPersistence:
         result: AIResult,
         media_type: str = "text/markdown",
         file_extension: str = ".md",
+        result_summary: str | None = None,
     ) -> RequirementsArtifactResponse:
         """Persist requirements persistence and its evidence atomically."""
         try:
@@ -102,6 +103,9 @@ class RequirementsPersistence:
             expected_stage = deliverable_stage(artifact_kind)
             require_current(system, conversation, expected_stage)
             if artifact_kind in {
+                "architecture_design",
+                "synthetic_dataset",
+                "final_test_report",
                 "html_prototype",
                 "implementation_plan",
                 "build_candidate",
@@ -184,7 +188,8 @@ class RequirementsPersistence:
                 handle,
                 result,
                 checkpoint_id=message.id,
-                result_summary=f"{artifact_kind.replace('_', ' ').title()} created.",
+                result_summary=result_summary
+                or f"{artifact_kind.replace('_', ' ').title()} created.",
             )
             execution = await session.get(Execution, handle.id)
             assert execution is not None

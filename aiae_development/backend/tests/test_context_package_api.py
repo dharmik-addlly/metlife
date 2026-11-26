@@ -554,6 +554,11 @@ class ContextPackageTests(
         self.assertEqual(count, 1)
 
     async def _generate_package(self, provider: PackageProvider | None = None):
+        approval = await self.session.scalar(select(Approval).where(Approval.subject_id == self.understanding_artifact.id, Approval.gate_key == "understanding"))
+        if approval is None:
+            obj = await self.session.scalar(select(ArtifactObject).where(ArtifactObject.artifact_id == self.understanding_artifact.id))
+            self.session.add(Approval(id=uuid4(), approval_group_id=uuid4(), system_id=self.system.id, system_version_id=self.conversation.system_version_id, gate_key="understanding", subject_type="understanding", subject_id=self.understanding_artifact.id, evidence_artifact_id=self.understanding_artifact.id, required_role_key=RoleKey.DATA_OWNER, requested_by_id=self.principal.user_id, approver_id=self.principal.user_id, subject_hash=obj.checksum_sha256, status=ApprovalStatus.APPROVED, requested_at=datetime.now(UTC), decided_at=datetime.now(UTC)))
+            await self.session.commit()
         return await ContextPackageService.generate(
             self.session,
             self.principal,

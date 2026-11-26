@@ -7,6 +7,12 @@ regression obligations distinct. Preserve specific receiving boundaries and oper
 sequences. Combine exact duplicates; do not replace several obligations with a vague
 "all standards" item. Assign stable COR-001 style IDs in source order.
 
+Use a short, verbatim phrase that states the issue. Preserve capitalization and literal
+escape characters exactly as supplied. Feedback may contain serialized JSON diagnostics:
+do not decode their strings and then quote the decoded payload as if it appeared in the
+original text. Prefer the nearby issue name or requested-change phrase over a complete
+JSON response or long diagnostic paragraph.
+
 Use the controller's task scope to include current and previously implemented behavior.
 Exclude corrections solely about a genuinely pending future task; a regression in
 previously implemented behavior still applies. Do not infer completeness from task

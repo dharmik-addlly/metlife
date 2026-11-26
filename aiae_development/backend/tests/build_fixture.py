@@ -4,7 +4,7 @@ import hashlib
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AISource
-from core.v1.services.planning.schemas import PlanningBundle, TaskPlan
+from core.v1.services.planning.schemas import PlanningBundle, PlanningInput, TaskPlan
 from core.v1.services.prototype.schemas import (
     PrototypeApplication,
     PrototypeBundle,
@@ -77,6 +77,7 @@ def build_evidence(
                 "defined in the requirements."
             ),
         )
+    add("architecture_design", "Use the approved application technologies; AI is not required.")
     add("test_case_baseline", "\n".join(f"{k}: {v}" for k, v in cases.items()))
     tasks = [
         dict(
@@ -110,7 +111,6 @@ def build_evidence(
             open_decisions=[],
         ),
     )
-    add("implementation_plan", plan.model_dump_json())
     prototype = PrototypeBundle(
         prompt_version="evaluation-fixture",
         inputs=inputs(),
@@ -159,6 +159,9 @@ def build_evidence(
         ),
     )
     add("html_prototype", prototype.model_dump_json())
+    add("synthetic_dataset", "Use the approved evaluation inputs for each case.")
+    plan = plan.model_copy(update={"inputs": [PlanningInput(**item) for item in inputs()]})
+    add("implementation_plan", plan.model_dump_json())
     first = rows[0]
     return ApprovedEvidence(
         system_version_id=uuid4(),

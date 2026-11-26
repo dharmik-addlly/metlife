@@ -53,13 +53,15 @@ from model.api.v1.context import (
     UnderstandingGenerateRequest,
 )
 from model.api.v1.conversation import MessageResponse
-from model.database.v1 import AuditEvent, Conversation, Execution, Message
+from model.database.v1 import Approval, AuditEvent, Conversation, Execution, Message
 from utils.v1.constant import EVENT_UNDERSTANDING_CREATED
 from utils.v1.enum import (
+    ApprovalStatus,
     ConversationStatus,
     LifecycleStage,
     MessageKind,
     MessageSenderType,
+    RoleKey,
 )
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
@@ -338,6 +340,25 @@ class UnderstandingService:
             execution = await session.get(Execution, handle.id)
             assert execution is not None
             execution.output_artifact_id = artifact.id
+
+            session.add(
+                Approval(
+                    id=uuid4(),
+                    approval_group_id=uuid4(),
+                    system_id=system_id,
+                    system_version_id=conversation.system_version_id,
+                    gate_key="understanding",
+                    subject_type="understanding",
+                    subject_id=artifact.id,
+                    evidence_artifact_id=artifact.id,
+                    required_role_key=RoleKey.DATA_OWNER,
+                    requested_by_id=principal.user_id,
+                    subject_hash=staged.stored_object.checksum_sha256,
+                    input_fingerprint=input_hash,
+                    status=ApprovalStatus.PENDING,
+                )
+            )
+
             session.add(
                 AuditEvent(
                     workspace_id=principal.workspace_id,

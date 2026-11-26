@@ -1,8 +1,8 @@
 """Record the governed Data Owner decision for a Context Package.
 
-The service verifies Data Owner authority and confirms that the reviewed Context Package
-still matches current evidence. It records accept or change decisions without replacing
-external MetLife governance.
+The service verifies Data Owner authority and confirms that the reviewed Context
+Package still matches current evidence. It records accept or change decisions
+without replacing external MetLife governance.
 """
 
 from datetime import UTC, datetime
@@ -92,7 +92,7 @@ class ContextApprovalService:
             )
             if system is None or locked_conversation is None:
                 raise NotFoundError("Context Package not found.")
-            ContextApprovalService._require_current_context(system, locked_conversation)
+            ContextApprovalService.require_current_context(system, locked_conversation)
             package = await session.scalar(
                 select(Artifact).where(
                     Artifact.id == request.package_artifact_id,
@@ -119,7 +119,7 @@ class ContextApprovalService:
                 raise NotFoundError("Context Package approval not found.")
             if ApprovalStatus(approval.status) is not ApprovalStatus.PENDING:
                 raise ConflictError("This Context Package has already been decided.")
-            await ContextApprovalService._require_data_owner(
+            await ContextApprovalService.require_data_owner(
                 session, principal, system_id
             )
             latest_package_id = await session.scalar(
@@ -138,7 +138,7 @@ class ContextApprovalService:
             )
             if latest_package_id != package.id:
                 raise ConflictError("Only the newest Context Package can be decided.")
-            await ContextApprovalService._require_fresh_evidence(
+            await ContextApprovalService.require_fresh_evidence(
                 session,
                 system_id,
                 locked_conversation,
@@ -222,7 +222,7 @@ class ContextApprovalService:
             raise
 
     @staticmethod
-    async def _require_data_owner(
+    async def require_data_owner(
         session: AsyncSession,
         principal: CurrentPrincipal,
         system_id: UUID,
@@ -243,7 +243,7 @@ class ContextApprovalService:
             )
 
     @staticmethod
-    async def _require_fresh_evidence(
+    async def require_fresh_evidence(
         session: AsyncSession,
         system_id: UUID,
         conversation: Conversation,
@@ -303,7 +303,7 @@ class ContextApprovalService:
             raise ConflictError("The Context Package evidence has changed.")
 
     @staticmethod
-    def _require_current_context(system: System, conversation: Conversation) -> None:
+    def require_current_context(system: System, conversation: Conversation) -> None:
         """Require the conversation to be on the working version in Context."""
         if system.working_version_id != conversation.system_version_id:
             raise ConflictError("The Context Package is not on the working version.")

@@ -143,6 +143,12 @@ class ContextPackageService:
         understanding = await ContextPackageService.load_latest_understanding(
             session, conversation
         )
+        from core.v1.services.requirements.evidence_queries import approved_input
+
+        await approved_input(
+            session, system_id, conversation.system_version_id, "understanding"
+        )
+
         await ContextPackageService._require_no_pending(session, conversation)
         await session.commit()
 

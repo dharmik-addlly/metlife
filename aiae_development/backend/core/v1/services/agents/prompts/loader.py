@@ -1,8 +1,8 @@
 """Load fixed, agent-owned Markdown prompts from the application package.
 
-The loader maps an approved prompt name to a Markdown file beside this module, validates
-that it contains content and caches successful reads. Unknown names, missing files and
-empty files fail closed.
+The loader maps an approved prompt name to a Markdown file beside this module,
+validates that it contains content and caches successful reads. Unknown names,
+missing files and empty files fail closed.
 """
 
 from enum import StrEnum
@@ -24,6 +24,8 @@ _MODEL_NEUTRAL_PROMPTS = {
     "data_flow_agent",
     "data_model_agent",
     "prototype_agent",
+    "architecture_agent",
+    "synthetic_data_agent",
     "implementation_plan_agent",
     "planning_obligations",
 }
@@ -69,6 +71,8 @@ class AgentPromptName(StrEnum):
     PLANNING_OBLIGATIONS = "planning_obligations"
     PLANNING_OBLIGATIONS_REVIEW = "planning_obligations_review"
     IMPLEMENTATION_PLAN_REVIEW = "implementation_plan_review"
+    ARCHITECTURE = "architecture_agent"
+    SYNTHETIC_DATA = "synthetic_data_agent"
     PROTOTYPE = "prototype_agent"
     PROTOTYPE_APPLICATION = "prototype_application"
     BUILD_TASK_REVISION = "build_task_revision"

@@ -75,6 +75,14 @@ class StartRequirementsAction(StrictRequest):
     )
 
 
+class StartTestCasesAction(StrictRequest):
+    """Generate test cases after the current architecture is approved."""
+
+    action: Literal["start_test_cases"]
+    conversation_id: UUID | None = None
+    view_key: str | None = None
+
+
 class DecideRequirementsAction(RequirementsDecisionRequest):
     """Select the decide requirements workflow action."""
 

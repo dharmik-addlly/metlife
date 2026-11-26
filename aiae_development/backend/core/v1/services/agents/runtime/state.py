@@ -23,12 +23,19 @@ AgentOperation = Literal[
     "context_package",
     "requirements",
     "requirements_revision",
+    "test_cases",
     "test_cases_revision",
     "data_sources",
     "data_sources_revision",
     "data_mapping_revision",
     "data_flow_revision",
     "data_model_revision",
+    "understanding_revision",
+    "final_tests",
+    "architecture",
+    "architecture_revision",
+    "synthetic_data",
+    "synthetic_data_revision",
     "planning",
     "planning_revision",
     "prototype",
@@ -37,6 +44,15 @@ AgentOperation = Literal[
     "build_revision",
 ]
 AgentPhase = Literal[
+    "architecture_started",
+    "waiting_for_architecture_approval",
+    "architecture_revision",
+    "waiting_for_synthetic_data_approval",
+    "synthetic_data_revision",
+    "waiting_for_understanding_approval",
+    "understanding_revision",
+    "waiting_for_final_tests_approval",
+    "final_tests_failed",
     "starting",
     "clarification_started",
     "waiting_for_answers",
@@ -95,6 +111,9 @@ class ContextAgentState(TypedDict, total=False):
     context_package_message_id: str
     context_package_artifact_id: str
     requirement_baseline_artifact_id: str
+    final_tests_artifact_id: str
+    architecture_artifact_id: str
+    synthetic_data_artifact_id: str
     test_case_baseline_artifact_id: str
     implementation_plan_artifact_id: str
     build_artifact_id: str
@@ -143,7 +162,7 @@ class AgentRuntimeContext:
 
     session: AsyncSession
     principal: CurrentPrincipal
-    provider: AIProvider
+    provider: AIProvider | None
     storage: ArtifactStorage
     correlation_id: UUID
     results: AgentResultSink

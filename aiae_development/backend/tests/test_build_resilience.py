@@ -200,6 +200,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             ) as execute,
         ):
             settings = BuildConfig(
+                _env_file=None,
                 AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                 AIAE_BUILD_ROOT=Path(tmp),
                 AIAE_BUILD_VERIFICATION_PROBES=0,
@@ -276,6 +277,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             ) as execute,
         ):
             settings = BuildConfig(
+                _env_file=None,
                 AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                 AIAE_BUILD_ROOT=Path(tmp),
                 AIAE_BUILD_VERIFICATION_PROBES=0,
@@ -379,6 +381,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                     provider,
                     build_evidence(),
                     BuildConfig(
+                        _env_file=None,
                         AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                         AIAE_BUILD_ROOT=Path(tmp),
                         AIAE_BUILD_VERIFICATION_PROBES=0,
@@ -425,6 +428,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 build_evidence(),
                 BuildConfig(
+                    _env_file=None,
                     AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                     AIAE_BUILD_ROOT=Path(tmp),
                     AIAE_BUILD_REPAIRS=0,
@@ -516,7 +520,7 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
             experiments=[
                 dict(
                     title="Wrong status",
-                    expected_test_ids=["TC-001"],
+                    expected_test_ids=[verification().cases[0].test_name],
                     edits=[dict(path="app.py", old_text="200 OK", new_text="500 OK")],
                 )
             ]
@@ -551,6 +555,7 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
                     1,
                 )
                 self.assertEqual(result[0].detected, detected)
+                self.assertEqual(result[0].expected_test_ids, ["TC-001"])
                 self.assertEqual(len(result[0].trials), 2)
                 self.assertEqual(result[0].control_reviews, [review])
                 self.assertEqual(provider.generate.await_count, 3)

@@ -11,7 +11,7 @@ def prototype_update_events(node: str, value: Mapping[str, object]) -> list[str]
     """Return completion or decision events for the HTML prototype stage."""
     if node == "prototype_agent":
         return ["prototype_completed"]
-    if node != "prototype_decision_gate":
+    if node != "prototype_decision_gate" or "phase" not in value:
         return None
     names = ["prototype_approval_recorded"]
     if value.get("phase") == "prototype_revision":

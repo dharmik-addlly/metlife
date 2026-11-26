@@ -11,6 +11,7 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 class BuildConfig(BaseSettingsWrapper):
     """Keep execution policy outside generated projects and model instructions."""
 
+    AIAE_BUILD_PARALLEL_TASKS: int = Field(default=3, ge=1, le=8)
     AIAE_BUILD_ENABLED: bool = False
     AIAE_BUILD_TASK_EXECUTION_ENABLED: bool = True
     AIAE_BUILD_TASK_DELIVERY_REQUIRED: bool = True

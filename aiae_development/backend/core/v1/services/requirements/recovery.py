@@ -40,6 +40,14 @@ async def saved_deliverable(
     )
     if any(item.status == "changes_requested" for item in approvals):
         return None
+    if (
+        approvals
+        and all(item.status == "approved" for item in approvals)
+        and any(item.input_fingerprint != evidence.fingerprint for item in approvals)
+    ):
+        # The lifecycle already reopened this stage after an upstream change.
+        # Create fresh evidence and reviews; never reuse historical approvals.
+        return None
     if gate_key in {"prototype", "build"}:
         # The reopening service already checks authority and approved input roles.
         # Only its exact artifact/conversation audit pair permits this new revision.

@@ -12,9 +12,14 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.api.agents.build_review_api import router as review_router
+from core.v1.api.agents.final_test_api import router as final_router
 from core.v1.integrations.github.client import GitHubClient, get_github_client
 from core.v1.services.auth import get_current_principal
-from core.v1.services.build import BuildBundle, BuildReader, handover_zip
+from core.v1.services.build import (
+    BuildBundle,
+    BuildReader,
+    handover_zip,
+)
 from core.v1.services.github import TaskBuildReader, deliver_build, delivery_status
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
@@ -24,10 +29,10 @@ from utils.v1.request_context import get_request_correlation_id
 
 router = APIRouter()
 router.include_router(review_router)
+router.include_router(final_router)
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
-
 
 @router.get("/{system_id}/build-tasks")
 async def list_task_builds(

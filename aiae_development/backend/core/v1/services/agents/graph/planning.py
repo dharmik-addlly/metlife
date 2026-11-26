@@ -1,6 +1,6 @@
 """Attach implementation planning and exact-version human review to LangGraph.
 
-The workflow supports revision after actionable feedback and advances to Prototype only
+The workflow supports revision after actionable feedback and advances to Build only
 when every required role has approved the current planning and its unchanged inputs.
 """
 

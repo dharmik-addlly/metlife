@@ -81,7 +81,7 @@ def _decision_update(response: DataDesignDecisionResponse) -> dict[str, object]:
     elif response.remaining_roles:
         phase = f"waiting_for_data_{response.step.value}_approval"
     elif response.step is DataDesignStep.MODEL:
-        phase = "test_cases_started"
+        phase = "architecture_started"
     else:
         phase = f"data_{_NEXT[response.step].value}_started"
     return {
@@ -154,7 +154,7 @@ def attach_data_design_workflow(builder: StateGraph) -> None:
         builder.add_node(f"data_{step.value}_gate", gate)
         builder.add_edge(f"data_{step.value}_agent", f"data_{step.value}_gate")
         next_node = (
-            f"data_{_NEXT[step].value}_agent" if step in _NEXT else "test_cases_agent"
+            f"data_{_NEXT[step].value}_agent" if step in _NEXT else "architecture_agent"
         )
         builder.add_conditional_edges(
             f"data_{step.value}_gate",

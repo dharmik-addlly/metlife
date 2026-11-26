@@ -1,0 +1,141 @@
+"""Check source-isolated concurrency, cancellation and conflict-safe integration."""
+
+import asyncio
+import unittest
+from dataclasses import replace
+from types import SimpleNamespace
+
+from core.v1.services.build.parallel_tasks import IndependentTasks, merge_project
+from core.v1.services.build.task_scope import TaskBuildScope
+from core.v1.services.planning.schemas import PlanningBundle
+from tests.build_fixture import build_evidence
+from tests.test_build import project
+from utils.v1.errors import ConflictError
+
+
+class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
+    async def test_independent_candidates_overlap_and_are_cancelled_on_stop(self):
+        row = next(
+            i
+            for i in build_evidence(
+                requirements={"REQ-001": "Auth", "REQ-002": "CRUD"}
+            ).additional
+            if i.source.category == "implementation_plan"
+        )
+        plan = PlanningBundle.model_validate_json(row.source.content)
+        base = project()
+        base.tasks = [base.tasks[0].model_copy(update={"task_id": "TASK-000"})]
+        scope = TaskBuildScope(
+            plan.plan.tasks[0], ("TASK-000",), SimpleNamespace(project=base)
+        )
+        started, cancelled = set(), set()
+        running = asyncio.Event()
+
+        async def build(*args, task_scope):
+            identity = task_scope.task.task_id
+            started.add(identity)
+            if len(started) == 2:
+                running.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.add(identity)
+
+        async with IndependentTasks(2, builder=build) as pool:
+            pool.launch(plan.plan.tasks, scope, None, None, None, None)
+            await asyncio.wait_for(running.wait(), 1)
+            self.assertEqual(started, {"TASK-001", "TASK-002"})
+            # Dependent tasks are never sent to this eligible wave by the scheduler.
+        self.assertEqual(cancelled, started)
+
+    async def test_unchanged_files_still_requalify_a_changed_completed_task_chain(self):
+        from core.v1.services.build.schemas import BuildBundle, TaskBuildExecution
+        from tests.agent_stream_results import _agent_result
+        from tests.test_build import verification
+        from tests.test_build_resilience import check
+
+        evidence = build_evidence(requirements={"REQ-001": "Auth", "REQ-002": "CRUD"})
+        plan = PlanningBundle.model_validate_json(
+            next(
+                i.source.content
+                for i in evidence.additional
+                if i.source.category == "implementation_plan"
+            )
+        )
+        base = project()
+        base.tasks = [base.tasks[0].model_copy(update={"task_id": "TASK-000"})]
+        current, branch = base.model_copy(deep=True), base.model_copy(deep=True)
+        current.tasks.append(base.tasks[0].model_copy(update={"task_id": "TASK-001"}))
+        branch.tasks.append(base.tasks[0].model_copy(update={"task_id": "TASK-002"}))
+        metadata = TaskBuildExecution(
+            task_id="TASK-002",
+            title="CRUD",
+            requirement_ids=["REQ-002"],
+            completed_task_ids=["TASK-000"],
+            active_test_ids=["TC-001"],
+            pending_test_ids=[],
+            previous_artifact_id="before",
+        )
+        bundle = BuildBundle(
+            prompt_version="unit",
+            inputs=[],
+            status="checks_passed",
+            project=branch,
+            verification=verification(),
+            checks=[check()],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key="a" * 32,
+            task_execution=metadata,
+        )
+        seen = []
+
+        async def qualify(*args, task_scope):
+            seen.append(task_scope)
+            return _agent_result(
+                task_scope.previous.model_copy(update={"status": "checks_passed"}), "q"
+            )
+
+        scope = TaskBuildScope(
+            plan.plan.tasks[1],
+            ("TASK-000", "TASK-001"),
+            SimpleNamespace(project=current),
+            previous_artifact_id="after",
+        )
+        future = asyncio.get_running_loop().create_future()
+        future.set_result(_agent_result(bundle, "b"))
+        async with IndependentTasks(2, builder=qualify) as pool:
+            pool.pending["TASK-002"] = (future, SimpleNamespace(project=base))
+            result = await pool.consume(scope, None, None, None, None)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(
+            {t.task_id for t in result.output.project.tasks},
+            {"TASK-000", "TASK-001", "TASK-002"},
+        )
+        self.assertEqual(result.output.task_execution.previous_artifact_id, "after")
+        self.assertEqual(
+            result.output.task_execution.completed_task_ids, ["TASK-000", "TASK-001"]
+        )
+
+    def test_disjoint_source_changes_merge_and_overlap_never_silently_overwrites(self):
+        base = project()
+        current, branch = base.model_copy(deep=True), base.model_copy(deep=True)
+        current.files[0].content += "\n# current"
+        branch.files[1].content += "\n# branch"
+        branch.tasks[0].task_id = "TASK-002"
+        merged = merge_project(base, current, branch, "TASK-002")
+        self.assertEqual(merged.files[0], current.files[0])
+        self.assertEqual(merged.files[1], branch.files[1])
+        branch.files[0].content += "\n# conflicting"
+        with self.assertRaises(ConflictError):
+            merge_project(base, current, branch, "TASK-002")
+
+    def test_deleted_files_are_removed_only_when_unchanged_in_current_source(self):
+        base = project()
+        current, branch = base.model_copy(deep=True), base.model_copy(deep=True)
+        removed = branch.files.pop(0)
+        merged = merge_project(base, current, branch, branch.tasks[0].task_id)
+        self.assertNotIn(removed.path, {f.path for f in merged.files})
+        current.files[0].content += "\n# current change"
+        with self.assertRaises(ConflictError):
+            merge_project(base, current, branch, branch.tasks[0].task_id)

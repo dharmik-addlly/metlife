@@ -143,7 +143,11 @@ class RequirementsDecisionService:
                 and ApprovalStatus(item.status) is ApprovalStatus.PENDING
             ]
             if request.decision is ContextDecision.REQUEST_CHANGES:
-                if artifact_kind not in {"html_prototype", "build_candidate"}:
+                if artifact_kind in {
+                    "requirement_baseline",
+                    "implementation_plan",
+                    "test_case_baseline",
+                }:
                     await set_item_status(
                         session,
                         version_id,
@@ -155,7 +159,11 @@ class RequirementsDecisionService:
                     session, conversation_id, principal.user_id, request.comment or ""
                 )
             elif not remaining:
-                if artifact_kind not in {"html_prototype", "build_candidate"}:
+                if artifact_kind in {
+                    "requirement_baseline",
+                    "implementation_plan",
+                    "test_case_baseline",
+                }:
                     await set_item_status(
                         session,
                         version_id,
@@ -171,21 +179,33 @@ class RequirementsDecisionService:
                     conversation.resolved_at = None
                 else:
                     next_stage = {
-                        "test_case_baseline": LifecycleStage.PLANNING,
-                        "implementation_plan": LifecycleStage.SOLUTION_DESIGN,
-                        "html_prototype": LifecycleStage.BUILD,
+                        "test_case_baseline": LifecycleStage.INTERACTIVE_PROTOTYPE,
+                        "architecture_design": LifecycleStage.TEST_CASES,
+                        "synthetic_dataset": LifecycleStage.PLANNING,
+                        "implementation_plan": LifecycleStage.BUILD,
+                        "html_prototype": LifecycleStage.SYNTHETIC_DATA,
                         "build_candidate": LifecycleStage.TEST,
+                        "final_test_report": LifecycleStage.TEST,
                     }[artifact_kind]
                     system.current_stage = next_stage
                     conversation.stage_key = next_stage
-                    conversation.status = ConversationStatus.RESOLVED
+                    conversation.status = (
+                        ConversationStatus.OPEN
+                        if artifact_kind == "build_candidate"
+                        else ConversationStatus.RESOLVED
+                    )
                     conversation.resolution_summary = {
-                        "test_case_baseline": "Design/tests approved for planning.",
-                        "implementation_plan": "Task plan approved for prototype.",
-                        "html_prototype": "HTML prototype approved for build.",
+                        "test_case_baseline": "Test cases approved for prototyping.",
+                        "architecture_design": "Architecture approved for Test Cases.",
+                        "synthetic_dataset": "Test data approved for planning.",
+                        "implementation_plan": "Task plan approved for build.",
+                        "html_prototype": "HTML prototype approved for synthetic data.",
                         "build_candidate": "Application build approved for testing.",
+                        "final_test_report": "Final tests approved for handover.",
                     }[artifact_kind]
-                    conversation.resolved_at = now
+                    conversation.resolved_at = (
+                        None if artifact_kind == "build_candidate" else now
+                    )
                     session.add(
                         AuditEvent(
                             workspace_id=principal.workspace_id,

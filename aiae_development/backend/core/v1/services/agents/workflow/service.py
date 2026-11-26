@@ -3,7 +3,7 @@
 The service resolves workflow scope, selects a validated preparer, owns request-level
 transactions, and returns the public event-stream boundary."""
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +18,10 @@ from core.v1.services.agents.workflow.events import AgentEventFormatter
 from core.v1.services.agents.workflow.types import AgentStreamEvent as AgentStreamEvent
 from core.v1.services.agents.workflow.types import PreparedAgentStream
 from core.v1.services.conversation.message_service import MessageService
+from core.v1.services.telemetry.observations import (
+    ObservedProvider,
+    WorkflowObservations,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.build import DecideBuildAction, ReviseBuildAction, StartBuildAction
@@ -35,6 +39,13 @@ from model.api.v1.context import (
 )
 from model.api.v1.conversation import MessageCreateRequest
 from model.api.v1.data_design import DecideDataDesignAction, StartDataDesignAction
+from model.api.v1.delivery_stage import (
+    DecideArchitectureAction,
+    DecideFinalTestsAction,
+    DecideSyntheticDataAction,
+    DecideUnderstandingAction,
+    StartFinalTestsAction,
+)
 from model.api.v1.planning import DecidePlanningAction
 from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import (
@@ -93,8 +104,14 @@ class AgentWorkflowService(
                 provider=provider,
                 correlation_id=correlation_id,
             )
-        if provider is None:
+        if provider is None and not isinstance(
+            payload, (StartFinalTestsAction, DecideFinalTestsAction)
+        ):
             raise ProviderUnavailableError("provider_not_configured")
+        observations = WorkflowObservations()
+        provider = (
+            ObservedProvider(provider, observations) if provider is not None else None
+        )
         conversation_created = False
         accepted_message_id: UUID | None = None
         owns_mutation = (
@@ -174,6 +191,10 @@ class AgentWorkflowService(
                     DecidePrototypeAction,
                     DecidePlanningAction,
                     DecideBuildAction,
+                    DecideArchitectureAction,
+                    DecideFinalTestsAction,
+                    DecideUnderstandingAction,
+                    DecideSyntheticDataAction,
                 ),
             ):
                 updates = await graph.prepare_requirements_decision_stream(
@@ -211,9 +232,29 @@ class AgentWorkflowService(
             conversation_created=conversation_created,
             accepted_message_id=accepted_message_id,
         )
+
+        async def observed_events() -> AsyncIterator[AgentStreamEvent]:
+            """Persist request observations even when generation raises or is
+            cancelled.
+            """
+            try:
+                async for event in events:
+                    if event.name in {"workflow_progress", "workflow_observation"}:
+                        observations.progress(event.data)
+                    yield event
+            finally:
+                # Generation/decision services have already committed or rolled back.
+                if observations.rows or observations.steps:
+                    await observations.persist(
+                        session,
+                        system_id,
+                        UUID(invocation.state["system_version_id"]),
+                        correlation_id,
+                    )
+
         return PreparedAgentStream(
             conversation_id=conversation_id,
-            events=events,
+            events=observed_events(),
             updates=updates,
             on_close=execution_lock.release,
         )

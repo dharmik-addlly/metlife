@@ -10,6 +10,7 @@ from uuid import UUID
 from core.v1.services.agents.workflow.types import AgentStreamEvent
 
 _SAFE_PROGRESS_KEYS = {
+    "observation",
     "stage",
     "step",
     "status",
@@ -31,11 +32,16 @@ def progress_event(
     progress = update.get("__progress__")
     if not isinstance(progress, Mapping):
         return None
-    if progress.get("kind") != "workflow_progress":
+    if progress.get("kind") not in {"workflow_progress", "workflow_observation"}:
         return None
     data: dict[str, object] = {
         "system_id": str(system_id),
         "conversation_id": str(conversation_id),
     }
     data.update({key: progress[key] for key in _SAFE_PROGRESS_KEYS if key in progress})
-    return AgentStreamEvent(name="workflow_progress", data=data)
+    return AgentStreamEvent(
+        name="workflow_observation"
+        if progress.get("kind") == "workflow_observation"
+        else "workflow_progress",
+        data=data,
+    )

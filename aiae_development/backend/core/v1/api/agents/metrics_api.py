@@ -1,0 +1,24 @@
+"""Expose measured stage and step observations under project visibility checks."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.auth import get_current_principal
+from core.v1.services.telemetry.metrics import workflow_metrics
+from model.api.v1.auth import CurrentPrincipal
+from utils.v1.connections import get_db
+
+router = APIRouter()
+
+
+@router.get("/{system_id}/workflow-metrics")
+async def read_workflow_metrics(
+    system_id: UUID,
+    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Return latency, logical attempts, revisions and recorded review outcomes."""
+    return await workflow_metrics(system_id, principal, session)

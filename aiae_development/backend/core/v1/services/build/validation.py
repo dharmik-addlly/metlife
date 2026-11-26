@@ -56,15 +56,15 @@ def source_contract(
     actual = {
         (r.artifact_id, r.object_id, r.source.category, r.checksum_sha256) for r in rows
     }
-    for bundle, excluded in (
-        (plan, {"implementation_plan", "html_prototype"}),
-        (prototype, {"html_prototype"}),
-    ):
+    from core.v1.services.requirements.evidence_queries import deliverable_inputs
+
+    for bundle, kind in ((plan, "implementation_plan"), (prototype, "html_prototype")):
         expected = {
             (i.artifact_id, i.object_id, i.kind, i.checksum_sha256)
             for i in bundle.inputs
         }
-        if expected != {i for i in actual if i[2] not in excluded}:
+        categories = {"requirement_baseline", *deliverable_inputs(kind)}
+        if expected != {i for i in actual if i[2] in categories}:
             raise ConflictError("Build inputs differ from the approved plan/prototype.")
     if (
         open_build_decisions(evidence) - resolved_decisions
