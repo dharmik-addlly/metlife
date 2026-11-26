@@ -77,7 +77,7 @@
   function layoutConnections(c) {
     var list = c.connections || [];
     var cx = 560, cy = 320, rx = 400, ry = 230, nodes = [], edges = [];
-    var hub = { id: 'hub', x: cx - 130, y: cy - 50, w: 260, h: 100, title: 'Lead nurturing system', sub: c.regionShort || '', icon: 'systems', reqs: [], tone: 'hub' };
+    var hub = { id: 'hub', x: cx - 130, y: cy - 50, w: 260, h: 100, title: 'Lead management system', sub: c.regionShort || '', icon: 'systems', reqs: [], tone: 'hub' };
     nodes.push(hub);
     list.forEach(function (cn, i) {
       var a = -Math.PI / 2 + i * (2 * Math.PI / list.length);
@@ -108,7 +108,7 @@
     var nodes = [], edges = [], groups = [];
     var w = 1180, hgt = 680;
     groups.push({ x: 16, y: 16, w: 1148, h: 156, label: 'Channel & Customer Intake Tier · Real-Time Lead Ingestion' });
-    groups.push({ x: 16, y: 190, w: 1148, h: 285, label: 'Core Business Logic & Nurturing Engine · Rules, Consent & Scoring' });
+    groups.push({ x: 16, y: 190, w: 1148, h: 285, label: 'Core Business Logic & Lead Management Engine · Rules, Consent & Scoring' });
     groups.push({ x: 16, y: 495, w: 1148, h: 165, label: 'Data Stores & Downstream Enterprise Integrations · India Instance' });
 
     var signup = nodeOf(c, 'signupform', 40, 44, { w: 230, h: 104, badge: 'Web Forms' });
@@ -145,7 +145,7 @@
     edges.push({ from: B(consent), to: T(leaddb), status: 'data', label: 'Customer State', axis: 'v' });
     edges.push({ from: B(consent), to: T(consentstore), status: 'data', label: 'Tamper-Evident Consent', axis: 'v' });
     edges.push({ from: B(priority), to: T(decisionlog), status: 'data', label: 'Explainable Score', axis: 'v' });
-    edges.push({ from: B(cadence), to: T(campaign), status: 'default', label: 'Bilingual Nurture', axis: 'v' });
+    edges.push({ from: B(cadence), to: T(campaign), status: 'default', label: 'Bilingual Lead Management', axis: 'v' });
     edges.push({ from: B(handoff), to: T(salesforce), status: 'control', label: 'Ready Handoff', axis: 'v' });
 
     return { w: w, h: hgt, nodes: nodes, edges: edges, groups: groups };

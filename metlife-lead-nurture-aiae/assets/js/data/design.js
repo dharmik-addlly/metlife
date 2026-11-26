@@ -429,8 +429,9 @@
     var error=guard(sys,o),v=current(sys);if(error)return {ok:false,reason:error};if(['system','ai','prototype'].indexOf(kind)<0)return {ok:false,reason:'Unknown review kind.'};
     if(!AIAE.prototypeApprovalsOpen && reviewers(sys).indexOf(o.by)<0)return {ok:false,reason:'Only the configured Design Reviewer may sign.'};
     var holds=reasons(sys);if(holds.length)return {ok:false,reason:holds[0]};
+    if(kind==='ai'){var validation=validateAILimits(AIAE.accessKit.limits(sys));if(!validation.valid)return {ok:false,reason:validation.errors[0]};}
     if(kind==='prototype'&&proto!==latestVersion(sys))return {ok:false,reason:'Historical prototypes are read only. Review the current version.'};
-    var target=kind==='prototype'?versionFor(sys,proto):v;if(!target)return {ok:false,reason:'No prepared output to review.'};
+    var target=kind==='prototype'?versionFor(sys,proto):kind==='ai'?{design:v,limits:AIAE.accessKit.limits(sys)}:v;if(!target)return {ok:false,reason:'No prepared output to review.'};
     if(currentReview(sys,kind,proto))return {ok:false,reason:'This version is already reviewed.'};
     sys.design.contracts.reviews.push({kind:kind,designVersion:v.id,prototypeVersion:kind==='prototype'?proto:null,fingerprint:digest(target),by:o.by,at:Date.now()});
     var a=AIAE.lifecycle.artifact(sys,kind==='system'?'art-architecture':kind==='ai'?'art-ai-architecture':'art-prototype-v'+proto);if(a){a.status='approved';a.approvedBy=o.by;a.approvedAt=Date.now();}syncMilestones(sys,v.content);return {ok:true};
@@ -445,6 +446,15 @@
     AIAE.lifecycle.upsertArtifact(sys,{id:'art-design-stage',kind:'design-stage',title:'Local Design review',stage:'design',version:v.id,status:'approved',approvedBy:o.by,approvedAt:g.approvedAt});return {ok:true};
   }
   function reopen(sys,o) {var error=guard(sys,o);if(error)return {ok:false,reason:error};var v=current(sys);if(!v)return {ok:false,reason:'Prepare Design first.'};var next=U.clone(v);next.id=sys.design.contracts.versions.length+1;next.at=Date.now();next.by=o.by;sys.design.contracts.versions.push(next);sys.design.contracts.currentId=next.id;invalidate(sys);syncMilestones(sys,next.content);return {ok:true};}
+  function validateAILimits(l) {
+    var errors=[];['tokensPerDay','costCeilingPerDay','timeoutSec','maxRetries'].forEach(function(k){if(l[k]===undefined||String(l[k]).trim()===''||!Number.isSafeInteger(Number(l[k]))||Number(l[k])<(k==='maxRetries'?0:1))errors.push('Enter valid whole-number '+k+'.');});
+    if(!String(l.failurePolicy||'').trim())errors.push('Record a bounded failure policy.');
+    if(!String(l.modelContractRef||'').trim())errors.push('Record the approved model/API contract reference or an explicit mock/no-runtime decision.');
+    if(['mock','untested','connected'].indexOf(l.connectionMode)<0)errors.push('Choose mock, untested or connected.');
+    if(l.connectionMode==='connected'&&(!String(l.consumerRef||'').trim()||!String(l.certificateRef||'').trim()||!String(l.credentialRef||'').trim()||!String(l.accessEvidenceRef||'').trim()))errors.push('Connected mode needs separate consumer, certificate, Key Vault and approved access references; never enter secrets.');
+    return {valid:!errors.length,errors:errors};
+  }
+
   /* ------------------------------------------------------------------ helpers shared with the page (AIAE.design) */
   function protoContent(c) { return c.prototype || {}; }
   function versionList(sys) { return (sys.design && sys.design.versions) || []; }
@@ -519,7 +529,7 @@
   }
   AIAE.design = {
     versions: versionList, version: versionFor, latest: latestVersion, features: featuresFor, protoHref: protoHref, classify: classify,
-    syncMilestones: syncMilestones, addVersion: addVersion, deriveArchitecture: deriveArchitecture,
+    syncMilestones: syncMilestones, addVersion: addVersion, deriveArchitecture: deriveArchitecture, validateAILimits: validateAILimits,
     buildInputBasis: buildInputBasis, affectedRequirements: affectedRequirements,
     inputReady:inputReady, prepare:prepare, current:current, options:options, coverage:coverage, saveCoverage:saveCoverage,
     review:review, currentReview:currentReview, reasons:reasons, finish:finish, currentSignoff:currentSignoff, reopen:reopen

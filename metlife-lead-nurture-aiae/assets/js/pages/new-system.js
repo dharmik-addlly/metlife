@@ -36,7 +36,6 @@
     { id: 'other', label: 'Other', icon: 'folder' }
   ];
   var timers = [];
-  var patError = '';
 
   /* ------------------------------------------------------------------ state */
   function wsOf(ctx) {
@@ -284,7 +283,7 @@
       var status = ctx.sim === 'error' ? 'error' : w.repo.status;
       var busy = status === 'checking' || status === 'authorizing' || status === 'connected';
       primary = h`${ui.button({ label: 'Connect later', variant: 'tertiary', action: 'wz-finish', data: { later: '1' }, disabled: busy })}
-        ${ui.button({ label: 'Continue', variant: 'primary', iconRight: 'arrow-right', action: 'wz-finish', disabled: !w.repo.authorized || busy || status === 'error', disabledReason: status === 'error' ? 'Resolve the sample access error, or connect later.' : 'Connect GitHub with a personal access token, or connect later.', loading: status === 'checking' || status === 'connected', loadingLabel: 'Connecting sample' })}`;
+        ${ui.button({ label: 'Continue', variant: 'primary', iconRight: 'arrow-right', action: 'wz-finish', disabled: !w.repo.authorized || busy || status === 'error', disabledReason: status === 'error' ? 'Resolve the sample access error, or connect later.' : 'Use the sample connection first, or connect later.', loading: status === 'checking' || status === 'connected', loadingLabel: 'Connecting sample' })}`;
     }
     else primary = ui.button({ label: 'Continue', variant: 'primary', iconRight: 'arrow-right', action: 'wz-next', data: { step: cur }, disabled: cur === 'people' && ctx.sim === 'empty', disabledReason: 'Return to saved reviewers to continue.' });
     return h`<div class="p-new-system-foot" role="region" aria-label="Wizard actions">
@@ -359,7 +358,7 @@
         ${ui.input({ name: 'name', label: 'Project name', value: name, action: 'wz-name', placeholder: 'Project name' })}
         ${ownerField(ctx, w)}
       </div>
-      ${ui.input({ name: 'description', label: h`Description <span aria-hidden="true">*</span>`, optional: true, value: w.description || '', action: 'wz-desc', placeholder: 'Purpose of this project' })}
+      ${ui.input({ name: 'description', label: 'Description', optional: true, value: w.description || '', action: 'wz-desc', placeholder: 'Purpose of this project' })}
     </section>`;
     var checklist = section({ id: 'wz-docs', tour: 'start-checklist', title: 'Documents', className: 'p-new-system-card--checklist',
       sub: 'Add permitted requirements, workflows, approved test data, rules or supplied API contracts. Start with what you have; unresolved required inputs hold the affected work.',
@@ -581,7 +580,7 @@
     actions: {
       'wz-noop': function () {},
       'wz-pick': function (ctx, el) { var inp = document.getElementById(el.dataset.input); if (inp) inp.click(); },
-      'wz-retry': function () { patError = ''; AIAE.nav.setView('', { sim: null }); },
+      'wz-retry': function () { AIAE.nav.setView('', { sim: null }); },
       'wz-go': function (ctx, el) { go(el.dataset.step); },
       'wz-next': function (ctx, el) {
         if (ctx.view === 'people' && ctx.sim === 'empty') return;
@@ -669,24 +668,6 @@
       'wz-finish': function (ctx, el) {
         var w = wiz(ctx); if (!w) return;
         if (['authorizing', 'checking', 'connected'].indexOf(w.repo.status) !== -1) return;
-        if (AIAE.preview) {
-          var skip = !!(el && el.dataset && el.dataset.later);
-          if (!skip && (!w.repo.authorized || w.repo.status === 'error' || ctx.sim === 'error')) return;
-          var token = document.getElementById('wz-github-pat');
-          if (token) token.value = '';
-          patError = '';
-          var intro = (AIAE.registry.tourSteps || []).findIndex(function (step) { return step.id === 'T77I'; });
-          if (intro >= 0 && AIAE.tour && AIAE.tour.activeStep && AIAE.tour.activeStep()) {
-            AIAE.tour.goto(intro);
-          } else {
-            var params = ctx.params || {}, sample = w.market === 'IN' ? 'in-lead-nurturing' : 'jp-newsletter';
-            var selected = ctx.sys && ctx.sys.id || params.tsys || params.sys || sample;
-            var project = AIAE.store.sys(selected);
-            if (project && project.market !== w.market) selected = sample;
-            ctx.nav.go('context', {sys:selected,ws:w.workspaceId,view:'conversation',at:'setup.created',preview:'1',freeze:'1',tour:null,tourId:null,tsys:null,sim:null,step:null});
-          }
-          return;
-        }
         if (!validate(w, 'start')) { go('start'); mutate('Check step', function (x) { x.tried.start = true; }); return; }
         if (!validate(w, 'people')) { go('people'); mutate('Check reviewers', function (draft) { draft.tried.people = true; }); return; }
         if (el.dataset.later) { finish(ctx, true); return; }

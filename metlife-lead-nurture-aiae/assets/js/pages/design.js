@@ -10,7 +10,7 @@
   var JOBS = ['design.architecture', 'design.prototype'];
   var PLAN_JOBS = ['plan.planning'];
   var demoStates = {};
-  function demoState(ctx) { return demoStates[ctx.sys.id] || (demoStates[ctx.sys.id] = {comments:[],reviewed:false}); }
+  function demoState(ctx) { return demoStates[ctx.sys.id] || (demoStates[ctx.sys.id] = {comments:[],reviewed:false,limits:null}); }
   function reviewComments(ctx) { return AIAE.preview ? demoState(ctx).comments : D(ctx).comments || []; }
 
   function ui() { return AIAE.ui; }
@@ -472,10 +472,10 @@
       </section>
       <div class="p-design-signoff-wrap">
       ${reference ? ui().signoffGate(ctx, {id:'p-design-final-review',tour:'design-gate',code:'G8 · prototype',title:'Approve the prototype',approvedTitle:'Prototype approved',version:curV,
-        intro:'The assigned approvers review the exact prototype version, requirement coverage and comments. One decision is required from each named person.',
+        intro:'The Business Owner and Technical Owner approve the exact prototype version, requirement coverage and comments together.',
         covers:[(P(ctx).screens||[]).length+' connected prototype screens','Customer, advisor and manager journeys','Requirement and screen coverage','Review comments and open decisions'],
         checks:[{met:(P(ctx).screens||[]).length>0,label:'Prototype screens are available for review'},{met:true,label:'Requirement coverage is prepared'},{met:open===0,label:'No blocking prototype decisions remain'}],
-        signers:[{id:'business-owner',role:'Business Owner',personId:AIAE.model.stageApprovers(ctx.sys, 'design').businessOwner,note:'Confirms the approved experience and outcomes'},{id:'technical-owner',role:'Technical Owner',personId:AIAE.model.stageApprovers(ctx.sys, 'design').techLead,note:'Confirms the screens can be built as approved'}],
+        signers:[{id:'business-owner',role:'Business Owner',personId:ctx.sys.approvers.businessOwner,note:'Confirms the approved experience and outcomes'},{id:'technical-owner',role:'Technical Owner',personId:ctx.sys.approvers.techLead,note:'Confirms the screens can be built as approved'}],
         requestHint:'Request changes if the screens, coverage or comments need revision.',continueHref:ctx.nav.stageHref(ctx.sys,'plan'),continueLabel:'Continue to Plan'
       }) : h`<section class="p-design-final-review" id="p-design-final-review" data-tour="design-gate"><div class="p-design-final-review__icon">${icon(reference?'clipboard-check':signed?'check-circle':'edit',{size:25})}</div><div class="p-design-final-review__copy"><span class="p-design-delivery-kicker">${reference?'HOW REVIEW WORKS':'EXACT-VERSION SIGN-OFF'}</span><h3>${reference?'One clear Design decision':signed?'Design version '+v.id+' signed off':'Complete Design review'}</h3><p>${reference?'The named Design Reviewer checks component notes, AI choices, coverage and the screen prototype before signing the local version.':v?'Architecture v'+v.id+' · '+(names.join(', ')||'Assign a Design Reviewer'):'Prepare the current Design inputs before requesting sign-off.'}</p>${!reference&&v?h`<div class="p-design-final-basis"><span>Requirements v${v.inputBasis.requirementsVersion}</span><span>Mapping / Flow / ER v${v.inputBasis.mappingVersion} / v${v.inputBasis.flowVersion} / v${v.inputBasis.erVersion}</span></div>`:''}${!reference&&!signed&&holds.length?h`<p class="p-design-final-review__hold">${holds[0]}</p>`:''}</div><div class="p-design-final-review__actions">${reference?h`<a class="c-btn c-btn--secondary" href="${href(ctx,'architecture')}">Explore component notes ${icon('arrow-right',{size:15})}</a>`:signed?ui().button({label:'Continue to Test Cases',action:'design-continue-plan',variant:'primary',iconRight:'arrow-right'}):h`${ui().button({label:'Request changes',variant:'secondary',action:'design-request-changes'})}${ui().button({label:'Approve',action:'design-gate-approve',data:{options:JSON.stringify(AIAE.design.options(ctx.sys))},variant:'primary',icon:'check',disabled:holds.length>0||!AIAE.prototypeApprovalsOpen&&!allReviewed||!mine,disabledReason:holds[0]||(!mine?'Only the configured Design Reviewer may sign.':'Review each current output first.')})}`}</div></section>`}
       </div>
@@ -815,7 +815,7 @@ ${versionBasis(curV)}</div><div class="p-proto-version-tools__actions">${!AIAE.p
       'design-arb-condition': function(){ui().toast({tone:'info',text:'MetLife manages enterprise registration and ARB decisions outside AIAE.'});},
       'design-preview-build': function (ctx) { ctx.jobs.start(ctx.sys.id, 'design.previewbuild'); },
       'design-preview-cancel': function (ctx, el) { ctx.jobs.cancel(ctx.sys.id, el.dataset.job); },
-      'design-review-open':function(ctx){ui().confirm({title:'Mark architecture reviewed',body:'Confirm that the system architecture, infrastructure architecture, AI architecture and access requirements have been reviewed for this version. G7 and G8 approval remain separate.',confirmLabel:'Mark reviewed'}).then(function(ok){if(!ok)return;demoState(ctx).reviewed=true;ctx.rerender();});},
+      'design-review-open':function(ctx){ui().confirm({title:'Mark architecture reviewed',body:'Confirm that the system, infrastructure and AI architecture, access requirements and AI limits have been reviewed for this version. G7 and G8 approval remain separate.',confirmLabel:'Mark reviewed'}).then(function(ok){if(!ok)return;demoState(ctx).reviewed=true;ctx.rerender();});},
       'design-approve-arch': function(ctx,el){return reviewOutput(ctx,'system',el);},
       'design-approve-ai': function(ctx,el){return reviewOutput(ctx,'ai',el);},
       'design-approve-stage': function(ctx,el){return reviewOutput(ctx,'prototype',el);},
@@ -897,6 +897,14 @@ ${versionBasis(curV)}</div><div class="p-proto-version-tools__actions">${!AIAE.p
     forms: {
       'design-coverage':function(ctx,form,data){var result;commit(ctx,'Save Design coverage',function(sys){result=AIAE.design.saveCoverage(sys,{req:data.req,part:data.part,screen:data.screen,testIds:data.testId?[data.testId]:[],reason:data.reason},JSON.parse(form.dataset.options));});ui().toast({tone:result.ok?'success':'warning',text:result.ok?'Coverage saved as a new Design version.':result.reason});ctx.rerender();return result.ok;},
       'design-it-confirm':function(){ui().toast({tone:'info',text:'MetLife manages enterprise access approval outside AIAE.'});},
+      'design-ai-limits': function (ctx, form, data) {
+        if(AIAE.preview){var result=AIAE.design.validateAILimits(data);if(!result.valid){ui().toast({tone:'warning',text:result.errors[0]});return;}demoState(ctx).limits=Object.assign({},AIAE.accessKit.limits(ctx.sys),data);ctx.rerender();ui().toast({tone:'success',text:'AI limits saved for review.'});return;}
+        if(approved(ctx) || artifactApproved(ctx,'art-ai-architecture'))return;
+        var check=AIAE.design.validateAILimits(data);if(!check.valid){ui().toast({tone:'warning',text:check.errors[0]});return;}
+        try { commit(ctx, 'Save the AI limits', function (sys) { AIAE.accessKit.setLimits(sys, data, me(ctx)); ['modelContractRef','connectionMode','consumerRef','certificateRef','credentialRef','accessEvidenceRef'].forEach(function(k){sys.design.aiLimits[k]=String(data[k]||'').trim();}); }); }
+        catch (e) { ui().toast({ tone: 'warning', title: 'Check the limits', text: 'Enter whole numbers for tokens, cost, timeout and retries.' }); return; }
+        ui().toast({ tone: 'success', title: 'AI limits saved', text: 'They are approved with the AI architecture.' });
+      },
       'design-preview-feedback': function (ctx, form, data) {
         var text = String(data.text || '').trim();
         if (!text) { ui().toast({ tone: 'warning', text: 'Write the feedback first.' }); return; }

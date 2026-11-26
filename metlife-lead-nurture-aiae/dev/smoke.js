@@ -145,14 +145,6 @@ async function getWsUrl(port) {
         const r = await send('Runtime.evaluate', { expression: `(async()=>{try{return JSON.stringify(await (${expr}))}catch(e){return JSON.stringify({evalError:String(e)})}})()`, returnByValue: true, awaitPromise: true });
         try { return JSON.parse(r.result.value); } catch (_) { return r.result.value; }
       };
-      // Scripts load sequentially after navigation; a fixed animation delay can expire before boot under load.
-      let appReady = false;
-      for (let attempt = 0; attempt < 100; attempt++) {
-        appReady = await evalJson(`document.readyState === 'complete' && !!window.AIAE?.tour && (!document.querySelector('#app') || document.querySelector('#app').childElementCount > 0)`);
-        if (appReady === true) break;
-        await sleep(100);
-      }
-      if (appReady !== true) current.errors.push('Application did not finish loading within 10 seconds.');
       const entry = current;
       if (opt.walkTour) {
         entry.page = await evalJson('location.href');

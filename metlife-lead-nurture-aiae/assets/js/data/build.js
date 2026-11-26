@@ -1100,7 +1100,7 @@
     return JSON.stringify({ projectId:sys.id, planVersion:p && p.id,
       planApproval:sys.plan && sys.plan.approval, casesVersion:cases && cases.number,
       repository:b && {number:b.number, details:b.details, basis:b.basis, signoffs:b.signoffs},
-      reviewers:reviewers(sys) });
+      reviewer:sys.approvers && sys.approvers.prReviewer });
   }
   function inputReasons(sys) {
     var out = [];
@@ -1226,16 +1226,15 @@
     c.tasks.forEach(function(t){if(!c.manifest.some(function(m){return (m.taskIds||[m.taskId]).indexOf(t.id)>=0;}))out.push(t.id+': no reviewed-scope patch proposal is recorded.');});
     return out;
   }
-  function reviewers(sys) { return Array.from(new Set(['prReviewer','techLead','qaLead'].flatMap(function(role){return A.model.approverIds(sys,role,'build');}))); }
   function currentReview(sys) {
-    var c=current(sys);return !!(c&&!reasons(sys).length&&reviewers(sys).every(function(id){return (state(sys).reviews||[]).some(function(r){return r.candidateId===c.id&&r.snapshot===JSON.stringify(c)&&r.by===id;});}));
+    var c=current(sys);return !!(c&&!reasons(sys).length&&(state(sys).reviews||[]).some(function(r){return r.candidateId===c.id&&r.snapshot===JSON.stringify(c)&&r.by===sys.approvers.prReviewer;}));
   }
   function review(sys,o) {
     var error=guard(sys,o);if(error)return {ok:false,reason:error};
-    if(reviewers(sys).indexOf(o.by)<0)return {ok:false,reason:'Only the configured Code Reviewer may review this candidate.'};
+    if(o.by!==sys.approvers.prReviewer)return {ok:false,reason:'Only the configured Code Reviewer may review this candidate.'};
     var c=current(sys),holds=reasons(sys);if(holds.length)return {ok:false,reason:holds[0]};
     if(c.manifest.some(function(m){return c.files[m.path].proposal.by===o.by;}))return {ok:false,reason:'An independent reviewer must review patches authored by another editor.'};
-    if((state(sys).reviews||[]).some(function(r){return r.candidateId===c.id&&r.snapshot===JSON.stringify(c)&&r.by===o.by;}))return {ok:false,reason:'Your decision for this exact candidate is already recorded.'};
+    if(currentReview(sys))return {ok:false,reason:'This exact candidate is already reviewed.'};
     state(sys).reviews.push({candidateId:c.id,snapshot:JSON.stringify(c),by:o.by,at:Date.now()});return {ok:true};
   }
   function requestExecution(sys,o) {

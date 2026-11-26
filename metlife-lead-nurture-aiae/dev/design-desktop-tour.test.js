@@ -17,7 +17,7 @@ function route(step, sys) {
 }
 
 test('Design has one concise explanation per purpose, with no repeated architecture introductions', () => {
-  const expected = ['T36', 'T38D', 'T39', 'T38II', 'T43BI', 'T43AB', 'T43AR',
+  const expected = ['T36', 'T38D', 'T39', 'T38II', 'T43BI', 'T43B', 'T43AB', 'T43AR',
     'T40I', 'T43D', 'T40', 'T42', 'T43C', 'T41', 'T43E'];
   assert.deepEqual(Array.from(designSteps, step => step.id), expected);
   assert.deepEqual(Array.from(designSteps.filter(step => step.highlight === 'design-page-intro'), step => step.id), ['T36', 'T40I']);

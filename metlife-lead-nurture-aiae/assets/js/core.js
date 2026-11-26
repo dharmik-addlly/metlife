@@ -217,17 +217,17 @@
     acceptance: [['evidenceReviewed', 90, 'Evidence and UAT results reviewed']]
   };
   AIAE.GATES = {
-    context: { label: 'Context package', roles: ['dataOwner', 'businessOwner'], stage: 'context' },
+    context: { label: 'Context package', roles: ['dataOwner'], stage: 'context' },
     repoBaseline: { label: 'Repository baseline', roles: ['prReviewer', 'techLead'], stage: 'context', substage: true, page: 'context' },
     /* v2.2 02: business scope and technical feasibility are independent decisions. */
     requirements: { label: 'Requirements', roles: ['businessOwner', 'techLead'], stage: 'requirements' },
-    data: { label: 'Data design', roles: ['businessOwner', 'dataOwner', 'techLead'], stage: 'data' },
+    data: { label: 'Data design', roles: ['businessOwner', 'dataOwner'], stage: 'data' },
     /* Flow stage 6: after the database design is agreed, the QA Lead approves the cases and expected results and the Business Owner confirms the outcomes. Locks the cases. */
     testCases: { label: 'Test and UAT cases', roles: ['qaLead', 'businessOwner'], stage: 'cases', page: 'cases' },
     design: { label: 'Design', roles: ['designReviewers'], stage: 'design' },
     /* v2.2 04c: MetLife registration and the ARB decision on the versioned SAD. Holds the Design stage open and blocks Plan. */
     arb: { label: 'Registration and ARB', roles: ['governanceOwner'], stage: 'design', substage: true, page: 'design' },
-    plan: { label: 'Build plan', roles: ['businessOwner', 'techLead', 'designReviewers'], stage: 'plan' },
+    plan: { label: 'Build plan', roles: ['designReviewers'], stage: 'plan' },
     budget: { label: 'Retired budget record', roles: [], stage: 'plan', retired: true, substage: true },
     /* v2.2 06b/06c: the deployed prototype preview (a container build) is accepted by the Business Product Owner before coding. */
     preview: { label: 'Interactive prototype', roles: ['businessOwner'], stage: 'prototype', page: 'interactive-prototype' },

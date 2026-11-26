@@ -195,21 +195,32 @@
       <ul class="p-system-since__list">${items.map(function (it) { return h`<li>${ui.icon(it.icon, { size: 14 })}<span>${it.text}</span><span class="p-system-since__at">${U.relTime(it.at)}</span></li>`; })}</ul></section>`;
   }
 
-  /* ---------------------------------------------------------------- lifecycle progress */
+  /* ---------------------------------------------------------------- story timeline */
   function story(ctx) {
-    var sys = ctx.sys, ui = ctx.ui, progress = L(ctx).progress(sys);
-    var stages = AIAE.aiaeStages();
+    var sys = ctx.sys, ui = ctx.ui;
+    var m = AIAE.market(sys.market) || {};
+    var protos = artsOf(sys, 'prototype');
+    var firstSession = arr(sys.sessions).filter(function (s) { return s.stage === 'context'; })[0];
+    var nodes = [
+      { label: 'Inputs', done: reached(sys, 'context.analysing') || arr(sys.context && sys.context.sources).length > 0, at: sys.createdAt, href: pageHref(ctx, 'context', 'analysis') },
+      { label: 'Understanding', done: ms(sys, 'context', 'analysisDone'), href: pageHref(ctx, 'context', 'analysis') },
+      { label: 'Conversation', done: ms(sys, 'context', 'questionsResolved'), at: firstSession && firstSession.endedAt, href: pageHref(ctx, 'context', 'conversation') },
+      { label: 'Context package', done: approved(sys, 'context'), at: gate(sys, 'context').approvedAt, href: pageHref(ctx, 'context', 'documents') },
+      { label: 'Designs', done: approved(sys, 'design'), at: gate(sys, 'design').approvedAt, href: approved(sys, 'requirements') ? pageHref(ctx, 'data', ctx.nav.bestView(sys, 'data')) : pageHref(ctx, 'requirements', 'review') },
+      { label: 'Prototype', done: protos.length > 0, at: protos[0] && protos[0].createdAt, href: pageHref(ctx, 'design', 'prototype') },
+      { label: 'Build', done: approved(sys, 'code'), at: gate(sys, 'code').approvedAt, href: pageHref(ctx, 'build', ctx.nav.bestView(sys, 'build')) },
+      { label: 'Test', done: approved(sys, 'uatRelease'), at: gate(sys, 'uatRelease').approvedAt, href: pageHref(ctx, 'test', ctx.nav.bestView(sys, 'test')) }
+    ];
+    var cur = -1;
+    nodes.forEach(function (n, i) { if (cur === -1 && !n.done) cur = i; });
     return h`<section class="p-system-story" data-tour="story-timeline" aria-labelledby="p-system-story-t">
-      <h2 class="p-system-sec__title" id="p-system-story-t">The progress so far</h2>
-      <ol class="p-system-story__list">${stages.map(function (stage) {
-        var info = progress.stages[stage.key];
-        var st = info.status === 'done' ? 'done' : stage.key === progress.currentStage ? 'current' : 'upcoming';
-        var at = st === 'done' && gate(sys, stage.gate).approvedAt;
-        var mark = st === 'done' ? ui.icon('check', { size: 12 }) : raw('<span class="p-system-story__pip"></span>');
-        var sub = st === 'done' ? (at ? when(at, sys) : 'Done') : st === 'current' ? 'Now' : 'Next';
-        var inner = h`<span class="p-system-story__dot" aria-hidden="true">${mark}</span><span class="p-system-story__label">${info.label}</span><span class="p-system-story__sub">${sub}</span><span class="sr-only">, ${st === 'upcoming' ? 'not started' : st}</span>`;
-        var href = pageHref(ctx, stage.key, ctx.nav.bestView(sys, stage.key));
-        return h`<li class="p-system-story__node" data-stage="${stage.key}" data-status="${st}">${st === 'upcoming' ? h`<span class="p-system-story__in">${inner}</span>` : h`<a class="p-system-story__in" href="${href}"${raw(st === 'current' ? ' aria-current="step"' : '')}>${inner}</a>`}</li>`;
+      <h2 class="p-system-sec__title" id="p-system-story-t">The story so far</h2>
+      <ol class="p-system-story__list">${nodes.map(function (n, i) {
+        var st = n.done ? 'done' : (i === cur ? (n.live ? 'live' : 'current') : 'upcoming');
+        var mark = st === 'done' ? ui.icon('check', { size: 12 }) : st === 'live' ? ui.icon('activity', { size: 12 }) : raw('<span class="p-system-story__pip"></span>');
+        var sub = st === 'done' ? (n.at ? when(n.at, sys) : 'Done') : st === 'current' ? 'Now' : st === 'live' ? 'Running' : 'Next';
+        var inner = h`<span class="p-system-story__dot" aria-hidden="true">${mark}</span><span class="p-system-story__label">${n.label}</span><span class="p-system-story__sub">${sub}</span><span class="sr-only">, ${st === 'upcoming' ? 'not started' : st}</span>`;
+        return h`<li class="p-system-story__node" data-status="${st}">${st === 'upcoming' ? h`<span class="p-system-story__in">${inner}</span>` : h`<a class="p-system-story__in" href="${n.href}"${raw(st === 'current' ? ' aria-current="step"' : '')}>${inner}</a>`}</li>`;
       })}</ol>
     </section>`;
   }
@@ -520,13 +531,14 @@
   }
 
   /* ---------------------------------------------------------------- settings view */
+  var APPROVER_ROLES = ['businessOwner', 'techLead', 'dataOwner', 'designReviewers', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner'];
   function settings(ctx) {
     var ui = ctx.ui, sys = ctx.sys;
     if (ctx.sim === 'loading') return ui.skeleton({ kind: 'card', count: 3 });
     if (ctx.sim === 'error') return ui.errorState({ title: "Settings didn't load", body: 'AIAE could not read the settings for this system. Nothing was changed. Try again.', retryAction: 'p-system-retry' });
     var ws = AIAE.workspace(sys.workspaceId) || {};
     var people = (ws.members || []).map(function (mm) { return AIAE.person(mm.userId); }).filter(Boolean);
-    var repo = sys.repo || {}, github = repo.provider === 'github';
+    var repo = sys.repo || {};
     var nav = h`<nav class="p-system-snav" aria-label="Settings sections"><a href="#p-set-general">General</a><a href="#p-set-people">People</a><a href="#p-set-repository">Repository</a><a href="#p-set-archive">Archive</a></nav>`;
     return h`<div class="p-system-settings">${nav}<div class="p-system-settings__main">
       <section class="p-system-set" id="p-set-general" aria-labelledby="p-set-general-t">
@@ -588,7 +600,7 @@
     actions: {
       'p-system-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
       'p-system-change-repo': function (ctx) {
-        var ui = ctx.ui, sys = ctx.sys, repo = sys.repo || {}, github = repo.provider === 'github', tokenProvided = false;
+        var ui = ctx.ui, sys = ctx.sys, repo = sys.repo || {};
         ui.modal.open({
           title: 'Change repository', description: 'AIAE moves its working branch to the new repository.',
           body: h`<div class="p-system-form">${ui.input({ name: 'org', label: 'Organisation', value: repo.org })}${repo.provider === 'github' ? '' : ui.input({ name: 'area', label: 'Azure area', value: repo.project })}${ui.input({ name: 'name', label: 'Repository', value: repo.name })}${ui.input({ name: 'defaultBranch', label: 'Main branch', value: repo.defaultBranch })}</div>`,
@@ -601,11 +613,6 @@
             ctx.store.commit('Change repository', function (st) {
               var s = st.systems[sys.id];
               [['org', 'org'], ['area', 'proj' + 'ect'], ['name', 'name'], ['defaultBranch', 'defaultBranch']].forEach(function (k) { if (d[k[0]]) s.repo[k[1]] = String(d[k[0]]).trim(); });
-              if (s.repo.provider === 'github') {
-                s.repo.url = 'https://github.com/' + s.repo.org + '/' + s.repo.name;
-                s.repo.authMethod = 'pat';
-                if (tokenProvided) { s.repo.status = 'connected'; s.repo.connectedAt = Date.now(); }
-              }
               s.updatedAt = Date.now();
             });
             ui.toast({ tone: 'success', title: 'Repository changed', text: 'AIAE now works in ' + (d.name || repo.name) + '.' });
@@ -655,7 +662,7 @@
             } else s.approvers[r] = data[r];
           });
         });
-        ctx.ui.toast({ tone: 'success', text: 'Approvers saved. Stage assignments apply only to their stage.' });
+        ctx.ui.toast({ tone: 'success', text: 'Approvers saved. Approvals already given are kept.' });
       }
     }
   });

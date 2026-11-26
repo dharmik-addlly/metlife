@@ -8,8 +8,7 @@ function setup(){
  store:{get:()=>state,sys:id=>state.systems[id],afterCommit(){}},defineContent(){},defineStageInit(){},defineStageView(){},onCheckpoint:(k,f)=>hooks[k]=f,defineJob:(k,v)=>jobs[k]=v,
  planModel:{current:()=>plan,currentApproval:()=>true},requirementsModel:{latestCaseVersion:()=>({number:3}),currentCasesApproval:()=>true},ui:{baselineVerified:()=>true},accessKit:{missingGrants:()=>[]},
  lifecycle:{setMilestone(){},upsertArtifact(){}},GATE_ORDER:['code','uatRelease']};
- const win={AIAE:A,crypto:crypto.webcrypto};A.model=Object.assign(A.model||{},{stageApprovers:(s,k)=>Object.assign({},s.approvers,s.stageApprovers&&s.stageApprovers[k]),approverIds:(s,r,k)=>[].concat((s.stageApprovers&&s.stageApprovers[k]&&s.stageApprovers[k][r])||(s.approvers&&s.approvers[r])||[])});
-vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/js/data/build.js'),'utf8'),{window:win,TextEncoder,console,Date,setTimeout});
+ const win={AIAE:A,crypto:crypto.webcrypto};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/js/data/build.js'),'utf8'),{window:win,TextEncoder,console,Date,setTimeout});
  const B=A.buildModel,source=(content='const human = 1;')=>({path:'src/a.js',content,absent:false,reference:'commit-fixture'});
  const patch=(content='const human = 1;\nconst addition = 2;')=>({path:'src/a.js',taskId:'TASK-A',baseHash:B.current(sys).files['src/a.js'].baseline.hash,content,operation:'modify',reason:'Preserve the human-owned line and add the approved value.'});
  return {A,B,sys,session,plan,jobs,win,source,patch};

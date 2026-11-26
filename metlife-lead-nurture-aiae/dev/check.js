@@ -262,8 +262,6 @@ function checkUrls(file, text) {
     if (file === 'assets/js/pages/operations.js' && /^https:\/\/[a-z0-9.-]+\.invalid\/?$/i.test(m[0])) continue;
     // The Azure Boards view builds a simulated work-item link (never fetched, marked as a sample in the UI).
     if (file === 'assets/js/data/boards.js' && /^https:\/\/dev\.azure\.com\//.test(m[0])) continue;
-    // Repository URLs are displayed as metadata; these pages make no GitHub requests.
-    if (['assets/js/pages/new-system.js', 'assets/js/pages/system.js', 'assets/js/data/preview-fixtures.js'].includes(file) && m[0] === 'https://github.com/') continue;
     err('external', `${file}:${lineOf(text, m.index)} external URL ${m[0]}`);
   }
 }

@@ -16,12 +16,12 @@
   var IN_SMS = { id: 'sms', label: 'SMS', provider: 'SMS provider (confirm in discovery)', tier: 'active' };
   var IN_WHATSAPP = { id: 'whatsapp', label: 'WhatsApp', provider: 'WhatsApp provider (confirm in discovery)', tier: 'active', note: 'Template messages only' };
   var JP_APPROVERS = {
-    businessOwner: 'u-aiko', dataOwner: 'u-aiko', designReviewers: ['u-aiko'], securityOwner: 'u-aiko', budgetOwner: 'u-aiko', prReviewer: 'u-aiko', techLead: 'u-aiko', qaLead: 'u-aiko', governanceOwner: 'u-aiko',
-    uatTech: 'u-aiko', uatBiz: 'u-aiko', deploymentOwner: 'u-aiko', opsOwner: 'u-aiko', compliance: 'u-aiko'
+    businessOwner: 'u-aiko', dataOwner: 'p-kenji', designReviewers: ['u-aiko', 'p-yuki'], securityOwner: 'p-haruto', budgetOwner: 'p-hana', prReviewer: 'u-aiko', techLead: 'p-yuki', qaLead: 'p-daichi', governanceOwner: 'p-emi',
+    uatTech: 'p-daichi', uatBiz: 'p-mei', deploymentOwner: 'p-ren', opsOwner: 'p-sora', compliance: 'p-emi'
   };
   var IN_APPROVERS = {
-    businessOwner: 'p-priya', dataOwner: 'p-priya', designReviewers: ['p-priya'], securityOwner: 'p-priya', budgetOwner: 'p-priya', prReviewer: 'p-priya', techLead: 'p-priya', qaLead: 'p-priya', governanceOwner: 'p-priya',
-    uatTech: 'p-priya', uatBiz: 'p-priya', deploymentOwner: 'p-priya', opsOwner: 'p-priya', compliance: 'p-priya'
+    businessOwner: 'p-priya', dataOwner: 'p-arjun', designReviewers: ['p-priya', 'p-neha'], securityOwner: 'p-rohan', budgetOwner: 'p-nisha', prReviewer: 'p-priya', techLead: 'p-neha', qaLead: 'p-rohan', governanceOwner: 'p-sanjay',
+    uatTech: 'p-rohan', uatBiz: 'p-kavya', deploymentOwner: 'p-vikram', opsOwner: 'p-ananya', compliance: 'p-sanjay'
   };
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function repo(org, name, id) {

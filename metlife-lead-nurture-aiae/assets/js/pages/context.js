@@ -29,7 +29,7 @@
     return out;
   }
   function personName(id) { var p = AIAE.person(Array.isArray(id) ? id[0] : id); return p ? p.name : 'the Data Owner'; }
-  function dataOwner(ctx) { return personName(AIAE.model.stageApprovers(ctx.sys, 'context').dataOwner); }
+  function dataOwner(ctx) { return personName(ctx.sys.approvers.dataOwner); }
   /* What the intake records for each source: its version, the person accountable for it, and what it may be used for. */
   function sourceVersion(src) { var m = String(src.name || '').match(/v(\d+(?:\.\d+)*)/i); return m ? 'v' + m[1] : 'Not stated'; }
   function sourceUse(src) { return src.permittedUse || 'Design this system only · sample data'; }
@@ -906,7 +906,7 @@
       body: h`<div class="p-context-readerbody"><div class="p-context-readermeta">${ui.tag({ kind: 'ai', label: 'Drafted by AIAE' })}${ui.tag({ label: 'Sample data', icon: 'flask' })}<span class="u-subtle">Built from</span>${def.builtFrom.map(function (b) { return ui.tag({ label: b }); })}</div>
         ${rec.diff ? ui.banner({ tone: 'ai', title: 'Updated', body: rec.diff }) : ''}
         ${docBody(ctx, def)}
-        <p class="p-context-readerfoot">${ui.personChip(AIAE.model.stageApprovers(ctx.sys, 'context')[role], role, { size: 20 })}</p></div>`,
+        <p class="p-context-readerfoot">${ui.personChip(ctx.sys.approvers[role], role, { size: 20 })}</p></div>`,
       secondary: 'Close', primary: rec.reviewed ? null : { label: 'Mark reviewed', icon: 'check' },
       onPrimary: function () { markReviewed(ctx, id); return true; }
     });
@@ -965,7 +965,7 @@
       <p class="p-context-doc__purpose">${d.purpose}</p>
       <div class="p-context-doc__built"><span class="u-subtle">Built from</span>${d.builtFrom.map(function (b) { return ui.tag({ label: b, icon: 'file-text' }); })}</div>
       ${rec.diff ? h`<p class="p-context-doc__diff">${ui.icon('sparkles', { size: 14 })}<span>${rec.diff}</span></p>` : ''}
-      <div class="p-context-doc__who">${ui.personChip(AIAE.model.stageApprovers(ctx.sys, 'context')[role], role, { size: 20 })}</div>
+      <div class="p-context-doc__who">${ui.personChip(ctx.sys.approvers[role], role, { size: 20 })}</div>
       <footer class="p-context-doc__foot">${ui.button({ label: 'Open', variant: 'secondary', size: 'sm', icon: 'eye', action: 'ctx-open-doc', data: { doc: d.id }, tour: selected ? 'doc-viewer' : null })}${rec.reviewed || gateApproved ? '' : ui.button({ label: 'Mark reviewed', variant: 'tertiary', size: 'sm', icon: 'check', action: 'ctx-review-doc', data: { doc: d.id } })}${gateApproved ? '' : ui.button({ label: 'Ask AIAE to change', variant: 'tertiary', size: 'sm', icon: 'sparkles', action: 'ctx-change-doc', data: { doc: d.id } })}</footer>
     </article>`;
   }
@@ -1113,7 +1113,7 @@
         });
       },
       'ctx-pkg-request-review': function (ctx) {
-        var version = latestPackage(ctx), approver = AIAE.model.stageApprovers(ctx.sys, 'context').dataOwner;
+        var version = latestPackage(ctx), approver = ctx.sys.approvers && ctx.sys.approvers.dataOwner;
         var id = Array.isArray(approver) ? approver[0] : approver;
         if (!version || currentPackage(ctx).number !== version.number || page.packageReopened || !id || !AIAE.person(id)) return;
         commitSys(ctx, 'Request Context Package review', function (sys) { sys.context.packageReviewRequest = { version: version.number, by: ctx.user && ctx.user.id || null, to: id, at: Date.now() }; });
@@ -1270,7 +1270,7 @@
             if (!result || !result.ok || !result.approved) return;
             var at = sys.gates.context.approvedAt;
             if (sys.gates.context.signoffs && sys.gates.context.signoffs.dataOwner) sys.gates.context.signoffs.dataOwner.version = version.number;
-            var record = { version: version.number, by: ctx.user.id, at: at, role: sys.gates.context.role, signoffs: U.clone(sys.gates.context.signoffs),
+            var record = { version: version.number, by: ctx.user.id, at: at, role: 'dataOwner',
               content: U.clone(version), sources: U.clone(version.sources), questionnaire: U.clone(version.questionnaire),
               reviews: U.clone(sys.context.packageReviews || {}) };
             if (!sys.context.packageApprovals) sys.context.packageApprovals = {};

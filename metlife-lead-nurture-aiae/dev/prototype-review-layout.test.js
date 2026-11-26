@@ -28,5 +28,5 @@ test('Prototype review opens on a complete gallery before coverage, feedback and
   let rows;try{rows=JSON.parse(run.stdout);}catch{assert.fail(run.stdout.slice(-2500)+run.stderr);}
   if(process.env.PROTOTYPE_EVIDENCE)fs.writeFileSync(process.env.PROTOTYPE_EVIDENCE,JSON.stringify(rows,null,2));
   assert.equal(run.status,0,JSON.stringify(rows.filter(row=>!row.ok)));
-  rows.forEach(row=>{const e=row.eval;const expected=row.page.includes('in-lead-nurturing')?10:9;assert.equal(e.screens,expected,JSON.stringify(e));assert.equal(e.columns,3);assert.equal(e.previewLinks,e.screens);assert.equal(e.approvalSigners,1);for(const key of ['unclipped','galleryVisible','order','coverageAlongsideRail','tabStartsAtGallery','commentsWork','unchanged'])assert.equal(e[key],true,`${key}: ${JSON.stringify(e)}`);});
+  rows.forEach(row=>{const e=row.eval;const expected=row.page.includes('in-lead-nurturing')?10:9;assert.equal(e.screens,expected,JSON.stringify(e));assert.equal(e.columns,3);assert.equal(e.previewLinks,e.screens);assert.equal(e.approvalSigners,2);for(const key of ['unclipped','galleryVisible','order','coverageAlongsideRail','tabStartsAtGallery','commentsWork','unchanged'])assert.equal(e[key],true,`${key}: ${JSON.stringify(e)}`);});
 });

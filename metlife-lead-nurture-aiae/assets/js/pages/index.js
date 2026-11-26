@@ -75,26 +75,20 @@
     var userId = pendingUser;
     if (!userId) return;
     pendingUser = null;
-    if (!account) return;
-    var person = AIAE.person(account.id), params = ctx.params || {};
-    AIAE.store.commit('Sign in', function (state) {
-      state.session.signedIn = true;
-      state.session.workspaceId = account.workspace;
-      state.session.userId = account.id;
-    });
-    var route = { ws: account.workspace, sys: null, tsys: null, at: null, atsys: null, tour: null, tourId: null, sim: null };
-    if (!(person && person.admin) && (params.tourId || params.tour !== undefined)) {
-      var steps = AIAE.registry.tourSteps || [];
-      var intro = steps.findIndex(function (step) { return step.id === 'T03I'; });
-      if (intro >= 0) { route.tour = intro; route.tourId = steps[intro].id; route.tsys = account.project; }
-    }
-    AIAE.nav.go(person && person.admin ? 'admin' : 'systems', route);
+    var person = AIAE.person(userId);
+    /* Sign-in selects the Japan example workspace; other market links remain available. */
+    var home = AIAE.HOME_WORKSPACE || 'ws-jp-digital-sales';
+    var target = home;
+    AIAE.store.commit('Sign in', function (st) { st.session.signedIn = true; st.session.workspaceId = target; st.session.userId = userId; });
+    AIAE.nav.go(person && person.admin ? 'admin' : 'systems', { ws: target });
   }
 
   AIAE.page('index', {
     shell: false,
     requiresSystem: false,
-    views: { 'sign-in': { label: 'Sign in', render: signIn } },
+    views: {
+      'sign-in': { label: 'Sign in', render: signIn }
+    },
     defaultView: function () { return 'sign-in'; },
     forms: {
       'p-index-login': function (ctx, form, data) {
@@ -122,39 +116,16 @@
     },
     actions: {
       'p-index-request': function (ctx) {
-        ctx.ui.modal.open({ title: 'Request workspace access', size: 'sm', body: h`<p>Contact your workspace administrator to request an account or reset your sign-in details. For this prototype, Switch demo account selects another sample user.</p>`, primary: 'Close' });
+        ctx.ui.modal.open({
+          title: 'Access guidance for the sample state', size: 'sm',
+          body: h`<p>This prototype does not check access. Enterprise identity, sign-in and role validation are MetLife setup dependencies. MetLife manages required POC permissions through its internal access process.</p>`,
+          primary: 'Close'
+        });
       },
-      'p-index-retry': function () { redirecting = false; errors = {}; AIAE.nav.setView('sign-in', { sim: null }); },
+      'p-index-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
       'p-index-signout': function () {
-        AIAE.store.commit('Sign out', function (state) { state.session.signedIn = false; });
+        AIAE.store.commit('Sign out', function (st) { st.session.signedIn = false; });
         AIAE.nav.setView('sign-in', { sim: 'signedout' });
-      }
-    },
-    forms: {
-      'p-index-sign-in': function (ctx, form, data) {
-        if (redirecting || ctx.sim === 'not-provisioned') return;
-        emailValue = String(data.email || '').trim().toLowerCase();
-        var validPassword = data.password === DEMO_PASSWORD;
-        var hasPassword = !!data.password;
-        delete data.password;
-        form.elements.password.value = '';
-        errors = {};
-        if (!emailValue) errors.email = 'Enter your email address.';
-        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)) errors.email = 'Enter a valid email address.';
-        if (!hasPassword) errors.password = 'Enter your password.';
-        var account = ACCOUNTS.filter(function (item) { return item.email === emailValue; })[0];
-        if (!errors.email && !errors.password && (!account || !validPassword)) errors.form = 'Email or password is incorrect. Switch demo account to try the sample sign-in.';
-        if (Object.keys(errors).length) {
-          ctx.rerender();
-          var field = document.getElementById(errors.email ? 'p-index-email' : 'p-index-password');
-          if (field) field.focus();
-          return;
-        }
-        pendingUser = account.id;
-        redirecting = true;
-        ctx.rerender();
-        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        setTimeout(function () { finishSignIn(AIAE.ctx()); }, reduce ? 400 : 900);
       }
     }
   });

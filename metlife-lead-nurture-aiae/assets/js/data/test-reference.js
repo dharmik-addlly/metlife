@@ -92,7 +92,7 @@
   }
 
   function reviewerName(sys) {
-    var id = sys && AIAE.model.stageApprovers(sys, 'test') && (AIAE.model.stageApprovers(sys, 'test').uatTech || AIAE.model.stageApprovers(sys, 'test').prReviewer);
+    var id = sys && sys.approvers && (sys.approvers.uatTech || sys.approvers.prReviewer);
     id = Array.isArray(id) ? id[0] : id;
     var p = id && AIAE.person && AIAE.person(id);
     return p ? p.name : 'The independent QA reviewer';

@@ -395,8 +395,8 @@
     var roles = p && p.roles ? (p.roles[wsId] || []) : [];
     return roles.indexOf(PERSON_ROLE[role] || role) !== -1;
   }
-  function pickApprover(sys, role, stage) {
-    var ids = approverIds(sys, role, stage);
+  function pickApprover(sys, role) {
+    var ids = approverIds(sys, role);
     if (role === 'designReviewers') { var other = ids.filter(function (id) { return !isDemoUser(id); })[0]; if (other) return other; }
     return ids[0] || null;
   }
@@ -458,7 +458,7 @@
   function pendingRoles(sys, gateKey) {
     var def = AIAE.GATES[gateKey], g = sys.gates[gateKey];
     if (!def || !g) return [];
-    return def.roles.filter(function (r) { var signed=g.signoffs && g.signoffs[r], ids=approverIds(sys,r,gateKey); return !signed || !ids.length || ids.some(function(id){return signed.people ? !signed.people[id] : signed.by!==id;}); });
+    return def.roles.filter(function (r) { return !(g.signoffs && g.signoffs[r]); });
   }
   function runningStageJob(sys, stageKey) {
     var keys = Object.keys(sys.jobs || {});
@@ -578,15 +578,10 @@
     var role = opts.role && before.indexOf(opts.role) !== -1 ? opts.role : inferRole(sys, gateKey, by, before);
     var t = opts.at || Date.now();
     g.signoffs = g.signoffs || {};
-    before.filter(function (r) { return r === role || approverIds(sys, r, gateKey).indexOf(by) !== -1; }).forEach(function (r) {
-      var people = Object.assign({}, g.signoffs[r] && g.signoffs[r].people || {});
-      people[by] = { by: by, at: t, comment: opts.comment || '' };
-      g.signoffs[r] = { by: by, at: t, comment: opts.comment || '', people: people };
-      if (gateKey === 'context' && opts.packageVersion) g.signoffs[r].version = opts.packageVersion;
-      if (gateKey === 'repoBaseline' && opts.baselineVersion) g.signoffs[r].version = opts.baselineVersion;
-      if (gateKey === 'requirements' && opts.requirementsVersion) g.signoffs[r].version = opts.requirementsVersion;
-      if (gateKey === 'testCases' && opts.casesVersion) g.signoffs[r].version = opts.casesVersion;
-    });
+    g.signoffs[role] = { by: by, at: t, comment: opts.comment || '' };
+    if (gateKey === 'repoBaseline' && opts.baselineVersion) g.signoffs[role].version = opts.baselineVersion;
+    if (gateKey === 'requirements' && opts.requirementsVersion) g.signoffs[role].version = opts.requirementsVersion;
+    if (gateKey === 'testCases' && opts.casesVersion) g.signoffs[role].version = opts.casesVersion;
     var pending = pendingRoles(sys, gateKey);
     var version = gateKey === 'plan' && opts.planVersion ? opts.planVersion : gateKey === 'context' && opts.packageVersion ? opts.packageVersion : gateKey === 'repoBaseline' && opts.baselineVersion ? opts.baselineVersion : gateKey === 'requirements' && opts.requirementsVersion ? opts.requirementsVersion : gateKey === 'testCases' && opts.casesVersion ? opts.casesVersion : sys.revision.working;
     if (!pending.length) {
@@ -625,8 +620,7 @@
     var roles = role ? [role] : pendingRoles(sys, gateKey);
     var res = null;
     roles.forEach(function (r) {
-      if (pendingRoles(sys,gateKey).indexOf(r)<0) return;
-      var id = pickApprover(sys, r, gateKey);
+      var id = pickApprover(sys, r);
       if (id) res = approve(sys, gateKey, { by: id, role: r, comment: 'Approved (demo).', requestOthers: false });
     });
     return res || { ok: false, approved: false, pending: pendingRoles(sys, gateKey) };
@@ -1522,9 +1516,7 @@
     sys.shortName = sys.shortName || sys.name;
     ['journeys', 'segments', 'products', 'leadSources', 'languages', 'channels', 'flow'].forEach(function (k) { if (!Array.isArray(sys[k])) sys[k] = []; });
     sys.handoff = Object.assign({ destination: '', fields: [] }, sys.handoff || {});
-    sys.defaultApproverId = sys.defaultApproverId || wsApproverDefaults(sys.workspaceId).businessOwner || demoUserId();
-    sys.approvers = Object.assign(singleApprovers(sys.workspaceId, sys.defaultApproverId), sys.approvers || {});
-    sys.stageApprovers = sys.stageApprovers || {};
+    sys.approvers = Object.assign(wsApproverDefaults(sys.workspaceId), sys.approvers || {});
     sys.repo = Object.assign({ provider: 'azure-repos', org: '', project: '', name: '', defaultBranch: 'main', workBranch: 'aiae/' + (sys.id || 'system') }, sys.repo || {});
     sys.repo.status = 'not-connected';
     sys.repo.connectedAt = null;
@@ -1627,8 +1619,8 @@
     }
     var roles = AIAE.GATES[gateKey].roles;
     roles.forEach(function (r, n) {
-      var id = pickApprover(sys, r, gateKey);
-      if (!id || pendingRoles(sys,gateKey).indexOf(r)<0) return;
+      var id = pickApprover(sys, r);
+      if (!id) return;
       approve(sys, gateKey, { by: id, role: r, at: t - (roles.length - 1 - n) * 6 * 60e3, comment: '', replay: true });
     });
   }
@@ -1897,7 +1889,7 @@
     jobRecord: jobRecord, finishJob: finishJob, callOnStep: callOnStep, jobSignature: jobSignature, jobStage: jobStage,
     jobContentKey: jobContentKey, contentFor: contentFor,
     systemsInWorkspace: systemsInWorkspace, roleOf: roleOf, roleLabel: roleLabel, primaryRoleLabel: primaryRoleLabel,
-    stageApprovers: stageApprovers, approvalRoles: approvalRoles, singleApprovers: singleApprovers, saveApprovalConfiguration: saveApprovalConfiguration, personName: personName, personLabel: personLabel, approverIds: approverIds, pickApprover: pickApprover, isDemoUser: isDemoUser,
+    personName: personName, personLabel: personLabel, approverIds: approverIds, pickApprover: pickApprover, isDemoUser: isDemoUser,
     deriveTags: deriveTags, notify: notify, audit: auditPush,
     CHECKPOINT_GATES: GATE_BY_CHECKPOINT, RUNNING_JOBS: RUNNING_JOBS, MILESTONES_AT: MILESTONES_AT, ROLE_LABELS: ROLE_LABELS,
     MILESTONE_VIEW: MILESTONE_VIEW, GATE_VIEW: GATE_VIEW

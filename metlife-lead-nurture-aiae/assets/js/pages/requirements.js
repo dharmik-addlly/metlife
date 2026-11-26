@@ -29,7 +29,7 @@
   function isApproved(ctx) { return gate(ctx).status === 'approved'; }
   function roles(ctx) { return AIAE.model.roleOf(ctx.user, ctx.sys.workspaceId) || []; }
   function viewerOnly(ctx) { var r = roles(ctx); return !r.length || (r.length === 1 && r[0] === 'viewer'); }
-  function ownerName(ctx) { var id = AIAE.model.stageApprovers(ctx.sys, 'requirements').businessOwner; var p = AIAE.person(id); return p ? p.name : 'the Business Owner'; }
+  function ownerName(ctx) { var id = ctx.sys.approvers && ctx.sys.approvers.businessOwner; var p = AIAE.person(id); return p ? p.name : 'the Business Owner'; }
   function readOnlyReason(ctx) {
     if (viewerOnly(ctx)) return 'You can view this lead management system. ' + ownerName(ctx) + ' (Business Owner) makes changes.';
     if (gate(ctx).status === 'awaiting' && !AIAE.lifecycle.canApprove(ctx.sys, GATE, ctx.user).roleOk) return 'Waiting for approval. Ask the approver to send it back if something needs to change.';
@@ -221,12 +221,11 @@
   }
   function approvalPath(ctx, items, questions, n) {
     var open = items.filter(function (it) { return decisionNeeded(ctx, it, questions); });
-    var approvers = Array.from(new Set(['businessOwner','techLead'].flatMap(function(role){return AIAE.model.approverIds(ctx.sys,role,'requirements');})));
-    var signed = approvers.filter(function(id){return Object.values(gate(ctx).signoffs||{}).some(function(s){return s.by===id;});}).length;
+    var signed = Object.keys(gate(ctx).signoffs || {}).length;
     var steps = [
       { title: 'Review requirements', status: n.reviewed + ' of ' + n.total + ' reviewed', done: n.reviewed === n.total, target: 'p-req-sec-functional' },
       { title: 'Settle open decisions', status: open.length ? U.plural(open.length, 'decision') + ' still to make' : 'Every decision has a rule', done: !open.length, target: open.length ? 'p-req-' + open[0].id : 'p-req-sec-functional' },
-      { title: 'Approve this version', status: signed + ' of ' + approvers.length + ' approvers signed', done: approvalCurrent(ctx), target: 'p-req-signoff' }
+      { title: 'Approve this version', status: signed + ' of 2 owners signed', done: approvalCurrent(ctx), target: 'p-req-signoff' }
     ];
     var current = steps.findIndex(function (step) { return !step.done; });
     return h`<nav class="p-requirements-path" aria-label="Path to approval">${steps.map(function (step, i) { return h`<button type="button" data-action="req-section-view" data-target="${step.target}" data-state="${step.done ? 'done' : i === current ? 'current' : 'open'}"><span class="p-requirements-path__number">${step.done ? icon('check', { size: 16 }) : i + 1}</span><span><strong>${step.title}</strong><span>${step.status}</span></span></button>`; })}</nav>`;

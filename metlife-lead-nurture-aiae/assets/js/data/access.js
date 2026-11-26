@@ -1,9 +1,10 @@
 /* AIAE Lead Management — data/access.js. v2.2 design governance (stages 04a · 04b · 04c · 06b · 06c). Registration helpers only, no DOM.
  *   - Access register (04a): every tool and service access the system needs, by owner and the gate that first uses it. Statuses are
  *     not-requested · requested · verified-grant · blocked. AIAE has no connection to MetLife support.
+ *   - AI limits (04b): token, cost, timeout, retry and failure limits, plus the system MetIQ lead-time note.
  *   - Registration + SAD + ARB (04c): EAI/DPC and RUBI, RUAI/PRA decisions, the versioned SAD and the ARB approval record (gate `arb`).
  *   - Preview container (06b/06c): job `design.previewbuild` and gate `preview` (Business Product Owner accepts the deployed preview).
- * State lives in sys.design.access / accessAccepted / governance / preview. Sample data only: nothing here calls MetLife systems. */
+ * State lives in sys.design.access / accessAccepted / aiLimits / governance / preview. Sample data only: nothing here calls MetLife systems. */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
@@ -42,6 +43,7 @@
     { id: 'integration', title: 'System integration prerequisites', when: 'Specify after architecture acceptance (04 / 04a)', needed: 'Before the linked system integration task (10a)', owner: 'MetLife IT / MetIQ and data owners', route: 'MetLife integration and data support', access: ['cert', 'sso', 'db', 'metiq'], content: 'Provide the separate lead management system MetIQ consumer, certificate and Key Vault credential, regional sample-data store, and approved system SSO/TLS scope. Allow at least seven days for MetIQ. Return named identity, scope, expiry and verification evidence; never paste secrets into AIAE.' },
     { id: 'security', title: 'Runtime security profile', when: 'Specify after architecture acceptance (04 / 04a)', needed: 'Before the linked runtime-security task (14)', owner: 'MetLife IT / Security', route: 'MetLife security support', access: ['prisma'], content: 'Provide the approved Prisma profile and coverage for the lead management system runtime, with named identity, scope, expiry and verification evidence.' }
   ];
+  var CURRENCY = { JP: 'JPY', IN: 'INR' };
   var GRANT_DAYS = 90;
 
   function design(sys) { sys.design = sys.design || {}; return sys.design; }
@@ -113,6 +115,34 @@
     return record;
   }
 
+  /* ================================================================ 04b AI limits */
+  function defaultLimits(sys) {
+    var cur = CURRENCY[sys && sys.market] || 'INR';
+    return {
+      tokensPerDay: 2000000, costCeilingPerDay: cur === 'JPY' ? 60000 : 30000, currency: cur, timeoutSec: 30, maxRetries: 2,
+      failurePolicy: 'Hold the lead, never send an unreviewed message, and alert the system owner.',
+      metiq: { consumerNeeded: true, leadTimeDays: 7, note: 'System MetIQ consumer needed. Allow at least 7 days; it needs its own certificate and Key Vault credential.' }
+    };
+  }
+  function limits(sys) { return Object.assign({}, defaultLimits(sys), (sys.design && sys.design.aiLimits) || {}, { metiq: Object.assign({}, defaultLimits(sys).metiq, ((sys.design && sys.design.aiLimits) || {}).metiq || {}) }); }
+  function setLimits(sys, patch, by, t) {
+    var d = design(sys), cur = limits(sys), next = Object.assign({}, cur);
+    ['tokensPerDay', 'costCeilingPerDay', 'timeoutSec', 'maxRetries'].forEach(function (k) {
+      if (patch[k] === undefined) return;
+      var n = Number(patch[k]);
+      if (!isFinite(n) || n < 0) throw new Error('Enter a number for ' + k);
+      next[k] = Math.round(n);
+    });
+    if (patch.failurePolicy !== undefined) next.failurePolicy = String(patch.failurePolicy).trim() || cur.failurePolicy;
+    next.setBy = by || null; next.setAt = t || now();
+    d.aiLimits = next;
+    return next;
+  }
+  function limitsValid(sys) {
+    var l = limits(sys);
+    return l.tokensPerDay > 0 && l.costCeilingPerDay > 0 && l.timeoutSec > 0 && l.maxRetries >= 0 && !!l.failurePolicy;
+  }
+
   /* ================================================================ 04c registration, SAD, ARB */
   var REGISTRATIONS = [
     { id: 'eai-dpc', label: 'EAI / DPC registration', help: 'The system owner records the application and data-protection registration as applicable.', owner: 'System owner' },
@@ -151,7 +181,7 @@
   function registrationDecided(sys) { return registrations(sys).every(function (r) { return r.status !== 'pending'; }); }
   function sadVersion(sys) { return (AIAE.design && sys.design && AIAE.design.latest ? AIAE.design.latest(sys) : 1) || 1; }
   function sad(sys) { var g = (sys.design && sys.design.governance) || {}; return g.sad || null; }
-  /* The SAD is the versioned system architecture + AI architecture + access register, ready once both architectures are approved. */
+  /* The SAD is the versioned system architecture + AI architecture + access register + AI limits, ready once both architectures are approved. */
   function sadReady(sys) {
     var a = AIAE.lifecycle.artifact(sys, 'art-architecture'), ai = AIAE.lifecycle.artifact(sys, 'art-ai-architecture');
     return !!(sys.gates && sys.gates.design && sys.gates.design.status === 'approved') || !!(a && a.status === 'approved' && ai && ai.status === 'approved');
@@ -159,7 +189,7 @@
   function submitSad(sys, by, t) {
     t = t || now();
     var v = sadVersion(sys);
-    gov(sys).sad = { version: v, submittedAt: t, by: by || null, contents: ['System and infrastructure architecture v' + v, 'AI architecture v' + v, 'Access register (' + ITEMS.length + ' items)'] };
+    gov(sys).sad = { version: v, submittedAt: t, by: by || null, contents: ['System and infrastructure architecture v' + v, 'AI architecture v' + v, 'Access register (' + ITEMS.length + ' items)', 'AI limits and system MetIQ lead time'] };
     return gov(sys).sad;
   }
   /* The ARB approval record: written when the gate is approved (live approval, replay or seeded checkpoint). Idempotent. */
@@ -258,6 +288,7 @@
     STATUS: STATUS, ITEMS: ITEMS, REGISTRATIONS: REGISTRATIONS, PREVIEW_STEPS: PREVIEW_STEPS,
     register: register, setAccess: setAccess, counts: counts, previewGrants: previewGrants, missingGrants: missingGrants, acceptRegister: acceptRegister, registerAccepted: registerAccepted,
     MANUAL_REQUESTS: MANUAL_REQUESTS, manualRequests: manualRequests, recordMetLifeApproval: recordMetLifeApproval,
+    limits: limits, setLimits: setLimits, limitsValid: limitsValid,
     registrations: registrations, setRegistration: setRegistration, registrationDecided: registrationDecided,
     sad: sad, sadReady: sadReady, sadVersion: sadVersion, submitSad: submitSad, recordArb: recordArb, arbRecord: arbRecord, setCondition: setCondition, openConditions: openConditions,
     preview: preview, previewBlockers: previewBlockers, recordPreview: recordPreview, addFeedback: addFeedback, openFeedback: openFeedback, acceptPreview: acceptPreview

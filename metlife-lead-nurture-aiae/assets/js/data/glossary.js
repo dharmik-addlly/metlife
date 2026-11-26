@@ -47,7 +47,7 @@
     g('Request changes', 'The approver asks AIAE to revise something. AIAE prepares a revised draft to check.', 'Decisions'),
     g('Needs redo', 'An earlier step changed, so a later approval no longer applies and must be checked again.', 'Decisions'),
     g('Guardrail', 'An automatic safety check that every agent must pass.', 'Decisions'),
-    g('SAD', 'Solution Architecture Document: the versioned design (system, infrastructure and AI architecture, access register) that goes to the ARB walkthrough.', 'Governance'),
+    g('SAD', 'Solution Architecture Document: the versioned design (system, infrastructure and AI architecture, access register and AI limits) that goes to the ARB walkthrough.', 'Governance'),
     g('ARB', 'Architecture Review Board. It approves the versioned SAD, with conditions, before onboarding or new provisioning depends on it. AIAE records the approval ID, conditions, scope and approver.', 'Governance'),
     g('EAI / DPC', 'MetLife registration decisions the system owner records for the system, as applicable.', 'Governance'),
     g('RUBI, RUAI / PRA', 'MetLife risk and assessment decisions the system owner records as applicable. A proof of concept can be marked not applicable with the reason.', 'Governance'),

@@ -61,7 +61,7 @@
     ['readAccess', 'workingBranch', 'mainProtection', 'reviewers'].forEach(function (k) { evidence[k] = { status: 'passed', note: 'Reference sample evidence · no remote access was tested', by: owner, at: t }; });
     var signs = {};
     ['prReviewer', 'techLead'].forEach(function (k) { signs[k] = { by: L.baselineAssignee(sys, k), at: t, version: 1 }; });
-    repo.baselineVersions = [{ number: 1, projectId: sys.id, by: owner, at: t, details: { provider: repo.provider, org: repo.org, name: repo.name, mainBranch: repo.defaultBranch, workBranch: repo.workBranch, baseRef: repo.baseRef, newRepository: false }, evidence: evidence, basis: L.baselineBasis(sys), signoffs: signs, status: 'verified', verifiedAt: t, verifiedBy: owner }];
+    repo.baselineVersions = [{ number: 1, projectId: sys.id, by: owner, at: t, details: { org: repo.org, name: repo.name, mainBranch: repo.defaultBranch, workBranch: repo.workBranch, baseRef: repo.baseRef, newRepository: false }, evidence: evidence, basis: L.baselineBasis(sys), signoffs: signs, status: 'verified', verifiedAt: t, verifiedBy: owner }];
     sys.gates.repoBaseline = Object.assign(sys.gates.repoBaseline || {}, { status: 'approved', version: 1, signoffs: signs, approvedBy: owner, approvedAt: t, sample: true });
   }
 
@@ -108,7 +108,6 @@
     if (!AIAE.preview || !sys || !sys.context || !sys.approvers) return;
     var owner = first(sys.approvers.businessOwner) || first(sys.approvers.dataOwner), t = sys.updatedAt || Date.now();
     if (!owner) return;
-    if (sys.repo) Object.assign(sys.repo, {provider:'github', authMethod:'pat', project:'', url:'https://github.com/' + sys.repo.org + '/' + sys.repo.name});
     sources(sys, owner, t);
     if (reached(target, 'context.documents')) contextPackage(sys, owner, t, reached(target, 'context.approved'));
     if (reached(target, 'context.approved')) baseline(sys, owner, t);

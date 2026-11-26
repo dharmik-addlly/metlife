@@ -126,7 +126,7 @@
 
   /* story */
   body[data-page="system"] .p-system-story { padding: var(--sp-5) var(--sp-6); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); box-shadow: var(--sh-xs); display: flex; flex-direction: column; gap: var(--sp-4); }
-  body[data-page="system"] .p-system-story__list { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+  body[data-page="system"] .p-system-story__list { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
   body[data-page="system"] .p-system-story__node { position: relative; }
   body[data-page="system"] .p-system-story__node:not(:last-child)::after { content: ""; position: absolute; top: 11px; left: calc(50% + 14px); right: calc(-50% + 14px); height: 2px; background: var(--n-200); }
   body[data-page="system"] .p-system-story__node[data-status="done"]::after { background: var(--success-600); }

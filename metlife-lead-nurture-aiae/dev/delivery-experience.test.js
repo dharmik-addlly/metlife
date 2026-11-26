@@ -32,22 +32,6 @@ test('Build starts automatically, records actual results, and advances after eve
  for(const key of ['complete','sidebarComplete','allPassed','persisted','advanced','oneView','noLegacy'])assert.equal(r[key],true,key);assert.ok(r.tasks>=18);assert.deepEqual(r.audit.deadControls,[]);
 });
 
-for(const [index,mode]of ['returned','thrown','changed-inputs','signed-out'].entries())test('Build preparation recovers without a render retry loop: '+mode,()=>{
- const r=browser(`
- delete sys().build.localRun;const original=B.prepare;let attempts=0;
- const mode=${JSON.stringify(mode)};
- if(mode==='signed-out')A.store.get().session.signedIn=false;
- B.prepare=s=>{attempts++;if(mode==='returned')return {ok:false,reason:'Preparation was rejected for this input.'};if(mode==='thrown')throw Error('Preparation failed unexpectedly.');return {ok:true};};
- A.rerender();await new Promise(r=>setTimeout(r,300));for(let i=0;i<3;i++){A.rerender();await new Promise(r=>setTimeout(r,50));}
- const before=attempts,copy=document.querySelector('.delivery-empty')?.textContent,spinner=!!document.querySelector('.delivery-empty .c-spinner'),retry=!!document.querySelector('[data-action="build-prepare-retry"]'),signIn=!![...document.querySelectorAll('.delivery-empty a')].find(a=>a.textContent.includes('Sign in'));
- B.prepare=s=>{attempts++;return original(s);};
- if(mode==='signed-out'){A.store.get().session.signedIn=true;A.rerender();}else document.querySelector('[data-action="build-prepare-retry"]').click();
- for(let i=0;i<120&&!B.complete(sys());i++)await new Promise(r=>setTimeout(r,50));
- return {before,spinner,retry,signIn,copy,recovered:B.complete(sys()),preparedOnceAfterRetry:attempts===before+1,advanced:window.deliveryTransition?.page==='test'};
- `,{port:9630+index});
- assert.equal(r.before,mode==='signed-out'?0:1);assert.equal(r.spinner,false);assert.equal(r.retry,mode!=='signed-out');assert.equal(r.signIn,mode==='signed-out');assert.ok(r.copy.includes(mode==='signed-out'?'Sign in to start Build':'Tasks could not be prepared'));for(const key of ['recovered','preparedOnceAfterRetry','advanced'])assert.equal(r[key],true,key+': '+JSON.stringify(r));
-});
-
 for(const width of [1440,390])test('Monaco uses frontend/backend folder trees and a maximizable read-only editor ('+width+'px)',()=>{
  const r=browser(`
  await A.deliveryCode.open(A.ctx());for(let i=0;i<120&&!document.querySelector('[data-editor="monaco"]');i++)await new Promise(r=>setTimeout(r,100));
