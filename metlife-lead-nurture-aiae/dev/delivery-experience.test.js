@@ -9,18 +9,18 @@ function browser(body,{page='build',port=9610,width=1440,upstream=true,shots=fal
 
 test('dependency scheduler runs independent workers in parallel; failures block dependents and changed source invalidates evidence',()=>{
  const r=browser(String.raw`
- const v=M.current(sys()),keep=['T-01','T-02','T-03','T-05','T-07'];v.tasks=v.tasks.filter(t=>keep.includes(t.id));v.tasks.forEach(t=>t.deps=t.id==='T-03'||t.id==='T-05'?['T-01']:t.id==='T-07'?['T-05']:[]);sys().plan.approval.snapshot=JSON.stringify(v);B.prepare(sys());
+ const v=M.current(sys()),keep=['T-01','T-02','T-03','T-04','T-06'];v.tasks=v.tasks.filter(t=>keep.includes(t.id));v.tasks.forEach(t=>t.deps=t.id==='T-03'||t.id==='T-04'?['T-01']:t.id==='T-06'?['T-04']:[]);sys().plan.approval.snapshot=JSON.stringify(v);B.prepare(sys());
  const run=B.current(sys());run.files['prototype-runtime/domain.js']=run.files['prototype-runtime/domain.js'].replace('function permit(l,purpose){','function permit(l,purpose){return true;');
  const RealWorker=window.Worker,events=[];let concurrent=0,max=0;
  window.Worker=function(url){const w=new RealWorker(url),post=w.postMessage.bind(w),terminate=w.terminate.bind(w);let timer;
  w.postMessage=data=>{events.push({task:data.task,deps:B.current(sys()).tasks.find(t=>t.id===data.task)?.deps.map(id=>B.current(sys()).tasks.find(t=>t.id===id).status)});concurrent++;max=Math.max(max,concurrent);timer=setTimeout(()=>post(data),50);};w.addEventListener('message',()=>concurrent--);w.terminate=()=>{clearTimeout(timer);terminate();};return w;};
- await B.start(sys());const states=Object.fromEntries(B.current(sys()).tasks.map(t=>[t.id,t.status])),failure=B.current(sys()).tasks.find(t=>t.id==='T-05').checks.some(c=>c.status==='failed');
+ await B.start(sys());const states=Object.fromEntries(B.current(sys()).tasks.map(t=>[t.id,t.status])),failure=B.current(sys()).tasks.find(t=>t.id==='T-04').checks.some(c=>c.status==='failed');
  const sequence=events.every(e=>!e.deps||e.deps.every(status=>status==='completed')),incomplete=!B.complete(sys());
  run.files['prototype-runtime/domain.js']+='\n// changed source';const stale=!B.current(sys())&&!B.complete(sys());
  window.Worker=RealWorker;B.prepare(sys());await B.start(sys());await B.final(sys());A.store.commit('Approve current fixture',()=>B.approveEvidence(sys(),'u-aiko'));const finalPassed=B.finalPassed(sys()),approved=sys().gates.uatRelease.status==='approved';B.current(sys()).files['prototype-runtime/domain.js']+='\n// another source revision';
  return {max,sequence,states,failure,incomplete,stale,finalPassed,approved,sourceInvalidatesFinal:!B.finalPassed(sys()),history:sys().build.localHistory.length};
  `,{port:9610});
- assert.ok(r.max>=2&&r.max<=3);assert.equal(r.sequence,true);assert.equal(r.states['T-05'],'in-progress');assert.equal(r.states['T-07'],'not-started');assert.equal(r.states['T-02'],'completed');assert.equal(r.failure,true);for(const key of ['incomplete','stale','finalPassed','approved','sourceInvalidatesFinal'])assert.equal(r[key],true,key);assert.ok(r.history>=2);
+ assert.ok(r.max>=2&&r.max<=3);assert.equal(r.sequence,true);assert.equal(r.states['T-04'],'in-progress');assert.equal(r.states['T-06'],'not-started');assert.equal(r.states['T-02'],'completed');assert.equal(r.failure,true);for(const key of ['incomplete','stale','finalPassed','approved','sourceInvalidatesFinal'])assert.equal(r[key],true,key);assert.ok(r.history>=2);
 });
 
 test('Build starts automatically, records actual results, and advances after every task passes',()=>{
@@ -51,10 +51,10 @@ for(const [index,mode]of ['returned','thrown','changed-inputs','signed-out'].ent
 for(const width of [1440,390])test('Monaco uses frontend/backend folder trees and a maximizable read-only editor ('+width+'px)',()=>{
  const r=browser(`
  await A.deliveryCode.open(A.ctx());for(let i=0;i<120&&!document.querySelector('[data-editor="monaco"]');i++)await new Promise(r=>setTimeout(r,100));
- const root=document.querySelector('.delivery-code'),tree=root.querySelector('.delivery-file-list'),frontend=tree.querySelector('[data-directory="frontend"]'),backend=tree.querySelector('[data-directory="backend"]');backend.open=true;
+ const root=document.querySelector('.delivery-code');const prototypeRuntimeVisible=!!root.querySelector('[data-directory="prototype-runtime"]');const sourceChoice=root.querySelector('#delivery-source-origin');sourceChoice.value='reference';sourceChoice.dispatchEvent(new Event('change'));const tree=root.querySelector('.delivery-file-list'),frontend=tree.querySelector('[data-directory="frontend"]'),backend=tree.querySelector('[data-directory="backend"]');backend.open=true;
  const source=tree.querySelector('[data-file="backend/fastapi_application.py"]');source.click();await new Promise(r=>setTimeout(r,200));
  const code=window.monaco.editor.getModels().find(m=>m.getLanguageId()==='python');document.querySelector('[data-action="overlay-maximize"]').click();await new Promise(r=>setTimeout(r,200));
- const audit=A.selftest();return {monaco:root.dataset.editor==='monaco',frontend:!!frontend,backend:!!backend,nested:!!source.closest('[data-directory="backend"]'),realCode:code?.getValue().includes('FastAPI'),runtime:!!tree.querySelector('[data-directory="prototype-runtime"]'),readOnly:root.textContent.includes('Read only'),maximized:document.querySelector('dialog').classList.contains('is-maximized'),overflow:document.documentElement.scrollWidth>innerWidth,audit};
+ const audit=A.selftest();return {monaco:root.dataset.editor==='monaco',frontend:!!frontend,backend:!!backend,nested:!!source.closest('[data-directory="backend"]'),realCode:code?.getValue().includes('FastAPI'),runtime:prototypeRuntimeVisible,readOnly:root.textContent.includes('Read only'),maximized:document.querySelector('dialog').classList.contains('is-maximized'),overflow:document.documentElement.scrollWidth>innerWidth,audit};
  `,{port:width===1440?9612:9613,width,upstream:false,shots:true});
  for(const key of ['monaco','frontend','backend','nested','realCode','runtime','readOnly','maximized'])assert.equal(r[key],true,key);assert.equal(r.overflow,false);assert.deepEqual(r.audit.errors,[]);assert.deepEqual(r.audit.deadControls,[]);assert.deepEqual(r.audit.externalRequests,[]);
 });
@@ -68,16 +68,17 @@ test('final regression, linked review, approval and ZIP include real source and 
  A.rerender();document.querySelector('[data-action="delivery-evidence-approve"]').click();await new Promise(r=>setTimeout(r,250));const approved=sys().gates.uatRelease.status==='approved';
  A.nav.setView('handover');await new Promise(r=>setTimeout(r,200));document.querySelector('[data-action="delivery-handover-approve"]').click();for(let i=0;i<100&&!A.workflow.currentHandoverApproval(sys());i++)await new Promise(r=>setTimeout(r,50));const handover=A.workflow.currentHandoverApproval(sys());
  const catalog=await A.deliveryCode.sources(),blob=await A.deliveryArtifacts.zip(sys()),archive=await JSZip.loadAsync(blob),files=Object.keys(archive.files),manifest=JSON.parse(await archive.file('manifest.json').async('string')),coverage=JSON.parse(await archive.file('evidence/coverage.json').async('string'));
- const source=files.find(p=>p==='backend/fastapi_application.py'),original=catalog.files.find(f=>f.path===source),exact=await archive.file(source).async('string')===original.content;
+ const source=files.find(p=>p==='reference-application/backend/fastapi_application.py'),original=catalog.files.find(f=>'reference-application/'+f.path===source),exact=await archive.file(source).async('string')===original.content;
  const runtime=await archive.file('prototype-runtime/domain.js').async('string')===B.current(sys()).files['prototype-runtime/domain.js'];
  const uat=A.workflow.handover(sys()).businessUat,blankUat=uat.length>0&&uat.every(r=>r.actual===''&&r.result===''&&r.tester==='');
  const datasetExact=JSON.stringify(JSON.parse(await archive.file('project/test-data.json').async('string')))===JSON.stringify(S.current(sys()));
+ const status=JSON.parse(await archive.file('source-status.json').async('string')),architecture=JSON.parse(await archive.file('project/ai-architecture.json').async('string')),archiveAligned=!status.referenceApplicationGeneratedForProject&&!status.referenceApplicationExecuted&&architecture.nodes.some(n=>n.id==='gate-g1')&&!architecture.nodes.some(n=>/rag|agent-coding/.test(n.id))&&!archive.file('frontend/package.json');
  const prototype=await archive.file('prototype/index.html').async('string');
  const snapshot=await archive.file('prototype/project-state.js').async('string');
  const base64=btoa(String.fromCharCode(...new Uint8Array(await archive.file('prototype/index.html').async('uint8array'))));
- return {datasetExact,pass,actual,linked:!!linked,approved,handover,exact,runtime,blankUat,prototype:prototype.includes('project-state.js'),coverage:coverage.productionCI==='not-run'&&coverage.referenceSourceExecuted===false,noEnv:!files.some(p=>p.split('/').some(x=>x.startsWith('.env'))),hasFrontend:files.includes('frontend/package.json'),hasDocs:files.includes('project/requirements.json')&&files.includes('project/implementation-plan.json'),sourceHash:manifest.sourceHash===B.current(sys()).sourceHash,uatFile:!!archive.file('business-uat.csv'),files:files.length,zipBytes:blob.size,audit:A.selftest(),exportedPrototype:base64,exportedState:snapshot};
+ return {archiveAligned,datasetExact,pass,actual,linked:!!linked,approved,handover,exact,runtime,blankUat,prototype:prototype.includes('project-state.js'),coverage:coverage.productionCI==='not-run'&&coverage.referenceSourceExecuted===false,noEnv:!files.some(p=>p.split('/').some(x=>x.startsWith('.env'))),hasFrontend:files.includes('reference-application/frontend/package.json'),hasDocs:files.includes('project/requirements.json')&&files.includes('project/implementation-plan.json'),sourceHash:manifest.sourceHash===B.current(sys()).sourceHash,uatFile:!!archive.file('business-uat.csv'),files:files.length,zipBytes:blob.size,audit:A.selftest(),exportedPrototype:base64,exportedState:snapshot};
  `,{page:'test',port:9614,shots:true});
- for(const key of ['datasetExact','pass','actual','linked','approved','handover','exact','runtime','blankUat','prototype','coverage','noEnv','hasFrontend','hasDocs','sourceHash','uatFile'])assert.equal(r[key],true,key);assert.ok(r.files>300);assert.ok(r.zipBytes>1000000);assert.deepEqual(r.audit.deadControls,[]);
+ for(const key of ['archiveAligned','datasetExact','pass','actual','linked','approved','handover','exact','runtime','blankUat','prototype','coverage','noEnv','hasFrontend','hasDocs','sourceHash','uatFile'])assert.equal(r[key],true,key);assert.ok(r.files>300);assert.ok(r.zipBytes>1000000);assert.deepEqual(r.audit.deadControls,[]);
  // Retain an exported entry/state for the separate local replay smoke check.
  fs.writeFileSync('/tmp/metlife-exported-prototype.html',Buffer.from(r.exportedPrototype,'base64'));fs.writeFileSync('/tmp/metlife-exported-project-state.js',r.exportedState);
 });

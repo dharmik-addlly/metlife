@@ -257,7 +257,7 @@
           {id:'az-func', title:'Functions / workers', sub:'Intake jobs · scheduled follow-ups'}]],
         ['Data services · private access', [
           {id:'az-sql', title:'SQL database', sub:'Leads · consent · accounts · audit'},
-          {id:'az-blob', title:'Document storage', sub:'Approved inputs · generated artifacts'},
+          {id:'az-blob', title:'Document storage', sub:jp?'Message templates · consent evidence':'Approved inputs · generated artifacts', what:jp?'Store the approved Japan message templates, consent evidence and permitted application documents.':undefined},
           {id:'az-redis', title:'Cache & rate limits', sub:'Short-lived state · duplicate locks'}]],
         ['Operations & controlled integrations', [
           {id:'az-monitor', title:'Application monitoring', sub:'Health · latency · failure alerts'},
@@ -265,6 +265,39 @@
           {id:'integration-egress', title:'Integration egress', sub:jp?'Adobe Campaign · Salesforce':'Approved contact provider · Salesforce', icon:'link', what:'Workers use controlled outbound connections to the approved contact provider and CRM. Credentials are obtained through the secret store; failures remain queued for bounded retry.', controls:['Only permitted endpoints', 'Timeouts and bounded retries', 'Record delivery and handoff failures']}]]
       ];
       links = [['az-appgw','az-aca','HTTPS'],['application-auth','az-aca','Session checks'],['az-keyvault','az-func','Secret refs'],['az-aca','az-servicebus','Enqueue'],['az-servicebus','az-func','Consume'],['az-aca','az-sql','Read / write'],['az-func','az-blob','Artifacts'],['az-func','az-redis','Locks'],['az-sql','az-monitor','Health'],['az-blob','az-loganalytics','Audit events'],['az-func','integration-egress','Outbound requests']];
+    } else if (jp) {
+      rows = [
+        ['Japan lead intake & contact permission', [
+          {id:'ai-intake',title:'A0 · Enquiry intake',sub:'Channel · enquiry · introducing agent',icon:'users',what:'Capture the Japan enquiry and retain its channel, original source and introducing agent throughout the lead journey.',data:['Enquiry details','Source channel and introducing agent'],controls:['Keep source attribution','Reject duplicate source events']},
+          {id:'lead-identity',title:'A1 · Customer identity',sub:'Match records · review uncertain duplicates',icon:'users',what:'Match incoming enquiries to the same person without losing source records. Uncertain matches wait for an identity decision.',controls:['Preserve original identifiers','Hold uncertain matches for review']},
+          {id:'lead-consent',title:'C1 · Consent & preferences',sub:'Purpose · channel · withdrawal',icon:'shield-check',what:'Read the recorded contact permission and preferences before any customer communication or advisor callback.',controls:['No contact without applicable permission','Withdrawal stops queued messages']}]],
+        ['Japan lead orchestration, model access & state', [
+          {id:'ai-langgraph',title:'LangGraph orchestrator',sub:'Lead state · agent routing · human gates',icon:'workflow',what:'Coordinate the Japan lead-management agents for each lead. Persist the current step, pause for human decisions and resume the same lead after a decision.',controls:['Persist state before a review pause','Bound retries and timeouts','Keep each action linked to its lead']},
+          {id:'ai-metiq',title:'MetIQ model gateway',sub:'Intent · Japanese content · advisor brief',icon:'sparkles',what:'Provide model calls for intent interpretation, Japanese message drafting and advisor briefing using the permitted lead fields, configured prompts and approved message templates.',data:['Permitted enquiry and engagement fields','Configured prompts and Japanese message templates'],controls:['Minimise personal data','Validate structured responses','Record model version and call outcome']},
+          {id:'lead-state',title:'Lead & journey records',sub:'Enquiries · engagement · review decisions',icon:'database',what:'Store the lead, source attribution, preferences, engagement, current journey step and human decisions. Agents read and update the permitted records through application services.',controls:['Lead-scoped access','Idempotent updates','Keep decision and outcome history']}]],
+        ['Classification, Japanese messaging & engagement agents', [
+          {id:'agent-qualification',title:'Persona & intent',sub:'A2 classification · A3 enquiry intent',icon:'users',agents:[{label:'A2 · Persona',does:'Propose the Japan scenario and flag uncertain classifications.'},{label:'A3 · Intent',does:'Interpret enquiry notes and engagement for the next permitted action.'}],what:'Classify the enquiry and interpret intent. Uncertain or designated consultation scenarios pause at G2 before the journey continues.',controls:['Use the configured Japan scenario definitions','Record confidence and the reason','Do not invent missing customer information']},
+          {id:'agent-content',title:'Content strategy & writer',sub:'A4 message strategy · A5 Japanese draft',icon:'file-text',agents:[{label:'A4 · Content strategy',does:'Choose the configured offer, message template and next journey step.'},{label:'A5 · Writer',does:'Draft Japanese customer content for G1 compliance review.'}],what:'Prepare the relevant Japanese message using the configured product facts, offer and message template. The exact message version must pass G1 before release.',controls:['Keep the selected message template and version','Hold unreviewed or rejected content']},
+          {id:'agent-engagement',title:'Contact & cadence',sub:'A6 permitted send · A11 follow-up timing',icon:'mail',agents:[{label:'A6 · Send',does:'Recheck permission and release only a reviewed message.'},{label:'A11 · Cadence timer',does:'Schedule the next permitted follow-up or keep the lead on hold.'}],what:'Schedule and release reviewed messages, record delivery and engagement, and wait until the next permitted contact window.',controls:['Recheck permission at send time','Enforce quiet hours and contact limits','Stop withdrawn or suppressed contact']}]],
+        ['Qualification, advisor handoff & lead-management outcomes', [
+          {id:'agent-handoff',title:'Priority & advisor brief',sub:'A8 engagement score · A9 needs briefing',icon:'hand-off',agents:[{label:'A8 · Engagement score',does:'Use the configured 0–1 score contract: consume a supplied score or apply the approved Japan event weights.'},{label:'A9 · Advisor briefing',does:'Summarise the enquiry, needs and engagement for the advisor.'}],what:'Use the configured 0–1 engagement score and recorded customer needs to prepare the advisor brief. Borderline decisions pause at G5; a handoff is not a policy sale.',controls:['Retain score source and value','Keep missing scores explicit','Record the reason for escalation']},
+          {id:'agent-revival',title:'Dormancy & revival',sub:'A10 pause · close · propose revival',icon:'refresh',agents:[{label:'A10 · Dormancy',does:'Propose revival, pause or closure using recorded activity and reasons.'}],what:'Identify dormant leads and propose a revival audience and conditions. Restart only after G3 review and a fresh permission check.',controls:['G3 approval before revival','Recheck identity and contact permission','Retain pause and closure reasons']},
+          {id:'agent-outcomes',title:'Allocation & customer outcomes',sub:'LM1–LM4 · advisor to policy outcome',icon:'target',agents:[{label:'LM1 · Allocation',does:'Match advisor location, language, skill and capacity.'},{label:'LM2 · Application & outcome',does:'Track the application and separately recorded policy outcome.'},{label:'LM3 · Customer journey',does:'Continue the applicable onboarding, renewal or retention journey.'},{label:'LM4 · Attribution',does:'Connect channel, lead, advisor, application and policy outcomes.'}],what:'Allocate an eligible advisor, capture G4 acceptance, and follow the separate application and policy outcome. Preserve source attribution through existing-customer journeys.',controls:['Advisor eligibility and capacity','Separate handoff, application and sale','Keep missing outcome feedback explicit']}]],
+        ['Human decisions · content, classification & revival', [
+          {id:'gate-g1',title:'G1 · Content compliance',sub:'Approve · revise · reject the message',icon:'check-circle',what:'Review the exact Japanese message version before release. Approval returns it to A6; requested changes return it to A4 and A5.',controls:['Record reviewer, reason and message version','No release of an unapproved version']},
+          {id:'gate-g2',title:'G2 · Classification review',sub:'Confirm scenario · correct · hold',icon:'check-circle',what:'Review uncertain persona classifications and the designated consultation routes. Confirm the scenario or hold the affected lead for clarification.',controls:['Retain the proposed and confirmed scenario','Resume only the reviewed lead']},
+          {id:'gate-g3',title:'G3 · Revival approval',sub:'Approve audience · revise · keep paused',icon:'check-circle',what:'Approve the dormant-lead audience and revival conditions before A10 restarts the journey. Rejected or held leads remain paused.',controls:['Record audience and conditions','Recheck current permission before contact']}]],
+        ['Human handoff decisions & connected Japan services', [
+          {id:'gate-g4',title:'G4 · Advisor acceptance',sub:'Accept · reallocate · reject · hold',icon:'check-circle',what:'The advisor accepts responsibility for the needs brief and allocated lead. Record rejection or reallocation reasons and keep the response deadline visible.',controls:['Named advisor and acceptance time','A handoff never records a policy sale']},
+          {id:'gate-g5',title:'G5 · Borderline priority',sub:'Promote to advisor · continue follow-up',icon:'check-circle',what:'Review a lead near the configured priority threshold. A person may promote it for advisor allocation or continue the permitted follow-up; the selected score contract is retained.',controls:['Record the decision and reason','Preserve the score source and configured mode']},
+          {id:'japan-integrations',title:'Messaging & CRM services',sub:'Adobe Campaign · Salesforce · callbacks',icon:'link',what:'Send permitted reviewed messages and exchange advisor allocation, acceptance, application and outcome updates with the configured Japan systems.',controls:['Approved service connections only','Idempotent requests and bounded retries','Record delivery and handoff failures']}]],
+        ['Japan operating rules, traceability & business results', [
+          {id:'contact-rules',title:'Contact & routing rules',sub:'Permission · timing · priority thresholds',icon:'shield-check',what:'Provide the configured Japan contact windows, follow-up caps, scenario routing and priority thresholds. Application controls enforce these rules independently of model output.',controls:['Version operating rules','Enforce controls before side effects']},
+          {id:'ai-langsmith',title:'Agent traces & decision audit',sub:'LangSmith · attempts · latency · decisions',icon:'history',what:'Trace the lead journey, agent step, model call, retry, latency, human decision and outcome without placing unnecessary personal data in logs.',controls:['Lead and run correlation','Redacted diagnostic fields','Retain model and rule versions']},
+          {id:'lead-reporting',title:'Lead outcome reporting',sub:'Channel → lead → advisor → policy',icon:'chart-bar',what:'Report the agreed Japan funnel measures and source attribution from enquiry through actual policy outcomes, with separate counts for handoff and application.',controls:['Use agreed measure definitions','Separate unknown feedback from zero outcomes']}]]
+      ];
+      links = [['ai-intake','lead-identity','Enquiry'],['lead-identity','lead-consent','Matched person'],['lead-consent','ai-langgraph','Permitted lead'],['ai-langgraph','ai-metiq','Model calls'],['ai-langgraph','lead-state','Read / write state'],['agent-qualification','gate-g2','Uncertain scenario'],['gate-g2','agent-content','Confirmed route'],['agent-content','gate-g1','Message draft'],['gate-g1','agent-engagement','Approved message'],['agent-engagement','agent-handoff','Engagement'],['agent-handoff','gate-g5','Borderline priority'],['gate-g5','agent-outcomes','Promote'],['agent-handoff','agent-outcomes','Qualified brief'],['agent-engagement','agent-revival','Dormant lead'],['agent-revival','gate-g3','Revival proposal'],['gate-g3','agent-qualification','Approved revival'],['agent-outcomes','gate-g4','Advisor allocation'],['gate-g4','japan-integrations','Accepted handoff'],['agent-engagement','japan-integrations','Permitted contact'],['contact-rules','ai-langgraph','Enforced rules'],['ai-langgraph','ai-langsmith','Run and decision traces'],['lead-state','lead-reporting','Recorded outcomes']];
+      ['agent-qualification','agent-content','agent-engagement','agent-handoff','agent-revival','agent-outcomes'].forEach(function(id){links.push(['ai-langgraph',id,'Dispatch / resume']);});
     } else {
       rows = [
         ['Approved inputs & input protection', [
@@ -301,8 +334,8 @@
       var y = 20 + ri * 218;
       groups.push({x:24, y:y, w:1072, h:174, label:row[0]});
       row[1].forEach(function (def, ci) {
-        var p = part(c, def.id), n = Object.assign(nodeOf(c, def.id, 48 + ci * 364, y + 48), {w:296, h:116, row:ri, col:ci, what:p.what, data:p.data || [], controls:p.controls || [], reqs:[]}, def);
-        if (def.agents) n.controls = ['Work is dispatched at the assigned lifecycle stage', 'Use approved evidence and the shared model gateway', 'Return status and versioned outputs to the orchestrator'];
+        var p = part(c, def.id), n = Object.assign(nodeOf(c, def.id, 48 + ci * 364, y + 48), {w:296, h:116, row:ri, col:ci, what:jp&&view==='ai'?def.what:p.what, data:jp&&view==='ai'?[]:p.data || [], controls:jp&&view==='ai'?[]:p.controls || [], reqs:[]}, def);
+        if (def.agents && !def.controls) n.controls = ['Work is dispatched at the assigned lifecycle stage', 'Use approved evidence and the shared model gateway', 'Return status and versioned outputs to the orchestrator'];
         nodes.push(n); byId[n.id] = n;
       });
     });
@@ -324,8 +357,8 @@
       if (a.id === 'ai-langgraph' && b.agents) {
         var firstBus = 20 + (a.row + 1) * 218 - 14, bus = 20 + b.row * 218 - 14;
         points = b.row === a.row + 1 ? [from,{x:from.x,y:bus},{x:to.x,y:bus},to] : [from,{x:from.x,y:firstBus},{x:10,y:firstBus},{x:10,y:bus},{x:to.x,y:bus},to];
-        at = {x:byId['agent-data'].x + 148,y:bus};
-        hideLabel = b.id !== 'agent-data' && b.id !== 'agent-coding';
+        at = {x:b.x + b.w / 2,y:bus};
+        hideLabel = b.col !== 0;
       } else if (a.id === 'ai-langgraph' && (b.id === 'ai-metiq' || b.id === 'ai-langsmith')) {
         var railY = from.y + (b.id === 'ai-metiq' ? 18 : 30), railX = b.id === 'ai-metiq' ? width - 10 : width - 22;
         points = [from,{x:from.x,y:railY},{x:railX,y:railY},{x:railX,y:to.y-18},{x:to.x,y:to.y-18},to];
@@ -336,7 +369,7 @@
     return {w:width,h:rows.length*218+8,nodes:nodes,groups:groups,edges:edges};
   }
   function layout(view, c, sys, modern) {
-    if (modern) return overview(view, c, sys);
+    if (modern || sys && sys.market === 'JP' && (view === 'ai' || view === 'infrastructure')) return overview(view, c, sys);
     switch (view) {
       case 'parts': return layoutParts(c);
       case 'connections': return layoutConnections(c);

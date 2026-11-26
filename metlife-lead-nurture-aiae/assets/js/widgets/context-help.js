@@ -147,7 +147,7 @@
     'er diagram':'The database entities, fields, keys and relationships that support the application. Review the connections and constraints before approval.',
     'validation results':'Checks comparing the selected dataset with the approved ER model. Inspect missing fields, invalid values and relationship errors.',
     'infrastructure architecture':'Where the application is hosted and how its components, networks, data stores and integrations connect.',
-    'ai architecture':'How the orchestrator, agents, retrieval and human gates work together, including which actions require human review.',
+    'ai architecture':'How lead-management agents, model calls and human gates handle enquiries, customer contact and advisor handoff.',
     description:'The detailed behaviour this requirement describes. Review its scope, users and intended outcome before checking its acceptance criteria.',
     scope:'What is included in the current delivery. Check the boundaries against the approved context and recorded decisions.',
     'out of scope':'Behaviour deliberately excluded from this delivery. Check that the exclusions are explicit and agreed.',

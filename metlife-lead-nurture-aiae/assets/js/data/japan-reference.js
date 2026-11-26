@@ -251,6 +251,7 @@
     var scope = taskScope[i], requirements = scope[1].length ? scope[1].map(function (n) { return reqs[n - 1]; }) : reqs;
     task.reqs = requirements.map(function (r) { return r.id; }); task.deps = scope[2]; task.owner = { type: 'agent', id: scope[3] };
     task.title = scope[0];
+    task.checkSuites = [['auth'],['data'],['intake','identity'],['consent'],['routing'],['cadence'],['scoring'],['allocation'],['outcomes'],['reviews','audit'],['analytics'],['workspace'],['evidence','integration'],['handover']][i];
     task.detail = i < 12 ? requirements.map(function (r) { return r.statement; }).join('\n\n') : i === 12 ? 'Execute the approved cases against the exact build. Record pass, fail, blocked and retest evidence.' : 'Package the implemented code, setup guide, design documents, prototype, test evidence and UAT sheet with preview links.';
     task.description = task.detail + '\nAcceptance: ' + (i < 12 ? requirements.map(function (r) { return r.acceptance; }).join('\n') : 'Every delivered artifact identifies the implemented version; unexecuted business UAT checks remain blank.');
     task.scenarios = plan.scenarios.filter(function (s) { return task.reqs.indexOf(s.req) >= 0; }).map(function (s) { return s.id; });
@@ -335,6 +336,7 @@
     part.questions = [];
     if (part.cite) part.cite = ref('doc-asia-brd', 's10');
   });
+  ['ai-rag','ai-vector','ai-corpus'].forEach(function (id) { delete C.design.parts[id]; });
   C.design.stageControls = { capture: 'Trusted identifiers and uncertain-match review', consent: 'Purpose/channel permission', routing: 'Japan-approved journey rules', nurture: 'Confirmed timing and stop rules', priority: 'Approved score source and scale', handoff: 'Advisor receipt, application and policy outcomes' };
   C.design.whatToCheck = ['Review proposed infrastructure and AI contracts against the Japan scope.', 'Confirm approved inputs, human gates, failure handling and access before connecting production services.'];
   C.design.decisions = [];

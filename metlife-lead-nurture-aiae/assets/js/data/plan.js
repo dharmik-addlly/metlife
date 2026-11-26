@@ -433,7 +433,7 @@
       ['T-AUTH-02','Implement email/password sign-in and protected sessions',['T-AUTH-01'],'Validate credentials, rate limit failures, enforce session expiry and protect application routes and APIs.'],
       ['T-AUTH-03','Implement sign-out and access checks',['T-AUTH-02'],'Invalidate the session on sign-out and enforce assigned permissions for every protected action.'],
       ['T-AUTH-04','Implement password reset',['T-AUTH-02'],'Issue expiring single-use reset links; reject used or expired tokens and invalidate sessions after reset.']
-    ].forEach(function(row){var item=task(row[0],2,row[1],{type:'agent',id:'coding'},[auth.id],[],'3 h',row[2],row[3],row[3]);item.owner='coding';item.estimate=3;item.contract={files:[],baseline:'',interfaces:'',outputs:'',checks:'',reviews:'',testIds:[]};tasks.push(item);});}
+    ].forEach(function(row){var item=task(row[0],2,row[1],{type:'agent',id:'coding'},[auth.id],[],'3 h',row[2],row[3],row[3]);item.checkSuites=[({'T-AUTH-01':'auth-register','T-AUTH-02':'auth-signin','T-AUTH-03':'auth-signout','T-AUTH-04':'auth-reset'})[row[0]]];item.owner='coding';item.estimate=3;item.contract={files:[],baseline:'',interfaces:'',outputs:'',checks:'',reviews:'',testIds:[]};tasks.push(item);});}
     return detailedTasks(sys,tasks);}
   function preview(sys){return AIAE.preview?{id:'sample',tasks:draftTasks(sys)}:null;}
 

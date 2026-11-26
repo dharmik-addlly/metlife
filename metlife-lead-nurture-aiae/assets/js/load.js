@@ -5,7 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261126-67';
+  var revision = '20261126-73';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   if (page === 'go-live') {
     var handoverRoute = new URL('test.html', window.location.href);
@@ -36,11 +36,11 @@
   ];
   // Domain models stay shared because approval dependencies span stages. Rendering widgets are page-scoped.
   var widgetPages = {
-    'widgets/diagram.js':['data','design','prototype'],
+    'widgets/diagram.js':['data','design','prototype','build','test'],
     'widgets/flow-lanes.js':['data'],
     'widgets/mapping-canvas.js':['data'],
     'widgets/erd.js':['data'],
-    'widgets/architecture.js':['design'],
+    'widgets/architecture.js':['design','build','test'],
     'widgets/access-register.js':['design'],
     'widgets/prototype-player.js':['design','prototype'],
     'widgets/diff-viewer.js':['build','test','change'],

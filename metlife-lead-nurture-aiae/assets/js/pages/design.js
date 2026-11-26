@@ -209,7 +209,7 @@
   function modernArchitecture(ctx) {
     var kind = archKind(ctx), v = AIAE.design.current(ctx.sys), signed = approved(ctx), holds = AIAE.preview ? [] : AIAE.design.reasons(ctx.sys);
     var labels = {infrastructure:'Infrastructure architecture', ai:'AI architecture'};
-    var descriptions = {infrastructure:'Proposed Azure hosting, private data services, integrations and monitoring.', ai:'LangGraph orchestration, specialist agents, grounded model calls and human approval.'};
+    var descriptions = {infrastructure:'Proposed Azure hosting, private data services, integrations and monitoring.', ai:'Japan lead-management agents, MetIQ model calls, contact controls and human review gates.'};
     var graph = AIAE.widgets.architecture.layout(archTab(ctx), C(ctx), ctx.sys, true);
     return h`<section class="architecture-modern" data-kind="${kind}" aria-label="Solution architecture">
       <nav class="architecture-modern-tabs" aria-label="Architecture type" data-tour="arch-tabs">${Object.keys(labels).map(function (key) { return h`<button type="button" data-action="arch-kind-view" data-kind="${key}" aria-pressed="${String(kind === key)}">${icon(key === 'system' ? 'systems' : key === 'infrastructure' ? 'cloud' : 'sparkles', {size:18})}<span>${labels[key]}</span></button>`; })}</nav>
@@ -224,7 +224,7 @@
     var graph = AIAE.widgets.architecture.layout(archTab(ctx), C(ctx), ctx.sys, true), n = graph.nodes.find(function (node) { return node.id === id; });
     if (!n) return;
     var links = graph.edges.filter(function (edge) { return edge.source === id || edge.target === id; });
-    ui().sheet.open({title:n.title, description:n.sub, width:640, primary:'Close', body:h`<div class="architecture-component-detail"><section><h3>Responsibility</h3><p>${n.what || n.sub}</p></section>${n.agents ? h`<section><h3>Agents in this group</h3><ul>${n.agents.map(function (id) { var agent=AIAE.registry.agents[id];return h`<li><strong>${agent ? agent.label : id}</strong><span>${agent ? agent.does : ''}</span></li>`; })}</ul></section>` : ''}${n.data.length ? h`<section><h3>Data</h3><ul>${n.data.map(function (item) { return h`<li>${item}</li>`; })}</ul></section>` : ''}${n.controls.length ? h`<section><h3>Controls</h3><ul>${n.controls.map(function (item) { return h`<li>${item}</li>`; })}</ul></section>` : ''}<section><h3>Connections</h3><ul>${links.map(function (edge) { var from=graph.nodes.find(function (node) { return node.id === edge.source; }),to=graph.nodes.find(function (node) { return node.id === edge.target; });return h`<li><strong>${from.title} → ${to.title}</strong><span>${edge.label}</span></li>`; })}</ul></section></div>`});
+    ui().sheet.open({title:n.title, description:n.sub, width:640, primary:'Close', body:h`<div class="architecture-component-detail"><section><h3>Responsibility</h3><p>${n.what || n.sub}</p></section>${n.agents ? h`<section><h3>Agents in this group</h3><ul>${n.agents.map(function (id) { var agent=typeof id==='object'?id:AIAE.registry.agents[id];return h`<li><strong>${agent ? agent.label : id}</strong><span>${agent ? agent.does : ''}</span></li>`; })}</ul></section>` : ''}${n.data.length ? h`<section><h3>Data</h3><ul>${n.data.map(function (item) { return h`<li>${item}</li>`; })}</ul></section>` : ''}${n.controls.length ? h`<section><h3>Controls</h3><ul>${n.controls.map(function (item) { return h`<li>${item}</li>`; })}</ul></section>` : ''}<section><h3>Connections</h3><ul>${links.map(function (edge) { var from=graph.nodes.find(function (node) { return node.id === edge.source; }),to=graph.nodes.find(function (node) { return node.id === edge.target; });return h`<li><strong>${from.title} → ${to.title}</strong><span>${edge.label}</span></li>`; })}</ul></section></div>`});
   }
   var archView = {
     layout: 'canvas',
@@ -235,7 +235,7 @@
     subtitle: function (ctx) {
       var k = archKind(ctx);
       if (k === 'infrastructure') return 'Hosting, environments, deployment, security, and monitoring for this system.';
-      if (k === 'ai') return 'MetIQ, LangGraph, RAG pipeline, safety guardrails, and observability for AI-assisted delivery.';
+      if (k === 'ai') return 'Japan lead-management agents, LangGraph orchestration, MetIQ model calls, human review gates and audit history.';
       return 'Components, data and controls from lead capture to ' + (mk(ctx) === 'IN' ? 'sales' : 'advisor') + ' handoff.';
     },
     status: function (ctx) { return archApprovals(ctx).both ? 'done' : 'current'; },
@@ -862,7 +862,7 @@ ${versionBasis(curV)}</div><div class="p-proto-version-tools__actions">${!AIAE.p
       'arch-fullscreen': function (ctx) {
         var tab = archTab(ctx);
         var title = tab === 'infrastructure' ? 'Infrastructure Architecture' : tab === 'ai' ? 'AI Architecture' : 'System Architecture';
-        var desc = tab === 'infrastructure' ? 'Azure hosting, VNet private subnets, and observability' : tab === 'ai' ? 'MetIQ LLM, LangGraph orchestration, and RAG pipeline' : 'Channel intake, core business logic, and enterprise integrations';
+        var desc = tab === 'infrastructure' ? 'Azure hosting, VNet private subnets, and observability' : tab === 'ai' ? 'Japan lead-management agents, LangGraph orchestration and human review gates' : 'Channel intake, core business logic, and enterprise integrations';
         ui().modal.open({ title: 'Architecture · ' + title, description: desc, size: 'lg', className: 'p-design-fullmodal', body: h`<div class="architecture-modern" data-kind="${archKind(ctx)}"><div class="p-design-fullcanvas"></div></div>`, secondary: 'Close',
           onOpen: function (d) { var el = d.querySelector('.p-design-fullcanvas'); setTimeout(function () { AIAE.widgets.architecture.render(el, tab, { content: C(ctx), sys: ctx.sys, modern:true, id: 'archfs-' + tab, nodeAction: 'arch-node-fs', markerId: 'archfs' }); }, 50); } });
       },
