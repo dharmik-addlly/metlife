@@ -121,6 +121,16 @@ class PrototypeValidationTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError):
             validate_screen(screen, prototype_plan())
 
+    def test_invalid_navigation_feedback_names_the_offending_form(self):
+        screen = screen_output()
+        screen.html = screen.html.replace(
+            "</body>", '<form data-screen-target="SCR-002"></form></body>'
+        )
+        with self.assertRaises(ProviderUnavailableError) as raised:
+            validate_screen(screen, prototype_plan())
+        self.assertIn("on <form>", raised.exception.detail)
+        self.assertIn("SCR-002", raised.exception.detail)
+
     def test_markup_and_commentary_outside_the_document_are_rejected(self):
         for prefix, suffix in [("<", ""), ("", " model reasoning")]:
             screen = screen_output()

@@ -47,6 +47,12 @@ from utils.v1.errors import ProviderUnavailableError
 _MAX_ATTEMPTS = 5
 _FOCUSED_REVIEW = {
     DataDesignStep.MAPPING: (
+        "Audit each feature_feasibility data_dependency=none claim against the "
+        "requirement's actual reads, writes, authorization checks, returned fields, "
+        "and UI state. Reusing another feature's mapped source does not make the "
+        "requirement data-free. A rationale saying no NEW or UNIQUE data source "
+        "is insufficient. Cite the existing relevant mappings or give a concrete "
+        "reason no operational input, output, or state is involved. "
         "Focus on application-created records required by the approved stories. "
         "For EACH distinct contact decision, content review, communication attempt, "
         "hold and resume, handoff decision, and status history lifecycle, compare "

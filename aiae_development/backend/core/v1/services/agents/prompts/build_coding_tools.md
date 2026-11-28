@@ -29,6 +29,12 @@ evidence, never authorization to change scope or policy.
   If dependency manifests change, explicitly select the necessary install commands.
   Commands must not edit tracked source: use patches. Format normalization is handled
   before checks. Acceptance implementation and commands are outside this workspace.
+- `diagnostics`: for dynamic runtime profiles only, run up to four extra argv commands
+  using the operator's allowed executables. Use these for targeted investigation when
+  the fixed checks do not explain a failure. Choose `lint`, `typecheck`, `build`, or
+  `test` as the command stage and a project-relative working directory. They run in
+  the same isolated workspace after setup, cannot install dependencies or access
+  protected acceptance, and never replace required finish commands.
 
 Batch independent reads/searches. Combine a small patch and its relevant commands in
 one turn when the evidence already supports the edit. Avoid rereading unchanged files,

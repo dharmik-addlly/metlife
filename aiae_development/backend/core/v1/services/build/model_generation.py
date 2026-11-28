@@ -113,6 +113,8 @@ async def generate_checked(
     check: Callable[[BaseModel], Awaitable[None] | None],
     *,
     repair_checkpoint: Path | None = None,
+    max_attempts: int = 3,
+    max_total_attempts: int = 6,
 ) -> BaseModel:
     """Keep model output, validation and usage accounting consistent across roles."""
     current = request
@@ -136,7 +138,13 @@ async def generate_checked(
                 ),
             ),
         )
-    attempt_limit = min(3, 6 - len(corrections)) if repair_checkpoint else 3
+    if max_attempts < 1 or max_total_attempts < max_attempts:
+        raise ValueError("Generation attempt limits must be positive and bounded.")
+    attempt_limit = (
+        min(max_attempts, max_total_attempts - len(corrections))
+        if repair_checkpoint
+        else max_attempts
+    )
     if attempt_limit <= 0:
         raise ProviderUnavailableError("provider_invalid_response")
     for attempt in range(attempt_limit):

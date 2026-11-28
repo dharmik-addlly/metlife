@@ -93,6 +93,15 @@ agent orchestration, market policies or other unrelated platform behavior into p
 - Validate types and business constraints at the actual receiving boundary. Use safe query APIs, appropriate
   transactions, output-context escaping, narrow exception handling and useful errors.
   Keep credentials and personal data out of source and logs.
+- If a requirement calls for a valid email address, reject malformed structure such
+  as multiple @ signs, an empty domain label or a trailing dot. Checking only for
+  the presence of @ and a dot is insufficient. Keep normalization separate from
+  format validation and apply both before persistence.
+- Translate validation errors into safe public messages. Do not echo submitted
+  passwords, tokens, secrets or other sensitive field values through exception text,
+  response bodies or logs. Where sessions are persisted and revocable, a signed token
+  is usable only while its corresponding active session exists; reject missing and
+  revoked sessions consistently.
 - Implement approved scope with requirement/task traceability. Test valid operations,
   boundaries, invalid inputs, failure paths and persistence where required. For projects with a UI, preserve
   minimal responsive layouts, associated labels and keyboard use.

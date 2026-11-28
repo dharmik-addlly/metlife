@@ -88,6 +88,7 @@ async def draft_implementation_plan(
         progress,
         storage,
         stage="planning",
+        max_attempts=5,
     )
     ledger = obligations.model_dump_json()
     request = replace(
@@ -137,6 +138,7 @@ async def draft_implementation_plan(
         progress,
         storage,
         stage="planning",
+        max_attempts=5,
     )
     bundle = PlanningBundle(
         prompt_version=request.prompt_version,

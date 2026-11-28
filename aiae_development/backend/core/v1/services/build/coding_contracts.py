@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 
 from core.v1.services.build.editing import ProjectRepair
 from core.v1.services.build.schemas import BuildModel, BuildProject
+from model.api.v1.build_runtime import RuntimeCommand
 
 
 class SourceRead(BuildModel):
@@ -38,6 +39,7 @@ class CodingTurn(BuildModel):
     draft: BuildProject | None = None
     patch: ProjectRepair | None = None
     commands: list[int] = Field(default_factory=list, max_length=20)
+    diagnostics: list[RuntimeCommand] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
     def unambiguous_action(self) -> CodingTurn:
@@ -45,7 +47,12 @@ class CodingTurn(BuildModel):
         if self.draft is not None and self.patch is not None:
             raise ValueError("Choose a new draft or an incremental patch, not both.")
         if self.decision == "blocked" and (
-            self.draft or self.patch or self.commands or self.reads or self.searches
+            self.draft
+            or self.patch
+            or self.commands
+            or self.diagnostics
+            or self.reads
+            or self.searches
         ):
             raise ValueError("A blocked turn must not perform actions.")
         return self

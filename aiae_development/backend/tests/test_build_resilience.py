@@ -251,6 +251,31 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(quota.generate.await_count, 1)
 
+    async def test_verification_can_repair_four_distinct_review_findings(self):
+        from core.v1.services.build.model_generation import generate_checked
+
+        candidate = project()
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(candidate, "candidate"))
+        )
+        reviews = 0
+
+        def review(value):
+            nonlocal reviews
+            reviews += 1
+            if reviews < 5:
+                raise ValueError(f"Missing required observable result {reviews}")
+
+        result = await generate_checked(
+            provider,
+            replace(initial_request(build_evidence()), response_schema=type(candidate)),
+            review,
+            max_attempts=5,
+            max_total_attempts=12,
+        )
+        self.assertEqual(result, candidate)
+        self.assertEqual(provider.generate.await_count, 5)
+
     async def test_interrupted_review_resumes_without_regenerating_source_or_checks(
         self,
     ):
@@ -285,7 +310,13 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(IndexError):
                 await draft_build(first, evidence, settings)
             self.assertEqual(len(list((Path(tmp) / "resume").glob("*.json"))), 1)
-            result = await draft_build(second, evidence, settings)
+            changed_limits = settings.model_copy(
+                update={
+                    "AIAE_BUILD_AGENT_TURNS": 32,
+                    "AIAE_BUILD_AGENT_SECONDS": 900,
+                }
+            )
+            result = await draft_build(second, evidence, changed_limits)
             self.assertEqual(result.output.status, "checks_passed")
             self.assertEqual(execute.await_count, 1)
             self.assertEqual(

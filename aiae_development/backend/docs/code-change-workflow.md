@@ -16,7 +16,9 @@ Run `uv run alembic upgrade head` (revision `20261118_20`). Configure:
 | `AIAE_CODE_REPOSITORIES` | Exact project-to-repository grants, e.g. `{"<system-uuid>":["repository"]}`. |
 | `AIAE_CODE_PILOT_ENABLED=true` | Enable development-only code-run actions. |
 | `AIAE_CODE_CHECKS_ENABLED=true` | Enable checks for repositories trusted to execute project code. |
+| `AIAE_CODE_CHECK_IMAGE` | Required locally installed Docker image for isolated checks; include Python 3.14+ and project test tools. |
 | `AIAE_CODE_CONTEXT_ROUNDS` | Maximum AI inspection rounds: default 4, range 2–8. |
+| `AIAE_CODE_MAX_PATCH_ATTEMPTS` | Maximum edit/check/repair attempts for one approved run: default 8, range 1–20. |
 | `AIAE_CODE_CHECK_PROFILES` | Operator-provisioned verification commands available to the planning model. |
 
 The Linux worker needs native Git from an approved JFrog image or OS package source.
@@ -41,17 +43,19 @@ provides such a runner**, an operator can configure:
 
 Profiles may use any provisioned language/toolchain. `kind=quality` profiles can run
 lint, compilation or whitespace checks. `kind=test` requires a JUnit report argument
-using `${REPORT}`; the backend substitutes a unique path outside the worktree. AI
+using `${REPORT}`; the backend substitutes a path in the disposable container. AI
 selects relevant profile IDs using observed project manifests and tests. Exact
 commands, purposes and report contracts are bound into the plan approval. Provisioning
 changes require a new plan. Explicit request `check_commands` restricts selection to
 those commands, preserving their order. At least one behavioral-test profile is required.
 
-Project commands execute directly on the trusted worker with a reduced environment,
-output/time limits and process-group cleanup. A worktree separates source files; it
-is **not a sandbox for untrusted code**. This pilot does not automatically install
-packages or provide container isolation. Use the separate provisioned build environment
-for that; keep dependency sources restricted to approved JFrog repositories.
+Project commands run in a disposable Docker container with no network, a read-only
+source mount, a writable in-container copy, the non-root worker UID and bounded CPU, memory,
+processes, output and time. The local image is resolved to its immutable image ID for
+each check; Docker and image availability are required. The controller omits `.git`
+from the copy, so Git-history-dependent check profiles are unsupported. Provision test
+dependencies in the image in advance. This pilot does not install packages during a
+check. Keep image and dependency sources restricted to approved JFrog repositories.
 
 Artifact storage uses `ARTIFACT_STORAGE_PROVIDER=filesystem` and
 `ARTIFACT_STORAGE_ROOT` for its persistent volume path. Configure deployed workers

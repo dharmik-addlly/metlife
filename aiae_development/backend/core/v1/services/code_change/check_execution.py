@@ -1,14 +1,20 @@
-"""Execute repository-declared checks under the approved runtime policy.
+"""Run operator-approved repository checks inside a disposable Docker container.
 
-Record command outcomes separately from model quality assessments.
+The source worktree is mounted read-only; an in-container copy receives any writes.
+If Docker or the configured local image is unavailable, checks fail closed.
 """
-import asyncio
+
+import base64
+import json
 import os
-import signal
 from contextlib import suppress
 from pathlib import Path
+from uuid import uuid4
 
-from core.v1.services.code_change.repository_utils import _inside, _read_limited
+from config.v1.code_change_config import CodeChangeConfig
+from core.v1.services.build.container_process import run_container
+from core.v1.services.build.image_provisioning import _inspect
+from core.v1.services.code_change.repository_utils import _inside
 from core.v1.services.code_change.verification import test_report
 from model.api.v1.code_verification import CodeCheckProfile
 from utils.v1.errors import ConflictError
@@ -17,87 +23,103 @@ from utils.v1.errors import ConflictError
 async def execute_check(
     profile: CodeCheckProfile, worktree: Path, report: Path
 ) -> dict:
-    """Capture outcomes and terminate child processes on timeout or cancellation."""
+    """Return executed results; unavailable isolation never falls back to the host."""
+    image = CodeChangeConfig().AIAE_CODE_CHECK_IMAGE
+    if not image:
+        raise ConflictError(
+            "Provision AIAE_CODE_CHECK_IMAGE before running code checks."
+        )
+    try:
+        image_id = await _inspect(image)
+    except OSError as error:
+        raise ConflictError(
+            "Docker is unavailable for isolated code checks."
+        ) from error
+    if image_id is None:
+        raise ConflictError("The provisioned code-check image is unavailable.")
+    user_id, group_id = os.getuid(), os.getgid()
+    if user_id == 0:
+        raise ConflictError("Run isolated code checks as an unprivileged worker user.")
     report.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if report.exists():
         raise ConflictError("Test evidence path must be unique for this execution.")
-    argv = [token.replace("${REPORT}", str(report)) for token in profile.argv]
-    environment = {
-        key: value
-        for key, value in os.environ.items()
-        if key in {"PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT"}
-    }
-    environment.update(
-        CI="true",
-        NO_COLOR="1",
-        GIT_TERMINAL_PROMPT="0",
-        npm_config_offline="true",
-        PYTHONDONTWRITEBYTECODE="1",
-    )
+    name = "aiae-code-check-" + uuid4().hex
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "--init",
+        "--name",
+        name,
+        "--pull=never",
+        "--network=none",
+        "--read-only",
+        "--memory=2g",
+        "--cpus=1",
+        "--pids-limit=128",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        f"--user={user_id}:{group_id}",
+        f"--tmpfs=/work:rw,exec,nosuid,nodev,uid={user_id},gid={group_id},size=1073741824",
+        f"--tmpfs=/tmp:rw,nosuid,nodev,uid={user_id},gid={group_id},size=268435456",
+        "--mount",
+        f"type=bind,source={worktree.resolve()},target=/project,readonly",
+        "--mount",
+        f"type=bind,source={Path(__file__).with_name('check_sandbox.py').resolve()},target=/check_sandbox.py,readonly",
+        image_id,
+        "python3",
+        "-I",
+        "/check_sandbox.py",
+        base64.b64encode(json.dumps(profile.argv).encode()).decode(),
+    ]
     try:
-        process = await asyncio.create_subprocess_exec(
-            *argv,
-            cwd=worktree,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=environment,
-            start_new_session=True,
-        )
+        docker_code, timed_out, output = await run_container(command, name, 120)
     except OSError as error:
+        docker_code, timed_out, output = 1, False, str(error)
+    result = None
+    if not timed_out and docker_code == 0:
+        for line in output.splitlines():
+            if line.startswith("AIAE_SANDBOX_RESULT="):
+                with suppress(ValueError):
+                    result = json.loads(line.partition("=")[2])
+    if not isinstance(result, dict):
         return {
-            "status": "not_run",
+            "status": "timeout" if timed_out else "not_run",
             "exit_code": None,
             "stdout": "",
-            "stderr": str(error),
-            "argv": argv,
-            "output_truncated": False,
+            "stderr": output[-6000:],
+            "argv": profile.argv,
+            "output_truncated": len(output) > 6000,
+            "sandbox_image_id": image_id,
         }
-    assert process.stdout is not None and process.stderr is not None
-    tasks = [
-        asyncio.create_task(_read_limited(process.stdout, 2_000_000)),
-        asyncio.create_task(_read_limited(process.stderr, 2_000_000)),
-        asyncio.create_task(process.wait()),
-    ]
-    stdout, stderr, status, limited = b"", b"", "failed", False
-    try:
-        stdout, stderr, _ = await asyncio.wait_for(asyncio.gather(*tasks), timeout=120)
-        status = "passed" if process.returncode == 0 else "failed"
-    except TimeoutError:
-        status, stderr = "timeout", b"Project check exceeded 120 seconds."
-    except ConflictError as error:
-        limited = True
-        stderr = str(error).encode()
-    finally:
-        for task in tasks:
-            task.cancel()
-        # Clean up descendants even when their parent has already exited.
-        with suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
-        await process.wait()
-        await asyncio.gather(*tasks, return_exceptions=True)
+    stdout, stdout_limited = result["stdout"]
+    stderr, stderr_limited = result["stderr"]
+    exit_code = result["exit_code"]
     details = {
-        "argv": argv,
-        "status": status,
-        "exit_code": process.returncode,
-        "stdout": bounded_log(stdout),
-        "stderr": bounded_log(stderr),
-        "output_truncated": limited or len(stdout) > 6000 or len(stderr) > 6000,
+        "status": "passed"
+        if exit_code == 0
+        else "not_run"
+        if exit_code is None
+        else "failed",
+        "exit_code": exit_code,
+        "stdout": stdout,
+        "stderr": stderr,
+        "argv": [
+            part.replace("${REPORT}", "/work/report.xml") for part in profile.argv
+        ],
+        "output_truncated": stdout_limited or stderr_limited,
         "kind": profile.kind,
         "profile_argv": profile.argv,
+        "sandbox_image_id": image_id,
     }
     if profile.kind == "test":
         try:
+            encoded = result.get("report")
+            if encoded is not None:
+                report.write_bytes(base64.b64decode(encoded, validate=True))
             if not _inside(report.resolve(), report.parent.resolve()):
                 raise ValueError("Test report escaped its evidence directory.")
             details["test_report"] = test_report(report)
         except Exception as error:
             details.update(status="failed", report_error=str(error)[:1000])
     return details
-
-
-def bounded_log(raw: bytes) -> str:
-    """Keep both command startup and final error messages within the evidence budget."""
-    selected = (
-        raw if len(raw) <= 6000 else raw[:2900] + b"\n[output cropped]\n" + raw[-3000:]
-    )
-    return selected.decode(errors="replace")

@@ -176,7 +176,16 @@ class DeliveryStageService:
                     provider,
                     request,
                     validate,
-                    "Check evidence coverage, correctness and exact schema identities.",
+                    (
+                        "Trace each approved requirement through the architecture "
+                        "nodes and labeled edges. Check trust boundaries, identity, "
+                        "data storage, failure paths and operational controls against "
+                        "the actual evidence. Reject invented runtime AI where none "
+                        "is required, and unsupported provider or security claims."
+                        if stage == "architecture"
+                        else "Check evidence coverage, correctness and exact schema "
+                        "identities."
+                    ),
                     usage,
                     progress,
                     storage,

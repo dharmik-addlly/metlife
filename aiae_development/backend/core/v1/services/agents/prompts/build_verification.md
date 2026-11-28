@@ -94,16 +94,30 @@ Apply only categories relevant to the approved project:
   real response/event barriers; no blocking sleeps as synchronization.
   A browser journey must enter through the UI and assert all requested visible outcomes;
   API checks may supplement it but cannot replace its navigation or display assertions.
+  For keyboard cases, exercise both Tab and Shift+Tab, assert the focused control and
+  its visible focus treatment, and repeat the required navigation after sign-in.
+  Assert the loading indicator while the request is genuinely pending; never guard
+  required assertions with `if locator.is_visible()` or `if os.path.exists(...)`.
   For pending/duplicate-submit controls, hold a real request open at the network boundary,
   assert the pending UI, attempt repeated submission and observe the request count,
   then release/fail that request and verify recovery. Use the browser's provisioned
   routing/event APIs; do not mock the submit handler or the application's state.
+  A synchronous Playwright route callback must return promptly: do not call
+  `Event.wait()` inside it. Use a nonblocking route barrier or async Playwright API
+  so the test can observe the pending state before releasing the response.
 - CLI/library: actual invocation, arguments, inputs, outputs, errors and exit/exception
   behavior. Do not replace the implementation with a test double.
 - State/pipelines: actual persisted outputs, atomicity and rollback where required.
   Prove persistence by retrieval after a genuine restart/reload, not file existence.
 - Security/concurrency: real permission state, specified cryptographic results and
   work factors, overlapping conflicting operations and exact protocol boundaries.
+  If valid email formatting is in scope, include malformed addresses that still
+  contain both @ and a dot; confirm the receiving API rejects them before storage.
+  For credential-bearing requests, send a distinctive invalid secret and assert it
+  is absent from the public error and observable logs. If the approved application
+  persists revocable sessions, test a validly signed token whose session record is
+  missing as well as one whose record is revoked; malformed signatures alone do not
+  exercise session-store authorization.
 - Infrastructure/integrations: the provisioned validation tools and actual boundary
   behavior. Missing external services remain explicit blockers; stubs are not proof
   of real integration behavior.

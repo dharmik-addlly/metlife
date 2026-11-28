@@ -32,9 +32,27 @@ def validate_architecture(
         ids = {n.node_id for n in view.nodes}
         if len(ids) != len(view.nodes):
             invalid("Architecture node IDs must be unique within a view.")
+        if ids & all_ids:
+            invalid("Architecture node IDs must be unique across both views.")
+        if any(
+            not value.strip()
+            for node in view.nodes
+            for value in (
+                node.node_id, node.label, node.responsibility, node.technology
+            )
+        ):
+            invalid("Architecture nodes need meaningful IDs and descriptions.")
+        edge_keys = [
+            (edge.source, edge.target, edge.label, edge.protocol)
+            for edge in view.edges
+        ]
+        if len(edge_keys) != len(set(edge_keys)):
+            invalid("Remove duplicate architecture connections.")
         for edge in view.edges:
             if edge.source not in ids or edge.target not in ids:
                 invalid("Architecture connections must reference existing nodes.")
+            if not edge.label.strip() or not edge.protocol.strip():
+                invalid("Architecture connections need a label and protocol.")
         connected = set()
         pending = [next(iter(ids))]
         while pending:

@@ -342,6 +342,8 @@ async def _draft_verification(
                 current,
                 check_part,
                 repair_checkpoint=path.with_suffix(".repair.json") if path else None,
+                max_attempts=5,
+                max_total_attempts=12,
             )
             suite = suite.model_copy(
                 update={

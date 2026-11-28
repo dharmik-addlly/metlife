@@ -4,6 +4,8 @@ import argparse
 import asyncio
 import json
 import re
+import shutil
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
@@ -27,7 +29,10 @@ from core.v1.services.context.context_package_service import ContextPackageServi
 from core.v1.services.context.source_context_builder import SourceContext, SourceUse
 from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.data_design.evidence import DataDesignEvidence
-from core.v1.services.data_design.generation import DataDesignGenerationService
+from core.v1.services.data_design.generation import (
+    _FOCUSED_REVIEW,
+    DataDesignGenerationService,
+)
 from core.v1.services.data_design.rendering import DataDesignRenderer
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.data_design.specs import SPECS
@@ -70,6 +75,7 @@ async def run(
     output: Path,
     from_stage: str | None = None,
     *,
+    through_stage: str | None = None,
     capture_responses: bool = False,
     runtime_profiles: Path | None = None,
 ) -> None:
@@ -176,7 +182,9 @@ async def run(
                     spec, value, evidence, requirement_ids
                 )
 
-            result, _ = await evaluation.reviewed(request, validate)
+            result, _ = await evaluation.reviewed(
+                request, validate, focus=_FOCUSED_REVIEW.get(spec.step, "")
+            )
             evaluation.add(spec.kind, result.output.model_dump_json(indent=2), "json")
 
     async def architecture() -> None:
@@ -284,8 +292,30 @@ async def run(
         evidence = evaluation.evidence(
             "requirement_baseline", deliverable_inputs("html_prototype")
         )
+        review_feedback = output / "prototype-review-feedback.json"
+        if review_feedback.exists():
+            findings = json.loads(review_feedback.read_text()).get("findings", [])
+            if findings:
+                evidence = replace(
+                    evidence,
+                    prior=evaluation.rows.get("html_prototype"),
+                    review_messages=(
+                        *evidence.review_messages,
+                        AIMessage(
+                            role="user",
+                            text="Resolve these independent local prototype QA "
+                            "findings while retaining approved scope: "
+                            + json.dumps(findings),
+                        ),
+                    ),
+                )
         feedback = output / "prototype-browser.json"
-        if feedback.exists():
+        browser_errors = (
+            json.loads(feedback.read_text()).get("errors", [])
+            if feedback.exists()
+            else []
+        )
+        if browser_errors:
             evidence = replace(
                 evidence,
                 prior=evaluation.rows.get("html_prototype"),
@@ -297,7 +327,7 @@ async def run(
                         "without changing approved scope. Use in-memory navigation. "
                         "Keep simulation clear through concise inline help, not review "
                         "tools or state handlers. Browser errors: "
-                        + json.dumps(json.loads(feedback.read_text())["errors"]),
+                        + json.dumps(browser_errors),
                     ),
                 ),
             )
@@ -316,6 +346,34 @@ async def run(
                 notice="Local evaluation prototype — simulated authentication",
             )
         )
+        browser = await asyncio.to_thread(
+            subprocess.run,
+            [
+                "docker", "run", "--rm", "--network", "none",
+                "-v", f"{Path(__file__).resolve().parent}:/scripts:ro",
+                "-v", f"{output}:/evidence:ro",
+                "-v", f"{output}:/screenshots",
+                "aiae-python-browser:build", "python",
+                "/scripts/prototype_browser_smoke.py",
+                "/evidence/prototype.html",
+                "--screenshots", "/screenshots",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        browser_report = (
+            browser.stdout
+            if browser.stdout.strip().startswith("{")
+            else json.dumps({"passed": False, "errors": [browser.stderr[-1000:]]})
+        )
+        (output / "prototype-browser.json").write_text(browser_report)
+        if browser.returncode:
+            raise ValueError(
+                "Prototype browser smoke failed; inspect prototype-browser.json: "
+                + browser.stderr[-500:]
+            )
 
     async def build() -> None:
         """Execute the isolated build engine and export its actual evidence."""
@@ -347,7 +405,7 @@ async def run(
                 AIAE_BUILD_PROFILES_FILE=runtime_profiles
                 or (
                     Path(__file__).resolve().parents[1]
-                    / "docs/runtime-profiles/python-browser.json"
+                    / "docs/runtime-profiles/react-fastapi.json"
                 ),
                 AIAE_BUILD_TIMEOUT_SECONDS=300,
                 AIAE_BUILD_REPAIRS=3,
@@ -359,7 +417,9 @@ async def run(
         (output / "source.zip").write_bytes(BuildReader.source_zip(bundle))
         (output / "qa.zip").write_bytes(BuildReader.qa_zip(bundle))
         project = output / "project"
-        project.mkdir(exist_ok=True)
+        if project.exists():
+            shutil.rmtree(project)
+        project.mkdir()
         for file in bundle.project.files:
             path = project / file.path
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -442,6 +502,8 @@ async def run(
             active = active or name == from_stage
             if active:
                 await evaluation.stage(name, operation)
+            if name == through_stage:
+                break
     finally:
         await evaluation.aclose()
 
@@ -472,11 +534,34 @@ if __name__ == "__main__":
         type=Path,
         help="Operator-provisioned runtime catalog matching the test brief.",
     )
+    parser.add_argument(
+        "--through-stage",
+        choices=[
+            "data",
+            "architecture",
+            "test_cases",
+            "prototype",
+            "synthetic_data",
+            "planning",
+            "build",
+            "final_tests",
+        ],
+        help="Stop after this stage, preserving earlier artifacts for a later resume.",
+    )
     args = parser.parse_args()
+    stage_order = [
+        "data", "architecture", "test_cases", "prototype", "synthetic_data",
+        "planning", "build", "final_tests",
+    ]
+    if args.from_stage and args.through_stage and stage_order.index(
+        args.through_stage
+    ) < stage_order.index(args.from_stage):
+        parser.error("--through-stage must follow --from-stage")
     asyncio.run(
         run(
             args.output.resolve(),
             args.from_stage,
+            through_stage=args.through_stage,
             capture_responses=args.capture_model_responses,
             runtime_profiles=args.runtime_profiles,
         )

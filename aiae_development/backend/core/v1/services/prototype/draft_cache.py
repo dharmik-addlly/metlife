@@ -37,6 +37,7 @@ async def reviewed_draft(
     storage: ArtifactStorage | None = None,
     *,
     stage: str = "prototype",
+    max_attempts: int = 3,
 ) -> BaseModel:
     """Reuse or produce one structurally and semantically checked model output."""
     identity = json.dumps(
@@ -93,7 +94,7 @@ async def reviewed_draft(
                 )
             except ValidationError, KeyError, ValueError, TypeError:
                 pass
-    for attempt in range(3):
+    for attempt in range(max_attempts):
         result = None
         try:
             result = await provider.generate(current)
@@ -132,7 +133,7 @@ async def reviewed_draft(
                         "rejected_candidates": rejected,
                     },
                 )
-            if attempt == 2:
+            if attempt == max_attempts - 1:
                 raise
             report_progress(
                 progress,

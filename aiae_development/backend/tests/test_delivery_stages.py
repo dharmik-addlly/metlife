@@ -1,7 +1,6 @@
 """Exercise architecture references and actual ER-bound uploaded dataset values."""
 
 import io
-import json
 import unittest
 
 from openpyxl import Workbook
@@ -29,6 +28,7 @@ class DeliveryStageTests(unittest.TestCase):
     def test_multiple_csv_tables_retain_exact_values_and_validate_together(self):
         import csv
         from io import StringIO
+
         from core.v1.services.delivery_stages.importing import parse_datasets
 
         source = dataset()
@@ -53,6 +53,16 @@ class DeliveryStageTests(unittest.TestCase):
             validate_architecture(broken, {"REQ-001"})
         with self.assertRaises(ProviderUnavailableError):
             validate_architecture(architecture(), {"REQ-001", "REQ-002"})
+
+    def test_architecture_coverage_ids_are_unambiguous_across_views(self):
+        broken = architecture()
+        broken.views[1].nodes[0].node_id = "api"
+        with self.assertRaises(ProviderUnavailableError):
+            validate_architecture(broken, {"REQ-001"})
+        broken = architecture()
+        broken.views[0].edges[0].label = " "
+        with self.assertRaises(ProviderUnavailableError):
+            validate_architecture(broken, {"REQ-001"})
 
     def test_auth_and_crud_rows_have_real_keys_and_measured_constraint_results(self):
         report = validate_dataset(dataset(), er_model())

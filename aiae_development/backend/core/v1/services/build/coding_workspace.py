@@ -7,6 +7,7 @@ and remove the complete sandbox on timeout, cancellation or source-integrity fai
 import asyncio
 import hashlib
 import json
+from fnmatch import fnmatchcase
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -15,11 +16,11 @@ from core.v1.services.build.container_process import remove_container, run_conta
 from core.v1.services.build.profile_runner import ProfileBuildRunner
 from core.v1.services.build.schemas import BuildProject
 from core.v1.services.build.validation import files_hash
-from model.api.v1.build_runtime import BuildRuntimeProfile
+from model.api.v1.build_runtime import BuildRuntimeProfile, RuntimeCommand
 
 
 class CodingWorkspace:
-    """Expose only provisioned commands in an isolated per-task environment."""
+    """Expose provisioned checks and allowed diagnostics in one task sandbox."""
 
     def __init__(self, profile: BuildRuntimeProfile, image_id: str, root: Path) -> None:
         """Pin runtime policy and allocate a unique per-task sandbox identity."""
@@ -42,8 +43,12 @@ class CodingWorkspace:
         self.started = self.prepared = False
 
     async def _invoke(
-        self, project: BuildProject, indices: list[int], timeout: float
-    ) -> tuple[int, bool, str, list[dict]]:
+        self,
+        project: BuildProject,
+        indices: list[int],
+        diagnostics: list[RuntimeCommand],
+        timeout: float,
+    ) -> tuple[int, bool, str, list[dict], list[dict]]:
         """Synchronize source and collect configured-command results."""
         source = self.root / "project"
         (source / "coding_harness.py").write_bytes(
@@ -51,7 +56,11 @@ class CodingWorkspace:
         )
         (source / "coding-input.json").write_text(
             json.dumps(
-                {"files": [f.model_dump() for f in project.files], "commands": indices}
+                {
+                    "files": [f.model_dump() for f in project.files],
+                    "commands": indices,
+                    "diagnostics": [command.model_dump() for command in diagnostics],
+                }
             )
         )
         command = [
@@ -70,8 +79,22 @@ class CodingWorkspace:
         except BaseException:
             await self.close()
             raise
-        records = []
+        records, diagnostic_records = [], []
         for line in log.splitlines():
+            if line.startswith("AIAE_CODING_DIAGNOSTIC="):
+                try:
+                    record = json.loads(line.partition("=")[2])
+                    if (
+                        not isinstance(record, dict)
+                        or len(diagnostic_records) >= len(diagnostics)
+                        or record.get("offset") != len(diagnostic_records)
+                        or type(record.get("exit_code")) is not int
+                    ):
+                        raise ValueError("Unexpected diagnostic record")
+                    diagnostic_records.append(record)
+                except ValueError:
+                    return 1, expired, log + "\nInvalid diagnostic evidence.", [], []
+                continue
             if not line.startswith("AIAE_CODING_COMMAND="):
                 continue
             try:
@@ -85,19 +108,27 @@ class CodingWorkspace:
                     raise ValueError("Unexpected command record")
                 records.append(record)
             except ValueError:
-                return 1, expired, log + "\nInvalid command evidence.", []
+                return 1, expired, log + "\nInvalid command evidence.", [], []
         if not code and (
             [r["index"] for r in records] != indices
             or any(r["exit_code"] for r in records)
+            or len(diagnostic_records) != len(diagnostics)
+            or any(r["exit_code"] for r in diagnostic_records)
         ):
             code = 1
-        return code, expired, log, records
+        return code, expired, log, records, diagnostic_records
 
     async def execute(
-        self, project: BuildProject, indices: list[int], timeout: float
+        self,
+        project: BuildProject,
+        indices: list[int],
+        timeout: float,
+        *,
+        diagnostics: list[RuntimeCommand] | None = None,
     ) -> dict:
         """Reuse dependencies and detach setup networking before checks."""
-        if not indices or len(indices) != len(set(indices)):
+        diagnostics = diagnostics or []
+        if (not indices and not diagnostics) or len(indices) != len(set(indices)):
             raise ValueError("Choose distinct provisioned command indices.")
         if any(
             i < 0
@@ -106,8 +137,23 @@ class CodingWorkspace:
             for i in indices
         ):
             raise ValueError("Coding commands must be provisioned developer commands.")
+        if diagnostics and (
+            len(diagnostics) > 4
+            or not self.profile.allow_project_commands
+            or any(
+                command.stage in {"setup", "install", "acceptance"}
+                or not any(
+                    fnmatchcase(command.argv[0], pattern)
+                    for pattern in self.profile.allowed_executables
+                )
+                for command in diagnostics
+            )
+        ):
+            raise ValueError(
+                "Diagnostic command is outside the provisioned tool policy."
+            )
         start = perf_counter()
-        records, log, code, expired = [], "", 0, False
+        records, diagnostic_records, log, code, expired = [], [], "", 0, False
 
         def remaining() -> float:
             """Apply one deadline to startup, setup, networking and commands."""
@@ -141,8 +187,8 @@ class CodingWorkspace:
         )
         if not code and not expired and not self.prepared:
             if setup:
-                code, expired, output, prepared = await self._invoke(
-                    project, setup, remaining()
+                code, expired, output, prepared, _ = await self._invoke(
+                    project, setup, [], remaining()
                 )
                 records.extend(prepared)
                 log += output
@@ -157,9 +203,9 @@ class CodingWorkspace:
                     log += output
                 self.prepared = code == 0 and not expired
         selected = [i for i in indices if i not in setup]
-        if not code and not expired and selected:
-            code, expired, output, checked = await self._invoke(
-                project, selected, remaining()
+        if not code and not expired and (selected or diagnostics):
+            code, expired, output, checked, diagnostic_records = await self._invoke(
+                project, selected, diagnostics, remaining()
             )
             records.extend(checked)
             log += output
@@ -167,17 +213,17 @@ class CodingWorkspace:
         (self.root / f"command-{self.counter}.log").write_text(log)
         if (
             expired
-            or not records
+            or not (records or diagnostic_records)
             or any(
                 text in log
                 for text in (
                     "Command-side edits rejected",
                     "Execution output exceeded",
                     "Invalid command evidence",
+                    "Invalid diagnostic evidence",
                 )
             )
-            or code
-            and not self.prepared
+            or (code and not self.prepared)
         ):
             await self.close()
         return {
@@ -185,6 +231,7 @@ class CodingWorkspace:
             "exit_code": code,
             "timed_out": expired,
             "commands": records,
+            "diagnostics": diagnostic_records,
             "output": log[-12000:],
             "output_truncated": len(log) > 12000,
             "output_sha256": hashlib.sha256(log.encode()).hexdigest(),

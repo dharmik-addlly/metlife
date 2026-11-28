@@ -19,5 +19,9 @@ class CodeChangeConfig(BaseSettingsWrapper):
     AIAE_CODE_REPOSITORIES: dict[str, list[str]] = {}
     AIAE_CODE_PILOT_ENABLED: bool = False
     AIAE_CODE_CHECKS_ENABLED: bool = False
+    AIAE_CODE_CHECK_IMAGE: str = Field(
+        default="", pattern=r"^(?:$|[A-Za-z0-9][A-Za-z0-9._:/@-]{0,299})$"
+    )
     AIAE_CODE_CONTEXT_ROUNDS: int = Field(default=4, ge=2, le=8)
+    AIAE_CODE_MAX_PATCH_ATTEMPTS: int = Field(default=8, ge=1, le=20)
     AIAE_CODE_CHECK_PROFILES: dict[str, CodeCheckProfile] = {}

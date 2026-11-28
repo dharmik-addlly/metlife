@@ -41,6 +41,72 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
 
+class CodingBudgetExhausted(ConflictError):
+    """A resumable coding window ended before the agent finished."""
+
+
+def inspection_streak(session: CodingSession, source_sha256: str | None) -> int:
+    """Count consecutive source inspections without an edit or executable check."""
+    count = 0
+    for observation in reversed(session.observations):
+        if observation.source_sha256 != source_sha256:
+            break
+        result = json.loads(observation.observations_json)
+        if result.get("draft") or result.get("patch") or result.get("execution"):
+            break
+        if not (
+            result.get("reads")
+            or result.get("searches")
+            or result.get("inspection_rejected")
+        ):
+            break
+        count += 1
+    return count
+
+
+async def continue_coding(
+    run: Callable[[], Awaitable[BuildProject]],
+    journal_path: Path,
+    settings: BuildConfig,
+    report: Callable[[int], None],
+) -> BuildProject:
+    """Renew a progressing task's bounded window using its saved source and journal."""
+    total_turns = settings.AIAE_BUILD_AGENT_TURNS * settings.AIAE_BUILD_AGENT_WINDOWS
+    for window in range(settings.AIAE_BUILD_AGENT_WINDOWS):
+        before = (
+            len(
+                CodingSession.model_validate_json(journal_path.read_text()).observations
+            )
+            if journal_path.exists()
+            else 0
+        )
+        if before >= total_turns:
+            raise CodingBudgetExhausted(
+                "Coding tool budget exhausted; source and observations "
+                "retained for review."
+            )
+        try:
+            return await run()
+        except CodingBudgetExhausted, TimeoutError:
+            after = (
+                len(
+                    CodingSession.model_validate_json(
+                        journal_path.read_text()
+                    ).observations
+                )
+                if journal_path.exists()
+                else 0
+            )
+            if (
+                window + 1 >= settings.AIAE_BUILD_AGENT_WINDOWS
+                or after <= before
+                or after >= total_turns
+            ):
+                raise
+            report(after)
+    raise AssertionError("Coding window loop ended without a result")
+
+
 async def code_with_tools(
     provider: AIProvider,
     request: AIRequest,
@@ -79,7 +145,7 @@ async def code_with_tools(
         system_instruction=request.system_instruction
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
-        prompt_version=request.prompt_version + "-tools-v1",
+        prompt_version=request.prompt_version + "-tools-v2",
     )
     catalog = [
         {"index": i, **c.model_dump()}
@@ -93,10 +159,16 @@ async def code_with_tools(
     }
     deadline = perf_counter() + settings.AIAE_BUILD_AGENT_SECONDS
     executor_sha = executor_identity()
-    turn_end = len(session.observations) + settings.AIAE_BUILD_AGENT_TURNS
+    turn_end = min(
+        len(session.observations) + settings.AIAE_BUILD_AGENT_TURNS,
+        settings.AIAE_BUILD_AGENT_TURNS * settings.AIAE_BUILD_AGENT_WINDOWS,
+    )
     async with asyncio.timeout(settings.AIAE_BUILD_AGENT_SECONDS):
         for sequence in range(len(session.observations), turn_end):
             started = perf_counter()
+            streak = inspection_streak(
+                session, files_hash(project.files) if project else None
+            )
             recent = []
             used = 0
             for observation in reversed(session.observations):
@@ -118,6 +190,13 @@ async def code_with_tools(
                 "required_finish_commands": sorted(required_commands),
                 "turns_remaining": turn_end - sequence,
             }
+            if streak >= 6:
+                context["inspection_guidance"] = (
+                    f"{streak} consecutive inspections of unchanged source. "
+                    "Use the evidence already gathered to patch or run a targeted "
+                    "check. Pure inspection is limited to 12 consecutive turns; "
+                    "batch any essential remaining reads now."
+                )
             current = replace(
                 request,
                 messages=(
@@ -132,6 +211,18 @@ async def code_with_tools(
                 raise ConflictError("Coding agent blocked: " + turn.rationale)
             observed: dict = {}
             try:
+                if (
+                    streak >= 12
+                    and (turn.reads or turn.searches)
+                    and not (
+                        turn.draft or turn.patch or turn.commands or turn.diagnostics
+                    )
+                ):
+                    observed["inspection_rejected"] = True
+                    raise ValueError(
+                        "Repeated inspection of unchanged source is exhausted; "
+                        "patch, run a targeted check, or explain a concrete blocker."
+                    )
                 if turn.draft is not None:
                     if project is not None:
                         raise ValueError(
@@ -158,7 +249,7 @@ async def code_with_tools(
                     project = candidate
                     commit(project, None)
                     observed["patch"] = "saved"
-                if turn.reads or turn.searches or turn.commands:
+                if turn.reads or turn.searches or turn.commands or turn.diagnostics:
                     if project is None:
                         raise ValueError(
                             "No source exists yet; create the first draft."
@@ -167,17 +258,24 @@ async def code_with_tools(
                     observed["searches"] = [
                         search_source(project, s) for s in turn.searches
                     ]
-                if turn.commands:
+                if turn.commands or turn.diagnostics:
                     project = await normalize(project)
                     commit(project, None)
-                    observed["execution"] = await workspace.execute(
-                        project,
-                        turn.commands,
-                        min(
-                            settings.AIAE_BUILD_TIMEOUT_SECONDS,
-                            max(0.01, deadline - perf_counter()),
-                        ),
+                    timeout = min(
+                        settings.AIAE_BUILD_TIMEOUT_SECONDS,
+                        max(0.01, deadline - perf_counter()),
                     )
+                    if turn.diagnostics:
+                        observed["execution"] = await workspace.execute(
+                            project,
+                            turn.commands,
+                            timeout,
+                            diagnostics=turn.diagnostics,
+                        )
+                    else:
+                        observed["execution"] = await workspace.execute(
+                            project, turn.commands, timeout
+                        )
                 if turn.decision == "finish":
                     if project is None:
                         raise ValueError("No implemented source to finish.")
@@ -226,12 +324,17 @@ async def code_with_tools(
                 "reads": [read.model_dump() for read in turn.reads],
                 "searches": [search.model_dump() for search in turn.searches],
                 "commands": turn.commands,
+                "diagnostics": [command.model_dump() for command in turn.diagnostics],
                 "tool_error": observed.get("tool_error"),
                 "exit_code": execution.get("exit_code"),
                 "timed_out": execution.get("timed_out"),
                 "results": [
                     (command["index"], command["exit_code"])
                     for command in execution.get("commands", [])
+                ],
+                "diagnostic_results": [
+                    (command["offset"], command["exit_code"])
+                    for command in execution.get("diagnostics", [])
                 ],
             }
             result = CodingObservation(
@@ -266,6 +369,6 @@ async def code_with_tools(
                 raise ConflictError(
                     "Coding agent repeated an unchanged action without progress."
                 )
-    raise ConflictError(
+    raise CodingBudgetExhausted(
         "Coding tool budget exhausted; source and observations retained for review."
     )

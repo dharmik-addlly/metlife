@@ -107,7 +107,13 @@ async def draft_prototype(
     )
     usage: list[AIResult] = []
 
-    async def generate(current: AIRequest, check: Callable, focus: str) -> BaseModel:
+    async def generate(
+        current: AIRequest,
+        check: Callable,
+        focus: str,
+        *,
+        max_attempts: int = 3,
+    ) -> BaseModel:
         """Reuse one reviewed draft or generate and validate its replacement."""
         return await reviewed_draft(
             provider,
@@ -119,6 +125,7 @@ async def draft_prototype(
             usage,
             progress,
             storage,
+            max_attempts=max_attempts,
         )
 
     report_progress(
@@ -175,7 +182,11 @@ async def draft_prototype(
             "Trace handlers for undefined variables and state loss. Check required "
             "action gates, cancellation, dialog hiding/focus, injection-safe user "
             "text and mobile fit. Reject fake business results, invented scope "
-            "and metadata clutter. Inspection banners do not prove functionality.",
+            "and metadata clutter. Reject controls that exist only to trigger a "
+            "simulated failure, and claims that the in-memory preview really uses "
+            "backend hashing, tokens, APIs or storage. Inspection banners do not "
+            "prove functionality.",
+            max_attempts=5,
         )
         assert isinstance(application, PrototypeApplication)
     identities = [

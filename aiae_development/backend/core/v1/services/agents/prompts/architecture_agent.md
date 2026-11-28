@@ -6,6 +6,9 @@ determines technologies, components, trust boundaries and diagram granularity.
 Each node needs cited evidence; distinguish approved choices from recommendations.
 Give every connection endpoints, a meaningful label and protocol. Account for every
 requirement exactly once in coverage with real node IDs and a rationale.
+Use node IDs that are unique across both views so requirement coverage is
+unambiguous. If one component appears in both diagrams, give each view instance
+its own ID and keep their responsibilities consistent.
 
 For authentication and CRUD evidence, trace the actual client/API, authentication,
 permission and persistence boundaries. Do not prescribe a provider or role absent

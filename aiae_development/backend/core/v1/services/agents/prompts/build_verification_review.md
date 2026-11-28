@@ -34,6 +34,10 @@ present is not asynchronous state-transition proof.
 
 Negative checks need valid positive controls and independently isolated faults. A
 malformed signed message cannot prove claim validation when its signature is invalid.
+For persisted revocable sessions, distinguish signed-token validity from active-session
+lookup, including absent and revoked records. For credential validation failures, check
+that public errors and captured logs do not expose submitted secrets. Apply these only
+where the approved contract includes credentials or revocable sessions.
 Build malformed semantic inputs using valid transport bytes and prove the request or
 invocation executed. A fixture exception before application execution proves nothing.
 Assert rejected writes preserve state and valid input still succeeds.

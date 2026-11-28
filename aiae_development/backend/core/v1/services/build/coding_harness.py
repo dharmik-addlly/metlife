@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 from contextlib import suppress
+from fnmatch import fnmatchcase
 from pathlib import Path
 from time import perf_counter, time_ns
 
@@ -109,8 +110,23 @@ def main() -> None:
         for f in payload["files"]
     }
     code = 0
-    for index in payload["commands"]:
-        command = profile["commands"][index]
+    actions = [
+        ("command", index, profile["commands"][index]) for index in payload["commands"]
+    ]
+    for offset, command in enumerate(payload.get("diagnostics", [])):
+        if (
+            not profile.get("allow_project_commands")
+            or command["stage"] in {"setup", "install", "acceptance"}
+            or not any(
+                fnmatchcase(command["argv"][0], pattern)
+                for pattern in profile.get("allowed_executables", [])
+            )
+        ):
+            raise RuntimeError(
+                "Diagnostic command is outside the provisioned tool policy"
+            )
+        actions.append(("diagnostic", offset, command))
+    for kind, index, command in actions:
         if command["stage"] == "acceptance":
             raise RuntimeError("Acceptance commands belong to independent verification")
         argv = command["argv"]
@@ -133,10 +149,10 @@ def main() -> None:
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
         print(
-            "AIAE_CODING_COMMAND="
+            ("AIAE_CODING_COMMAND=" if kind == "command" else "AIAE_CODING_DIAGNOSTIC=")
             + json.dumps(
                 {
-                    "index": index,
+                    "index" if kind == "command" else "offset": index,
                     "stage": command["stage"],
                     "exit_code": code,
                     "latency_ms": int((perf_counter() - start) * 1000),

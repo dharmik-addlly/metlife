@@ -4,6 +4,8 @@ FastAPI backend scaffold using PostgreSQL, SQLAlchemy's async engine, and the
 `asyncpg` driver. Dependencies are managed with `uv`; `uv.lock` records the
 resolved versions.
 
+For frontend developers, use the [backend setup and frontend integration guide](docs/frontend-integration-guide.md). It documents the current lifecycle order, registered APIs, command fields, event handling and known integration gaps; some historical sections below describe older workflow behavior.
+
 ## Run Locally
 
 Prerequisites:
@@ -248,6 +250,12 @@ generation seconds and progress milestones. These are measurements of that run,
 not a latency percentile or a business-accuracy score.
 Failed smoke tests write `generation-failure-report.json`; include failed attempts
 when assessing end-to-end latency rather than reporting only a cached retry.
+To check a saved local preview in real Chromium at desktop and mobile widths, run
+`docker run --rm --network none -v "$PWD/scripts:/scripts:ro" -v
+"$(realpath OUTPUT_DIR):/evidence:ro" aiae-python-browser:build python
+/scripts/prototype_browser_smoke.py /evidence/index.html`. The JSON result records
+JavaScript errors, page overflow and navigation outcomes. A guarded screen still
+needs a signed-in journey test; this smoke check does not prove business behavior.
 This tool does not record approvals or change project stages. Run browser checks on a
 connected export with `node ../../scripts/check_connected_prototype.cjs OUTPUT_DIR`
 using an existing Playwright installation (`PLAYWRIGHT_MODULE` may point to it) and

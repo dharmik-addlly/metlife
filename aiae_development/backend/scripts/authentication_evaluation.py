@@ -245,6 +245,8 @@ class Evaluation:
         request: AIRequest,
         validator: Callable[[BaseModel], object],
         generator: Callable[[AIRequest], Awaitable[AIResult]] | None = None,
+        *,
+        focus: str = "",
     ) -> tuple[AIResult, object]:
         """Retain bounded integrity/reviewer failures as real repair evidence."""
         original = request
@@ -252,7 +254,7 @@ class Evaluation:
             result = await (generator(request) if generator else self.generate(request))
             try:
                 rendered = validator(result.output)
-                await review_artifact(self, original, result.output)
+                await review_artifact(self, original, result.output, focus=focus)
                 return result, rendered
             except Exception as error:
                 detail = getattr(error, "detail", str(error))

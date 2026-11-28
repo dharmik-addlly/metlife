@@ -52,6 +52,10 @@ worker-only setup instructions and an unchanged requested UI redesign remain mat
 findings when present; do not dismiss them as optional style preferences.
 
 Apply relevant quality checks without inventing requirements:
+- Repository structure: trace imports from the actual entry point and test files.
+  Reject duplicate parallel implementations, unused API/DTO/service modules and
+  superseded connection helpers left after a repair; they confuse maintenance and
+  can conceal which path the tests exercise.
 - UI: required navigation/states, real event handlers, input labels, keyboard access,
   target viewport behavior and safe rendering of untrusted data.
 - CLI/library/worker: specified arguments/events, outputs, status/error contracts,
@@ -61,6 +65,11 @@ Apply relevant quality checks without inventing requirements:
 - Security: approved permissions, safe query/output APIs, secret handling and strict
   protocol/encoding boundaries. When authentication is required, review account
   enumeration, credential storage, signature/claim validation and expiry boundaries.
+  Where valid email format is required, challenge superficial punctuation-only checks
+  with malformed domain labels and repeated separators.
+  Check that validation responses and observable logs do not echo submitted secrets.
+  If sessions are persisted and revocable, a valid signature is insufficient when
+  the corresponding active session record is absent or revoked.
 - Infrastructure/integrations: compatible configuration, dependency assumptions and
   actual tool/service evidence. Unavailable provisioning is a blocker, not a source
   workaround or a claim of successful execution.

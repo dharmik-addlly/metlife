@@ -189,6 +189,7 @@ class NativeBuildContainerTests(unittest.IsolatedAsyncioTestCase):
                     AIAE_BUILD_VERIFICATION_PROBES=0,
                     AIAE_BUILD_ROOT=Path(directory),
                     AIAE_BUILD_PROFILES=[profile],
+                    AIAE_BUILD_PROFILES_FILE=None,
                     AIAE_BUILD_AGENT_ENABLED=False,
                     AIAE_BUILD_REPAIRS=1,
                 ),

@@ -292,9 +292,13 @@ install commands selected by the agent. Dependency networking follows the runtim
 policy and is detached after initial setup. Arbitrary host commands and protected
 acceptance implementation are not available to this agent.
 
-`AIAE_BUILD_AGENT_TURNS` and `AIAE_BUILD_AGENT_SECONDS` bound work. Accepted source and
-tool observations are checkpointed after each action; model-written memory and recent
-observations resume from the task journal. Repeated unchanged actions stop early.
+`AIAE_BUILD_AGENT_TURNS` and `AIAE_BUILD_AGENT_SECONDS` bound each coding window.
+`AIAE_BUILD_AGENT_WINDOWS` (default 3) renews a window automatically when it saved
+new observations. The total turn ceiling persists across retries of the same coding
+attempt; a window without progress stops instead. Accepted source and tool
+observations are checkpointed after each action, and changing these limits does not
+change the task checkpoint identity. Model-written memory and recent observations
+resume from the task journal. Repeated unchanged actions stop early.
 `finish` requires real successful developer-command observations on the current source,
 not a model's assertion. This is preflight feedback, not an acceptance pass: the full
 native checks, independent review, controlled-fault gate and existing task PR/approval
@@ -325,6 +329,14 @@ The coding loop requires every configured developer lint/type/build/test command
 pass against the current source hash before finishing. Targeted checks remain useful
 while repairing, but a source edit invalidates older check results. Independent
 acceptance, code review and task delivery still run after that gate.
+
+For runtime profiles that explicitly allow project commands, the coding agent can
+also choose up to four diagnostic commands per turn from the operator's allowed
+executables. These run inside the same isolated workspace after setup, with networking
+detached. A failed diagnostic returns its exit status and output to the next turn;
+ordinary failures retain the prepared workspace for repair. Diagnostics cannot run
+setup, install or acceptance commands and do not count toward the required finish
+checks.
 
 Each coding observation retains the model rationale, model latency, complete turn
 latency, exact source hash and actual command outcomes. Repeating the same action on

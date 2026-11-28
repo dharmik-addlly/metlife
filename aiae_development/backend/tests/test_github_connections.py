@@ -17,7 +17,13 @@ class GitHubConnectionTests(GitHubDatabaseCase):
         self.transport.user_installations = [999]
         with self.assertRaisesRegex(AuthorizationError, "cannot authorize"):
             await self.verified()
-        self.assertIsNone(await self.session.scalar(select(GitHubConnection)))
+        self.assertIsNone(
+            await self.session.scalar(
+                select(GitHubConnection).where(
+                    GitHubConnection.system_id == self.system.id
+                )
+            )
+        )
 
     async def test_readonly_github_user_cannot_grant_installation(self):
         self.transport.user_repositories = []

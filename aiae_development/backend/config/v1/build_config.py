@@ -18,6 +18,7 @@ class BuildConfig(BaseSettingsWrapper):
     AIAE_BUILD_AGENT_ENABLED: bool = True
     AIAE_BUILD_AGENT_TURNS: int = Field(default=16, ge=2, le=64)
     AIAE_BUILD_AGENT_SECONDS: int = Field(default=600, ge=30, le=1800)
+    AIAE_BUILD_AGENT_WINDOWS: int = Field(default=3, ge=1, le=8)
     AIAE_BUILD_BUILTIN_RUNTIME_ENABLED: bool = False
     AIAE_BUILD_ROOT: Path = Path(__file__).resolve().parents[2] / ".data/builds"
     AIAE_BUILD_IMAGE: str = "python:3.14-slim"

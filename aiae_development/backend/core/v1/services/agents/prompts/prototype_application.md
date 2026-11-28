@@ -22,13 +22,18 @@ Support complete Unicode user input. In-memory simulation needs no imitation
 cryptography or hashing labels. Do not pass arbitrary text directly to btoa/atob or
 depend on secure-context-only APIs: this preview runs in an opaque-origin iframe.
 Every pending operation must release its disabled state if its callback fails.
+Do not put a "simulate failure" switch, mock API control, test badge or claim of
+real hashing, token security or persistence in the product UI. Exercise failure
+states through the host inspection route or a task-relevant user journey instead.
 
 ## Structure and state
 
 Include exactly one literal data-screen-id="SCR-..." content element for every planned
 view; inactive views use hidden. All navigation uses native buttons or anchors with
 href="#", literal data-screen-target and working addEventListener handlers. Use no
-inline event attributes. One navigation/validation handler owns each gated transition.
+inline event attributes. Never put data-screen-target on a form or container; the
+submit button carries the target, while the form handles validation. One
+navigation/validation handler owns each gated transition.
 Keep one authoritative in-memory state model, with separate draft records for
 independent forms/entities when required; never let one view overwrite another draft. Preserve input across view changes, dialogs and review
 probes. Render user input using textContent or safe escaping. Never execute user text.
@@ -42,7 +47,10 @@ Those APIs can throw SecurityError in this environment and break otherwise valid
 Every primary action implements its evidenced outcome. Validate only confirmed rules
 and only the action they govern: required Finish fields do not automatically prevent
 browsing drafts. Put field errors beside the field, preserve valid input and announce
-outcomes accessibly. Recompute action availability after edits/removals. Check lexical
+outcomes accessibly. Clear old feedback before an operation; after success, reset only
+the form fields and errors. Do not hide or overwrite the success message while resetting
+the form, closing a dialog, or rerendering a list. Recompute action availability after
+edits/removals. Check lexical
 scope of every handler; a variable inside render is unavailable to sibling listeners.
 No alert(), confirm(), prompt(), placeholder no-ops or fake successful business writes.
 Forms preventDefault and implement the permitted in-memory behavior.

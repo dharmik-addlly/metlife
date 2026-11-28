@@ -15,6 +15,38 @@ from utils.v1.enum import ArtifactClassification
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_review_budget_can_be_extended_for_complex_obligations(self):
+        from core.v1.services.agents.runtime.contracts import AIRequest
+        from core.v1.services.prototype.draft_cache import reviewed_draft
+        from core.v1.services.prototype.schemas import PrototypePlan
+        from core.v1.services.prototype.validation import validate_plan
+        from utils.v1.errors import ProviderUnavailableError
+
+        broken = prototype_plan()
+        broken.coverage[0].screen_ids = []
+        provider = LifecycleProvider([_agent_result(broken, str(i)) for i in range(5)])
+        request = AIRequest(
+            system_instruction="Prototype fixture",
+            messages=(),
+            sources=(),
+            response_schema=PrototypePlan,
+            model="fixture",
+            prompt_version="fixture",
+            max_output_tokens=None,
+            thinking_level="low",
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            await reviewed_draft(
+                provider,
+                request,
+                lambda value: validate_plan(value, {"REQ-001"}),
+                "coverage",
+                [],
+                None,
+                max_attempts=5,
+            )
+        self.assertEqual(len(provider.requests), 5)
+
     async def test_exhausted_draft_resumes_with_last_rejected_candidate_and_feedback(
         self,
     ):

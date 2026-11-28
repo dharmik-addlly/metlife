@@ -171,6 +171,66 @@ class CodingWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await workspace.close()
 
+    async def test_dynamic_diagnostic_runs_under_the_provisioned_policy(self):
+        profile = coding_profile()
+        profile.allow_project_commands = True
+        profile.allowed_executables = ["python3"]
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            diagnostic = RuntimeCommand(
+                stage="lint",
+                argv=["python3", "-c", "from sample import value; assert value()==7"],
+            )
+            try:
+                result = await workspace.execute(
+                    coding_project(), [], 30, diagnostics=[diagnostic]
+                )
+                self.assertEqual(result["exit_code"], 0, result)
+                self.assertEqual(result["diagnostics"][0]["offset"], 0)
+                self.assertEqual(result["diagnostics"][0]["exit_code"], 0)
+                self.assertTrue(workspace.started)
+                failed = await workspace.execute(
+                    coding_project(),
+                    [],
+                    30,
+                    diagnostics=[
+                        RuntimeCommand(
+                            stage="test", argv=["python3", "-c", "raise SystemExit(7)"]
+                        )
+                    ],
+                )
+                self.assertEqual(failed["exit_code"], 7)
+                self.assertTrue(workspace.started)
+                reused = await workspace.execute(
+                    coding_project(), [], 30, diagnostics=[diagnostic]
+                )
+                self.assertEqual(reused["exit_code"], 0)
+                self.assertTrue(workspace.prepared)
+                with self.assertRaisesRegex(ValueError, "provisioned tool policy"):
+                    await workspace.execute(
+                        coding_project(), [], 30, diagnostics=[diagnostic] * 5
+                    )
+                with self.assertRaisesRegex(ValueError, "provisioned tool policy"):
+                    await workspace.execute(
+                        coding_project(),
+                        [],
+                        30,
+                        diagnostics=[
+                            RuntimeCommand(stage="lint", argv=["/bin/sh", "-c", "true"])
+                        ],
+                    )
+                with self.assertRaisesRegex(ValueError, "provisioned tool policy"):
+                    await workspace.execute(
+                        coding_project(),
+                        [],
+                        30,
+                        diagnostics=[
+                            RuntimeCommand(stage="acceptance", argv=["python3", "-V"])
+                        ],
+                    )
+            finally:
+                await workspace.close()
+
     async def test_command_side_source_edit_is_rejected_and_container_removed(self):
         profile = coding_profile()
         profile.commands[1].argv = [

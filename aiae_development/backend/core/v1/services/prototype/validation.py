@@ -306,8 +306,10 @@ class PreviewDocument(HTMLParser):
         if value := values.get("data-screen-target"):
             if tag not in {"button", "a"} or (tag == "a" and not values.get("href")):
                 invalid(
-                    "Navigation must use native buttons or anchors with href='#' "
-                    "so it is keyboard-operable; do not use bare links or divs."
+                    f"data-screen-target={value!r} is on <{tag}>. Remove that "
+                    "attribute from forms and other containers; put it only on "
+                    "a native button or anchor with href='#' and a working "
+                    "keyboard-operable handler."
                 )
             self.targets.add(value)
 

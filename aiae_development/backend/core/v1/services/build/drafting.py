@@ -6,6 +6,7 @@ generated first and frozen; only application source changes during bounded repai
 
 import hashlib
 from dataclasses import replace
+from pathlib import Path
 from time import perf_counter
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -14,6 +15,7 @@ from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
+    AIRequest,
     AIResult,
     AISource,
 )
@@ -23,7 +25,7 @@ from core.v1.services.build.checkpoint import (
     recover_checkpoint,
     save_snapshot,
 )
-from core.v1.services.build.coding_agent import code_with_tools
+from core.v1.services.build.coding_agent import code_with_tools, continue_coding
 from core.v1.services.build.coding_workspace import CodingWorkspace
 from core.v1.services.build.diagnosis import diagnose_failure, source_gate_failure
 from core.v1.services.build.editing import ProjectRepair, apply_repair, repair_project
@@ -345,8 +347,6 @@ async def draft_build(
         + load_agent_prompt(AgentPromptName.BUILD_SENSITIVITY)
         + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS)
         + str(settings.AIAE_BUILD_AGENT_ENABLED)
-        + str(settings.AIAE_BUILD_AGENT_TURNS)
-        + str(settings.AIAE_BUILD_AGENT_SECONDS)
         + executor_identity(),
     )
     resume_path = verification_checkpoint(
@@ -367,6 +367,33 @@ async def draft_build(
             image_id,
         )
     recovered_state = recover_checkpoint(resume_path, previous_executor_path)
+    if recovered_state is None:
+        # Migrate checkpoints written before execution budgets were removed from
+        # the identity. The old default also covers a run whose limits changed.
+        for turns, seconds in (
+            (settings.AIAE_BUILD_AGENT_TURNS, settings.AIAE_BUILD_AGENT_SECONDS),
+            (16, 600),
+        ):
+            legacy_request = replace(
+                resume_request,
+                system_instruction=resume_request.system_instruction.removesuffix(
+                    executor_identity()
+                )
+                + str(turns)
+                + str(seconds)
+                + executor_identity(),
+            )
+            legacy_path = verification_checkpoint(
+                legacy_request,
+                profile,
+                settings.AIAE_BUILD_ROOT / "resume",
+                image_id,
+            )
+            if legacy_path.is_file():
+                recovered_state = recover_checkpoint(legacy_path, None)
+                save_snapshot(resume_path, recovered_state)
+                legacy_path.unlink()
+                break
     reusable_check = (
         previous.checks[-1]
         if previous
@@ -512,31 +539,53 @@ async def draft_build(
                     save()
 
                 if coding_workspace is not None:
-                    state.project = await code_with_tools(
-                        provider,
-                        replace(
-                            current,
-                            messages=base_messages
-                            + (
-                                (AIMessage(role="user", text=state.feedback),)
-                                if state.feedback
-                                else ()
+                    journal = workspace / f"coding-session-{state.attempt}.json"
+                    total_turns = (
+                        settings.AIAE_BUILD_AGENT_TURNS
+                        * settings.AIAE_BUILD_AGENT_WINDOWS
+                    )
+
+                    async def coding_window(
+                        current: AIRequest = current,
+                        base_messages: tuple[AIMessage, ...] = base_messages,
+                        journal: Path = journal,
+                    ) -> BuildProject:
+                        """Resume this attempt with its frozen prompt and journal."""
+                        return await code_with_tools(
+                            provider,
+                            replace(
+                                current,
+                                messages=base_messages
+                                + (
+                                    (AIMessage(role="user", text=state.feedback),)
+                                    if state.feedback
+                                    else ()
+                                ),
                             ),
-                        ),
-                        state.project,
-                        profile,
-                        coding_workspace,
+                            state.project,
+                            profile,
+                            coding_workspace,
+                            settings,
+                            journal,
+                            canonicalize,
+                            validate,
+                            retain_tool_source,
+                            allowed_tasks={
+                                task.task_id: set(task.requirement_ids)
+                                for task in plan.plan.tasks
+                            },
+                            protected_paths=frozenset(file.path for file in seeds)
+                            | {"prototype.html"},
+                        )
+
+                    state.project = await continue_coding(
+                        coding_window,
+                        journal,
                         settings,
-                        workspace / f"coding-session-{state.attempt}.json",
-                        canonicalize,
-                        validate,
-                        retain_tool_source,
-                        allowed_tasks={
-                            task.task_id: set(task.requirement_ids)
-                            for task in plan.plan.tasks
-                        },
-                        protected_paths=frozenset(file.path for file in seeds)
-                        | {"prototype.html"},
+                        lambda used, total_turns=total_turns: report(
+                            "coding_tools",
+                            f"Resuming saved code ({used}/{total_turns} turns)",
+                        ),
                     )
                 else:
                     state.project = (

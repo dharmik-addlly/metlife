@@ -40,7 +40,9 @@ class GitHubWebhookTests(GitHubDatabaseCase):
 
     async def test_access_change_invalidates_without_expanding_repository_grant(self):
         await self.connected()
-        value = await self.session.scalar(select(GitHubConnection))
+        value = await self.session.scalar(
+            select(GitHubConnection).where(GitHubConnection.system_id == self.system.id)
+        )
         revision = value.access_revision
         await self.deliver(
             {
@@ -70,7 +72,9 @@ class GitHubWebhookTests(GitHubDatabaseCase):
         self.assertFalse(
             (await self.deliver(payload, identifier=identifier))["duplicate"]
         )
-        value = await self.session.scalar(select(GitHubConnection))
+        value = await self.session.scalar(
+            select(GitHubConnection).where(GitHubConnection.system_id == self.system.id)
+        )
         revision = value.access_revision
         self.assertTrue(
             (await self.deliver(payload, identifier=identifier))["duplicate"]
@@ -79,7 +83,9 @@ class GitHubWebhookTests(GitHubDatabaseCase):
         self.assertEqual(value.access_revision, revision)
         self.assertEqual(
             await self.session.scalar(
-                select(func.count()).select_from(GitHubWebhookDelivery)
+                select(func.count())
+                .select_from(GitHubWebhookDelivery)
+                .where(GitHubWebhookDelivery.delivery_id == identifier)
             ),
             1,
         )
@@ -91,10 +97,13 @@ class GitHubWebhookTests(GitHubDatabaseCase):
             await self.deliver({"action": "deleted"}, identifier=identifier)
 
     async def test_invalid_signature_or_malformed_json_writes_no_receipt(self):
+        identifiers = []
         for raw, signature, expected in (
             (b"{}", "sha256=wrong", AuthorizationError),
             (b"not-json", self.signature(b"not-json"), BadRequestError),
         ):
+            identifier = uuid4()
+            identifiers.append(identifier)
             with self.assertRaises(expected):
                 await GitHubService.receive(
                     self.session,
@@ -102,12 +111,14 @@ class GitHubWebhookTests(GitHubDatabaseCase):
                     self.foundation_config,
                     raw,
                     signature,
-                    uuid4(),
+                    identifier,
                     "installation",
                 )
         self.assertEqual(
             await self.session.scalar(
-                select(func.count()).select_from(GitHubWebhookDelivery)
+                select(func.count())
+                .select_from(GitHubWebhookDelivery)
+                .where(GitHubWebhookDelivery.delivery_id.in_(identifiers))
             ),
             0,
         )
@@ -120,7 +131,9 @@ class GitHubWebhookTests(GitHubDatabaseCase):
         await self.deliver(
             {"action": "created", "installation": {"id": 55}}, "installation"
         )
-        value = await self.session.scalar(select(GitHubConnection))
+        value = await self.session.scalar(
+            select(GitHubConnection).where(GitHubConnection.system_id == self.system.id)
+        )
         await self.session.refresh(value)
         self.assertEqual(value.status, "disconnected")
         self.assertEqual(value.authorized_repository_ids, [])
@@ -130,7 +143,9 @@ class GitHubWebhookTests(GitHubDatabaseCase):
         await self.deliver(
             {"action": "revoked", "sender": {"id": 909}}, "github_app_authorization"
         )
-        value = await self.session.scalar(select(GitHubConnection))
+        value = await self.session.scalar(
+            select(GitHubConnection).where(GitHubConnection.system_id == self.system.id)
+        )
         await self.session.refresh(value)
         self.assertEqual(value.status, "disconnected")
         self.assertEqual(value.authorized_repository_ids, [])
@@ -138,6 +153,7 @@ class GitHubWebhookTests(GitHubDatabaseCase):
     async def test_check_events_are_sanitized_and_do_not_trigger_remote_writes(self):
         await self.connected()
         calls = len(self.transport.requests)
+        identifier = uuid4()
         await self.deliver(
             {
                 "action": "completed",
@@ -151,8 +167,13 @@ class GitHubWebhookTests(GitHubDatabaseCase):
                 },
             },
             "check_run",
+            identifier=identifier,
         )
-        receipt = await self.session.scalar(select(GitHubWebhookDelivery))
+        receipt = await self.session.scalar(
+            select(GitHubWebhookDelivery).where(
+                GitHubWebhookDelivery.delivery_id == identifier
+            )
+        )
         self.assertNotIn("sensitive-log", str(receipt.summary))
         self.assertEqual(receipt.summary["check_run"]["conclusion"], "success")
         self.assertEqual(len(self.transport.requests), calls)
