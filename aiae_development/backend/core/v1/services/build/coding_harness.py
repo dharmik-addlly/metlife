@@ -110,6 +110,7 @@ def main() -> None:
         for f in payload["files"]
     }
     code = 0
+    quality_failure = 0
     actions = [
         ("command", index, profile["commands"][index]) for index in payload["commands"]
     ]
@@ -129,6 +130,8 @@ def main() -> None:
     for kind, index, command in actions:
         if command["stage"] == "acceptance":
             raise RuntimeError("Acceptance commands belong to independent verification")
+        if quality_failure and command["stage"] not in {"lint", "typecheck"}:
+            break
         argv = command["argv"]
         for placeholder, value in values.items():
             argv = [arg.replace(placeholder, value) for arg in argv]
@@ -161,6 +164,11 @@ def main() -> None:
             flush=True,
         )
         if code:
+            if command["stage"] in {"lint", "typecheck"}:
+                # Collect independent quality failures in one coding turn, keeping
+                # build/test behind the quality gate and every failure observable.
+                quality_failure = quality_failure or code
+                continue
             if command["stage"] == "test":
                 for diagnostic in test_failure_diagnostics(profile, command_started_ns):
                     print(
@@ -183,7 +191,7 @@ def main() -> None:
             flush=True,
         )
         raise SystemExit(1)
-    raise SystemExit(code)
+    raise SystemExit(quality_failure or code)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from uuid import UUID
 from zipfile import ZipFile
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
@@ -26,10 +27,16 @@ Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
 
 @router.get("/{system_id}/final-tests")
 async def list_final_tests(
-    system_id: UUID, principal: Principal, session: Session
+    system_id: UUID,
+    principal: Principal,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: UUID | None = None,
 ) -> list[dict]:
     """List real final regression runs and QA decisions, including failed runs."""
-    return await FinalTestReader.versions(session, principal, system_id)
+    return await FinalTestReader.versions(
+        session, principal, system_id, limit=limit, before=before
+    )
 
 
 @router.get("/{system_id}/final-tests/{artifact_id}")
@@ -85,3 +92,23 @@ async def preview_handover(
                 or "application/octet-stream",
                 "content": base64.b64encode(raw).decode("ascii"),
             }
+
+
+@router.get("/{system_id}/builds/{artifact_id}/handover.zip")
+async def download_handover(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Storage,
+) -> Response:
+    """Download tested source, QA evidence and a draft business UAT sheet."""
+    return Response(
+        await handover_zip(session, principal, system_id, artifact_id, storage),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="handover-{artifact_id}.zip"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

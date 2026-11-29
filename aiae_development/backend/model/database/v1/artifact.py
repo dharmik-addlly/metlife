@@ -115,6 +115,14 @@ class Artifact(Base):
             "introduced_in_version_id",
             "kind",
         ),
+        Index(
+            "ix_artifacts_revision_page",
+            "system_id",
+            "introduced_in_version_id",
+            "kind",
+            "artifact_revision",
+            "id",
+        ),
         Index("ix_artifacts_work_item_id", "work_item_id"),
         Index("ix_artifacts_origin_message_id", "origin_message_id"),
     )

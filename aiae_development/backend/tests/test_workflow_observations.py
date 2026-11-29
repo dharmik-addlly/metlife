@@ -1,20 +1,49 @@
 """Record actual failed and successful requests without claiming business accuracy."""
 
 import unittest
-from unittest.mock import AsyncMock
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
+from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.telemetry.observations import (
     ObservedProvider,
     WorkflowObservations,
     canonical_stage,
 )
-from core.v1.services.agents.runtime.contracts import AIRequest
-from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from tests.agent_stream_results import _agent_result
 from tests.delivery_stage_results import architecture
 
 
 class ObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_persist_checks_existing_observations_in_one_query(self):
+        journal = WorkflowObservations()
+        now = datetime.now(UTC).isoformat()
+        existing_id, new_id = uuid4(), uuid4()
+        journal.rows = [
+            {
+                "id": str(identity),
+                "stage": "build",
+                "step": "test",
+                "status": "completed",
+                "latency_ms": 1,
+                "started_at": now,
+                "completed_at": now,
+            }
+            for identity in (existing_id, new_id, new_id)
+        ]
+        session = SimpleNamespace(
+            scalars=AsyncMock(return_value=[existing_id]),
+            add=Mock(),
+            commit=AsyncMock(),
+        )
+        await journal.persist(session, uuid4(), uuid4(), uuid4())
+        session.scalars.assert_awaited_once()
+        session.add.assert_called_once()
+        self.assertEqual(session.add.call_args.args[0].id, new_id)
+
     async def test_failures_and_retries_are_preserved_with_latency_and_null_accuracy(
         self,
     ):

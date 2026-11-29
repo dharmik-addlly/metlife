@@ -14,6 +14,9 @@ and references across tables. Do not use a canned lead schema for another domain
 Represent booleans and numbers as native JSON values, null as JSON null, and dates
 as ISO strings. Password values must be clearly synthetic nonproduction hashes or
 fixtures consistent with the approved contract, never actual credentials.
+Cells are scalar values. Encode ER json/jsonb/object/array values as valid JSON
+strings; object must decode to an object and array to an array. Do not substitute
+null or an empty string for a required structured field.
 
 For uploaded records, do not silently alter values, invent missing columns, repair
 bad keys or claim model-generated rows were uploaded. The platform validates original

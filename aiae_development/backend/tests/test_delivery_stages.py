@@ -7,6 +7,7 @@ from openpyxl import Workbook
 
 from core.v1.services.delivery_stages.importing import import_report
 from core.v1.services.delivery_stages.validation import (
+    valid_type,
     validate_architecture,
     validate_dataset,
 )
@@ -15,6 +16,24 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class DeliveryStageTests(unittest.TestCase):
+    def test_structured_cells_use_json_strings_and_enforce_declared_shape(self):
+        for declaration, good, bad in (
+            ("object", '{"journey":"S6","events":[]}', "[]"),
+            ("array", '["source-1",{"score":0.8}]', "{}"),
+        ):
+            with self.subTest(declaration=declaration):
+                self.assertTrue(valid_type(good, declaration))
+                for value in (bad, "null", '"text"', "invalid", "", None):
+                    self.assertFalse(valid_type(value, declaration))
+                model = er_model()
+                model.entities[1].fields[2].data_type = declaration
+                rows = dataset()
+                for row in rows.tables[1].rows:
+                    row[2] = good
+                self.assertTrue(validate_dataset(rows, model)["ok"])
+                rows.tables[1].rows[0][2] = bad
+                self.assertFalse(validate_dataset(rows, model)["ok"])
+
     def test_cardinality_is_validated_without_inventing_junction_tables(self):
         model = er_model()
         model.relationships[0].cardinality = "one_to_one"

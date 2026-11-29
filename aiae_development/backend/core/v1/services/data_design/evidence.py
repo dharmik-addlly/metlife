@@ -8,7 +8,7 @@ import hashlib
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
@@ -16,11 +16,12 @@ from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
+    SourceFingerprintState,
 )
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.requirements.evidence_queries import (
-    approved_input,
     latest_artifact_object,
+    required_roles,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -36,6 +37,7 @@ from model.database.v1 import (
 )
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import (
+    ApprovalStatus,
     ArtifactClassification,
     ConversationStatus,
     LifecycleStage,
@@ -91,23 +93,33 @@ class DataDesignEvidenceService:
         conversation = scope.conversation
         assert conversation is not None
         DataDesignEvidenceService.require_current(scope.system, conversation)
+        from core.v1.services.data_design.specs import SPECS
+
+        order = tuple(SPECS)
+        prior_kinds = tuple(
+            dict.fromkeys(
+                kind
+                for prior_step in order[: order.index(step)]
+                for kind in (*SPECS[prior_step].input_kinds, SPECS[prior_step].kind)
+            )
+        )
+        required_kinds = tuple(dict.fromkeys((*prior_kinds, *input_kinds)))
+        rows_by_kind = await DataDesignEvidenceService._input_rows(
+            session,
+            system_id,
+            conversation.system_version_id,
+            conversation_id,
+            required_kinds,
+        )
         await DataDesignEvidenceService._require_lineage_fresh(
             session,
             system_id,
             conversation.system_version_id,
             conversation_id,
             step,
+            rows_by_kind,
         )
-        rows = [
-            await DataDesignEvidenceService._input_row(
-                session,
-                system_id,
-                conversation.system_version_id,
-                conversation_id,
-                artifact_kind,
-            )
-            for artifact_kind in input_kinds
-        ]
+        rows = [rows_by_kind[kind] for kind in input_kinds]
         comments = await DataDesignEvidenceService._comments(
             session, conversation_id, step
         )
@@ -166,14 +178,15 @@ class DataDesignEvidenceService:
         *,
         step: DataDesignStep,
         input_kinds: tuple[str, ...],
+        rows_by_kind: dict[str, tuple[Artifact, ArtifactObject]] | None = None,
+        source_state: SourceFingerprintState | None = None,
     ) -> str:
         """Recalculate the fingerprint while persistence holds the version lock."""
-        rows = [
-            await DataDesignEvidenceService._input_row(
-                session, system_id, version_id, conversation_id, kind
+        if rows_by_kind is None:
+            rows_by_kind = await DataDesignEvidenceService._input_rows(
+                session, system_id, version_id, conversation_id, input_kinds
             )
-            for kind in input_kinds
-        ]
+        rows = [rows_by_kind[kind] for kind in input_kinds]
         inputs = tuple(
             EvidenceItem(
                 artifact_id=artifact.id,
@@ -192,13 +205,14 @@ class DataDesignEvidenceService:
         comments = await DataDesignEvidenceService._comments(
             session, conversation_id, step
         )
-        state = await SourceContextBuilder().load_fingerprint_state(
-            session, system_id, version_id
-        )
+        if source_state is None:
+            source_state = await SourceContextBuilder().load_fingerprint_state(
+                session, system_id, version_id
+            )
         raw_context = SourceContext(
             system_version_id=version_id,
-            state_hash=state.state_hash,
-            selected_artifact_ids=state.selected_artifact_ids,
+            state_hash=source_state.state_hash,
+            selected_artifact_ids=source_state.selected_artifact_ids,
             sources=(),
             sources_used=(),
             sources_skipped=(),
@@ -240,33 +254,96 @@ class DataDesignEvidenceService:
         )
 
     @staticmethod
-    async def _input_row(
+    async def _input_rows(
         session: AsyncSession,
         system_id: UUID,
         version_id: UUID,
         conversation_id: UUID,
-        kind: str,
-    ) -> tuple[Artifact, ArtifactObject]:
-        """Accept the generated source inventory or a fully approved review input."""
-        if kind != "data_source_catalog":
-            return await approved_input(session, system_id, version_id, kind)
-        row = await latest_artifact_object(session, system_id, version_id, kind)
-        if row is None:
-            raise ConflictError("No data source catalog is available.")
-        artifact, _ = row
-        execution = await session.scalar(
-            select(Execution).where(
-                Execution.system_id == system_id,
-                Execution.system_version_id == version_id,
-                Execution.thread_id == str(conversation_id),
-                Execution.run_type == kind,
-                Execution.output_artifact_id == artifact.id,
-                Execution.status == "succeeded",
-            )
+        kinds: tuple[str, ...],
+    ) -> dict[str, tuple[Artifact, ArtifactObject]]:
+        """Fetch latest exact-version inputs and approvals in bounded queries."""
+        if not kinds:
+            return {}
+        latest_object_id = (
+            select(ArtifactObject.id)
+            .where(ArtifactObject.artifact_id == Artifact.id)
+            .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
+            .limit(1)
+            .correlate(Artifact)
+            .scalar_subquery()
         )
-        if execution is None:
-            raise ConflictError("The source catalog is not a completed generation.")
-        return row
+        ranked = (
+            select(
+                Artifact.id.label("artifact_id"),
+                ArtifactObject.id.label("object_id"),
+                func.row_number()
+                .over(
+                    partition_by=Artifact.kind,
+                    order_by=(Artifact.artifact_revision.desc(), Artifact.id.desc()),
+                )
+                .label("rank"),
+            )
+            .join(ArtifactObject, ArtifactObject.id == latest_object_id)
+            .where(
+                Artifact.system_id == system_id,
+                Artifact.introduced_in_version_id == version_id,
+                Artifact.kind.in_(kinds),
+            )
+            .subquery()
+        )
+        rows = {
+            artifact.kind: (artifact, obj)
+            for artifact, obj in (
+                await session.execute(
+                    select(Artifact, ArtifactObject)
+                    .join(ranked, ranked.c.artifact_id == Artifact.id)
+                    .join(ArtifactObject, ArtifactObject.id == ranked.c.object_id)
+                    .where(ranked.c.rank == 1)
+                )
+            )
+        }
+        for kind in kinds:
+            if kind not in rows:
+                raise ConflictError(f"No {kind.replace('_', ' ')} is available.")
+        approved_ids = [
+            artifact.id
+            for kind, (artifact, _) in rows.items()
+            if kind != "data_source_catalog"
+        ]
+        approved_roles: dict[UUID, set[str]] = {}
+        if approved_ids:
+            for artifact_id, role in (
+                await session.execute(
+                    select(Approval.subject_id, Approval.required_role_key).where(
+                        Approval.system_id == system_id,
+                        Approval.system_version_id == version_id,
+                        Approval.subject_id.in_(approved_ids),
+                        Approval.status == ApprovalStatus.APPROVED,
+                    )
+                )
+            ):
+                approved_roles.setdefault(artifact_id, set()).add(role)
+        for kind, (artifact, _) in rows.items():
+            if kind == "data_source_catalog":
+                execution = await session.scalar(
+                    select(Execution.id).where(
+                        Execution.system_id == system_id,
+                        Execution.system_version_id == version_id,
+                        Execution.thread_id == str(conversation_id),
+                        Execution.run_type == kind,
+                        Execution.output_artifact_id == artifact.id,
+                        Execution.status == "succeeded",
+                    )
+                )
+                if execution is None:
+                    raise ConflictError(
+                        "The source catalog is not a completed generation."
+                    )
+            elif not {role.value for role in required_roles(kind)}.issubset(
+                approved_roles.get(artifact.id, set())
+            ):
+                raise ConflictError("The required input approvals are incomplete.")
+        return rows
 
     @staticmethod
     async def _comments(
@@ -296,6 +373,7 @@ class DataDesignEvidenceService:
         version_id: UUID,
         conversation_id: UUID,
         current_step: DataDesignStep,
+        rows_by_kind: dict[str, tuple[Artifact, ArtifactObject]],
     ) -> None:
         """Reject any stale approved Data Design input in the dependency chain."""
         from core.v1.services.data_design.specs import SPECS
@@ -306,11 +384,15 @@ class DataDesignEvidenceService:
             DataDesignStep.FLOW,
             DataDesignStep.MODEL,
         )
-        for prior_step in order[: order.index(current_step)]:
-            spec = SPECS[prior_step]
-            artifact, _ = await DataDesignEvidenceService._input_row(
-                session, system_id, version_id, conversation_id, spec.kind
+        prior_steps = order[: order.index(current_step)]
+        source_state = None
+        if prior_steps:
+            source_state = await SourceContextBuilder().load_fingerprint_state(
+                session, system_id, version_id
             )
+        for prior_step in prior_steps:
+            spec = SPECS[prior_step]
+            artifact, _ = rows_by_kind[spec.kind]
             if prior_step is DataDesignStep.SOURCES:
                 stored = set(
                     await session.scalars(
@@ -342,6 +424,8 @@ class DataDesignEvidenceService:
                 conversation_id,
                 step=prior_step,
                 input_kinds=spec.input_kinds,
+                rows_by_kind=rows_by_kind,
+                source_state=source_state,
             )
             if stored != {current}:
                 raise ConflictError(

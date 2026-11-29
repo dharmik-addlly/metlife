@@ -124,7 +124,8 @@ class AuthenticationMiddlewareTests(unittest.IsolatedAsyncioTestCase):
 
         middleware = AuthenticationMiddleware(handler)
         await middleware(self.scope("/health-check", method="GET"), receive, send)
-        self.assertEqual(visited, ["/health-check"])
+        await middleware(self.scope("/ready-check", method="GET"), receive, send)
+        self.assertEqual(visited, ["/health-check", "/ready-check"])
         for path, method in (
             ("/health-check", "POST"),
             ("/api/v1/auth/login-extra", "POST"),
@@ -132,4 +133,4 @@ class AuthenticationMiddlewareTests(unittest.IsolatedAsyncioTestCase):
             messages.clear()
             await middleware(self.scope(path, method=method), receive, send)
             self.assertEqual(messages[0]["status"], 401)
-        self.assertEqual(visited, ["/health-check"])
+        self.assertEqual(visited, ["/health-check", "/ready-check"])

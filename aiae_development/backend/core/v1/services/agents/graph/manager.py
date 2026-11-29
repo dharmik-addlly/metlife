@@ -15,8 +15,20 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph.state import CompiledStateGraph
 
 from config.v1.database_config import db_config
+from config.v1.foundation_config import foundation_config
 from core.v1.services.agents.graph.definition import build_graph
 from core.v1.services.agents.graph.execution import AgentGraphExecution
+from utils.v1.constant import DEFAULT_ENVIRONMENT
+
+
+async def verify_checkpoint_schema(checkpointer: AsyncPostgresSaver) -> None:
+    """Require deployment-managed checkpoint migrations in production."""
+    cursor = await checkpointer.conn.execute(
+        "SELECT max(v) AS version FROM checkpoint_migrations"
+    )
+    row = await cursor.fetchone()
+    if row is None or row["version"] != len(checkpointer.MIGRATIONS) - 1:
+        raise RuntimeError("Checkpoint schema is not current; run setup first.")
 
 
 class AgentGraphManager(AgentGraphExecution):
@@ -55,7 +67,10 @@ class AgentGraphManager(AgentGraphExecution):
             )
             checkpointer = await checkpoint_context.__aenter__()
             try:
-                await checkpointer.setup()
+                if foundation_config.APP_ENVIRONMENT == DEFAULT_ENVIRONMENT:
+                    await checkpointer.setup()
+                else:
+                    await verify_checkpoint_schema(checkpointer)
                 graph = build_graph(checkpointer)
             except BaseException:
                 await checkpoint_context.__aexit__(*sys.exc_info())

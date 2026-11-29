@@ -10,6 +10,14 @@ pending, not become fabricated implementation claims or defects merely because t
 are absent. Reject unauthorized future feature implementation. Check the cumulative
 source, selected acceptance evidence, architecture and regression preservation.
 
+For explicit reference-parity scope, compare the capability and transition inventory
+with the executable source, not only its screens or passing tests. Required background
+automation, durable waits/recovery, roles, reporting, configuration and configured
+integration paths must have working callers. Agent labels, hardcoded summaries,
+manual controls replacing required workers, and broader access replacing required
+roles are material omissions. Preserve intentional differences only when evidenced
+by an exclusion or decision; passing a reduced test suite does not establish parity.
+
 Evaluate every recorded review comment and reported reproduction against current source.
 When corrections are requested, the summary must cite actual source paths and brief
 source evidence for what is resolved. A new folder or typed class name does not prove

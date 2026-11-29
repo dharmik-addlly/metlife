@@ -2,13 +2,13 @@
 
 from sqlalchemy import select
 
-from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from model.database.v1 import Message
+from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.enum import MessageKind
 
 
 class UnderstandingApprovalTests(RequirementsLifecycleCase):
-    async def test_request_changes_revises_understanding_then_approval_generates_package(
+    async def test_request_changes_revises_understanding_and_generates_package(
         self,
     ):
         started = await self._stream({"action": "start_context"})
@@ -43,7 +43,7 @@ class UnderstandingApprovalTests(RequirementsLifecycleCase):
             }
         )
         self.assertIn("understanding_revision_requested", changed.text)
-        # No Context Package was consumed before the review; supply revised model outputs.
+        # No Context Package was consumed before review; supply revised model output.
         self.provider.results.pop(0)
         revised = await self._stream({"action": "revise_understanding"})
         self.assertNotIn("workflow_failed", revised.text, revised.text)

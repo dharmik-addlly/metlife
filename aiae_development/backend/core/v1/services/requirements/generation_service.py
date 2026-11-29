@@ -253,6 +253,8 @@ class RequirementsGenerationService:
                         provider,
                         review_request,
                         result.output,
+                        require_candidate_quotes=True,
+                        required_coverage_ids=scenario_ids,
                     )
                     result = replace(
                         result,
@@ -314,6 +316,19 @@ class RequirementsGenerationService:
                                     "and category rule in the system instruction. "
                                     + getattr(exc, "detail", "")
                                 ),
+                            ),
+                        ),
+                    )
+                    review_request = replace(
+                        review_request,
+                        messages=(
+                            *review_request.messages,
+                            AIMessage(
+                                role="user",
+                                text="Verify these prior findings against the current "
+                                "candidate. Retain unresolved clauses; do not assume "
+                                "a previous failure still exists after a repair:\n"
+                                + getattr(exc, "detail", ""),
                             ),
                         ),
                     )

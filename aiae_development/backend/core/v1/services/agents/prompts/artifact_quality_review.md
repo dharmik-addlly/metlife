@@ -23,6 +23,23 @@ Prior output is a revision aid, never the current candidate or an approved autho
 - Use coverage status `covered` only for faithful representation, `missing` when absent,
   `conflict` when the candidate contradicts evidence, and `unsupported` when the
   candidate adds a material claim without evidence.
+- For each `covered` item, supply `candidate_quote` copied verbatim from the actual
+  candidate. It must support every operation claimed by that coverage item. Split
+  compound needs when some operations are missing. A screen name, category label,
+  access restriction or adapter name does not prove editable settings, persistence,
+  administration, configured execution, failure handling or recovery. Never describe
+  a capability as present unless its required behavior is actually in that quote.
+- Compare compound evidence clause by clause. For example, "administrators can
+  create, edit and deactivate users" is not covered by "role-based access control".
+  "Configured adapter, timeout, validated response and unavailable fallback" is not
+  covered by "generate content via an adapter". "Export, setup guide and measured
+  latency" is not covered by a latency statement. Mark the missing clauses `missing`
+  even when another clause is covered. Carry a source need's identifier on each
+  applicable row; several atomic rows may share that identifier. Do not add any of
+  these example capabilities unless they are actually in the source.
+- For an explicitly numbered source need, prefix each applicable `evidence` field
+  with that original need ID followed by its quoted clause. Every declared source
+  need must have coverage; an ID only in your explanation is not that evidence link.
 - When the evidence itself is contradictory or unresolved and the candidate faithfully
   preserves that conflict, mark the coverage item `covered`. Use `conflict` only when
   the candidate contradicts the evidence or incorrectly resolves its open conflict.
@@ -99,6 +116,9 @@ Prior output is a revision aid, never the current candidate or an approved autho
   boundary, edge, failure, permission, consent, and recovery behavior.
 - Sources: exact observed objects and columns; narrative descriptions, supplied samples,
   and operational access must remain distinct.
+  A dashboard or workspace that reads existing operational records has a data
+  dependency even when it creates no new source. Do not request its classification
+  as non-data merely because it reuses cataloged sources.
 - Mapping and feasibility: every source field is mapped or explicitly excluded, every
   requirement is assessed, application-created records are represented, and missing
   data or decisions prevent unsupported feasibility claims.

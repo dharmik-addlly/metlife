@@ -1,6 +1,6 @@
 # AIAE backend setup and frontend integration guide
 
-Verified against the checked-in FastAPI application, Pydantic contracts and workflow code on **27 November 2026**.
+Verified against the checked-in FastAPI application, Pydantic contracts and workflow code on **29 November 2026**.
 
 Audience: frontend developers integrating the AIAE delivery platform. This guide concerns AIAE APIs and AI workflows. Japan Lead Management is an application developed through that platform; its customer/advisor runtime is a separate application.
 
@@ -725,6 +725,13 @@ Two explicit routes exist:
 Body: `{"comment":"<10–4000 characters of concrete QA feedback>"}`. These require Technical Owner/admin authority, the newest approved artifact and an allowed subsequent stage. Use the response's conversation/stage context to continue; do not invent reopen endpoints for other deliverables. Historical approvals remain evidence, not current authorization for the replacement artifact.
 
 ## 8. Build tasks, code browser and delivery
+
+Revision-list routes for architectures, synthetic data, implementation plans,
+prototypes, task builds, builds and final tests return the newest **50** items by
+default. Pass `limit=1..100` to change the page size. To read older items, pass
+`before=<artifact_id>` using the last item on the preceding page; an unknown or
+out-of-scope cursor returns 404. Stop when the response contains fewer than `limit`
+items. Artifact detail URLs remain valid for older revisions.
 
 ### 8.1 Build execution and task state
 

@@ -97,9 +97,17 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
         ]
         self.assertIn("understanding", progress_stages)
         understanding_response = answered
-        understanding_id = self._event_data(answered, "understanding_completed")["understanding_artifact_id"]
+        understanding_id = self._event_data(answered, "understanding_completed")[
+            "understanding_artifact_id"
+        ]
         self.assertIn("waiting_for_understanding_approval", answered.text)
-        answered = await self._stream({"action":"decide_understanding", "artifact_id":understanding_id, "decision":"approve"})
+        answered = await self._stream(
+            {
+                "action": "decide_understanding",
+                "artifact_id": understanding_id,
+                "decision": "approve",
+            }
+        )
         self.assertIn("context_package_completed", answered.text)
         self.assertIn(
             "Building a clear understanding of your request",
@@ -150,8 +158,16 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
 
         revised = await self._stream({"action": "revise_context_package"})
         self.assertEqual(revised.status_code, 200)
-        revised_understanding_id = self._event_data(revised,"understanding_completed")["understanding_artifact_id"]
-        revised = await self._stream({"action":"decide_understanding","artifact_id":revised_understanding_id,"decision":"approve"})
+        revised_understanding_id = self._event_data(revised, "understanding_completed")[
+            "understanding_artifact_id"
+        ]
+        revised = await self._stream(
+            {
+                "action": "decide_understanding",
+                "artifact_id": revised_understanding_id,
+                "decision": "approve",
+            }
+        )
         revised_package_id = UUID(
             str(
                 self._event_data(revised, "context_package_completed")[

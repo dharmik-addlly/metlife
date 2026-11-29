@@ -21,6 +21,10 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.quality_review import (
+    QualityReviewError,
+    review_artifact,
+)
 from core.v1.services.agents.runtime.schemas import (
     RequirementOutput,
     RequirementsBaselineOutput,
@@ -52,10 +56,15 @@ _PLAN_PROMPT = """Read the entire approved Context Package and produce a COMPLET
 inventory of independently deliverable user stories. Only plan titles/outcomes now;
 do not write detailed implementation or test scenarios. Account for every stated
 business need, journey, operator capability, data lifecycle, control, review gate,
-reporting and quality obligation. Preserve source need IDs when present. Include
+reporting and quality obligation. Preserve source need IDs in outcomes or source
+references; requirement_id always uses sequential REQ-001 identifiers, even when
+the source uses a different prefix. Include
 capabilities whose policy details are still open, with those decisions explicitly
 listed; unresolved parameters do not remove the capability from scope.
-Do not treat observed prototype defects/defaults as required behavior. Do not invent
+When reference parity is explicitly requested, preserve the evidenced capabilities,
+operator roles, automation, integration boundaries and configurable behavior. Separate
+observed compatibility defaults from unapproved production policy. Do not copy defects
+or silently reduce the reference to a smaller demonstration. Do not invent
 out-of-scope technology, integrations or business rules. There is no story-count target.
 Use the brief's coherent capability boundaries. Related lifecycle operations within
 one capability belong together with detailed scenarios, not separate requirements
@@ -132,26 +141,81 @@ async def generate_stories(
     request = replace(
         request, messages=tuple(m for m in request.messages if m.role == "user")
     )
-    plan_result = await provider.generate(
-        replace(
-            request,
-            system_instruction=(
-                request.system_instruction
-                + "\n\nFor this planning step:\n"
-                + _PLAN_PROMPT
-                + "\nBefore returning, audit every Context Package section once, "
-                "preserve coherent capability boundaries, remove duplicates, and "
-                "verify stable sequential IDs. Return only the corrected final plan."
-            ),
-            response_schema=StoryPlan,
-            prompt_version="story-plan-v3",
-            thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-        )
+    plan_request = replace(
+        request,
+        system_instruction=(
+            request.system_instruction
+            + "\n\nFor this planning step:\n"
+            + _PLAN_PROMPT
+            + "\nBefore returning, audit every Context Package section once, "
+            "preserve coherent capability boundaries, remove duplicates, and "
+            "verify stable sequential IDs. Return only the corrected final plan."
+        ),
+        response_schema=StoryPlan,
+        prompt_version="story-plan-v4",
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
-    plan = StoryPlan.model_validate(plan_result.output)
-    ids = [story.requirement_id for story in plan.stories]
-    if len(ids) != len(set(ids)):
-        raise ProviderUnavailableError("provider_invalid_response")
+    planning_results = []
+    current = plan_request
+    for attempt in range(3):
+        plan_result = await generate_chunk(provider, current)
+        planning_results.append(plan_result)
+        plan = StoryPlan.model_validate(plan_result.output)
+        ids = [story.requirement_id for story in plan.stories]
+        if len(ids) != len(set(ids)):
+            raise ProviderUnavailableError("provider_invalid_response")
+        report_progress(
+            progress,
+            stage="requirements",
+            step="reviewing_scope",
+            message="Checking capability completeness before drafting stories",
+        )
+        try:
+            review = await review_artifact(
+                provider,
+                current,
+                plan,
+                require_candidate_quotes=True,
+                focus=(
+                    "Review capability inventory BEFORE story expansion. Compare every "
+                    "Context Package section with planned outcomes, not just titles "
+                    "or requirement counts. Missing capabilities must be added before "
+                    "detailed stories are generated. For an explicit reference-parity "
+                    "request, retain evidenced workflows and exceptions, background "
+                    "automation, roles/administration, reporting, configuration, "
+                    "integrations and recovery. A dashboard or agent label does not "
+                    "cover those behaviors. Preserve unresolved policy as an open "
+                    "decision without dropping the capability. Do not add features "
+                    "absent from the supplied scope. This is a story inventory, not "
+                    "detailed acceptance scenarios or an implementation plan."
+                ),
+            )
+        except QualityReviewError as error:
+            if attempt == 2:
+                raise
+            report_progress(
+                progress,
+                stage="requirements",
+                step="refining",
+                message="Restoring missing capabilities before drafting stories",
+            )
+            current = replace(
+                current,
+                messages=(
+                    *current.messages,
+                    AIMessage(role="assistant", text=plan.model_dump_json()),
+                    AIMessage(
+                        role="user",
+                        text="Repair the capability inventory before expansion. "
+                        "Preserve correct story IDs and add distinct missing outcomes. "
+                        "Do not remove source scope to satisfy this review:\n"
+                        + error.detail,
+                    ),
+                ),
+            )
+        else:
+            planning_results.append(review)
+            break
     semaphore = asyncio.Semaphore(gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY)
 
     completed = 0
@@ -215,7 +279,7 @@ async def generate_stories(
         assumptions=plan.assumptions,
         open_questions=plan.open_questions,
     )
-    return _combine([plan_result, *results], output, started)
+    return _combine([*planning_results, *results], output, started)
 
 
 async def generate_cases(

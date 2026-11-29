@@ -24,6 +24,8 @@ from core.v1.services.build.checkpoint import (
     BuildCheckpoint,
     recover_checkpoint,
     save_snapshot,
+    save_source_reference,
+    source_reference_path,
 )
 from core.v1.services.build.coding_agent import code_with_tools, continue_coding
 from core.v1.services.build.coding_workspace import CodingWorkspace
@@ -366,7 +368,26 @@ async def draft_build(
             settings.AIAE_BUILD_ROOT / "resume",
             image_id,
         )
-    recovered_state = recover_checkpoint(resume_path, previous_executor_path)
+    source_reference = source_reference_path(
+        settings.AIAE_BUILD_ROOT,
+        {
+            "version": "approved-source-scope-v1",
+            "inputs": [
+                item.model_dump(mode="json") for item in input_manifest(evidence)
+            ],
+            "task": task_metadata.model_dump(mode="json") if task_metadata else None,
+            "repository_baseline": repository_baseline,
+            "previous_source": files_hash(previous.project.files) if previous else None,
+            "runtime": profile_hash(profile) if profile else None,
+            "image_id": image_id,
+            "model": request.model,
+            "thinking": request.thinking_level,
+            "public_contract": verification.contract,
+        },
+    )
+    recovered_state = recover_checkpoint(
+        resume_path, previous_executor_path, source_reference
+    )
     if recovered_state is None:
         # Migrate checkpoints written before execution budgets were removed from
         # the identity. The old default also covers a run whose limits changed.
@@ -477,6 +498,7 @@ async def draft_build(
         state.verification_revisions = verification_revisions
         save_snapshot(workspace / "checkpoint.json", state)
         save_snapshot(resume_path, state)
+        save_source_reference(source_reference, resume_path)
 
     try:
         while state.attempt <= settings.AIAE_BUILD_REPAIRS:

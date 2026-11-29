@@ -46,8 +46,8 @@ from tests.agent_stream_results import (
     requirements_result,
     test_cases_result,
 )
-from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from tests.delivery_stage_results import architecture
+from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,
@@ -495,11 +495,18 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         await self._decide_data(conversation_id, "model", model_id)
         cases = await self._decide_data(conversation_id, "model", model_id)
-        architecture_id = self._event_data(cases, "architecture_completed")["architecture_artifact_id"]
+        architecture_id = self._event_data(cases, "architecture_completed")[
+            "architecture_artifact_id"
+        ]
         for _ in range(2):
-            response = await self.decide(conversation_id, "decide_architecture", architecture_id)
+            response = await self.decide(
+                conversation_id, "decide_architecture", architecture_id
+            )
             self.assertNotIn("workflow_failed", response.text, response.text)
-        cases = await self.client.post(f"/systems/{self.system.id}/agent-stream", json={"action":"start_test_cases"})
+        cases = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={"action": "start_test_cases"},
+        )
         case_event = self._event_data(cases, "test_cases_completed")
         test_id = UUID(str(case_event["test_case_baseline_artifact_id"]))
         conversation_id = UUID(str(case_event["conversation_id"]))
@@ -553,7 +560,9 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         await self.session.refresh(self.system)
         conversation = await self.session.get(Conversation, conversation_id)
         assert conversation is not None
-        self.assertEqual(self.system.current_stage, LifecycleStage.INTERACTIVE_PROTOTYPE)
+        self.assertEqual(
+            self.system.current_stage, LifecycleStage.INTERACTIVE_PROTOTYPE
+        )
         self.assertEqual(conversation.status, ConversationStatus.RESOLVED)
         artifacts = list(
             await self.session.scalars(
@@ -576,7 +585,10 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             json.loads(self.storage.values[item.object_key])
         messages = list(
             await self.session.scalars(
-                select(Message).where(Message.conversation_id == UUID(str(source_event["conversation_id"])))
+                select(Message).where(
+                    Message.conversation_id
+                    == UUID(str(source_event["conversation_id"]))
+                )
             )
         )
         self.assertTrue(any("flowchart TD" in item.body for item in messages))

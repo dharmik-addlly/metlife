@@ -8,6 +8,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.graph import AgentGraphManager
+from core.v1.services.agents.graph.resume import prepare_requirements_decision_resume
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.state import (
     AgentOperation,
@@ -36,10 +37,11 @@ from model.api.v1.context import (
     GeneratedDocumentResponse,
 )
 from model.api.v1.conversation import MessageResponse
-from model.api.v1.requirements import RequirementsArtifactResponse, RequirementsDecisionResponse
 from model.api.v1.delivery_stage import DecideUnderstandingAction
-from core.v1.services.agents.graph.validation import graph_config
-from core.v1.services.agents.graph.resume import prepare_requirements_decision_resume
+from model.api.v1.requirements import (
+    RequirementsArtifactResponse,
+    RequirementsDecisionResponse,
+)
 from utils.v1.enum import (
     ApprovalStatus,
     ContextDecision,
@@ -278,7 +280,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             revised = await self.manager.invoke(self._state("revision"), runtime)
-            revised = await self.approve_understanding(revised,runtime)
+            revised = await self.approve_understanding(revised, runtime)
 
         self.assertEqual(revised.state["phase"], "waiting_for_approval")
         self.assertEqual(
@@ -559,16 +561,34 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
 
     async def approve_understanding(self, result, runtime):
         self.assertEqual(result.state["phase"], "waiting_for_understanding_approval")
-        response = RequirementsDecisionResponse(approval_id=uuid4(),status=ApprovalStatus.APPROVED,remaining_roles=[],current_stage=LifecycleStage.CONTEXT,conversation_status=ConversationStatus.OPEN)
-        request = DecideUnderstandingAction(action="decide_understanding",conversation_id=self.conversation_id,artifact_id=UUID(result.state["understanding_artifact_id"]),decision="approve")
-        with patch("core.v1.services.context.understanding_approval.decide_understanding",AsyncMock(return_value=response)):
-            config, command = await prepare_requirements_decision_resume(self.manager._graph,self._state("lifecycle"),request,runtime)
-            output = await self.manager._graph.ainvoke(command,config=config,context=runtime)
-        return self.manager._run_result(output,runtime.results)
+        response = RequirementsDecisionResponse(
+            approval_id=uuid4(),
+            status=ApprovalStatus.APPROVED,
+            remaining_roles=[],
+            current_stage=LifecycleStage.CONTEXT,
+            conversation_status=ConversationStatus.OPEN,
+        )
+        request = DecideUnderstandingAction(
+            action="decide_understanding",
+            conversation_id=self.conversation_id,
+            artifact_id=UUID(result.state["understanding_artifact_id"]),
+            decision="approve",
+        )
+        with patch(
+            "core.v1.services.context.understanding_approval.decide_understanding",
+            AsyncMock(return_value=response),
+        ):
+            config, command = await prepare_requirements_decision_resume(
+                self.manager._graph, self._state("lifecycle"), request, runtime
+            )
+            output = await self.manager._graph.ainvoke(
+                command, config=config, context=runtime
+            )
+        return self.manager._run_result(output, runtime.results)
 
     async def resume_and_approve_understanding(self, state, request, runtime):
-        result = await self.manager.resume_answers(state,request,runtime)
-        return await self.approve_understanding(result,runtime)
+        result = await self.manager.resume_answers(state, request, runtime)
+        return await self.approve_understanding(result, runtime)
 
     async def _advance_to_decision(self) -> ContextPackageResponse:
         clarification = ClarificationBatchResponse(

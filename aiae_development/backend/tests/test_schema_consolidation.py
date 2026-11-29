@@ -1,5 +1,6 @@
 """Exercise the consolidation against seeded, disposable PostgreSQL databases."""
 
+import asyncio
 import os
 import subprocess
 import sys
@@ -9,8 +10,11 @@ from uuid import uuid4
 
 import psycopg
 from psycopg import sql
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from config.v1.database_config import db_config
+from utils.v1.connections.schema import verify_rls_runtime
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
@@ -154,6 +158,62 @@ class SchemaConsolidationTests(unittest.TestCase):
         )
         for statement in statements:
             self.connection.execute(statement, self.ids)
+
+    def test_restricted_role_accepts_one_workspace_and_rejects_wrong_key(self) -> None:
+        self._migrate("upgrade", "head")
+        role = f"aiae_rls_test_{uuid4().hex}"
+
+        async def check() -> None:
+            engine = create_async_engine(
+                db_config.get_database_url().set(database=self.name),
+                connect_args=db_config.asyncpg_connect_args,
+            )
+            try:
+                async with engine.connect() as connection:
+                    transaction = await connection.begin()
+                    try:
+                        await connection.execute(text(f'CREATE ROLE "{role}" NOLOGIN'))
+                        await connection.execute(
+                            text(f'GRANT USAGE ON SCHEMA public TO "{role}"')
+                        )
+                        await connection.execute(
+                            text(f'GRANT SELECT ON workspaces, systems TO "{role}"')
+                        )
+                        await connection.execute(text(f'SET LOCAL ROLE "{role}"'))
+                        await connection.execute(
+                            text(
+                                "SELECT set_config('aiae.workspace_key', "
+                                "'migration', true)"
+                            )
+                        )
+                        await verify_rls_runtime(connection)
+                        self.assertEqual(
+                            await connection.scalar(
+                                text("SELECT count(*) FROM systems")
+                            ),
+                            1,
+                        )
+                        await connection.execute(
+                            text(
+                                "SELECT set_config('aiae.workspace_key', 'other', true)"
+                            )
+                        )
+                        self.assertEqual(
+                            await connection.scalar(
+                                text("SELECT count(*) FROM systems")
+                            ),
+                            0,
+                        )
+                        with self.assertRaisesRegex(
+                            RuntimeError, "configured active workspace"
+                        ):
+                            await verify_rls_runtime(connection)
+                    finally:
+                        await transaction.rollback()
+            finally:
+                await engine.dispose()
+
+        asyncio.run(check())
 
     def test_upgrade_preserves_evidence_constraints_and_rollback(self) -> None:
         c = self.connection

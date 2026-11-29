@@ -24,7 +24,7 @@ from utils.v1.errors import ConflictError
 class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
     def test_large_tool_context_is_explicitly_cropped_without_losing_status(self):
         data = {
-            "reads": [{"text": "x" * 18000, "truncated": False} for _ in range(6)],
+            "reads": [{"text": "x" * 18000, "truncated": False} for _ in range(12)],
             "searches": [
                 {
                     "matches": [{"text": "s" * 800} for _ in range(40)],
@@ -76,7 +76,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             "output": "actual command fixture",
         }
 
-    async def run_agent(self, turns, source=None, **kwargs):
+    async def run_agent(self, turns, source=None, normalize=None, **kwargs):
         provider = LifecycleProvider([_agent_result(turn, "tool") for turn in turns])
         workspace = AsyncMock()
         workspace.execute.side_effect = self.result
@@ -90,7 +90,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 workspace,
                 BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=6),
                 self.journal,
-                AsyncMock(side_effect=lambda value: value),
+                normalize or AsyncMock(side_effect=lambda value: value),
                 AsyncMock(),
                 lambda value, observation: self.commits.append((value, observation)),
                 allowed_tasks={"TASK-001": {"REQ-001"}},
@@ -99,6 +99,35 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             self.saved = json.loads(self.journal.read_text())
         return value, provider, workspace
+
+    async def test_reads_and_searches_describe_the_normalized_checked_source(self):
+        self.source.files[0].content = "x=1\n"
+        formatted = self.source.model_copy(
+            update={
+                "files": [
+                    self.source.files[0].model_copy(update={"content": "x = 1\n"}),
+                    *self.source.files[1:],
+                ],
+            }
+        )
+        result, _, _ = await self.run_agent(
+            [
+                CodingTurn(
+                    decision="finish",
+                    rationale="Inspect and check current bytes",
+                    reads=[SourceRead(path="app.py")],
+                    searches=[SourceSearch(text="x = 1", paths=["app.py"])],
+                    commands=self.indices,
+                ),
+            ],
+            normalize=AsyncMock(return_value=formatted),
+        )
+        observation = json.loads(self.saved["observations"][0]["observations_json"])
+        self.assertIn("x = 1", observation["reads"][0]["text"])
+        self.assertEqual(observation["searches"][0]["matches"][0]["text"], "x = 1")
+        self.assertEqual(
+            observation["execution"]["source_sha256"], files_hash(result.files)
+        )
 
     async def test_retry_has_a_new_bounded_turn_budget_and_retains_journal(self):
         settings = BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=2)
@@ -245,6 +274,35 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 await continue_coding(run, journal, settings, lambda _: None)
             self.assertEqual(len(provider.requests), 4)
 
+    async def test_blind_replacement_is_rejected_before_checks_or_source_changes(self):
+        old = self.source.files[0]
+        blind = self.turn(
+            patch=ProjectRepair(
+                replace_files=[old.model_copy(update={"content": "lost behavior"})]
+            ),
+            commands=self.indices,
+        )
+        inspected = self.turn(reads=[SourceRead(path=old.path)])
+        anchored = self.turn(
+            patch=ProjectRepair(
+                edits=[
+                    FileEdit(
+                        path=old.path,
+                        old_text=old.content,
+                        new_text=old.content + "\n# inspected change\n",
+                    )
+                ]
+            ),
+            commands=self.indices,
+        ).model_copy(update={"decision": "finish"})
+        value, _, workspace = await self.run_agent([blind, inspected, anchored])
+        first = self.saved["observations"][0]
+        self.assertEqual(first["source_sha256"], files_hash(self.source.files))
+        self.assertIn("anchored edits", first["observations_json"])
+        self.assertNotIn("lost behavior", value.files[0].content)
+        self.assertIn("# inspected change", value.files[0].content)
+        self.assertEqual(workspace.execute.await_count, 1)
+
     async def test_read_search_patch_and_check_share_the_current_source(self):
         path = self.source.files[0].path
         old = self.source.files[0].content
@@ -382,13 +440,9 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unchanged_inspection_streak_limits_more_reads(self):
         turns = [
-            self.turn(
-                reads=[SourceRead(path=self.source.files[0].path, start_line=n)]
-            )
+            self.turn(reads=[SourceRead(path=self.source.files[0].path, start_line=n)])
             for n in range(1, 14)
-        ] + [
-            self.turn(commands=self.indices).model_copy(update={"decision": "finish"})
-        ]
+        ] + [self.turn(commands=self.indices).model_copy(update={"decision": "finish"})]
         provider = LifecycleProvider([_agent_result(turn, "tool") for turn in turns])
         workspace = AsyncMock()
         workspace.execute.side_effect = self.result

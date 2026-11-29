@@ -1,6 +1,6 @@
 """Apply model-authored anchored repairs without regenerating unaffected source.
 
-Every edit must identify one exact occurrence in an existing generated file. The host
+Every edit must match its declared occurrence count (one by default). The host
 assembles and validates the complete candidate. Protected verification stays immutable.
 """
 
@@ -28,6 +28,15 @@ class FileEdit(BuildModel):
     path: str
     old_text: str = Field(min_length=1, max_length=100_000)
     new_text: str = Field(max_length=100_000)
+    expected_occurrences: int = Field(
+        default=1,
+        ge=1,
+        le=1000,
+        description=(
+            "Exact observed match count. Use counts above one only for intentional "
+            "repeated literal edits; the host rejects any mismatch."
+        ),
+    )
 
 
 class ProjectRepair(BuildModel):
@@ -123,12 +132,17 @@ def apply_repair(
             issues.append(f"Task {task.task_id} links absent source files: {absent}")
     if issues:
         raise ValueError("\n".join(issues))
+    anchor_errors: dict[str, str] = {}
     for edit in repair.edits:
+        if edit.path in anchor_errors:
+            # Later anchors in this file may depend on the rejected edit.
+            continue
         if edit.path not in files:
-            raise ValueError(f"Edit path does not exist: {edit.path}")
+            anchor_errors[edit.path] = f"Edit path does not exist: {edit.path}"
+            continue
         file = files[edit.path]
         count = file.content.count(edit.old_text)
-        if count != 1 or edit.old_text == edit.new_text:
+        if count != edit.expected_occurrences or edit.old_text == edit.new_text:
             lines = file.content.splitlines()
             anchor_lines = edit.old_text.splitlines()
             match = SequenceMatcher(
@@ -138,13 +152,30 @@ def apply_repair(
             excerpt = "\n".join(lines[start : start + max(20, len(anchor_lines) + 6)])[
                 :4000
             ]
-            raise ValueError(
-                f"Anchor occurs {count} times in {edit.path}; use one exact changed "
-                "anchor from the current file, not source quoted in old diagnostics. "
+            anchor_errors[edit.path] = (
+                f"Anchor occurs {count} times in {edit.path}; expected "
+                f"{edit.expected_occurrences}. Use an exact current anchor or declare "
+                "the observed expected_occurrences for an intentional repeated edit. "
+                "Do not copy stale source from old diagnostics. "
                 f"Current source region:\n{excerpt}"
             )
+            continue
         files[edit.path] = file.model_copy(
-            update={"content": file.content.replace(edit.old_text, edit.new_text, 1)}
+            update={
+                "content": file.content.replace(
+                    edit.old_text, edit.new_text, edit.expected_occurrences
+                )
+            }
+        )
+    if anchor_errors:
+        if len(anchor_errors) == 1:
+            raise ValueError(next(iter(anchor_errors.values())))
+        raise ValueError(
+            "Independent anchor failures (no changes committed):\n"
+            + "\n".join(error.split(". Use ")[0] for error in anchor_errors.values())
+            + "\nInspect each current file and repair its anchors. "
+            "Subsequent edits in a rejected file were not validated.\n"
+            + "\n".join(error[:1200] for error in list(anchor_errors.values())[:3])
         )
     for file in repair.new_files:
         if file.path in files:

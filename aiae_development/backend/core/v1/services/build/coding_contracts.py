@@ -34,7 +34,7 @@ class CodingTurn(BuildModel):
     decision: Literal["continue", "finish", "blocked"]
     rationale: str = Field(min_length=1, max_length=3000)
     memory: str = Field(default="", max_length=6000)
-    reads: list[SourceRead] = Field(default_factory=list, max_length=6)
+    reads: list[SourceRead] = Field(default_factory=list, max_length=12)
     searches: list[SourceSearch] = Field(default_factory=list, max_length=4)
     draft: BuildProject | None = None
     patch: ProjectRepair | None = None

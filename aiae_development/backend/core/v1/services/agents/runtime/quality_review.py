@@ -27,6 +27,7 @@ from core.v1.services.agents.runtime.quality_review_models import (
     ScopedRepairReview,
 )
 from core.v1.services.agents.runtime.schemas import (
+    ContextPackageOutput,
     RequirementsBaselineOutput,
     TestCaseBaselineOutput,
 )
@@ -43,67 +44,227 @@ class QualityReviewError(ProviderUnavailableError):
         self.item_reviews: dict[str, ScopedRepairReview] = {}
 
 
+def _text_values(value: object) -> list[str]:
+    """Read field text without inventing evidence from serialized metadata."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _text_values(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in _text_values(item)]
+    return []
+
+
+_NEED_ID = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]+\b")
+
+
+def source_need_inventory(sources: tuple[AISource, ...]) -> dict[str, str]:
+    """Retain explicit Markdown need IDs; never infer business scope from code."""
+    inventory = {}
+    for source in sources:
+        if not isinstance(source.content, str):
+            continue
+        in_table = False
+        fence = None
+        for line in source.content.splitlines():
+            stripped = line.strip()
+            if stripped.startswith(("```", "~~~")):
+                marker = stripped[:3]
+                fence = None if fence == marker else marker if fence is None else fence
+                in_table = False
+                continue
+            if fence:
+                continue
+            if source.category.endswith("context_package") and stripped.startswith(
+                "- **Supported:**"
+            ):
+                match = _NEED_ID.match(
+                    stripped.removeprefix("- **Supported:**").lstrip()
+                )
+                if match:
+                    inventory.setdefault(match.group(), line)
+            cells = [cell.strip().strip("`") for cell in stripped.strip("|").split("|")]
+            if len(cells) < 2 or "|" not in stripped:
+                in_table = False
+                continue
+            if cells[0].casefold() in {
+                "id",
+                "requirement id",
+                "capability id",
+                "need id",
+            }:
+                in_table = any(
+                    word in cells[1].casefold()
+                    for word in ("requirement", "capability", "need", "outcome")
+                )
+            elif in_table and _NEED_ID.fullmatch(cells[0]):
+                inventory.setdefault(cells[0], line)
+    return inventory
+
+
 async def review_artifact(
     provider: AIProvider,
     request: AIRequest,
     output: BaseModel,
     *,
     focus: str | None = None,
+    require_candidate_quotes: bool = False,
+    required_coverage_ids: set[str] | None = None,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
     started = perf_counter()
     candidate = output.model_dump_json()
+    inventory = (
+        source_need_inventory(request.sources) if require_candidate_quotes else {}
+    )
     prompt = load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW)
     if focus:
         prompt += "\n\nAdditional mandatory coverage review:\n" + focus
-    result = await provider.generate(
-        replace(
-            request,
-            system_instruction=prompt,
-            thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-            model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
+    review_request = replace(
+        request,
+        system_instruction=prompt,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
+        messages=(
+            *(message for message in request.messages if message.role == "user"),
+            AIMessage(
+                role="user",
+                text=(
+                    "Review this candidate against the evidence and "
+                    "this generation contract:\n" + request.system_instruction
+                ),
+            ),
+        ),
+        sources=(
+            *(
+                source
+                for source in request.sources
+                if not source.category.startswith("prior_")
+            ),
+            AISource(
+                artifact_id=uuid5(NAMESPACE_URL, type(output).__name__),
+                display_name="candidate-contract.json",
+                category="candidate_contract",
+                media_type="application/json",
+                content=json.dumps(
+                    {
+                        "candidate_type": type(output).__name__,
+                        "schema": type(output).model_json_schema(),
+                    }
+                ),
+            ),
+            AISource(
+                artifact_id=uuid5(NAMESPACE_URL, candidate),
+                display_name="candidate-for-review.json",
+                category="candidate_for_review",
+                media_type="application/json",
+                content=candidate,
+            ),
+        ),
+        response_schema=ArtifactQualityReview,
+        prompt_version="artifact-quality-review-v13" + ("-focused" if focus else ""),
+    )
+    required_ids = set(inventory) | (required_coverage_ids or set())
+    if required_ids:
+        review_request = replace(
+            review_request,
             messages=(
-                *(message for message in request.messages if message.role == "user"),
+                *review_request.messages,
                 AIMessage(
                     role="user",
-                    text=(
-                        "Review this candidate against the evidence and "
-                        "this generation contract:\n" + request.system_instruction
-                    ),
+                    text="Provide a distinct coverage.evidence entry for every "
+                    "ID below, prefixed by its ID. Check all required prerequisites "
+                    "and outcomes for each item; do not replace them with category "
+                    "summaries. Required coverage IDs: "
+                    + json.dumps(sorted(required_ids)),
                 ),
             ),
-            sources=(
-                *(
-                    source
-                    for source in request.sources
-                    if not source.category.startswith("prior_")
-                ),
-                AISource(
-                    artifact_id=uuid5(NAMESPACE_URL, type(output).__name__),
-                    display_name="candidate-contract.json",
-                    category="candidate_contract",
-                    media_type="application/json",
-                    content=json.dumps(
-                        {
-                            "candidate_type": type(output).__name__,
-                            "schema": type(output).model_json_schema(),
-                        }
-                    ),
-                ),
-                AISource(
-                    artifact_id=uuid5(NAMESPACE_URL, candidate),
-                    display_name="candidate-for-review.json",
-                    category="candidate_for_review",
-                    media_type="application/json",
-                    content=candidate,
-                ),
-            ),
-            response_schema=ArtifactQualityReview,
-            prompt_version="artifact-quality-review-v11"
-            + ("-focused" if focus else ""),
         )
+    review_results = []
+    for attempt in range(3):
+        result = await provider.generate(review_request)
+        review_results.append(result)
+        review = ArtifactQualityReview.model_validate(result.output)
+        if not require_candidate_quotes and not required_ids:
+            break
+        candidate_text = [candidate, *_text_values(output.model_dump())]
+        invalid = [
+            check.evidence
+            for check in review.coverage
+            if require_candidate_quotes
+            and check.status == "covered"
+            and (
+                not check.candidate_quote
+                or not any(
+                    " ".join(check.candidate_quote.split()) in " ".join(text.split())
+                    for text in candidate_text
+                )
+            )
+        ]
+        evidence_text = "\n".join(check.evidence for check in review.coverage)
+        reviewed_ids = {
+            identifier
+            for identifier in required_ids
+            if re.search(
+                r"(?<![\w-])" + re.escape(identifier) + r"(?![\w-])", evidence_text
+            )
+        }
+        missing_review_ids = sorted(required_ids - reviewed_ids)
+        if not invalid and not missing_review_ids:
+            break
+        if attempt == 2:
+            raise ProviderUnavailableError("provider_invalid_response")
+        review_request = replace(
+            review_request,
+            messages=(
+                *review_request.messages,
+                AIMessage(role="assistant", text=review.model_dump_json()),
+                AIMessage(
+                    role="user",
+                    text="Correct the REVIEW, not the candidate. "
+                    + (
+                        "Every covered item needs candidate_quote copied verbatim "
+                        "from candidate field text. "
+                        if require_candidate_quotes
+                        else ""
+                    )
+                    + "Do not invent a supporting quote or use the source requirement "
+                    "as candidate text. Mark missing operations as missing; a generic "
+                    "screen/category does not implement its operations. Invalid "
+                    "covered evidence items: "
+                    + json.dumps(invalid)
+                    + ". Explicit source need IDs omitted from coverage.evidence: "
+                    + json.dumps(missing_review_ids)
+                    + ". Prefix each applicable evidence field with the original "
+                    "need ID before its quoted clause; IDs in explanations or "
+                    "candidate quotations do not supply that evidence link.",
+                ),
+            ),
+        )
+    candidate_ids = (
+        {
+            match.group()
+            for section in output.sections
+            for statement in section.statements
+            if (match := _NEED_ID.match(statement.text))
+        }
+        if isinstance(output, ContextPackageOutput)
+        else set(_NEED_ID.findall(candidate))
     )
-    review = ArtifactQualityReview.model_validate(result.output)
+    for identifier in sorted(inventory.keys() - candidate_ids):
+        review.findings.append(
+            ReviewFinding(
+                item_key=identifier,
+                location=type(output).__name__,
+                issue=f"Source need {identifier} is absent from candidate traceability",
+                evidence=inventory[identifier],
+                correction="Prefix an owning Context statement with its source need "
+                "ID (or retain it in a planned story outcome) "
+                "and preserve its required operations, conditions and exceptions.",
+                severity="material",
+                confidence="high",
+            )
+        )
     for check in review.coverage:
         if check.status != "covered":
             review.findings.append(
@@ -147,7 +308,15 @@ async def review_artifact(
         error = QualityReviewError(blocking_review)
         error.item_reviews = _group_item_findings(blocking_review, output)
         raise error
-    return replace(result, latency_ms=round((perf_counter() - started) * 1000))
+    return replace(
+        result,
+        input_token_count=sum(item.input_token_count or 0 for item in review_results),
+        output_token_count=sum(item.output_token_count or 0 for item in review_results),
+        cached_input_token_count=sum(
+            item.cached_input_token_count or 0 for item in review_results
+        ),
+        latency_ms=round((perf_counter() - started) * 1000),
+    )
 
 
 _ITEM_KEY = re.compile(r"\b(?:REQ|TC)-[0-9]{3,}\b")

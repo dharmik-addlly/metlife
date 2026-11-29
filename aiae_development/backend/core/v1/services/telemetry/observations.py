@@ -13,6 +13,7 @@ from time import perf_counter
 from uuid import UUID, uuid4
 
 from langgraph.config import get_config, get_stream_writer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
@@ -102,10 +103,17 @@ class WorkflowObservations:
         """Save safe observations in existing scoped execution records."""
         for key in list(self.steps):
             self.finish_step(key, perf_counter(), "ended")
+        ids = {UUID(row["id"]) for row in self.rows}
+        existing = (
+            set(
+                await session.scalars(select(Execution.id).where(Execution.id.in_(ids)))
+            )
+            if ids
+            else set()
+        )
         for row in self.rows:
             identity = row["id"]
-
-            if await session.get(Execution, UUID(identity)) is not None:
+            if UUID(identity) in existing:
                 continue
             session.add(
                 Execution(
@@ -129,6 +137,7 @@ class WorkflowObservations:
                     result_summary=json.dumps(row),
                 )
             )
+            existing.add(UUID(identity))
         await session.commit()
 
 

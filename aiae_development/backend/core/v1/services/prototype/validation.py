@@ -332,8 +332,13 @@ def validate_document(
             "preview sandbox. Keep simulated records and sessions in memory; "
             "do not add credential or server-setup screens."
         )
-    if not {"html", "head", "body", "style", "title"} <= parser.tags:
-        invalid("Return a complete styled HTML document with a title.")
+    missing_tags = {"html", "head", "body", "style", "title"} - parser.tags
+    if missing_tags:
+        invalid(
+            "Return a complete styled HTML document with a title. Missing tags: "
+            + ", ".join(sorted(missing_tags))
+            + "."
+        )
     if not re.match(r"\s*<!doctype\s+html\b", html, re.I):
         invalid("Start with the HTML doctype; no preceding markup or commentary.")
     if not re.search(r"</html\s*>\s*\Z", html, re.I):

@@ -174,6 +174,7 @@ class Execution(Base):
             "status",
         ),
         Index("ix_executions_parent_execution_id", "parent_execution_id"),
+        Index("ix_executions_system_output", "system_id", "output_artifact_id"),
         Index("ix_executions_status_started", "status", "started_at"),
         CheckConstraint(
             "status IN "

@@ -138,8 +138,9 @@ async def _draft_verification(
         return await generate_checked(
             provider,
             request,
-            lambda suite: check_verification(
-                provider, request, suite, cases, requirements, profile
+            lambda suite: validate_suite(suite, cases, requirements, profile),
+            review=lambda suite, current: check_verification(
+                provider, current, suite, cases, requirements, profile
             ),
         )
     contract_path = checkpoint.with_suffix(".contract.json") if checkpoint else None
@@ -173,44 +174,62 @@ async def _draft_verification(
                 raise ValueError(
                     "Preserve ownership and use provisioned platform capabilities."
                 )
-        if capabilities:
-            await review_artifact(
-                provider,
-                replace(
-                    request,
-                    messages=(),
-                    system_instruction=load_agent_prompt(
-                        AgentPromptName.BUILD_VERIFICATION_CONTRACT
-                    ),
-                ),
-                value,
-                focus="This is execution-scope planning, not executable tests. "
-                "Review platform_cases against their exact baseline cases. "
-                "Only Git delivery/file-exclusion operations may use the declared Git "
-                "capabilities. UI, API, storage, cryptography and developer tests "
-                "must remain native application tests; never defer them. "
-                "Unassigned cases receive executable tests next. Also require an "
-                "unambiguous public interface: exact operations, request/response "
-                "fields and statuses, entrypoints, external configuration and test "
-                "setup. Reject unresolved alternatives for interfaces that separate "
-                "test batches must share. Require explicit success/error HTTP status "
-                "values, response JSON keys and setting names for every configurable "
-                "boundary. A list of endpoint names alone is incomplete. "
-                "git.source_policy proves only excluded secrets/runtime assets; it "
-                "cannot prove maintainer documentation, dependency setup, startup, "
-                "developer tests or shutdown. Those must remain native. "
-                "git.tests_required DOES prove an operational PR merge is refused "
-                "when the source-bound checks are failing; that case belongs to the "
-                "controller because native application tests cannot call GitHub. "
-                "Distinguish that merge refusal from actually executing a linter "
-                "or developer tests, which remains native. "
-                "delivery.handover covers the controller-produced source/QA pack, "
-                "business-only unexecuted UAT sheet and completed Git delivery. "
-                "It is proved after delivery, never by a native application test "
-                "and never by Git success alone. Preserve its original TC ID; "
-                "do not ask application code to manufacture its own QA pack. "
-                "Do not demand executable files at this step.",
-            )
+
+    async def review_contract(value: VerificationContract, current: AIRequest) -> None:
+        """Review the current contract with every accumulated repair finding."""
+        await review_artifact(
+            provider,
+            current,
+            value,
+            required_coverage_ids=cases,
+            focus="This is execution-scope planning, not executable tests. "
+            "Review platform_cases against their exact baseline cases. "
+            "Only Git delivery/file-exclusion operations may use the declared Git "
+            "capabilities. UI, API, storage, cryptography and developer tests "
+            "must remain native application tests; never defer them. "
+            "Unassigned cases receive executable tests next. Also require an "
+            "unambiguous public interface: exact operations, request/response "
+            "fields and statuses, entrypoints, external configuration and test "
+            "setup. Reject unresolved alternatives for interfaces that separate "
+            "test batches must share. Require explicit success/error HTTP status "
+            "values, response JSON keys and setting names for every configurable "
+            "boundary. A list of endpoint names alone is incomplete. "
+            "git.source_policy proves only excluded secrets/runtime assets; it "
+            "cannot prove maintainer documentation, dependency setup, startup, "
+            "developer tests or shutdown. Those must remain native. "
+            "git.tests_required DOES prove an operational PR merge is refused "
+            "when the source-bound checks are failing; that case belongs to the "
+            "controller because native application tests cannot call GitHub. "
+            "Distinguish that merge refusal from actually executing a linter "
+            "or developer tests, which remains native. "
+            "delivery.handover covers the controller-produced source/QA pack, "
+            "business-only unexecuted UAT sheet and completed Git delivery. "
+            "It is proved after delivery, never by a native application test "
+            "and never by Git success alone. Preserve its original TC ID; "
+            "do not ask application code to manufacture its own QA pack. "
+            "For EVERY original TC, verify that its complete setup and fault "
+            "conditions can be reached using this contract, not guessed private "
+            "helpers. Required exception, provider failure, lease race, restart and "
+            "timeout tests need explicit injection/control interfaces and observable "
+            "results. Declare any test-only fault seam precisely, guarded by explicit "
+            "test configuration, with defaults disabled and defined authorization. "
+            "Where authenticated roles are required, name exact seeded credentials "
+            "or an explicit credential-injection procedure and a valid login/session "
+            "path. A list of usernames without usable passwords is incomplete. "
+            "For time-bound cases, define a deterministic initial business time "
+            "and operations precise enough to reach every required boundary; "
+            "relative whole-day/hour increments from the real current time cannot "
+            "prove exact minute/second boundaries. Keep session time independent. "
+            "For session-expiry cases, define a short positive configurable TTL "
+            "with exact units/precision or a separate authentication-time fixture, "
+            "including a successful active-session positive control before expiry. "
+            "Reject undocumented private fixture alternatives and new business "
+            "policy such as sliding session renewal unless authorized by sources. "
+            "Runtime environment fixture secrets must never become application "
+            "fallback defaults. Preserve fail-closed missing-secret behavior in all "
+            "modes; an invented production/test mode must not weaken the contract. "
+            "Do not demand executable files at this step.",
+        )
 
     contract = (
         VerificationContract.model_validate_json(contract_path.read_text())
@@ -262,6 +281,7 @@ async def _draft_verification(
                 ),
             ),
             check_contract,
+            review=review_contract,
         )
     )
     if contract_path:
@@ -321,16 +341,21 @@ async def _draft_verification(
             )
 
             async def check_part(value: VerificationSuite) -> None:
-                """Review against the frozen contract, not a batch's summary."""
+                """Limit partition files before structural and semantic review."""
                 if len(value.files) > 2:
                     raise ValueError(
                         "A partition contains at most two self-contained test files. "
                         "Do not implement the application or its developer tests. "
                         "Invoke those deliverables through AIAE_PROJECT_DIR."
                     )
+
+            async def review_part(
+                value: VerificationSuite, review_request: AIRequest
+            ) -> None:
+                """Check current test bodies against all earlier repair findings."""
                 await check_verification(
                     provider,
-                    current,
+                    review_request,
                     value.model_copy(update={"contract": shared_contract}),
                     selected,
                     requirements,
@@ -341,6 +366,7 @@ async def _draft_verification(
                 provider,
                 current,
                 check_part,
+                review=review_part,
                 repair_checkpoint=path.with_suffix(".repair.json") if path else None,
                 max_attempts=5,
                 max_total_attempts=12,
@@ -429,7 +455,7 @@ def verification_checkpoint(
 
     identity = json.dumps(
         {
-            "version": "reviewed-verification-v7",
+            "version": "reviewed-verification-v9",
             "model": request.model,
             "prompt": request.system_instruction,
             "thinking": request.thinking_level,

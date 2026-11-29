@@ -7,8 +7,8 @@ from zipfile import ZipFile
 
 from core.v1.services.build.handover_sources import source_documents
 from core.v1.services.build.reader import BuildReader
-from tests.foundation_fakes import FoundationDatabaseTestCase
 from tests import test_context_package_api as context_fixture
+from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.enum import ArtifactScanStatus
 
 
@@ -30,6 +30,9 @@ class HandoverSourceTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTe
     ):
         data = b"Approved synthetic source document."
         used, _ = await self._add_source(data, filename="brief.txt")
+        second, _ = await self._add_source(
+            b"Second approved source.", filename="rules.txt"
+        )
         held, _ = await self._add_source(b"rejected", filename="held.txt")
         held.scan_status = ArtifactScanStatus.REJECTED
         await self.session.commit()
@@ -50,6 +53,10 @@ class HandoverSourceTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTe
         )
         by_path = {path: content for path, content, _ in files}
         self.assertEqual(by_path["sources/" + str(used.id) + "-brief.txt"], data)
+        self.assertEqual(
+            by_path["sources/" + str(second.id) + "-rules.txt"],
+            b"Second approved source.",
+        )
         self.assertIn("documents/understanding.md", by_path)
         self.assertFalse(any(str(held.id) in path for path in by_path))
         archive = BuildReader._zip([("sources/example.xlsx", b"\x00\xffbinary", False)])

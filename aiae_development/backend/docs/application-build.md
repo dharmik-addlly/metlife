@@ -1,4 +1,4 @@
-# Application Build without Git
+# Application Build
 
 The Build lifecycle now consumes the latest approved requirements, Context Package,
 data mapping, flow, ER model, infrastructure/AI architecture, test cases, HTML prototype,
@@ -32,11 +32,24 @@ Start Docker. Missing default images build automatically from `dockerfiles/`;
 other toolchains need an operator-configured image recipe or preinstalled image
 and `AIAE_BUILD_PROFILES_FILE`. Set `AIAE_BUILD_ENABLED=true` for
 the worker and configure `AIAE_BUILD_ROOT` on persistent worker storage if needed.
-Images resolve to immutable IDs for each run. No repository, Git executable, GitHub
-account or source-control credentials are required.
+Images resolve to immutable IDs for each run. Task delivery to a connected GitHub
+repository is required by default (`AIAE_BUILD_TASK_DELIVERY_REQUIRED=true`). A
+local-only evaluation must explicitly set that flag to `false`; it cannot claim a
+merged task delivery.
 
 Use a database migrated with `uv run alembic upgrade head` and the existing durable
-agent worker. This change requires no new migration. Run integration tests against a separate
+agent worker. Before starting a production API or worker, run
+`uv run python -m scripts.setup_checkpointer` with the migration role. Set
+`APP_ENVIRONMENT=production` for serving processes. Their database role must not be
+a superuser, have `BYPASSRLS`, or own RLS tables without `FORCE ROW LEVEL SECURITY`;
+startup checks this and requires exactly one workspace row, active and matching the
+configured `AIAE_WORKSPACE_KEY`, in its regional database. Development still prepares
+checkpoint tables automatically.
+`/health-check` reports process liveness; `/ready-check` checks the API's database
+connection and graph initialization. Neither endpoint proves that the separate agent
+worker, model provider, artifact storage, or GitHub installation is healthy. Monitor
+those services independently and verify a queued run progresses before release. Run
+integration tests against a separate
 temporary database migrated to the current schema.
 
 ## UI and API

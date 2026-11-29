@@ -113,6 +113,7 @@ async def generate_checked(
     check: Callable[[BaseModel], Awaitable[None] | None],
     *,
     repair_checkpoint: Path | None = None,
+    review: Callable[[BaseModel, AIRequest], Awaitable[None] | None] | None = None,
     max_attempts: int = 3,
     max_total_attempts: int = 6,
 ) -> BaseModel:
@@ -174,6 +175,10 @@ async def generate_checked(
             checked = check(output)
             if isawaitable(checked):
                 await checked
+            if review is not None:
+                reviewed = review(output, current)
+                if isawaitable(reviewed):
+                    await reviewed
             if isinstance(provider, BuildProvider):
                 provider.record_feedback(request, attempt, output, None)
             if repair_checkpoint:
@@ -375,13 +380,16 @@ async def check_verification(
     validate_case_links(suite, request.sources)
     await review_artifact(
         provider,
-        replace(request, messages=()),
+        request,
         suite,
         focus=(
             "Review only these selected original cases: "
             + ", ".join(sorted(cases))
             + ". Other original cases belong to other partitions.\n\n"
             + load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REVIEW)
+            + "\nEarlier findings are a checklist, not proof of current failure. "
+            "Recheck every prior finding against the current test bodies; retain "
+            "unfixed clauses even when a different clause has been repaired."
         ),
     )
 

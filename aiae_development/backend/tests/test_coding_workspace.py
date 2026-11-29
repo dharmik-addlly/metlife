@@ -1,11 +1,13 @@
 """Real Docker checks for reuse, source integrity and complete process cleanup."""
 
 import asyncio
+import json
 import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from core.v1.services.build.coding_tools import tool_context
 from core.v1.services.build.coding_workspace import CodingWorkspace
 from core.v1.services.build.schemas import BuildProject
 from model.api.v1.build_runtime import BuildRuntimeProfile, RuntimeCommand
@@ -78,6 +80,107 @@ def coding_project() -> BuildProject:
     "Enable Docker tool integration checks",
 )
 class CodingWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_quality_failures_are_collected_without_running_build(self):
+        profile = coding_profile()
+        profile.commands = [
+            profile.commands[0],
+            RuntimeCommand(
+                stage="lint",
+                argv=[
+                    "python3",
+                    "-c",
+                    "print('python-lint-failure'); raise SystemExit(2)",
+                ],
+            ),
+            RuntimeCommand(
+                stage="typecheck",
+                argv=[
+                    "python3",
+                    "-c",
+                    "print('typescript-type-failure'); raise SystemExit(3)",
+                ],
+            ),
+            RuntimeCommand(
+                stage="lint", argv=["python3", "-c", "print('remaining-lint-passed')"]
+            ),
+            RuntimeCommand(
+                stage="build", argv=["python3", "-c", "print('build-must-not-run')"]
+            ),
+        ]
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                result = await workspace.execute(coding_project(), [1, 2, 3, 4], 30)
+                self.assertEqual(result["exit_code"], 2, result)
+                self.assertEqual([r["index"] for r in result["commands"]], [0, 1, 2, 3])
+                self.assertIn("python-lint-failure", result["output"])
+                self.assertIn("typescript-type-failure", result["output"])
+                self.assertIn("remaining-lint-passed", result["output"])
+                self.assertNotIn("build-must-not-run", result["output"])
+            finally:
+                await workspace.close()
+
+    async def test_each_failed_command_retains_diagnostics_after_combined_log_crop(
+        self,
+    ):
+        profile = coding_profile()
+        profile.commands = [
+            profile.commands[0],
+            *[
+                RuntimeCommand(
+                    stage=stage,
+                    argv=[
+                        "python3",
+                        "-c",
+                        f"print('{stage}-first\\n' + 'x'*20000 + "
+                        f"'\\n{stage}-last'); raise SystemExit(2)",
+                    ],
+                )
+                for stage in ("lint", "typecheck")
+            ],
+        ]
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                result = await workspace.execute(coding_project(), [1, 2], 30)
+                self.assertNotIn("lint-first", result["output"])
+                large_context = json.dumps(
+                    {
+                        "execution": result,
+                        "reads": [{"text": "z" * 18000, "truncated": False}],
+                    }
+                )
+                compact = json.loads(tool_context(large_context))["execution"]
+                for record in compact["commands"]:
+                    if not record["exit_code"]:
+                        continue
+                    self.assertIn(record["stage"] + "-first", record["output_excerpt"])
+                    self.assertIn(record["stage"] + "-last", record["output_excerpt"])
+                    self.assertLess(len(record["output_excerpt"]), 1800)
+            finally:
+                await workspace.close()
+
+    async def test_failed_setup_never_runs_quality_checks(self):
+        profile = coding_profile()
+        profile.commands[0] = RuntimeCommand(
+            stage="install",
+            argv=[
+                "python3",
+                "-c",
+                "print('dependency-install-failed'); raise SystemExit(4)",
+            ],
+        )
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                result = await workspace.execute(coding_project(), [1, 2], 30)
+                self.assertEqual(result["exit_code"], 4, result)
+                self.assertEqual([r["index"] for r in result["commands"]], [0])
+                self.assertFalse(workspace.prepared)
+                self.assertFalse(workspace.started)
+            finally:
+                await workspace.close()
+
     async def test_quiet_junit_failure_reaches_the_coding_observation(self):
         profile = coding_profile()
         profile.developer_reports = ["developer.xml"]

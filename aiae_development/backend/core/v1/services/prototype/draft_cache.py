@@ -23,6 +23,12 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.context.source_cache import read_json, save_json
+from core.v1.services.prototype.application_revision import (
+    PrototypeApplicationRevision,
+    apply_revision,
+    revision_request,
+)
+from core.v1.services.prototype.schemas import PrototypeApplication
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.errors import ProviderUnavailableError
 
@@ -38,11 +44,12 @@ async def reviewed_draft(
     *,
     stage: str = "prototype",
     max_attempts: int = 3,
+    initial_candidate: BaseModel | None = None,
 ) -> BaseModel:
     """Reuse or produce one structurally and semantically checked model output."""
     identity = json.dumps(
         {
-            "contract": "prototype-draft-v3",
+            "contract": "prototype-draft-v4",
             "prompt": request.system_instruction,
             "version": request.prompt_version,
             "model": request.model,
@@ -71,14 +78,22 @@ async def reviewed_draft(
                 pass
     current = request
     rejected = 0
+    feedback_history = []
+    repair_candidate = initial_candidate
     repair_key = key + ".repair.json"
     if storage is not None:
         saved = await read_json(storage, repair_key, 5_000_000)
         if saved:
             try:
                 candidate = request.response_schema.model_validate(saved["candidate"])
+                repair_candidate = candidate
                 detail = saved["feedback"]
                 if not isinstance(detail, str):
+                    raise ValueError
+                feedback_history = saved.get("feedback_history", [detail])
+                if not isinstance(feedback_history, list) or not all(
+                    isinstance(item, str) for item in feedback_history
+                ):
                     raise ValueError
                 rejected = int(saved.get("rejected_candidates", 0))
                 current = replace(
@@ -88,7 +103,10 @@ async def reviewed_draft(
                         AIMessage(role="assistant", text=candidate.model_dump_json()),
                         AIMessage(
                             role="user",
-                            text="Continue repairing this rejected draft. " + detail,
+                            text="Continue repairing this rejected draft. Verify all "
+                            "prior findings against the current candidate and preserve "
+                            "valid structure and behavior:\n"
+                            + "\n".join(feedback_history),
                         ),
                     ),
                 )
@@ -97,11 +115,31 @@ async def reviewed_draft(
     for attempt in range(max_attempts):
         result = None
         try:
-            result = await provider.generate(current)
+            generated_request = (
+                revision_request(current, repair_candidate)
+                if isinstance(repair_candidate, PrototypeApplication)
+                else current
+            )
+            result = await provider.generate(generated_request)
             usage.append(result)
-            output = current.response_schema.model_validate(result.output)
+            output = (
+                apply_revision(
+                    repair_candidate,
+                    PrototypeApplicationRevision.model_validate(result.output),
+                )
+                if isinstance(repair_candidate, PrototypeApplication)
+                else current.response_schema.model_validate(result.output)
+            )
+            repair_candidate = output
+            result = replace(
+                result,
+                output=output,
+                response_hash=hashlib.sha256(
+                    output.model_dump_json().encode()
+                ).hexdigest(),
+            )
             check(output)
-            usage.append(await review_artifact(provider, request, output, focus=focus))
+            usage.append(await review_artifact(provider, current, output, focus=focus))
             if storage is not None:
                 await save_json(storage, key, output.model_dump(mode="json"))
                 await save_json(
@@ -121,15 +159,19 @@ async def reviewed_draft(
             if exc.error_code != "provider_invalid_response":
                 raise
             rejected += 1
-            if storage is not None and result is not None:
+            feedback_history.append(
+                getattr(exc, "detail", "Invalid structured response.")
+            )
+            if storage is not None and repair_candidate is not None:
                 await save_json(
                     storage,
                     repair_key,
                     {
-                        "candidate": result.output.model_dump(mode="json"),
+                        "candidate": repair_candidate.model_dump(mode="json"),
                         "feedback": getattr(
                             exc, "detail", "Invalid structured response."
                         ),
+                        "feedback_history": feedback_history,
                         "rejected_candidates": rejected,
                     },
                 )
@@ -148,16 +190,19 @@ async def reviewed_draft(
                     *(
                         (
                             AIMessage(
-                                role="assistant", text=result.output.model_dump_json()
+                                role="assistant",
+                                text=repair_candidate.model_dump_json(),
                             ),
                         )
-                        if result
+                        if repair_candidate is not None
                         else ()
                     ),
                     AIMessage(
                         role="user",
                         text="Return a corrected complete replacement. "
-                        + getattr(exc, "detail", "Invalid structured response."),
+                        "Preserve valid structure and working behaviors. Verify all "
+                        "prior findings against the current candidate, keeping "
+                        "unresolved clauses in scope:\n" + "\n".join(feedback_history),
                     ),
                 ),
             )

@@ -19,6 +19,13 @@ from core.v1.services.build.validation import files_hash
 from model.api.v1.build_runtime import BuildRuntimeProfile, RuntimeCommand
 
 
+def command_excerpt(output: str) -> str:
+    """Keep each failed command observable even when the combined log is cropped."""
+    if len(output) <= 1800:
+        return output
+    return output[:850] + "\n[command output cropped]\n" + output[-850:]
+
+
 class CodingWorkspace:
     """Expose provisioned checks and allowed diagnostics in one task sandbox."""
 
@@ -80,6 +87,7 @@ class CodingWorkspace:
             await self.close()
             raise
         records, diagnostic_records = [], []
+        command_output = []
         for line in log.splitlines():
             if line.startswith("AIAE_CODING_DIAGNOSTIC="):
                 try:
@@ -91,11 +99,17 @@ class CodingWorkspace:
                         or type(record.get("exit_code")) is not int
                     ):
                         raise ValueError("Unexpected diagnostic record")
+                    if record["exit_code"]:
+                        record["output_excerpt"] = command_excerpt(
+                            "\n".join(command_output)
+                        )
+                    command_output.clear()
                     diagnostic_records.append(record)
                 except ValueError:
                     return 1, expired, log + "\nInvalid diagnostic evidence.", [], []
                 continue
             if not line.startswith("AIAE_CODING_COMMAND="):
+                command_output.append(line)
                 continue
             try:
                 record = json.loads(line.partition("=")[2])
@@ -106,6 +120,11 @@ class CodingWorkspace:
                     or type(record.get("exit_code")) is not int
                 ):
                     raise ValueError("Unexpected command record")
+                if record["exit_code"]:
+                    record["output_excerpt"] = command_excerpt(
+                        "\n".join(command_output)
+                    )
+                command_output.clear()
                 records.append(record)
             except ValueError:
                 return 1, expired, log + "\nInvalid command evidence.", [], []

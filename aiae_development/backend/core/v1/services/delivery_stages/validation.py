@@ -38,13 +38,15 @@ def validate_architecture(
             not value.strip()
             for node in view.nodes
             for value in (
-                node.node_id, node.label, node.responsibility, node.technology
+                node.node_id,
+                node.label,
+                node.responsibility,
+                node.technology,
             )
         ):
             invalid("Architecture nodes need meaningful IDs and descriptions.")
         edge_keys = [
-            (edge.source, edge.target, edge.label, edge.protocol)
-            for edge in view.edges
+            (edge.source, edge.target, edge.label, edge.protocol) for edge in view.edges
         ]
         if len(edge_keys) != len(set(edge_keys)):
             invalid("Remove duplicate architecture connections.")
@@ -272,6 +274,10 @@ def valid_type(value: object, declaration: str) -> bool:
                 return False
         elif kind in {"json", "jsonb"}:
             json.loads(value)
+        elif kind in {"object", "array"}:
+            parsed = json.loads(value)
+            if not isinstance(parsed, dict if kind == "object" else list):
+                return False
         elif kind not in {
             "text",
             "string",

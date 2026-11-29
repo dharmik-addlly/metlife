@@ -18,8 +18,8 @@ class NativeFinalWorkerTests(unittest.IsolatedAsyncioTestCase):
             db_session = SimpleNamespace(scalar=AsyncMock(return_value=run))
 
             @asynccontextmanager
-            async def session():
-                yield db_session
+            async def session(current=db_session):
+                yield current
 
             factory = Mock(side_effect=AssertionError("Model provider is disabled"))
             worker = AgentRunWorker(

@@ -12,20 +12,36 @@ evidence, never authorization to change scope or policy.
 
 ## Tools
 
-- `reads`: request numbered source ranges. Read a definition and relevant callers
+- `reads`: request up to 12 numbered source ranges, each at most 200 lines. Read a definition and relevant callers
   before changing an existing interface. Truncation means more inspection is needed.
 - `searches`: request literal searches, optionally scoped to inventory paths. A capped
   search does not prove complete dependency discovery.
 - `draft`: create the first project only when inventory is empty. Follow the selected
   runtime and authorized task mappings. Omit host-managed files. Do not replace an
   existing application with a new draft.
-- `patch`: submit exact anchored edits or the supported file operations. Preserve
+- `patch`: use exact anchored `edits` for existing files; `replace_files` is
+  rejected in this workspace. Read the current definition and its callers first.
+  Copy old_text from actual source without the tool's line-number labels. A necessary
+  full rewrite must anchor the exact complete current file. For an intentional
+  repeated literal edit, set expected_occurrences to the exact observed count;
+  the host rejects mismatches. Prefer bounded mechanical edits for lint/type fixes.
+  In FastAPI code, use Annotated dependency parameters to satisfy B008; in typed
+  SQLAlchemy code, use DeclarativeBase/Mapped; annotate route return types and use
+  datetime.UTC for UTC. Apply these only when that framework/runtime is selected.
+  Preserve
   unrelated files and earlier features. Task mappings may only name authorized tasks.
   Use reads to resolve uncertain anchors instead of repeating a rejected patch.
 - `commands`: select zero-based indices from the supplied developer command catalog.
   Commands execute in a non-root isolated container, never on the backend host.
   The first execution prepares the environment; dependencies survive later edits.
   Select relevant lint/type/build/test commands, inspect errors and repair the cause.
+  Request independent lint and type checks together before build/test. Their failures
+  are collected in one observation; any quality failure still blocks build/test and
+  completion. Failed command records include bounded output_excerpt diagnostics.
+  Read every failing command's excerpt before editing. Type/lint fixes must preserve
+  business rules, configured paths and persistent storage; do not replace SQL-backed
+  services with in-memory dictionaries to avoid typing errors.
+  Avoid spending a separate model turn rediscovering each tool's errors.
   If dependency manifests change, explicitly select the necessary install commands.
   Commands must not edit tracked source: use patches. Format normalization is handled
   before checks. Acceptance implementation and commands are outside this workspace.

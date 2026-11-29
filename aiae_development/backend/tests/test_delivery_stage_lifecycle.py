@@ -1,7 +1,7 @@
 """Rollback-isolated API tests for architecture, data import, review and metrics."""
 
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from sqlalchemy import select
 
@@ -11,17 +11,17 @@ from core.v1.services.context.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
 )
+from core.v1.services.prototype.schemas import PrototypeBundle
 from core.v1.services.requirements.evidence_queries import required_roles
 from model.database.v1 import AccessAssignment, Approval
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.delivery_stage_results import architecture, dataset, er_model
 from tests.prototype_fixture import (
     PrototypeLifecycleCase,
-    prototype_plan,
     application_output,
+    prototype_plan,
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
-from core.v1.services.prototype.schemas import PrototypeBundle
 from utils.v1.enum import ArtifactClassification, LifecycleStage, RoleKey
 
 

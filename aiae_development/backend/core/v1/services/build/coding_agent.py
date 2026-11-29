@@ -239,6 +239,14 @@ async def code_with_tools(
                 if turn.patch is not None:
                     if project is None:
                         raise ValueError("Create the first draft before patching.")
+                    if turn.patch.replace_files:
+                        raise ValueError(
+                            "Use exact anchored edits for existing files, not "
+                            "replace_files. Read current source first; preserve "
+                            "working business rules, interfaces and persistence. "
+                            "Use new_files only for new paths. A necessary full "
+                            "rewrite must anchor the exact current complete text."
+                        )
                     candidate = apply_repair(
                         project,
                         turn.patch,
@@ -254,13 +262,16 @@ async def code_with_tools(
                         raise ValueError(
                             "No source exists yet; create the first draft."
                         )
+                    if turn.commands or turn.diagnostics:
+                        # Checks may normalize source. Observations must describe
+                        # the bytes actually retained and checked, not stale text.
+                        project = await normalize(project)
+                        commit(project, None)
                     observed["reads"] = [read_source(project, r) for r in turn.reads]
                     observed["searches"] = [
                         search_source(project, s) for s in turn.searches
                     ]
                 if turn.commands or turn.diagnostics:
-                    project = await normalize(project)
-                    commit(project, None)
                     timeout = min(
                         settings.AIAE_BUILD_TIMEOUT_SECONDS,
                         max(0.01, deadline - perf_counter()),

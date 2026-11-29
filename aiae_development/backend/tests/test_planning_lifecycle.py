@@ -6,9 +6,8 @@ from sqlalchemy import select
 
 from model.database.v1 import Approval, WorkItem, WorkItemDependency
 from tests.agent_stream_fakes import parse_sse
-from tests.agent_stream_results import LifecycleProvider, _agent_result
+from tests.agent_stream_results import LifecycleProvider
 from tests.planning_fixture import PlanningLifecycleCase
-from tests.prototype_fixture import application_output, prototype_plan
 from utils.v1.enum import LifecycleStage
 
 

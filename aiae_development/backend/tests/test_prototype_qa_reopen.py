@@ -31,7 +31,9 @@ class PrototypeQAReopenTests(BuildLifecycleCase):
             uuid4(),
         )
         await self.session.refresh(self.system)
-        self.assertEqual(self.system.current_stage, LifecycleStage.INTERACTIVE_PROTOTYPE)
+        self.assertEqual(
+            self.system.current_stage, LifecycleStage.INTERACTIVE_PROTOTYPE
+        )
         self.assertTrue(result["fresh_approvals_required"])
         for row in old:
             await self.session.refresh(row)

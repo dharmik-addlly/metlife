@@ -36,3 +36,43 @@ async def verify_schema_compatibility(connection: AsyncConnection) -> None:
             f"applied={sorted(applied)}, required={sorted(required)}. "
             "Run the controlled Alembic migration step before startup."
         )
+
+
+async def verify_rls_runtime(connection: AsyncConnection) -> None:
+    """Reject bypass roles and databases outside their single-workspace boundary."""
+    role = (
+        await connection.execute(
+            text(
+                "SELECT rolsuper, rolbypassrls FROM pg_roles "
+                "WHERE rolname = current_user"
+            )
+        )
+    ).one_or_none()
+    if role is None or role.rolsuper or role.rolbypassrls:
+        raise RuntimeError("Application database role bypasses row-level security.")
+    owned_without_force = await connection.scalar(
+        text(
+            "SELECT count(*) FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind = 'r' "
+            "AND c.relrowsecurity AND NOT c.relforcerowsecurity "
+            "AND c.relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)"
+        )
+    )
+    if owned_without_force:
+        raise RuntimeError(
+            "Application database role owns tables without forced row-level security."
+        )
+    workspace_counts = (
+        await connection.execute(
+            text(
+                "SELECT count(*) AS total, count(*) FILTER (WHERE workspace_key = "
+                "current_setting('aiae.workspace_key', true) AND status = 'active') "
+                "AS configured FROM workspaces"
+            )
+        )
+    ).one()
+    if workspace_counts.total != 1 or workspace_counts.configured != 1:
+        raise RuntimeError(
+            "Production database must contain exactly its configured active workspace."
+        )

@@ -59,7 +59,7 @@ from core.v1.services.requirements.story_generation import (
     generate_stories,
 )
 from core.v1.storage.local_artifact_storage import LocalArtifactStorage
-from scripts.authentication_evaluation import Evaluation
+from scripts.authentication_evaluation import NOTICE, Evaluation
 from utils.v1.enum import ArtifactClassification
 
 DESIGN = (
@@ -78,12 +78,20 @@ async def run(
     through_stage: str | None = None,
     capture_responses: bool = False,
     runtime_profiles: Path | None = None,
+    notice: str = NOTICE,
+    identity: str = "authentication-evaluation",
+    preview_notice: str = "Local evaluation prototype — simulated authentication",
+    data_kind: str | None = None,
 ) -> None:
     """Use production prompts, validators, drafting engines and actual Docker
     checks.
     """
     evaluation = Evaluation(
-        output, resume=from_stage is not None, capture_responses=capture_responses
+        output,
+        resume=from_stage is not None,
+        capture_responses=capture_responses,
+        identity=identity,
+        notice=notice,
     )
     draft_storage = LocalArtifactStorage(
         ArtifactStorageConfig(ARTIFACT_STORAGE_ROOT=output / "draft-cache")
@@ -153,6 +161,8 @@ async def run(
             )
         )
         for spec in SPECS.values():
+            if data_kind and spec.kind != data_kind:
+                continue
             kinds = list(spec.input_kinds)
             request = evaluation.request(
                 spec.prompt,
@@ -160,6 +170,15 @@ async def run(
                 spec.prompt_version,
                 [*kinds, "source_requirements"],
             )
+            feedback = output / f"{spec.kind}-review-feedback.json"
+            if feedback.exists():
+                request = replace(
+                    request,
+                    messages=(
+                        *request.messages,
+                        AIMessage(role="user", text=feedback.read_text()),
+                    ),
+                )
             evidence = DataDesignEvidence(
                 system_version_id=original.artifact_id,
                 classification=ArtifactClassification.INTERNAL,
@@ -186,6 +205,8 @@ async def run(
                 request, validate, focus=_FOCUSED_REVIEW.get(spec.step, "")
             )
             evaluation.add(spec.kind, result.output.model_dump_json(indent=2), "json")
+        if data_kind:
+            evaluation.stages["data"]["revised_artifact"] = data_kind
 
     async def architecture() -> None:
         """Generate both architecture views from actual approved-equivalent
@@ -208,7 +229,7 @@ async def run(
             evaluation,
             request,
             lambda value: validate_architecture(value, ids),
-            "Check auth/CRUD evidence, architecture connections and boundaries.",
+            "Check requirement evidence, architecture connections and boundaries.",
             usage,
             evaluation.progress,
             draft_storage,
@@ -218,12 +239,35 @@ async def run(
 
     async def synthetic_data() -> None:
         """Generate actual ER-constrained rows, rejecting invalid keys and values."""
+        feedback = output / "synthetic-data-review-feedback.json"
         request = evaluation.request(
             AgentPromptName.SYNTHETIC_DATA,
             SyntheticDataset,
             "synthetic_data-v1",
             ["requirement_baseline", *deliverable_inputs("synthetic_dataset")],
         )
+        if feedback.exists():
+            feedback_document = json.loads(feedback.read_text())
+            accepted = evaluation.rows.get("synthetic_dataset")
+            if accepted is not None:
+                # Historical QA must not keep reinstalling an obsolete bad draft.
+                # The last accepted rows are only a revision aid; current ER and
+                # scenario checks/review still run before accepting any new output.
+                feedback_document["prior_candidate"] = json.loads(
+                    accepted.source.content
+                )
+                feedback_document["candidate_status"] = (
+                    "Last accepted dataset, not the old rejected draft. Findings "
+                    "below are historical checks: verify them against this candidate "
+                    "and the current evidence; preserve fixes already present."
+                )
+            request = replace(
+                request,
+                messages=(
+                    *request.messages,
+                    AIMessage(role="user", text=json.dumps(feedback_document)),
+                ),
+            )
         model = EntityRelationshipDesign.model_validate_json(
             evaluation.rows["entity_relationship_design"].source.content
         )
@@ -343,20 +387,29 @@ async def run(
         (output / "prototype.html").write_text(
             render_preview(
                 result.output,
-                notice="Local evaluation prototype — simulated authentication",
+                notice=preview_notice,
             )
         )
         browser = await asyncio.to_thread(
             subprocess.run,
             [
-                "docker", "run", "--rm", "--network", "none",
-                "-v", f"{Path(__file__).resolve().parent}:/scripts:ro",
-                "-v", f"{output}:/evidence:ro",
-                "-v", f"{output}:/screenshots",
-                "aiae-python-browser:build", "python",
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "-v",
+                f"{Path(__file__).resolve().parent}:/scripts:ro",
+                "-v",
+                f"{output}:/evidence:ro",
+                "-v",
+                f"{output}:/screenshots",
+                "aiae-python-browser:build",
+                "python",
                 "/scripts/prototype_browser_smoke.py",
                 "/evidence/prototype.html",
-                "--screenshots", "/screenshots",
+                "--screenshots",
+                "/screenshots",
             ],
             capture_output=True,
             text=True,
@@ -550,12 +603,20 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     stage_order = [
-        "data", "architecture", "test_cases", "prototype", "synthetic_data",
-        "planning", "build", "final_tests",
+        "data",
+        "architecture",
+        "test_cases",
+        "prototype",
+        "synthetic_data",
+        "planning",
+        "build",
+        "final_tests",
     ]
-    if args.from_stage and args.through_stage and stage_order.index(
-        args.through_stage
-    ) < stage_order.index(args.from_stage):
+    if (
+        args.from_stage
+        and args.through_stage
+        and stage_order.index(args.through_stage) < stage_order.index(args.from_stage)
+    ):
         parser.error("--through-stage must follow --from-stage")
     asyncio.run(
         run(

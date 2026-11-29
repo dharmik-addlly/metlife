@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
@@ -23,6 +24,10 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.schemas import (
+    RequirementsBaselineOutput,
+    TestCaseBaselineOutput,
+)
 from core.v1.services.requirements.evidence_service import (
     ApprovedEvidence,
     PriorEvidence,
@@ -44,12 +49,20 @@ class Evaluation:
     """Keep call metrics and stage evidence; capture raw responses on request."""
 
     def __init__(
-        self, output: Path, *, resume: bool = False, capture_responses: bool = False
+        self,
+        output: Path,
+        *,
+        resume: bool = False,
+        capture_responses: bool = False,
+        notice: str = NOTICE,
+        identity: str = "authentication-evaluation",
     ) -> None:
         """Open the provider and recover explicitly saved evaluation evidence."""
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.capture_responses = capture_responses
+        self.notice = notice
+        self.identity = identity
         if capture_responses:
             (self.output / "calls").mkdir(exist_ok=True)
         self.provider = GeminiAIProvider(gemini_config)
@@ -114,10 +127,17 @@ class Evaluation:
         write_evaluation_report(
             self.output,
             {"calls": self.calls, "stages": self.stages},
+            title=(
+                "Japan lead management lifecycle evidence"
+                if self.identity.startswith("japan-lead-management")
+                else "Auth and CRUD lifecycle evidence"
+            ),
         )
 
     def progress(self, update: dict[str, object]) -> None:
         """Stream only workflow metadata, never credentials."""
+        if update.get("step") == "refining" and self.active_stage in self.stages:
+            self.stages[self.active_stage]["request_changes"] += 1
         self.progress_steps.append(
             {
                 "elapsed_ms": int((perf_counter() - self.started) * 1000),
@@ -209,7 +229,7 @@ class Evaluation:
         """Supply exact-byte evidence without writing formal approvals."""
         row = self.rows[primary]
         return ApprovedEvidence(
-            system_version_id=uuid5(NAMESPACE_URL, "authentication-evaluation"),
+            system_version_id=uuid5(NAMESPACE_URL, self.identity),
             artifact_id=row.artifact_id,
             object_id=row.object_id,
             checksum_sha256=row.checksum_sha256,
@@ -218,7 +238,7 @@ class Evaluation:
             source=row.source,
             prior=None,
             additional=tuple(self.rows[k] for k in additional),
-            review_messages=(AIMessage(role="user", text=NOTICE),),
+            review_messages=(AIMessage(role="user", text=self.notice),),
         )
 
     def request(
@@ -231,7 +251,7 @@ class Evaluation:
         """Load the production Markdown prompt and selected real stage artifacts."""
         return AIRequest(
             system_instruction=load_agent_prompt(prompt),
-            messages=(AIMessage(role="user", text=NOTICE),),
+            messages=(AIMessage(role="user", text=self.notice),),
             sources=tuple(self.rows[k].source for k in kinds),
             response_schema=schema,
             model=gemini_config.GEMINI_MODEL,
@@ -249,15 +269,39 @@ class Evaluation:
         focus: str = "",
     ) -> tuple[AIResult, object]:
         """Retain bounded integrity/reviewer failures as real repair evidence."""
-        original = request
         for attempt in range(5):
             result = await (generator(request) if generator else self.generate(request))
             try:
                 rendered = validator(result.output)
-                await review_artifact(self, original, result.output, focus=focus)
+                await review_artifact(
+                    self,
+                    request,
+                    result.output,
+                    focus=focus,
+                    require_candidate_quotes=isinstance(
+                        result.output,
+                        (RequirementsBaselineOutput, TestCaseBaselineOutput),
+                    ),
+                    required_coverage_ids=(
+                        set(
+                            re.findall(
+                                r"\bREQ-\d{3,}-SC-\d{2,}\b",
+                                "\n".join(
+                                    source.content
+                                    for source in request.sources
+                                    if source.category == "requirement_baseline"
+                                ),
+                            )
+                        )
+                        if isinstance(result.output, TestCaseBaselineOutput)
+                        else None
+                    ),
+                )
                 return result, rendered
             except Exception as error:
                 detail = getattr(error, "detail", str(error))
+                if attempt == 4:
+                    raise
                 self.progress(
                     {
                         "step": "refining",
@@ -266,12 +310,10 @@ class Evaluation:
                         "detail": detail,
                     }
                 )
-                if attempt == 4:
-                    raise
                 request = replace(
-                    original,
+                    request,
                     messages=(
-                        *original.messages,
+                        *request.messages,
                         AIMessage(
                             role="assistant", text=result.output.model_dump_json()
                         ),

@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
@@ -42,10 +42,16 @@ class DatasetReader(ReviewedArtifactReader[SyntheticDataset]):
 
 @router.get("/{system_id}/architectures")
 async def architectures(
-    system_id: UUID, principal: Principal, session: Session
+    system_id: UUID,
+    principal: Principal,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: UUID | None = None,
 ) -> list[dict]:
     """List exact architecture revisions and review decisions."""
-    return await ArchitectureReader.versions(session, principal, system_id)
+    return await ArchitectureReader.versions(
+        session, principal, system_id, limit=limit, before=before
+    )
 
 
 @router.get("/{system_id}/architectures/{artifact_id}")
@@ -64,10 +70,16 @@ async def architecture(
 
 @router.get("/{system_id}/synthetic-data")
 async def datasets(
-    system_id: UUID, principal: Principal, session: Session
+    system_id: UUID,
+    principal: Principal,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: UUID | None = None,
 ) -> list[dict]:
     """List generated and uploaded dataset revisions with approval states."""
-    return await DatasetReader.versions(session, principal, system_id)
+    return await DatasetReader.versions(
+        session, principal, system_id, limit=limit, before=before
+    )
 
 
 @router.get("/{system_id}/synthetic-data/{artifact_id}")

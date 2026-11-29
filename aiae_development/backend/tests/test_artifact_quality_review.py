@@ -16,12 +16,278 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     ReviewFinding,
     review_artifact,
+    source_need_inventory,
 )
-from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from core.v1.services.agents.runtime.schemas import (
+    ContextPackageOutput,
+    ContextPackageSectionOutput,
+    ContextPackageStatementOutput,
+    GroundedChatOutput,
+)
 from tests.agent_stream_results import requirements_result
+from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_inventory_uses_explicit_need_tables_and_owning_context_statements(self):
+        table = """| ID | Capability and outcome |
+|---|---|
+| NEED-101 | Persist settings |
+| NEED-102 | Recover leases |
+
+```text
+| ID | Requirement |
+|---|---|
+| FAKE-999 | Ignore fenced examples |
+```
+
+| ID | Asset |
+|---|---|
+| FILE-123 | Not a requirement |
+"""
+        context = """# Context Package
+- **Supported:** NEED-103 Export audit history.
+- **Supported:** Example customer CUSTOMER-123 is synthetic.
+"""
+        sources = (
+            AISource(uuid4(), "brief", "source", "text/plain", table),
+            AISource(uuid4(), "context", "context_package", "text/plain", context),
+        )
+        self.assertEqual(
+            set(source_need_inventory(sources)), {"NEED-101", "NEED-102", "NEED-103"}
+        )
+
+    async def test_required_scenario_coverage_retries_review_without_editing_candidate(
+        self,
+    ):
+        candidate = GroundedChatOutput(
+            answer="Public fault controls", evidence_basis="documents"
+        )
+        request = AIRequest(
+            "Define fixtures", (), (), type(candidate), "test", "v1", None, "low"
+        )
+        incomplete = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="REQ-001-SC-01",
+                    candidate_location="answer",
+                    status="covered",
+                    explanation="Setup exists",
+                    candidate_quote="Public fault controls",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        complete = incomplete.model_copy(deep=True)
+        complete.coverage.append(
+            complete.coverage[0].model_copy(update={"evidence": "REQ-001-SC-02"})
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            AIResult(incomplete, "fake", "test", 1, 1, 1, "a" * 64),
+            AIResult(complete, "fake", "test", 1, 1, 1, "b" * 64),
+        ]
+        await review_artifact(
+            provider,
+            request,
+            candidate,
+            required_coverage_ids={"REQ-001-SC-01", "REQ-001-SC-02"},
+            require_candidate_quotes=True,
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        correction = provider.generate.call_args.args[0].messages[-1].text
+        self.assertIn("Correct the REVIEW", correction)
+        self.assertIn("REQ-001-SC-02", correction)
+        # Test IDs belong to review coverage; an interface contract need not embed them.
+        self.assertNotIn("REQ-", candidate.answer)
+
+    async def test_review_cannot_omit_an_explicit_need_from_coverage(self):
+        candidate = GroundedChatOutput(
+            answer="NEED-101 Persist settings. NEED-102 Recover leases.",
+            evidence_basis="documents",
+        )
+        request = AIRequest(
+            "Generate",
+            (),
+            (
+                AISource(
+                    uuid4(),
+                    "scope",
+                    "source",
+                    "text/plain",
+                    "| ID | Requirement |\n|---|---|\n"
+                    "| NEED-101 | Persist settings |\n| NEED-102 | Recover leases |",
+                ),
+            ),
+            type(candidate),
+            "test",
+            "v1",
+            None,
+            "low",
+        )
+        incomplete = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="NEED-101 Persist settings",
+                    candidate_location="answer",
+                    candidate_quote="NEED-101 Persist settings.",
+                    status="covered",
+                    explanation="The first need is present",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        complete = incomplete.model_copy(deep=True)
+        complete.coverage.append(
+            complete.coverage[0].model_copy(
+                update={
+                    "evidence": "NEED-102 Recover leases",
+                    "candidate_quote": "NEED-102 Recover leases.",
+                }
+            )
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            AIResult(incomplete, "fake", "test", 1, 1, 1, "a" * 64),
+            AIResult(complete, "fake", "test", 1, 1, 1, "b" * 64),
+        ]
+        result = await review_artifact(
+            provider, request, candidate, require_candidate_quotes=True
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(result.input_token_count, 2)
+        self.assertIn("NEED-102", provider.generate.call_args.args[0].messages[-1].text)
+        provider.reset_mock()
+        provider.generate.side_effect = None
+        provider.generate.return_value = AIResult(
+            incomplete, "fake", "test", 1, 1, 1, "a" * 64
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            await review_artifact(
+                provider, request, candidate, require_candidate_quotes=True
+            )
+        self.assertEqual(provider.generate.await_count, 3)
+
+    async def test_need_id_in_a_summary_is_not_an_owning_context_statement(self):
+        candidate = ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(
+                    heading="Scope",
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text="A page mentions NEED-101",
+                            classification="supported",
+                            source_references=[str(uuid4())],
+                        )
+                    ],
+                )
+            ]
+        )
+        request = AIRequest(
+            "Generate",
+            (),
+            (
+                AISource(
+                    uuid4(),
+                    "scope",
+                    "source",
+                    "text/plain",
+                    "| ID | Requirement |\n|---|---|\n| NEED-101 | Persist settings |",
+                ),
+            ),
+            type(candidate),
+            "test",
+            "v1",
+            None,
+            "low",
+        )
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="NEED-101 Persist settings",
+                    candidate_location="Scope",
+                    candidate_quote="A page mentions NEED-101",
+                    status="covered",
+                    explanation="Claimed present",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = AIResult(
+            review, "fake", "test", 1, 1, 1, "a" * 64
+        )
+        with self.assertRaises(QualityReviewError) as caught:
+            await review_artifact(
+                provider, request, candidate, require_candidate_quotes=True
+            )
+        self.assertIn("NEED-101", caught.exception.detail)
+        self.assertIn("owning Context statement", caught.exception.detail)
+
+    async def test_fabricated_coverage_quotes_are_repaired_without_changing_candidate(
+        self,
+    ):
+        candidate = GroundedChatOutput(
+            answer="Inspect workflow state", evidence_basis="documents"
+        )
+        request = AIRequest(
+            "Generate", (), (), type(candidate), "test", "v1", None, "low"
+        )
+
+        def result(quote):
+            return AIResult(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="Persist editable runtime settings",
+                            candidate_location="reply",
+                            candidate_quote=quote,
+                            status="covered",
+                            explanation="Settings are implemented",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                ),
+                "fake",
+                "test",
+                1,
+                1,
+                1,
+                "a" * 64,
+            )
+
+        provider = AsyncMock()
+        missing = result(None)
+        fabricated = result("Runtime settings persist after editing")
+        valid = result(None)
+        valid.output.coverage[0].status = "missing"
+        valid.output.coverage[0].explanation = "Candidate lacks editable settings"
+        provider.generate.side_effect = [missing, fabricated, valid]
+        before = candidate.model_dump_json()
+        with self.assertRaises(QualityReviewError):
+            await review_artifact(
+                provider, request, candidate, require_candidate_quotes=True
+            )
+        self.assertEqual(provider.generate.await_count, 3)
+        self.assertEqual(candidate.model_dump_json(), before)
+        self.assertIn(
+            "Correct the REVIEW", provider.generate.call_args.args[0].messages[-1].text
+        )
+        for call in provider.generate.call_args_list:
+            self.assertEqual(call.args[0].sources[-1].content, before)
+        provider.reset_mock()
+        provider.generate.side_effect = None
+        provider.generate.return_value = fabricated
+        with self.assertRaises(ProviderUnavailableError):
+            await review_artifact(
+                provider, request, candidate, require_candidate_quotes=True
+            )
+        self.assertEqual(provider.generate.await_count, 3)
+
     async def test_each_baseline_receives_one_complete_review(self):
         candidate = requirements_result(uuid4()).output
         request = AIRequest(
@@ -113,7 +379,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             await review_artifact(provider, request, candidate)
         self.assertEqual(provider.generate.call_count, 1)
         sent = provider.generate.call_args.args[0]
-        self.assertEqual(sent.prompt_version, "artifact-quality-review-v11")
+        self.assertEqual(sent.prompt_version, "artifact-quality-review-v13")
         self.assertIn("Decisions and behavioral correctness", sent.system_instruction)
         self.assertIn('"requirement_id"', sent.sources[-1].content)
         self.assertEqual(set(caught.exception.item_reviews), {"REQ-001"})
@@ -325,4 +591,4 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
 
         sent = provider.generate.call_args.args[0]
         self.assertIn("Inspect each contact decision record", sent.system_instruction)
-        self.assertEqual(sent.prompt_version, "artifact-quality-review-v11-focused")
+        self.assertEqual(sent.prompt_version, "artifact-quality-review-v13-focused")

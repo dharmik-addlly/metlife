@@ -118,6 +118,14 @@ Apply only categories relevant to the approved project:
   persists revocable sessions, test a validly signed token whose session record is
   missing as well as one whose record is revoked; malformed signatures alone do not
   exercise session-store authorization.
+- Independent clocks: when approved requirements isolate business time from session
+  authentication, advancing the business clock MUST NOT expire a real login token.
+  Never use a business-clock endpoint as an authentication-expiry fixture. First
+  prove a genuine active session succeeds; then expire it using a short positive
+  configured TTL and real elapsed time, or a separately documented auth-time seam.
+  A fabricated expired token with unverified identity/session claims can fail for
+  unrelated reasons and does not prove expiry. Keep unrelated claims and persisted
+  session prerequisites valid when isolating an expired-claim fault.
 - Infrastructure/integrations: the provisioned validation tools and actual boundary
   behavior. Missing external services remain explicit blockers; stubs are not proof
   of real integration behavior.

@@ -7,7 +7,7 @@ only expose authorized, integrity-checked saved artifacts and source archives.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,7 +18,6 @@ from core.v1.services.auth import get_current_principal
 from core.v1.services.build import (
     BuildBundle,
     BuildReader,
-    handover_zip,
 )
 from core.v1.services.github import TaskBuildReader, deliver_build, delivery_status
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -36,10 +35,16 @@ Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
 
 @router.get("/{system_id}/build-tasks")
 async def list_task_builds(
-    system_id: UUID, principal: Principal, session: Session
+    system_id: UUID,
+    principal: Principal,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: UUID | None = None,
 ) -> list[dict]:
     """List partial task evidence separately from final application candidates."""
-    return await TaskBuildReader.versions(session, principal, system_id)
+    return await TaskBuildReader.versions(
+        session, principal, system_id, limit=limit, before=before
+    )
 
 
 @router.get("/{system_id}/build-tasks/{artifact_id}")
@@ -79,26 +84,6 @@ async def retry_task_delivery(
     )
 
 
-@router.get("/{system_id}/builds/{artifact_id}/handover.zip")
-async def download_handover(
-    system_id: UUID,
-    artifact_id: UUID,
-    principal: Principal,
-    session: Session,
-    storage: Storage,
-) -> Response:
-    """Download tested source, QA evidence and a draft business UAT sheet."""
-    return Response(
-        await handover_zip(session, principal, system_id, artifact_id, storage),
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="handover-{artifact_id}.zip"',
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
-
-
 @router.post("/{system_id}/builds/{artifact_id}/delivery")
 async def publish_build(
     system_id: UUID,
@@ -134,10 +119,16 @@ async def read_delivery(
 
 @router.get("/{system_id}/builds")
 async def list_builds(
-    system_id: UUID, principal: Principal, session: Session
+    system_id: UUID,
+    principal: Principal,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: UUID | None = None,
 ) -> list[dict]:
     """List source candidates for the visible system's current version."""
-    return await BuildReader.versions(session, principal, system_id)
+    return await BuildReader.versions(
+        session, principal, system_id, limit=limit, before=before
+    )
 
 
 @router.get("/{system_id}/builds/{artifact_id}")

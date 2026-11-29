@@ -8,9 +8,8 @@ from __future__ import annotations
 import csv
 import json
 import re
-from io import BytesIO, StringIO
+from io import StringIO
 from uuid import UUID
-from zipfile import ZipFile
 
 from defusedxml.ElementTree import fromstring
 from sqlalchemy import select
@@ -249,10 +248,10 @@ async def handover_zip(
     files = [
         ("project/" + f.path, f.content, f.executable) for f in bundle.project.files
     ]
-    with ZipFile(BytesIO(BuildReader.qa_zip(bundle))) as qa:
-        files.extend(
-            ("qa/" + name, qa.read(name).decode(), False) for name in qa.namelist()
-        )
+    files.extend(
+        ("qa/" + name, content, executable)
+        for name, content, executable in BuildReader.qa_files(bundle)
+    )
     for task in bundle.task_results:
         if task.source_sha256 == files_hash(bundle.project.files):
             continue  # Final QA already contains this exact source evidence.
@@ -261,25 +260,32 @@ async def handover_zip(
         )
         if files_hash(historical.project.files) != task.source_sha256:
             raise ConflictError("Task handover source differs from its receipt.")
-        with ZipFile(BytesIO(BuildReader.qa_zip(historical))) as qa:
-            files.extend(
-                (
-                    "qa/tasks/" + task.task_id + "/" + task.artifact_id + "/" + name,
-                    qa.read(name).decode(),
-                    False,
-                )
-                for name in qa.namelist()
+        files.extend(
+            (
+                "qa/tasks/" + task.task_id + "/" + task.artifact_id + "/" + name,
+                content,
+                executable,
             )
+            for name, content, executable in BuildReader.qa_files(historical)
+        )
     # Include the exact generation inputs, never a newer unrelated document revision.
-    for item in bundle.inputs:
-        document = await session.scalar(
+    input_objects = {
+        row.id: row
+        for row in await session.scalars(
             select(ArtifactObject).where(
-                ArtifactObject.id == item.object_id,
-                ArtifactObject.artifact_id == item.artifact_id,
+                ArtifactObject.id.in_(item.object_id for item in bundle.inputs),
                 ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
             )
         )
-        if document is None or document.checksum_sha256 != item.checksum_sha256:
+    }
+    await session.commit()
+    for item in bundle.inputs:
+        document = input_objects.get(item.object_id)
+        if (
+            document is None
+            or document.artifact_id != item.artifact_id
+            or document.checksum_sha256 != item.checksum_sha256
+        ):
             raise ConflictError("A handover input document is unavailable or changed.")
         payload = await RequirementsEvidenceService._read(storage, document)
         text = payload.decode("utf-8") if isinstance(payload, bytes) else payload

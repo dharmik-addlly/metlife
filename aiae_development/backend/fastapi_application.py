@@ -4,6 +4,7 @@ This module creates the FastAPI application, manages startup and shutdown resour
 and installs shared middleware.
 """
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -15,6 +16,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from sqlalchemy import text
 from starlette.middleware.cors import CORSMiddleware
 
 from config.v1.api_config import api_config
@@ -185,3 +187,16 @@ application.include_router(connect_router_v1, prefix=api_config.API_VER_STR_V1)
 def health_check() -> dict[str, str]:
     """Report that the application process is running."""
     return {"status": "ok", "service": "MetLife Agentic AI Backend V1"}
+
+
+@application.get("/ready-check")
+async def ready_check() -> Response:
+    """Report whether the API can reach its database and compiled workflow."""
+    if not database.is_initialized or not agent_graph.is_connected:
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
+    try:
+        async with asyncio.timeout(2), database.session() as session:
+            await session.execute(text("SELECT 1"))
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
+    return JSONResponse(content={"status": "ready"})

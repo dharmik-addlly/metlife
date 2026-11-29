@@ -7,6 +7,10 @@ implementation stories. Every requirement must cite that approved package.
 
 - Assign sequential IDs from `REQ-001`. When a prior baseline is supplied, preserve
   unchanged IDs, assign new IDs only to new stories, and never reuse removed IDs.
+- Preserve original source need identifiers in each owning story's description or
+  relevant implementation details. Keep `requirement_id` in REQ format and cite the
+  approved artifact in `source_references`; source need IDs are separate traceability.
+  Do not lose source needs between the capability inventory and detailed stories.
 - Create one atomic, independently implementable and acceptable capability per story.
   Use the capability grouping specified by the brief. Related lifecycle operations
   (for example account access or one resource's CRUD) belong in one capability with

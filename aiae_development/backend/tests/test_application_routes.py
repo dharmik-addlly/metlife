@@ -22,8 +22,10 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/systems/{system_id}/workflow-metrics", "GET"),
             ("/api/v1/systems/{system_id}/final-tests", "GET"),
             ("/api/v1/systems/{system_id}/final-tests/{artifact_id}", "GET"),
-            ("/api/v1/systems/{system_id}/builds/{artifact_id}/handover-preview", "GET"),
-
+            (
+                "/api/v1/systems/{system_id}/builds/{artifact_id}/handover-preview",
+                "GET",
+            ),
             ("/api/v1/systems/{system_id}/build-tasks", "GET"),
             ("/api/v1/systems/{system_id}/build-tasks/{artifact_id}", "GET"),
             ("/api/v1/systems/{system_id}/build-tasks/{artifact_id}/delivery", "POST"),

@@ -23,6 +23,9 @@ Create an Understanding from the approved Context evidence.
 - Cite supported statements and explicit assumptions. Cite formal answers as
   `[Conversation answer | message_id]`. A gap absent from every source may have no
   citation; a gap revealed by a source must cite it.
+- In `source_references`, use the exact supplied artifact UUID alone for document
+  evidence. Do not invent filenames, section IDs, labels or UUIDs. The application
+  adds the authoritative filename when rendering the citation.
 - When a candidate is supplied, return a corrected replacement after comparing it with
   every source and formal answer. Preserve correct statements and restore omitted
   material facts, controls, exceptions, conflicts, assumptions, and gaps.

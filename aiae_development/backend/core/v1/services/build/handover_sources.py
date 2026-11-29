@@ -61,12 +61,36 @@ async def source_documents(
         defer_content=True,
     )
     identities = {item.artifact_id: item for item in selected.object_identities}
+    source_ids = {used.artifact_id for used in selected.sources_used}
+    object_ids = {
+        identities[identity].object_id
+        for identity in source_ids
+        if identity in identities
+    }
+    sources = {
+        row.id: row
+        for row in await session.scalars(
+            select(Artifact).where(
+                Artifact.id.in_(source_ids), Artifact.system_id == system_id
+            )
+        )
+    }
+    objects = {
+        row.id: row
+        for row in await session.scalars(
+            select(ArtifactObject).where(
+                ArtifactObject.id.in_(object_ids),
+                ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
+            )
+        )
+    }
     files = []
+    selected_files = []
     for used in selected.sources_used:
         identity = used.artifact_id
-        source = await session.get(Artifact, identity)
+        source = sources.get(identity)
         pinned = identities.get(identity)
-        obj = await session.get(ArtifactObject, pinned.object_id) if pinned else None
+        obj = objects.get(pinned.object_id) if pinned else None
         if (
             source is None
             or obj is None
@@ -78,10 +102,12 @@ async def source_documents(
         name = PurePosixPath((used.filename or "source").replace("\\", "/")).name
         if name in {"", ".", ".."}:
             name = "source"
-        await session.commit()
+        selected_files.append(("sources/" + str(identity) + "-" + name, obj))
+    await session.commit()
+    for path, obj in selected_files:
         files.append(
             (
-                "sources/" + str(identity) + "-" + name,
+                path,
                 await RequirementsEvidenceService._read(storage, obj),
                 False,
             )

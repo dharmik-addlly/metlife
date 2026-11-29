@@ -221,6 +221,47 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 1,
             )
 
+    async def test_semantic_review_receives_restored_and_new_repair_findings(self):
+        from core.v1.services.build.model_generation import generate_checked
+
+        candidate = project()
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(candidate, "candidate"))
+        )
+        seen = []
+
+        async def review(value, current):
+            self.assertIs(current, provider.generate.call_args.args[0])
+            self.assertEqual(value, candidate)
+            self.assertIn("Missing real worker crash", current.system_instruction)
+            seen.append(current)
+            if len(seen) == 1:
+                raise ValueError("Missing actual process restart")
+            self.assertIn("Missing actual process restart", current.system_instruction)
+
+        with TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "repair.json"
+            checkpoint.write_text(
+                json.dumps(
+                    {
+                        "candidate": candidate.model_dump(mode="json"),
+                        "corrections": ["Missing real worker crash"],
+                    }
+                )
+            )
+            result = await generate_checked(
+                provider,
+                replace(
+                    initial_request(build_evidence()), response_schema=type(candidate)
+                ),
+                lambda value: None,
+                review=review,
+                repair_checkpoint=checkpoint,
+            )
+            self.assertEqual(result, candidate)
+            self.assertEqual(len(seen), 2)
+            self.assertFalse(checkpoint.exists())
+
     async def test_provider_schema_error_gets_bounded_feedback_but_quota_is_not_retried(
         self,
     ):

@@ -36,6 +36,14 @@ class CoverageCheck(StructuredOutput):
     candidate_location: str = Field(min_length=1)
     status: Literal["covered", "missing", "conflict", "unsupported"]
     explanation: str = Field(min_length=1)
+    candidate_quote: str | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Exact contiguous candidate text supporting a covered verdict, "
+            "not the source evidence or your own paraphrase. Null when missing."
+        ),
+    )
 
 
 class DecisionCheck(StructuredOutput):
