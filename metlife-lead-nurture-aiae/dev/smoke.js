@@ -156,7 +156,7 @@ async function getWsUrl(port) {
           const headers = [...document.querySelectorAll('.s-appbar,.s-sysheader,.s-viewtabs,.s-subhead')].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height && r.top >= 0 && r.top < innerHeight / 2);
           const drawer = targets[0] && targets[0].closest('.p-design-support-drawer');
           const top = drawer ? drawer.querySelector('.p-design-support-drawer__head').getBoundingClientRect().bottom : Math.max(0, ...headers.map(r => r.bottom));
-          return { index: ${i}, expectedId: expected && expected.id, id: active && active.id, total: list.length, chapter: expected && expected.chapter, view: c && c.view, url: location.href, sys: c && c.sys && c.sys.id || null, ws: c && c.ws && c.ws.id || null, readOnly: !!(A && A.preview), highlight: active && active.highlight, visibleTargets: targets.length, inViewport: !!r && r.bottom > top + 20 && r.top < innerHeight - 40, narration: narration && narration.textContent, readable: !!narration && narration.scrollHeight <= narration.clientHeight + 1, exposedMutationActions: [...document.querySelectorAll('main [data-action]')].filter(el => /(?:^|-)(?:approve|save|sign|execute|propose|submit|record)(?:-|$)/.test(el.dataset.action) && !el.disabled && el.getClientRects().length).map(el => el.dataset.action) };
+          return { index: ${i}, expectedId: expected && expected.id, id: active && active.id, total: list.length, handoff: !!(expected && expected.handoff), chapter: expected && expected.chapter, view: c && c.view, url: location.href, sys: c && c.sys && c.sys.id || null, ws: c && c.ws && c.ws.id || null, readOnly: !!(A && A.preview), highlight: active && active.highlight, visibleTargets: targets.length, inViewport: !!r && r.bottom > top + 20 && r.top < innerHeight - 40, narration: narration && narration.textContent, readable: !!narration && narration.scrollHeight <= narration.clientHeight + 1, exposedMutationActions: [...document.querySelectorAll('main [data-action]')].filter(el => /(?:^|-)(?:approve|save|sign|execute|propose|submit|record)(?:-|$)/.test(el.dataset.action) && !el.disabled && el.getClientRects().length).map(el => el.dataset.action) };
         })()`);
         const walk = entry.walk || {};
         if (!walk.id || walk.id !== walk.expectedId) entry.errors.push('tour: active step does not match expected registry position');
@@ -183,8 +183,19 @@ async function getWsUrl(port) {
       if (opt.walkTour && entry.ok) {
         const last = entry.walk.index === entry.walk.total - 1;
         if (!last) current = { page: '', errors: [], warnings: [], external: [], reqs: {} };
-        const clicked = await evalJson(`(() => { const button = document.querySelector('.s-tour__foot [data-action="${last ? 'tour-close' : 'tour-next'}"]'); if (!button || button.disabled) return false; setTimeout(() => button.click(), 30); return true; })()`);
-        entry.walk.clickedAction = last ? 'tour-close' : 'tour-next';
+        const clicked = entry.walk.handoff || await evalJson(`(() => { const button = document.querySelector('.s-tour__foot [data-action="${last ? 'tour-close' : 'tour-next'}"]'); if (!button || button.disabled) return false; setTimeout(() => button.click(), 30); return true; })()`);
+        entry.walk.clickedAction = entry.walk.handoff ? 'auto-next' : last ? 'tour-close' : 'tour-next';
+        if (entry.walk.handoff) {
+          let advanced = false;
+          for (let poll = 0; poll < 150; poll++) {
+            await sleep(100);
+            try {
+              const id = await evalJson('window.AIAE?.tour?.activeStep()?.id');
+              if (id && id !== entry.walk.id) { advanced = true; break; }
+            } catch (_) { /* the handoff is navigating */ }
+          }
+          if (!advanced) { entry.errors.push('tour: handoff did not automatically continue'); entry.ok = false; }
+        }
         if (!clicked) { entry.errors.push('tour: expected navigation control is missing or disabled'); entry.ok = false; }
         if (last && clicked) {
           await sleep(100);

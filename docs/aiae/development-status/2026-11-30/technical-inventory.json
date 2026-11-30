@@ -1,0 +1,914 @@
+[
+  [
+    "Identity and GitHub",
+    "AIAE sign-in and project roles",
+    "Identify active users and allow a Technical Owner or workspace administrator to connect the project. GitHub sign-in alone grants no AIAE administrator role.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Identity and GitHub",
+    "Company GitHub account / organization",
+    "Provide company repositories and confirm the GitHub account type and organization access policy with its administrators.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Identity and GitHub",
+    "Microsoft Entra SSO for GitHub",
+    "The identity/GitHub administrator configures company authentication. Personal-account users still sign into GitHub before company SSO; managed users can authenticate through the configured Microsoft provider.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Identity and GitHub",
+    "GitHub organization owner approval",
+    "Approve the AIAE App installation and selected repositories under company policy. A Microsoft email address alone does not enable company GitHub access.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Identity and GitHub",
+    "Registered AIAE GitHub App",
+    "Grant repository access to the backend. Configure the App ID, slug, client ID/secret, private signing key and webhook secret; keep actual credentials in server-side secret storage.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Identity and GitHub",
+    "Selected repository and development branch",
+    "Choose the repository and its existing development branch. Task branches and future PRs target development; main and production stay outside this workflow.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Identity and GitHub",
+    "GitHub App repository permissions",
+    "Grant Metadata read, Contents write and Pull requests write; Checks and Commit statuses read for future Build verification. Restrict installation access to intended repositories.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Identity and GitHub",
+    "HTTPS callback and webhook URLs",
+    "Register setup, authorization callback and signed-webhook endpoints on the AIAE API. Configure the UI return URL and keep UI/API same-site for the existing browser cookie flow.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Identity and GitHub",
+    "Live connection verification",
+    "Confirm company SSO, App authorization, repository listing and branch binding. Check denied/revoked access and webhook delivery before treating the connection as ready.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Identity and GitHub",
+    "Local Git and code ZIP fallback",
+    "Provide a GitHub-free POC path using backend-hosted Git history and a downloadable source ZIP.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Azure subscription, resource group and region",
+    "Provide the approved resource group, region, quota and owners. Keep data, files and backups within that boundary.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Azure Kubernetes Service (AKS)",
+    "Host separate frontend, API and trusted workflow-worker containers. Follow the AKS baseline in the existing infrastructure guide.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Separate development runner environment",
+    "Provide a dedicated runner node pool/namespace and disposable sandboxed build/test Jobs. Generated code gets no platform secrets or host access.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Azure Container Registry (ACR)",
+    "Store pinned frontend, backend/worker and runner images. Support operator-led deployment when GitHub is unavailable.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Azure Database for PostgreSQL",
+    "Store requirements, tasks, approvals, leases, checkpoints, GitHub metadata and audits. Block direct runner access.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Azure Blob Storage",
+    "Persist documents, prototypes, source snapshots/Git bundles, test evidence and ZIPs. Implement the pending Blob storage adapter.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Azure Disk persistent volume",
+    "Retain trusted worker repositories and project folders across pod replacement. Serialize writes; send scoped snapshots to runners.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Azure Key Vault and Workload Identity",
+    "Protect GitHub credentials and signing keys. Give trusted services scoped access; exclude platform identities from generated-code jobs.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "VNet, network rules and private access",
+    "Separate runners from private database and control-plane routes. Allow only required model, registry and GitHub connections.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "DNS, TLS and HTTPS ingress",
+    "Provide UI/API HTTPS addresses and reachable GitHub callbacks/webhooks through the supported ingress or gateway.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Azure Monitor / Log Analytics",
+    "Collect service health, job failures and correlation IDs. Redact secrets and callback query strings; set retention.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Azure infrastructure",
+    "Backup, retention and deployment access",
+    "Configure database, artifact and workspace recovery. Give deployment operators scoped access and test restoring a project.",
+    "Requirement; availability to confirm",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-01 alembic",
+    "Database migrations. Apply controlled PostgreSQL schema revisions and support reviewed upgrade/rollback procedures.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-02 asyncpg",
+    "Database driver. Supply the asynchronous PostgreSQL driver used by SQLAlchemy connections.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-03 email-validator",
+    "Input validation. Validate and normalize email addresses accepted by API models.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-04 fastapi",
+    "API framework. Provide REST routes, request validation, dependency injection and streaming responses.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-05 defusedxml",
+    "Document safety. Parse XML with common unsafe XML features disabled during document intake.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-06 google-genai",
+    "Model provider. Connect to configured Gemini models. The current adapter uses Vertex AI and Google project credentials.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-07 langgraph",
+    "Agent orchestration. Run resumable agent workflows with explicit nodes, transitions and approval boundaries.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-08 langgraph-checkpoint-postgres",
+    "Agent persistence. Persist LangGraph checkpoints in PostgreSQL for interruption, approval and recovery.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-09 openpyxl",
+    "Document intake. Read XLSX source workbooks and provide workbook-writing APIs for generated artifacts.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-10 psycopg[binary]",
+    "Database driver. Support PostgreSQL checkpointing, migration connections and database utilities.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-11 pydantic-settings",
+    "Configuration. Load and validate environment-based application settings.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-12 python-docx",
+    "Document intake. Extract text and table content from Word DOCX source files.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-13 python-multipart",
+    "File uploads. Allow FastAPI to receive multipart form fields and uploaded documents.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-14 python-pptx",
+    "Document intake. Extract slide content from PowerPoint PPTX source files.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-15 sqlalchemy[asyncio]",
+    "Database access. Provide asynchronous ORM queries, transactions and relational persistence.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-16 uvicorn[standard]",
+    "Application server. Serve the FastAPI ASGI application with its standard runtime helpers.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-17 xlrd",
+    "Document intake. Read legacy Excel XLS workbooks.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-18 httpx",
+    "Runtime HTTP and API tests. Call GitHub APIs and exercise HTTP boundaries in tests.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-19 ruff",
+    "Code quality. Lint and format the Python backend.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-20 cryptography",
+    "GitHub App signing. Sign short-lived RSA GitHub App assertions with server-held key material.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend libraries",
+    "BE-21 pypdf",
+    "PDF document intake. Read searchable PDF content and inspect PDF documents. OCR requires a separate provider path.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-01 tree-sitter",
+    "Syntax understanding. Parse supported source languages into syntax trees for structural code understanding.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-02 tree-sitter-language-pack",
+    "Syntax grammars. Provide a managed collection of Tree-sitter grammars; qualify the required languages and compatible package versions.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-03 pathspec",
+    "Repository discovery. Apply Git-style ignore patterns in custom repository scans; use existing Git file listing where sufficient.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-04 binaryornot",
+    "Repository discovery. Detect likely binary files before attempting text decoding.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-05 charset-normalizer",
+    "Text encoding. Detect source-file encodings before decoding text.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-06 unidiff",
+    "Change control. Parse unified diffs into files, hunks and changed lines for review and policy checks.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-07 pydantic",
+    "Structured output. Validate API contracts and structured agent output.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-09 jsonschema",
+    "Structured output. Validate JSON tool/configuration payloads against declared JSON Schemas where Pydantic models do not cover the contract.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-14 tenacity",
+    "Retry and backoff. Bound temporary model/service retries with configurable backoff.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-15 psutil",
+    "Process supervision. Inspect child processes and assist timeout cleanup. Process tracking alone is not a generated-code sandbox.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-16 networkx",
+    "Impact analysis. Model file, symbol, module and configuration relationships if repository impact analysis requires a graph.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-17 multilspy",
+    "Language-server access. Query definitions, references, symbols and other supported LSP features. Requires compatible language-server processes/toolchains.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-18 tomlkit",
+    "TOML editing. Update TOML configuration while retaining comments and formatting.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-19 ruamel.yaml",
+    "YAML editing. Update YAML while preserving comments and document structure.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-21 packaging",
+    "Dependency metadata. Compare Python versions and evaluate dependency specifiers.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Code-analysis libraries",
+    "LIB-22 watchfiles",
+    "File-change detection. Watch source-file changes for incremental repository-index refresh.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-01 @heroicons/react",
+    "SVG icons. Provide consistent SVG icons for React controls; accessible labels remain the application's responsibility.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-02 @monaco-editor/react",
+    "React editor integration. Embed the Monaco editor in React code display and review components.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-03 @tailwindcss/vite",
+    "Styling build. Connect Tailwind CSS processing to the Vite build.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-04 @xyflow/react",
+    "Interactive diagrams. Support interactive architecture, data-flow and entity diagrams where the interface needs them.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-05 diff",
+    "Change review. Calculate text differences for requirement and code-review displays.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-06 monaco-editor",
+    "Editor engine. Supply the browser code-editor engine and language display tooling.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-07 react",
+    "UI framework. Provide components, state and rendering behavior for the AIAE interface.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-08 react-dom",
+    "Browser rendering. Render React components into the browser DOM.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-09 react-router-dom",
+    "Navigation. Route users between workspaces, projects and lifecycle stages.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-10 recharts",
+    "Charts. Render progress, monitoring and reporting charts where required.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-11 tailwindcss",
+    "Styling. Generate utility-based CSS for the interface.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-12 @eslint/js",
+    "Lint configuration. Supply standard JavaScript lint rules used by the frontend ESLint configuration.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-13 @types/react",
+    "Editor types. Supply React type declarations for editor tooling.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-14 @types/react-dom",
+    "Editor types. Provide React DOM type declarations for tooling.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-15 @vitejs/plugin-react",
+    "React build integration. Add React transformation and Fast Refresh integration to Vite.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-16 eslint",
+    "Code quality. Check JavaScript and React code for configured correctness and style problems.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-17 eslint-plugin-react-hooks",
+    "React correctness. Check Hook usage and dependency rules.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-18 eslint-plugin-react-refresh",
+    "Development checks. Check component-export patterns used by React Fast Refresh.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-19 globals",
+    "Lint configuration. Define known browser and JavaScript globals for ESLint.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend libraries",
+    "FE-20 vite",
+    "Frontend build. Run the local frontend server and produce the optimized release bundle.",
+    "Core inventory; approval and installation to confirm",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R01 @tanstack/react-query",
+    "Server state. Cache, refresh and invalidate backend data when existing fetch/state handling needs consolidation.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R02 zod",
+    "Runtime validation. Validate API and stream payloads before UI rendering.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R03 @microsoft/fetch-event-source",
+    "Agent streaming. Consume SSE with POST requests, headers and reconnect control when existing native-fetch streaming needs replacement.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R04 react-markdown",
+    "Agent Markdown. Render Markdown as React components rather than injecting arbitrary raw HTML.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R05 remark-gfm",
+    "Markdown extensions. Support tables, task lists and other GitHub-flavored Markdown constructs.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R06 rehype-sanitize",
+    "Content sanitization. Sanitize HTML syntax trees with an explicit allowlist when the rendering pipeline requires it.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R07 react-hook-form",
+    "Forms. Manage approval, configuration and clarification form state and validation.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R08 @hookform/resolvers",
+    "Form schema integration. Connect Zod or other supported schema validation to React Hook Form.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R09 vitest",
+    "Frontend unit tests. Add unit/component test execution aligned with Vite configuration.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R10 @testing-library/react",
+    "Component tests. Test components through user-visible behavior.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R11 @testing-library/user-event",
+    "Interaction tests. Simulate keyboard, pointer and form interactions in component tests.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R12 @testing-library/jest-dom",
+    "DOM assertions. Add DOM-focused assertions to the selected compatible frontend test runner.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R13 @playwright/test",
+    "End-to-end tests. Test complete user journeys in a real browser against the running candidate.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R14 eslint-plugin-jsx-a11y",
+    "Accessibility lint. Check common JSX accessibility problems during linting.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R15 axe-core",
+    "Accessibility tests. Run automated accessibility checks alongside real browser/user testing.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R16 msw",
+    "API test doubles. Mock network boundaries in tests without adding fake behavior to production components.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R17 @azure/msal-browser",
+    "Direct Entra sign-in. Implement direct Microsoft sign-in to AIAE if selected. GitHub company SSO alone does not require this package.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R18 @azure/msal-react",
+    "React Entra state. Expose Microsoft identity state and login flows to React components when MSAL browser is selected.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend supporting libraries",
+    "FE-R19 typescript",
+    "Compile-time types. Introduce compile-time API, stream-event and component contracts through a deliberate JavaScript-to-TypeScript migration.",
+    "Scope and version confirmation needed",
+    "Not declared directly; selection or transitive use to confirm",
+    "27 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-01 git",
+    "Repository operations. P0 · Trusted repository worker/pipeline: branches, worktrees, diffs, commits and optional remote operations.",
+    "P0 core",
+    "Not assessed",
+    "27 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-02 rg",
+    "Repository search. P0 · Analysis worker/pipeline: search code, configuration and documentation using repository ignore rules.",
+    "P0 core",
+    "Not assessed",
+    "27 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-03 python3.14",
+    "Backend runtime. P0 · Backend/worker/pipeline: run APIs, migrations, utilities and tests. Match the project pin: Python 3.14.7.",
+    "P0 core",
+    "Not assessed",
+    "27 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-04 uv",
+    "Python environments. P0 · Backend image build/pipeline: install the locked Python environment and run reproducible commands.",
+    "P0 core",
+    "Not assessed",
+    "27 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-05 node",
+    "Frontend toolchain. P0 · Frontend build stage or applicable project runner: execute the JavaScript/Vite toolchain.",
+    "P0 core",
+    "Not assessed",
+    "27 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-06 npm",
+    "Frontend dependencies. P0 · Frontend build stage: install locked packages and execute the repository’s declared build, lint and test scripts.",
+    "P0 core",
+    "Not assessed",
+    "27 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-07 docker / buildx",
+    "Container image build. P0 for image builds · Approved workstation/pipeline: build pinned candidate images. Keep Docker sockets outside generated-code jobs.",
+    "P0 core",
+    "Not assessed",
+    "27 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-12 terraform",
+    "Infrastructure as code. P1 if selected · Infrastructure pipeline: format, validate, plan and apply approved Terraform definitions.",
+    "Conditional / if selected",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-13 az",
+    "Azure operations. P1 · Operator/deployment pipeline: execute scoped Azure operations with the selected federated workload identity.",
+    "P1 deployment",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-14 Repository-declared toolchain",
+    "Target-project checks. Conditional · Isolated project runner: execute the compiler, package manager, formatter, linter and tests declared by that repository.",
+    "Conditional / if selected",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "CLI tools",
+    "CLI-15 kubectl",
+    "AKS deployment and inspection. P1 · AKS operator/deployment stage: inspect workloads and apply controlled manifests. Generated-code jobs receive no cluster credentials.",
+    "P1 deployment",
+    "Not assessed",
+    "30 Nov 2026"
+  ],
+  [
+    "Backend additions",
+    "pyjwt",
+    "Token signing and authentication",
+    "Current application addition; approval/version reconciliation needed",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Backend additions",
+    "pwdlib[argon2]",
+    "Password hashing",
+    "Current application addition; approval/version reconciliation needed",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend additions",
+    "@reduxjs/toolkit",
+    "Application state",
+    "Current application addition; approval/version reconciliation needed",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend additions",
+    "react-redux",
+    "React state integration",
+    "Current application addition; approval/version reconciliation needed",
+    "Declared directly",
+    "27 Nov 2026"
+  ],
+  [
+    "Frontend additions",
+    "axios",
+    "HTTP requests",
+    "Current application addition; approval/version reconciliation needed",
+    "Declared directly",
+    "27 Nov 2026"
+  ]
+]

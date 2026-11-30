@@ -91,7 +91,7 @@ function walk(market, index, folder,track,width=1440) {
           assert.equal(r.readable, true);
           if (r.sys) assert.equal(r.sys, market.sys, JSON.stringify(r));
           if (r.ws) assert.equal(r.ws, market.ws, JSON.stringify(r));
-          assert.equal(r.clickedAction, i === rows.length - 1 ? 'tour-close' : 'tour-next');
+          assert.equal(r.clickedAction, expected[i].handoff ? 'auto-next' : i === rows.length - 1 ? 'tour-close' : 'tour-next');
           if(row.eval){
             const p=row.eval;
             assert.equal(p.renderedOverall,p.overall,r.id);

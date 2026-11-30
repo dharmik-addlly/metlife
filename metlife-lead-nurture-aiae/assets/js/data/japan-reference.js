@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var A = window.AIAE, U = A.util, H = A.contextKit, C = A.registry.content['jp-newsletter'];
-  var VERSION = 'japan-brd-20261126-3';
+  var VERSION = 'japan-brd-20261130-4';
   var originals = ['doc-asia-brd', 'doc-validation-approach', 'doc-validation-request'];
   function referenceId(id) { return /^doc-jp-(brd|journeys|consent|schema|uat|workshop)$/.test(id) ? id + '-reference' : id; }
   function isSample(id) { return /^doc-jp-(brd|journeys|consent|schema|uat|workshop)(?:-reference)?$/.test(id || ''); }
@@ -30,8 +30,27 @@
       'Describe current automation and required reviews for advice, acceptance, communications, scoring, routing or rule changes.', 's11', ['11.1'], [ref('doc-validation-request','s10','Market validation · 10.3')]),
     question('brd-measures', 'Measures and definitions', 'Which lead-management measures do you track today, and how do you define them?',
       'Confirm the measures already used to assess the process.',
-      'For example: response time, lead-to-policy conversion, cost per policy sold, re-engagement or customer satisfaction. Give definitions for the measures you use.', 's12', ['12.1'])
+      'For example: response time, lead-to-policy conversion, cost per policy sold, re-engagement or customer satisfaction. Give definitions for the measures you use.', 's12', ['12.1']),
+    question('brd-readiness', 'Readiness for advisor handoff', 'How do you decide which leads are ready to be passed to an advisor?',
+      'Describe the information, checks or customer actions used to confirm readiness.',
+      'Include the criteria used today and who confirms that a lead is ready.', 's6', ['6.3','6.4']),
+    question('brd-allocation', 'Advisor assignment and ownership', 'How are leads assigned to advisors, and who owns the follow-up?',
+      'Describe the allocation rules, response expectations and what happens when an advisor is unavailable.',
+      'Include who receives the lead, who follows up and how reassignment is handled.', 's10', ['10.2']),
+    question('brd-follow-up', 'Unresponsive and deferred leads', 'What happens when a lead does not respond or is not ready to proceed?',
+      'Describe your follow-up process, when contact stops and when a lead may be contacted again.',
+      'Include how you pause, close or restart follow-up in the current process.', 's7', ['7.5']),
+    question('brd-duplicates', 'Duplicate lead records', 'How do you identify and handle duplicate lead records?',
+      'Describe how repeat enquiries are matched and what happens when information differs between records.',
+      'Include the identifiers used and who resolves uncertain or conflicting matches.', 's5', ['5.5']),
+    question('brd-outcome-reporting', 'Application and policy outcomes', 'How are application and policy outcomes reported back to the lead-management process?',
+      'Describe who updates the outcome, when it is recorded and how it is linked to the original lead.',
+      'Include the systems or teams that provide updates and any gaps in the return process.', 's9', ['9.4']),
+    question('brd-process-gaps', 'Manual work and delays', 'Which parts of the current process require manual work or cause delays?',
+      'Identify repeated tasks, handoff gaps or exceptions that the application should help address.',
+      'Describe where the delay occurs, who handles it and what would help.', 's6', ['Stage-by-stage review'])
   ];
+  questions.slice(6).forEach(function (q) { q.cites.forEach(function (cite) { cite.label = 'Related ' + cite.label.toLowerCase(); }); });
   A.japanReference = { version: VERSION, questions: questions, originals: originals };
   ['brd', 'journeys', 'consent', 'schema', 'uat', 'workshop'].forEach(function (key) {
     var legacy = A.document('doc-jp-' + key);
@@ -92,7 +111,7 @@
       c.clarificationVersions = c.clarificationVersions || [];
       var last = c.clarificationVersions[c.clarificationVersions.length - 1];
       if (!last || JSON.stringify(last.questions) !== JSON.stringify(old)) c.clarificationVersions.push({ number: c.clarificationVersions.length + 1, at: Date.now(), legacy: true,
-        reason: 'Questionnaire reduced to six questions from the supplied Market Validation Request. Earlier answers retained for reference.', questions: old });
+        reason: 'Questionnaire expanded with six additional process questions. Earlier answers retained for reference.', questions: old });
     }
     c.clarifications = U.clone(questions).map(function (q) {
       var prior = old.find(function (record) { return record.id === q.id && record.text === q.text; });
@@ -141,15 +160,15 @@
     if (response('brd-entry')) overview += '\n\nCurrent lead channels: ' + response('brd-entry');
     if (response('brd-measures')) overview += '\n\nRecorded measures: ' + response('brd-measures');
     add('overview', 'What we are developing', [overview], [], ['doc-asia-brd', 'doc-jp-brd']);
-    add('goal', 'Business objectives and success measures', hasReference ? ['Connect acquisition, engagement and advisor activity to application and policy outcomes. Confirm definitions and attribution before comparing conversion or cost. Baselines and numerical targets are not supplied as approved Japan values.'] : [], decisions(['brd-measures']), ['doc-asia-brd', 'doc-validation-request']);
-    add('users', 'People and responsibilities', hasReference ? ['Customers provide enquiries and preferences; advisors handle the approved consultation and advice steps. Distribution and operations manage allocation and follow-up. Business, data, compliance and technology respondents validate their respective rules and connections. AI may assist within approved limits; it does not assume accountability for advice or policy acceptance.'] : [], [], ['doc-asia-brd', 'doc-jp-consent']);
+    add('goal', 'Business objectives and success measures', hasReference ? ['Connect acquisition, engagement and advisor activity to application and policy outcomes. Confirm definitions and attribution before comparing conversion or cost. Baselines and numerical targets are not supplied as approved Japan values.'] : [], decisions(['brd-measures','brd-process-gaps']), ['doc-asia-brd', 'doc-validation-request']);
+    add('users', 'People and responsibilities', hasReference ? ['Customers provide enquiries and preferences; advisors handle the approved consultation and advice steps. Distribution and operations manage allocation and follow-up. Business, data, compliance and technology respondents validate their respective rules and connections. AI may assist within approved limits; it does not assume accountability for advice or policy acceptance.'] : [], decisions(['brd-allocation']), ['doc-asia-brd', 'doc-jp-consent']);
     add('scope', 'Release scope and boundaries', hasReference ? ['The regional Digital Hybrid scope covers new prospects and existing customers. Partner, bancassurance and offline-only distribution are excluded by the regional BRD. Japan must confirm applicable stages, products and channels; the reference documents do not establish production access.'] : [], decisions(['brd-customer']), ['doc-asia-brd']);
     var stages = ['Engage traffic and audiences', 'Convert traffic into an enquiry', 'Capture, validate and identify the lead', 'Qualify, segment and score', 'Allocate or route the lead', 'Make initial contact', 'Conduct needs analysis and advice', 'Track proposal, application and policy sale', 'Follow up non-converted or dormant leads', 'Support existing-customer opportunities and retention', 'Measure attribution and outcomes'];
     add('journeys', 'End-to-end application behaviour', hasReference ? ['The regional business flow contains these eleven stages. Japan responses determine first-release inclusion and local variations.'] : [], hasReference ? stages.map(function (title, i) { return { title: (i + 1) + '. ' + title, text: ['Record permitted campaign, source and agent attribution.', 'Capture the requested action and contact purpose.', 'Resolve trusted identifiers; hold uncertain matches for review.', 'Apply the approved qualification rules and record reasons.', 'Respect agent ownership, capacity and reassignment rules.', 'Check current permission, contact limits and any required review.', 'Keep regulated advice and suitability decisions within approved controls.', 'Record application and policy outcomes separately from advisor handoff.', 'Apply the agreed pause, closure and revival rules.', 'Use only permitted customer, policy and servicing data.', 'Calculate agreed measures without counting a handoff as a sale.'][i] }; }) : [], ['doc-asia-brd', 'doc-jp-journeys']);
-    add('data', 'Data and integration contracts', hasReference ? ['Proposed records include leads, source/campaign attribution, customer identity, channel and purpose permission, engagement events, qualification decisions, advisor allocation, review gates, applications, policy outcomes and audit history. The physical ER model is approved in Data Design. Confirm field meanings, identifiers and update contracts before connecting systems.'] : [], decisions(['brd-data']), ['doc-asia-brd', 'doc-jp-schema']);
-    add('channels', 'Contact timing and follow-up', hasReference ? ['Japan must confirm the permitted channels and the rules for each purpose: contact window, time zone, frequency, stop events and resumption. A proposed POC schedule is not an approved market schedule. Withdrawal, customer replies, advisor ownership and application outcomes must be considered before another contact is queued.'] : [], decisions(['brd-permission']), ['doc-validation-request', 'doc-jp-consent']);
+    add('data', 'Data and integration contracts', hasReference ? ['Proposed records include leads, source/campaign attribution, customer identity, channel and purpose permission, engagement events, qualification decisions, advisor allocation, review gates, applications, policy outcomes and audit history. The physical ER model is approved in Data Design. Confirm field meanings, identifiers and update contracts before connecting systems.'] : [], decisions(['brd-data','brd-duplicates']), ['doc-asia-brd', 'doc-jp-schema']);
+    add('channels', 'Contact timing and follow-up', hasReference ? ['Japan must confirm the permitted channels and the rules for each purpose: contact window, time zone, frequency, stop events and resumption. A proposed POC schedule is not an approved market schedule. Withdrawal, customer replies, advisor ownership and application outcomes must be considered before another contact is queued.'] : [], decisions(['brd-permission','brd-follow-up']), ['doc-validation-request', 'doc-jp-consent']);
     add('consent', 'Human review and AI boundaries', hasReference ? ['Unknown or withdrawn permission cannot authorise a message. Confirm the raw field dictionary; the older POC opt_in flag behaves as suppression in its send path. Earlier POC gates cover content, uncertain routing, dormant campaigns, handoff and near-threshold scores. Japan decides which remain per action or use pre-approved journeys.'] : [], decisions(['brd-gates']), ['doc-jp-consent', 'doc-validation-request']);
-    add('handoff', 'Qualification, advisor handoff and policy outcomes', hasReference ? ['Choose whether to consume an existing score or authorise recalculation. The POC’s configurable 0–1 scores do not establish a universal 80-point threshold. Advisor receipt, application submitted, accepted and policy sold are separate business states.'] : [], [], ['doc-jp-journeys', 'doc-jp-workshop']);
+    add('handoff', 'Qualification, advisor handoff and policy outcomes', hasReference ? ['Choose whether to consume an existing score or authorise recalculation. The POC’s configurable 0–1 scores do not establish a universal 80-point threshold. Advisor receipt, application submitted, accepted and policy sold are separate business states.'] : [], decisions(['brd-readiness','brd-outcome-reporting']), ['doc-jp-journeys', 'doc-jp-workshop']);
     add('tests', 'Acceptance and evidence', hasReference ? ['Verify uncertain-identity handling, permission withdrawal, required review gates, contact limits, routing, application feedback, existing-customer triggers and attribution. The sample acceptance document contains proposed checks, not completed tests. Capture pass/fail results and evidence against the implemented version.'] : [], [], ['doc-jp-uat']);
     var workingBasis = {
       'brd-entry': 'Current acquisition channels remain unconfirmed; no additional entry channel is assumed.',
@@ -157,7 +176,13 @@
       'brd-permission': 'Hold contact when purpose/channel permission is unknown or withdrawn; confirm raw field meanings before interpreting permission.',
       'brd-gates': 'Current automation and required human approvals remain unconfirmed; no additional automated authority is assumed.',
       'brd-customer': 'Existing-customer process differences and journeys remain unconfirmed; do not assume the same route as new prospects.',
-      'brd-measures': 'Current reporting measures and definitions remain unconfirmed; no baseline or target is assumed.'
+      'brd-measures': 'Current reporting measures and definitions remain unconfirmed; no baseline or target is assumed.',
+      'brd-readiness': 'Advisor handoff criteria remain unconfirmed; no readiness threshold is assumed.',
+      'brd-allocation': 'Advisor allocation, ownership and response expectations remain unconfirmed.',
+      'brd-follow-up': 'Follow-up, stop and re-contact rules remain unconfirmed; no contact schedule is assumed.',
+      'brd-duplicates': 'Duplicate matching and conflict resolution remain unconfirmed; uncertain matches need review.',
+      'brd-outcome-reporting': 'The source, timing and linkage of application and policy updates remain unconfirmed.',
+      'brd-process-gaps': 'Manual tasks, process delays and exceptions remain unconfirmed; no improvement target is assumed.'
     };
     questions.forEach(function (q) { if (!response(q.id)) {
       var record = answers.find(function (x) { return x.id === q.id; });

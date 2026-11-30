@@ -5,7 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261126-73';
+  var revision = '20261130-86';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   if (page === 'go-live') {
     var handoverRoute = new URL('test.html', window.location.href);

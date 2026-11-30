@@ -1708,6 +1708,7 @@
     return Promise.resolve(recordApproval(''));
   }
   ui.advanceAfterApproval = function(ctx,gateKey) {
+    if (AIAE.preview && AIAE.tour && AIAE.tour.afterApproval(gateKey)) return;
     var targets={context:['requirements','review'],repoBaseline:['requirements','review'],requirements:['data','sources'],data:['design','architecture'],design:['cases','cases'],testCases:['interactive-prototype','prototype'],preview:['synthetic-data','data'],synthetic:['plan','plan'],plan:['build','build'],uatRelease:['test','handover']};
     var target=targets[gateKey];if(!target)return;
     if(gateKey==='repoBaseline'&&ui.sheet)ui.sheet.close();

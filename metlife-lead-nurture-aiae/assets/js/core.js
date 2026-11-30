@@ -248,6 +248,7 @@
     'requirements.review', 'requirements.approved',
     'data.sources', 'data.mapping', 'data.model', 'data.approved', 'data.cases',
     'design.ready', 'design.running', 'design.done', 'design.approved',
+    'prototype.approved', 'synthetic.review', 'synthetic.approved',
     'plan.ready', 'plan.running', 'plan.review', 'plan.approved',
     'budget.review', 'budget.approved',
     'build.provisioning', 'build.sandboxReady', 'build.running', 'build.review', 'build.approved',
@@ -671,6 +672,8 @@
    * workspace, signed-in flag and the hero's checkpoint (atsys names it when the link targets another system). */
   function carryParams(p) {
     var out = {};
+    var audience = AIAE.tour && AIAE.tour.audience();
+    if (!('track' in p) && audience && audience !== 'full') out.track = audience;
     if (AIAE.preview) {
       out.preview = '1'; out.freeze = '1';
       var current = params();
@@ -693,6 +696,15 @@
   function href(pageKey, p) {
     var q = Object.assign({}, p || {});
     if (pageKey === 'context' && (q.view === 'clarify' || q.view === 'questions')) q.view = 'conversation';
+    if (AIAE.tour && AIAE.tour.audience() !== 'full' &&
+        (pageKey === 'system' && (!q.view || q.view === 'overview') ||
+         !q.tourId && AIAE.tour.allows(pageKey, q) && AIAE.stageByPage(pageKey))) {
+      var target = AIAE.ctx();
+      if (q.sys && store.sys(q.sys)) target = Object.assign({}, target, {sys:store.sys(q.sys)});
+      var entry = AIAE.tour.entry(pageKey, q, target);
+      pageKey = entry.page;
+      q = Object.assign({}, q, AIAE.tour.entryParams(entry, target));
+    }
     Object.assign(q, carryParams(q));
     var qs = buildQuery(q);
     return root() + pageFile(pageKey) + (qs ? '?' + qs : '');
@@ -827,6 +839,7 @@
       || (currentPageKey==='cases'&&name==='cases-approve-version')
       || (currentPageKey==='prototype'&&['jp-go','jp-action','jp-pick','jp-search'].indexOf(name)!==-1)
       || (currentPageKey==='interactive-prototype'&&name==='wf-prototype-approve')
+      || (currentPageKey==='synthetic-data'&&name==='sd-approve')
       || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen'].indexOf(name)!==-1)
       || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-understanding-request','ctx-understanding-approve'].indexOf(name)!==-1);
     var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'delivery-result-detail', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
@@ -839,7 +852,13 @@
     var target = el || { dataset: {} };
     if (!target.dataset) target.dataset = {};
     try {
-      var invoke=function(){return h.fn.call(h.owner,AIAE.ctx(),target,ev||null);};
+      var invoke=function(){
+        var result=h.fn.call(h.owner,AIAE.ctx(),target,ev||null);
+        function filterNavigation(){if(AIAE.tour)AIAE.tour.filterNavigation(AIAE.ctx());}
+        filterNavigation();
+        if(result&&typeof result.then==='function')result.then(filterNavigation,function(){});
+        return result;
+      };
       if(ev && AIAE.ctx().sys && /(?:^|-)(?:approve|sign|signoff)(?:-|$)/.test(name) && ['design-approve-arch','design-approve-ai','design-approve-stage'].indexOf(name)===-1 && AIAE.ui && AIAE.ui.withApprovalLoading)return settle(AIAE.ui.withApprovalLoading(AIAE.ctx(),invoke),'approval "'+name+'"');
       return settle(invoke(), 'action "' + name + '"');
     }
@@ -1166,6 +1185,7 @@
     rerenderPending = false;
     if (!pageResolved) return;
     var ctx = AIAE.ctx();
+    if (AIAE.tour && AIAE.tour.guard(ctx)) return;
     var snap = captureUi(ctx.view === lastRenderedView);
     try {
       if (AIAE.shell && typeof AIAE.shell.render === 'function') AIAE.shell.render(ctx);
@@ -1308,6 +1328,7 @@
       }
 
       var ctx = AIAE.ctx();
+      if (AIAE.tour && AIAE.tour.guard(ctx)) { suppressRerender -= 1; return; }
       var s = state.session;
       var now = Date.now();
       if (!s.seenAt || now - s.seenAt > 30 * 60e3) s.lastSeenAt = s.seenAt || null;   // a "visit" = 30+ min gap

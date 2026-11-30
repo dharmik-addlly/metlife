@@ -86,6 +86,77 @@
   function save() { if (AIAE.store && AIAE.store.persist) AIAE.store.persist(); }
   function pageKey(p) { return String(p || 'index').replace(/^.*\//, '').replace(/\.html$/, ''); }
   function indexForId(id) { return steps().findIndex(function (s) { return s.id === id; }); }
+  // Audience ownership also applies when exploring outside the floating guide.
+  tour.audience = function (c) {
+    if (!c && (!AIAE.store || !AIAE.store.get())) return 'full';
+    c = c || ctx();
+    var track = (c.params || {}).track || (c.session && c.session.tour || {}).track;
+    return AIAE.tourTracks.some(function (item) { return item.key === track; }) ? track : 'full';
+  };
+  function audienceSteps(c) { return AIAE.tourStepsFor(tour.audience(c), marketCode(c)); }
+  function screenMatches(s, page, p) {
+    if (pageKey(s.page) !== pageKey(page)) return false;
+    return ['view', 'step', 'kind', 'jpScreen', 'screen', 'handoff'].every(function (key) {
+      var value = p[key];
+      if (page === 'context' && key === 'view' && (value === 'questions' || value === 'clarify')) value = 'conversation';
+      return !value || value === (s.params || {})[key];
+    });
+  }
+  tour.allows = function (page, p, c) {
+    c = c || ctx(); p = p || {};
+    if (tour.audience(c) === 'full' || page === 'index' || page === 'systems') return true;
+    return audienceSteps(c).some(function (s) { return screenMatches(s, page, p); });
+  };
+  tour.allowsHref = function (href, c) {
+    var url = new URL(href, window.location.href), page = pageKey(url.pathname);
+    if (url.origin !== window.location.origin || !/\.html$/.test(url.pathname) ||
+        !AIAE.PAGES[page] && !AIAE.stageByPage(page)) return true;
+    return tour.allows(page, Object.fromEntries(url.searchParams), c);
+  };
+  tour.allowsArtifact = function (kind, c) {
+    var track = tour.audience(c);
+    var reference = steps().find(function (s) { return s.id === 'HANDOVER-' + kind; });
+    return track === 'full' || !!(reference && reference.audiences.indexOf(track) !== -1);
+  };
+  tour.entry = function (page, p, c) {
+    c = c || ctx(); p = p || {};
+    var list = audienceSteps(c);
+    return list.find(function (s) { return screenMatches(s, page, p); }) ||
+      list.find(function (s) { return s.page === page; }) ||
+      list.find(function (s) { return s.params && s.params.sys; }) || list[0];
+  };
+  tour.entryParams = function (s, c) {
+    return Object.assign({}, stepParams(s, c), { track:tour.audience(c), tour:steps().indexOf(s), tourId:s.id, preview:'1', freeze:'1' });
+  };
+  tour.guard = function (c) {
+    var route = Object.assign({}, c.params);
+    if (c.pageKey === 'new-system') route.step = c.view;
+    else route.view = c.view;
+    if (tour.allows(c.pageKey, route, c)) return false;
+    var s = tour.entry(c.pageKey, c.params, c);
+    window.location.replace(AIAE.nav.href(s.page, tour.entryParams(s, c)));
+    return true;
+  };
+  tour.filterNavigation = function (c) {
+    document.querySelectorAll('[data-audience-hidden]').forEach(function (el) {
+      el.hidden = false; el.style.display = el.dataset.audienceHidden; delete el.dataset.audienceHidden;
+    });
+    if (tour.audience(c) === 'full') return;
+    function hide(el) {
+      if (el.hidden) return;
+      el.dataset.audienceHidden = el.style.display;
+      el.hidden = true; el.style.display = 'none';
+    }
+    document.querySelectorAll('a[href]').forEach(function (el) {
+      if (!tour.allowsHref(el.href, c)) hide(el);
+    });
+    document.querySelectorAll('[data-action="jp-go"], [data-action="pp-go"], [data-action="la-go"]').forEach(function (el) {
+      if (!tour.allows('prototype', el.dataset.action === 'jp-go' ? {jpScreen:el.dataset.screen} : {screen:el.dataset.screen}, c)) hide(el);
+    });
+    document.querySelectorAll('[data-action="jp-pick"] option, [data-action="proto-switch-screen"] option').forEach(function (el) {
+      if (!tour.allows('prototype', el.parentElement.dataset.action === 'jp-pick' ? {jpScreen:el.value} : {screen:el.value}, c)) el.remove();
+    });
+  };
   /* The tour stays in the project the viewer chose: the project on screen, else the one carried in the tour link (pages such as the
    * approvals inbox have no project), else the sample project of the selected workspace's market. Step defaults are only a last resort. */
   var SAMPLE_BY_MARKET = { JP: 'jp-newsletter', IN: 'in-lead-nurturing' };
@@ -123,12 +194,15 @@
   function routeMatches(s, c) {
     if (!s || !c || pageKey(s.page) !== c.pageKey) return false;
     var expected = stepParams(s, c), actual = c.params || {};
-    return ['view', 'step', 'at', 'sys', 'ws', 'node', 'kind', 'req', 'screen', 'jpScreen', 'experience', 'delivery', 'source', 'phase', 'tab', 'panel'].every(function (key) {
+    return ['view', 'step', 'at', 'sys', 'ws', 'node', 'kind', 'req', 'screen', 'jpScreen', 'experience', 'delivery', 'source', 'phase', 'tab', 'panel', 'handoff'].every(function (key) {
       return expected[key] === undefined || String(expected[key]) === String(actual[key]);
     });
   }
-  function trackList(track) { return AIAE.tourStepsFor(track||tstate().track,marketCode(ctx())).map(function(s){return steps().indexOf(s);}).filter(function(i){return i!==-1;}); }
-  function step() { var t = tstate(); return t.active ? steps()[t.index] || null : null; }
+  function trackList(track) { return AIAE.tourStepsFor(track||tour.audience(ctx()),marketCode(ctx())).map(function(s){return steps().indexOf(s);}).filter(function(i){return i!==-1;}); }
+  function step() {
+    var t = tstate(), s = t.active && !T.choosing ? steps()[t.index] || null : null;
+    return s && s.highlightByTrack && s.highlightByTrack[t.track] ? Object.assign({}, s, {highlight:s.highlightByTrack[t.track]}) : s;
+  }
   function stepFrom(i, dir) {
     var list=trackList(),position=list.indexOf(i);return position<0?-1:list[position+dir]===undefined?-1:list[position+dir];
   }
@@ -147,6 +221,7 @@
     if (p.sys && !(c.sys && c.sys.id === p.sys)) return false;
     if(p.jpScreen&&p.jpScreen!==(c.params||{}).jpScreen)return false;
     if(p.kind&&p.kind!==(c.params||{}).kind)return false;
+    if(p.handoff&&p.handoff!==(c.params||{}).handoff)return false;
     return true;
   }
   function oldLabel(s) {
@@ -159,7 +234,7 @@
     var list;
     try { list = document.querySelectorAll('[data-tour="' + key + '"]'); } catch (e) { return null; }
     for (var i = 0; i < list.length; i++) {
-      if (T.root && T.root.contains(list[i])) continue;
+      if (T.root && T.root.contains(list[i]) && key !== 'team-handoff') continue;
       var r = list[i].getBoundingClientRect();
       if (r.width > 0 && r.height > 0) return list[i];
     }
@@ -204,6 +279,7 @@
     var list=trackList();if(list.indexOf(i)===-1)i=list.find(function(index){return index>=i;})||list[0];
     var s = steps()[i];
     if (!s) return;
+    stopHandoff();
     var t = tstate();
     t.active = true; t.index = i; t.stepId = s.id; t.open = true;
     save();
@@ -212,10 +288,26 @@
   };
   tour.next = function () {
     var t = tstate();
-    if (!t.active) { var first = trackList()[0]; if (first !== undefined) tour.goto(first); return; }
+    if (!t.active) { tour.choose(); return; }
     var n = stepFrom(t.index, 1);
     if (n === -1) { if (ui().toast) ui().toast({ tone: 'success', text: 'That was the last step of the demo tour.' }); return; }
+    if (steps()[n].afterApproval) {
+      var approval = steps()[n];
+      if (ctx().pageKey !== approval.page) { tour.goto(indexForId(approval.approvalStep)); return; }
+      var approve = document.querySelector('main [data-action="' + approval.approvalAction + '"]');
+      if (approve) { if (!approve.disabled) AIAE.runAction(approval.approvalAction, approve); return; }
+      var gate = ctx().sys && ctx().sys.gates[steps()[n].afterApproval];
+      if (!gate || gate.status !== 'approved') return;
+    }
     tour.goto(n);
+  };
+  tour.afterApproval = function (gate) {
+    var s = step();
+    if (!s || pageKey(s.page) !== ctx().pageKey) return false;
+    var next = trackList().find(function (i) { return steps()[i].afterApproval === gate && steps()[i].page === s.page; });
+    if (next === undefined) return false;
+    tour.goto(next);
+    return true;
   };
   tour.prev = function () {
     var t = tstate();
@@ -223,11 +315,28 @@
     var n = stepFrom(t.index, -1);
     if (n !== -1) tour.goto(n);
   };
-  tour.restart = function () { var first = trackList()[0]; if (first !== undefined) tour.goto(first); };
-  tour.setTrack = function (value) {if(!AIAE.tourTracks.some(function(item){return item.key===value;}))return;var t=tstate(),wasActive=t.active;t.track=value;var list=trackList(value),next=list.indexOf(t.index)!==-1?t.index:list.find(function(i){return i>=t.index;});save();if(wasActive){tour.goto(next===undefined?list[0]:next);return;}var url=new URL(window.location.href);url.searchParams.set('track',value);window.history.replaceState(null,'',url.href);render();};
+  tour.restart = function () { if (!tstate().active) { tour.choose(); return; } var first = trackList()[0]; if (first !== undefined) tour.goto(first); };
+  tour.setTrack = function (value, fromStart) {
+    if (!AIAE.tourTracks.some(function (item) { return item.key === value; })) return;
+    var t = tstate(), wasActive = t.active;
+    t.track = value;
+    var url = new URL(window.location.href);
+    url.searchParams.set('track', value);
+    window.history.replaceState(null, '', url.href);
+    var list = trackList(value), next = fromStart ? list[0] : list.indexOf(t.index) !== -1 ? t.index : list.find(function (i) { return i >= t.index; });
+    save();
+    if (wasActive || fromStart) { tour.goto(next === undefined ? list[0] : next); return; }
+    AIAE.rerender(); render();
+  };
+  tour.choose = function () {
+    stopHandoff();
+    T.choosing = true;
+    tstate().open = true;
+    save(); render(); locate(false); focusPanel();
+  };
   tour.isOpen = function () { var t = tstate(); return !!t.open; };
-  tour.open = function () { var t = tstate(); t.open = true; save(); render(); locate(true); focusPanel(); };
-  tour.close = function () { var t = tstate(); t.open = false; save(); render(); placeSpot(); var pill = T.root && T.root.querySelector('.s-tour__pill'); if (pill) pill.focus(); };
+  tour.open = function () { var t = tstate(); if (!t.active) { tour.choose(); return; } t.open = true; save(); render(); if (step() && step().openAction) applyStepDrawers(ctx()); locate(true); showHandoff(); focusPanel(); };
+  tour.close = function () { stopHandoff(); var t = tstate(); t.open = false; T.choosing = false; save(); render(); placeSpot(); var pill = T.root && T.root.querySelector('.s-tour__pill'); if (pill) pill.focus(); };
   tour.toggle = function () { if (tour.isOpen()) tour.close(); else tour.open(); };
   function focusPanel() { setTimeout(function () { var el = T.root && T.root.querySelector('#s-tour-title'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } } }, 30); }
   function resetDemo() { tour.restart(); }
@@ -258,7 +367,7 @@
   function applyMini() {
     if (!T.root) return;
     var t = tstate();
-    var mini = t.size === 'mini' || (t.size !== 'full' && !!T.autoMini);
+    var mini = !!step() && !step().handoff && (t.size === 'mini' || (t.size !== 'full' && !!T.autoMini));
     if ((T.root.getAttribute('data-mini') === '1') === mini) return;
     T.root.setAttribute('data-mini', mini ? '1' : '0');
     var btn = T.root.querySelector('[data-action="tour-size"]');
@@ -275,6 +384,7 @@
     if (bestArea > 0) {
       ['br', 'bl', 'tr', 'tl'].forEach(function (c) { var a = intersect(dockRect(c, size), r); if (a < bestArea) { best = c; bestArea = a; } });
     }
+    if (step() && step().open === 'request-changes' && window.innerWidth <= 1023) best = 'tr';
     if (best !== cur) T.root.setAttribute('data-dock', best);
     T.autoMini = bestArea > 0;
     applyMini();
@@ -283,6 +393,7 @@
     T.raf = 0;
     if (!T.spot) return;
     var t = tstate(), s = step();
+    if (s && s.handoff) { T.spot.hidden = true; T.autoMini = false; applyMini(); return; }
     var onPage = !document.querySelector('dialog[open]')&&t.active && t.open && s && s.highlight && onStepPage(s, ctx());
     var target = onPage ? findTarget(s.highlight) : null;
     var tr = target ? target.getBoundingClientRect() : null;
@@ -328,6 +439,7 @@
     T.found = false;
     var before = T.missing;
     T.missing = null;
+    if (s && s.handoff) { T.found = onStepPage(s, ctx()); schedulePlace(); return; }
     if (!s || !s.highlight || !onStepPage(s, ctx())) { schedulePlace(); if (before) render(); return; }
     var done = function (el) {
       stopObserver();
@@ -356,6 +468,67 @@
     T.timer = setTimeout(check, 2050);
   }
 
+  /* Handoff progress is a transient demo animation, never project execution state. */
+  function stopHandoff() {
+    var run = T.handoffRun;
+    T.handoffRun = null;
+    if (!run) return;
+    clearTimeout(run.timer);
+    if (run.popup) run.popup.close();
+  }
+  function showHandoff() {
+    var s = step(), t = tstate();
+    if (!s || !s.handoff || !t.open || !onStepPage(s, ctx()) || T.handoffRun) return;
+    if (s.afterApproval && (!ctx().sys || ctx().sys.gates[s.afterApproval].status !== 'approved')) {
+      tour.goto(indexForId(s.approvalStep));
+      return;
+    }
+    var run = T.handoffRun = { id: s.id, track: t.track, timer: 0 };
+    run.popup = ui().modal.open({
+      title: L(s.title), size: 'md', maximizable: false,
+      body: h`<div class="s-tour__handoff" data-tour="team-handoff" tabindex="0" aria-label="Other teams working with AIAE">
+        <p class="s-tour__narration">${L(s.narration)}</p>
+        ${s.work.map(function (work) { return h`<section class="s-tour__box" data-handoff-stage>
+          ${ui().progressBar(0, {showLabel:true, label:work.label, tone:'ai', valueText:work.team+' and AIAE: Waiting, 0%'})}
+          <p class="s-tour__meta">${work.team} + AIAE · <span data-handoff-status aria-live="polite">Waiting</span></p>
+        </section>`; })}
+        <p class="s-tour__meta">The tour continues automatically when all stages are complete.</p>
+      </div>`,
+      secondary: 'Pause tour', footNote: 'Demo progress · Saved project work is unchanged.'
+    });
+    var rows = run.popup.el.querySelectorAll('[data-handoff-stage]');
+    function current() { return T.handoffRun === run && tstate().open && tstate().track === run.track && step() && step().id === run.id && onStepPage(s, ctx()); }
+    function start(index) {
+      if (!current()) { if (T.handoffRun === run) stopHandoff(); return; }
+      var row = rows[index], bar = row.querySelector('[role="progressbar"]'), started = performance.now();
+      row.querySelector('[data-handoff-status]').textContent = 'In progress';
+      function tick() {
+        if (!current()) { if (T.handoffRun === run) stopHandoff(); return; }
+        var pct = Math.min(100, Math.floor((performance.now() - started) / 20));
+        bar.style.setProperty('--pct', pct + '%');
+        bar.setAttribute('aria-valuenow', pct);
+        bar.setAttribute('aria-valuetext', s.work[index].team + ' and AIAE: ' + (pct === 100 ? 'Complete' : 'In progress') + ', ' + pct + '%');
+        row.querySelector('.c-progress-field__value').textContent = pct + '%';
+        if (pct < 100) { run.timer = setTimeout(tick, 50); return; }
+        bar.dataset.tone = 'success';
+        row.querySelector('[data-handoff-status]').textContent = 'Complete';
+        run.timer = setTimeout(function () {
+          if (!current()) { if (T.handoffRun === run) stopHandoff(); return; }
+          if (index + 1 < rows.length) start(index + 1);
+          else { stopHandoff(); tour.next(); }
+        }, index + 1 < rows.length ? 350 : 600);
+      }
+      tick();
+    }
+    run.popup.then(function () {
+      if (T.handoffRun !== run) return;
+      clearTimeout(run.timer);
+      T.handoffRun = null;
+      tour.close();
+    });
+    run.timer = setTimeout(function () { start(0); }, 300);
+  }
+
   /* ------------------------------------------------------------------ panel */
   function render() {
     if (!T.root) return;
@@ -373,12 +546,11 @@
     if (!T.root.getAttribute('data-dock')) T.root.setAttribute('data-dock', 'br');
     var miniNow = t.size === 'mini' || (t.size !== 'full' && !!T.autoMini);
     var pillStep = s ? (pos >= 0 ? (pos + 1) + ' / ' + list.length : 'Step ' + (t.index + 1)) : '';
-    var pill = h`<button type="button" class="s-tour__pill" data-action="tour-toggle" aria-expanded="${t.open ? 'true' : 'false'}" aria-controls="s-tour-panel" title="${t.open ? 'Hide the demo tour panel' : 'Show the demo tour'} (Alt+Shift+T)">${icon('play', { size: 16 })}<span>${trackDef.label}</span>${pillStep ? h`<span class="s-tour__pillstep">${pillStep}</span>` : ''}</button>`;
+    var pill = h`<button type="button" class="s-tour__pill" data-action="tour-toggle" aria-expanded="${t.open ? 'true' : 'false'}" aria-controls="s-tour-panel" title="${t.open ? 'Hide the demo tour panel' : 'Show the demo tour'} (Alt+Shift+T)">${icon('play', { size: 16 })}<span>${s ? trackDef.label : 'Demo Tour'}</span>${pillStep ? h`<span class="s-tour__pillstep">${pillStep}</span>` : ''}</button>`;
     var panel = h`<div id="s-tour-panel" hidden></div>`;
-    if (t.open) {
+    if (t.open && !(s && s.handoff)) {
       var chs = chapters();
       var curChapter = s ? (s.chapter || 'Tour') : null;
-      var audience=h`<div class="s-tour__audience"><label for="s-tour-track">Tour</label><select id="s-tour-track" class="c-select s-tour__select" data-action="tour-track">${AIAE.tourTracks.map(function(item){return h`<option value="${item.key}"${raw(t.track===item.key?' selected':'')}>${item.label}</option>`;})}</select></div>`;
       var controls = h`<div class="s-tour__controls">
         <label class="sr-only" for="s-tour-chapter">Jump to a chapter</label>
         <select id="s-tour-chapter" class="c-select s-tour__select" data-action="tour-chapter">
@@ -389,10 +561,11 @@
       var body;
       if (!s) {
         body = h`<div class="s-tour__body">
-          <p class="s-tour__meta">${U.plural(chs.length, 'chapter')} · from sign-in to handover</p>
-          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">${trackDef.label}</h2>
-          <p class="s-tour__narration">${trackDef.description} Explore ${L('{market}')} using isolated sample states. Saved project decisions remain unchanged.</p>
-
+          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">Choose your demo</h2>
+          <p class="s-tour__narration">Select the walkthrough you'd like to explore.</p>
+          <div class="s-tour__choices" data-tour-choices>${AIAE.tourTracks.map(function (item) {
+            return h`<button type="button" class="s-tour__choice" data-action="tour-start" data-track="${item.key}" aria-labelledby="${'tour-choice-title-'+item.key}" aria-describedby="${'tour-choice-desc-'+item.key}"><strong id="${'tour-choice-title-'+item.key}">${item.label}</strong><span id="${'tour-choice-desc-'+item.key}">${item.description}</span>${icon('arrow-right',{size:16})}</button>`;
+          })}</div>
         </div>`;
       } else {
         var here = onStepPage(s, c);
@@ -414,16 +587,16 @@
       var foot = h`<div class="s-tour__foot">
         ${R.button({ label: 'Back', variant: 'secondary', size: 'sm', icon: 'arrow-left', action: 'tour-prev', disabled: prevIdx === -1, disabledReason: s ? 'This is the first step of the tour.' : 'Start the tour first.' })}
         <div class="s-tour__progress"><div class="s-tour__bar" role="progressbar" aria-label="Tour progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" style="--pct:${pct}%"><span></span></div><span class="s-tour__ptext">${s ? 'Step ' + (pos + 1) + ' of ' + list.length : U.plural(list.length, 'step')}</span></div>
-        ${R.button({ label: s ? (nextIdx === -1 ? 'Finish' : 'Next') : 'Start the tour', variant: 'primary', size: 'sm', iconRight: nextIdx === -1 && s ? 'check' : 'arrow-right', action: s && nextIdx === -1 ? 'tour-close' : 'tour-next' })}
+        ${R.button({ label: s ? (nextIdx === -1 ? 'Finish' : 'Next') : 'Start the tour', variant: 'primary', size: 'sm', iconRight: nextIdx === -1 && s ? 'check' : 'arrow-right', action: s && nextIdx === -1 ? 'tour-close' : 'tour-next', data:s && nextIdx === -1 ? {finish:'1'} : {} })}
       </div>`;
       panel = h`<section class="s-tour__panel" id="s-tour-panel" role="dialog" aria-modal="false" aria-labelledby="s-tour-title">
         <div class="s-tour__head">
-          <p class="s-tour__brand">${icon('play', { size: 16 })}<span>${trackDef.label}</span>${s && pos >= 0 ? h`<span class="s-tour__count">· ${pos + 1} of ${list.length}</span>` : ''}</p>
-          ${s ? h`<button type="button" class="s-iconbtn" data-action="tour-size" aria-pressed="${miniNow ? 'true' : 'false'}" aria-label="${miniNow ? 'Show the full tour panel' : 'Make the tour panel smaller'}" title="${miniNow ? 'Expand' : 'Collapse'}">${icon(miniNow ? 'maximize' : 'minimize', { size: 16 })}</button>` : ''}
-          <button type="button" class="s-iconbtn" data-action="tour-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Tour options" title="Tour options">${icon('more-horizontal', { size: 18 })}</button>
+          <p class="s-tour__brand">${icon('play', { size: 16 })}<span>${s ? trackDef.label : 'Demo Tour'}</span>${s && pos >= 0 ? h`<span class="s-tour__count">· ${pos + 1} of ${list.length}</span>` : ''}</p>
+          ${s && !s.handoff ? h`<button type="button" class="s-iconbtn" data-action="tour-size" aria-pressed="${miniNow ? 'true' : 'false'}" aria-label="${miniNow ? 'Show the full tour panel' : 'Make the tour panel smaller'}" title="${miniNow ? 'Expand' : 'Collapse'}">${icon(miniNow ? 'maximize' : 'minimize', { size: 16 })}</button>` : ''}
+          ${s ? h`<button type="button" class="s-iconbtn" data-action="tour-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Tour options" title="Tour options">${icon('more-horizontal', { size: 18 })}</button>` : ''}
           <button type="button" class="s-iconbtn" data-action="tour-close" aria-label="Hide the demo tour panel" title="Hide (Esc)">${icon('x', { size: 18 })}</button>
         </div>
-        ${audience}${s ? '' : controls}${body}${s ? h`<div class="s-tour__chapters">${controls}</div>` : ''}${foot}
+        ${body}${s ? h`<div class="s-tour__chapters">${controls}</div>${foot}` : ''}
       </section>`;
     }
     T.root.dataset.readable = s ? '1' : '0';
@@ -436,10 +609,14 @@
   }
 
   /* ------------------------------------------------------------------ actions */
-  A['tour-track'] = function(c,el){tour.setTrack(el.value);};
+  A['tour-choose'] = function () { tour.choose(); };
+  A['tour-start'] = function (c, el) {
+    T.choosing = false;
+    tour.setTrack(el.dataset.track, true);
+  };
   A['tour-explore'] = function(){var s=step(),el=s&&s.explore&&document.querySelector(s.explore);if(el&&!el.disabled)el.click();};
   A['tour-toggle'] = function () { tour.toggle(); };
-  A['tour-close'] = function () { tour.close(); };
+  A['tour-close'] = function (c, el) { if (el && el.dataset.finish === '1') tstate().active = false; tour.close(); };
   A['tour-next'] = function () { tour.next(); };
   A['tour-prev'] = function () { tour.prev(); };
   A['tour-restart'] = function () { tour.restart(); };
@@ -468,11 +645,12 @@
     var R = ui();
     if (!R.popover || !R.menu) return;
     var p = R.popover(el, R.menu([
+      { label: 'Choose another demo', icon: 'play', action: 'tour-choose' },
       { label: 'Restart from the first step', icon: 'undo', action: 'tour-restart' },
       { label: 'View as first-time user', icon: 'user', action: 'tour-firsttime' },
       { label: t.spot === false ? 'Show spotlight' : 'Hide spotlight', icon: t.spot === false ? 'eye' : 'eye-off', action: 'tour-spot' },
       { label: 'Keyboard shortcuts', icon: 'key', action: 'tour-shortcuts', meta: '?' }
-    ], { label: 'Tour options' }), { pad: false, role: 'presentation', placement: 'top-end', focusFirst: true });
+    ], { label: 'Tour options' }), { pad: false, role: 'presentation', placement: 'top-end', focusFirst: true, className: 's-tour-menu' });
     if (p && AIAE.a11y) {
       var m = p.el.querySelector('.c-menu');
       if (m) AIAE.a11y.rovingTabindex(m, '.c-menu__item', { orientation: 'vertical' });
@@ -490,6 +668,7 @@
     }
     var t = tstate();
     if (!t.open || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (T.choosing || !t.active) { if (k === 'Escape') { ev.preventDefault(); tour.close(); } return; }
     if (inField(ev.target) || document.querySelector('dialog[open]')) return;
     var inWidget = ev.target && ev.target.closest ? ev.target.closest('[role="tablist"], [role="radiogroup"], [role="menu"], [role="listbox"], [role="slider"], [role="grid"], [role="tree"], .c-popover, .d-canvas') : null;
     if (k === 'PageDown' || (k === 'ArrowRight' && !inWidget)) { ev.preventDefault(); tour.next(); }
@@ -502,7 +681,8 @@
     var s = step();
     var sh = AIAE.shell;
     if (!s || !sh || !c.sys || !onStepPage(s, c)) return;
-    if (s.open === 'explorer' && sh.openExplorer) sh.openExplorer(true);
+    if (s.open === 'request-changes' && s.openAction) AIAE.runAction(s.openAction);
+    else if (s.open === 'explorer' && sh.openExplorer) sh.openExplorer(true);
     else if (s.open === 'ask' && sh.openAsk) sh.openAsk(true);
     else if (sh.state && (sh.state().ask || sh.state().explorer) && sh.closeDrawers) sh.closeDrawers();
   }
@@ -514,9 +694,14 @@
     c = c || ctx();
     var t = tstate();
     var p = c.params || {};
+    var hasTourPosition = !!p.tourId || (p.tour !== undefined && p.tour !== '');
+    // Opening the landing page starts a new choice; only explicit tour links resume a walkthrough.
+    if (c.pageKey === 'index' && !hasTourPosition) {
+      Object.assign(t, { active:false, open:false, index:0, stepId:null, track:'full' });
+    }
     if(AIAE.tourTracks.some(function(item){return item.key===p.track;}))t.track=p.track;
     var arrived = false;
-    if (p.tourId || (p.tour !== undefined && p.tour !== '')) {
+    if (hasTourPosition) {
       var i = p.tourId ? indexForId(p.tourId) : -1;
       if (i === -1) i = parseInt(p.tour, 10);
       if (!isNaN(i) && steps()[i] && !routeMatches(steps()[i], c)) {
@@ -541,6 +726,8 @@
       setTimeout(function () { window.location.replace(AIAE.nav.href(pageKey(resumedStep.page), resumedParams)); }, 0);
     }
     if (p.demo === '1') t.open = true;
+    var chooseOnOpen = t.open && !t.active;
+    if (chooseOnOpen) t.open = false;
     save();
     T.root = document.createElement('div');
     T.root.className = 's-tour';
@@ -552,8 +739,12 @@
     document.body.appendChild(T.spot);
     document.body.appendChild(T.root);
     render();
+    if (chooseOnOpen) tour.choose();
     if (arrived) applyStepDrawers(ctx());
+    showHandoff();
     locate(true);
+    window.addEventListener('pagehide', stopHandoff);
+    window.addEventListener('pageshow', function (ev) { if (ev.persisted) showHandoff(); });
     document.addEventListener('keydown', onKey);
     window.addEventListener('scroll', schedulePlace, true);
     window.addEventListener('resize', schedulePlace);
@@ -577,7 +768,7 @@
   tour.missingTargets = function () {
     var s = step();
     var c = ctx();
-    if (!s || !s.highlight || !onStepPage(s, c)) return [];
+    if (!s || !s.highlight || !onStepPage(s, c) || (s.handoff && !tstate().open)) return [];
     if (c.page && c.page.placeholder) return [];
     return findTarget(s.highlight) ? [] : [s.id + ': [data-tour="' + s.highlight + '"]'];
   };
