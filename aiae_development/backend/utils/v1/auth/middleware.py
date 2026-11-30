@@ -27,6 +27,7 @@ PUBLIC_ROUTES = frozenset(
         ("GET", f"{API_PREFIX}/integrations/github/callback"),
         ("POST", f"{API_PREFIX}/integrations/github/webhook"),
         ("GET", "/health-check"),
+        ("GET", "/ready-check"),
         ("GET", "/docs"),
         ("GET", "/docs/oauth2-redirect"),
         ("GET", "/redoc"),

@@ -206,14 +206,19 @@ async def aggregate_task_receipts(
     """Use actual task receipts for final handover without publishing a combined PR."""
     receipts = []
     ids = []
-    for item in bundle.task_results:
-        row = await session.scalar(
+    artifact_ids = [UUID(item.artifact_id) for item in bundle.task_results]
+    deliveries = {}
+    if artifact_ids:
+        for row in await session.scalars(
             select(GitHubDelivery).where(
                 GitHubDelivery.system_id == system_id,
-                GitHubDelivery.artifact_id == UUID(item.artifact_id),
+                GitHubDelivery.artifact_id.in_(artifact_ids),
                 GitHubDelivery.repository_id == repository_id,
             )
-        )
+        ):
+            deliveries.setdefault(row.artifact_id, row)
+    for item in bundle.task_results:
+        row = deliveries.get(UUID(item.artifact_id))
         if (
             row is None
             or item.status != "merged"

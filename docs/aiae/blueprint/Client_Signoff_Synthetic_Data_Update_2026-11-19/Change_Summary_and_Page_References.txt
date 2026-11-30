@@ -1,0 +1,57 @@
+AIAE SYNTHETIC-DATA CLARIFICATION ? 19 NOVEMBER 2026
+
+Agreed clarification
+Where there are gaps in the POC Dataset, Addlly can use realistic synthetic test data on a best-effort basis to complete the simulated Validation Output.
+
+Summary
+The revised documents replace the blanket prohibition on Addlly creating synthetic data with the agreed permission to supplement gaps in the POC Dataset. The PRD expressly permits creating synthetic test records for those gaps. MetLife remains the provider of the POC Dataset. Existing production-data exclusions, business-rule approval, validation evidence and result-reporting requirements remain applicable. Synthetic test inputs must not be represented as actual executed test results.
+
+Files supplied
+- AIAE_Master_Sign_Off.html
+- AIAE_Master_Sign_Off.pdf
+- AIAE_POC_Technology_and_Container_Architecture.html
+- AIAE_POC_Technology_and_Container_Architecture.pdf (additional printable copy)
+
+Pages updated ? Master Sign-Off HTML and PDF
+Page numbers refer to the printed document numbering and PDF page positions.
+
+22 and 24 ? Deployment dates, both start-date scenarios
+Updated the data dependency to allow Addlly's best-effort realistic synthetic gap filling for the simulated Validation Output before dependent checks.
+
+28 ? Japan inputs and identity / JP-03 Intake modes and test fixtures
+Allowed MetLife-supplied demonstration records to be supplemented by Addlly's realistic synthetic test data where the POC Dataset has gaps, on a best-effort basis.
+
+44 ? Purpose and scope
+Added the agreed clarification directly to the PRD's description of the POC Dataset and Validation Output.
+
+58 ? Delivery boundaries
+Replaced the synthetic-data creation exclusion with the permitted dataset-gap treatment, including creation of synthetic test records. Changed the heading from "Delivery exclusions" to "Delivery boundaries" and the first table-column heading to "Scope / boundary" so the permitted activity is not labelled out of scope. Importing, mapping, validating and using the data remain in scope.
+
+175 ? Lead-management checks / Synthetic test data
+Removed the prohibition on Addlly generating data. Added the best-effort permission and identification of MetLife-supplied records versus Addlly-created supplements, retaining dataset provenance, versioning and the production-customer copying prohibition.
+
+184 ? Additional scenario coverage / Responsibility assignment
+Aligned data responsibilities with MetLife supplying the POC Dataset and Addlly being able to fill gaps on a best-effort basis. Test Design + Data continue to define requirements and validate packs.
+
+202 ? Business and technical result uploads
+Removed the repeated synthetic-data generation prohibition, added the agreed permission and source/version recording, and retained controls against inferring missing results or converting missing results into passes.
+
+242 ? Out-of-Scope Register / Delivery boundaries reference
+Updated the page-58 reference label and coverage description to include best-effort synthetic gap filling.
+
+The master HTML browser title also records the 19 November 2026 clarification.
+
+Pages updated ? Technology and Container Architecture
+2 ? Azure environment
+Added a "POC test data" note containing the agreed clarification, with identifiable synthetic supplements and the existing production-customer-record exclusion.
+
+Verification
+- Master PDF remains 242 pages; architecture PDF is 11 pages.
+- Master page numbering is unchanged.
+- Extracted text on all 233 unchanged master pages matches the supplied PDF after whitespace normalization.
+- No obsolete blanket prohibition on Addlly creating/generating synthetic data remains in the revised master.
+- Revised master PDF text bounds and page footers were checked; affected content pages were visually reviewed for fit.
+- This is a document clarification, not evidence of client sign-off or completed POC validation.
+
+Delivery location
+Revised copies are saved in docs/aiae/blueprint/Client_Signoff_Synthetic_Data_Update_2026-11-19. The supplied originals in Downloads have been preserved.

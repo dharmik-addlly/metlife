@@ -1,7 +1,8 @@
 """Attach approved-plan Build and exact-version human review to the lifecycle.
 
-Generation runs without Git. Real checks must pass before Technical Owner and QA review;
-failed runs stop for revision, and approved candidates advance to the Test stage.
+Generation runs without Git. Real checks must pass before Technical Owner and QA
+review; failed runs stop for revision, and approved candidates advance to the
+Test stage.
 """
 
 from uuid import UUID
@@ -12,6 +13,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 from sqlalchemy import select
 
+from config.v1.build_config import BuildConfig
 from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.nodes.build import build_agent
@@ -77,7 +79,19 @@ def attach_build_workflow(builder: StateGraph) -> None:
             ),
             {"review": "build_decision_gate", "delivery": "build_delivery", "end": END},
         )
-    builder.add_edge("build_delivery", END)
+    builder.add_conditional_edges(
+        "build_delivery",
+        lambda state: (
+            "test"
+            if state.get("github_delivery_status") == "merged"
+            or (
+                state.get("github_delivery_status") in {"disabled", "not_connected"}
+                and not BuildConfig().AIAE_BUILD_TASK_DELIVERY_REQUIRED
+            )
+            else "end"
+        ),
+        {"test": "final_tests_agent", "end": END},
+    )
 
 
 async def build_delivery(

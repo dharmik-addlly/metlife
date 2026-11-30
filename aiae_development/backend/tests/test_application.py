@@ -1,5 +1,7 @@
 import unittest
-from unittest.mock import patch
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
 from fastapi import APIRouter, FastAPI
@@ -51,6 +53,31 @@ class ApplicationImportTests(unittest.TestCase):
 
         self.assertIsInstance(application, FastAPI)
         self.assertFalse(hasattr(fastapi_application, "app"))
+
+
+class ReadinessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_readiness_checks_live_database_and_graph(self) -> None:
+        execute = AsyncMock()
+
+        @asynccontextmanager
+        async def session():
+            yield SimpleNamespace(execute=execute)
+
+        database = SimpleNamespace(is_initialized=True, session=session)
+        graph = SimpleNamespace(is_connected=True)
+        with (
+            patch("fastapi_application.database", database),
+            patch("fastapi_application.agent_graph", graph),
+        ):
+            response = await fastapi_application.ready_check()
+            self.assertEqual(response.status_code, 200)
+            execute.assert_awaited_once()
+            execute.side_effect = RuntimeError("database lost")
+            self.assertEqual((await fastapi_application.ready_check()).status_code, 503)
+            graph.is_connected = False
+            execute.reset_mock()
+            self.assertEqual((await fastapi_application.ready_check()).status_code, 503)
+            execute.assert_not_awaited()
 
 
 class RequestMiddlewareTests(unittest.IsolatedAsyncioTestCase):

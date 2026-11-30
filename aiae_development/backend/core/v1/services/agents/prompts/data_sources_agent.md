@@ -52,6 +52,9 @@ requirements.
   When every requirement has no data dependency, return sources=[] and account for
   every requirement in non_data_requirements. Missing required data is a gap, never
   a claim that no dependency exists. An empty catalog cannot hide uncertain sources.
+  Reading, filtering, aggregating or displaying existing operational records is a
+  data dependency. Reusing sources already cataloged does not qualify a requirement
+  for non_data_requirements; that list does not mean "no NEW data source needed."
 - Put unresolved access, schema, ownership, identity, consent, quality, history,
   retention, and alias questions in source gaps or catalog questions.
 - Use sequential IDs from `SRC-001`. Before returning, reconcile every requirement and

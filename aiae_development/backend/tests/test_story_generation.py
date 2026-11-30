@@ -7,7 +7,11 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIRequest
-from core.v1.services.agents.runtime.quality_review import ReviewFinding
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    QualityReviewError,
+    ReviewFinding,
+)
 from core.v1.services.agents.runtime.schemas import (
     RequirementOutput,
     RequirementsBaselineOutput,
@@ -36,6 +40,23 @@ class StoryProvider:
 
     async def generate(self, request):
         self.requests.append(request)
+        if request.response_schema is ArtifactQualityReview:
+            return _agent_result(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="Context scope",
+                            candidate_location="stories",
+                            status="covered",
+                            candidate_quote=request.sources[-1].content,
+                            explanation="All source capabilities planned",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                ),
+                "q",
+            )
         if request.response_schema is StoryPlan:
             return _agent_result(
                 StoryPlan(
@@ -121,8 +142,107 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             [story.requirement_id for story in result.output.requirements],
             ["REQ-001", "REQ-002"],
         )
-        self.assertEqual(len(provider.requests), 3)
-        self.assertEqual(result.input_token_count, 36)
+        self.assertEqual(len(provider.requests), 4)
+        self.assertEqual(result.input_token_count, 48)
+
+    async def test_malformed_plan_retries_before_scope_review(self):
+        class MalformedPlan(StoryProvider):
+            async def generate(self, request):
+                if not self.requests:
+                    self.requests.append(request)
+                    error = ProviderUnavailableError("provider_invalid_response")
+                    error.detail = "requirement_id must use REQ identifiers"
+                    raise error
+                return await super().generate(request)
+
+        provider = MalformedPlan()
+        result = await generate_stories(provider, self.request())
+        self.assertEqual(len(result.output.requirements), 2)
+        self.assertEqual(
+            [r.response_schema for r in provider.requests[:3]],
+            [StoryPlan, StoryPlan, ArtifactQualityReview],
+        )
+        self.assertIn("REQ identifiers", provider.requests[1].messages[-1].text)
+
+    async def test_missing_reference_capability_is_repaired_before_story_expansion(
+        self,
+    ):
+        class ScopeProvider(StoryProvider):
+            def __init__(self, always_missing=False):
+                super().__init__()
+                self.reviews = 0
+                self.always_missing = always_missing
+
+            async def generate(self, request):
+                if request.response_schema is ArtifactQualityReview:
+                    self.requests.append(request)
+                    self.reviews += 1
+                    return _agent_result(
+                        ArtifactQualityReview(
+                            coverage=[
+                                dict(
+                                    evidence="Required durable scheduled workflows",
+                                    candidate_location="stories",
+                                    status="missing"
+                                    if self.always_missing or self.reviews == 1
+                                    else "covered",
+                                    candidate_quote=request.sources[-1].content,
+                                    explanation=(
+                                        "Durable scheduled workflows need "
+                                        "an owning story"
+                                    ),
+                                )
+                            ],
+                            decision_checks=[],
+                            findings=[],
+                        ),
+                        "q",
+                    )
+                if request.response_schema is RequirementOutput:
+                    self.assert_scope_reviewed()
+                result = await super().generate(request)
+                if request.response_schema is StoryPlan and self.reviews:
+                    result.output.stories.append(
+                        PlannedStory(
+                            requirement_id="REQ-003",
+                            title="Durable workflow scheduling",
+                            outcome="Scheduled work survives restart and resumes once",
+                            source_references=["context.md"],
+                            unresolved_decisions=[],
+                        )
+                    )
+                return result
+
+            def assert_scope_reviewed(self):
+                if self.reviews < 2 or self.always_missing:
+                    raise AssertionError("Incomplete scope reached story expansion")
+
+        provider = ScopeProvider()
+        result = await generate_stories(provider, self.request())
+        self.assertEqual(
+            [r.requirement_id for r in result.output.requirements],
+            ["REQ-001", "REQ-002", "REQ-003"],
+        )
+        self.assertEqual(
+            [r.response_schema for r in provider.requests[:4]],
+            [StoryPlan, ArtifactQualityReview, StoryPlan, ArtifactQualityReview],
+        )
+        self.assertIn(
+            "Durable scheduled workflows", provider.requests[2].messages[-1].text
+        )
+        self.assertTrue(
+            any(
+                "Durable scheduled workflows" in message.text
+                for message in provider.requests[3].messages
+            )
+        )
+        rejected = ScopeProvider(always_missing=True)
+        with self.assertRaises(QualityReviewError):
+            await generate_stories(rejected, self.request())
+        self.assertEqual(rejected.reviews, 3)
+        self.assertFalse(
+            any(r.response_schema is RequirementOutput for r in rejected.requests)
+        )
 
     async def test_wrong_story_identity_cannot_enter_baseline(self):
         with self.assertRaises(ProviderUnavailableError):

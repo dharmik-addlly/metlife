@@ -200,6 +200,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             ) as execute,
         ):
             settings = BuildConfig(
+                _env_file=None,
                 AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                 AIAE_BUILD_ROOT=Path(tmp),
                 AIAE_BUILD_VERIFICATION_PROBES=0,
@@ -219,6 +220,47 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 1,
             )
+
+    async def test_semantic_review_receives_restored_and_new_repair_findings(self):
+        from core.v1.services.build.model_generation import generate_checked
+
+        candidate = project()
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(candidate, "candidate"))
+        )
+        seen = []
+
+        async def review(value, current):
+            self.assertIs(current, provider.generate.call_args.args[0])
+            self.assertEqual(value, candidate)
+            self.assertIn("Missing real worker crash", current.system_instruction)
+            seen.append(current)
+            if len(seen) == 1:
+                raise ValueError("Missing actual process restart")
+            self.assertIn("Missing actual process restart", current.system_instruction)
+
+        with TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "repair.json"
+            checkpoint.write_text(
+                json.dumps(
+                    {
+                        "candidate": candidate.model_dump(mode="json"),
+                        "corrections": ["Missing real worker crash"],
+                    }
+                )
+            )
+            result = await generate_checked(
+                provider,
+                replace(
+                    initial_request(build_evidence()), response_schema=type(candidate)
+                ),
+                lambda value: None,
+                review=review,
+                repair_checkpoint=checkpoint,
+            )
+            self.assertEqual(result, candidate)
+            self.assertEqual(len(seen), 2)
+            self.assertFalse(checkpoint.exists())
 
     async def test_provider_schema_error_gets_bounded_feedback_but_quota_is_not_retried(
         self,
@@ -250,6 +292,31 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(quota.generate.await_count, 1)
 
+    async def test_verification_can_repair_four_distinct_review_findings(self):
+        from core.v1.services.build.model_generation import generate_checked
+
+        candidate = project()
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(candidate, "candidate"))
+        )
+        reviews = 0
+
+        def review(value):
+            nonlocal reviews
+            reviews += 1
+            if reviews < 5:
+                raise ValueError(f"Missing required observable result {reviews}")
+
+        result = await generate_checked(
+            provider,
+            replace(initial_request(build_evidence()), response_schema=type(candidate)),
+            review,
+            max_attempts=5,
+            max_total_attempts=12,
+        )
+        self.assertEqual(result, candidate)
+        self.assertEqual(provider.generate.await_count, 5)
+
     async def test_interrupted_review_resumes_without_regenerating_source_or_checks(
         self,
     ):
@@ -276,6 +343,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             ) as execute,
         ):
             settings = BuildConfig(
+                _env_file=None,
                 AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                 AIAE_BUILD_ROOT=Path(tmp),
                 AIAE_BUILD_VERIFICATION_PROBES=0,
@@ -283,7 +351,13 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(IndexError):
                 await draft_build(first, evidence, settings)
             self.assertEqual(len(list((Path(tmp) / "resume").glob("*.json"))), 1)
-            result = await draft_build(second, evidence, settings)
+            changed_limits = settings.model_copy(
+                update={
+                    "AIAE_BUILD_AGENT_TURNS": 32,
+                    "AIAE_BUILD_AGENT_SECONDS": 900,
+                }
+            )
+            result = await draft_build(second, evidence, changed_limits)
             self.assertEqual(result.output.status, "checks_passed")
             self.assertEqual(execute.await_count, 1)
             self.assertEqual(
@@ -379,6 +453,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                     provider,
                     build_evidence(),
                     BuildConfig(
+                        _env_file=None,
                         AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                         AIAE_BUILD_ROOT=Path(tmp),
                         AIAE_BUILD_VERIFICATION_PROBES=0,
@@ -425,6 +500,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 build_evidence(),
                 BuildConfig(
+                    _env_file=None,
                     AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                     AIAE_BUILD_ROOT=Path(tmp),
                     AIAE_BUILD_REPAIRS=0,
@@ -516,7 +592,7 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
             experiments=[
                 dict(
                     title="Wrong status",
-                    expected_test_ids=["TC-001"],
+                    expected_test_ids=[verification().cases[0].test_name],
                     edits=[dict(path="app.py", old_text="200 OK", new_text="500 OK")],
                 )
             ]
@@ -551,6 +627,7 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
                     1,
                 )
                 self.assertEqual(result[0].detected, detected)
+                self.assertEqual(result[0].expected_test_ids, ["TC-001"])
                 self.assertEqual(len(result[0].trials), 2)
                 self.assertEqual(result[0].control_reviews, [review])
                 self.assertEqual(provider.generate.await_count, 3)

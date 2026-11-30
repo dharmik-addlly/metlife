@@ -164,7 +164,14 @@ class RequirementsEvidenceService:
                     *(
                         (prior,)
                         if output_kind
-                        in {"html_prototype", "implementation_plan", "build_candidate"}
+                        in {
+                            "html_prototype",
+                            "implementation_plan",
+                            "build_candidate",
+                            "architecture_design",
+                            "synthetic_dataset",
+                            "final_test_report",
+                        }
                         and prior
                         else ()
                     ),

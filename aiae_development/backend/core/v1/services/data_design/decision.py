@@ -140,6 +140,13 @@ class DataDesignDecisionService:
                     f"[data_design:{request.step.value}] {request.comment or ''}",
                 )
                 remaining = []
+            if (
+                request.step is DataDesignStep.MODEL
+                and request.decision is ContextDecision.APPROVE
+                and not remaining
+            ):
+                system.current_stage = LifecycleStage.SOLUTION_DESIGN
+                conversation.stage_key = LifecycleStage.SOLUTION_DESIGN
             session.add(
                 AuditEvent(
                     workspace_id=principal.workspace_id,

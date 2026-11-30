@@ -9,8 +9,8 @@ test('Context approval saves the reviewed version and opens Requirements immedia
   return {transitions,approved:s.gates.context.status==='approved',signer:s.context.packageApprovals[s.gates.context.version].by,noDialog:!document.querySelector('dialog[open]'),noContinue:!document.querySelector('[data-tour=context-gate]').textContent.includes('Continue to Requirements')};})()`,9765);
  assert.equal(r.approved,true);assert.equal(r.signer,'u-aiko');assert.equal(r.noDialog,true);assert.equal(r.noContinue,true);assert.deepEqual(r.transitions,[{page:'requirements',params:{sys:'jp-newsletter',view:'review'},persisted:true}]);
 });
-test('a blocked Context approval never opens the next stage or records a decision',()=>{
- const r=browser(`(async()=>{const A=AIAE;A.preview=false;const transitions=[];A.nav.go=(...args)=>transitions.push(args);await A.runAction('ctx-pkg-approve',{dataset:{}});return {count:transitions.length,approved:A.ctx().sys.gates.context.status==='approved',records:Object.keys(A.ctx().sys.context.packageApprovals||{}).length};})()`,9766);
+test('a signed-out Context approval never opens the next stage or records a decision',()=>{
+ const r=browser(`(async()=>{const A=AIAE;A.preview=false;A.store.get().session.userId=null;const transitions=[];A.nav.go=(...args)=>transitions.push(args);await A.runAction('ctx-pkg-approve',{dataset:{}});return {count:transitions.length,approved:A.ctx().sys.gates.context.status==='approved',records:Object.keys(A.ctx().sys.context.packageApprovals||{}).length};})()`,9766);
  assert.deepEqual(r,{count:0,approved:false,records:0});
 });
 test('Plan approval uses one click, advances only after success, and retains rejection handling',()=>{

@@ -268,6 +268,22 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
             self.assertEqual(receipt["delivery_mode"], "taskwise")
             self.assertEqual(len(receipt["task_receipts"]), 2)
             self.assertEqual(pushed.await_count, 2)
+            with patch(
+                "core.v1.services.build.final_testing.bound_source",
+                AsyncMock(return_value=self.output.project.files),
+            ):
+                tested = await self._stream({"action": "start_final_tests"})
+            self.assertNotIn("workflow_failed", tested.text, tested.text)
+            final_id = self._event_data(tested, "final_tests_completed")[
+                "final_tests_artifact_id"
+            ]
+            final_conversation = self._event_data(tested, "final_tests_completed")[
+                "conversation_id"
+            ]
+            accepted = await self.decide(
+                final_conversation, "decide_final_tests", final_id
+            )
+            self.assertNotIn("workflow_failed", accepted.text, accepted.text)
             raw = await handover_zip(
                 self.session, self.principal, self.sid, UUID(revised_id), self.storage
             )

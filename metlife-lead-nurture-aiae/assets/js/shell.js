@@ -1093,6 +1093,7 @@
       applyFrameAttrs(ctx);
       afterRender(ctx);
     }
+    if(AIAE.contextHelp)AIAE.contextHelp.enhance(app,ctx);
     document.title = AIAE.documentTitle(ctx.pageKey, ctx.view, ctx.sys);
     scheduleCoach(ctx);
   };
@@ -1503,7 +1504,7 @@
     if (p && AIAE.a11y) { var m = p.el.querySelector('.c-menu'); if (m) AIAE.a11y.rovingTabindex(m, '.c-menu__item', { orientation: 'vertical' }); }
   };
   SA['shell-sign-out'] = function () {
-    AIAE.store.commit('Sign out', function (st) { st.session.signedIn = false; if (st.session.tour) st.session.tour.active = false; });
+    AIAE.store.commit('Sign out', function (st) { st.session.signedIn = false; st.session.signedOut = true; if (st.session.tour) st.session.tour.active = false; });
     nav().go('index', { view: 'sign-in', sim: 'signedout' });
   };
   /* Preview handlers for Uploaded vs AI Generated Documents */
@@ -1542,11 +1543,13 @@
   };
 
   function openUploadedDocSheet(sys, doc) {
+    var registered = AIAE.document(doc.docId || doc.id);
+    if (registered && (registered.original || registered.derived || registered.legacy)) return AIAE.widgets.docViewer.open(registered);
     var ui = AIAE.ui;
     var ext = (doc.name.split('.').pop() || 'doc').toUpperCase();
-    var bytes = doc.bytes ? (Math.round(doc.bytes / 1024) + ' KB') : '180 KB';
+    var bytes = doc.bytes ? (Math.round(doc.bytes / 1024) + ' KB') : 'Size not recorded';
     var sections = doc.sections || [{ id: 's1', title: 'Document content', body: doc.text || '' }];
-    var facts = doc.factsFound || 3;
+    var hasText = sections.some(function (s) { return !!String(s.body || '').trim(); });
 
     var secHtml = sections.map(function (s) {
       return h`<section class="u-prev-sec">
@@ -1565,13 +1568,13 @@
           <div class="u-prev-tags">
             <span class="u-pill u-pill--blue">${ui.icon('file-text', { size: 12 })} Uploaded Input</span>
             <span class="u-pill u-pill--gray">${ext} · ${bytes}</span>
-            <span class="u-pill u-pill--green">${ui.icon('check', { size: 12 })} Ingested & Verified</span>
+            <span class="u-pill u-pill--gray">${hasText ? 'Text available' : 'File recorded'}</span>
           </div>
           <div class="u-prev-callout">
             ${ui.icon('sparkles', { size: 15 })}
             <div>
-              <strong>${facts} key facts extracted by AIAE into Knowledge Graph</strong>
-              <p>This source was read to synthesize goals, contact windows, and workflow routing rules.</p>
+              <strong>${hasText ? 'Uploaded document text' : 'Text preview unavailable'}</strong>
+              <p>${hasText ? 'Review this input alongside the recorded clarification answers. Uploading does not confirm its contents as approved business rules.' : 'This prototype records the file details. Add a DOCX or text copy to make its content readable here.'}</p>
             </div>
           </div>
         </div>
@@ -1579,7 +1582,7 @@
           <div class="u-prev-meta-strip">
             <div><span class="u-prev-k">Source Type</span><span class="u-prev-v">${doc.kind || 'Document'}</span></div>
             <div><span class="u-prev-k">File Size</span><span class="u-prev-v">${bytes}</span></div>
-            <div><span class="u-prev-k">Ingestion Status</span><span class="u-prev-v">Parsed</span></div>
+            <div><span class="u-prev-k">Content</span><span class="u-prev-v">${hasText ? 'Text preview' : 'Metadata only'}</span></div>
           </div>
           <div class="u-prev-doc-body">${secHtml}</div>
         </div>

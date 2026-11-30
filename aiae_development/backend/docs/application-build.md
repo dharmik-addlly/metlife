@@ -1,7 +1,8 @@
-# Application Build without Git
+# Application Build
 
 The Build lifecycle now consumes the latest approved requirements, Context Package,
-data mapping, flow, ER model, test cases, implementation plan and HTML prototype.
+data mapping, flow, ER model, infrastructure/AI architecture, test cases, HTML prototype,
+synthetic test data and implementation plan.
 Their exact artifact/object IDs and hashes must match across the plan and prototype.
 Unapproved, stale or blocked inputs stop generation.
 
@@ -31,18 +32,32 @@ Start Docker. Missing default images build automatically from `dockerfiles/`;
 other toolchains need an operator-configured image recipe or preinstalled image
 and `AIAE_BUILD_PROFILES_FILE`. Set `AIAE_BUILD_ENABLED=true` for
 the worker and configure `AIAE_BUILD_ROOT` on persistent worker storage if needed.
-Images resolve to immutable IDs for each run. No repository, Git executable, GitHub
-account or source-control credentials are required.
+Images resolve to immutable IDs for each run. Task delivery to a connected GitHub
+repository is required by default (`AIAE_BUILD_TASK_DELIVERY_REQUIRED=true`). A
+local-only evaluation must explicitly set that flag to `false`; it cannot claim a
+merged task delivery.
 
 Use a database migrated with `uv run alembic upgrade head` and the existing durable
-agent worker. This change requires no new migration. Run integration tests against a separate
+agent worker. Before starting a production API or worker, run
+`uv run python -m scripts.setup_checkpointer` with the migration role. Set
+`APP_ENVIRONMENT=production` for serving processes. Their database role must not be
+a superuser, have `BYPASSRLS`, or own RLS tables without `FORCE ROW LEVEL SECURITY`;
+startup checks this and requires exactly one workspace row, active and matching the
+configured `AIAE_WORKSPACE_KEY`, in its regional database. Development still prepares
+checkpoint tables automatically.
+`/health-check` reports process liveness; `/ready-check` checks the API's database
+connection and graph initialization. Neither endpoint proves that the separate agent
+worker, model provider, artifact storage, or GitHub installation is healthy. Monitor
+those services independently and verify a queued run progresses before release. Run
+integration tests against a separate
 temporary database migrated to the current schema.
 
 ## UI and API
 
-From an approved prototype choose **Build approved prototype**, or open
-`/systems/<system-id>/application-build` in the UI. Source, task links, actual test logs,
-repair attempts, code review and exact-version approval decisions are shown there.
+After the implementation plan is approved, start Build using the agent command below.
+The static prototype demonstrates the Build UI; it is not a live integration with these
+backend endpoints. API responses expose source, task links, actual test logs, repair
+attempts, code review and exact-version approval decisions for frontend integration.
 
 Submit through `POST /api/v1/systems/{system_id}/agent-runs`:
 
@@ -60,7 +75,7 @@ The synchronous agent-stream transport accepts the same actions. Follow-up comma
 ```
 
 Technical Owner and QA Lead must both approve the exact passing candidate before
-advancement to Test. Failed checks or unresolved code review create no approval requests.
+advancement to Application Testing & Handover. Failed checks or unresolved code review create no approval requests.
 A revision preserves the verification contract and AI environment plan when its
 approved input manifest and provisioned runtime policy are unchanged.
 This is not formal MetLife UAT or acceptance.
@@ -290,9 +305,13 @@ install commands selected by the agent. Dependency networking follows the runtim
 policy and is detached after initial setup. Arbitrary host commands and protected
 acceptance implementation are not available to this agent.
 
-`AIAE_BUILD_AGENT_TURNS` and `AIAE_BUILD_AGENT_SECONDS` bound work. Accepted source and
-tool observations are checkpointed after each action; model-written memory and recent
-observations resume from the task journal. Repeated unchanged actions stop early.
+`AIAE_BUILD_AGENT_TURNS` and `AIAE_BUILD_AGENT_SECONDS` bound each coding window.
+`AIAE_BUILD_AGENT_WINDOWS` (default 3) renews a window automatically when it saved
+new observations. The total turn ceiling persists across retries of the same coding
+attempt; a window without progress stops instead. Accepted source and tool
+observations are checkpointed after each action, and changing these limits does not
+change the task checkpoint identity. Model-written memory and recent observations
+resume from the task journal. Repeated unchanged actions stop early.
 `finish` requires real successful developer-command observations on the current source,
 not a model's assertion. This is preflight feedback, not an acceptance pass: the full
 native checks, independent review, controlled-fault gate and existing task PR/approval
@@ -323,6 +342,14 @@ The coding loop requires every configured developer lint/type/build/test command
 pass against the current source hash before finishing. Targeted checks remain useful
 while repairing, but a source edit invalidates older check results. Independent
 acceptance, code review and task delivery still run after that gate.
+
+For runtime profiles that explicitly allow project commands, the coding agent can
+also choose up to four diagnostic commands per turn from the operator's allowed
+executables. These run inside the same isolated workspace after setup, with networking
+detached. A failed diagnostic returns its exit status and output to the next turn;
+ordinary failures retain the prepared workspace for repair. Diagnostics cannot run
+setup, install or acceptance commands and do not count toward the required finish
+checks.
 
 Each coding observation retains the model rationale, model latency, complete turn
 latency, exact source hash and actual command outcomes. Repeating the same action on
@@ -388,3 +415,6 @@ Business UAT exports review a business-readable scenario, steps and expected res
 even when the original test already has an approved audience classification. Mixed
 technical assertions remain in complete QA evidence. The projection is cached for
 unchanged evidence; business execution always remains `not_run`.
+
+See [delivery lifecycle and measurements](lifecycle-delivery-stages.md) for the current
+stage order, parallel task integration, final regression and handover approval contract.

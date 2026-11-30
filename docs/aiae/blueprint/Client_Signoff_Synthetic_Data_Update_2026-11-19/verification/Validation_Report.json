@@ -1,0 +1,21 @@
+{
+  "master_pages": 242,
+  "architecture_pages": 11,
+  "master_changed_pages": [
+    22,
+    24,
+    28,
+    44,
+    58,
+    175,
+    184,
+    202,
+    242
+  ],
+  "architecture_changed_pages": [
+    2
+  ],
+  "unexpected_unchanged_page_text_differences": [],
+  "pdf_geometry_and_footer_issues": [],
+  "obsolete_prohibition_removed": true
+}

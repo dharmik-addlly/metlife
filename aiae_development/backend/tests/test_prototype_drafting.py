@@ -3,18 +3,315 @@
 import hashlib
 import unittest
 from dataclasses import replace
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-from core.v1.services.agents.runtime.contracts import AIMessage, AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    QualityReviewError,
+)
+from core.v1.services.prototype.application_revision import (
+    HtmlEdit,
+    PrototypeApplicationRevision,
+    apply_revision,
+)
+from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.drafting import draft_prototype
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
+from core.v1.services.prototype.schemas import PrototypeApplication
+from core.v1.services.prototype.validation import validate_document
+from core.v1.services.requirements.evidence_service import (
+    ApprovedEvidence,
+    PriorEvidence,
+)
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.prototype_fixture import application_output, prototype_plan
 from utils.v1.enum import ArtifactClassification
+from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_qa_only_revision_repairs_prior_html_with_current_input_lineage(
+        self,
+    ):
+        identifier = uuid4()
+        source = "# REQ-001\nReview permission before contacting a lead."
+        evidence = ApprovedEvidence(
+            system_version_id=uuid4(),
+            artifact_id=identifier,
+            object_id=identifier,
+            checksum_sha256=hashlib.sha256(source.encode()).hexdigest(),
+            classification=ArtifactClassification.INTERNAL,
+            fingerprint="fixture",
+            source=AISource(
+                identifier,
+                "requirements.md",
+                "requirement_baseline",
+                "text/markdown",
+                source,
+            ),
+            review_messages=(),
+            prior=None,
+        )
+        qa_id = uuid4()
+        qa = PriorEvidence(
+            artifact_id=qa_id,
+            object_id=qa_id,
+            checksum_sha256="a" * 64,
+            classification=ArtifactClassification.INTERNAL,
+            source=AISource(
+                qa_id,
+                "cases.md",
+                "test_case_baseline",
+                "text/markdown",
+                "TC-001 Review",
+            ),
+        )
+        evidence = replace(evidence, additional=(qa,))
+        first = await draft_prototype(
+            LifecycleProvider(
+                [
+                    _agent_result(prototype_plan(), "plan"),
+                    _agent_result(application_output(), "html"),
+                ]
+            ),
+            evidence,
+        )
+        prior_id = uuid4()
+        prior = PriorEvidence(
+            artifact_id=prior_id,
+            object_id=prior_id,
+            checksum_sha256=first.response_hash,
+            classification=ArtifactClassification.INTERNAL,
+            source=AISource(
+                prior_id,
+                "prior.json",
+                "prior_html_prototype",
+                "application/json",
+                first.output.model_dump_json(),
+            ),
+        )
+        for changed in ("none", "qa", "requirements", "data"):
+            with self.subTest(inputs_changed=changed):
+                current = replace(evidence, prior=prior)
+                if changed == "requirements":
+                    current = replace(current, object_id=uuid4())
+                elif changed == "qa":
+                    current = replace(
+                        current,
+                        additional=(
+                            replace(qa, object_id=uuid4(), checksum_sha256="b" * 64),
+                        ),
+                    )
+                elif changed == "data":
+                    current = replace(
+                        current,
+                        additional=(
+                            *current.additional,
+                            replace(
+                                qa,
+                                source=replace(
+                                    qa.source, category="data_mapping_feasibility"
+                                ),
+                            ),
+                        ),
+                    )
+                provider = LifecycleProvider(
+                    [
+                        _agent_result(prototype_plan(), "plan"),
+                        _agent_result(application_output(), "html"),
+                    ]
+                )
+                result = await draft_prototype(provider, current)
+                self.assertIs(
+                    provider.requests[1].response_schema,
+                    PrototypeApplication
+                    if changed in {"requirements", "data"}
+                    else PrototypeApplicationRevision,
+                )
+
+                self.assertEqual(
+                    next(
+                        item.object_id
+                        for item in result.output.inputs
+                        if item.kind == "test_case_baseline"
+                    ),
+                    current.additional[0].object_id,
+                )
+
+    async def test_resume_keeps_semantic_findings_after_a_structural_repair_failure(
+        self,
+    ):
+        initial = application_output()
+        broken = initial.model_copy(
+            update={
+                "html": initial.html.replace("<html", "<not-html", 1),
+            }
+        )
+        request = AIRequest(
+            "Prototype fixture",
+            (),
+            (),
+            PrototypeApplication,
+            "fixture",
+            "fixture",
+            None,
+            "low",
+        )
+        missing = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Review action submits a decision",
+                    candidate_location="html",
+                    status="missing",
+                    explanation="Submit action has no handler",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        clear = missing.model_copy(deep=True)
+        clear.coverage[0].status = "covered"
+        reviewer = AsyncMock(
+            side_effect=[
+                QualityReviewError(missing),
+                _agent_result(clear, "review"),
+            ]
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(initial, "initial"),
+            _agent_result(
+                PrototypeApplicationRevision(
+                    html_sha256=hashlib.sha256(initial.html.encode()).hexdigest(),
+                    edits=[HtmlEdit(old_text="<html", new_text="<not-html")],
+                ),
+                "broken",
+            ),
+        ]
+        storage = MemoryArtifactStorage()
+
+        def check(value):
+            validate_document(value.html, require_review_controls=False)
+
+        with patch("core.v1.services.prototype.draft_cache.review_artifact", reviewer):
+            with self.assertRaises(ProviderUnavailableError):
+                await reviewed_draft(
+                    provider,
+                    request,
+                    check,
+                    "Interactions",
+                    [],
+                    None,
+                    storage,
+                    max_attempts=2,
+                )
+            resumed = AsyncMock()
+            resumed.generate.return_value = _agent_result(
+                PrototypeApplicationRevision(
+                    html_sha256=hashlib.sha256(broken.html.encode()).hexdigest(),
+                    edits=[HtmlEdit(old_text="<not-html", new_text="<html")],
+                ),
+                "fixed",
+            )
+            result = await reviewed_draft(
+                resumed,
+                request,
+                check,
+                "Interactions",
+                [],
+                None,
+                storage,
+            )
+        self.assertEqual(result, initial)
+        repair_text = "\n".join(
+            m.text for m in resumed.generate.call_args.args[0].messages
+        )
+        self.assertIn("Submit action has no handler", repair_text)
+        self.assertIn("Missing tags: html", repair_text)
+        audit_text = "\n".join(m.text for m in reviewer.call_args.args[1].messages)
+        self.assertIn("Submit action has no handler", audit_text)
+        self.assertIn("Missing tags: html", audit_text)
+
+    def test_unchanged_html_revision_still_requires_the_current_hash(self):
+        candidate = application_output()
+        revision = PrototypeApplicationRevision(
+            html_sha256=hashlib.sha256(candidate.html.encode()).hexdigest(),
+            edits=[],
+        )
+        self.assertEqual(apply_revision(candidate, revision), candidate)
+        with self.assertRaises(ProviderUnavailableError):
+            apply_revision(
+                candidate, revision.model_copy(update={"html_sha256": "0" * 64})
+            )
+
+    def test_html_edits_reject_stale_and_ambiguous_anchors_without_partial_changes(
+        self,
+    ):
+        initial = application_output()
+        digest = hashlib.sha256(initial.html.encode()).hexdigest()
+        changed = apply_revision(
+            initial,
+            PrototypeApplicationRevision(
+                html_sha256=digest,
+                edits=[HtmlEdit(old_text="</body>", new_text="<p>Revised</p></body>")],
+            ),
+        )
+        self.assertIn("<p>Revised</p>", changed.html)
+        self.assertNotIn("<p>Revised</p>", initial.html)
+        for revision in (
+            PrototypeApplicationRevision(
+                html_sha256="0" * 64,
+                edits=[HtmlEdit(old_text="</body>", new_text="changed")],
+            ),
+            PrototypeApplicationRevision(
+                html_sha256=digest,
+                edits=[
+                    HtmlEdit(old_text="</body>", new_text="<p>First edit</p></body>"),
+                    HtmlEdit(old_text="absent anchor", new_text="changed"),
+                ],
+            ),
+            PrototypeApplicationRevision(
+                html_sha256=digest, edits=[HtmlEdit(old_text="<", new_text="changed")]
+            ),
+        ):
+            with self.assertRaises(ProviderUnavailableError):
+                apply_revision(initial, revision)
+        self.assertNotIn("First edit", initial.html)
+
+    async def test_review_budget_can_be_extended_for_complex_obligations(self):
+        from core.v1.services.agents.runtime.contracts import AIRequest
+        from core.v1.services.prototype.draft_cache import reviewed_draft
+        from core.v1.services.prototype.schemas import PrototypePlan
+        from core.v1.services.prototype.validation import validate_plan
+        from utils.v1.errors import ProviderUnavailableError
+
+        broken = prototype_plan()
+        broken.coverage[0].screen_ids = []
+        provider = LifecycleProvider([_agent_result(broken, str(i)) for i in range(5)])
+        request = AIRequest(
+            system_instruction="Prototype fixture",
+            messages=(),
+            sources=(),
+            response_schema=PrototypePlan,
+            model="fixture",
+            prompt_version="fixture",
+            max_output_tokens=None,
+            thinking_level="low",
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            await reviewed_draft(
+                provider,
+                request,
+                lambda value: validate_plan(value, {"REQ-001"}),
+                "coverage",
+                [],
+                None,
+                max_attempts=5,
+            )
+        self.assertEqual(len(provider.requests), 5)
+
     async def test_exhausted_draft_resumes_with_last_rejected_candidate_and_feedback(
         self,
     ):

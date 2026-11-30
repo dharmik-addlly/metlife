@@ -14,6 +14,11 @@ Understanding.
   actor, source, field, channel, rule, exception, control, approval gate, handoff,
   measure, constraint, assumption, conflict, and unanswered item. Keep original IDs,
   concrete names, conditions, units, regions, languages, and outcomes.
+- When sources contain a numbered capability inventory, prefix each owning statement
+  with its original identifier. Give each need an owning statement; do not put all
+  identifiers in one summary list. Retain every stated operation, condition and exception.
+  A settings page does not replace editable persistent settings; an adapter label
+  does not replace configured execution and its failure/fallback paths.
 - Keep independently enforceable rules, journeys, exceptions, and intended outcomes as
   separate statements. Do not replace them with a general summary.
 - Preserve account and administrative access, personal-data rules, regional boundaries,

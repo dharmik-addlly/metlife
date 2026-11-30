@@ -28,11 +28,13 @@
     return { doc: id && AIAE.document ? AIAE.document(id) : null, id: id, section: ref.section, quote: ref.quote };
   }
   /* escape + highlight the quote + paragraphs/bullets */
-  function bodyHtml(text, quote) {
-    var s = esc(String(text || '').replace(/\r/g, ''));
+  function sourceEscape(text) { return String(text || '').replace(/[&<>"']/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); }
+  function bodyHtml(text, quote, original) {
+    var escapeText = original ? sourceEscape : esc;
+    var s = escapeText(String(text || '').replace(/\r/g, ''));
     var found = false;
     if (quote) {
-      var q = esc(String(quote).trim());
+      var q = escapeText(String(quote).trim());
       var idx = q ? s.toLowerCase().indexOf(q.toLowerCase()) : -1;
       if (idx !== -1) { s = s.slice(0, idx) + '\u0001' + s.slice(idx, idx + q.length) + '\u0002' + s.slice(idx + q.length); found = true; }
     }
@@ -61,10 +63,10 @@
     var sections = toArr(doc.sections);
     var anyFound = false;
     var secHtml = sections.map(function (s, i) {
-      var b = bodyHtml(s.body || s.text, (sectionId ? s.id === sectionId : true) ? quote : null);
+      var b = bodyHtml(s.body || s.text, (sectionId ? s.id === sectionId : true) ? quote : null, doc.original);
       if (b.found) anyFound = true;
       var cited = sectionId ? s.id === sectionId : b.found;
-      return h`<section class="${cited ? 'd-doc__section is-cited' : 'd-doc__section'}" id="docsec-${s.id || i}" aria-labelledby="docsec-${s.id || i}-h"><h3 class="d-doc__h" id="docsec-${s.id || i}-h" tabindex="-1">${s.title}</h3>${b.html}</section>`;
+      return h`<section class="${cited ? 'd-doc__section is-cited' : 'd-doc__section'}" id="docsec-${s.id || i}" aria-labelledby="docsec-${s.id || i}-h"><h3 class="d-doc__h" id="docsec-${s.id || i}-h" tabindex="-1">${doc.original ? raw(sourceEscape(s.title)) : s.title}</h3>${b.html}</section>`;
     });
     if (!sections.length && doc.text) secHtml = [h`<section class="d-doc__section">${bodyHtml(doc.text, quote).html}</section>`];
     var ai = doc.ai || doc.kind === 'ai';
@@ -77,7 +79,9 @@
     })}</ol></nav>` : '';
     var body = h`<div class="d-doc">
       <div class="d-doc__meta">
-        <span class="u-row">${ai ? ui().tag({ kind: 'ai', label: 'Drafted by AIAE' }) : ui().tag({ label: kindLabel, icon: ui().fileIcon ? ui().fileIcon(doc.name) : 'file' })}${doc.market && ui().marketTag ? ui().marketTag(doc.market, { sub: false }) : ''}${ui().tag({ label: 'Sample data', icon: 'flask' })}</span>
+        <span class="u-row">${ai ? ui().tag({ kind: 'ai', label: 'Drafted by AIAE' }) : ui().tag({ label: kindLabel, icon: ui().fileIcon ? ui().fileIcon(doc.name) : 'file' })}${doc.market && ui().marketTag ? ui().marketTag(doc.market, { sub: false }) : ''}${ui().tag({ label: doc.original ? 'Supplied draft reference' : doc.derived ? 'Working sample' : doc.legacy ? 'Legacy sample · superseded' : 'Sample data', icon: doc.original ? 'file-text' : 'flask' })}</span>
+        ${doc.notice ? h`<p>${doc.notice}</p>` : ''}
+        ${doc.download ? h`<a class="c-btn c-btn--secondary" href="${encodeURI(doc.download)}" download="${doc.name}">${icon('download', { size: 16 })}Download DOCX</a>` : ''}
         ${meta ? h`<span class="d-doc__metatext">${meta}</span>` : ''}
         ${built.length ? h`<div class="d-doc__built"><span class="d-doc__builtlabel">Built from</span><span class="c-tags">${built.map(function (b) { return ui().sourceChip(b); })}</span></div>` : ''}
         ${quote ? h`<div class="d-doc__citebar">${icon('link', { size: 14 })}<span>${anyFound ? 'The cited passage is highlighted below.' : 'The cited passage is in the highlighted section.'}</span></div>` : ''}

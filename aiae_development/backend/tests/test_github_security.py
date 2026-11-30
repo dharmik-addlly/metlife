@@ -72,7 +72,8 @@ class GitHubSecurityTests(GitHubDatabaseCase):
         await self.session.execute(text(f'GRANT USAGE ON SCHEMA public TO "{role}"'))
         await self.session.execute(
             text(
-                "GRANT SELECT ON github_connections, github_auth_flows, workspaces "
+                "GRANT SELECT ON github_connections, github_auth_flows, systems, "
+                "workspaces "
                 f'TO "{role}"'
             )
         )
@@ -95,6 +96,10 @@ class GitHubSecurityTests(GitHubDatabaseCase):
                 ),
                 1,
             )
+            self.assertEqual(
+                await self.session.scalar(text("SELECT count(*) FROM systems")),
+                1,
+            )
             await self.session.execute(
                 text("SELECT set_config('aiae.workspace_key', :key, true)"),
                 {"key": "another-region-" + uuid4().hex},
@@ -109,6 +114,10 @@ class GitHubSecurityTests(GitHubDatabaseCase):
                 await self.session.scalar(
                     text("SELECT count(*) FROM github_auth_flows")
                 ),
+                0,
+            )
+            self.assertEqual(
+                await self.session.scalar(text("SELECT count(*) FROM systems")),
                 0,
             )
         finally:

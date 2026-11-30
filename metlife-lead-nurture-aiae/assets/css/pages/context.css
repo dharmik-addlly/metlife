@@ -392,6 +392,22 @@
 .p-context-clarification__title > span { flex: none; padding: 2px var(--sp-2); border-radius: var(--r-full); background: var(--n-100); font-size: var(--fs-12); color: var(--text-2); }
 .p-context-clarification__body > p { font-size: var(--fs-13); line-height: 20px; color: var(--text-2); }
 .p-context-clarification__meta { font-size: var(--fs-12); line-height: 18px; color: var(--text-2); }
+.p-context-clarification__sources { min-width: 0; }
+.p-context-clarification__sources > summary { display: flex; align-items: center; gap: 6px; width: fit-content; min-height: 32px; color: var(--text-2); font-size: var(--fs-12); line-height: 20px; cursor: pointer; list-style: none; border-radius: var(--r-sm); }
+.p-context-clarification__sources > summary::-webkit-details-marker { display: none; }
+.p-context-clarification__sources > summary:hover { color: var(--primary); }
+.p-context-clarification__sources > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.p-context-clarification__sources > summary > .c-icon:last-child { transition: transform var(--dur-fast); }
+.p-context-clarification__sources[open] > summary > .c-icon:last-child { transform: rotate(180deg); }
+.p-context-clarification__sourcecount { color: var(--text-3); }
+.p-context-clarification__sourcelinks { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 2px 0 6px 20px; }
+.p-context-clarification__sourcelinks .c-cite { height: auto; min-height: 28px; padding: 4px 2px; gap: 6px; background: transparent; color: var(--text-2); font-size: var(--fs-12); font-weight: var(--fw-regular); line-height: 18px; white-space: normal; text-align: left; }
+.p-context-clarification__sourcelinks .c-cite__label { overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.p-context-clarification__sourcelinks .c-cite:hover { background: transparent; color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.p-context-clarification__sourcelinks .c-cite:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .p-context-clarification__sources > summary, .p-context-clarification__sourcelinks .c-cite { min-height: 44px; font-size: var(--fs-13); }
+}
 .p-context-clarification__held { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--warning-200); border-radius: var(--r-md); background: var(--warning-50); font-size: var(--fs-13); }
 .p-context-clarification__held ul { margin: var(--sp-2) 0 0; padding-left: var(--sp-5); }
 .p-context-clarifyreview__version { display: grid; gap: var(--sp-1); max-width: 260px; }

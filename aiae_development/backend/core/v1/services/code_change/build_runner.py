@@ -44,7 +44,8 @@ class _BuildRunner:
             if on_progress is not None:
                 await on_progress(step, state)
 
-        if not CodeChangeConfig().AIAE_CODE_CHECKS_ENABLED:
+        settings = CodeChangeConfig()
+        if not settings.AIAE_CODE_CHECKS_ENABLED:
             raise ConflictError("Local code checks are disabled on this server.")
         current = await CodeChangeService.read(session, principal, system_id, run_id)
         if current.state not in {
@@ -62,7 +63,7 @@ class _BuildRunner:
                 session, principal, system_id, run_id, provider, correlation_id
             )
             await report("build_assessed", current.state)
-        for _ in range(3):
+        for _ in range(settings.AIAE_CODE_MAX_PATCH_ATTEMPTS):
             if current.state in {"workspace_ready", "repair_ready"}:
                 current = await CodeChangeService.edit(
                     session, principal, system_id, run_id, provider, correlation_id
@@ -93,7 +94,7 @@ class _BuildRunner:
                     )
                 )
             ).all()
-            if len(patches) >= 3:
+            if len(patches) >= settings.AIAE_CODE_MAX_PATCH_ATTEMPTS:
                 run = await CodeChangeService._load(
                     session, principal, system_id, run_id, lock=True
                 )

@@ -99,7 +99,7 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(update["understanding_message_id"], str(response.message.id))
         self.assertEqual(update["understanding_artifact_id"], str(response.artifact_id))
-        self.assertEqual(update["phase"], "understanding_completed")
+        self.assertEqual(update["phase"], "waiting_for_understanding_approval")
         self.assertIs(self.results.require("understanding", type(response)), response)
         self._assert_generate_call(service)
         self._assert_safe_update(update)

@@ -1,0 +1,80 @@
+"""Provider contracts; project evidence determines technology and domain content.
+
+These provider-neutral contracts carry connected diagrams, requirement coverage
+and real table rows. Project evidence determines all domain and technology
+choices.
+"""
+
+from typing import Literal
+
+from pydantic import Field
+
+from core.v1.services.agents.runtime.schemas import StructuredOutput
+
+
+class ArchitectureNode(StructuredOutput):
+    """One evidence-derived component, agent, service or infrastructure resource."""
+
+    node_id: str
+    label: str
+    responsibility: str
+    technology: str
+    evidence: list[str] = Field(min_length=1)
+
+
+class ArchitectureEdge(StructuredOutput):
+    """An explicit labeled connection within an architecture view."""
+
+    source: str
+    target: str
+    label: str
+    protocol: str
+
+
+class ArchitectureView(StructuredOutput):
+    """A connected infrastructure or AI orchestration diagram."""
+
+    kind: Literal["infrastructure", "ai"]
+    title: str
+    nodes: list[ArchitectureNode] = Field(min_length=1)
+    edges: list[ArchitectureEdge]
+    controls: list[str]
+    assumptions: list[str]
+
+
+class ArchitectureCoverage(StructuredOutput):
+    """Account for a requirement, including why AI may be inapplicable."""
+
+    requirement_id: str
+    node_ids: list[str]
+    rationale: str = Field(min_length=1)
+
+
+class ArchitectureDesign(StructuredOutput):
+    """Reviewed architecture, with no hardcoded cloud, model or agent inventory."""
+
+    title: str
+    views: list[ArchitectureView] = Field(min_length=2, max_length=2)
+    coverage: list[ArchitectureCoverage] = Field(min_length=1)
+    decisions: list[str]
+    unresolved_inputs: list[str]
+
+
+class SyntheticTable(StructuredOutput):
+    """Actual model-generated rows for one exact ER entity."""
+
+    entity_id: str
+    columns: list[str] = Field(min_length=1)
+    rows: list[list[str | int | float | bool | None]] = Field(max_length=500)
+    record_count_rationale: str
+
+
+class SyntheticDataset(StructuredOutput):
+    """Synthetic or uploaded data retains exact schema identities and row values."""
+
+    title: str
+    origin: Literal["generated", "uploaded"] = "generated"
+    source_sha256: str | None = None
+    tables: list[SyntheticTable] = Field(min_length=1)
+    scenario_coverage: list[str]
+    limitations: list[str]

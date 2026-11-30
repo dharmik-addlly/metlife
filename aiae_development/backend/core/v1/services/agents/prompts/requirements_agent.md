@@ -7,13 +7,22 @@ implementation stories. Every requirement must cite that approved package.
 
 - Assign sequential IDs from `REQ-001`. When a prior baseline is supplied, preserve
   unchanged IDs, assign new IDs only to new stories, and never reuse removed IDs.
+- Preserve original source need identifiers in each owning story's description or
+  relevant implementation details. Keep `requirement_id` in REQ format and cite the
+  approved artifact in `source_references`; source need IDs are separate traceability.
+  Do not lose source needs between the capability inventory and detailed stories.
 - Create one atomic, independently implementable and acceptable capability per story.
-  Split distinct journeys, controls, quality obligations, lifecycle operations, and
-  delivery outcomes. Keep a bounded list together only when it is one indivisible rule.
+  Use the capability grouping specified by the brief. Related lifecycle operations
+  (for example account access or one resource's CRUD) belong in one capability with
+  detailed scenarios; implementation planning decomposes them into tasks. Do not
+  create separate requirements for each button, API endpoint or validation rule.
+  Separate distinct business capabilities and independently governed outcomes.
 - Use a title naming one capability and the description format
   `As a <actor>, I want <single capability>, so that <value>`.
-- Represent enforceable prohibitions and scope boundaries as control stories when the
-  solution must prove them. Do not hide required controls only in exclusions.
+- Keep enforceable controls, quality constraints and scope boundaries in the relevant
+  capability's detailed acceptance criteria. Create a separate control story only
+  when it is an independently governed outcome. Preserve capability groupings
+  explicitly named in the brief; do not split their related operations again.
 - Classify each story as business, functional, non-functional, or control. Include
   explicit exclusions and evidenced dependencies. Use another baseline REQ ID for an
   internal dependency and a precise name for an external dependency.
@@ -59,7 +68,7 @@ implementation stories. Every requirement must cite that approved package.
 
 Before returning, verify bidirectional traceability: every material Context capability,
 journey, guardrail, exclusion, delivery obligation, and quality constraint maps to a
-story, assumption, or open question; every story has evidence; every story is atomic;
+story, assumption, or open question; every story has evidence; every story is a coherent capability;
 and scenarios cover every independently verifiable outcome without category quotas. Put only explicitly stated
 assumptions in `assumptions`; put missing decisions in `open_questions`. Do not approve
 or advance the lifecycle. Return only the requirement baseline schema.

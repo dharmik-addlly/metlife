@@ -438,7 +438,7 @@ class UnderstandingServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.UNDERSTANDING),
         )
-        self.assertEqual(request.prompt_version, "understanding-v11")
+        self.assertEqual(request.prompt_version, "understanding-v12")
         self.assertIn(
             conversation_reference,
             "\n".join(message.text for message in request.messages),
@@ -545,7 +545,7 @@ class UnderstandingServiceTests(
         self.assertEqual(execution.run_type, "context_understanding")
         self.assertEqual(execution.agent_key, "understanding_agent")
         self.assertEqual(execution.step_key, "context.understanding")
-        self.assertEqual(execution.prompt_version, "understanding-v11")
+        self.assertEqual(execution.prompt_version, "understanding-v12")
         self.assertEqual(len(operations), 2)
         self.assertEqual(
             [operation.status for operation in operations],

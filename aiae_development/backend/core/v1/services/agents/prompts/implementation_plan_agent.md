@@ -33,6 +33,10 @@ future verification phase is not by itself a usable application feature. Fold sh
 scaffolding into the first feature that needs it unless the source explicitly
 requires independently deliverable infrastructure. Do not schedule API-only and
 UI-only halves of the same user outcome as separate delivery tasks.
+Before output, simulate delivery after each task and only its declared prerequisites:
+name the observable capability available, verify its linked tests can execute, and
+fold setup or handoff-only work into the feature that needs it. Do not emit this
+private check or an invented task to describe it.
 
 Quality checks, frozen acceptance execution, feature branches, PRs and merge gates
 are performed by the AIAE orchestrator. Preserve their obligations in applicable
@@ -50,10 +54,10 @@ feat/fix/refactor/test/docs/chore to describe the actual work. Record approved s
 layout, dependency setup and quality obligations where they belong; do not silently
 substitute another stack or add unsupported architecture.
 
-Read each individual obligation, named field, exclusion and failure/permission rule.
+Read each individual obligation, named field, scope boundary and failure/permission rule.
 Before drafting tasks, identify the independently verifiable obligations in the
 current requirement text. Include successful actions, rejected actions, optional
-fields, state preservation, side-effect limits and explicit exclusions. Use this
+fields, state preservation, side-effect limits and explicit prohibitions. Use this
 inventory to check completeness; do not output private reasoning or a new schema.
 Split work when it has a distinct implementable outcome or independently checkable
 completion; combine work sharing the same outcome. One requirement may need many

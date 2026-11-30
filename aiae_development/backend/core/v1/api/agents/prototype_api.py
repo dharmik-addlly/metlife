@@ -7,7 +7,7 @@ provide version history, traceable manifests, saved screen documents and safe pr
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,10 +51,16 @@ async def reopen_for_qa(
 
 @router.get("/{system_id}/prototypes")
 async def list_prototypes(
-    system_id: UUID, principal: Principal, session: Session
+    system_id: UUID,
+    principal: Principal,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: UUID | None = None,
 ) -> list[dict]:
     """Return current-version history and actual recorded reviewer decisions."""
-    return await PrototypeReader.versions(session, principal, system_id)
+    return await PrototypeReader.versions(
+        session, principal, system_id, limit=limit, before=before
+    )
 
 
 @router.get("/{system_id}/prototypes/{artifact_id}")

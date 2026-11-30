@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
@@ -106,8 +106,56 @@ async def draft_prototype(
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
     )
     usage: list[AIResult] = []
+    identities = [
+        (
+            evidence.artifact_id,
+            evidence.object_id,
+            evidence.source.category,
+            evidence.checksum_sha256,
+        ),
+        *(
+            (
+                item.artifact_id,
+                item.object_id,
+                item.source.category,
+                item.checksum_sha256,
+            )
+            for item in evidence.additional
+        ),
+    ]
+    prior_application = None
+    if evidence.prior:
+        try:
+            prior_bundle = PrototypeBundle.model_validate_json(
+                evidence.prior.source.content
+            )
+            prior_inputs = {
+                (item.artifact_id, item.object_id, item.kind, item.checksum_sha256)
+                for item in prior_bundle.inputs
+            }
+            current_inputs = set(identities)
+            # A QA-only correction does not change the UI/business source scope.
+            # Prior HTML is still an unapproved candidate: validate and review it
+            # against the new inventory and record the current input identities.
+            qa_only_change = (
+                any(item[2] == "test_case_baseline" for item in prior_inputs)
+                and any(item[2] == "test_case_baseline" for item in current_inputs)
+                and {item for item in prior_inputs if item[2] != "test_case_baseline"}
+                == {item for item in current_inputs if item[2] != "test_case_baseline"}
+            )
+            if prior_inputs == current_inputs or qa_only_change:
+                prior_application = prior_bundle.application
+        except ValidationError:
+            pass
 
-    async def generate(current: AIRequest, check: Callable, focus: str) -> BaseModel:
+    async def generate(
+        current: AIRequest,
+        check: Callable,
+        focus: str,
+        *,
+        max_attempts: int = 3,
+        initial_candidate: BaseModel | None = None,
+    ) -> BaseModel:
         """Reuse one reviewed draft or generate and validate its replacement."""
         return await reviewed_draft(
             provider,
@@ -119,6 +167,8 @@ async def draft_prototype(
             usage,
             progress,
             storage,
+            max_attempts=max_attempts,
+            initial_candidate=initial_candidate,
         )
 
     report_progress(
@@ -175,21 +225,14 @@ async def draft_prototype(
             "Trace handlers for undefined variables and state loss. Check required "
             "action gates, cancellation, dialog hiding/focus, injection-safe user "
             "text and mobile fit. Reject fake business results, invented scope "
-            "and metadata clutter. Inspection banners do not prove functionality.",
+            "and metadata clutter. Reject controls that exist only to trigger a "
+            "simulated failure, and claims that the in-memory preview really uses "
+            "backend hashing, tokens, APIs or storage. Inspection banners do not "
+            "prove functionality.",
+            max_attempts=5,
+            initial_candidate=prior_application,
         )
         assert isinstance(application, PrototypeApplication)
-    identities = [
-        (
-            evidence.artifact_id,
-            evidence.object_id,
-            evidence.source.category,
-            evidence.checksum_sha256,
-        )
-    ]
-    identities.extend(
-        (item.artifact_id, item.object_id, item.source.category, item.checksum_sha256)
-        for item in evidence.additional
-    )
     bundle = PrototypeBundle(
         prompt_version=request.prompt_version,
         inputs=[

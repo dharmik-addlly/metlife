@@ -6,7 +6,7 @@ Use the supplied approved requirements, data design and runtime to settle ordina
 engineering interface choices. Preserve any explicit public names. Never invent a
 business rule or resolve a missing business authority.
 
-Complete all four structured sections so independent test batches make identical
+Complete every structured section so independent test batches make identical
 assumptions. interfaces specifies exact operations, request/response field names and
 envelopes, success/error statuses, and public UI/CLI/library locators as applicable.
 configuration fixes external setting names, types, defaults and required values,
@@ -14,9 +14,37 @@ including every setting needed for a boundary test. storage defines the observab
 owned-store paths, object/column names and permitted inspection/write/query method
 when baseline cases require it; use reflection rather than unknown private models.
 Explain non-applicability for stateless or non-UI projects. test_lifecycle specifies
-public startup/lifespan, readiness, per-test isolation and cleanup. A factory returning
+public startup/lifespan, readiness, per-test isolation and cleanup. For each
+original acceptance case check that its prerequisite state and fault conditions
+are reachable through this contract. Define exact test-only fault injection, provider
+failure/timeout controls, restart and concurrency controls when those cases need
+them. Such seams require explicit test configuration, disabled defaults and defined
+authorization. Do not make separate batches patch guessed private functions. A factory returning
 an ASGI object is distinct from executing its lifespan. Never make a test assume
 which private startup phase initializes storage.
+
+Make required workflows executable before freezing the interface. Include the public
+operations needed to create prerequisite state, inspect outcomes and exercise roles,
+timers, worker execution and recovery. For time-dependent requirements define a
+public, test-owned business-clock fixture or another supported deterministic boundary;
+do not advance cryptographic/session time accidentally. Fixtures must obtain real
+credentials and sessions through public operations. State exact test-only seed
+passwords or the precise configuration/injection procedure that sets them; usernames
+alone are insufficient, and public registration may not grant privileged roles.
+Define a deterministic initial business time and an absolute set operation or
+sufficient precision to reach every required minute/second boundary. Relative whole
+days/hours from real wall time cannot prove exact boundaries. Do not introduce
+sliding session renewal or other policy absent from approved scope. When expiry is
+in scope, define a short positive test TTL with exact configurable units/precision
+or an isolated authentication-time fixture, so a real valid session can first
+succeed and then expire within the runner budget. A token already expired at login
+is not that positive control. Business-clock advancement must leave authentication
+time untouched.
+Alternatively, use an explicitly documented
+valid signing/session fixture. A literal opaque token or invented password hash is
+not authenticated state. Complete prerequisite reviews/permissions before testing a
+downstream action. Define observable ordering explicitly; random IDs do not establish
+creation order. Pending reviews and held/executed actions are distinct state objects.
 
 For each HTTP operation specify the exact success status and complete JSON shape,
 and the exact status/shape for each required failure. For each configurable setting
@@ -28,7 +56,11 @@ you must settle now, using the approved runtime and requirements.
 
 Do not leave response keys, storage names or configuration names for separate batches
 to guess. Keep the contract minimal and fully usable by both coder and independent
-verifier. Test secrets are explicit fixtures, never application defaults. Future task
+verifier. Test secrets are explicit fixtures, never application defaults. An operator-provided
+environment value in the runtime profile configures the test process; it does not
+authorize a fallback value in application source. Preserve required fail-closed
+behavior when a secret is unset, including test runs. Do not invent a production
+mode flag or a test-mode exception to weaken that requirement. Future task
 cases must be collectible without importing future private feature modules.
 
 Only explicitly provisioned Git controller capabilities may cover platform cases.

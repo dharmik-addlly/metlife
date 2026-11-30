@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.code_change_config import CodeChangeConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
@@ -60,7 +61,7 @@ class _CodeChangeEdit:
                 )
             )
         ).all()
-        if len(attempts) >= 3:
+        if len(attempts) >= CodeChangeConfig().AIAE_CODE_MAX_PATCH_ATTEMPTS:
             raise ConflictError("Automatic edit and repair budget is exhausted.")
         repo = await cls._repository(system_id, run.repo_path)
         await recover_journal(session, run, repo)

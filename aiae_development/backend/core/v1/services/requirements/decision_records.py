@@ -53,7 +53,7 @@ async def actor_approval(
     approval = next(
         (
             item
-            for item in records
+            for item in sorted(records, key=lambda item: item.required_role_key)
             if ApprovalStatus(item.status) is ApprovalStatus.PENDING
             and RoleKey(item.required_role_key) in by_role
         ),

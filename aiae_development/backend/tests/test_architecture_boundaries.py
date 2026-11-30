@@ -23,6 +23,8 @@ DOCUMENTED_SERVICE_PACKAGES = PUBLIC_SERVICE_PACKAGES | {
     "requirements",
     "prototype",
     "planning",
+    "delivery_stages",
+    "telemetry",
 }
 
 

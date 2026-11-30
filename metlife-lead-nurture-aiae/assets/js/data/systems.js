@@ -33,8 +33,8 @@
   AIAE.defineSystemSeed({
     id: 'jp-newsletter', workspaceId: JP_WS, market: 'JP', contentRef: 'jp-newsletter', templateId: 'jp-newsletter',
     seedOnStart: false, defaultCheckpoint: 'context.questions', kind: 'new', requesterId: 'u-aiko',
-    name: 'Japan Newsletter Subscriber Lead Management with Consultation Handoff',
-    shortName: 'Newsletter → Consultation',
+    name: 'Japan Lead Management System',
+    shortName: 'Japan Lead Management System',
     description: 'Routes newsletter and quote sign-ups into email journeys, emails only people who opted in, and hands engaged leads to advisors. Proof of concept on sample data.',
     goal: 'More completed consultations within the same budget',
     type: 'subscriber-nurture', typeLabel: 'Subscriber lead management with advisor handoff',

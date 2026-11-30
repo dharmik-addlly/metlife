@@ -59,6 +59,7 @@ TEST_CASES_SPEC = GenerationSpec(
         "data_mapping_feasibility",
         "data_flow_design",
         "entity_relationship_design",
+        "architecture_design",
     ),
     filename="test-case-baseline.md",
     gate_key="test_cases",

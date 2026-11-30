@@ -49,7 +49,7 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
                 "workflow_failed", [name for name, _ in parse_sse(decision.text)]
             )
         await self.session.refresh(self.system)
-        self.assertEqual(self.system.current_stage, LifecycleStage.BUILD)
+        self.assertEqual(self.system.current_stage, LifecycleStage.SYNTHETIC_DATA)
         self.assertIn(
             "workflow_completed", [name for name, _ in parse_sse(decision.text)]
         )

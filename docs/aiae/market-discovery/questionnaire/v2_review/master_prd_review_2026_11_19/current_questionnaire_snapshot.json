@@ -1,0 +1,622 @@
+[
+  {
+    "sheet": "Must Have",
+    "id": "MH-01",
+    "topic": "Initial build scope",
+    "question": "What must the initial platform deliver, and which products, lead/customer types, segments, distribution routes and geographic areas are in or out of scope?",
+    "why": "Sets the build boundary and required business outcomes; optional ambitions do not become delivery commitments.",
+    "respondent": "Market Business Owner + Regional Product Owner",
+    "format": "Scope table: capability/population; today; required at launch; excluded; intended outcome; approving owner.",
+    "guidance": "Identify new prospects and existing customers separately. Confirm which digital and any other sources are included. Record POC versus production scope explicitly if relevant."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-02",
+    "topic": "Market respondents",
+    "question": "Which market is responding, who coordinates its answers, and who can confirm requirements for each function?",
+    "why": "Provides accountable owners to resolve requirements and approve market-specific decisions.",
+    "respondent": "Market Coordinator",
+    "format": "Market; coordinator; named respondent and role for each function; business contact or team reference.",
+    "guidance": "Include Distribution/Sales, Digital/Marketing, Compliance/Privacy and Data/IT; involve Analytics where relevant. Identify gaps and an owner/date to resolve them."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-03",
+    "topic": "Material variations and constraints",
+    "question": "Which differences, pain points or planned changes materially affect the initial build, and what treatment is proposed for each?",
+    "why": "Exposes local configuration, exceptions and readiness blockers before design decisions are fixed.",
+    "respondent": "Market Business/Technology Owners + Regional Product Owner",
+    "format": "Difference/constraint; linked question or stage; current fact; required change; impact; proposed treatment; owner; decision/date.",
+    "guidance": "Highlight the three most material differences. Treatments: standard, local configuration, material exception, not ready. Include vendor restrictions, workarounds or system replacements only where they affect this build; future ideas go in GH-01. Confirm treatment jointly with AIAE."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-04",
+    "topic": "Source inventory and ownership",
+    "question": "Which lead sources operate today, which will feed the initial platform, and who owns each source and its data quality?",
+    "why": "Identifies the intake sources and accountable contacts required to configure and connect them.",
+    "respondent": "Digital/Marketing + Distribution + Source Data Owners",
+    "format": "One row per source: source name/ID; channel; population; current/launch scope; business/partner owner; data-quality owner.",
+    "guidance": "Check organic, paid, agent-led, D2C and existing-customer app/portal enquiries without assuming all exist. Add other digital or non-digital sources and flag scope differences. Intake mechanics belong in MH-05; channel share is optional in GH-03."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-05",
+    "topic": "Lead capture and entry routes",
+    "question": "For each in-scope source, how is interest captured and how does the resulting lead enter the current process and the proposed platform?",
+    "why": "Defines intake entry points, triggers and differing paths for new prospects and existing customers.",
+    "respondent": "Source Owner + Data/IT",
+    "format": "Source ID; capture point; entry trigger; receiving system/team; intake method; new/existing-customer route; linked interface ID.",
+    "guidance": "Examples only: forms, landing pages, chat, calls, app/portal, file or manual entry. Describe anonymous-to-known conversion where applicable. Use MH-39 for exchange frequency and latency; MH-08 for fields."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-06",
+    "topic": "Agent-led origination",
+    "question": "If agent-led sourcing is in scope, how are company-generated leads or form links distributed and shared, linked to an agent, and assigned lead/customer ownership?",
+    "why": "Determines agent attribution, intake configuration and ownership continuity.",
+    "respondent": "Distribution/Agency Operations + Digital/Marketing",
+    "format": "Process and rules: link/lead distribution; agent identifier; capture; ownership before/after sale; exceptions.",
+    "guidance": "Describe agent changes or missing agent IDs. Use MH-11 for cross-agent duplicates and MH-17 for downstream allocation. If excluded, state why and stop here."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-07",
+    "topic": "D2C and assisted routes",
+    "question": "If D2C is in scope, which purchase steps are self-serve, when does a person intervene, and how are leads directed between D2C and advisor/agent routes?",
+    "why": "Defines route selection, escalation and boundaries with purchase and policy systems.",
+    "respondent": "D2C Owner + Distribution + Data/IT",
+    "format": "Step/route matrix: quote, application, KYC, underwriting, payment, issuance; current/needed owner and system; trigger for human support or route change.",
+    "guidance": "Include organic/paid route selection where applicable and abandoned journeys. Identify what AIAE must do or observe versus what another system handles; do not assume AIAE performs policy decisions."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-08",
+    "topic": "Lead data and provenance",
+    "question": "Which fields are available at capture, which must reach the platform, and which are missing or derived?",
+    "why": "Defines the usable lead record, required data collection and source attribution.",
+    "respondent": "Source Data Owner + Data/IT",
+    "format": "Field dictionary per source: name; meaning; type/format; available/required/optional/derived; source; example; gap/owner.",
+    "guidance": "Cover contact details, anonymous behaviour where available, lead/customer IDs, source/partner/campaign/agent IDs and consent references. Record missing required fields and a resolution. Use masked examples; detailed interface mappings go in MH-40."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-09",
+    "topic": "Intake validation",
+    "question": "Which validation rules must apply to incoming leads, and what happens to incomplete, invalid or rejected records?",
+    "why": "Configures acceptance, hold, rejection and correction behaviour.",
+    "respondent": "Data Owner + Operations",
+    "format": "Field/rule; accepted/rejected example; resulting action; correction owner; resubmission condition.",
+    "guidance": "Separate current checks from those required at launch. State the agreed treatment when a required field or usable contact detail is missing."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-10",
+    "topic": "Identity and customer recognition",
+    "question": "When and how is a lead recognised as a new prospect or existing customer, and which identifiers and matching rules must the platform use?",
+    "why": "Determines identity linkage and selects the correct customer workflow.",
+    "respondent": "Customer Data Owner + Data/IT",
+    "format": "Identifiers by system; match rule; point of recognition; automatic/manual; reliability/gaps; ambiguous or unmatched case handling.",
+    "guidance": "Explain whether a single lead/customer ID exists and how it is carried across systems. Give masked match/non-match examples. State what happens if customer status cannot be established."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-11",
+    "topic": "Duplicate handling",
+    "question": "What constitutes a duplicate lead, and how must duplicates across sources, channels or agents be merged, retained or suppressed?",
+    "why": "Prevents duplicate contacts and incorrect loss of source or ownership information.",
+    "respondent": "Data Owner + Sales Operations",
+    "format": "Match criteria/window; winning record/owner; retained history and permissions; review route; repeat enquiry treatment.",
+    "guidance": "Distinguish duplicate records from a legitimate new enquiry by an existing person. Reference identity rules in MH-10 rather than restating them."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-12",
+    "topic": "Usable existing-customer data",
+    "question": "For in-scope existing-customer journeys, what customer, policy, servicing and app data can be used, for which purposes, and with what limitations?",
+    "why": "Determines feasible customer journeys, segmentation and data dependencies.",
+    "respondent": "Customer/Policy Data Owners + Privacy + Data/IT",
+    "format": "Data item; source system; availability/freshness; permitted purpose; restriction; required journey; gap/owner.",
+    "guidance": "Distinguish available data from requested new data and in-force from lapsed customers. Use MH-33 for governing privacy rules and MH-40 for field mappings. Mark not applicable if these journeys are excluded."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-13",
+    "topic": "Initial segmentation",
+    "question": "Which lead types and segments are needed at launch, and what rules place a lead into each segment and initial journey?",
+    "why": "Configures entry classification and relevant workflow selection.",
+    "respondent": "Business Owner + Marketing/Sales Operations",
+    "format": "Segment/type; definition; input fields; rule; precedence; assigned journey; missing-data fallback.",
+    "guidance": "Separate current rules from required ones; include prospect/customer and source distinctions where they change behaviour. Optional richer profiles go in GH-04."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-14",
+    "topic": "Prioritisation and scoring",
+    "question": "How must leads be prioritised at launch, and, if a score or ranking is used, what inputs, rules, outputs and controls apply?",
+    "why": "Defines processing order and approved scoring behaviour without assuming a model is required.",
+    "respondent": "Business Owner + Model/Data Owner",
+    "format": "Current/required method; producing system/owner; input signals; score/band meaning and thresholds; refresh/freshness; fallback; override rule/owner.",
+    "guidance": "A rule-based priority or explicit no-scoring decision is valid. State whether AIAE consumes or produces the result, what happens when it is missing/stale, and where approved rules/model documentation can be found. Model improvements go in GH-05."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-15",
+    "topic": "Sales qualification",
+    "question": "What observable evidence makes a lead qualified or sales-ready, and what action follows if it qualifies or fails?",
+    "why": "Separates qualification for sales handoff from ranking and general engagement.",
+    "respondent": "Business Owner + Distribution/Sales Operations",
+    "format": "Qualification rule by lead type; required evidence; pass/fail action; reviewer if needed; examples.",
+    "guidance": "Do not equate an open or click with sales readiness unless the market explicitly approves that rule. Reference MH-14 scores only if qualification depends on them."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-16",
+    "topic": "Existing automation and AI dependencies",
+    "question": "Which existing AI or automation capabilities must the initial platform retain, connect to, replace or avoid, and what do they do today?",
+    "why": "Identifies workflow dependencies and boundaries with existing automated decisions or tools.",
+    "respondent": "Digital/Marketing + Distribution + Data/IT",
+    "format": "Stage/capability; current purpose; tool/system and owner; inputs/outputs; proposed launch treatment; human control.",
+    "guidance": "Examples from the Request: scoring, lead insights, advisor coaching/role-play and content generation. Record none if appropriate. Effectiveness results and speculative opportunities are optional in GH-06/GH-05; policy limits belong in MH-35."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-17",
+    "topic": "Allocation and ownership",
+    "question": "How must leads be assigned to an advisor, sales/call-centre team, partner or nurture path, and who owns existing-customer enquiries?",
+    "why": "Configures routing and establishes accountable ownership for each lead.",
+    "respondent": "Distribution/Sales Operations + Customer Service Owner",
+    "format": "Eligible recipient; routing criteria/priority; capacity rule; owner at each handoff; existing-customer ownership; no-match fallback.",
+    "guidance": "Examples only: territory, product, language, partner or servicing advisor. Use MH-06 for agent-origin ownership and MH-19 for handoff content. Record whether call-centre handling exists."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-18",
+    "topic": "Acceptance and reassignment",
+    "question": "What response/acceptance targets, rejection, overflow, reassignment and return-to-nurture rules must apply after allocation?",
+    "why": "Prevents unowned leads and defines escalation and queue behaviour.",
+    "respondent": "Distribution/Sales Operations",
+    "format": "Event; target time and clock/calendar; owner; breach action; rejection reason; next owner/path; return-to-nurture condition.",
+    "guidance": "Distinguish customer response time from advisor acceptance. State explicitly if no time target is needed, and define the remaining queue behaviour."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-19",
+    "topic": "Handoff payload and sales feedback",
+    "question": "At each ownership handoff, what information must the recipient receive, how do they acknowledge it, and what actions or progress must be returned?",
+    "why": "Defines usable sales handoffs and the feedback needed to continue or stop platform activity.",
+    "respondent": "Distribution/Sales or Call-centre Operations + Data/IT",
+    "format": "Handoff; sender/recipient system/team; minimum information; delivery/acknowledgement; action/status feedback; return timing; failure owner.",
+    "guidance": "Include relevant engagement history, consent, qualification and next action. Map needs discovery, advice, quote/application, KYC, underwriting, payment and issuance only where progress affects AIAE. Use MH-45 for outcome codes and MH-39/MH-40 for technical exchanges."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-20",
+    "topic": "Stage-by-stage validation",
+    "question": "How does your current process compare with each baseline stage below, and which stages and changes are needed for the initial platform?",
+    "why": "Defines the actual workflow, its sequence, accountable teams and system boundaries.",
+    "respondent": "Distribution/Sales + Digital/Marketing + Data/IT",
+    "format": "One row per stage: A/B/C/D; current sequence; differences/pain points; owner/team; system; manual/automated; needed at launch; required change. Add missing stages and identify merged or skipped stages by lead type.",
+    "guidance": "Baseline to confirm, correct or extend:\n1. Traffic generation and audience engagement\n2. Traffic-to-lead conversion\n3. Capture, validation and identity resolution\n4. Qualification, segmentation and scoring\n5. Allocation and routing\n6. Initial contact and engagement\n7. Needs discovery and advice\n8. Proposal, application and policy sold\n9. Non-converted/dormant lead nurturing\n10. Post-sale onboarding and existing-customer nurturing\n11. Measurement, attribution and learning\nA = matches today; B = partly; C = different; D = not applicable/not done today. Explain B/C; distinguish the two meanings of D."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-21",
+    "topic": "Definitions and statuses",
+    "question": "What do the lead/customer types and lifecycle statuses mean locally, and which definitions must the platform use?",
+    "why": "Establishes unambiguous state and population definitions for rules, data and reporting.",
+    "respondent": "Business Owner + Sales Operations + Data Owner",
+    "format": "Term/status; current definition; required definition; applicable lead type; source-system value; platform mapping.",
+    "guidance": "Validate Request definitions: lead = interested person/organisation with contact details; new prospect = not an existing customer; existing customer = in-force/recently lapsed policyholder. Also define contactable, qualified, converted, closed and dormant. Flag differences; conversion evidence is detailed in MH-43."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-22",
+    "topic": "Transitions and journey conflicts",
+    "question": "Which events or decisions move leads between stages, and what rules govern re-entry, backward movement and simultaneous journeys?",
+    "why": "Determines state transitions and prevents conflicting actions across journeys.",
+    "respondent": "Business Owner + Campaign/Sales Operations",
+    "format": "From/to status; trigger; conditions; decision owner; timing; allowed re-entry; precedence or stop rule.",
+    "guidance": "Use MH-21 definitions. Cover differences by lead type and route; specify whether multiple journeys are prohibited or how they are prioritised. Reference the detailed nurture rules in MH-24/MH-25."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-23",
+    "topic": "Existing-customer journeys",
+    "question": "Which existing-customer journeys run today and are needed at launch, how do they differ from prospect journeys, and what triggers them?",
+    "why": "Defines customer-specific onboarding and nurturing workflows, particularly up-sell and cross-sell.",
+    "respondent": "Distribution + Customer/Marketing Operations",
+    "format": "Journey; population; today/needed; trigger and eligibility; differing stages; data dependency; owner; outcome.",
+    "guidance": "Check onboarding, renewal, retention, up-sell, cross-sell, lapsed-policy reactivation and referral; do not assume they all apply. Distinguish dormant leads from lapsed/dormant policyholders. Detail execution once in MH-24/MH-25."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-24",
+    "topic": "Nurture journey configuration",
+    "question": "For each nurture journey required at launch, what sequence, timing, branching and exit rules must run?",
+    "why": "Provides executable journey requirements for non-converted leads and applicable existing customers.",
+    "respondent": "Marketing/Campaign Operations + Business Owner",
+    "format": "Journey/step; entry trigger; eligibility; wait; channel/content reference; response condition; next action; exit/stop; owner.",
+    "guidance": "Cover non-converted leads and the applicable journeys in MH-23. Reference shared contact and consent rules in MH-29, MH-31 and MH-32, and content in MH-28. Define return to sales and conversion exits. State which steps are manual or automated."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-25",
+    "topic": "No response, dormancy and revival",
+    "question": "How must unreachable, unresponsive, deferred or uninterested leads be treated, and when may dormant leads or lapsed/dormant customers be re-engaged?",
+    "why": "Defines exception, recycling and stop paths so inactive leads are not contacted without an agreed rule.",
+    "respondent": "Business Owner + Sales/Marketing Operations + Compliance",
+    "format": "Scenario/population; status/disposition; wait/expiry; revival eligibility and trigger; re-entry route; stop action.",
+    "guidance": "Separate lead dormancy from policy lapse. Apply MH-31 permission checks before recontact and MH-36 journey approvals. Confirm exclusions where revival is not in scope."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-26",
+    "topic": "Channel availability and approval",
+    "question": "Which contact channels are available and permitted by journey stage and lead/customer type, and which must the initial platform support?",
+    "why": "Sets channel configuration and integration scope without assuming a particular provider.",
+    "respondent": "Digital/Marketing + Distribution + Compliance",
+    "format": "Channel/provider; stage/population; live/approved/planned/prohibited; launch requirement; constraints; owner.",
+    "guidance": "Examples only: email, SMS, phone, messaging app, push or advisor contact. Identify differences for agent-led, D2C and existing customers. Detail technical connectivity in MH-39."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-27",
+    "topic": "Preferences and contactability",
+    "question": "How are channel/language preferences and reachability recorded and updated, and how must they affect contact selection?",
+    "why": "Determines usable contact routes, required languages and fallback behaviour.",
+    "respondent": "Customer Data Owner + Campaign Operations",
+    "format": "Preference/reachability field; authoritative source; update trigger; selection rule; missing/invalid fallback; required languages.",
+    "guidance": "Distinguish a preference from permission to contact. State default behaviour explicitly when no preference exists. Additional personalisation beyond launch is optional in GH-04."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-28",
+    "topic": "Content and message readiness",
+    "question": "What approved content, messages, product facts and disclosures are required for launch, and how are they created, approved, versioned and retired?",
+    "why": "Supplies the messages the journeys must use and defines content approval controls.",
+    "respondent": "Marketing/Content Owner + Compliance",
+    "format": "Journey/channel/language; template or content reference; required variables/disclosures; approval owner/status; version/expiry; missing item and due date.",
+    "guidance": "Provide approved examples or links and any permitted personalisation boundaries. Describe approval and withdrawal flow. Enhancement ideas are optional; missing launch content needs an owner and resolution."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-29",
+    "topic": "Contact cadence and limits",
+    "question": "What contact hours, waiting periods, frequency caps, maximum attempts and retry rules apply across teams, channels and journeys?",
+    "why": "Configures timing and shared contact-pressure controls.",
+    "respondent": "Compliance + Business Owner + Campaign/Sales Operations",
+    "format": "Rule by channel/population; numeric limit; time zone/calendar; counting window; cross-team scope; fallback when limit is reached.",
+    "guidance": "Separate legal/internal limits from chosen journey timing. State how shared caps are checked across other systems. Use MH-24 for individual journey sequences and MH-32 for stop-event propagation."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-30",
+    "topic": "Engagement events and responses",
+    "question": "Which delivery and customer-response signals are available, and which must affect launch journeys, contactability or required reporting?",
+    "why": "Defines the events and response handling needed to drive configured behaviour.",
+    "respondent": "Campaign Technology + Business Owner + Operations",
+    "format": "Channel/event; definition/source; event time and lead key; available/required; receiving owner; journey/contactability/report action.",
+    "guidance": "Examples only: delivered, bounce, open, click, reply and inbound enquiry. State what happens if a signal is unavailable; do not assume every channel supplies opens or clicks. Reference MH-39/MH-40 for exchange contracts and MH-32 for suppression."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-31",
+    "topic": "Permission and consent evidence",
+    "question": "What permission is required for first contact and subsequent contact by purpose/channel, and how is it captured, verified, updated and evidenced?",
+    "why": "Defines when contact is allowed and the evidence required to enforce and audit that decision.",
+    "respondent": "Compliance/Privacy + Data Owner",
+    "format": "Purpose/channel/population; required permission; source/fields; date/source/evidence; validity/expiry; withdrawal; missing/stale permission action; check point.",
+    "guidance": "Cover acquisition, nurturing, recontact and applicable customer journeys. Confirm whether consent is checked before every send as assumed in Request §11, or explain the local requirement. Use MH-32 for enforcement across systems."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-32",
+    "topic": "Suppression and stop propagation",
+    "question": "How must opt-outs, do-not-contact flags, complaints, invalid details and other suppression events stop contact across relevant systems?",
+    "why": "Prevents queued or cross-channel activity from continuing after a stop decision.",
+    "respondent": "Compliance + Operations + Data/IT",
+    "format": "Stop event; source; affected channels/queues; propagation flow and maximum delay; pending-send treatment; failure/escalation action.",
+    "guidance": "Include do-not-call restrictions where applicable. Reference the permission rules in MH-31 and show how downstream teams receive the change."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-33",
+    "topic": "Data-use and location constraints",
+    "question": "Which local laws, internal/partner rules and privacy restrictions affect acquisition, nurturing, handoff, data use or storage for this build?",
+    "why": "Identifies restrictions that change processing, permitted purposes or deployment location.",
+    "respondent": "Legal/Compliance + Privacy + Security",
+    "format": "Rule/policy and owner; affected data/process; permitted purpose; storage/processing location; cross-border restriction; required build action.",
+    "guidance": "Include customer data used for marketing/analytics and communication/audit data. Attach approved guidance; do not assume a particular consent framework or jurisdiction. AI-specific limits go in MH-35; technical controls in MH-42."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-34",
+    "topic": "Retention and data changes",
+    "question": "What retention, archival, legal-hold, correction and deletion rules must the platform apply to lead, customer and engagement data?",
+    "why": "Configures the data lifecycle and responsibilities for changes across systems.",
+    "respondent": "Privacy + Records/Data Owner",
+    "format": "Data category; retention trigger/period; hold exception; correction/deletion authority; affected systems; required completion time.",
+    "guidance": "Provide the applicable approved schedule. Identify how changes propagate to copies, communication history and audit records where required."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-35",
+    "topic": "AI policy boundaries",
+    "question": "What regulatory or internal rules constrain AI use for customer interactions, scoring, recommendations or content in this market?",
+    "why": "Determines permitted automation and required human review before capabilities are designed.",
+    "respondent": "Compliance/Privacy + Business Owner + AI/Data Owner",
+    "format": "Use case; allowed/prohibited/conditional; governing rule; required review/evidence; owner; unresolved approval.",
+    "guidance": "Separate current permission from a desired future use. State how constraints affect the capabilities in MH-16 and the human gates in MH-36. If no AI is in scope, confirm that boundary and any relevant platform restrictions."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-36",
+    "topic": "Human decisions and approvals",
+    "question": "For each baseline decision gate below, does it match current practice, and what approval or override control is required for launch?",
+    "why": "Defines which actions can run automatically and which require accountable human or system-of-record decisions.",
+    "respondent": "Distribution + Compliance/Privacy + Business Owner",
+    "format": "One row per gate: A/B/C/D today; difference; required launch control; decision maker/approver and deputy; override rights; evidence recorded. Add or remove gates with reasons.",
+    "guidance": "Baseline assumptions to validate, not imposed rules:\n1. Advice/product recommendation: licensed advisor or pre-approved D2C journey, never AI.\n2. Underwriting/KYC/acceptance: human or system of record.\n3. New communications/content: compliance review before use.\n4. Pre-approved nurture journeys: automatic within agreed rules.\n5. Dormant recontact: consent rechecked before each send; new journeys approved.\n6. Scoring/routing: approved model, human override.\n7. Scoring/rule/journey changes: human approval.\nExplain B/C; D means not applicable or not done today, so specify which."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-37",
+    "topic": "Access and audit",
+    "question": "Which user roles may view, change, approve or export data and configuration, and what audit records are required?",
+    "why": "Defines platform permissions and evidence of data access and business decisions.",
+    "respondent": "Security + Business Owner + Compliance",
+    "format": "Role/action/data-scope matrix; audit event and required fields; reviewer; retention reference.",
+    "guidance": "Cover operational users, advisors/call-centre teams if applicable, approvers and administrators. Reference MH-36 decision rights and MH-34 retention instead of duplicating them."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-38",
+    "topic": "Systems and authoritative records",
+    "question": "Which systems hold or act on lead, customer, policy, servicing, consent and interaction data, and which record is authoritative for each domain?",
+    "why": "Determines integration boundaries and resolves conflicting data ownership.",
+    "respondent": "Data Owners + Solution/Enterprise Architect",
+    "format": "System/purpose/owner; lifecycle stage; data domains; authoritative record; current connections; role at launch.",
+    "guidance": "Include source, campaign, assignment, advisor action and conversion records. Name the market's actual tools; no CRM/LMS/AMS is presumed. Explain conflicting sources of truth."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-39",
+    "topic": "Required data exchanges",
+    "question": "What exchanges must connect the platform and market systems, in which direction, by what method and with what timing?",
+    "why": "Specifies the initial integration scope and data movement requirements.",
+    "respondent": "Integration Architect + Data/System Owners",
+    "format": "Interface ID; source/destination; business purpose; data/event; method; trigger/frequency; required latency; owner; current versus needed.",
+    "guidance": "Cover intake, consent, scores, communications, assignment, sales feedback and outcomes as applicable. Methods may be API, event, batch, file or approved manual process. Link MH-05 intake and MH-19 handoffs to interface IDs."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-40",
+    "topic": "Field and event mappings",
+    "question": "For each required exchange, what field mappings, identifiers, formats and version rules must be agreed?",
+    "why": "Provides implementable contracts and reliable linkage across systems.",
+    "respondent": "Data Owner + Integration Architect",
+    "format": "Interface ID; source/target field; meaning/type; required/optional; transformation; lead/customer/event key; allowed values; contract/version; masked payload.",
+    "guidance": "Reuse MH-08 field definitions and MH-10 identity rules. Identify unavailable required fields, missing identifiers and resolution owners. Include timestamps and consent/outcome fields where used."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-41",
+    "topic": "Exchange failures and reconciliation",
+    "question": "How must each exchange handle missing receipts, failures, retries, duplicates, reconciliation and recovery?",
+    "why": "Prevents lost leads, repeated actions and inconsistent system states.",
+    "respondent": "Integration Architect + Operations",
+    "format": "Interface ID; failure case; acknowledgement; retry/replay limit; duplicate prevention; error owner; reconciliation check; recovery/fallback.",
+    "guidance": "Cover outages and delayed intake. Describe what can continue, what must pause, and how failed records are corrected. Use MH-48 for overall recovery targets."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-42",
+    "topic": "Technical security controls",
+    "question": "What authentication, access, network and encryption controls must the platform and each interface meet?",
+    "why": "Determines approved connectivity, deployment and secure access requirements.",
+    "respondent": "Security + Architecture + System Owners",
+    "format": "System/interface; required control; approved standard/pattern; access prerequisite; owner; approval/dependency.",
+    "guidance": "Reference location/privacy restrictions in MH-33 and business roles in MH-37. Supply approved specifications, never passwords, tokens or private keys. Identify restrictions affecting available environments or integrations."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-43",
+    "topic": "Conversion evidence and linkage",
+    "question": "What exact event proves conversion for each journey/product, which system records it, and how is it linked to the lead and source?",
+    "why": "Enables reliable conversion capture, journey exits and traceability to policy sold.",
+    "respondent": "Business Owner + Policy/Data Owner + Analytics",
+    "format": "Journey/product; conversion event; source system; status/timestamp; lead/customer/policy/source/campaign/advisor keys; missing-link treatment.",
+    "guidance": "Confirm or correct Request's policy-sold definition: policy issued or sale completed and accepted. Distinguish quote/application from sale. Use the interface mapping in MH-40 for exchanged fields."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-44",
+    "topic": "Attribution rules",
+    "question": "What initial attribution rules and time windows must link outcomes to sources, journeys, channels and advisors?",
+    "why": "Prevents inconsistent credit and double counting in required conversion reporting.",
+    "respondent": "Business Analytics + Distribution/Marketing",
+    "format": "Credited entity; rule/window; repeated lead/multiple-source treatment; late outcome treatment; owner; required report.",
+    "guidance": "An agreed simple linkage rule is sufficient if that meets launch needs; do not invent a multi-touch model. Advanced attribution is optional in GH-10. If attribution beyond direct linkage is excluded, confirm the boundary."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-45",
+    "topic": "Other and missing outcomes",
+    "question": "How must non-conversion, negative, late or unmatched outcomes be recorded and interpreted?",
+    "why": "Ensures lifecycle rules and reports distinguish missing evidence from an actual result.",
+    "respondent": "Sales/Customer Operations + Analytics",
+    "format": "Disposition/code; meaning; recording system/owner; timestamp; platform action; reporting interpretation; correction rule.",
+    "guidance": "Consider rejection, cancellation, unreachable, duplicate, expired and missing feedback where applicable. Include delays or reversals that change a recorded conversion. Reference MH-25 for recontact decisions."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-46",
+    "topic": "Required KPIs and reports",
+    "question": "Which measures are tracked today, and which reports and metric definitions must the initial platform provide?",
+    "why": "Defines report calculations, necessary events/data and validation criteria for launch.",
+    "respondent": "Business Owner + Analytics + Data/IT",
+    "format": "Metric/report; current/required; definition and numerator/denominator where relevant; cohort/window; dimensions; data source; audience; frequency; acceptance criterion.",
+    "guidance": "Review visitor-to-lead, response time, contact rate, lead-to-policy conversion, cost per policy sold, lead-to-issue time, re-engagement, cross-sell and satisfaction; mark unsupported/out-of-scope measures. Include required feedback to marketing/sales/partners. Historical baselines and stretch targets go in GH-09; optional reports in GH-10."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-47",
+    "topic": "Capacity and performance",
+    "question": "What launch workload and performance envelope must the platform support, including known peaks?",
+    "why": "Provides sizing and load-test inputs; historical business performance is not required for this purpose.",
+    "respondent": "Technology Lead + Operations + Source Owners",
+    "format": "Agreed estimate/bound by source: average/peak arrival rate and period; batch size; concurrent users; message workload if applicable; response-time target; expected peak events.",
+    "guidance": "Use measured volumes where available or explicitly approve an estimate and owner. Include launch-relevant seasonality. Historical lead quality trends and channel shares are optional in GH-03/GH-09."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-48",
+    "topic": "Availability and recovery targets",
+    "question": "What availability, recovery time, permitted data loss and replay requirements must the initial service meet?",
+    "why": "Sets continuity design and acceptance criteria.",
+    "respondent": "Operations + Technology Lead",
+    "format": "Service/process; operating window; availability target; recovery time; permitted loss; replay requirement; approving owner.",
+    "guidance": "Provide applicable continuity standards or agreed launch targets. Link detailed interface fallback behaviour to MH-41."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-49",
+    "topic": "Monitoring and operational ownership",
+    "question": "Who operates the platform, what must be monitored, and how are alerts, incidents and business exceptions handled?",
+    "why": "Defines support responsibilities and actionable failure detection required for launch.",
+    "respondent": "Operations + Business Owner + Technology Lead",
+    "format": "Process/monitor; threshold or event; business/technical owner; alert recipient; support hours; escalation and resolution responsibility.",
+    "guidance": "Include market/AIAE/partner responsibilities where relevant and approvals needed for recovery actions. Business KPI reports are specified once in MH-46."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-50",
+    "topic": "Test environments and data",
+    "question": "What non-production environments, test identities, synthetic/masked data and access approvals are available for integration and validation?",
+    "why": "Determines whether the intended platform and its interfaces can be tested safely.",
+    "respondent": "Technology Lead + Security + Data Owners",
+    "format": "Environment/interface; available test data and identity; access/approval owner; readiness date; gap and resolution.",
+    "guidance": "Cover included channels and downstream feedback where applicable. Do not provide credentials or real unmasked customer records. Record unavailable dependencies and an agreed test alternative."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-51",
+    "topic": "User acceptance and validation cases",
+    "question": "Which representative cases and expected results will the market use to accept the configured platform, and who will test and sign off?",
+    "why": "Turns agreed requirements into observable acceptance checks for the market build.",
+    "respondent": "Business Owner + Operations + Data/IT Test Lead",
+    "format": "Case and linked question/rule; input/precondition; expected behaviour/output; test owner; pass criterion; sign-off owner; dependency/date.",
+    "guidance": "Cover in-scope journeys and integrations, plus duplicate intake, missing consent, opt-out, handoff failure and unmatched outcomes where applicable. Use synthetic/masked examples. Separate checking today's process from validating required behaviour; historical case studies are optional in GH-07."
+  },
+  {
+    "sheet": "Must Have",
+    "id": "MH-52",
+    "topic": "Configuration change and approval",
+    "question": "Who owns launch configuration and future changes to rules, scores, journeys and content, and what approval and change controls must the initial platform support?",
+    "why": "Defines configuration permissions and the approval lifecycle needed in the initial design.",
+    "respondent": "Regional/Market Product Owners + Operations + Compliance",
+    "format": "Configuration item; common/local ownership; editor/approver; approval evidence; version/effective date; retirement/reversal process; launch sign-off.",
+    "guidance": "Reference the human gates in MH-36, content workflow in MH-28 and permissions in MH-37. Identify unresolved decisions and required owners/dates. Do not treat an unapproved market preference as a regional-standard change."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-01",
+    "topic": "Future roadmap and improvement context",
+    "question": "Which new sources, products, channels, system changes or process improvements are being considered beyond the agreed initial build?",
+    "why": "Helps plan later phases without expanding launch scope or blocking current configuration.",
+    "respondent": "Business Owner + Digital/Marketing + Technology Lead",
+    "format": "Idea/change; expected benefit; indicative timing; dependencies; maturity/approval status.",
+    "guidance": "Use MH-03 instead if a planned change already constrains the initial design. Include non-blocking pain points and longer-term objectives; do not treat ideas as approved requirements."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-02",
+    "topic": "Other useful context",
+    "question": "What other market context or improvement ideas would help AIAE deliver better results without changing the initial build requirements?",
+    "why": "Captures useful local insight without turning an open-ended request into a launch blocker.",
+    "respondent": "Market Coordinator + Relevant Functional Owner",
+    "format": "Context/idea; relevant journey or capability; potential benefit; evidence/owner if known.",
+    "guidance": "If the answer reveals a real build dependency, record it under MH-03 with impact, owner and decision date rather than leaving it optional."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-03",
+    "topic": "Channel mix and historical trends",
+    "question": "Where readily available, what share of leads and sales comes from each channel, and what historical volume or seasonality trends provide useful context?",
+    "why": "Helps prioritise optimisation and understand the market mix; agreed launch capacity is collected in MH-47.",
+    "respondent": "Marketing/Distribution Analytics",
+    "format": "Channel/source; lead and sales share; historical volume/period; seasonal pattern; data-quality caveat.",
+    "guidance": "Indicative figures are acceptable. Do not repeat the launch workload in MH-47; focus on context or trends beyond the sizing requirement."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-04",
+    "topic": "Richer segmentation and personalisation",
+    "question": "What additional customer attributes, preferences or behavioural insight could improve segmentation and message relevance beyond launch needs?",
+    "why": "Supports more effective personalisation; initial eligibility and contact-selection rules are already captured.",
+    "respondent": "Marketing + Customer Data Owner + Privacy",
+    "format": "Attribute/insight; potential use; available source; permitted purpose; expected benefit; effort/gap.",
+    "guidance": "Offer only approved or potentially approvable uses; identify unknown permissions. Required data belongs in MH-08/MH-12/MH-13/MH-27, not here."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-05",
+    "topic": "Scoring and AI opportunities",
+    "question": "Where could additional prioritisation signals, AI or automation improve results after the initial build?",
+    "why": "Identifies future enhancements without making an advanced model or new AI capability a prerequisite.",
+    "respondent": "Distribution + Digital/Marketing + Model/Data Owner",
+    "format": "Opportunity; current limitation; expected benefit; candidate signals/data; human oversight; indicative priority.",
+    "guidance": "Examples only: better lead ranking, lead insights or advisor support. Launch priority rules are in MH-14; current dependencies in MH-16; policy limits in MH-35."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-06",
+    "topic": "Existing AI and automation results",
+    "question": "Where available, what results or lessons have existing AI and automation produced in this market?",
+    "why": "Helps judge future opportunities; performance evidence is not needed to connect known launch dependencies.",
+    "respondent": "Digital/Marketing + Distribution + Analytics",
+    "format": "Capability; measured or qualitative outcome; baseline/comparison; period; limitation; supporting evidence.",
+    "guidance": "Reference existing capabilities in MH-16 without repeating their integration requirements. Include coaching, role-play or content-generation results only if used locally."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-07",
+    "topic": "Historical journey examples",
+    "question": "Can you share successful, unsuccessful or exception lead journeys that illustrate how the market works today?",
+    "why": "Adds practical context and exposes optimisation opportunities; agreed test cases are collected separately.",
+    "respondent": "Operations + Data Owner",
+    "format": "Up to three masked timelines: steps; systems; owner changes; outcome; lesson or issue.",
+    "guidance": "Use approved masked examples or screenshots. Real historical case studies are optional; do not delay the synthetic/representative acceptance cases required in MH-51."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-08",
+    "topic": "Nurture and content learning",
+    "question": "What past journey, message, channel or timing results could help improve nurturing effectiveness?",
+    "why": "Provides evidence for better content and journey optimisation after required behaviour is defined.",
+    "respondent": "Marketing/Campaign Operations + Analytics",
+    "format": "Journey/content variant; audience; period; observed result; learning; evidence; proposed improvement.",
+    "guidance": "Include relevant non-converted, dormant, up-sell or cross-sell journeys. State whether a result is measured or anecdotal. Required launch content and sequence remain in MH-24/MH-28."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-09",
+    "topic": "Performance baselines and ambitions",
+    "question": "What historical performance baselines, source comparisons and improvement targets are available for the agreed measures?",
+    "why": "Supports opportunity sizing and optimisation without blocking implementation of the metric definitions.",
+    "respondent": "Business Owner + Analytics",
+    "format": "Metric/source/cohort; period; baseline; desired improvement; confidence/caveat; report reference.",
+    "guidance": "Examples: contactability, qualification, conversion, re-engagement or cross-sell rates. Separate aspirational business targets from mandatory acceptance criteria already captured in MH-46/MH-51."
+  },
+  {
+    "sheet": "Good To Have",
+    "id": "GH-10",
+    "topic": "Additional analytics and feedback",
+    "question": "What additional measures, attribution analysis, reports or review routines would improve decisions beyond launch requirements?",
+    "why": "Identifies useful analytics and operational improvements that do not block a functioning platform.",
+    "respondent": "Analytics + Business/Marketing/Sales Owners",
+    "format": "Report/measure or review idea; user/decision; desired breakdown/frequency; data need; expected benefit; priority.",
+    "guidance": "Include advanced attribution or deeper funnel learning only if not needed for launch. Put required definitions/reporting in MH-44/MH-46 and operational alerts in MH-49."
+  }
+]

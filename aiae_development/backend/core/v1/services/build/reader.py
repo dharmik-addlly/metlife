@@ -45,6 +45,11 @@ class BuildReader(ReviewedArtifactReader[BuildBundle]):
     @staticmethod
     def qa_zip(bundle: BuildBundle) -> bytes:
         """Preserve verification and diagnostics with source hashes and mutant diffs."""
+        return BuildReader._zip(BuildReader.qa_files(bundle))
+
+    @staticmethod
+    def qa_files(bundle: BuildBundle) -> list[tuple[str, str | bytes, bool]]:
+        """Return QA entries for direct inclusion in a larger handover archive."""
         evidence = bundle.model_dump(
             mode="json",
             exclude={
@@ -78,7 +83,7 @@ class BuildReader(ReviewedArtifactReader[BuildBundle]):
                 BuildReader._manifest(experiment.mutant.files)
             )
         files.append(("build-evidence.json", json.dumps(evidence, indent=2), False))
-        return BuildReader._zip(files)
+        return files
 
     @staticmethod
     def _manifest(files: list[ProjectFile]) -> list[dict]:
@@ -93,7 +98,7 @@ class BuildReader(ReviewedArtifactReader[BuildBundle]):
         ]
 
     @staticmethod
-    def _zip(files: list[tuple[str, str, bool]]) -> bytes:
+    def _zip(files: list[tuple[str, str | bytes, bool]]) -> bytes:
         """Preserve source bytes and executable permissions in either download."""
         output = BytesIO()
         with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:

@@ -1,7 +1,7 @@
 """Attach HTML prototype generation and exact-version human review to LangGraph.
 
-The workflow supports revision after actionable feedback and advances to Build only
-when every required role has approved the current prototype and its unchanged inputs.
+The workflow supports revision after actionable feedback and advances to Synthetic
+Test Data only when every required role has approved the current prototype and inputs.
 """
 
 from uuid import UUID

@@ -2,6 +2,20 @@
  * Every AIAE.ui component (prefix c-). Colour rule: AI proposes = violet (--ai-*), people decide = blue (--primary),
  * approved = green (--success-*). Tokens only, no priority overrides, 12px minimum text. */
 @layer components {
+  .c-context-help { display:inline-flex; align-items:center; justify-content:center; flex:none; width:28px; height:28px; padding:4px; margin-inline-start:6px; border:0; border-radius:var(--r-sm); background:transparent; color:var(--text-2); vertical-align:middle; cursor:pointer; }
+  .c-context-help:hover,.c-context-help[aria-expanded="true"] { background:var(--blue-50); color:var(--primary); }
+  .c-context-help:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+  .c-context-help-label { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+  .c-context-help-label > label { flex:1; min-width:0; margin:0; }
+  .c-context-help-label > .c-context-help { margin:0; }
+  .c-popover--context-help { width:340px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; }
+  .c-popover--context-help[popover] { inset:auto; top:var(--y,0); left:var(--x,0); margin:0; }
+  .c-context-help-panel header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:10px; }
+  .c-context-help-panel h2 { margin:0; color:var(--text); font-size:14px; line-height:1.5; font-weight:600; overflow-wrap:anywhere; }
+  .c-context-help-panel h3 { margin:14px 0 4px; color:var(--text); font-size:12px; line-height:1.5; font-weight:600; }
+  .c-context-help-panel p { margin:0; color:var(--text-2); font-size:13px; line-height:1.65; overflow-wrap:anywhere; }
+  .c-context-help-panel header .c-context-help { margin:-4px -4px 0 0; }
+  @media (pointer:coarse) { .c-context-help { width:32px; height:32px; } }
   .c-signoff { overflow:hidden; margin-block:20px; border:1px solid var(--border); border-radius:var(--r-lg); background:var(--bg-surface); box-shadow:var(--sh-xs); scroll-margin-top:170px; }
   .c-signoff__head { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; padding:20px 24px; border-bottom:1px solid var(--border); background:var(--n-50); }
   .c-signoff__eyebrow,.c-signoff h3 { font-size:12px; font-weight:600; color:var(--text-2); letter-spacing:.05em; text-transform:uppercase; }

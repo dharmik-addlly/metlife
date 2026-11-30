@@ -32,8 +32,20 @@ retrieval; permissions as actual permission state; cryptography through independ
 checked results; concurrency through overlapping operations. A waiting control already
 present is not asynchronous state-transition proof.
 
+Compare shared fixture assumptions across cases and approved requirements. If
+business time is explicitly independent of authentication time, reject any test
+that advances a business-clock endpoint and expects a real active login session
+to become unauthorized. An auth-expiry test needs a successful real-session
+positive control, then actual elapsed TTL or a separate documented auth-time seam.
+Reject forged expired JWT tests when identity, required claims or matching active
+session state are unverified: a 401 for missing session is not expiry proof.
+
 Negative checks need valid positive controls and independently isolated faults. A
 malformed signed message cannot prove claim validation when its signature is invalid.
+For persisted revocable sessions, distinguish signed-token validity from active-session
+lookup, including absent and revoked records. For credential validation failures, check
+that public errors and captured logs do not expose submitted secrets. Apply these only
+where the approved contract includes credentials or revocable sessions.
 Build malformed semantic inputs using valid transport bytes and prove the request or
 invocation executed. A fixture exception before application execution proves nothing.
 Assert rejected writes preserve state and valid input still succeeds.

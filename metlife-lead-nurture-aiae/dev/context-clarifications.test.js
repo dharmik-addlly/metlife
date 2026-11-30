@@ -19,14 +19,21 @@ const answered = 'context.html?sys=jp-newsletter&view=conversation&at=context.an
 test('each clarification offers only Answer, Skip and a text box', () => {
   const r = browser(`(() => {
     const form = document.querySelector('[data-form="ctx-clarifications"]'), rows = [...form.querySelectorAll('[data-clarification]')];
-    return { count: rows.length, labels: [...rows[0].querySelectorAll('.p-context-clarification__mode span')].map(el => el.textContent),
+    return { count: rows.length, total: document.querySelectorAll('[data-clarification]').length,
+      questions: rows.map(row => row.querySelector('h3').textContent), descriptions: rows.map(row => row.querySelector('fieldset > p').textContent),
+      labels: [...rows[0].querySelectorAll('.p-context-clarification__mode span')].map(el => el.textContent),
       oneTextBox: rows.every(row => row.querySelectorAll('textarea').length === 1),
       noExtraControls: !form.querySelector('.c-chipopt, select, input[type="checkbox"]'),
       textVisible: rows.every(row => row.querySelector('textarea').getBoundingClientRect().height > 0),
       status: form.querySelector('[data-clarification-save-status]').textContent,
       submit: form.querySelector('button[type="submit"]').textContent.trim() };
   })()`, initial, 9373);
-  assert.equal(r.count, 9);
+  assert.equal(r.count, 6);
+  assert.equal(r.total, 6);
+  assert.equal(r.questions.length, 6);
+  assert.equal(r.questions[0], 'Which digital channels do you use to acquire leads today?');
+  assert.ok(r.questions.some(text => text.includes('automation')));
+  assert.ok(r.descriptions.every(text => !/JP_.*\.(pptx|docx|pdf|xlsx)/.test(text)));
   assert.deepEqual(r.labels, ['Answer', 'Skip']);
   assert.equal(r.oneTextBox, true);
   assert.equal(r.noExtraControls, true);
@@ -40,9 +47,10 @@ test('blank answers fail validation; written answers and skips save with history
     const A = AIAE; A.preview = false;
     const form = () => document.querySelector('[data-form="ctx-clarifications"]');
     form().requestSubmit();
-    const rejected = form().querySelectorAll('[data-error="1"]').length === 9 && A.ctx().sys.context.clarifications.every(q => q.status === 'pending');
+    const rejected = form().querySelectorAll('[data-error="1"]').length === 6 && A.ctx().sys.context.clarifications.every(q => q.status === 'pending');
+    const previousScope = JSON.stringify({channels:A.ctx().sys.channels,journeys:A.ctx().sys.journeys,handoff:A.ctx().sys.handoff});
     const rows = [...form().querySelectorAll('[data-clarification]')];
-    rows.forEach((row, i) => { const t = row.querySelector('textarea'); t.value = i === 2 ? 'Email | LINE' : 'Written answer ' + (i + 1); t.dispatchEvent(new Event('input', { bubbles: true })); });
+    rows.forEach((row, i) => { const t = row.querySelector('textarea'); t.value = i === 2 ? 'Renewal | request for more cover' : 'Written answer ' + (i + 1); t.dispatchEvent(new Event('input', { bubbles: true })); });
     rows[0].querySelector('input[value="skip"]').click();
     const skipHidesText = getComputedStyle(rows[0].querySelector('.p-context-clarification__answer')).display === 'none';
     const dirty = form().querySelector('[data-clarification-save-status]').textContent;
@@ -52,19 +60,22 @@ test('blank answers fail validation; written answers and skips save with history
     form().requestSubmit(); await new Promise(r => setTimeout(r, 200)); A.jobs.stopTimers();
     const c = A.ctx().sys.context, skipped = c.clarifications[0], q = c.clarifications[2];
     const records = c.clarifications.every(q => !!q.answeredBy && !!q.at);
-    const exactText = q.answer === 'Email | LINE' && q.answerLabel === 'Email | LINE' && A.ctx().sys.channels[0].label === 'Email | LINE';
+    const exactText = q.answer === 'Renewal | request for more cover' && q.answerLabel === 'Renewal | request for more cover';
+    const scopePreserved = previousScope === JSON.stringify({channels:A.ctx().sys.channels,journeys:A.ctx().sys.journeys,handoff:A.ctx().sys.handoff});
+    const brief = A.contextKit.understandingDocument(A.ctx().sys, A.ctx().content('context'));
+    const answerIncluded = JSON.stringify(brief).includes('Renewal | request for more cover');
     const version = c.clarificationVersions.length;
-    const chat = A.chat.history(A.ctx()).some(m => m.text.includes('Email | LINE'));
+    const chat = A.chat.history(A.ctx()).some(m => m.text.includes('Renewal | request for more cover'));
     const understanding = A.ctx().view === 'analysis';
     A.nav.setView('conversation'); await new Promise(r => setTimeout(r, 100));
-    return { rejected, skipHidesText, dirty, draftKept, progress, records, exactText, version, chat, understanding,
+    return { rejected, skipHidesText, dirty, draftKept, progress, records, exactText, scopePreserved, answerIncluded, version, chat, understanding,
       skipped: skipped.status === 'skipped' && skipped.skippedByChoice && skipped.answer === null,
       saved: document.querySelector('[data-clarification-save-status]').textContent,
       review: [...document.querySelectorAll('[data-form="ctx-clarification-review"] [data-clarification] > fieldset')].every(el => el.disabled) };
   })()`, initial, 9344);
-  for (const key of ['rejected', 'skipHidesText', 'draftKept', 'records', 'exactText', 'chat', 'understanding', 'skipped', 'review']) assert.equal(r[key], true, key);
+  for (const key of ['rejected', 'skipHidesText', 'draftKept', 'records', 'exactText', 'scopePreserved', 'answerIncluded', 'chat', 'understanding', 'skipped', 'review']) assert.equal(r[key], true, key);
   assert.equal(r.dirty, 'Unsaved changes');
-  assert.equal(r.progress, '9 of 9 responses');
+  assert.equal(r.progress, '6 of 6 responses');
   assert.equal(r.version, 1);
   assert.equal(r.saved, 'Saved');
 });
@@ -97,9 +108,32 @@ test('saved answers can be edited or cancelled without losing older revisions', 
   assert.equal(r.latestVersion, true);
 });
 
+test('existing questionnaires are replaced without relabelling or losing saved answers', () => {
+  const r = browser(`(() => {
+    const A = AIAE; A.preview = false;
+    const c = A.ctx().sys.context;
+    const oldQuestion = {id:'clarify-handoff',text:'Where should qualified leads go?',why:'Choose a destination.',topic:'Qualified lead handoff',status:'answered',answer:'salesforce',answerLabel:'Salesforce advisor queue',at:123,answeredBy:'u-aiko'};
+    c.clarifications = [oldQuestion];
+    c.clarificationVersions = [{number:1,at:123,by:'u-aiko',questions:[JSON.parse(JSON.stringify(oldQuestion))]}];
+    const original = JSON.stringify(c.clarificationVersions);
+    const sources = JSON.stringify(c.sources);
+    A.rerender();
+    const updated = A.ctx().sys.context;
+    const versionsPreserved = JSON.stringify(updated.clarificationVersions) === original;
+    const cleanQuestions = updated.clarifications.length === 6 && updated.clarifications.every(q => q.status === 'pending' && !q.answer);
+    const count = document.querySelectorAll('[data-clarification]').length;
+    A.rerender();
+    return {versionsPreserved,cleanQuestions,count,sourcesPreserved:JSON.parse(sources).every(source=>updated.sources.some(next=>next.id===source.id)),
+      idempotent:JSON.stringify(updated.clarificationVersions)===original};
+  })()`, initial, 9391);
+  assert.deepEqual(r, {versionsPreserved:true,cleanQuestions:true,count:6,sourcesPreserved:true,idempotent:true});
+});
+
 test('unchanged legacy answers retain their structured values, measures and source records', () => {
   const r = browser(`(async () => {
     const A = AIAE; A.preview = false;
+    A.ctx().sys.successMeasures = ['Policy-sale conversion'];
+    A.ctx().sys.context.clarifications.forEach((q,i) => { q.status='answered'; q.answer='legacy-value-'+i; q.answerLabel='Recorded response '+(i+1); });
     const source = A.ctx().sys.context.sources[0];
     A.ctx().sys.context.clarifications[0].sourceRef = {kind:'file', id:source.id, name:source.name};
     const fields = q => ({answer:q.answer || null, label:q.answerLabel || null, secondary:q.secondaryAnswer || null, secondaryLabel:q.secondaryAnswerLabel || null, source:q.sourceRef || {kind:'person'}});
@@ -108,7 +142,7 @@ test('unchanged legacy answers retain their structured values, measures and sour
     document.querySelector('[data-form="ctx-clarifications"]').requestSubmit();
     await new Promise(r => setTimeout(r, 150)); A.jobs.stopTimers();
     return { retained: before === JSON.stringify(A.ctx().sys.context.clarifications.map(fields)),
-      measures: A.ctx().sys.successMeasures.length > 0 };
+      measures: JSON.stringify(A.ctx().sys.successMeasures) === JSON.stringify(['Policy-sale conversion']) };
   })()`, answered, 9387);
   assert.equal(r.retained, true);
   assert.equal(r.measures, true);

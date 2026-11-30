@@ -128,6 +128,7 @@ class Approval(Base):
         ),
         Index("ix_approvals_approver_status", "approver_id", "status"),
         Index("ix_approvals_group_id", "approval_group_id"),
+        Index("ix_approvals_system_subject", "system_id", "subject_id"),
         Index("ix_approvals_validity", "status", "valid_until"),
         Index(
             "ix_approvals_pending_gate",

@@ -1084,6 +1084,7 @@
     if (AIAE.a11y) entry.release = AIAE.a11y.trapFocus(d, { initial: initialFocus(d, opts) });
     requestAnimationFrame(function () { requestAnimationFrame(function () { d.classList.add('is-open'); }); });
     if (typeof opts.onOpen === 'function') { try { opts.onOpen(d); } catch (e) { console.error(e); } }
+    if(AIAE.contextHelp)AIAE.contextHelp.enhance(d);
     promise.el = d;
     promise.close = finish;
     return promise;
@@ -1211,6 +1212,7 @@
     el.appendChild(toNode(content));
     var host = (anchor.closest && anchor.closest('dialog[open]')) || overlayRoot();
     host.appendChild(el);
+    if(o.topLayer&&typeof el.showPopover==='function'){el.setAttribute('popover','manual');el.showPopover();}
     placeFloating(el, anchor, o.placement);
     var hadExpanded = anchor.hasAttribute('aria-expanded');
     anchor.setAttribute('aria-expanded', 'true');

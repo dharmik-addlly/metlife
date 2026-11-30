@@ -42,7 +42,14 @@
   function currentVersion(ctx) { return slice(ctx).version || 1; }
   function selectedVersion(ctx) { var n = Number(ui$.version || currentVersion(ctx)); return (slice(ctx).versions || []).filter(function (v) { return v.number === n; })[0] || null; }
   function olderVersion(ctx) { return !!(ui$.version && Number(ui$.version) !== currentVersion(ctx)); }
-  function currentBasis(ctx) { var v = RM.latestVersion && RM.latestVersion(ctx.sys); return !!(v && JSON.stringify(v.basis) === JSON.stringify(RM.inputBasis(ctx.sys))); }
+  function currentBasis(ctx) {
+    var v = RM.latestVersion && RM.latestVersion(ctx.sys), basis = RM.inputBasis(ctx.sys);
+    if (AIAE.prototypeApprovalsOpen && v && !v.legacy && v.basis && v.basis.context) {
+      // Refresh for changed approved content, not live source/owner administration.
+      return ['version','packageNumber','areas','questionnaire','liveQuestionnaire','liveCorrections'].every(function (key) { return JSON.stringify(v.basis.context[key]) === JSON.stringify(basis.context[key]); });
+    }
+    return !!(v && JSON.stringify(v.basis) === JSON.stringify(basis));
+  }
   function approvalCurrent(ctx) { var r = slice(ctx); return !!(isApproved(ctx) && r.approvals && r.approvals[r.version] && currentBasis(ctx) && !RM.readiness(ctx.sys).length); }
   function mutationReady(ctx, captured) {
     if (AIAE.preview || viewerOnly(ctx)) { ui().toast({ tone:'warning', text:'Select the named owner to change requirements.' }); return false; }
@@ -424,7 +431,7 @@
     }
     var r = slice(ctx), v = currentVersion(ctx), g = gate(ctx), cap = AIAE.lifecycle.canApprove(ctx.sys,GATE,ctx.user && ctx.user.id), reasons = RM.approvalState(ctx.sys, null, null).reasons.concat(cap.reasons || []);
     var complete = approvalCurrent(ctx), history = r.approvals && r.approvals[v];
-    if(AIAE.prototypeApprovalsOpen)return h`<section id="p-req-signoff" class="req-workspace-approval" data-tour="decision-bar"><div><strong>${complete?'Requirements approved':'Review and approve'}</strong><span>Version ${v} · ${RM.active(ctx.sys).length} requirements</span>${!complete && reasons.length ? h`<p>${Array.from(new Set(reasons)).join(' ')}</p>` : ''}</div>${!complete ? h`<div class="req-workspace-approval-actions">${ui().button({label:'Request changes',variant:'secondary',action:'req-correction',data:{req:selected&&selected.id},title:selected?'Request changes for '+selected.id+' · '+selected.title:'Request changes for requirements'})}${ui().button({label:'Approve',variant:'approve',action:'req-approve-version',data:{version:v},disabled:!!reasons.length||olderVersion(ctx)||!ctx.user,disabledReason:reasons[0]})}</div>` : ''}</section>`;
+    if(AIAE.prototypeApprovalsOpen)return h`<section id="p-req-signoff" class="req-workspace-approval" data-tour="decision-bar"><div><strong>${complete?'Requirements approved':'Review and approve'}</strong><span>Version ${v} · ${RM.active(ctx.sys).length} requirements</span></div>${!complete ? h`<div class="req-workspace-approval-actions">${ui().button({label:'Request changes',variant:'secondary',action:'req-correction',data:{req:selected&&selected.id},title:selected?'Request changes for '+selected.id+' · '+selected.title:'Request changes for requirements'})}${ui().button({label:'Approve',variant:'approve',action:'req-approve-version',data:{version:v},disabled:olderVersion(ctx)||!ctx.user})}</div>` : ''}</section>`;
 
 
     var assigned = ctx.sys.approvers || {}, names = { businessOwner: 'Business Owner', techLead: 'Technical Lead' };

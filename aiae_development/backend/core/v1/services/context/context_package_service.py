@@ -91,7 +91,12 @@ _FOCUSED_COVERAGE_REVIEW = (
     "access, permitted use and retention, no-recipient handling, human review, "
     "journey end states, and unresolved verification gaps when the sources mention "
     "them. For each material fact or decision, locate its candidate statement or "
-    "report the omission. Do not require features absent from the sources."
+    "report the omission. Preserve every clause of numbered capability inventories, "
+    "including administration, editable/persisted runtime configuration, configured "
+    "integration execution and errors, automatic work and restart recovery. A label "
+    "or configuration screen does not cover those operations. Quote actual candidate "
+    "behavior; split partly covered compound requirements to expose missing clauses. "
+    "Do not require features absent from the sources."
 )
 _REQUIRED_SECTIONS = (
     "Goal",
@@ -143,6 +148,12 @@ class ContextPackageService:
         understanding = await ContextPackageService.load_latest_understanding(
             session, conversation
         )
+        from core.v1.services.requirements.evidence_queries import approved_input
+
+        await approved_input(
+            session, system_id, conversation.system_version_id, "understanding"
+        )
+
         await ContextPackageService._require_no_pending(session, conversation)
         await session.commit()
 
@@ -591,13 +602,16 @@ class ContextPackageService:
             step="coverage_review",
             message="Checking that important details were included",
         )
+        repair_findings = []
+        audit_request = request
         for attempt in range(_INVALID_RESPONSE_ATTEMPTS):
             try:
                 audit = await review_artifact(
                     provider,
-                    request,
+                    audit_request,
                     review_result.output,
                     focus=_FOCUSED_COVERAGE_REVIEW,
+                    require_candidate_quotes=True,
                 )
                 review_result = replace(
                     review_result,
@@ -615,6 +629,27 @@ class ContextPackageService:
             except QualityReviewError as exc:
                 if attempt == _INVALID_RESPONSE_ATTEMPTS - 1:
                     raise
+                repair_findings.append(exc.detail)
+                audit_request = replace(
+                    request,
+                    messages=(
+                        *request.messages,
+                        AIMessage(
+                            role="user",
+                            text="Verify every prior material finding against the "
+                            "CURRENT candidate. Earlier findings are checks, not new "
+                            "scope or proof of a current failure. Require actual "
+                            "candidate text for resolution; do not drop unfixed "
+                            "clauses from coverage:\n" + "\n".join(repair_findings),
+                        ),
+                    ),
+                )
+                report_progress(
+                    progress,
+                    stage="context_package",
+                    step="refining",
+                    message="Correcting gaps in the business context",
+                )
                 review_result = await revise_package(
                     provider,
                     request,

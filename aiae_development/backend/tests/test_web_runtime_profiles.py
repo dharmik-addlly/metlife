@@ -45,7 +45,7 @@ class WebRuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
                 selected = await select_runtime(
                     provider,
                     initial_request(build_evidence()),
-                    BuildConfig(AIAE_BUILD_PROFILES=[profile]),
+                    BuildConfig(_env_file=None, AIAE_BUILD_PROFILES=[profile]),
                     None,
                 )
                 self.assertEqual(selected.id, identifier)
@@ -64,7 +64,9 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
     async def check(self, kind, **changes):
         profile = smoke_profile()
         settings = BuildConfig(
-            AIAE_BUILD_TIMEOUT_SECONDS=120, AIAE_BUILD_AUTO_BUILD_IMAGES=False
+            _env_file=None,
+            AIAE_BUILD_TIMEOUT_SECONDS=120,
+            AIAE_BUILD_AUTO_BUILD_IMAGES=False,
         )
         with TemporaryDirectory() as directory:
             return await DockerBuildRunner(
@@ -130,6 +132,7 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
                     {"TC-001": "REQ-001: sum(2,3)=5", "TC-002": "REQ-001: sum(-2,2)=0"},
                 ),
                 BuildConfig(
+                    _env_file=None,
                     AIAE_BUILD_ROOT=Path(directory),
                     AIAE_BUILD_TIMEOUT_SECONDS=120,
                     AIAE_BUILD_PROFILES=[profile],

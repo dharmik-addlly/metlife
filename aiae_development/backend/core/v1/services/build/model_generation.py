@@ -113,6 +113,9 @@ async def generate_checked(
     check: Callable[[BaseModel], Awaitable[None] | None],
     *,
     repair_checkpoint: Path | None = None,
+    review: Callable[[BaseModel, AIRequest], Awaitable[None] | None] | None = None,
+    max_attempts: int = 3,
+    max_total_attempts: int = 6,
 ) -> BaseModel:
     """Keep model output, validation and usage accounting consistent across roles."""
     current = request
@@ -136,7 +139,13 @@ async def generate_checked(
                 ),
             ),
         )
-    attempt_limit = min(3, 6 - len(corrections)) if repair_checkpoint else 3
+    if max_attempts < 1 or max_total_attempts < max_attempts:
+        raise ValueError("Generation attempt limits must be positive and bounded.")
+    attempt_limit = (
+        min(max_attempts, max_total_attempts - len(corrections))
+        if repair_checkpoint
+        else max_attempts
+    )
     if attempt_limit <= 0:
         raise ProviderUnavailableError("provider_invalid_response")
     for attempt in range(attempt_limit):
@@ -166,6 +175,10 @@ async def generate_checked(
             checked = check(output)
             if isawaitable(checked):
                 await checked
+            if review is not None:
+                reviewed = review(output, current)
+                if isawaitable(reviewed):
+                    await reviewed
             if isinstance(provider, BuildProvider):
                 provider.record_feedback(request, attempt, output, None)
             if repair_checkpoint:
@@ -294,6 +307,7 @@ async def review_candidate(
         review_request = replace(
             review_request,
             response_schema=CorrectiveReview,
+            prompt_version=request.prompt_version + "-corrections-v2",
             system_instruction=load_agent_prompt(
                 AgentPromptName.BUILD_CORRECTION_REVIEW
             )
@@ -366,13 +380,16 @@ async def check_verification(
     validate_case_links(suite, request.sources)
     await review_artifact(
         provider,
-        replace(request, messages=()),
+        request,
         suite,
         focus=(
             "Review only these selected original cases: "
             + ", ".join(sorted(cases))
             + ". Other original cases belong to other partitions.\n\n"
             + load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REVIEW)
+            + "\nEarlier findings are a checklist, not proof of current failure. "
+            "Recheck every prior finding against the current test bodies; retain "
+            "unfixed clauses even when a different clause has been repaired."
         ),
     )
 

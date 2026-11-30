@@ -13,7 +13,6 @@ from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
-from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.prototype.drafting import draft_prototype
 from core.v1.services.requirements.evidence_queries import deliverable_inputs
 from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
@@ -28,7 +27,6 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from utils.v1.enum import RoleKey
-from utils.v1.errors import ConflictError
 
 PROTOTYPE_INPUTS = deliverable_inputs("html_prototype")
 
@@ -48,7 +46,9 @@ class PrototypeGenerationService:
         *,
         progress: ProgressReporter | None = None,
     ) -> RequirementsArtifactResponse:
-        """Create a reviewed prototype and persist its exact inputs and review gates."""
+        """Create a reviewed prototype and persist its exact inputs and review
+        gates.
+        """
         evidence = await RequirementsEvidenceService.load(
             session,
             principal,
@@ -59,31 +59,6 @@ class PrototypeGenerationService:
             output_kind="html_prototype",
             supplemental_kinds=PROTOTYPE_INPUTS,
         )
-        task_source = next(
-            i for i in evidence.additional if i.source.category == "implementation_plan"
-        )
-        approved_plan = PlanningBundle.model_validate_json(task_source.source.content)
-        actual = {
-            (
-                evidence.artifact_id,
-                evidence.object_id,
-                evidence.source.category,
-                evidence.checksum_sha256,
-            ),
-            *(
-                (i.artifact_id, i.object_id, i.source.category, i.checksum_sha256)
-                for i in evidence.additional
-                if i.source.category != "implementation_plan"
-            ),
-        }
-        planned = {
-            (i.artifact_id, i.object_id, i.kind, i.checksum_sha256)
-            for i in approved_plan.inputs
-        }
-        if planned != actual:
-            raise ConflictError(
-                "The approved plan does not match current requirements/data design."
-            )
         recovered = await saved_deliverable(
             session, system_id, conversation_id, evidence, gate_key="prototype"
         )

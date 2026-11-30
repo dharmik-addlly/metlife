@@ -40,6 +40,18 @@ from model.api.v1.data_design import (
     ReviseDataDesignAction,
     StartDataDesignAction,
 )
+from model.api.v1.delivery_stage import (
+    DecideArchitectureAction,
+    DecideFinalTestsAction,
+    DecideSyntheticDataAction,
+    DecideUnderstandingAction,
+    ReviseArchitectureAction,
+    ReviseSyntheticDataAction,
+    ReviseUnderstandingAction,
+    StartArchitectureAction,
+    StartFinalTestsAction,
+    StartSyntheticDataAction,
+)
 from model.api.v1.planning import (
     DecidePlanningAction,
     RevisePlanningAction,
@@ -56,6 +68,7 @@ from model.api.v1.requirements import (
     ReviseRequirementsAction,
     ReviseTestCasesAction,
     StartRequirementsAction,
+    StartTestCasesAction,
 )
 from utils.v1.constant import (
     MAX_CONVERSATION_VIEW_KEY_LENGTH,
@@ -241,12 +254,23 @@ class ChatAction(SourceSelectionRequest):
 
 
 AgentStreamRequest = Annotated[
-    StartContextAction
+    StartArchitectureAction
+    | ReviseArchitectureAction
+    | DecideArchitectureAction
+    | StartSyntheticDataAction
+    | ReviseSyntheticDataAction
+    | DecideSyntheticDataAction
+    | StartFinalTestsAction
+    | DecideFinalTestsAction
+    | DecideUnderstandingAction
+    | ReviseUnderstandingAction
+    | StartContextAction
     | SubmitAnswersAction
     | DecideContextPackageAction
     | ReviseContextPackageAction
     | RetryCurrentStepAction
     | ChatAction
+    | StartTestCasesAction
     | StartRequirementsAction
     | DecideRequirementsAction
     | DecideTestCasesAction

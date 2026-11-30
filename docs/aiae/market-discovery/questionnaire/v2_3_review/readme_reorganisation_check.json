@@ -1,0 +1,32 @@
+[
+  {
+    "source": "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Cross_Market_Lead_Generation_Management_Questionnaire_v2.2.xlsx",
+    "source_sha256": "0745c9a372138eeac30fa16b524044b6bbe8a812c63642d6390ccb4856839b99",
+    "output": "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Cross_Market_Lead_Generation_Management_Questionnaire_v2.3.xlsx",
+    "sheet_order": [
+      "Read Me",
+      "Must Have",
+      "Good To Have"
+    ],
+    "question_counts": {
+      "Must Have": 58,
+      "Good To Have": 10
+    },
+    "questionnaire_cells_unchanged": true,
+    "questionnaire_row_heights_preserved": true
+  },
+  {
+    "source": "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Cross_Market_Lead_Management_First_Wave_v2.2.xlsx",
+    "source_sha256": "528036ab2cf3d90b57806cfa174fc0269c03efc9fbf8dcfa7f54f557d17f1972",
+    "output": "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Cross_Market_Lead_Management_First_Wave_v2.3.xlsx",
+    "sheet_order": [
+      "Read Me",
+      "Initial Discovery"
+    ],
+    "question_counts": {
+      "Initial Discovery": 12
+    },
+    "questionnaire_cells_unchanged": true,
+    "questionnaire_row_heights_preserved": true
+  }
+]

@@ -7,7 +7,7 @@ the normal workflow event stream, persists every event, and maintains crash leas
 import asyncio
 import logging
 from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager, suppress
+from contextlib import AbstractAsyncContextManager, nullcontext, suppress
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -32,6 +32,10 @@ from utils.v1.connections import DatabaseManager
 logger = logging.getLogger(__name__)
 _REQUEST_ADAPTER = TypeAdapter(DurableAgentRequest)
 _WAITING_EVENTS = {
+    "waiting_for_understanding_approval",
+    "waiting_for_final_tests_approval",
+    "waiting_for_architecture_approval",
+    "waiting_for_synthetic_data_approval",
     "waiting_for_answers",
     "waiting_for_approval",
     "waiting_for_requirements_approval",
@@ -121,8 +125,13 @@ class AgentRunWorker(AgentRunWorkerState):
 
     async def _execute_owned(self, run: AgentRun) -> None:
         """Resolve the claimed identity and execute its workflow."""
+        provider_context = (
+            nullcontext(None)
+            if run.action in {"start_final_tests", "decide_final_tests"}
+            else self._provider_factory()
+        )
         async with (
-            self._provider_factory() as provider,
+            provider_context as provider,
             self._database.session() as session,
         ):
             claimed = await session.scalar(
@@ -140,7 +149,7 @@ class AgentRunWorker(AgentRunWorkerState):
         session: AsyncSession,
         run: AgentRun,
         principal: CurrentPrincipal,
-        provider: AIProvider,
+        provider: AIProvider | None,
     ) -> None:
         """Execute one claimed command and persist its complete public event stream."""
 

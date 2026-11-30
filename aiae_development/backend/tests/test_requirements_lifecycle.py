@@ -193,7 +193,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 [
                     request
                     for request in context_provider.requests
-                    if request.prompt_version == "context-package-v10"
+                    if request.prompt_version == "context-package-v11"
                 ]
             ),
             1,
@@ -241,6 +241,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             [
                 "Preparing the approved business context",
                 "Creating detailed user stories and scenarios",
+                "Checking capability completeness before drafting stories",
                 "Drafted 1 of 1 user stories",
                 "Checking each story for detail and traceability",
                 "Saving the completed user stories",

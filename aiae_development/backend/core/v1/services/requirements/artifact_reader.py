@@ -7,7 +7,7 @@ returned only through the sandboxed preview shell; JSON artifacts remain downloa
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation.scope_service import ConversationScopeService
@@ -27,39 +27,65 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
 
     @classmethod
     async def versions(
-        cls, session: AsyncSession, principal: CurrentPrincipal, system_id: UUID
+        cls,
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        *,
+        limit: int = 50,
+        before: UUID | None = None,
     ) -> list[dict]:
-        """List saved versions and review outcomes for the current project baseline."""
+        """List one bounded page of saved versions and review outcomes."""
+        if not 1 <= limit <= 100:
+            raise ValueError("Revision page size must be between 1 and 100.")
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id
         )
+        conditions = (
+            Artifact.system_id == system_id,
+            Artifact.introduced_in_version_id == scope.version.id,
+            Artifact.kind == cls.artifact_kind,
+        )
+        query = select(Artifact).where(*conditions)
+        if before is not None:
+            cursor = await session.scalar(
+                select(Artifact).where(*conditions, Artifact.id == before)
+            )
+            if cursor is None:
+                raise NotFoundError("Revision cursor not found.")
+            query = query.where(
+                tuple_(Artifact.artifact_revision, Artifact.id)
+                < (cursor.artifact_revision, cursor.id)
+            )
         artifacts = list(
             await session.scalars(
-                select(Artifact)
-                .where(
-                    Artifact.system_id == system_id,
-                    Artifact.introduced_in_version_id == scope.version.id,
-                    Artifact.kind == cls.artifact_kind,
-                )
-                .order_by(Artifact.artifact_revision.desc())
+                query.order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
+                .limit(limit)
             )
         )
+        artifact_ids = [artifact.id for artifact in artifacts]
+        if not artifact_ids:
+            return []
+        executions = {}
+        for execution in await session.scalars(
+            select(Execution).where(
+                Execution.output_artifact_id.in_(artifact_ids),
+                Execution.system_id == system_id,
+            )
+        ):
+            executions.setdefault(execution.output_artifact_id, execution)
+        approvals_by_artifact = {artifact_id: [] for artifact_id in artifact_ids}
+        for approval in await session.scalars(
+            select(Approval).where(
+                Approval.subject_id.in_(artifact_ids),
+                Approval.system_id == system_id,
+            )
+        ):
+            approvals_by_artifact[approval.subject_id].append(approval)
         rows = []
         for artifact in artifacts:
-            execution = await session.scalar(
-                select(Execution).where(
-                    Execution.output_artifact_id == artifact.id,
-                    Execution.system_id == system_id,
-                )
-            )
-            approvals = list(
-                await session.scalars(
-                    select(Approval).where(
-                        Approval.subject_id == artifact.id,
-                        Approval.system_id == system_id,
-                    )
-                )
-            )
+            execution = executions.get(artifact.id)
+            approvals = approvals_by_artifact[artifact.id]
             rows.append(
                 {
                     "artifact_id": str(artifact.id),

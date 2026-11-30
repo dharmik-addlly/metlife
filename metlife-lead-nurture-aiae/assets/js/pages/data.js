@@ -461,7 +461,7 @@
     var blockers=AIAE.preview?[]:DM.sourceReadiness(ctx.sys),stale=version&&version.basis!==DM.mappingBasis(ctx.sys);
     return h`<div class="p-data-sources-page data-mapping-modern"><header class="data-mapping-heading" data-tour="data-page-intro"><div><h2>Field mapping</h2><p>${sources.length} systems · ${fields.length} source fields · ${maps.length} mappings</p></div><span class="data-mapping-version">${version?'Version '+version.id:'Preview'}</span></header>
       <section class="data-mapping-diagram" aria-label="Source to target field mapping"><div class="p-data-map-container"><div class="p-data-map-host" data-map-host></div></div></section>
-      <footer class="data-source-approval" data-tour="decision-bar"><div><strong>${approved?'Field mapping approved':'Review mapping'}</strong><span>${version?'Version '+version.id+' · ':''}Data flow is next</span>${blockers.length?h`<p>${blockers[0]}</p>`:''}</div><div class="u-pkg-actions">${!approved?h`${ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}${ui().button({label:'Approve',variant:'approve',action:'data-approve-mapping',data:{project:ctx.sys.id,version:version&&version.id,basis:DM.mappingBasis(ctx.sys)},disabled:!ctx.user||!AIAE.preview&&(!version||!!blockers.length||!!stale||historical),disabledReason:blockers[0]||(stale?'Review the current mapping inputs.':historical?'Select the current mapping version.':null)})}`:''}</div></footer>
+      <footer class="data-source-approval" data-tour="decision-bar"><div><strong>${approved?'Field mapping approved':'Review mapping'}</strong><span>${version?'Version '+version.id+' · ':''}Data flow is next</span>${blockers.length?h`<p>${blockers[0]}</p>`:''}</div><div class="u-pkg-actions">${!approved?h`${ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}${ui().button({label:'Approve',variant:'approve',action:'data-approve-mapping',data:{project:ctx.sys.id,version:version&&version.id,basis:DM.mappingBasis(ctx.sys)},disabled:!ctx.user||!AIAE.preview&&(!version||historical||!AIAE.prototypeApprovalsOpen&&(!!blockers.length||!!stale)),disabledReason:blockers[0]||(stale?'Review the current mapping inputs.':historical?'Select the current mapping version.':null)})}`:''}</div></footer>
     </div>`;
   }
   function renderMapping(ctx) {
@@ -562,7 +562,7 @@
   /* ------------------------------------------------------------ flow view */
   var STAGE_LABEL = { capture: 'Capture', match: 'Match', consent: 'Consent check', routing: 'Journey', nurture: 'Lead Management', priority: 'Priority', handoff: 'Handoff' };
   function selectedFlow(ctx) {return DM.flowVersion(ctx.sys,ui$.flowVersion);}
-  function flowReadOnly(ctx) {var current=DM.flowVersion(ctx.sys),v=selectedFlow(ctx);return !!(AIAE.preview || !v || !DM.currentMappingApproval(ctx.sys) || v.basis!==DM.flowBasis(ctx.sys) || (current && current.id!==v.id) || DM.currentFlowApproval(ctx.sys));}
+  function flowReadOnly(ctx) {var current=DM.flowVersion(ctx.sys),v=selectedFlow(ctx);return !!(AIAE.preview || !v || !AIAE.prototypeApprovalsOpen&&(!DM.currentMappingApproval(ctx.sys) || v.basis!==DM.flowBasis(ctx.sys)) || (current && current.id!==v.id) || DM.currentFlowApproval(ctx.sys));}
   function flowSpec(ctx) {
     var v=selectedFlow(ctx), cards=[],edges=[],stages=v ? v.stages : [], sourceIds={}, targetIds={};
     stages.forEach(function(stage){
@@ -696,7 +696,7 @@
   }
   function prototypeFlowView(ctx) {
     var v=selectedFlow(ctx),current=DM.flowVersion(ctx.sys),ok=DM.currentFlowApproval(ctx.sys);
-    var ready=AIAE.preview||v&&current&&v.id===current.id&&v.basis===DM.flowBasis(ctx.sys)&&DM.currentMappingApproval(ctx.sys);
+    var ready=AIAE.preview||v&&current&&v.id===current.id&&(AIAE.prototypeApprovalsOpen||v.basis===DM.flowBasis(ctx.sys)&&DM.currentMappingApproval(ctx.sys));
     return h`<div class="p-data-sources-page data-mapping-modern"><header class="data-mapping-heading" data-tour="data-page-intro"><div><h2>Data flow</h2><p>The complete user and data journey, from login to the final outcome and sign-out.</p></div>${v?h`<span class="data-mapping-version">Version ${v.id}</span>`:''}</header>
       ${leadJourneyView(ctx)}
       <footer class="data-source-approval" data-tour="decision-bar"><div><strong>${ok?'Data flow approved':'Review data flow'}</strong><span>ER Diagram is next</span></div><div class="u-pkg-actions">${!ok?h`${ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}${ui().button({label:'Approve',variant:'approve',action:'data-approve-flow',data:{project:ctx.sys.id,version:v&&v.id,basis:DM.flowBasis(ctx.sys)},disabled:!ctx.user||!ready,disabledReason:!ctx.user?'Sign in to approve.':!ready?'Preparing the current data flow.':null})}`:''}</div></footer>
@@ -776,7 +776,7 @@
   function selectedModel(ctx) { return DM.modelVersion(ctx.sys, ui$.modelVersion); }
   function modelReadOnly(ctx) {
     var current = DM.modelVersion(ctx.sys), v = selectedModel(ctx);
-    return !!(AIAE.preview || !v || !DM.currentFlowApproval(ctx.sys) || v.basis !== DM.modelBasis(ctx.sys) || (current && current.id !== v.id) || DM.currentModelApproval(ctx.sys));
+    return !!(AIAE.preview || !v || !AIAE.prototypeApprovalsOpen&&(!DM.currentFlowApproval(ctx.sys) || v.basis !== DM.modelBasis(ctx.sys)) || (current && current.id !== v.id) || DM.currentModelApproval(ctx.sys));
   }
   function modelStatusText(ctx) {
     var v = DM.modelVersion(ctx.sys);
@@ -940,7 +940,7 @@
   }
   function prototypeModelView(ctx) {
     var v = selectedModel(ctx), relations = v ? v.lineage.relations : arr(lib(ctx).relations);
-    var ok = DM.currentModelApproval(ctx.sys), ready = AIAE.preview || !!(v && v.basis === DM.modelBasis(ctx.sys));
+    var ok = DM.currentModelApproval(ctx.sys), ready = AIAE.preview || !!(v && (AIAE.prototypeApprovalsOpen || v.basis === DM.modelBasis(ctx.sys)));
     return h`<section class="data-model-modern" aria-label="Entity relationship diagram">
       <div class="data-model-workspace"><div class="p-data-erd-host" data-erd-host data-tour="erd"></div>
         <ul class="sr-only" aria-label="Table relationships">${relations.map(function (r) { return h`<li>${r.from} → ${r.to}. ${r.label}</li>`; })}</ul>

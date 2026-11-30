@@ -2,7 +2,7 @@
 
 Independently compare every baseline clause to the source-first outcome ledger.
 Check optional attributes, successful and rejected actions, unchanged state, explicit
-exclusions and unresolved decisions. The quote alone is not coverage: its required
+prohibitions and unresolved decisions. The quote alone is not coverage: its required
 behavior must be in acceptance_criteria. Reject missing or invented outcomes before
 task planning. Data design and test cases do not add requirement scope. Do not demand
 tasks or screens in this source-first extraction; those belong to the next step.
@@ -11,6 +11,8 @@ A ledger that merely copies the existing acceptance bullets misses any capabilit
 fields, branches, provenance or controls present only in the Description. Report
 those missing outcomes even when every REQ ID is represented. Check that the actual
 source_quote supports each attached outcome, rather than accepting a related topic
-quote from a different clause. Treat explicit Exclusions as prohibited behavior,
-not as positive features; metadata labels and citation identifiers are not outcomes.
+quote from a different clause. Exclusions bound scope; do not demand a separate
+criterion for every excluded feature. Require one only for an explicit observable
+prohibition or side-effect limit. Metadata labels and citation identifiers are not
+outcomes.
 Return only ArtifactQualityReview. This review never grants business approval.

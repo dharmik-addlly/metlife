@@ -98,21 +98,21 @@
     {
       keywords: ['opt-in', 'opt in', 'optin', 'opt_in', 'consent', 'permission to contact', 'do not contact', 'dnd'],
       reply: function (ctx) {
-        if (isJP(ctx)) return 'In the Japan POC, email goes only to leads whose OPT_IN is 1. A missing or withdrawn opt-in means no email. Japan rules for marketing email are a sample reference here: confirm with Compliance.';
+        if (isJP(ctx)) return 'Japan must confirm the authoritative permission source and its values for each purpose and channel. Unknown or withdrawn permission cannot authorise contact. The older POC uses its opt_in flag to suppress sending; do not assume that a raw value of 1 means permission. See the contact-permission question and its sources.';
         return 'In India, a lead is contacted only with valid consent for that channel, and the do-not-contact list is checked before every message. India data protection and telemarketing rules are a sample reference here: confirm with Compliance.';
       }
     },
     {
       keywords: ['quiet hour', 'night', 'contact window', 'send time', 'what time', '21:00', '20:00', '08:00'],
       reply: function (ctx) {
-        if (isJP(ctx)) return 'The proposed quiet hours are 21:00 to 08:00 JST, so no email is sent at night. Two of your documents disagreed (21:00 and 20:00), so I asked you to confirm. Until a person confirms it, the rule stays marked "(proposed)".';
+        if (isJP(ctx)) return 'Contact windows, time zone, intervals, limits and stop events need Japan confirmation. The BRD does not approve one universal schedule. The older POC configuration is reference material; record the intended Japan rules in Clarification questions.';
         return 'The proposed contact window is 09:00 to 21:00 IST, so no messages are sent outside it. Your workshop notes said no WhatsApp after 20:00, so I asked you to confirm the WhatsApp cut-off. It stays marked "(proposed)" until Compliance confirms it.';
       }
     },
     {
       keywords: ['line', 'sms', 'whatsapp', 'channel', 'chatbot'],
       reply: function (ctx) {
-        if (isJP(ctx)) return 'The Japan POC uses email through Adobe Campaign only. LINE and SMS are shown as Future options and can\'t be selected yet.';
+        if (isJP(ctx)) return 'Confirm the channels Japan wants in the first release and the permitted purpose, consent source and sending service for each. The POC demonstrates local message flows; it does not establish a live Adobe, CRM or other production connection.';
         return 'India uses email, SMS and WhatsApp. WhatsApp sends approved template messages only; there are no chatbots.';
       }
     },
@@ -120,6 +120,7 @@
       keywords: ['score', 'priority', 'intent', 'ranking', 'handoff at', 'hand off at'],
       reply: function (ctx) {
         var d = (mk(ctx).defaults || {});
+        if (isJP(ctx)) return 'Japan must confirm whether an existing score is supplied or recalculation is authorised, its scale and inputs, qualification rules and advisor handoff conditions. The older POC has configurable scores on a 0–1 scale. The regional BRD does not set a universal score of 80. Advisor handoff is separate from policy sale.';
         return 'Each lead gets a priority score (rule-based) from clear signals such as email clicks and consultation page visits. Leads reaching ' + (d.handoffScore || 80) + ' are handed to an advisor with a summary (proposed threshold). There is no machine-learning model.';
       }
     },
@@ -246,11 +247,11 @@
         if (done) return 'Next is Solution Design: system, infrastructure and AI architecture.';
         return 'This stage shows where your lead data comes from and how each field reaches the new system. Dashed lines are my suggestions; you confirm them. Ask me about any source, field or conflict.';
       }),
-      chips: ['Why are some lines dashed?', 'What is the gender conflict?', 'Which data really exists?', 'What does the Data Owner check?'],
+      chips: ['Why are some lines dashed?', 'How are source values interpreted?', 'Which data really exists?', 'What does the Data Owner check?'],
       intents: [
         { keywords: ['dashed', 'solid', 'line', 'red'], reply: 'Dashed lines are mappings I suggested, solid lines are confirmed by you, and red lines are conflicts that need a decision. Select a line to see sample values before and after.' },
-        { keywords: ['gender', 'm/f', '0/1'], reply: 'One source stores gender as M/F and another as 0/1. I suggest one rule to convert them; the inspector shows sample values before and after so you can confirm it.' },
-        { keywords: ['exist', 'discovery', 'linked', 'analytics'], reply: function (ctx) { return isJP(ctx) ? 'The discovery panel is honest about gaps: data is confirmed for 4 of 8 prospect types, Adobe Analytics is not linked to lead IDs yet, and Salesforce is not connected back in the POC.' : 'The discovery panel lists each source, whether it exists, whether we have access and a sample, and whether it links to a lead ID. Gaps are confirmed in India discovery.'; } },
+        { keywords: ['gender', 'm/f', '0/1', 'source values', 'interpreted'], reply: function(ctx) { return isJP(ctx) ? 'Confirm each source field’s dictionary and allowed values before converting it. Preserve raw values and keep ambiguous codes unresolved. The POC inventory is not an approved Japan data contract.' : 'One source stores gender as M/F and another as 0/1. Review the source dictionary before confirming a conversion.'; } },
+        { keywords: ['exist', 'discovery', 'linked', 'analytics'], reply: function (ctx) { return isJP(ctx) ? 'The earlier POC provides local workbook and adapter references. Production access, customer and policy feeds, permission values and join keys still need Japan validation. Selecting a proposed source does not prove it is connected.' : 'The discovery panel lists each source, whether it exists, whether we have access and a sample, and whether it links to a lead ID. Gaps are confirmed in India discovery.'; } },
         { keywords: ['data owner', 'protection', 'privacy', 'personal'], reply: function (ctx) { return 'The Data Owner checks how lead, consent, email and handoff records are stored and protected in the ' + (isJP(ctx) ? 'Japan' : 'India') + ' instance. Privacy rules are listed as sample references to confirm with Compliance.'; } }
       ]
     },
@@ -281,15 +282,16 @@
       intents:[{keywords:['next'],reply:'Generate or upload Synthetic Test Data based on the approved ER diagram, preview and validate it, then approve it before Implementation Planning.'},{keywords:['change'],reply:'Use Request changes to record the screen adjustment. Review the updated prototype version before approving it.'}]
     },
     synthetic:{
-      greeting:greet('synthetic',function(){return 'Generate records from the approved ER model or upload your own CSV or JSON. Preview the tables, validate their constraints and approve the dataset before Implementation Planning.';}),
+      greeting:greet('synthetic',function(){return 'Generate records from the approved ER model or upload Excel, CSV or JSON. Preview the tables, validate their constraints and approve the dataset before Implementation Planning.';}),
       chips:['How many records?','Can I upload my data?','What does validation check?'],
-      intents:[{keywords:['count','many','records'],reply:'Business tables default to 50 rows, with a minimum of 40. Small authentication or reference tables default to 4 rows. Edit the count and table classification for each ER table.'},{keywords:['upload','own'],reply:'Upload a JSON dataset keyed by ER table name, or a CSV / JSON array for the selected table. The upload creates a new version and still needs validation and approval.'},{keywords:['valid','check'],reply:'Validation checks required values, data types, primary keys, unique values and foreign-key relationships against the current ER model.'}]
+      intents:[{keywords:['count','many','records'],reply:'Business tables default to 50 rows, with a minimum of 40. Small authentication or reference tables default to 4 rows. Edit the count and table classification for each ER table.'},{keywords:['upload','own'],reply:'Upload an Excel workbook with a sheet per ER table, a JSON dataset keyed by table name, or a CSV / JSON array for the selected table. The upload creates a new version and still needs validation and approval.'},{keywords:['valid','check'],reply:'Validation checks required values, data types, primary keys, unique values and foreign-key relationships against the current ER model.'}]
     },
     plan: {
       greeting: greet('plan', function (ctx, i, done) {
         var m = M(ctx);
         if (done) return 'Next, I prepare the test sandbox and start the build.';
-        return 'The plan answers two plain questions: what will the system do, and what will you receive? Tests prove each requirement: ' + plural(m.scenarios || 0, 'scenario') + (isJP(ctx) ? ', including the Japan POC cases J-01 to J-04.' : '.');
+        if (isJP(ctx)) return 'The implementation plan groups work by requirement, with dependencies, proposed libraries and acceptance checks. Review scenarios and expected results in Test Cases. The scope follows the approved Understanding and recorded Japan decisions.';
+        return 'The plan answers two plain questions: what will the system do, and what will you receive? Tests prove each requirement: ' + plural(m.scenarios || 0, 'scenario') + '.';
       }),
       chips: ['What will the system do?', 'What do you need from me?', 'How are the tests written?', 'What happens after approval?'],
       intents: [

@@ -1,11 +1,20 @@
 /* Source-bound local prototype checks. Production CI requires a separate execution adapter. */
 (function () {
   'use strict';
-  var A=window.AIAE, U=A.util, active={}, samples={}, revision=1;
+  var A=window.AIAE, U=A.util, active={}, samples={}, revision=2;
   function state(sys){return sys.build&&sys.build.localRun||null;}
   function actor(){var session=A.store.get().session;return session.signedIn&&A.person(session.userId);}
   function basis(sys){return JSON.stringify({plan:A.planModel.current(sys),approval:sys.plan&&sys.plan.approval,dataset:A.syntheticData.current(sys),prototype:sys.interactivePrototype,revision:revision});}
   function ready(sys){return !!(A.planModel.currentApproval(sys)&&A.syntheticData.currentApproval(sys)&&A.workflow.currentPrototypeApproval(sys));}
+  function checkSuites(sys,task){
+    if(Array.isArray(task.checkSuites))return task.checkSuites.slice();
+    var canonical=(A.content(sys,'plan').tasks||[]).find(function(t){return t.id===task.id&&t.title===task.title;});
+    if(canonical&&canonical.checkSuites)return canonical.checkSuites.slice();
+    var auth={'T-AUTH-01':['Implement account registration and email verification','auth-register'],'T-AUTH-02':['Implement email/password sign-in and protected sessions','auth-signin'],'T-AUTH-03':['Implement sign-out and access checks','auth-signout'],'T-AUTH-04':['Implement password reset','auth-reset']}[task.id];
+    if(auth&&task.title===auth[0])return [auth[1]];
+    if(canonical){var legacy=['sandbox','data','intake','identity','consent','routing','cadence','scoring','allocation','workspace','integration','audit','evidence','handover'];var index=Number(task.id.slice(2))-1;if(index>=0&&index<legacy.length)return [legacy[index]];}
+    return [];
+  }
   function files(){var R=A.deliveryRuntime;return {'prototype-runtime/domain.js':'/* Browser-prototype domain. Reference application and production CI are not executed here. */\nvar createDomain = '+R.domain.toString()+';\n','prototype-runtime/checks.js':'/* Executed local assertions; not production CI evidence. */\nvar createChecks = '+R.checks.toString()+';\n'};}
   async function hash(value){var bytes=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');}
   function sourceKey(run){return JSON.stringify(run.files);}
@@ -18,9 +27,9 @@
     var p=A.nav&&A.nav.params?A.nav.params():{},phase=p.delivery;if(!A.preview||['building','built','running','failed','passed','evidence','handover'].indexOf(phase)===-1||!sys)return null;
     var key=sys.id+':'+sys.checkpoint+':'+phase;if(samples[key])return samples[key];
     var plan=A.planModel.preview(sys),dataset=A.syntheticData.preview(sys),schema=A.syntheticData.schema(sys),source=files(),sourceHash='sample-preview',at=Date.now(),run={id:'sample',scope:'browser-prototype',sample:true,files:source,checkedSource:JSON.stringify(source),sourceHash:sourceHash,basis:'sample-preview',tasks:[]};
-    var input={scope:'browser-prototype',productionChecks:'not-run',planVersion:plan.id,datasetVersion:dataset&&dataset.id,dataset:dataset&&dataset.tables||{},schema:schema,validation:dataset?A.syntheticData.validateRows(schema,dataset.tables,dataset.config):{ok:false,errors:[]},sourceHash:sourceHash,uat:A.workflow.handover(sys).businessUat,targetBranch:'development'},definitions=A.deliveryRuntime.checks(A.deliveryRuntime.domain(),input);
+    var input={tasks:plan.tasks.map(function(t){return {id:t.id,checkSuites:checkSuites(sys,t)};}),scope:'browser-prototype',productionChecks:'not-run',planVersion:plan.id,datasetVersion:dataset&&dataset.id,dataset:dataset&&dataset.tables||{},schema:schema,validation:dataset?A.syntheticData.validateRows(schema,dataset.tables,dataset.config):{ok:false,errors:[]},sourceHash:sourceHash,uat:A.workflow.handover(sys).businessUat,targetBranch:'development'},definitions=A.deliveryRuntime.checks(A.deliveryRuntime.domain(),input);
     function checks(id){return (definitions[id]||[]).map(function(c){var started=performance.now(),row={taskId:id,name:c.name,status:'passed',sample:true};try{c.run();}catch(error){row.status='failed';row.message=error.message;}row.duration=performance.now()-started;return row;});}
-    plan.tasks.forEach(function(t){var results=checks(t.id);run.tasks.push({id:t.id,title:t.title,reqs:t.reqs||[],deps:t.deps||[],status:results.length&&results.every(function(c){return c.status==='passed';})?'completed':'in-progress',checks:results,sourceHash:sourceHash,finishedAt:at,sample:true});});
+    plan.tasks.forEach(function(t){var results=checks(t.id);run.tasks.push({id:t.id,title:t.title,reqs:t.reqs||[],deps:t.deps||[],checkSuites:checkSuites(sys,t),status:results.length&&results.every(function(c){return c.status==='passed';})?'completed':'in-progress',checks:results,sourceHash:sourceHash,finishedAt:at,sample:true});});
     var results=run.tasks.reduce(function(all,t){return all.concat(t.checks);},[]).concat(checks('FINAL')),final={buildId:run.id,sourceHash:sourceHash,basis:run.basis,status:results.length&&results.every(function(c){return c.status==='passed';})?'passed':'failed',results:results,startedAt:at,finishedAt:at,sample:true,scope:'browser-prototype'};
     if(phase==='building')run.tasks.forEach(function(t,i){if(i>0){t.status=i===1?'in-progress':'not-started';t.checks=[];t.finishedAt=null;}});
     if(phase==='running'){final.status='running';final.results=[];delete final.finishedAt;}
@@ -33,14 +42,14 @@
     var old=state(sys);if(current(sys))return {ok:true};
     sys.build=sys.build||{};
     if(old)(sys.build.localHistory||(sys.build.localHistory=[])).push(U.clone(old));
-    sys.build.localRun={id:(old&&old.id||0)+1,basis:basis(sys),scope:'browser-prototype',files:files(),sourceHash:null,tasks:A.planModel.current(sys).tasks.map(function(t){return {id:t.id,title:t.title,reqs:t.reqs||[],deps:t.deps||[],status:'not-started',checks:[],attempts:[]};}),at:Date.now()};
+    sys.build.localRun={id:(old&&old.id||0)+1,basis:basis(sys),scope:'browser-prototype',files:files(),sourceHash:null,tasks:A.planModel.current(sys).tasks.map(function(t){return {id:t.id,title:t.title,reqs:t.reqs||[],deps:t.deps||[],checkSuites:checkSuites(sys,t),status:'not-started',checks:[],attempts:[]};}),at:Date.now()};
     invalidate(sys,['code','uatRelease','golive']);
     if(sys.deliveryFinal)(sys.deliveryFinalHistory||(sys.deliveryFinalHistory=[])).push(U.clone(sys.deliveryFinal));
     sys.deliveryFinal=null;
     ['sandboxReady','built','checksPassed'].forEach(function(k){A.lifecycle.setMilestone(sys,'build',k,0);});
     return {ok:true};
   }
-  function input(sys,run,task){var schema=A.syntheticData.schema(sys),v=A.syntheticData.current(sys);return {task:task,selectedTasks:run.tasks.map(function(t){return t.id;}),scope:'browser-prototype',productionChecks:'not-run',market:sys.market,planVersion:A.planModel.current(sys).id,datasetVersion:v.id,dataset:v.tables,schema:schema,validation:A.syntheticData.validateRows(schema,v.tables,v.config),sourceHash:run.sourceHash,uat:A.workflow.handover(sys).businessUat,targetBranch:'development'};}
+  function input(sys,run,task){var schema=A.syntheticData.schema(sys),v=A.syntheticData.current(sys);return {tasks:run.tasks.map(function(t){return {id:t.id,checkSuites:t.checkSuites||checkSuites(sys,t)};}),task:task,selectedTasks:run.tasks.map(function(t){return t.id;}),scope:'browser-prototype',productionChecks:'not-run',market:sys.market,planVersion:A.planModel.current(sys).id,datasetVersion:v.id,dataset:v.tables,schema:schema,validation:A.syntheticData.validateRows(schema,v.tables,v.config),sourceHash:run.sourceHash,uat:A.workflow.handover(sys).businessUat,targetBranch:'development'};}
   function execute(run,data,controller){
     return new Promise(function(resolve,reject){
       var domain=run.files['prototype-runtime/domain.js'].replace(/^[\s\S]*?var createDomain = /,'').replace(/;\s*$/,''),checks=run.files['prototype-runtime/checks.js'].replace(/^[\s\S]*?var createChecks = /,'').replace(/;\s*$/,''),url=URL.createObjectURL(new Blob([A.deliveryRuntime.workerSource(domain,checks)],{type:'text/javascript'})),worker=new Worker(url),settled=false;
@@ -114,10 +123,11 @@
     finally{if(active[sys.id]===controller)delete active[sys.id];A.rerender();}
   }
   function approveEvidence(sys,by){
-    if(A.preview||!actor()||actor().id!==by||!finalPassed(sys))return {ok:false,reason:'Pass the current final prototype checks before approval.'};
+    var run=current(sys),evidence=sys.deliveryFinal;
+    if(A.preview||!actor()||actor().id!==by||!run||!evidence||evidence.buildId!==run.id||evidence.sourceHash!==run.sourceHash||evidence.basis!==run.basis||evidence.status==='running'||!A.prototypeApprovalsOpen&&!finalPassed(sys))return {ok:false,reason:'Review the current final test results before approval.'};
     var g=sys.gates.uatRelease;if(g.status==='approved')return {ok:false,reason:'This evidence is already approved.'};
     g.status='approved';g.approvedBy=by;g.approvedAt=Date.now();g.version=state(sys).id;g.scope='browser-prototype';g.signoffs={qaLead:{by:by,at:g.approvedAt,scope:g.scope}};(g.history||(g.history=[])).push({status:'approved',by:by,at:g.approvedAt,sourceHash:state(sys).sourceHash,scope:g.scope});sys.deliveryFinal.approval={by:by,at:g.approvedAt,sourceHash:state(sys).sourceHash};return {ok:true};
   }
   var legacyRelease=A.buildModel.canRelease;A.buildModel.canRelease=function(sys){return state(sys)?complete(sys):legacyRelease(sys);};
-  A.deliveryBuild={sample:sample,prepare:prepare,state:state,current:current,basis:basis,ready:ready,files:files,hash:hash,start:start,stop:stop,active:function(sys){var demo=sample(sys);return demo?demo.phase==='building'||demo.phase==='running':!!active[sys.id];},passed:passed,complete:complete,final:final,finalPassed:finalPassed,approveEvidence:approveEvidence,input:input};
+  A.deliveryBuild={sample:sample,prepare:prepare,state:state,current:current,basis:basis,ready:ready,files:files,checkSuites:checkSuites,hash:hash,start:start,stop:stop,active:function(sys){var demo=sample(sys);return demo?demo.phase==='building'||demo.phase==='running':!!active[sys.id];},passed:passed,complete:complete,final:final,finalPassed:finalPassed,approveEvidence:approveEvidence,input:input};
 })();

@@ -49,9 +49,7 @@ class AgentRunQueue:
                     "message": "Your request was cancelled",
                 },
             )
-            await AgentRunStore.finish(
-                session, abandoned_cancellation, "cancelled"
-            )
+            await AgentRunStore.finish(session, abandoned_cancellation, "cancelled")
             return None
         run = await session.scalar(
             select(AgentRun)

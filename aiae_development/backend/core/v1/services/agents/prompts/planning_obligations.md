@@ -17,17 +17,18 @@ quotation must retain the original words and punctuation.
 
 Read every clause, not just requirement headings or existing acceptance bullets:
 successful outcomes, named and optional fields, rejected actions, required reasons,
-preserved state, ordering/boundaries, exclusions, side-effect limits and unresolved
-decisions. Explicit negative constraints are required outcomes too. Distinct clauses
+preserved state, ordering/boundaries, explicit prohibitions, side-effect limits and
+unresolved decisions. Explicit negative constraints are required outcomes too. Distinct clauses
 in one sentence can require separate outcomes; never hide them in a paragraph-wide
 quote attached to a topic summary. Keep outcomes concise and independently checkable.
 Some requirements are constraints rather than user actions; express those honestly.
 For structured stories with Description, Acceptance criteria and Exclusions, read
-all three as normative scope. Existing acceptance bullets are not an exhaustive list:
+all three. Existing acceptance bullets are not an exhaustive list:
 the Description may require ingestion, provenance, named journey branches, ownership,
 state changes or evidence fields that the bullets never repeat. Give those described
-capabilities their own observable criteria as well. An exclusion must become a
-negative outcome, never a positive instruction to perform the excluded behavior.
+capabilities their own observable criteria as well. Exclusions prevent adding those
+features; they do not each need a separate acceptance criterion. Extract an exclusion
+only when its wording explicitly requires observable behavior or forbids a side effect.
 Do not extract metadata labels, priority values or document citations as product
 features. A short quote from the Description does not substantiate a different
 acceptance bullet: quote the actual clause supporting each asserted outcome.

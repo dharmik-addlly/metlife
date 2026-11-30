@@ -7,7 +7,7 @@ provide version history, traceable manifests and saved requirement-linked task p
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
@@ -26,10 +26,16 @@ Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
 
 @router.get("/{system_id}/implementation-plans")
 async def list_implementation_plans(
-    system_id: UUID, principal: Principal, session: Session
+    system_id: UUID,
+    principal: Principal,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: UUID | None = None,
 ) -> list[dict]:
     """Return current-version history and actual recorded reviewer decisions."""
-    return await PlanningReader.versions(session, principal, system_id)
+    return await PlanningReader.versions(
+        session, principal, system_id, limit=limit, before=before
+    )
 
 
 @router.get("/{system_id}/implementation-plans/{artifact_id}")

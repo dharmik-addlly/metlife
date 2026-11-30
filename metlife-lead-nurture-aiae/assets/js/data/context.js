@@ -452,13 +452,8 @@
     return sys.context.sources.length !== before;
   };
   H.clarificationsFor = function (sys, sources, content) {
-    sources = sources || [];
     content = content || AIAE.content(sys, 'context') || {};
     var setup = content.setup || {};
-    var names = sources.map(function (s) { return s.name; });
-    var sourceOptions = sources.map(function (s) { var held = s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; return { value: s.id, label: s.name + (held ? ' · unavailable (' + (s.status === 'quarantined' ? 'quarantined' : 'unreadable') + ')' : ''), disabled: held }; });
-    sourceOptions.push({ value: 'ask-on-conflict', label: 'Ask me whenever sources conflict' });
-    var typed = sources.filter(function (s) { return /\.(csv|xls|xlsx)$/i.test(s.name); }).length;
     function options(list, idKey, labelKey) {
       return (list || []).filter(function (item) { return typeof item !== 'object' || item[idKey || 'id'] !== 'other'; }).map(function (item) {
         return typeof item === 'object' ? { value: item[idKey || 'id'], label: item[labelKey || 'label'] } : { value: item, label: item };
@@ -466,60 +461,54 @@
     }
     return [
       {
-        id: 'clarify-source', status: 'pending', topic: 'Source priority',
-        text: sources.length > 1 ? 'If the uploaded documents disagree, which source should AIAE treat as the current source of truth?' : 'Should AIAE treat ' + (names[0] || 'this document') + ' as the current source of truth?',
-        why: 'AIAE records this choice and still shows every conflict it finds.', required: true, options: sourceOptions
+        id: 'clarify-readiness', status: 'pending', topic: 'Lead readiness',
+        text: 'What should make a lead ready to be passed to an advisor?',
+        why: 'JP_Nurture_Journeys_Survey_Routing.pptx sets a handoff score of 80, but does not explain how activities such as opening emails or clicking links contribute to that score.',
+        required: true, options: [op('unknown', 'Not sure')]
       },
       {
-        id: 'clarify-sources', status: 'pending', topic: 'Lead sources and data',
-        text: 'Where do your leads and their data come from?',
-        why: 'Each confirmed source becomes a node in the data mapping.', required: true, multiple: true,
-        options: options(setup.sources)
+        id: 'clarify-followups', status: 'pending', topic: 'Follow-up timing and stopping rules',
+        text: 'How often should follow-up messages be sent, and when should they stop?',
+        why: 'JP_Nurture_Journeys_Survey_Routing.pptx allows three follow-ups, starting one day after sign-up, but does not specify the spacing between later messages or all conditions for stopping early.',
+        required: true, options: [op('unknown', 'Not sure')]
       },
       {
-        id: 'clarify-channels', status: 'pending', topic: 'Channels',
-        text: 'Which channels will contact your leads?',
-        why: 'Every channel needs consent, contact rules and approved wording.', required: true, multiple: true,
-        options: options(setup.channels)
+        id: 'clarify-customer-triggers', status: 'pending', topic: 'Existing-customer follow-ups',
+        text: 'Which events should trigger a follow-up with an existing customer?',
+        why: 'JP_System_Data_Requirements_v1.2.docx and JP_Nurture_Journeys_Survey_Routing.pptx describe prospect follow-ups, but do not define triggers for existing-customer follow-ups if these are included.',
+        required: true, options: [op('unknown', 'Not sure')]
       },
       {
-        id: 'clarify-workflows', status: 'pending', topic: 'Workflows and segments',
-        text: 'Which workflows or lead segments should this project cover?',
-        why: 'This defines the journeys included in the first version.', required: true, multiple: true,
-        options: options(setup.scenarios)
-      },
-      {
-        id: 'clarify-products', status: 'pending', topic: 'Products',
-        text: 'Which products are in scope?',
-        why: 'Messages may use only approved information for the selected products.', required: true, multiple: true,
-        options: options(setup.products)
-      },
-      {
-        id: 'clarify-handoff', status: 'pending', topic: 'Qualified lead handoff',
-        text: 'Where should qualified leads go?',
-        why: 'The destination receives the lead and the advisor summary.', required: true,
-        options: options(setup.handoff)
+        id: 'clarify-message-approval', status: 'pending', topic: 'Message approval',
+        text: 'Who should approve new customer messages before they are sent?',
+        why: 'JP_Consent_Contact_Rules.pdf calls for Compliance to confirm wording, but neither it nor Discovery_Workshop_Notes_2026-09.docx identifies the responsible reviewer or the approval process.',
+        required: true, options: [op('unknown', 'Not sure')]
       },
       {
         id: 'clarify-goal', status: 'pending', topic: 'Goal and measures',
-        text: 'What is the main goal and how will success be measured?',
-        why: 'AIAE traces requirements and expected business outcomes to this goal.', required: true,
+        text: 'Which results should measure the system’s success, and what targets should apply?',
+        why: 'JP_System_Data_Requirements_v1.2.docx lists consultation requests, time to advisor and email engagement measures, but does not provide current results or agreed targets.', required: true,
         options: options(setup.goals),
         secondary: { label: 'Success measures', required: true, multiple: true, options: options(setup.kpis) }
       },
       {
-        id: 'clarify-status', status: 'pending', topic: 'Document status',
-        text: 'Are the ' + sources.length + ' uploaded ' + (sources.length === 1 ? 'item' : 'items') + ' approved references, working drafts, or a mix?',
-        why: 'Working drafts are never presented as approved policy or approved message wording.', required: true,
-        options: [{ value: 'approved', label: 'Approved references' }, { value: 'drafts', label: 'Working drafts' }, { value: 'mixed', label: 'A mix of both' }]
-      },
-      {
-        id: 'clarify-data', status: 'pending', topic: 'Data interpretation',
-        text: typed ? 'I found ' + typed + ' spreadsheet or field-list ' + (typed === 1 ? 'file' : 'files') + '. Should AIAE use every column as a candidate field?' : 'I did not find a field list. Should AIAE infer candidate fields from the uploaded documents?',
-        why: 'This controls the first data-mapping draft; every mapped field is still reviewed later.', required: true,
-        options: typed ? [{ value: 'all', label: 'Use every column as a candidate' }, { value: 'selected', label: 'Use only fields confirmed later' }] : [{ value: 'infer', label: 'Infer candidate fields' }, { value: 'later', label: 'Wait for a field list' }]
+        id: 'clarify-consent-source', status: 'pending', topic: 'Contact permission',
+        text: 'Where should the system check whether a customer has agreed to be contacted?',
+        why: 'JP_Consent_Contact_Rules.pdf identifies permission for newsletter and quote registrations, but JP_Lead_Tables_Schema.xlsx shows no permission field for consultation requests. The permission source for those requests needs clarification.',
+        required: true, options: [op('unknown', 'Not sure')]
       }
     ];
+  };
+  H.refreshClarifications = function (sys) {
+    var c = sys.context;
+    if (!c || !(c.clarifications || []).length || c.clarifications.some(function (q) { return q.id === 'clarify-readiness'; })) return false;
+    var previous = AIAE.util.clone(c.clarifications), versions = c.clarificationVersions || [];
+    if (previous.some(function (q) { return q.status !== 'pending'; }) && (!versions.length || JSON.stringify(versions[versions.length - 1].questions) !== JSON.stringify(previous))) {
+      versions.push({ number: versions.length ? versions[versions.length - 1].number + 1 : 0, at: null, by: null, legacy: true, questions: previous });
+    }
+    c.clarificationVersions = versions;
+    c.clarifications = H.clarificationsFor(sys, c.sources);
+    return true;
   };
   H.factRecord = function (sys, fact) {
     var record = ((sys.context || {}).facts || {})[fact.id] || {};
@@ -600,7 +589,7 @@
       sys.handoff = Object.assign({}, sys.handoff || {}, { destination: handoff ? handoff.destination : (labels(handoffRec)[0] || 'To confirm') });
     }
     var goalRec = rec('clarify-goal');
-    if (goalRec) { sys.goal = labels(goalRec)[0] || sys.goal; sys.successMeasures = labels(goalRec, true); }
+    if (goalRec) { sys.goal = labels(goalRec)[0] || sys.goal; sys.successMeasures = labels(goalRec, true).length ? labels(goalRec, true) : labels(goalRec); }
     H.carryClarifications(sys, content);
   };
   H.carryClarifications = function (sys, content) {
@@ -696,8 +685,8 @@
   H.approveUnderstanding = function (sys, content, actorId) {
     if (AIAE.preview) return { ok: false, reason: 'The preview cannot approve saved work.' };
     if (!actorId || AIAE.store && AIAE.store.get().session.userId !== actorId || (!AIAE.prototypeApprovalsOpen && H.understandingReviewers(sys).indexOf(actorId) === -1) || !AIAE.person(actorId)) return { ok: false, reason: 'Only the assigned Context reviewer can approve this understanding.' };
-    if ((sys.context.clarifications || []).some(function (q) { return q.status === 'pending'; })) return { ok: false, reason: 'Save your clarification answers before approval.' };
-    if (!(sys.context.sources || []).length || sys.context.sources.some(function (s) { return s.status !== 'read' && s.status !== 'quarantined' && s.status !== 'unreadable'; })) return { ok: false, reason: 'Finish processing the inputs before approval.' };
+    if (!AIAE.prototypeApprovalsOpen && (sys.context.clarifications || []).some(function (q) { return q.status === 'pending'; })) return { ok: false, reason: 'Save your clarification answers before approval.' };
+    if (!AIAE.prototypeApprovalsOpen && (!(sys.context.sources || []).length || sys.context.sources.some(function (s) { return s.status !== 'read' && s.status !== 'quarantined' && s.status !== 'unreadable'; }))) return { ok: false, reason: 'Finish processing the inputs before approval.' };
     if (H.currentUnderstandingApproval(sys, content)) return { ok: false, reason: 'This understanding is already approved.' };
     var record = { number:(sys.context.understandingApprovals||[]).length+1,by: actorId, at: Date.now(), basis: H.understandingBasis(sys, content),document:AIAE.util.clone(H.understandingDocument(sys,content)) };
     var c = sys.context;
@@ -732,23 +721,23 @@
     var allIds = usefulSources.map(function (s) { return s.id; });
     function factIds(topicPattern) { return facts.filter(function (f) { return f.available && topicPattern.test(f.topic); }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }); }
     var answerIds = (c.clarifications || []).map(function (q) { return q.sourceRef && q.sourceRef.kind === 'file' ? q.sourceRef.id : null; }).filter(function (id, i, list) { return id && allIds.indexOf(id) !== -1 && list.indexOf(id) === i; });
-    var assumptionText = brief.assumptions.length?brief.assumptions.map(function(item){return item.label+': '+item.workingBasis+' Needs confirmation: '+item.impact;}).join('\n'):'No assumptions are required from the recorded clarification answers.';
+    var assumptionText = brief.assumptions.length?brief.assumptions.map(function(item){return item.label+': '+item.workingBasis+' Confirm next: '+item.impact;}).join('\n'):'No additional assumptions are needed from the recorded answers.';
     var flow = AIAE.util.clone(sys.flow || []);
     var journeys = (sys.journeys || []).map(function (x) { return typeof x === 'string' ? x : x.label; }).filter(Boolean);
     var leadSources = (sys.leadSources || []).map(function (x) { return x.system || x.label; }).filter(Boolean);
     var handoff = sys.handoff && (sys.handoff.destination || sys.handoff.label) || null;
     var controls = facts.filter(function (f) { return f.available && /Consent|contact rules/i.test(f.topic); }).map(function (f) { return f.current; });
     var areas = [
-      { key: 'summary', title: 'Context summary', text: briefText(['overview','goal','users','scope']) || content.lead || sys.description || 'Not recorded', sourceIds: facts.filter(function (f) { return f.available; }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }) },
-      { key: 'source-register', title: 'Source register', text: 'Recorded source metadata and readiness are listed below.', sourceIds: allIds },
-      { key: 'lead-journey', title: 'Lead journey map', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys|Handoff/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
-      { key: 'assumptions', title: 'Assumptions, dependencies and exclusions', text: assumptionText, sourceIds: factIds(/Consent|Data sources/i) },
-      { key: 'workflows', title: 'Workflows', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
-      { key: 'agents', title: 'Agents', text: 'Delivery roles and technical orchestration will be refined in Solution Design; the approved understanding defines the business workflow.', sourceIds: [] },
-      { key: 'rules', title: 'Rules', text: briefText(['consent','handoff','review-decisions']) || 'Not recorded', sourceIds: factIds(/Consent|Journeys|Handoff/i) },
-      { key: 'controls', title: 'Controls', text: briefText(['consent','channels']) || 'Not recorded', sourceIds: factIds(/Consent|contact rules/i) },
-      { key: 'integrations', title: 'Integrations', text: briefText(['data','handoff']) || 'Not recorded', sourceIds: answerIds },
-      { key: 'implementation', title: 'Implementation approach', text: briefText(['tests']) || 'Not recorded', sourceIds: [] }
+      { key: 'summary', title: 'Business summary', text: briefText(['overview','goal','users','scope']) || content.lead || sys.description || 'Not recorded', sourceIds: facts.filter(function (f) { return f.available; }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }) },
+      { key: 'source-register', title: 'Documents used', text: 'The table lists each file, who is responsible for it, its version and how it may be used.', sourceIds: allIds },
+      { key: 'lead-journey', title: 'How a lead moves through the system', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys|Handoff/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
+      { key: 'assumptions', title: 'What still needs confirmation', text: assumptionText, sourceIds: factIds(/Consent|Data sources/i) },
+      { key: 'workflows', title: 'Journey overview', text: brief.sections.filter(function(section){return section.id==='journeys';}).map(function(section){return section.steps.map(function(step){return step.title;}).join(' → ');}).filter(Boolean).join('\n') || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
+      { key: 'agents', title: 'Team and AI responsibilities', text: 'The responsibilities of each team and AI assistant will be confirmed during solution design. They must support the agreed customer journey described above.', sourceIds: [] },
+      { key: 'rules', title: 'Lead follow-up and advisor rules', text: briefText(['handoff','review-decisions']) || 'Not recorded', sourceIds: factIds(/Journeys|Handoff/i) },
+      { key: 'controls', title: 'Permission and contact safeguards', text: briefText(['consent','channels']) || 'Not recorded', sourceIds: factIds(/Consent|contact rules/i) },
+      { key: 'integrations', title: 'Information and system connections', text: briefText(['data']) || 'Not recorded', sourceIds: factIds(/Data sources/i).concat(answerIds).filter(function(id,i,list){return list.indexOf(id)===i;}) },
+      { key: 'implementation', title: 'Checks and handover', text: briefText(['tests']) || 'Not recorded', sourceIds: [] }
     ].map(function (area) { area.pending = area.text === 'Not recorded' ? { ownerId: null, action: null } : null; return area; });
     return { projectId: sys.id, number: 0, at: null, by: null, status: 'draft', areas: areas,
       sources: sources, sourceDetails: basis.sourceDetails, questionnaire: basis.questionnaire, gaps: basis.gaps,
@@ -756,7 +745,7 @@
       basis: basis, understandingVersion:understanding&&understanding.number||null,understanding:understanding?AIAE.util.clone({number:understanding.number,by:understanding.by,at:understanding.at,document:understanding.document}):null, approval: null };
   };
   H.savePackageVersion = function (sys, version) {
-    if(!AIAE.preview){var content=AIAE.content(sys,'context'),approved=H.currentUnderstandingApproval(sys,content);if(!approved||version.understandingVersion!==approved.number||JSON.stringify(version.basis)!==JSON.stringify(H.packageBasis(sys)))return null;}
+    if(!AIAE.preview&&!AIAE.prototypeApprovalsOpen){var content=AIAE.content(sys,'context'),approved=H.currentUnderstandingApproval(sys,content);if(!approved||version.understandingVersion!==approved.number||JSON.stringify(version.basis)!==JSON.stringify(H.packageBasis(sys)))return null;}
     var c = sys.context, list = c.packageVersions || (c.packageVersions = []);
     var next = list.length ? list[list.length - 1].number + 1 : 1;
     var saved = AIAE.util.clone(version);
@@ -770,13 +759,13 @@
   };
   H.packageReadiness = function (sys, content) {
     var c = sys.context || {}, sources = c.sources || [], reasons = [];
+    if (AIAE.prototypeApprovalsOpen) return reasons;
     var people = Object.keys(AIAE.registry.people || {}).map(function (id) { return AIAE.registry.people[id]; }).filter(function (p) { return p.market === sys.market || p.roles && p.roles[sys.workspaceId]; });
     function owner(id) { return people.some(function (p) { return p.id === id; }); }
     function held(s) { return !s || s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; }
     if(!AIAE.preview&&!H.currentUnderstandingApproval(sys,content))reasons.push('Approve the current overall understanding before preparing or approving its Context Package.');
     if (sources.some(held)) reasons.push('Held or unreadable inputs need review, removal or replacement.');
     if ((content.topics || []).some(function (topic) { return (topic.facts || []).some(function (f) { return f.cite && f.cite.docId && held(sources.filter(function (s) { return s.id === f.cite.docId || s.docId === f.cite.docId; })[0]); }); })) reasons.push('Unavailable cited evidence needs review or replacement.');
-    if (AIAE.prototypeApprovalsOpen) return reasons;
     var reviewed = sources.map(function (s) { return { id: s.id, docId: s.docId || null, name: s.name, bytes: s.bytes || null, status: s.status, unreadable: !!s.unreadable, quarantineReason: s.quarantineReason || null, version: s.version || null, ownerId: s.ownerId || null, permittedUse: s.permittedUse || null, metadataPending: s.metadataPending ? { ownerId: s.metadataPending.ownerId || null, action: s.metadataPending.action || null } : null }; });
     if (!c.sourceDetails || !Array.isArray(c.sourceDetails.sources) || JSON.stringify(c.sourceDetails.sources) !== JSON.stringify(reviewed) || sources.some(function (s) { return (!s.version || !owner(s.ownerId) || !s.permittedUse) && !(s.metadataPending && owner(s.metadataPending.ownerId) && s.metadataPending.action); })) reasons.push('Source details need a current review and responsibility for missing metadata.');
     if (sources.some(function (s) { return !s.permittedUse; })) reasons.push('Permitted use must be recorded for every source before drafting.');
@@ -913,7 +902,7 @@
   });
   AIAE.defineJob('context.package', {
     agent: 'discovery', title: 'Drafting the context package',
-    canStart:function(sys){return !AIAE.preview&&!!H.currentUnderstandingApproval(sys,AIAE.content(sys,'context'));},
+    canStart:function(sys){return !AIAE.preview&&(AIAE.prototypeApprovalsOpen||!!H.currentUnderstandingApproval(sys,AIAE.content(sys,'context')));},
     signature:function(sys){return JSON.stringify(H.packageBasis(sys));},
     steps: function (sys, content) {
       return content.package.map(function (d) { return { id: d.id, label: 'Drafting the ' + d.title.toLowerCase() + '…', ms: 900, detail: d.purpose }; });
@@ -924,7 +913,7 @@
       L().upsertArtifact(sys, { id: d.id, kind: d.kind, title: d.title, stage: 'context', version: 1, status: 'draft', href: H.artifactHref(sys, d.id), builtFrom: d.builtFrom.slice() });
     },
     complete: function (sys, content) {
-      var blocked = H.currentUnderstandingApproval(sys,content)?[]:['Approve the current overall understanding before drafting the Context Package.'];
+      var blocked = AIAE.prototypeApprovalsOpen||H.currentUnderstandingApproval(sys,content)?[]:['Approve the current overall understanding before drafting the Context Package.'];
       if (blocked.length) { sys.context.packageDraftHold = blocked; return; }
       H.upsertPackage(sys, content, 'draft', Date.now(), false);
       sys.context.packageDraftHold = null;

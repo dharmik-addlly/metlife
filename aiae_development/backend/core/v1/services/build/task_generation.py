@@ -20,6 +20,7 @@ from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.build.drafting import draft_build
+from core.v1.services.build.parallel_tasks import IndependentTasks
 from core.v1.services.build.schemas import BuildBundle, TaskBuildResult
 from core.v1.services.build.task_revision import revision_selection
 from core.v1.services.build.task_scope import TaskBuildScope
@@ -211,9 +212,12 @@ async def draft_task_series(
     bundles, delivered = [], []
     previous = full_prior if revision else None
     previous_id = str(prior.artifact_id) if prior else None
-    async with httpx.AsyncClient(
-        timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS
-    ) as http:
+    async with (
+        httpx.AsyncClient(timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS) as http,
+        IndependentTasks(
+            settings.AIAE_BUILD_PARALLEL_TASKS, draft_build
+        ) as independent,
+    ):
         client = GitHubClient(git_settings, http)
         baseline_files = ()
         if use_git and previous is None and not records:
@@ -282,8 +286,21 @@ async def draft_task_series(
                     correlation_id=correlation_id,
                 )
                 try:
-                    result = await draft_build(
-                        provider, evidence, settings, progress, task_scope=scope
+                    if not revision:
+                        eligible = [
+                            t
+                            for t in scheduled
+                            if t.task_id not in delivered
+                            and t.task_id not in records
+                            and t.readiness == "ready"
+                            and not t.blockers
+                            and set(t.depends_on) <= set(completed)
+                        ]
+                        independent.launch(
+                            eligible, scope, provider, evidence, settings, progress
+                        )
+                    result = await independent.consume(
+                        scope, provider, evidence, settings, progress
                     )
                 except BaseException as error:
                     await fail_provider(session, handle, error)

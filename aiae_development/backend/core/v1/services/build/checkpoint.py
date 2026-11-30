@@ -4,6 +4,7 @@ Checkpoints preserve generated source and execution outcomes; they never replace
 governed artifacts or authorize lifecycle approval.
 """
 
+import hashlib
 import json
 import re
 import shutil
@@ -89,18 +90,65 @@ class BuildCheckpoint(BaseModel):
     coding_observations: list[dict[str, str | int | None]] = Field(default_factory=list)
 
 
+class SourceCheckpointReference(BaseModel):
+    """Locate an unapproved source draft for one exact immutable input scope."""
+
+    checkpoint_name: str = Field(pattern=r"^[0-9a-f]{64}\.json$")
+    scope_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def source_reference_path(root: Path, identity: dict[str, object]) -> Path:
+    """Separate reusable source lineage from changing prompts/checker versions."""
+    digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    return root / "source-resume" / (digest + ".json")
+
+
+def save_source_reference(reference: Path, checkpoint: Path) -> None:
+    """Publish a pointer only after its complete checkpoint has been saved."""
+    save_snapshot(
+        reference,
+        SourceCheckpointReference(
+            checkpoint_name=checkpoint.name,
+            scope_digest=reference.stem,
+        ),
+    )
+
+
 def recover_checkpoint(
-    current: Path, previous_executor: Path | None
+    current: Path,
+    previous_executor: Path | None,
+    source_reference: Path | None = None,
 ) -> BuildCheckpoint | None:
     """Keep exact-input source across executor upgrades; require new execution."""
     if current.is_file():
         return BuildCheckpoint.model_validate_json(current.read_text())
+    source_fallback = False
+    if previous_executor is None and source_reference is not None:
+        try:
+            if source_reference.is_symlink():
+                return None
+            pointer = SourceCheckpointReference.model_validate_json(
+                source_reference.read_text()
+            )
+            if pointer.scope_digest != source_reference.stem:
+                return None
+            previous_executor = current.parent / pointer.checkpoint_name
+            if previous_executor.is_symlink():
+                return None
+            source_fallback = True
+        except OSError, ValueError:
+            return None
     if previous_executor is None or not previous_executor.is_file():
         return None
     state = BuildCheckpoint.model_validate_json(previous_executor.read_text())
+    if source_fallback:
+        # Keep current selected QA; an older draft must not restore superseded tests.
+        state.verification = None
+        state.verification_revisions = []
     state.phase = "coding"
     state.feedback += (
-        "\nTrusted executor changed. Retain the edited source and diagnostics, "
+        "\nCoding instructions or trusted executor changed. "
+        "Retain source and diagnostics, "
         "but rerun current developer and independent acceptance checks."
     )
     return state

@@ -15,11 +15,21 @@ if TYPE_CHECKING:
 
 
 def __getattr__(name: str) -> object:
-    """Load orchestration only when requested, keeping readers independent of GitHub."""
+    """Load orchestration only when requested, keeping readers independent of
+    GitHub.
+    """
     if name == "BuildGenerationService":
         from core.v1.services.build.generation import BuildGenerationService
 
         return BuildGenerationService
+    if name == "FinalTestReader":
+        from core.v1.services.build.final_evidence import FinalTestReader
+
+        return FinalTestReader
+    if name == "FinalTestReport":
+        from core.v1.services.build.final_testing import FinalTestReport
+
+        return FinalTestReport
     if name == "handover_zip":
         from core.v1.services.build.handover import handover_zip
 
@@ -27,4 +37,11 @@ def __getattr__(name: str) -> object:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__all__ = ["BuildGenerationService", "BuildReader", "BuildBundle", "handover_zip"]
+__all__ = [
+    "FinalTestReader",
+    "FinalTestReport",
+    "BuildGenerationService",
+    "BuildReader",
+    "BuildBundle",
+    "handover_zip",
+]

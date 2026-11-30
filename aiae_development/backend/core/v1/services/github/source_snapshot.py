@@ -17,7 +17,7 @@ from utils.v1.errors import ConflictError, DomainError
 
 
 async def bound_source(
-    client: GitHubClient, bound: GitHubConnection
+    client: GitHubClient, bound: GitHubConnection, *, require_current: bool = False
 ) -> list[ProjectFile]:
     """Use only the credential and repository already granted to this project."""
     from core.v1.services.github.pat import stored_token
@@ -33,6 +33,19 @@ async def bound_source(
         token = await client.installation_token(
             bound.installation_id, bound.repository_id
         )
+    if require_current:
+        current = await client.request(
+            "GET",
+            "/repos/" + bound.repository_full_name + "/branches/development",
+            token,
+        )
+        if (
+            bound.base_branch != "development"
+            or current.get("commit", {}).get("sha") != bound.base_sha
+        ):
+            raise ConflictError(
+                "Development moved; refresh the pinned build before final tests."
+            )
     return await source_snapshot(
         client, bound.repository_full_name, token, bound.base_sha
     )

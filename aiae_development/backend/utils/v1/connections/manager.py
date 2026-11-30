@@ -17,8 +17,13 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from config.v1.database_config import DatabaseConfig, db_config
-from utils.v1.connections.schema import verify_schema_compatibility
+from config.v1.foundation_config import foundation_config
+from utils.v1.connections.schema import (
+    verify_rls_runtime,
+    verify_schema_compatibility,
+)
 from utils.v1.connections.state import DatabaseState, PoolStatus
+from utils.v1.constant import DEFAULT_ENVIRONMENT
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +130,8 @@ class DatabaseManager:
                             f"{self._config.POSTGRES_DB_NAME!r}."
                         )
                     await verify_schema_compatibility(connection)
+                    if foundation_config.APP_ENVIRONMENT != DEFAULT_ENVIRONMENT:
+                        await verify_rls_runtime(connection)
             except TimeoutError as error:
                 raise TimeoutError(
                     f"PostgreSQL startup check timed out after {timeout:g} seconds."

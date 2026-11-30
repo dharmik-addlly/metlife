@@ -27,6 +27,12 @@ from model.api.v1.data_design import (
     DecideDataDesignAction,
     StartDataDesignAction,
 )
+from model.api.v1.delivery_stage import (
+    DecideArchitectureAction,
+    DecideFinalTestsAction,
+    DecideSyntheticDataAction,
+    DecideUnderstandingAction,
+)
 from model.api.v1.planning import DecidePlanningAction
 from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import (
@@ -84,7 +90,11 @@ async def prepare_requirements_decision_resume(
     | DecideTestCasesAction
     | DecidePrototypeAction
     | DecidePlanningAction
-    | DecideBuildAction,
+    | DecideBuildAction
+    | DecideArchitectureAction
+    | DecideSyntheticDataAction
+    | DecideFinalTestsAction
+    | DecideUnderstandingAction,
     runtime_context: AgentRuntimeContext,
 ) -> tuple[dict[str, object], Command]:
     """Prepare requirements decision resume for the next backend operation."""
@@ -93,10 +103,35 @@ async def prepare_requirements_decision_resume(
         expected_state,
         runtime_context,
         allow_actor_change=isinstance(
-            request, (DecidePrototypeAction, DecidePlanningAction, DecideBuildAction)
+            request,
+            (
+                DecidePrototypeAction,
+                DecidePlanningAction,
+                DecideBuildAction,
+                DecideArchitectureAction,
+                DecideFinalTestsAction,
+                DecideUnderstandingAction,
+                DecideSyntheticDataAction,
+            ),
         ),
     )
-    if isinstance(request, DecideRequirementsAction):
+    if isinstance(request, (DecideFinalTestsAction, DecideUnderstandingAction)):
+        stage = (
+            "final_tests"
+            if isinstance(request, DecideFinalTestsAction)
+            else "understanding"
+        )
+        require_phase(checkpoint, "waiting_for_" + stage + "_approval")
+        field = stage + "_artifact_id"
+    elif isinstance(request, (DecideArchitectureAction, DecideSyntheticDataAction)):
+        stage = (
+            "architecture"
+            if isinstance(request, DecideArchitectureAction)
+            else "synthetic_data"
+        )
+        require_phase(checkpoint, "waiting_for_" + stage + "_approval")
+        field = stage + "_artifact_id"
+    elif isinstance(request, DecideRequirementsAction):
         require_phase(checkpoint, "waiting_for_requirements_approval")
         field = "requirement_baseline_artifact_id"
     elif isinstance(request, DecideBuildAction):

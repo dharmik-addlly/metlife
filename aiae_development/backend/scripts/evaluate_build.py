@@ -13,8 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from uuid import NAMESPACE_URL, uuid5
 
-from build_evaluation_cases import CASES, oracle_source
-
 from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.integrations.gemini.provider import GeminiAIProvider
@@ -29,6 +27,7 @@ from core.v1.services.build.schemas import (
 )
 from core.v1.services.build.validation import executor_identity, files_hash
 from core.v1.services.requirements.evidence_service import PriorEvidence
+from scripts.build_evaluation_cases import CASES, oracle_source
 from tests.build_fixture import build_evidence
 
 

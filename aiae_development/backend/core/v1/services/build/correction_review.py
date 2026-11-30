@@ -87,11 +87,36 @@ async def correction_criteria(
     def validate(value: CorrectionCriteria) -> None:
         """Reject duplicated identities and unsupported correction quotations."""
         ids = [item.criterion_id for item in value.criteria]
-        if len(ids) != len(set(ids)) or any(
-            " ".join(item.feedback_quote.split()) not in " ".join(comments.split())
-            for item in value.criteria
-        ):
-            raise ValueError("Use unique correction IDs and exact feedback quotations.")
+        unsupported = []
+        normalized = " ".join(comments.split())
+        for item in value.criteria:
+            if " ".join(item.feedback_quote.split()) in normalized:
+                continue
+            # Machine feedback may embed an exact quoted value inside JSON. Bind
+            # its literal serialization back to the source; never fuzzy-match it.
+            representations = [
+                json.dumps(item.feedback_quote, ensure_ascii=ascii_only)[1:-1]
+                for ascii_only in (True, False)
+            ]
+            literal = next(
+                (
+                    s
+                    for s in representations
+                    if len(s) <= 3000 and " ".join(s.split()) in normalized
+                ),
+                None,
+            )
+            if literal is None:
+                unsupported.append(item.criterion_id)
+            else:
+                item.feedback_quote = literal
+        if len(ids) != len(set(ids)) or unsupported:
+            raise ValueError(
+                "Use unique correction IDs and short literal feedback quotations. "
+                "Recopy exact capitalization and JSON escape characters; do not "
+                "decode or paraphrase. Unsupported quotation IDs: "
+                + ", ".join(unsupported)
+            )
 
     if path.is_file():
         value = CorrectionCriteria.model_validate_json(path.read_text())
@@ -105,7 +130,7 @@ async def correction_criteria(
             sources=scope,
             messages=feedback,
             response_schema=CorrectionCriteria,
-            prompt_version="build-corrections-v1",
+            prompt_version="build-corrections-v2",
             max_output_tokens=request.max_output_tokens,
             thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
         ),

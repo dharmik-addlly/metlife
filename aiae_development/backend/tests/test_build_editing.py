@@ -2,11 +2,58 @@
 
 import unittest
 
-from core.v1.services.build.editing import ProjectRepair, apply_repair
+from core.v1.services.build.editing import FileEdit, ProjectRepair, apply_repair
 from tests.test_build import project
 
 
 class AnchoredRepairTests(unittest.TestCase):
+    def test_independent_stale_anchors_are_reported_together_atomically(self):
+        original = project()
+        paths = [file.path for file in original.files[:3]]
+        edits = [
+            FileEdit(path=path, old_text="obsolete source", new_text="replacement")
+            for path in paths[:2]
+        ]
+        edits.append(FileEdit(path=paths[0], old_text="unvalidated", new_text="later"))
+        edits.append(
+            FileEdit(
+                path=paths[2],
+                old_text=original.files[2].content,
+                new_text="valid independent change",
+            )
+        )
+        with self.assertRaises(ValueError) as raised:
+            apply_repair(original, ProjectRepair(edits=edits))
+        message = str(raised.exception)
+        self.assertIn("no changes committed", message)
+        for path in paths[:2]:
+            self.assertIn(path, message[:1000])
+        self.assertNotIn(paths[2], message)
+        self.assertEqual(original, project())
+
+    def test_repeated_edits_require_the_exact_declared_match_count(self):
+        original = project()
+        original.files[0].content = "alpha = 1\nbeta = 1\n"
+        path = original.files[0].path
+        edit = FileEdit(
+            path=path, old_text="= 1", new_text="= 2", expected_occurrences=2
+        )
+        repaired = apply_repair(original, ProjectRepair(edits=[edit]))
+        self.assertEqual(repaired.files[0].content, "alpha = 2\nbeta = 2\n")
+        self.assertEqual(original.files[0].content, "alpha = 1\nbeta = 1\n")
+        for count in (1, 3):
+            with self.assertRaisesRegex(ValueError, "expected"):
+                apply_repair(
+                    original,
+                    ProjectRepair(
+                        edits=[edit.model_copy(update={"expected_occurrences": count})]
+                    ),
+                )
+        with self.assertRaises(ValueError):
+            apply_repair(
+                original, ProjectRepair(edits=[edit]), protected_paths=frozenset({path})
+            )
+
     def test_all_independent_path_errors_are_returned_in_one_correction(self):
         original = project()
         replacements = [

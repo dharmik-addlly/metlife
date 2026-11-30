@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 from contextlib import suppress
+from fnmatch import fnmatchcase
 from pathlib import Path
 from time import perf_counter, time_ns
 
@@ -109,10 +110,28 @@ def main() -> None:
         for f in payload["files"]
     }
     code = 0
-    for index in payload["commands"]:
-        command = profile["commands"][index]
+    quality_failure = 0
+    actions = [
+        ("command", index, profile["commands"][index]) for index in payload["commands"]
+    ]
+    for offset, command in enumerate(payload.get("diagnostics", [])):
+        if (
+            not profile.get("allow_project_commands")
+            or command["stage"] in {"setup", "install", "acceptance"}
+            or not any(
+                fnmatchcase(command["argv"][0], pattern)
+                for pattern in profile.get("allowed_executables", [])
+            )
+        ):
+            raise RuntimeError(
+                "Diagnostic command is outside the provisioned tool policy"
+            )
+        actions.append(("diagnostic", offset, command))
+    for kind, index, command in actions:
         if command["stage"] == "acceptance":
             raise RuntimeError("Acceptance commands belong to independent verification")
+        if quality_failure and command["stage"] not in {"lint", "typecheck"}:
+            break
         argv = command["argv"]
         for placeholder, value in values.items():
             argv = [arg.replace(placeholder, value) for arg in argv]
@@ -133,10 +152,10 @@ def main() -> None:
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
         print(
-            "AIAE_CODING_COMMAND="
+            ("AIAE_CODING_COMMAND=" if kind == "command" else "AIAE_CODING_DIAGNOSTIC=")
             + json.dumps(
                 {
-                    "index": index,
+                    "index" if kind == "command" else "offset": index,
                     "stage": command["stage"],
                     "exit_code": code,
                     "latency_ms": int((perf_counter() - start) * 1000),
@@ -145,6 +164,11 @@ def main() -> None:
             flush=True,
         )
         if code:
+            if command["stage"] in {"lint", "typecheck"}:
+                # Collect independent quality failures in one coding turn, keeping
+                # build/test behind the quality gate and every failure observable.
+                quality_failure = quality_failure or code
+                continue
             if command["stage"] == "test":
                 for diagnostic in test_failure_diagnostics(profile, command_started_ns):
                     print(
@@ -167,7 +191,7 @@ def main() -> None:
             flush=True,
         )
         raise SystemExit(1)
-    raise SystemExit(code)
+    raise SystemExit(quality_failure or code)
 
 
 if __name__ == "__main__":

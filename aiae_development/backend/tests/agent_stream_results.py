@@ -1,5 +1,7 @@
 """Single governed agent-stream API tests."""
 
+import hashlib
+import json
 import re
 from collections.abc import Sequence
 
@@ -49,10 +51,17 @@ class LifecycleProvider:
                     decision_checks=[],
                     coverage=[
                         dict(
-                            evidence="Fixture evidence",
+                            evidence=evidence,
                             candidate_location="fixture",
                             status="covered",
+                            candidate_quote=request.sources[-1].content,
                             explanation="Fixture covers its evidence",
+                        )
+                        for evidence in (
+                            re.findall(
+                                r"\bREQ-\d{3,}-SC-\d{2,}\b", request.messages[-1].text
+                            )
+                            or ["Fixture evidence"]
                         )
                     ],
                     findings=[],
@@ -102,6 +111,26 @@ class LifecycleProvider:
             )
         self.requests.append(request)
         result = self.results.pop(0)
+        from core.v1.services.prototype.application_revision import (
+            HtmlEdit,
+            PrototypeApplicationRevision,
+        )
+        from core.v1.services.prototype.schemas import PrototypeApplication
+
+        if request.response_schema is PrototypeApplicationRevision and isinstance(
+            result.output, PrototypeApplication
+        ):
+            old = json.loads(request.messages[-1].text.split("\n", 1)[1])["html"]
+            new = result.output.html
+            if new == old:
+                new = new.replace("</body>", "<!-- fixture revision -->\n</body>", 1)
+            return _agent_result(
+                PrototypeApplicationRevision(
+                    html_sha256=hashlib.sha256(old.encode()).hexdigest(),
+                    edits=[HtmlEdit(old_text=old, new_text=new)],
+                ),
+                "p",
+            )
         if not isinstance(result.output, ContextPackageOutput):
             return result
         match = re.search(

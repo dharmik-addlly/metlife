@@ -1,0 +1,79 @@
+[
+  {
+    "source": "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Cross_Market_Lead_Generation_Management_Questionnaire_v2.1.xlsx",
+    "source_sha256": "39ec76a68b9598bc7cb04015ede211447eb305926bfcb50a17af638260368464",
+    "output": "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Cross_Market_Lead_Generation_Management_Questionnaire_v2.2.xlsx",
+    "output_sha256": "0745c9a372138eeac30fa16b524044b6bbe8a812c63642d6390ccb4856839b99",
+    "edits": [
+      {
+        "sheet": "Must Have",
+        "cell": "A1",
+        "before": "MetLife | AIAE Lead Management Discovery | v2.1 | Must Have | 58 questions",
+        "after": "MetLife | AIAE Lead Management Discovery | v2.2 | Must Have | 58 questions"
+      },
+      {
+        "sheet": "Must Have",
+        "cell": "A5",
+        "before": "Scope: current AIAE POC delivery is simulated validation in development using approved inputs and APIs or mocks. This discovery request does not commit Bangladesh or another market to production rollout, live contact or a delivery date.",
+        "after": "Scope: current AIAE POC delivery is simulated validation in development using approved inputs and APIs or mocks. This discovery request does not commit any market to production rollout, live contact or a delivery date."
+      },
+      {
+        "sheet": "Must Have",
+        "cell": "H19",
+        "before": "Do not attach customer-level historical records or masked production extracts. Little/no history is a valid answer and does not automatically block the POC. MetLife supplies synthetic datasets; Addlly imports, maps, validates and uses them, but does not create them. Confirm whether provision is regional or market-owned; do not assume Bangladesh must create a new dataset. Existing model outputs are consumed unchanged; model training/tuning is outside current scope. Unknown required fixture details need an owner/date.",
+        "after": "Do not attach customer-level historical records or masked production extracts. Little/no history is a valid answer and does not automatically block the POC. MetLife supplies synthetic datasets; Addlly imports, maps, validates and uses them, but does not create them. Confirm whether provision is regional or market-owned; do not assume the responding market must create a new dataset. Existing model outputs are consumed unchanged; model training/tuning is outside current scope. Unknown required fixture details need an owner/date."
+      },
+      {
+        "sheet": "Good To Have",
+        "cell": "A1",
+        "before": "MetLife | AIAE Lead Management Discovery | v2.1 | Good To Have | 10 questions",
+        "after": "MetLife | AIAE Lead Management Discovery | v2.2 | Good To Have | 10 questions"
+      },
+      {
+        "sheet": "Good To Have",
+        "cell": "A5",
+        "before": "Scope: current AIAE POC delivery is simulated validation in development using approved inputs and APIs or mocks. This discovery request does not commit Bangladesh or another market to production rollout, live contact or a delivery date.",
+        "after": "Scope: current AIAE POC delivery is simulated validation in development using approved inputs and APIs or mocks. This discovery request does not commit any market to production rollout, live contact or a delivery date."
+      }
+    ],
+    "questions": {
+      "Must Have": 58,
+      "Good To Have": 10
+    }
+  },
+  {
+    "source": "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Bangladesh_Lead_Management_First_Wave_v2.1.xlsx",
+    "source_sha256": "0f76b91c6f3746e375e87423d437606fc63073ad4b004d3068ff35e437d7cc54",
+    "output": "docs\\aiae\\market-discovery\\questionnaire\\MetLife_Cross_Market_Lead_Management_First_Wave_v2.2.xlsx",
+    "output_sha256": "528036ab2cf3d90b57806cfa174fc0269c03efc9fbf8dcfa7f54f557d17f1972",
+    "edits": [
+      {
+        "sheet": "Initial Discovery",
+        "cell": "A1",
+        "before": "MetLife | AIAE Lead Management Discovery | v2.1 | Bangladesh first wave | 12 questions",
+        "after": "MetLife | AIAE Lead Management Discovery | v2.2 | Cross-market first wave | 12 questions"
+      },
+      {
+        "sheet": "Initial Discovery",
+        "cell": "A5",
+        "before": "Scope: current AIAE POC delivery is simulated validation in development using approved inputs and APIs or mocks. This discovery request does not commit Bangladesh or another market to production rollout, live contact or a delivery date.",
+        "after": "Scope: current AIAE POC delivery is simulated validation in development using approved inputs and APIs or mocks. This discovery request does not commit any market to production rollout, live contact or a delivery date."
+      },
+      {
+        "sheet": "Initial Discovery",
+        "cell": "A8",
+        "before": "Market profile and contacts (complete once): Market: Bangladesh | Coordinator: [enter] | Business/Distribution: [enter] | Digital/Marketing: [enter] | Data/IT: [enter] | Compliance/Privacy: [enter] | Analytics: [enter]",
+        "after": "Market profile and contacts (complete once): Market: [enter] | Coordinator: [enter] | Business/Distribution: [enter] | Digital/Marketing: [enter] | Data/IT: [enter] | Compliance/Privacy: [enter] | Analytics: [enter]"
+      },
+      {
+        "sheet": "Initial Discovery",
+        "cell": "F19",
+        "before": "Do not attach customer-level historical records or masked production extracts. Little/no history is a valid answer and does not automatically block the POC. MetLife supplies synthetic datasets; Addlly imports, maps, validates and uses them, but does not create them. Confirm whether provision is regional or market-owned; do not assume Bangladesh must create a new dataset. Existing model outputs are consumed unchanged; model training/tuning is outside current scope. Unknown required fixture details need an owner/date.",
+        "after": "Do not attach customer-level historical records or masked production extracts. Little/no history is a valid answer and does not automatically block the POC. MetLife supplies synthetic datasets; Addlly imports, maps, validates and uses them, but does not create them. Confirm whether provision is regional or market-owned; do not assume the responding market must create a new dataset. Existing model outputs are consumed unchanged; model training/tuning is outside current scope. Unknown required fixture details need an owner/date."
+      }
+    ],
+    "questions": {
+      "Initial Discovery": 12
+    }
+  }
+]

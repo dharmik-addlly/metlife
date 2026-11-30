@@ -6,9 +6,8 @@ from sqlalchemy import select
 
 from model.database.v1 import Approval, WorkItem, WorkItemDependency
 from tests.agent_stream_fakes import parse_sse
-from tests.agent_stream_results import LifecycleProvider, _agent_result
+from tests.agent_stream_results import LifecycleProvider
 from tests.planning_fixture import PlanningLifecycleCase
-from tests.prototype_fixture import application_output, prototype_plan
 from utils.v1.enum import LifecycleStage
 
 
@@ -58,49 +57,7 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
         self.assertEqual(
             len(edges), 3
         )  # Two requirement links and one task prerequisite.
-        early = await self.client.post(
-            f"/systems/{self.system.id}/agent-stream",
-            json={"action": "start_prototype"},
-        )
-        self.assertEqual(early.status_code, 400, early.text)
-        self.assertEqual(len(self.provider.requests), 2)
-        await self.session.refresh(self.conversation)
-        await self.session.refresh(self.system)
         await self.approve_plan(artifact_id)
-        await self.session.refresh(self.system)
-        self.assertEqual(self.system.current_stage, LifecycleStage.SOLUTION_DESIGN)
-        self.provider = LifecycleProvider(
-            [
-                _agent_result(prototype_plan(), "s"),
-                _agent_result(application_output(), "h"),
-            ]
-        )
-        response = await self.client.post(
-            f"/systems/{self.system.id}/agent-stream",
-            json={"action": "start_prototype"},
-        )
-        self.assertEqual(response.status_code, 200, response.text)
-        prototype = self._event_data(response, "prototype_completed")
-        self.assertTrue(
-            any(
-                source.category == "implementation_plan"
-                for request in self.provider.requests
-                for source in request.sources
-            )
-        )
-        for _ in range(2):
-            decided = await self.client.post(
-                f"/systems/{self.system.id}/agent-stream",
-                json={
-                    "action": "decide_prototype",
-                    "conversation_id": prototype["conversation_id"],
-                    "artifact_id": prototype["prototype_artifact_id"],
-                    "decision": "approve",
-                },
-            )
-            self.assertNotIn(
-                "workflow_failed", [n for n, _ in parse_sse(decided.text)], decided.text
-            )
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.BUILD)
 
@@ -162,7 +119,7 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
         )
         self.assertTrue(all(a.status == "pending" for a in approvals))
 
-    async def test_approved_plan_must_match_current_inputs_before_prototype(self):
+    async def test_approved_plan_must_match_current_inputs_before_build(self):
         _, artifact_id = await self.start_planning()
         await self.approve_plan(artifact_id)
         await self.add_input("entity_relationship_design")
@@ -170,7 +127,7 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
         self.provider = LifecycleProvider([])
         response = await self.client.post(
             f"/systems/{self.system.id}/agent-stream",
-            json={"action": "start_prototype"},
+            json={"action": "start_build"},
         )
         self.assertIn("workflow_failed", [n for n, _ in parse_sse(response.text)])
         self.assertEqual(self.provider.requests, [])

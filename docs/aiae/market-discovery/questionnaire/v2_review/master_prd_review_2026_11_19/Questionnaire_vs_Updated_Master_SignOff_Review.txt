@@ -1,0 +1,125 @@
+QUESTIONNAIRE ALIGNMENT REVIEW — 19 NOVEMBER 2026
+
+Conclusion
+The current v2.0 questionnaire is not fully up to date with the Master SignOff PRD dated 17 November 2026. It remains a strong market-neutral lead-management discovery questionnaire, but it is not yet a complete or scope-aligned input pack for the current simulated AIAE Engineering Platform POC. Most changes should refine existing questions and their guidance. A small number of additional input groups are needed for platform acceptance, independent handover and post-handover simulation.
+
+This was a review. Neither the questionnaire nor the Master SignOff was modified. No revised workbook or new delivery commitment was created.
+
+Evidence reviewed
+- Current local AIAE_Master_Sign_Off.html, title: V0.2, PRD review amendments 17 November 2026.
+- All 18 Product Requirements pages, printed pages 42–59, including scope/exclusions, integration, acceptance, quality and glossary.
+- Linked business-rule authority and business exclusions on pages 39–40; approval record on page 2; delivery/acceptance overview on page 5; scope index on page 242.
+- Current v2.0 Excel workbook: all 52 Must Have and 10 Good To Have questions, answer formats, guidance, respondents and response columns.
+- Git comparison against a68c8f2 (16 November repository revision) to distinguish the latest amendment from already-existing requirements. The current PRD is authoritative for this comparison; older review JSON files were not treated as current requirements.
+- This is not an exhaustive review of every BRD/Solution Architecture/Technical Design page in the 242-page master.
+
+What changed in the latest PRD amendment
+The framing moved from a Japan lead-management application to a market-agnostic AIAE Engineering Platform validated by generating a simulated regional end-to-end Lead Management Validation Output. The Japan-origin POC Dataset is an input, not a market rollout commitment or an engineering-time benchmark. Business journeys, rules and functional acceptance are BRD-owned; PRD defines supporting platform capabilities. Business UAT and Priscilla's usability/technical-output review are explicitly separate. MetLife provides synthetic data; optional India validation data needs agreement and must not affect delivery. Some other gaps below, such as required approval gates, API/mocks boundaries and handover, already existed before the latest amendment; they are current alignment gaps, not all newly introduced on 17 November.
+
+Existing alignment worth preserving
+- Market-neutral terminology and separate current-state/needed-state answers.
+- Sources, fields, identity, duplicate treatment and customer relationship handling: MH-04–MH-12.
+- Qualification, prioritisation, allocation, acceptance deadlines and sales handoffs: MH-13–MH-19, subject to the specific refinements below.
+- Lifecycle transitions, existing-customer journeys, nurture, revival and contact rules: MH-20–MH-32.
+- Privacy, access, system ownership, mapping and failure/recovery topics: MH-33–MH-42.
+- Conversion linkage, attribution, outcomes, reporting, capacity and test-readiness topics: MH-43–MH-51.
+- Ownership and controlled configuration changes: MH-02/MH-03/MH-36/MH-52.
+- Historical performance, optional richer profiles and later roadmap context can remain Good To Have. They should not become mandatory simply because the PRD has expanded platform requirements.
+
+REQUIRED ALIGNMENT CHANGES
+
+1. Fix the delivery-context and business-scope boundary
+Priority: High. Existing questions: MH-01, MH-03–MH-07, MH-16, MH-20, MH-26, MH-36, MH-49; GH-01/GH-06.
+Source: PRD-summary p44; PRD-02 p48; PRD-scope p58; BRD-owned PRD-business-scope p40.
+Gap: The workbook asks about an initial launch, live channels, optional D2C scope and coaching/role-play without stating the current POC exclusions. This is valid broader market discovery, but it can be mistaken for delivery scope. MH-07 specifically allows D2C to be in scope; the current master excludes D2C intake/routing. MH-06 treats agent-led sourcing as optional although it is included in the current POC.
+Required change: State that the current deliverable is simulated validation in development using approved inputs/APIs or mocks. Clearly separate current-market facts, committed POC requirements and future rollout requests. Record D2C, chatbot creation, campaign operation, coaching/role-play and sales win/loss diagnostics as excluded from the current delivery. Keep audience design, campaign briefs, controlled test forms, advisor briefs and source-to-sale test reporting in scope. Production communication/release/monitoring/maintenance are separate MetLife responsibilities.
+Classification: The delivery boundary is Must Have. Excluded features should be labelled excluded, not merely relabelled Good To Have. Future exploration is optional and requires a separate scope decision before delivery.
+
+2. Establish supplied dataset ownership and permitted evidence
+Priority: High. Existing questions: MH-08, MH-10, MH-40, MH-50, MH-51; GH-07.
+Source: PRD-summary p44; PRD-scope p58; PRD-glossary p59.
+Gap: MH-50 asks what synthetic/masked data is available, but does not establish that MetLife supplies the synthetic datasets and Addlly does not create them. Several questions invite masked records/historical screenshots; the updated PRD excludes production customer/lead/policy/business records and copying real customer data into fixtures.
+Required change: Ask for the MetLife dataset owner, approved dataset/version, purpose, delivery/readiness date, schema and expected-case coverage for development, testing and post-handover simulation. Distinguish source documentation from permitted runnable fixtures. Specify that masking alone does not authorise production-origin fixture use. Additional India validation data is conditional on timely availability, agreement and no delivery impact; it is not a rollout commitment.
+Classification: Must Have for agreed POC datasets and fixture readiness. Optional historical insights remain optional, within permitted evidence boundaries.
+
+3. Tighten API contracts and distinguish connected/mocked/untested paths
+Priority: High. Existing questions: MH-38–MH-42, MH-50/MH-51.
+Source: PRD-INTEGRATION p55; PRD-scope p58.
+Gap: The workbook covers system inventory, mappings, access and error handling but lacks explicit per-interface test-mode and dependency evidence. It does not state the approved-API-only boundary for external systems or distinguish mock success from real connection evidence.
+Required change: Expand the interface response table with service owner, approved endpoint/method, permitted operations, authentication/access status, request/response or batch format, errors/examples, connection authorisation and mode: connected, mocked or untested. Ask for invalid-input, missing-result, denied-access, timeout and service-error expectations. Identify the affected adapter and owner/action where contracts are incomplete. Direct external database access, unapproved operations and unrelated application-code import/maintenance remain excluded.
+Classification: Must Have for each included interface. Production credentials must not be collected.
+
+4. Preserve legacy scores and collect confidence/uncertainty rules
+Priority: High. Existing questions: MH-13–MH-15, MH-35/MH-36; GH-04/GH-05.
+Source: PRD-QUALIFICATION p50; PRD-INTEGRATION p55; PRD-RULES p39.
+Gap: MH-14 asks whether AIAE consumes or produces the result, which is too open-ended for model scores. It does not expressly preserve supplied scores or prohibit model creation/training/tuning/recalibration/hosting. Persona confidence, disputed-score review and boundary examples are not explicit.
+Required change: Distinguish unchanged supplied ML scores from configurable business priority tiers and status/next-action rules. Ask for the existing batch/live source, score meaning/permitted use, confidence threshold, missing/disputed-result handling, named reviewer and at/below/above-boundary examples. Do not imply that the prohibition on model creation prevents approved business-rule configuration.
+Classification: Must Have for required rules and supplied model interfaces. Extra enrichment/possible future signals remain Good To Have; model changes remain excluded from current scope.
+
+5. Separate business UAT, platform approval and result evidence
+Priority: High. Existing questions: MH-02, MH-03, MH-47, MH-48, MH-51/MH-52.
+Source: PRD-ACCEPTANCE p56; PRD-QUALITY p57; PRD-RULES p39.
+Gap: MH-51 collects generic cases, expected outcomes and a sign-off owner. It does not distinguish BRD business UAT from platform/usability/technical-output approval, or capture the complete agreed evidence schema.
+Required change: Collect separate business and platform criteria and reviewers. Business UAT accepts BRD test cases/functionality; Priscilla reviews usability and technical output under this Master. Do not invent a dedicated Japan reviewer. Record case/requirement ID, candidate/context/data versions, expected and actual results, Passed/Failed/Untested, evidence, reviewer, and reason/owner/next action for failed or untested checks. Ask for permitted differences and failed-case treatment. Performance targets must be agreed before pass/fail claims. Build-time benchmarking remains conditional: if agreed, define comparable scope, start/stop boundaries, human effort and excluded waiting time; the POC Dataset is not that benchmark.
+Classification: Must Have for agreed acceptance criteria/authority. Optional benchmarking is required only when selected as an acceptance measure; aspirational performance improvements remain Good To Have.
+
+6. Add post-handover simulation inputs and replay acceptance
+Priority: High. Existing questions: No dedicated question. GH-05/GH-08/GH-10 and MH-51/MH-52 cover adjacent topics only.
+Source: PRD-DELIVERY-FEATURES p47; PRD-ACCEPTANCE p56; PRD-scope p58.
+Gap: Optional optimisation questions do not collect the input/output and validation contract for the included post-handover simulation feature.
+Suggested question: "What approved, versioned simulated business outcomes and technical results will MetLife provide after handover, who decides on recommendations, and which fixtures and expected outcomes will validate approved changes?"
+Required answer: Pack owner/date/schema; tested candidate/context/dataset versions; baseline; missing/mismatched evidence handling; impact/effort/cost evaluation criteria; human decision authority; replay fixtures; expected outcomes and regression criteria.
+Classification: Must Have before building/validating this included capability. Distinguish its delivery milestone from initial validation. Additional optimisation ideas stay optional. Simulation changes the generated business application only; it does not autonomously change AIAE agents/services/models/permissions/guardrails.
+
+7. Add independent handover and receiving-team readiness
+Priority: High. Existing questions: MH-42, MH-48–MH-52 partially cover prerequisites.
+Source: PRD-DELIVERY-FEATURES p47; PRD-platform-scope p53; PRD-QUALITY p57.
+Gap: There is no explicit collection of the receiving team's needs and acceptance tasks for independent operation.
+Suggested question: "Who will receive and operate the AIAE platform and Validation Output, what package and access must they receive, and how will they demonstrate operation, approved change and recovery without vendor-only access?"
+Required answer: Receiving team/owner; versioned code/configuration; setup/operating guidance; results/limitations; knowledge-transfer needs; access/environment dependencies; configure/build/start/stop/test/change/recover tasks; approver and readiness date.
+Classification: Must Have for handover acceptance. Clarify that enterprise architecture, SSO/Entra integration, CAF/network/pipeline provisioning and formal enterprise administration are MetLife-owned. Ask for those prerequisites and owners, without promising that AIAE supplies those enterprise features.
+
+8. Retain answer provenance, approved BRD baseline and context ownership
+Priority: High. Existing questions: MH-01–MH-03, MH-20, MH-37, MH-51/MH-52; workbook structure.
+Source: PRD-01 p45; PRD-summary p44; PRD-RULES p39.
+Gap: The actual current workbook has ten columns and no Source / Traceability column or source-legend rows. The earlier generated audit files still contain traceability, but that information is absent from the stakeholder workbook. Suggested Respondent identifies a role, not the actual answer owner. MH-03 asks impact/treatment but not explicit fact/assumption distinction or gap priority against an approved BRD version.
+Required change: Record the approved BRD version/owner and each answer's source, actual owner, unknowns and requirement linkage. This can be a compact response format or an internal linked review register; it need not add many market-facing columns. Record gap impact, priority, treatment/hold and owner. Ask who approves the versioned context package and project/workflow boundaries. Do not rebuild from the old generator without preserving the user's current workbook layout.
+Classification: Must Have provenance and baseline inputs. Demonstrating that two questionnaire versions reopen and that context/projects remain isolated belongs in AIAE's acceptance checklist, not an extra market question asking stakeholders to design internal versioning.
+
+9. Protect mandatory gates and make escalation explicit
+Priority: High. Existing questions: MH-36, MH-37, MH-51/MH-52.
+Source: PRD-BUILD-FEATURES p46; PRD-RULES p39; PRD-01 p45.
+Gap: MH-36 permits "Add or remove gates with reasons" without distinguishing mandatory from optional gates. Named deputies/evidence are already captured, but the required/optional setting and trigger/escalation are not explicit per gate.
+Required change: Ask for gate trigger, named approver/deputy, required/optional setting, evidence, escalation and blocked-action behaviour. State that only optional gates may be disabled; missing mandatory approval blocks the affected action. Agreed rule/gate changes require their authorised review and version, not an explanatory comment alone.
+Classification: Must Have. Preserve existing human-control questions and add the missing controls rather than duplicating them.
+
+10. Make the included capture/intent/content inputs actionable
+Priority: Medium-high. Existing questions: MH-05, MH-08/MH-09, MH-13, MH-28/MH-30, MH-51.
+Source: PRD-02 p48; PRD-BUILD-FEATURES p46.
+Gap: Existing questions mention capture points, required fields, content approval and engagement signals, but do not explicitly collect campaign-brief inputs, enquiry-specific test-form behaviour, intent before/after lead creation or content review counterexamples.
+Required change: Expand existing response tables to collect audience rules and approved examples; campaign objective/audience/product/expected response; enquiry type to controlled test-form fields/validation/mock submission; permitted pre-lead and post-lead intent signals with expected results; product facts/claims/brand rules and positive/negative compliance examples. Include required screens/user tasks where needed for prototype/usability acceptance.
+Classification: Must Have for these included capabilities. Do not treat basic intent/persona behaviour or required audience/brief fields as optional enrichment. Extra customer attributes beyond agreed behaviour remain Good To Have.
+
+11. Tighten agent routing, delayed-application and contact-time examples
+Priority: Medium. Existing questions: MH-06, MH-17–MH-19, MH-22/MH-25, MH-45/MH-46, MH-51.
+Source: PRD-03 p49; PRD-04 p51; PRD-06 p52; PRD-RULES p39.
+Gap: Broad ownership/routing and sales-progress coverage exists, but specific acceptance inputs are not guaranteed by the answer formats.
+Required change: Explicitly collect the return-to-sharing-agent rule and consent continuity; advisor skills alongside location/language/capacity; named deadline escalation; first-contact clock/target/test events; uncertain identity review; delayed application/KYC/underwriting statuses and expected follow-up recommendations; transition reasons and revival priorities. Record approved handoff/talking-point examples without introducing excluded coaching simulations.
+Classification: Must Have refinements of existing questions. There is no need for a new question for every listed PRD feature.
+
+12. Distinguish test/business metrics and align operational/privacy scope
+Priority: Medium. Existing questions: MH-30, MH-33/MH-34, MH-37, MH-43–MH-49; GH-09/GH-10.
+Source: PRD-06 p52; PRD-QUALITY p57; PRD-scope p58; PRD-DELIVERY-FEATURES p47.
+Gap: The workbook's metrics and operational questions are suitable for a general platform rollout but do not expressly distinguish supplied/mock sales, simulated contact/nurture outcomes and POC test-run counts, or development responsibilities from production services.
+Required change: Specify event origin/mode, dataset/candidate version and reconciliation rules for required reports. Keep test execution counts separate from business-outcome metrics. Scope support/recovery/performance questions to the POC and independent handover; production service requirements remain future context. Extend cross-region authorisation questions to project data, memory, indexes, logs, telemetry and backups where relevant, and explicitly capture project access boundaries. Preserve the distinction between needed source-to-sale reporting and excluded diagnostic win/loss analysis.
+Classification: Must Have for current reporting, isolation and delivery prerequisites. Historical business performance and extra analytics remain optional.
+
+ADDITIONAL WORKBOOK OBSERVATIONS
+- Exactly two sheets remain, with 52 and 10 questions. Question wording/answer guidance is substantially the same as the earlier v2.0 build; the source column and two introductory rows have been removed.
+- Header row is now row 4 and filters are A4:J56 / A4:J14. Freeze panes are D44 (Must Have) and D20 (Good To Have), rather than immediately below the header. If revising the workbook, reset to D5 to freeze rows 1–4 and columns A–C. This is a usability issue separate from PRD coverage.
+- A questionnaire answer is not itself a platform test result or formal sign-off. The Master's approval table still says "Not recorded" for each document part. The updated PRD is a review draft; its existence does not establish completed approval or implementation.
+
+RECOMMENDED UPDATE APPROACH
+Keep the two-sheet, market-neutral design. Introduce a clear current-delivery scope note and refine the affected Must Have questions. Add distinct input groups for post-handover simulation and independent handover; split business UAT and platform acceptance if one response table would be too broad. Preserve optional historical/optimisation questions, with explicit current exclusions. Keep PRD engineering implementation tests in an AIAE validation checklist; only ask markets for their required inputs, owners, rules, examples and approval decisions. Maintain question/source mapping internally if the stakeholder-facing workbook should remain at ten columns.
+
+No new count is proposed before those refinements are consolidated. The finding is "requires targeted revision", not "replace the questionnaire".

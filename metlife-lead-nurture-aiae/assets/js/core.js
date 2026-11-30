@@ -485,7 +485,16 @@
     return version;
   }
   // The terminology release changes seed labels, while existing project records stay intact.
-  function compatibleSeed(snapshot) { return snapshot.seedVersion === currentSeedVersion() || ['2026-10-05-india1.55hwaj','2026-10-05-india1.1kdcynl'].indexOf(snapshot.seedVersion) !== -1; }
+  function compatibleSeed(snapshot) { return snapshot.seedVersion === currentSeedVersion() || ['2026-10-05-india1.55hwaj','2026-10-05-india1.1kdcynl','2026-10-05-india1.1h3kyvz','2026-10-05-india1.138igeo'].indexOf(snapshot.seedVersion) !== -1; }
+  function refreshProjectNames(snapshot) {
+    var records = Object.keys(snapshot.systems).map(function (id) { return snapshot.systems[id]; });
+    if (snapshot.session && snapshot.session.wizard) records.push(snapshot.session.wizard);
+    records.forEach(function (record) {
+      if (record.market !== 'JP') return;
+      if (['Japan Newsletter Subscriber Lead Management with Consultation Handoff', 'Japan Newsletter Subscriber Nurture with Consultation Handoff', 'Japan Newsletter Subscriber Lead Management'].indexOf(record.name) !== -1) record.name = 'Japan Lead Management System';
+      if (record.name === 'Japan Lead Management System' && 'shortName' in record) record.shortName = record.name;
+    });
+  }
   function defaultUserId() {
     var ids = Object.keys(R.people);
     for (var i = 0; i < ids.length; i++) if (R.people[ids[i]].demoUser) return ids[i];
@@ -497,7 +506,7 @@
   }
   function freshSession() {
     return {
-      signedIn: false, userId: defaultUserId(), workspaceId: defaultWorkspaceId(), rememberWorkspace: false,
+      signedIn: false, signedOut: false, userId: defaultUserId(), workspaceId: defaultWorkspaceId(), rememberWorkspace: false,
       firstRun: { welcome: true, coach: {} }, lastVisited: null, lastSeenAt: null, seenAt: null,
       prefs: { sidebarCollapsed: false }, tour: { active: false, index: 0, track: 'full' }, flash: null
     };
@@ -571,6 +580,8 @@
        * at load time); boot will build the real one. */
       if (bootStarted && AIAE.model) persist();
     }
+    refreshProjectNames(state);
+    if (AIAE.japanReference) AIAE.japanReference.migrateState(state);
     if(bootStarted&&AIAE.model)Object.keys(state.systems).forEach(function(id){AIAE.model.refreshGates(state.systems[id]);});
     return state;
   }
@@ -595,6 +606,7 @@
     try { result = typeof fn === 'function' ? fn(state) : undefined; }
     finally { commitDepth -= 1; if (originalSystems) state.systems = originalSystems; }
     if (commitDepth > 0) return result;        // nested commit: the outer one persists
+    refreshProjectNames(state);
     afterCommitHooks.forEach(function (h) {
       try { h(state, label); } catch (e) { console.error('AIAE: after-commit hook failed', e); }
     });
@@ -817,7 +829,7 @@
       || (currentPageKey==='interactive-prototype'&&name==='wf-prototype-approve')
       || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen'].indexOf(name)!==-1)
       || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-understanding-request','ctx-understanding-approve'].indexOf(name)!==-1);
-    var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
+    var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'delivery-result-detail', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
     if (AIAE.preview && !sampleInteraction && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
       if (AIAE.ui) AIAE.ui.toast({ tone: 'info', text: 'Use Next to follow this workflow, or select a page from the lifecycle.' });
       return false;
@@ -964,7 +976,7 @@
       return undefined;
     },
     'sign-out': function () {
-      commit('Sign out', function (st) { st.session.signedIn = false; if (st.session.tour) st.session.tour.active = false; });
+      commit('Sign out', function (st) { st.session.signedIn = false; st.session.signedOut = true; if (st.session.tour) st.session.tour.active = false; });
       go('index', { view: 'sign-in' });
     },
     'start-job': function (ctx, el) { var d = el.dataset || {}; var id = d.sys || (ctx.sys && ctx.sys.id); if (id && d.job && AIAE.jobs) AIAE.jobs.start(id, d.job); },
@@ -1183,15 +1195,18 @@
   /* Applies the demo params to the loaded state (also used by dev/tests.html). */
   function applyParams(p) {
     var s = state.session;
-    if (p.u === '1') s.signedIn = true;
+    if (p.u === '1') { s.signedIn = true; s.signedOut = false; }
     // A URL target takes precedence; otherwise retain a valid saved workspace.
     var linkedSystem = p.sys && (state.systems[p.sys] || R.systemSeeds[p.sys]);
+    // Direct links use the selected local prototype account; explicit sign-out stays signed out.
+    if (AIAE.prototypeApprovalsOpen && linkedSystem && AIAE.person(s.userId) && !s.signedOut) s.signedIn = true;
     if (linkedSystem && R.workspaces[linkedSystem.workspaceId]) s.workspaceId = linkedSystem.workspaceId;
     else if (p.ws && R.workspaces[p.ws]) s.workspaceId = p.ws;
     else if (!R.workspaces[s.workspaceId]) s.workspaceId = defaultWorkspaceId();
     if (p.firstrun === '1') { s.firstRun = { welcome: true, coach: {} }; s.lastVisited = null; s.lastSeenAt = null; }
     if (p.returning === '1') {
       s.signedIn = true;
+      s.signedOut = false;
       s.firstRun = { welcome: false, coach: coachAllSeen() };
       if (!s.lastVisited) s.lastVisited = guessLastVisited();
       if (!s.lastSeenAt) s.lastSeenAt = Date.now() - 20 * 3600e3;
@@ -1203,6 +1218,7 @@
       else if (AIAE.model && typeof AIAE.model.fastForward === 'function') {
         AIAE.model.fastForward(target, p.at, { silent: true, phase: p.phase });
         s.signedIn = true;
+        s.signedOut = false;
       }
     }
     persist();

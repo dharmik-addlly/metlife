@@ -33,6 +33,12 @@ was executed or passed.
   scenario at least once, including state changes, retry, resume, rejection, and
   recovery when applicable. Each scenario ID must belong to a listed requirement ID,
   and the case category must match the behavior being verified.
+- Preserve boundaries between independent fixtures. A business clock that the
+  requirements explicitly isolate from session authentication cannot expire a login
+  token. Define a separate valid authentication-time fixture or real elapsed-time
+  check for expiry, with a successful active-session control first. Do not turn an
+  unknown configuration value into a new unrequested feature or policy. Local test
+  fixtures explicitly authorized by the source remain usable as local fixtures.
 - State concrete preconditions, test data or input state, ordered actions, validation
   points, and one observable expected result. Mark critical consent, permission,
   safety, data-boundary, and recovery cases mandatory.

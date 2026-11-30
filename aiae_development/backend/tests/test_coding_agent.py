@@ -7,12 +7,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock
 
 from config.v1.build_config import BuildConfig
-from core.v1.services.build.coding_agent import code_with_tools
+from core.v1.services.build.coding_agent import code_with_tools, continue_coding
 from core.v1.services.build.coding_contracts import CodingTurn, SourceRead, SourceSearch
 from core.v1.services.build.coding_tools import read_source, search_source, tool_context
 from core.v1.services.build.editing import FileEdit, ProjectRepair
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.validation import files_hash
+from model.api.v1.build_runtime import RuntimeCommand
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.build_fixture import build_evidence
 from tests.native_build_fixture import native_profile
@@ -23,7 +24,7 @@ from utils.v1.errors import ConflictError
 class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
     def test_large_tool_context_is_explicitly_cropped_without_losing_status(self):
         data = {
-            "reads": [{"text": "x" * 18000, "truncated": False} for _ in range(6)],
+            "reads": [{"text": "x" * 18000, "truncated": False} for _ in range(12)],
             "searches": [
                 {
                     "matches": [{"text": "s" * 800} for _ in range(40)],
@@ -63,16 +64,19 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             decision="continue", rationale="Observe and implement scope", **values
         )
 
-    def result(self, value, indices, timeout):
+    def result(self, value, indices, timeout, *, diagnostics=None):
         return {
             "source_sha256": files_hash(value.files),
             "exit_code": 0,
             "timed_out": False,
             "commands": [{"index": i, "exit_code": 0} for i in indices],
+            "diagnostics": [
+                {"offset": i, "exit_code": 0} for i, _ in enumerate(diagnostics or [])
+            ],
             "output": "actual command fixture",
         }
 
-    async def run_agent(self, turns, source=None, **kwargs):
+    async def run_agent(self, turns, source=None, normalize=None, **kwargs):
         provider = LifecycleProvider([_agent_result(turn, "tool") for turn in turns])
         workspace = AsyncMock()
         workspace.execute.side_effect = self.result
@@ -86,7 +90,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 workspace,
                 BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=6),
                 self.journal,
-                AsyncMock(side_effect=lambda value: value),
+                normalize or AsyncMock(side_effect=lambda value: value),
                 AsyncMock(),
                 lambda value, observation: self.commits.append((value, observation)),
                 allowed_tasks={"TASK-001": {"REQ-001"}},
@@ -95,6 +99,35 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             self.saved = json.loads(self.journal.read_text())
         return value, provider, workspace
+
+    async def test_reads_and_searches_describe_the_normalized_checked_source(self):
+        self.source.files[0].content = "x=1\n"
+        formatted = self.source.model_copy(
+            update={
+                "files": [
+                    self.source.files[0].model_copy(update={"content": "x = 1\n"}),
+                    *self.source.files[1:],
+                ],
+            }
+        )
+        result, _, _ = await self.run_agent(
+            [
+                CodingTurn(
+                    decision="finish",
+                    rationale="Inspect and check current bytes",
+                    reads=[SourceRead(path="app.py")],
+                    searches=[SourceSearch(text="x = 1", paths=["app.py"])],
+                    commands=self.indices,
+                ),
+            ],
+            normalize=AsyncMock(return_value=formatted),
+        )
+        observation = json.loads(self.saved["observations"][0]["observations_json"])
+        self.assertIn("x = 1", observation["reads"][0]["text"])
+        self.assertEqual(observation["searches"][0]["matches"][0]["text"], "x = 1")
+        self.assertEqual(
+            observation["execution"]["source_sha256"], files_hash(result.files)
+        )
 
     async def test_retry_has_a_new_bounded_turn_budget_and_retains_journal(self):
         settings = BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=2)
@@ -143,6 +176,132 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             saved = json.loads(journal.read_text())
             self.assertEqual(len(saved["observations"]), 3)
             self.assertEqual(saved["observations"][-1]["sequence"], 2)
+
+    async def test_progressing_task_continues_from_journal_automatically(self):
+        settings = BuildConfig(
+            _env_file=None, AIAE_BUILD_AGENT_TURNS=2, AIAE_BUILD_AGENT_WINDOWS=2
+        )
+        turns = [
+            self.turn(reads=[SourceRead(path=self.source.files[0].path, start_line=n)])
+            for n in (1, 2)
+        ] + [
+            CodingTurn(
+                decision="finish",
+                rationale="Developer checks pass",
+                commands=self.indices,
+            )
+        ]
+        provider = LifecycleProvider([_agent_result(turn, "tool") for turn in turns])
+        workspace = AsyncMock()
+        workspace.execute.side_effect = self.result
+        with TemporaryDirectory() as directory:
+            journal = Path(directory) / "journal.json"
+            continued = []
+
+            async def run():
+                return await code_with_tools(
+                    provider,
+                    self.request,
+                    self.source,
+                    self.profile,
+                    workspace,
+                    settings,
+                    journal,
+                    AsyncMock(side_effect=lambda value: value),
+                    AsyncMock(),
+                    lambda value, observation: None,
+                    allowed_tasks={"TASK-001": {"REQ-001"}},
+                    protected_paths=frozenset(),
+                )
+
+            result = await continue_coding(run, journal, settings, continued.append)
+            self.assertEqual(result, self.source)
+            self.assertEqual(continued, [2])
+            self.assertEqual(len(json.loads(journal.read_text())["observations"]), 3)
+
+    async def test_window_without_saved_progress_does_not_retry(self):
+        settings = BuildConfig(_env_file=None, AIAE_BUILD_AGENT_WINDOWS=3)
+        run = AsyncMock(side_effect=TimeoutError)
+        with TemporaryDirectory() as directory, self.assertRaises(TimeoutError):
+            await continue_coding(
+                run, Path(directory) / "journal.json", settings, lambda _: None
+            )
+        self.assertEqual(run.await_count, 1)
+
+    async def test_total_turn_ceiling_survives_a_new_request(self):
+        settings = BuildConfig(
+            _env_file=None, AIAE_BUILD_AGENT_TURNS=2, AIAE_BUILD_AGENT_WINDOWS=2
+        )
+        provider = LifecycleProvider(
+            [
+                _agent_result(
+                    self.turn(
+                        reads=[
+                            SourceRead(
+                                path=self.source.files[0].path, start_line=number
+                            )
+                        ]
+                    ),
+                    "tool",
+                )
+                for number in range(1, 5)
+            ]
+        )
+        workspace = AsyncMock()
+        with TemporaryDirectory() as directory:
+            journal = Path(directory) / "journal.json"
+
+            async def run():
+                return await code_with_tools(
+                    provider,
+                    self.request,
+                    self.source,
+                    self.profile,
+                    workspace,
+                    settings,
+                    journal,
+                    AsyncMock(side_effect=lambda value: value),
+                    AsyncMock(),
+                    lambda value, observation: None,
+                    allowed_tasks={"TASK-001": {"REQ-001"}},
+                    protected_paths=frozenset(),
+                )
+
+            with self.assertRaisesRegex(ConflictError, "budget exhausted"):
+                await continue_coding(run, journal, settings, lambda _: None)
+            self.assertEqual(len(provider.requests), 4)
+            with self.assertRaisesRegex(ConflictError, "budget exhausted"):
+                await continue_coding(run, journal, settings, lambda _: None)
+            self.assertEqual(len(provider.requests), 4)
+
+    async def test_blind_replacement_is_rejected_before_checks_or_source_changes(self):
+        old = self.source.files[0]
+        blind = self.turn(
+            patch=ProjectRepair(
+                replace_files=[old.model_copy(update={"content": "lost behavior"})]
+            ),
+            commands=self.indices,
+        )
+        inspected = self.turn(reads=[SourceRead(path=old.path)])
+        anchored = self.turn(
+            patch=ProjectRepair(
+                edits=[
+                    FileEdit(
+                        path=old.path,
+                        old_text=old.content,
+                        new_text=old.content + "\n# inspected change\n",
+                    )
+                ]
+            ),
+            commands=self.indices,
+        ).model_copy(update={"decision": "finish"})
+        value, _, workspace = await self.run_agent([blind, inspected, anchored])
+        first = self.saved["observations"][0]
+        self.assertEqual(first["source_sha256"], files_hash(self.source.files))
+        self.assertIn("anchored edits", first["observations_json"])
+        self.assertNotIn("lost behavior", value.files[0].content)
+        self.assertIn("# inspected change", value.files[0].content)
+        self.assertEqual(workspace.execute.await_count, 1)
 
     async def test_read_search_patch_and_check_share_the_current_source(self):
         path = self.source.files[0].path
@@ -227,6 +386,30 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             self.saved["observations"][0]["rationale"], "Observe and implement scope"
         )
 
+    async def test_diagnostics_cannot_replace_required_developer_checks(self):
+        self.profile.allow_project_commands = True
+        self.profile.allowed_executables = ["python3"]
+        diagnostic = RuntimeCommand(stage="test", argv=["python3", "-V"])
+        _, provider, workspace = await self.run_agent(
+            [
+                self.turn(diagnostics=[diagnostic]).model_copy(
+                    update={"decision": "finish"}
+                ),
+                self.turn(commands=self.indices).model_copy(
+                    update={"decision": "finish"}
+                ),
+            ]
+        )
+        self.assertEqual(workspace.execute.await_count, 2)
+        self.assertEqual(
+            workspace.execute.await_args_list[0].kwargs["diagnostics"],
+            [diagnostic],
+        )
+        first = json.loads(self.saved["observations"][0]["observations_json"])
+        self.assertIn("Missing command indices", first["tool_error"])
+        self.assertEqual(first["execution"]["diagnostics"][0]["exit_code"], 0)
+        self.assertEqual(len(provider.requests), 2)
+
     async def test_protected_asset_cannot_be_patched(self):
         self.source.files.append(
             self.source.files[0].model_copy(
@@ -254,6 +437,42 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_repeated_empty_actions_stop_without_spending_the_full_budget(self):
         with self.assertRaisesRegex(ConflictError, "without progress"):
             await self.run_agent([self.turn(), self.turn(), self.turn()])
+
+    async def test_unchanged_inspection_streak_limits_more_reads(self):
+        turns = [
+            self.turn(reads=[SourceRead(path=self.source.files[0].path, start_line=n)])
+            for n in range(1, 14)
+        ] + [self.turn(commands=self.indices).model_copy(update={"decision": "finish"})]
+        provider = LifecycleProvider([_agent_result(turn, "tool") for turn in turns])
+        workspace = AsyncMock()
+        workspace.execute.side_effect = self.result
+        with TemporaryDirectory() as directory:
+            journal = Path(directory) / "journal.json"
+            result = await code_with_tools(
+                provider,
+                self.request,
+                self.source,
+                self.profile,
+                workspace,
+                BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=15),
+                journal,
+                AsyncMock(side_effect=lambda value: value),
+                AsyncMock(),
+                lambda value, observation: None,
+                allowed_tasks={"TASK-001": {"REQ-001"}},
+                protected_paths=frozenset(),
+            )
+            observations = json.loads(journal.read_text())["observations"]
+        self.assertEqual(result, self.source)
+        self.assertIn(
+            "inspection_guidance",
+            json.loads(provider.requests[6].messages[-1].text),
+        )
+        self.assertIn(
+            "Repeated inspection",
+            json.loads(observations[12]["observations_json"])["tool_error"],
+        )
+        self.assertEqual(workspace.execute.await_count, 1)
 
     async def test_repeated_failed_checks_stop_despite_changing_log_timestamps(self):
         count = 0

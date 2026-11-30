@@ -55,6 +55,12 @@ including the reason when target_entities is empty. This is required output meta
 
 - Produce exactly one assessment per approved requirement. A referenced mapping must
   list the same requirement ID.
+- `data_dependency=none` means the requirement neither consumes nor changes an
+  operational data contract. Reusing another feature's source is still a data
+  dependency. Account access, authorization against stored session state, a UI that
+  reads or edits records, and an output assembled from stored fields must cite the
+  relevant mappings even when they introduce no new source or table. Judge the
+  actual requirement; these are examples, not a fixed project template.
 - `fully_feasible`: required data has confirmed mappings and verified, accessible
   sources. Require samples only when sample-dependent semantics, quality or behavior
   need them; a verified interface/schema can suffice when samples are not applicable.
@@ -64,7 +70,8 @@ including the reason when target_entities is empty. This is required output meta
   also eligible: feasibility means the specified work can be built, not that the future
   store already exists. Preserve missing existence in the catalog and include creation
   in implementation work. Do not report existing-source access/sample blockers for
-  these contracts. For requirements without data dependencies, use data_dependency=none and a concrete
+  these contracts. For requirements without any operational data dependency, use
+  data_dependency=none and a concrete
   data_dependency_rationale; they may be fully_feasible with mapping_ids=[]. Use
   data_dependency=unknown for unresolved dependencies and required otherwise.
   Do not invent inputs or tables. When no target entities are needed, return

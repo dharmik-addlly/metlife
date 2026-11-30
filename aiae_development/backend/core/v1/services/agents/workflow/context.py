@@ -35,12 +35,21 @@ from model.api.v1.data_design import (
     ReviseDataDesignAction,
     StartDataDesignAction,
 )
+from model.api.v1.delivery_stage import (
+    ReviseArchitectureAction,
+    ReviseSyntheticDataAction,
+    ReviseUnderstandingAction,
+    StartArchitectureAction,
+    StartFinalTestsAction,
+    StartSyntheticDataAction,
+)
 from model.api.v1.planning import RevisePlanningAction, StartPlanningAction
 from model.api.v1.prototype import RevisePrototypeAction, StartPrototypeAction
 from model.api.v1.requirements import (
     ReviseRequirementsAction,
     ReviseTestCasesAction,
     StartRequirementsAction,
+    StartTestCasesAction,
 )
 from utils.v1.enum import LifecycleStage
 
@@ -71,6 +80,8 @@ class ContextInvocation:
             )
         if isinstance(payload, ChatAction):
             stage_key = payload.stage_key
+        elif isinstance(payload, StartTestCasesAction):
+            stage_key = LifecycleStage.TEST_CASES
         elif isinstance(payload, StartRequirementsAction):
             stage_key = LifecycleStage.REQUIREMENTS
         elif isinstance(payload, StartDataDesignAction):
@@ -79,8 +90,14 @@ class ContextInvocation:
             stage_key = LifecycleStage.BUILD
         elif isinstance(payload, StartPlanningAction):
             stage_key = LifecycleStage.PLANNING
-        elif isinstance(payload, StartPrototypeAction):
+        elif isinstance(payload, StartFinalTestsAction):
+            stage_key = LifecycleStage.TEST
+        elif isinstance(payload, StartArchitectureAction):
             stage_key = LifecycleStage.SOLUTION_DESIGN
+        elif isinstance(payload, StartSyntheticDataAction):
+            stage_key = LifecycleStage.SYNTHETIC_DATA
+        elif isinstance(payload, StartPrototypeAction):
+            stage_key = LifecycleStage.INTERACTIVE_PROTOTYPE
         else:
             stage_key = LifecycleStage.CONTEXT
         view_key = (
@@ -91,8 +108,12 @@ class ContextInvocation:
                     ChatAction,
                     StartContextAction,
                     StartRequirementsAction,
+                    StartTestCasesAction,
                     StartDataDesignAction,
                     StartPrototypeAction,
+                    StartArchitectureAction,
+                    StartFinalTestsAction,
+                    StartSyntheticDataAction,
                     StartPlanningAction,
                     StartBuildAction,
                 ),
@@ -118,7 +139,7 @@ class ContextInvocation:
         principal: CurrentPrincipal,
         system_id: UUID,
         conversation_id: UUID,
-        provider: AIProvider,
+        provider: AIProvider | None,
         storage: ArtifactStorage,
         correlation_id: UUID,
         artifact_ids: list[UUID] | None = None,
@@ -165,6 +186,8 @@ class ContextInvocation:
             return "lifecycle", payload.artifact_ids
         if isinstance(payload, ReviseContextPackageAction):
             return "revision", payload.artifact_ids
+        if isinstance(payload, StartTestCasesAction):
+            return "test_cases", None
         if isinstance(payload, StartRequirementsAction):
             return "requirements", None
         if isinstance(payload, StartBuildAction):
@@ -175,6 +198,18 @@ class ContextInvocation:
             return "planning", None
         if isinstance(payload, RevisePlanningAction):
             return "planning_revision", None
+        if isinstance(payload, StartFinalTestsAction):
+            return "final_tests", None
+        if isinstance(payload, ReviseUnderstandingAction):
+            return "understanding_revision", None
+        for cls, operation in (
+            (StartArchitectureAction, "architecture"),
+            (ReviseArchitectureAction, "architecture_revision"),
+            (StartSyntheticDataAction, "synthetic_data"),
+            (ReviseSyntheticDataAction, "synthetic_data_revision"),
+        ):
+            if isinstance(payload, cls):
+                return operation, None
         if isinstance(payload, StartPrototypeAction):
             return "prototype", None
         if isinstance(payload, RevisePrototypeAction):

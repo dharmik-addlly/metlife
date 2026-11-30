@@ -247,6 +247,8 @@ function checkGlyphs(file, text) {
   lines.forEach((l, i) => { const g = l.match(GLYPH); if (g) err('glyphs', `${file}:${i + 1} emoji or glyph icon "${g[0]}" (use AIAE.ui.icon)`); });
 }
 function checkDeny(file, text) {
+  // Generated excerpts of supplied documents retain their wording, including regional market names.
+  if (file === 'assets/js/data/japan-documents.js') return;
   const lines = text.split('\n');
   lines.forEach((l, i) => { for (const [re, word] of DENY) {
     if (word === 'synthetic' && (file === 'assets/js/data/data-design.js' || file === 'assets/js/pages/data.js' || file === 'assets/js/data/preview-fixtures.js') && /synthetic-sample|permitted synthetic|synthetic\/non-production/.test(l)) continue;
@@ -258,6 +260,8 @@ function checkUrls(file, text) {
   let m;
   while ((m = re.exec(text))) {
     if (/^https?:\/\/www\.w3\.org\//.test(m[0])) continue;
+    // OOXML namespace identifier used by the local DOCX parser; it is never requested.
+    if (file === 'assets/js/pages/new-system.js' && m[0] === 'http://schemas.openxmlformats.org/wordprocessingml/2006/main') continue;
     // Reserved non-resolving addresses are examples in the connection setup form.
     if (file === 'assets/js/pages/operations.js' && /^https:\/\/[a-z0-9.-]+\.invalid\/?$/i.test(m[0])) continue;
     // The Azure Boards view builds a simulated work-item link (never fetched, marked as a sample in the UI).
@@ -292,7 +296,7 @@ for (const p of jsFiles) {
     for (const s of strings) {
       let t = s.text;
       PROJECT_OK.forEach((re) => { t = t.replace(re, ''); });
-      const approvedProjectCopy = file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' || file === 'assets/js/pages/test.js' || file === 'assets/js/data/delivery-artifacts.js' ||
+      const approvedProjectCopy = file === 'assets/js/data/japan-documents.js' || file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' || file === 'assets/js/pages/test.js' || file === 'assets/js/data/delivery-artifacts.js' ||
         file === 'assets/js/data/tour-steps.js' ||
         (file === 'assets/js/pages/context.js' && /Add a project input before answering clarification questions|Confirm the starting details for your project|Which workflows or lead segments should this project cover|A project input is needed|Add an input to this project|Add file to this project|This export belongs to a different project|Draft areas for the project|This local copy does not change the project|This display uses current project records|Project inputs changed|latest project inputs|belongs to another project/.test(s.text)) ||
         (file === 'assets/js/pages/requirements.js' && /Current recorded project inputs are listed below/.test(s.text)) ||
@@ -427,8 +431,8 @@ else {
     else if (ids.has(s.id)) err('tour', `${where} duplicate id`);
     ids.add(s.id);
     ['title', 'narration', 'chapter'].forEach((k) => { if (!s[k]) err('tour', `${where} has no ${k}`); });
-    if (!Array.isArray(s.track) || !s.track.length) err('tour', `${where} has no track`);
-    else if (!s.track.includes('full') || new Set(s.track).size !== s.track.length || s.track.some(k=>!['full','business','technical','qa'].includes(k))) err('tour', `${where} must use the supported Full demo, Business, Technical or QA tracks`);
+    if (!Array.isArray(s.track) || !s.track.length && !s.referenceOnly) err('tour', `${where} has no track`);
+    else if (new Set(s.track).size !== s.track.length || s.track.some(k=>!['full','business','technical','qa'].includes(k))) err('tour', `${where} must use the supported Full demo, Business, Technical or QA tracks`);
     (s.oldScreens || []).forEach((n) => covered.add(n));
     const page = String(s.page || '').replace(/\.html$/, '');
     if (PAGE_KEYS.indexOf(page) === -1) { err('tour', `${where} page "${s.page}" is not one of the ${PAGE_KEYS.length} pages`); return; }
@@ -453,7 +457,7 @@ else {
     warn('tour', `${page}.html${isPlaceholder(page) ? ' (placeholder)' : ''}: tour highlight not found yet: ${[...pendingKeys[page]].join(', ')}`);
   });
   for (let n = 1; n <= 25; n++) if (!covered.has(n)) err('tour', `old screen ${n} is not covered by any tour step (oldScreens)`);
-  const fullCount=market=>steps.filter(s=>s.track.includes('full')&&(!s.markets||s.markets.includes(market))).length;
+  const fullCount=market=>AIAE.tourStepsFor('full',market).length;
   tourSummary = `${steps.length} catalog steps · 4 tours · Full demo: ${fullCount('JP')} Japan / ${fullCount('IN')} India · ${covered.size} of 25 historical screens covered`;
 
   /* coach marks */

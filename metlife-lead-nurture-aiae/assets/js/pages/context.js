@@ -294,8 +294,8 @@
       return p.market === ctx.sys.market || (p.roles && p.roles[ctx.sys.workspaceId]);
     });
   }
-  function currentClarificationText(q) { return q.id === 'clarify-workflows' ? 'Which workflows or lead segments should this project cover?' : q.text; }
-  function currentClarificationWhy(q) { return q.id === 'clarify-goal' ? 'AIAE traces requirements and expected business outcomes to this goal.' : q.why; }
+  function currentClarificationText(q) { return q.text; }
+  function currentClarificationWhy(q) { return q.why; }
   function clarificationResponse(q, readOnly) {
     var name = 'clarify-' + q.id, draft = !readOnly && (q.additional?page.additionalDraft:page.clarifyDraft);
     var storedSkip=q.status==='skipped'||q.status==='answered'&&K().isMissingAnswer(q.answerLabel||q.answer);
@@ -313,10 +313,11 @@
       <fieldset class="p-context-clarification__body" aria-labelledby="${name}-question"${raw(readOnly ? ' disabled' : '')}>
         <div class="p-context-clarification__title"><h3 id="${name}-question">${currentClarificationText(q)}</h3></div>
         <p>${currentClarificationWhy(q)}</p>
+        ${q.cites && q.cites.length ? h`<details class="p-context-clarification__sources"><summary>${ui.icon('file-text', { size: 14 })}<span>References <span class="p-context-clarification__sourcecount">(${q.cites.length})</span></span>${ui.icon('chevron-down', { size: 12 })}</summary><div class="p-context-clarification__sourcelinks" aria-label="Question sources">${q.cites.map(function (cite) { return ui.sourceChip(cite); })}</div></details>` : ''}
         <div class="p-context-clarification__mode" role="radiogroup" aria-label="Response to question ${index + 1}">${['answer', 'skip'].map(function (mode) {
           return h`<label><input type="radio" name="${name}-mode" value="${mode}"${raw(response.mode === mode ? ' checked' : '')}><span>${mode === 'answer' ? 'Answer' : 'Skip'}</span></label>`;
         })}</div>
-        <div class="p-context-clarification__answer">${ui.textarea({ name: name + '-text', label: 'Your answer', value: response.text, rows: 3, maxlength: 8000, placeholder: 'Type your answer here…' })}</div>
+        <div class="p-context-clarification__answer">${ui.textarea({ name: name + '-text', label: 'Your answer', value: response.text, rows: 3, maxlength: 8000, placeholder: 'Type your answer here…', help: q.hint })}</div>
         <p class="p-context-clarification__skip-note">Skipped · you can answer this later.</p>
         ${err ? h`<p class="p-context-clarification__error" role="alert">${ui.icon('alert-circle', { size: 14 })}${err}</p>` : ''}
         ${readOnly ? h`<p class="p-context-clarification__meta">Recorded by: ${q.answeredBy && AIAE.person(q.answeredBy) ? AIAE.person(q.answeredBy).name : 'Not recorded'}${q.at ? ' · ' + U.fmtDate(q.at, ctx.sys.market) : ''}</p>` : ''}
@@ -333,6 +334,7 @@
       page.clarifyProject = ctx.sys.id; page.clarifyDraft = null; page.clarifyDirty = false; page.clarifyErrors = {};
     }
     var ui = ctx.ui, c = ctxSlice(ctx), all = options.questions || c.clarifications || [];
+    var questionDocIds = all.reduce(function (ids, q) { (q.cites || []).forEach(function (cite) { if (cite.docId && AIAE.document(cite.docId) && ids.indexOf(cite.docId) === -1) ids.push(cite.docId); }); return ids; }, []);
     var responses = all.filter(function (q) { var response = clarificationResponse(q, options.readOnly); return response.mode === 'skip' || response.text.trim(); }).length;
     var saved = !all.some(function (q) { return q.status === 'pending'; });
     var saveStatus = !options.readOnly && page.clarifyDirty ? 'Unsaved changes' : saved ? 'Saved' : 'Not saved yet';
@@ -343,9 +345,9 @@
       : ui.button({ label: 'Save and continue', variant: 'primary', iconRight: 'arrow-right', type: 'submit' });
     return h`<div class="p-context-clarify">${heldClarificationNotice(ctx)}
       <form class="p-context-clarifyform" data-form="${options.readOnly ? 'ctx-clarification-review' : 'ctx-clarifications'}" data-tour="clarification-form" novalidate>
-        <header class="p-context-clarifyform__head" data-tour="context-page-intro"><h2>${options.readOnly ? 'Review your answers' : options.editing ? 'Update your answers' : 'Confirm the starting details'}</h2><p>${options.readOnly ? 'Saved responses and their sources. Edit latest answers to update them.' : 'Answer the questions below, then save to continue to Understanding.'}</p></header>
+        <header class="p-context-clarifyform__head" data-tour="context-page-intro"><h2>${options.readOnly ? 'Review your answers' : options.editing ? 'Update your answers' : 'Confirm the starting details'}</h2><p>${options.readOnly ? 'Saved responses and their sources. Edit latest answers to update them.' : ctx.sys.market === 'JP' ? 'Answer these six questions from the Market Validation Request. Describe current practice and use Skip for anything not known.' : 'Answer the questions below, then save to continue to Understanding.'}</p></header>
         <div class="p-context-clarifyform__toolbar" role="group" aria-label="Clarification actions"><div class="p-context-clarifyform__status"><span data-clarification-save-status data-state="${saveStatus === 'Saved' ? 'saved' : 'unsaved'}" role="status">${saveStatus}</span><span data-clarification-progress aria-live="polite">${responses} of ${all.length} responses</span></div>${footerActions}</div>
-        <details class="ctx-clarification-inputs"><summary>${ui.icon('folder', { size: 16 })}<span>Reference files</span><span class="p-context-clarifyform__sourcecount">${c.sources.length}</span>${ui.icon('chevron-down', { size: 16 })}</summary><div><p>Sources used to prepare these questions</p>${inputsStrip(ctx)}</div></details>
+        <details class="ctx-clarification-inputs"><summary>${ui.icon('folder', { size: 16 })}<span>${questionDocIds.length ? 'Question source' : 'Reference files'}</span><span class="p-context-clarifyform__sourcecount">${questionDocIds.length || c.sources.length}</span>${ui.icon('chevron-down', { size: 16 })}</summary><div>${questionDocIds.length ? h`<div class="p-context-clarification__sourcelinks">${questionDocIds.map(function (id) { return ui.sourceChip(id); })}</div>` : inputsStrip(ctx)}</div></details>
         <ol class="p-context-clarifications">${all.map(function (q, i) { return clarificationField(ctx, q, i, options.readOnly); })}</ol>
         <footer class="p-context-clarifyform__foot"><span>${options.readOnly ? 'Saved answers are recorded here. Use Edit latest answers to make changes.' : 'Type an answer or skip each question. Answers save together with revision history.'}</span></footer>
       </form>
@@ -381,6 +383,9 @@
 
   function additionalClarifications(ctx) {
     var c=ctxSlice(ctx),rows=[];
+    // Keep the fixed Market Validation questionnaire separate from saved review feedback.
+    if (ctx.sys.market === 'JP' && AIAE.japanReference && (c.clarifications || []).some(function (q) { return q.referenceVersion === AIAE.japanReference.version; })) return rows;
+    if ((c.clarifications || []).some(function (q) { return q.id === 'clarify-readiness'; })) return (c.packageQuestions || []).map(function(q){return Object.assign({},q,{additional:true,origin:'package'});});
     qDefs(ctx).forEach(function(def){
       var rec=(c.questions||[]).find(function(q){return q.id===def.id;});
       if(!rec||rec.inheritedFrom||['goal','journeys','measures'].indexOf(def.panel)>=0||!def.required&&def.type!=='conflict')return;
@@ -398,6 +403,10 @@
     </div>`;
   }
   function viewConversation(ctx) {
+    var needsQuestionUpdate = ctx.sys.market === 'JP' && AIAE.japanReference ? !(ctx.sys.context.clarifications || []).some(function (q) { return q.referenceVersion === AIAE.japanReference.version; }) : !(ctx.sys.context.clarifications || []).some(function (q) { return q.id === 'clarify-readiness'; });
+    if (!AIAE.preview && !ctx.sim && needsQuestionUpdate) {
+      commitSys(ctx, 'Update clarification questions', function (sys) { K().refreshClarifications(sys); });
+    }
     if (ctx.sim === 'loading') return h`<div class="p-context-clarify"><p role="status">Loading clarification questions — simulated state</p>${ctx.ui.skeleton({ kind: 'card', count: 2 })}</div>`;
     if (ctx.sim === 'error') return ctx.ui.errorState({ title: 'Clarification loading error — simulated state', body: 'Saved answers and files are unchanged. Try again to return to the conversation.', retryAction: 'ctx-retry-conversation' });
     if (ctx.sim === 'empty') return ctx.ui.emptyState({ illustration: 'documents', boxed: true, title: 'No clarification inputs — simulated state', body: 'Saved answers and files are unchanged. Return to the conversation to continue.', actions: [ctx.ui.button({ label: 'Return to saved conversation', variant: 'primary', action: 'ctx-retry-conversation' })] });
@@ -479,7 +488,7 @@
       ${unknowns.length ? h`<div class="p-context-pending__group"><h4>Questionnaire unknowns</h4><ul>${unknowns.map(function (item) { return h`<li><strong>${item.text}</strong><span>Input owner: ${understandingOwner(item.unknown && item.unknown.ownerId)} · Next action: ${item.unknown && item.unknown.action || 'Not recorded'}</span><span>Source: ${item.sourceRef ? item.sourceRef.kind === 'file' ? item.sourceRef.name : 'My answer' : 'Not recorded'}</span></li>`; })}</ul>${ui.button({ label: 'Edit latest answers', variant: 'secondary', size: 'sm', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'conversation' }) })}</div>` : ''}
       <div class="p-context-pending__group"><h4>Topic gaps and decisions</h4>${all.length ? h`<ul>${all.map(function (item) {
         var f = item.fact, rec = (c.gapDetails || {})[f.id] || {}, src = f.cite && f.cite.docId ? sourceForFact(ctx, f) : null;
-        return h`<li data-gap-id="${f.id}"><strong>${item.topic.title} · ${f.gap ? 'Gap' : 'Decision'}</strong><span>${f.text}</span><span>Source: ${src ? src.name : f.cite && f.cite.docId ? 'Unavailable source' : 'Assumption'}</span>
+        return h`<li data-gap-id="${f.id}"><strong>${item.topic.title} · ${f.gap ? 'Gap' : 'Decision'}</strong><span>${f.text}</span><span>Source: ${src ? src.name : f.cite && f.cite.docId ? 'Document unavailable' : 'Assumption'}</span>
           <span>Impact: ${rec.impact || 'Not recorded'} · Priority: ${rec.priority || 'Not recorded'}</span><span>Owner: ${understandingOwner(rec.ownerId)} · Treatment: ${rec.treatment || 'Not recorded'} · Next action: ${rec.action || 'Not recorded'}</span>
           ${ui.button({ label: 'Edit pending input', variant: 'tertiary', size: 'sm', action: 'ctx-gap-edit', data: { gap: f.id } })}
           ${page.gapEditing === f.id ? h`<form class="p-context-detail-form" data-form="ctx-gap-save"><input type="hidden" name="gapId" value="${f.id}">${ui.input({ name: 'impact', label: 'Impact', value: rec.impact || '', placeholder: 'What work is affected?' })}
@@ -497,7 +506,7 @@
     if (f.cite && f.cite.docId && sourceHeld(sourceForFact(ctx, f))) return 'Held source';
     if (f.gap || f.conflict && conflictPending(ctx)) return 'Needs review';
     if (!f.cite || f.cite.kind === 'assumption' || !f.cite.docId) return 'Assumption';
-    return 'Source-linked draft';
+    return 'Draft based on a document';
   }
   function packageBlockers(ctx, content) {
     var c = ctxSlice(ctx), reasons = [], people = clarificationPeople(ctx);
@@ -546,16 +555,16 @@
     var request = (c.understandingChangeRequests || []).slice(-1)[0];
     var status = approval ? 'Approved by ' + understandingOwner(approval.by) + ' · ' + U.fmtDate(approval.at, sys.market) : request && !request.resolvedAt ? 'Changes requested by ' + understandingOwner(request.by) + ' · ' + U.fmtDate(request.at, sys.market) : c.understandingApproval ? 'Updated since the last approval. Review this version.' : AIAE.prototypeApprovalsOpen ? '' : 'Assigned reviewer: ' + reviewerIds.map(understandingOwner).join(', ');
     function paragraphs(text) { return String(text || '').split('\n').filter(Boolean).map(function (line) { return h`<p>${line}</p>`; }); }
-    var document = approval && approval.document || K().understandingDocument(sys, content), outline=document.sections,pending=document.assumptions.concat(document.decisions||[]),pendingTitle=document.assumptions.length?'Assumptions and open decisions':'Open decisions';
+    var document = approval && approval.document || K().understandingDocument(sys, content), outline=document.sections,pending=document.assumptions.concat(document.decisions||[]),pendingTitle='What still needs confirmation';
     function items(rows,ordered){return ordered?h`<ol class="u-document-steps">${rows.map(function(item){return h`<li><strong>${item.title}</strong>${paragraphs(item.text)}</li>`;})}</ol>`:h`<div class="u-document-details">${rows.map(function(item){return h`<div>${item.title?h`<h4>${item.title}</h4>`:''}${paragraphs(item.text)}</div>`;})}</div>`;}
     var sections=outline.map(function(section,index){return h`<section class="u-document-section" id="understanding-${section.id}" aria-labelledby="understanding-heading-${section.id}"><h3 id="understanding-heading-${section.id}"><span>${index+1}.</span> ${section.title}</h3>${section.paragraphs.map(paragraphs)}${items(section.items,false)}${section.steps.length?items(section.steps,true):''}${section.sources.length?h`<p class="u-document-source">Based on ${section.sources.map(function(src){return src.name;}).join(' · ')}</p>`:''}</section>`;});
     return h`<article class="p-context-understanding u-document" data-tour="understanding">
-      <header class="u-document-head" data-tour="context-page-intro"><h2>Overall understanding</h2><p>Application scope, end-to-end behaviour and decisions for review.</p></header>
+      <header class="u-document-head" data-tour="context-page-intro"><h2>Overall understanding</h2><p>What the system will do, how leads will be handled and what still needs a decision.</p></header>
       <div class="u-document-layout">
-        <details class="u-document-toc"${raw(window.matchMedia('(min-width: 901px)').matches ? ' open' : '')}><summary>On this page</summary><nav aria-label="Table of contents"><ol>${outline.map(function(section){return h`<li><a href="#understanding-${section.id}">${section.title}</a></li>`;})}${pending.length?h`<li><a href="#understanding-open-questions">${pendingTitle}</a></li>`:''}<li><a href="#understanding-sources">Reference sources</a></li></ol></nav></details>
+        <details class="u-document-toc"${raw(window.matchMedia('(min-width: 901px)').matches ? ' open' : '')}><summary>On this page</summary><nav aria-label="Table of contents"><ol>${outline.map(function(section){return h`<li><a href="#understanding-${section.id}">${section.title}</a></li>`;})}${pending.length?h`<li><a href="#understanding-open-questions">${pendingTitle}</a></li>`:''}<li><a href="#understanding-sources">Documents used</a></li></ol></nav></details>
         <div class="u-document-body">${sections}
-          ${pending.length?h`<section class="u-document-section" id="understanding-open-questions" data-tour="pending-inputs"><h3>${outline.length+1}. ${pendingTitle}</h3><p>Only missing or unclear answers and unresolved document conflicts are listed here. Approval accepts the stated working basis for the context package; unresolved permissions or policy decisions remain open.</p><div class="u-document-assumptions">${pending.map(function(item){return h`<section><h4>${item.label}</h4><p>${item.reason}</p>${item.recordedAnswer?h`<p>Recorded answer: ${item.recordedAnswer}</p>`:''}<p><strong>Working basis:</strong> ${item.workingBasis}</p><p><strong>Needs confirmation:</strong> ${item.impact}</p></section>`;})}</div></section>`:''}
-          <section class="u-document-section" id="understanding-sources" data-tour="source-details"><h3>${outline.length+(pending.length?2:1)}. Reference sources</h3><ol>${sources.map(function(source){return h`<li>${source.name}${sourceHeld(source)?' — unavailable; excluded from the understanding.':''}</li>`;})}</ol></section>
+          ${pending.length?h`<section class="u-document-section" id="understanding-open-questions" data-tour="pending-inputs"><h3>${outline.length+1}. ${pendingTitle}</h3><p>These items need an answer or a decision. Approval confirms this summary as the basis for the Context Package. It does not approve unresolved contact permissions or business rules.</p><div class="u-document-assumptions">${pending.map(function(item){return h`<section><h4>${item.label}</h4><p>${item.reason}</p>${item.recordedAnswer?h`<p>Recorded answer: ${item.recordedAnswer}</p>`:''}<p><strong>Current understanding:</strong> ${item.workingBasis}</p><p><strong>Confirm next:</strong> ${item.impact}</p></section>`;})}</div></section>`:''}
+          <section class="u-document-section" id="understanding-sources" data-tour="source-details"><h3>${outline.length+(pending.length?2:1)}. Documents used</h3><ol>${sources.map(function(source){return h`<li>${source.name}${sourceHeld(source)?' — unavailable; excluded from the understanding.':''}</li>`;})}</ol></section>
         </div>
       </div>
       <footer class="u-document-decision" data-tour="understanding-decision"><p role="status">${status}</p><div>${ui.button({label:'Request changes',variant:'secondary',action:'ctx-understanding-request'})}${ui.button({label:approval?'Approved':'Approve',variant:'primary',action:'ctx-understanding-approve',disabled:!!approval||!AIAE.preview&&!eligible,disabledReason:approval?'This version is approved.':'Assigned reviewer: '+reviewerIds.map(understandingOwner).join(', ')})}</div></footer>
@@ -578,7 +587,7 @@
   function packageApprovalBlockers(ctx, version) {
     var reasons = K().packageReadiness(ctx.sys, C(ctx));
     if (!version || version.legacy || version.projectId !== ctx.sys.id || !packageIsCurrent(ctx, version)) reasons.push('Select the latest saved package version.');
-    if (version && version.basis && JSON.stringify(version.basis) !== JSON.stringify(K().packageBasis(ctx.sys))) reasons.push('Sources, questionnaire or pending inputs changed after this draft. Create a new version.');
+    if (!AIAE.prototypeApprovalsOpen && version && version.basis && JSON.stringify(version.basis) !== JSON.stringify(K().packageBasis(ctx.sys))) reasons.push('Sources, questionnaire or pending inputs changed after this draft. Create a new version.');
     var approver = ctx.sys.stageApprovers && ctx.sys.stageApprovers.context || ctx.sys.approvers && ctx.sys.approvers.dataOwner;
     var id = Array.isArray(approver) ? approver[0] : approver;
     if (!ctx.user || !AIAE.canApproveAs(ctx.user.id, id)) reasons.push('Only the configured Data Owner can approve this version.');
@@ -588,7 +597,7 @@
   function packageSource(ctx, version, id) { return (version.sources || []).filter(function (s) { return s.id === id; })[0] || null; }
   function packageArea(ctx, version, area) {
     var ui = ctx.ui, body = String(area.text || 'Not recorded').split('\n').filter(Boolean);
-    var links = (area.sourceIds || []).map(function (id) { var s = packageSource(ctx, version, id); return s ? h`<span class="p-context-package-sourcelink">${page.packageReopened ? s.name : s.docId ? ui.sourceChip(s.docId) : s.name}${sourceHeld(s) ? ' · held' : ''}</span>` : h`<span class="p-context-package-sourcelink">Unavailable source · ${id}</span>`; });
+    var links = (area.sourceIds || []).map(function (id) { var s = packageSource(ctx, version, id); return s ? h`<span class="p-context-package-sourcelink">${page.packageReopened ? s.name : s.docId ? ui.sourceChip(s.docId) : s.name}${sourceHeld(s) ? ' · held' : ''}</span>` : h`<span class="p-context-package-sourcelink">Document unavailable · ${id}</span>`; });
     var extra = '';
     if (area.key === 'source-register') extra = h`<div class="p-context-regwrap">${ui.table({ compact: true, columns: [{ key: 'name', label: 'Input' }, { key: 'owner', label: 'Owner' }, { key: 'version', label: 'Version' }, { key: 'date', label: 'Added' }, { key: 'perm', label: 'Permitted use' }, { key: 'st', label: 'Status' }], rows: (version.sources || []).map(function (s) { return { name: s.name, owner: s.ownerId && AIAE.person(s.ownerId) ? AIAE.person(s.ownerId).name : 'Not recorded', version: s.version || 'Not recorded', date: s.addedAt ? U.fmtDate(s.addedAt, ctx.sys.market) : 'Not recorded', perm: s.permittedUse || 'Not recorded', st: sourceHeld(s) ? 'Held · ' + (s.quarantineReason || (s.unreadable ? 'Unreadable' : s.status)) : s.status || 'Pending' }; }) })}</div>`;
     if (area.key === 'lead-journey' && !version.understanding && (version.flow || []).length) extra = h`<ol class="p-context-package-flow">${version.flow.map(function (step) { return h`<li>${step.label || 'Not recorded'}</li>`; })}</ol>`;
@@ -596,15 +605,15 @@
       var factGroups = [], factIndex = {};
       version.facts.forEach(function (f) { var key = f.topic || 'Other'; if (!(key in factIndex)) { factIndex[key] = factGroups.length; factGroups.push({ topic: key, items: [] }); } factGroups[factIndex[key]].items.push(f); });
       var factTone = function (f) { return f.clarificationId ? 'source' : f.assumption ? 'assumption' : f.available ? 'source' : 'held'; };
-      var factLabel = function (f) { return f.clarificationId ? 'Clarification answer' : f.assumption ? 'Assumption' : f.available ? 'Source-linked draft' : 'Unavailable source'; };
-      extra = h`<details class="p-context-package-evidence"><summary><span class="p-context-package-evidence__title">Understanding evidence</span><span class="p-context-package-evidence__count">${version.facts.length} statements · ${factGroups.length} topics</span></summary><div class="p-context-package-evidence__groups">${factGroups.map(function (g) { return h`<section class="p-context-package-evidence__group"><h4><span>${g.topic}</span><em>${g.items.length}</em></h4><ul>${g.items.map(function (f) { return h`<li><p>${f.current}</p>${f.correction ? h`<p class="p-context-package-evidence__correction">Original: ${f.original} · user correction by ${f.correction.by && AIAE.person(f.correction.by) ? AIAE.person(f.correction.by).name : 'Unknown'}</p>` : ''}<div class="p-context-package-evidence__meta"><span class="p-context-package-evidence__tag" data-tone="${factTone(f)}">${factLabel(f)}</span>${f.sourceId ? h`<code>${f.sourceId}</code>` : ''}</div></li>`; })}</ul></section>`; })}</div></details>`;
+      var factLabel = function (f) { return f.clarificationId ? 'Clarification answer' : f.assumption ? 'Assumption' : f.available ? 'Draft based on a document' : 'Document unavailable'; };
+      extra = h`<details class="p-context-package-evidence"><summary><span class="p-context-package-evidence__title">Supporting details from documents and answers</span><span class="p-context-package-evidence__count">${version.facts.length} statements · ${factGroups.length} topics</span></summary><div class="p-context-package-evidence__groups">${factGroups.map(function (g) { return h`<section class="p-context-package-evidence__group"><h4><span>${g.topic}</span><em>${g.items.length}</em></h4><ul>${g.items.map(function (f) { return h`<li><p>${f.current}</p>${f.correction ? h`<p class="p-context-package-evidence__correction">Original: ${f.original} · user correction by ${f.correction.by && AIAE.person(f.correction.by) ? AIAE.person(f.correction.by).name : 'Unknown'}</p>` : ''}<div class="p-context-package-evidence__meta"><span class="p-context-package-evidence__tag" data-tone="${factTone(f)}">${factLabel(f)}</span>${f.sourceId ? h`<code>${f.sourceId}</code>` : ''}</div></li>`; })}</ul></section>`; })}</div></details>`;
     }
     if (area.key === 'assumptions') {
       var accepted=version.understanding&&version.understanding.document&&version.understanding.document.assumptions;
       body=accepted?accepted.map(function(item){return item.label+': '+item.workingBasis;}):body.map(function(line){return line.split(' Needs confirmation:')[0];});
     }
     var titles=(version.understanding&&version.understanding.document||K().understandingDocument(ctx.sys,C(ctx))).sections.map(function(section){return section.title;});
-    return h`<div class="p-context-package-area__content">${body.length ? body.map(function (line) { return titles.indexOf(line)>=0?h`<h3 class="ctx-pkg-subtitle">${line}</h3>`:h`<p>${line}</p>`; }) : h`<p>Not recorded</p>`}${links.length ? h`<p class="p-context-package-area__links">Sources: ${links}</p>` : ''}${extra}</div>`;
+    return h`<div class="p-context-package-area__content">${body.length ? body.map(function (line) { return titles.indexOf(line)>=0?h`<h3 class="ctx-pkg-subtitle">${line}</h3>`:h`<p>${line}</p>`; }) : h`<p>Not recorded</p>`}${links.length ? h`<p class="p-context-package-area__links">Based on: ${links}</p>` : ''}${extra}</div>`;
   }
   function packageEditor(ctx, version) {
     var ui = ctx.ui, draft = page.packageDraft, people = clarificationPeople(ctx), eligible = (ctxSlice(ctx).sources || []).filter(function (s) { return !sourceHeld(s); });
@@ -618,22 +627,22 @@
   }
   function packageDocument(ctx) {
     var ui=ctx.ui,c=ctxSlice(ctx),sys=ctx.sys,version=currentPackage(ctx),current=packageIsCurrent(ctx,version),reopened=!!page.packageReopened;
-    var approval=!reopened&&!version.legacy&&(c.packageApprovals||{})[version.number],approved=!!approval&&(!current||sys.gates.context.status==='approved'&&!!K().currentUnderstandingApproval(sys,C(ctx)))||!reopened&&version.legacy&&sys.gates.context.status==='approved'||AIAE.preview&&page.packageDemoApproval===sys.id;
+    var approval=!reopened&&!version.legacy&&(c.packageApprovals||{})[version.number],approved=!!approval&&(!current||sys.gates.context.status==='approved'&&(AIAE.prototypeApprovalsOpen||!!K().currentUnderstandingApproval(sys,C(ctx))))||!reopened&&version.legacy&&sys.gates.context.status==='approved'||AIAE.preview&&page.packageDemoApproval===sys.id;
     var blockers=packageApprovalBlockers(ctx,version),ready=AIAE.preview||current&&!reopened&&!version.legacy&&!blockers.length;
     var main=(version.areas||[]).filter(function(a){return PACKAGE_MAIN.indexOf(a.key)>=0;}),outline=(version.areas||[]).filter(function(a){return PACKAGE_OUTLINE.indexOf(a.key)>=0;});
 
     var sections=main.map(function(a,i){return h`<section class="p-context-package-section" id="ctx-package-${a.key}"><header class="p-context-package-section__head"><span class="p-context-package-section__num">${String(i+1).padStart(2,'0')}</span><h2>${a.title}</h2></header><div class="p-context-package-section__body">${packageArea(ctx,version,a)}</div></section>`;});
-    sections.push(h`<section class="p-context-package-section" id="ctx-package-solution"><header class="p-context-package-section__head"><span class="p-context-package-section__num">05</span><h2>Solution outline</h2></header><div class="p-context-package-outline">${outline.map(function(a){return h`<section class="p-context-package-outline__area" data-outline-area="${a.key}"><header><h3>${a.title}</h3></header>${packageArea(ctx,version,a)}</section>`;})}</div></section>`);
-    var signoff=approved&&approval?'Approved by '+understandingOwner(approval.by)+' · '+U.fmtDate(approval.at,sys.market):approved?'This context package is approved.':AIAE.prototypeApprovalsOpen?'':'Review and approve this version.';
+    sections.push(h`<section class="p-context-package-section" id="ctx-package-solution"><header class="p-context-package-section__head"><span class="p-context-package-section__num">05</span><h2>How the system will work</h2></header><div class="p-context-package-outline">${outline.map(function(a){return h`<section class="p-context-package-outline__area" data-outline-area="${a.key}"><header><h3>${a.title}</h3></header>${packageArea(ctx,version,a)}</section>`;})}</div></section>`);
+    var signoff=approved&&approval?'Approved by '+understandingOwner(approval.by)+' · '+U.fmtDate(approval.at,sys.market):approved?'This context package is approved.':AIAE.prototypeApprovalsOpen?'':'Approve this business brief to continue to detailed requirements.';
     var select=packageVersions(ctx).length>1?h`<label for="ctx-pkg-version">Version history</label><select class="c-select" id="ctx-pkg-version" data-action="ctx-pkg-version">${packageVersions(ctx).map(function(v){return h`<option value="${v.number}"${raw(v.number===version.number&&!reopened?' selected':'')}>Version ${v.number}</option>`;})}</select>`:'';
     return h`<div class="p-context-package-page ctx-pkg-clean" data-tour="context-package">
       ${reopened?ui.banner({tone:'info',title:'Exported package',body:'You are reading a local export. Saved decisions remain separate.'}):''}
       ${page.packageReopenError?h`<p role="alert">${page.packageReopenError}</p>`:''}
       <article class="p-context-package-doc" aria-labelledby="ctx-package-title">
-        <header class="p-context-package-doc__cover" data-tour="context-page-intro"><div><span class="p-context-package-doc__eyebrow">CONTEXT · VERSION ${version.number||1}</span><h1 id="ctx-package-title"><span id="s-page-title">Context package</span></h1><p class="u-pkg-cover__sub">Scope, workflows, source evidence and the agreed basis for Requirements.</p><div class="ctx-pkg-meta"><span>${(version.sources||[]).length} reference files</span>${version.understandingVersion?h`<span>Understanding v${version.understandingVersion}</span>`:''}<span class="ctx-pkg-state" data-approved="${approved?'true':'false'}">${approved?'Approved':'Draft for review'}</span></div></div>
+        <header class="p-context-package-doc__cover" data-tour="context-page-intro"><div><span class="p-context-package-doc__eyebrow">CONTEXT · VERSION ${version.number||1}</span><h1 id="ctx-package-title"><span id="s-page-title">Context package</span></h1><p class="u-pkg-cover__sub">The business brief: what is included, how leads will be handled, the rules to follow and the decisions still needed.</p><div class="ctx-pkg-meta"><span>${(version.sources||[]).length} reference files</span>${version.understandingVersion?h`<span>Understanding v${version.understandingVersion}</span>`:''}<span class="ctx-pkg-state" data-approved="${approved?'true':'false'}">${approved?'Approved':'Draft for review'}</span></div></div>
           <div class="ctx-pkg-document-actions">${ui.button({label:'Export package',variant:'secondary',size:'sm',action:'ctx-pkg-export',icon:'download'})}<details class="ctx-pkg-options"><summary aria-label="Package actions">${ui.icon('more-horizontal',{size:20})}</summary><div>${select}<input type="file" id="ctx-pkg-reopen-file" accept="application/json,.json" hidden data-pkg-reopen>${ui.button({label:'Open exported package',variant:'tertiary',size:'sm',action:'ctx-pkg-reopen'})}${reopened?ui.button({label:'Return to saved package',variant:'tertiary',size:'sm',action:'ctx-pkg-close-reopen'}):''}</div></details></div></header>
         ${page.packageEditing&&page.packageBase&&page.packageBase.projectId===sys.id&&!reopened?h`<div class="ctx-pkg-editor-wrap">${page.packageError?h`<p role="alert">${page.packageError}</p>`:''}${page.packagePreview?packagePreview(ctx):packageEditor(ctx,version)}</div>`:''}
-        <div class="p-context-package-doc__layout"><nav class="p-context-package-toc" data-tour="context-contents" aria-label="Table of contents"><h2>On this page</h2><ol>${main.map(function(a,i){return h`<li><a href="#ctx-package-${a.key}"><span class="p-context-package-toc__num">${i+1}</span><span>${a.title}</span></a></li>`;})}<li><a href="#ctx-package-solution"><span class="p-context-package-toc__num">5</span><span>Solution outline</span></a></li></ol></nav><div class="p-context-package-doc__content">${sections}</div></div>
+        <div class="p-context-package-doc__layout"><nav class="p-context-package-toc" data-tour="context-contents" aria-label="Table of contents"><h2>On this page</h2><ol>${main.map(function(a,i){return h`<li><a href="#ctx-package-${a.key}"><span class="p-context-package-toc__num">${i+1}</span><span>${a.title}</span></a></li>`;})}<li><a href="#ctx-package-solution"><span class="p-context-package-toc__num">5</span><span>How the system will work</span></a></li></ol></nav><div class="p-context-package-doc__content">${sections}</div></div>
         <footer class="p-context-package-doc__review u-pkg-footer" data-tour="context-gate"><div${raw(approved?' data-tour="context-approval-record"':'')}><strong>${approved?'Approval recorded':'Review this context package'}</strong>${signoff?h`<span>${signoff}</span>`:''}</div><div class="u-pkg-actions">${!approved&&current&&!reopened?ui.button({label:'Request changes',variant:'secondary',action:'ctx-pkg-request-changes'}):''}${!approved&&current&&!reopened?ui.button({label:'Approve',variant:'primary',action:'ctx-pkg-approve',disabled:!ready,disabledReason:!ready?blockers[0]||'Review the current Understanding first.':null}):''}</div></footer>
       </article>
     </div>`;
@@ -664,6 +673,7 @@
     if (!ctx.sys || AIAE.preview || page.packageReopened || page.packageEditing) return false;
     if (K().packageReadiness(ctx.sys, C(ctx)).length) return false;
     var latest = latestPackage(ctx), basis = K().packageBasis(ctx.sys);
+    if (AIAE.prototypeApprovalsOpen && latest && !latest.legacy && latest.projectId === ctx.sys.id) return false;
     if (latest && (!packageIsCurrent(ctx,currentPackage(ctx)) || !latest.legacy && latest.projectId === ctx.sys.id && latest.understandingVersion === ctxSlice(ctx).understandingApproval.number && JSON.stringify(latest.basis) === JSON.stringify(basis))) return false;
     var j = job(ctx, 'context.package');
     if (j && j.status === 'running') return true;
@@ -698,7 +708,7 @@
 
     var agentCard = h`<div class="p-context-agents" data-tour="ai-docs">
       <div class="p-context-agent">
-        ${ui.agentCard({ job: j, jobKey: 'context.package', agent: 'discovery', title: 'Discovery agent', description: 'Synthesises verified sources, understanding facts, and journey rules into the executive Context Package', cancelAction: 'cancel-job', retryAction: 'ctx-retry-package' })}
+        ${ui.agentCard({ job: j, jobKey: 'context.package', agent: 'discovery', title: 'Discovery agent', description: 'Brings together the reviewed documents, recorded answers and customer journeys into a business brief', cancelAction: 'cancel-job', retryAction: 'ctx-retry-package' })}
         ${stepList}
       </div>
     </div>`;
@@ -725,7 +735,7 @@
         <span class="p-context-preparation__spinner" aria-hidden="true"></span>
         <div class="p-context-preparation__copy">
           <h2 class="p-context-preparation__title">Drafting Context Package</h2>
-          <p>Discovery agent is synthesising approved documents, data sources, lead journeys, and assumptions into the consolidated Context Package.</p>
+          <p>AIAE is bringing together the reviewed documents, customer journeys, business rules and items that still need confirmation.</p>
         </div>
         <strong class="p-context-preparation__percent">${pct}%</strong>
       </section>
@@ -996,6 +1006,7 @@
     return ctx.sys.gates.context.status === 'approved' ? 'done' : ((c.package || []).length ? 'current' : 'available');
   }
   function lockedAnalysis(ctx) {
+    if (AIAE.prototypeApprovalsOpen) return null;
     var n = pendingClarifications(ctx).length;
     return n ? 'Answer ' + U.plural(n, 'clarification question') + ' before AIAE reads the files.' : null;
   }
@@ -1007,6 +1018,7 @@
     return null;
   }
   function lockedPackage(ctx) {
+    if (AIAE.prototypeApprovalsOpen) return null;
     if(!AIAE.preview&&!K().currentUnderstandingApproval(ctx.sys,C(ctx)))return 'Approve the current overall understanding before preparing its Context Package.';
     var c = ctxSlice(ctx);
     if ((c.package || []).length || running(ctx, 'context.package') || ctx.sim || readDone(ctx)) return null;
@@ -1255,12 +1267,13 @@
             return false;
           }
           var result;
+          if (AIAE.prototypeApprovalsOpen) ['context.package','context.revise'].forEach(function (key) { if (ctx.jobs.isRunning(ctx.sys,key)) ctx.jobs.cancel(ctx.sys.id,key); });
           commitSys(ctx, 'Approve Context Package version ' + version.number, function (sys) {
             var latest = (sys.context.packageVersions || [])[sys.context.packageVersions.length - 1];
             var reviewer = sys.stageApprovers && sys.stageApprovers.context || sys.approvers && sys.approvers.dataOwner;
             var reviewerId = Array.isArray(reviewer) ? reviewer[0] : reviewer;
             var reviews = sys.context.packageReviews || {};
-            if (!latest || latest.number !== version.number || latest.projectId !== sys.id || !ctx.user || !AIAE.canApproveAs(ctx.user.id, reviewerId) || sys.gates.context.status === 'approved' || K().packageReadiness(sys, C(ctx)).length || JSON.stringify(latest.basis) !== JSON.stringify(K().packageBasis(sys))) return;
+            if (!latest || latest.number !== version.number || latest.projectId !== sys.id || !ctx.user || !AIAE.canApproveAs(ctx.user.id, reviewerId) || sys.gates.context.status === 'approved' || K().packageReadiness(sys, C(ctx)).length || !AIAE.prototypeApprovalsOpen && JSON.stringify(latest.basis) !== JSON.stringify(K().packageBasis(sys))) return;
             if (!AIAE.lifecycle || !AIAE.lifecycle.approve) return;
             sys.context.packageReviews = sys.context.packageReviews || {};
             latest.areas.forEach(function(a){sys.context.packageReviews[a.key]={number:latest.number,by:ctx.user.id,at:Date.now()};});

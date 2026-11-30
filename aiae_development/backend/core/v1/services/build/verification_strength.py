@@ -5,6 +5,7 @@ mutant. Only an actual mapped assertion failure demonstrates fault sensitivity.
 """
 
 import hashlib
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
@@ -74,6 +75,8 @@ async def assess_verification(
         ),
     )
     names = {case.test_id: case.test_name for case in suite.cases}
+    name_counts = Counter(names.values())
+    aliases = {name: key for key, name in names.items() if name_counts[name] == 1}
     source_json = project.model_copy(
         update={"files": [file for file in project.files if mutation_path(file.path)]}
     ).model_dump_json()
@@ -103,6 +106,13 @@ async def assess_verification(
         if len(plan.experiments) != expected_count:
             raise ValueError(f"Return exactly {expected_count} bounded experiments.")
         for experiment in plan.experiments:
+            # Bind exact native-name aliases to existing immutable case identities.
+            # Unknown or ambiguous names still fail; no case or result is invented.
+            experiment.expected_test_ids = list(
+                dict.fromkeys(
+                    aliases.get(key, key) for key in experiment.expected_test_ids
+                )
+            )
             if not set(experiment.expected_test_ids) <= names.keys():
                 raise ValueError(
                     "expected_test_ids must use TC identifiers, never function names "

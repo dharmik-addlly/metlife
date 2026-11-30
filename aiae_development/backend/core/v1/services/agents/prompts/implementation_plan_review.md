@@ -15,7 +15,8 @@ obligation, produce a coverage entry quoting that obligation and naming the exac
 TASK ID and acceptance_criteria item that implements it. Split distinct outcomes
 even when they share a requirement or task. Do not use one entry per requirement
 as a substitute for checking its contents. Required negative paths, optional named
-fields, successful results, preservation behavior and explicit exclusions matter.
+fields, successful results, preservation behavior and explicit prohibitions matter.
+Ordinary exclusions bound scope and do not each require a task acceptance criterion.
 Use a short exact source clause as evidence. In candidate_location include the TASK
 ID, acceptance_criteria index and the actual criterion text being checked; for a
 missing outcome name the task where it belongs. An entry that simply cites an entire
@@ -72,6 +73,13 @@ as independently deliverable work. Never invent application tasks to implement
 AIAE branch creation, PR/merge orchestration or frozen acceptance execution: these
 are platform responsibilities. Preserve their traceability in relevant feature
 criteria and required setup/handover documentation.
+Inspect EVERY task as a separately deliverable increment. Name its user or operator
+capability, the concrete behavior available after only its dependencies and itself,
+and the test that can run at that point. If a task only creates scaffolding,
+environment setup, generic verification, or a documentation phase for other tasks,
+mark it material unless the approved source explicitly requires that item as an
+independent deliverable. A task title and linked TC ID do not prove deliverability.
+Reject a task whose supplied test needs a later task's UI or API to execute.
 
 ## Dependencies and readiness: executable scope
 

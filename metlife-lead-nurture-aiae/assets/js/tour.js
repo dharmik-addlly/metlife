@@ -127,7 +127,7 @@
       return expected[key] === undefined || String(expected[key]) === String(actual[key]);
     });
   }
-  function trackList(track) { var allowed=AIAE.tourStepsFor(track||tstate().track,marketCode(ctx())); return steps().map(function(s,i){return allowed.indexOf(s)!==-1?i:-1;}).filter(function(i){return i!==-1;}); }
+  function trackList(track) { return AIAE.tourStepsFor(track||tstate().track,marketCode(ctx())).map(function(s){return steps().indexOf(s);}).filter(function(i){return i!==-1;}); }
   function step() { var t = tstate(); return t.active ? steps()[t.index] || null : null; }
   function stepFrom(i, dir) {
     var list=trackList(),position=list.indexOf(i);return position<0?-1:list[position+dir]===undefined?-1:list[position+dir];
@@ -400,7 +400,7 @@
         body = h`<div class="s-tour__body">
           <p class="s-tour__meta"><span>${s.chapter || 'Tour'}</span><span aria-hidden="true">·</span><span>Sample walkthrough</span></p>
           <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">${L(s.title)}</h2>
-          <p class="s-tour__narration">${L(s.narration)}</p>${s.explore&&here?h`<div>${R.button({label:'Explore this step',variant:'secondary',size:'sm',icon:'maximize',action:'tour-explore'})}</div>`:''}
+          <p class="s-tour__narration">${L(s.narrationByTrack&&s.narrationByTrack[t.track]||s.narration)}</p>${s.explore&&here?h`<div>${R.button({label:'Explore this step',variant:'secondary',size:'sm',icon:'maximize',action:'tour-explore'})}</div>`:''}
           ${here ? '' : h`<div class="s-tour__away"><span>This step is on another screen: <strong>${AIAE.routeTitle(pageKey(s.page), (s.params || {}).view || (s.params || {}).step, null)}</strong>.</span><div>${R.button({ label: 'Open this step', variant: 'primary', size: 'sm', iconRight: 'arrow-right', action: 'tour-open-step' })}</div></div>`}
           ${c.params.presenter === '1' && (s.notes || []).length ? h`<div class="s-tour__box"><p class="s-tour__label">Presenter notes</p><ul class="s-tour__notes">${s.notes.map(function (n) { return h`<li>${L(n)}</li>`; })}</ul></div>` : ''}
           ${c.params.presenter === '1' && (s.feedback || []).length ? h`<div><p class="s-tour__label">Feedback this answers</p><div class="s-tour__feedback">${s.feedback.map(function (f) { return h`<span class="s-tour__fb">${icon('check', { size: 12 })}<span>${f}</span></span>`; })}</div></div>` : ''}
@@ -525,6 +525,20 @@
       }
       if(trackList().indexOf(i)===-1)i=trackList().find(function(index){return routeMatches(steps()[index],c);});
       if (!isNaN(i) && steps()[i]) { t.active = true; t.index = i; t.stepId = steps()[i].id; arrived = true; }
+    }
+    if (t.active && trackList().indexOf(t.index) === -1) {
+      var selected = trackList(), old = steps()[t.index];
+      var resumed = selected.find(function (index) { return routeMatches(steps()[index], c); });
+      if (resumed === undefined) resumed = selected.find(function (index) { return old && steps()[index].chapter === old.chapter; });
+      t.index = resumed === undefined ? selected[0] : resumed;
+      t.stepId = steps()[t.index].id;
+    }
+    // Old long-tour bookmarks resume at a current stop, with matching page and progress parameters.
+    if (t.active && p.tourId && p.tourId !== t.stepId) {
+      save();
+      var resumedStep = steps()[t.index];
+      var resumedParams = Object.assign({}, stepParams(resumedStep, c), { tour:t.index, tourId:t.stepId, track:t.track, demo:'1', preview:'1', freeze:'1' });
+      setTimeout(function () { window.location.replace(AIAE.nav.href(pageKey(resumedStep.page), resumedParams)); }, 0);
     }
     if (p.demo === '1') t.open = true;
     save();

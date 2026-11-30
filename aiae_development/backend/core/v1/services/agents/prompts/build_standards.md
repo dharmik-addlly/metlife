@@ -4,6 +4,21 @@ Business code, screens and architecture come from approved project evidence. The
 selected runtime profile defines the stack's environment, tools and coding checks.
 Never apply one language's conventions or virtualenv rules to every application.
 
+## Reference functionality and completeness
+
+When approved scope requires a complete reference-based application, implement the
+reference's evidenced capabilities and transitions, not just similarly named pages
+or agent logs. Carry approved roles, configuration, background jobs, durable waits,
+restart/recovery, reporting and integration contracts through their actual callers.
+Consolidating screens or choosing simpler technology must preserve those outcomes.
+Do not substitute manual buttons for required automation, static drafts for required
+configured model calls, or a single staff permission for required access controls.
+Missing credentials do not erase a required integration: retain its configured path
+and explicit unavailable state. Only use a fallback or a test boundary when permitted
+by the approved evidence. Never claim an external call or successful delivery occurred
+without execution evidence. If the provisioned runtime cannot implement required scope,
+report the missing capability instead of silently shrinking the product.
+
 ## Architecture and responsibility boundaries
 
 For an existing repository, preserve its established layout and conventions. For a
@@ -93,6 +108,15 @@ agent orchestration, market policies or other unrelated platform behavior into p
 - Validate types and business constraints at the actual receiving boundary. Use safe query APIs, appropriate
   transactions, output-context escaping, narrow exception handling and useful errors.
   Keep credentials and personal data out of source and logs.
+- If a requirement calls for a valid email address, reject malformed structure such
+  as multiple @ signs, an empty domain label or a trailing dot. Checking only for
+  the presence of @ and a dot is insufficient. Keep normalization separate from
+  format validation and apply both before persistence.
+- Translate validation errors into safe public messages. Do not echo submitted
+  passwords, tokens, secrets or other sensitive field values through exception text,
+  response bodies or logs. Where sessions are persisted and revocable, a signed token
+  is usable only while its corresponding active session exists; reject missing and
+  revoked sessions consistently.
 - Implement approved scope with requirement/task traceability. Test valid operations,
   boundaries, invalid inputs, failure paths and persistence where required. For projects with a UI, preserve
   minimal responsive layouts, associated labels and keyboard use.

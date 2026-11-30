@@ -2,8 +2,11 @@
 
 import hashlib
 import json
+import re
+from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from uuid import NAMESPACE_URL, uuid5
@@ -20,10 +23,16 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.quality_review import review_artifact
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.schemas import (
+    RequirementsBaselineOutput,
+    TestCaseBaselineOutput,
+)
 from core.v1.services.requirements.evidence_service import (
     ApprovedEvidence,
     PriorEvidence,
 )
+from scripts.evaluation_report import write_evaluation_report
 from utils.v1.enum import ArtifactClassification
 
 NOTICE = (
@@ -40,23 +49,42 @@ class Evaluation:
     """Keep call metrics and stage evidence; capture raw responses on request."""
 
     def __init__(
-        self, output: Path, *, resume: bool = False, capture_responses: bool = False
+        self,
+        output: Path,
+        *,
+        resume: bool = False,
+        capture_responses: bool = False,
+        notice: str = NOTICE,
+        identity: str = "authentication-evaluation",
     ) -> None:
         """Open the provider and recover explicitly saved evaluation evidence."""
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.capture_responses = capture_responses
+        self.notice = notice
+        self.identity = identity
         if capture_responses:
             (self.output / "calls").mkdir(exist_ok=True)
         self.provider = GeminiAIProvider(gemini_config)
         self.calls = []
         self.rows = {}
         self.stages = {}
+        self.active_stage = None
+        self.progress_steps = []
         self.started = perf_counter()
         if resume:
             previous = json.loads((self.output / "generation-report.json").read_text())
             self.calls = previous["calls"]
+            invocations = Counter()
+            for call in self.calls:
+                key = (call.get("stage"), call["schema"])
+                invocations[key] += 1
+                call.setdefault("attempt", invocations[key])
+                call.setdefault("attempt_scope", "stage_step_logical_invocation")
+                call.setdefault("accuracy", None)
+                call.setdefault("accuracy_basis", "not_measured")
             self.stages = previous["stages"]
+            self.progress_steps = previous.get("progress_steps", [])
             self.started -= previous["elapsed_seconds"]
             for kind in (
                 "context_package",
@@ -65,6 +93,8 @@ class Evaluation:
                 "data_mapping_feasibility",
                 "data_flow_design",
                 "entity_relationship_design",
+                "architecture_design",
+                "synthetic_dataset",
                 "test_case_baseline",
                 "implementation_plan",
                 "html_prototype",
@@ -86,14 +116,36 @@ class Evaluation:
                     "elapsed_seconds": round(perf_counter() - self.started, 2),
                     "stages": self.stages,
                     "calls": self.calls,
+                    "progress_steps": self.progress_steps,
+                    "business_accuracy": None,
+                    "business_accuracy_basis": "not_measured; business UAT required",
                 },
                 indent=2,
             )
             + "\n"
         )
+        write_evaluation_report(
+            self.output,
+            {"calls": self.calls, "stages": self.stages},
+            title=(
+                "Japan lead management lifecycle evidence"
+                if self.identity.startswith("japan-lead-management")
+                else "Auth and CRUD lifecycle evidence"
+            ),
+        )
 
     def progress(self, update: dict[str, object]) -> None:
         """Stream only workflow metadata, never credentials."""
+        if update.get("step") == "refining" and self.active_stage in self.stages:
+            self.stages[self.active_stage]["request_changes"] += 1
+        self.progress_steps.append(
+            {
+                "elapsed_ms": int((perf_counter() - self.started) * 1000),
+                "stage": self.active_stage,
+                **update,
+            }
+        )
+        self.save()
         print(json.dumps(update), flush=True)
 
     async def generate(self, request: AIRequest) -> AIResult:
@@ -101,9 +153,20 @@ class Evaluation:
         index = len(self.calls) + 1
         row = dict(
             call=index,
+            started_at=datetime.now(UTC).isoformat(),
+            stage=self.active_stage,
             schema=request.response_schema.__name__,
             prompt=request.prompt_version,
             status="running",
+            attempt=1
+            + sum(
+                c.get("stage") == self.active_stage
+                and c["schema"] == request.response_schema.__name__
+                for c in self.calls
+            ),
+            attempt_scope="stage_step_logical_invocation",
+            accuracy=None,
+            accuracy_basis="not_measured",
         )
         self.calls.append(row)
         self.save()
@@ -123,6 +186,15 @@ class Evaluation:
                 input_tokens=result.input_token_count,
                 output_tokens=result.output_token_count,
             )
+            if isinstance(result.output, ArtifactQualityReview):
+                row["review_items"] = len(result.output.coverage)
+                row["covered_items"] = sum(
+                    item.status == "covered" for item in result.output.coverage
+                )
+                row["material_findings"] = sum(
+                    item.severity in {"material", "blocker"}
+                    for item in result.output.findings
+                )
             return result
         except BaseException as error:
             row.update(status="failed", error=type(error).__name__)
@@ -157,7 +229,7 @@ class Evaluation:
         """Supply exact-byte evidence without writing formal approvals."""
         row = self.rows[primary]
         return ApprovedEvidence(
-            system_version_id=uuid5(NAMESPACE_URL, "authentication-evaluation"),
+            system_version_id=uuid5(NAMESPACE_URL, self.identity),
             artifact_id=row.artifact_id,
             object_id=row.object_id,
             checksum_sha256=row.checksum_sha256,
@@ -166,7 +238,7 @@ class Evaluation:
             source=row.source,
             prior=None,
             additional=tuple(self.rows[k] for k in additional),
-            review_messages=(AIMessage(role="user", text=NOTICE),),
+            review_messages=(AIMessage(role="user", text=self.notice),),
         )
 
     def request(
@@ -179,7 +251,7 @@ class Evaluation:
         """Load the production Markdown prompt and selected real stage artifacts."""
         return AIRequest(
             system_instruction=load_agent_prompt(prompt),
-            messages=(AIMessage(role="user", text=NOTICE),),
+            messages=(AIMessage(role="user", text=self.notice),),
             sources=tuple(self.rows[k].source for k in kinds),
             response_schema=schema,
             model=gemini_config.GEMINI_MODEL,
@@ -193,17 +265,43 @@ class Evaluation:
         request: AIRequest,
         validator: Callable[[BaseModel], object],
         generator: Callable[[AIRequest], Awaitable[AIResult]] | None = None,
+        *,
+        focus: str = "",
     ) -> tuple[AIResult, object]:
         """Retain bounded integrity/reviewer failures as real repair evidence."""
-        original = request
         for attempt in range(5):
             result = await (generator(request) if generator else self.generate(request))
             try:
                 rendered = validator(result.output)
-                await review_artifact(self, original, result.output)
+                await review_artifact(
+                    self,
+                    request,
+                    result.output,
+                    focus=focus,
+                    require_candidate_quotes=isinstance(
+                        result.output,
+                        (RequirementsBaselineOutput, TestCaseBaselineOutput),
+                    ),
+                    required_coverage_ids=(
+                        set(
+                            re.findall(
+                                r"\bREQ-\d{3,}-SC-\d{2,}\b",
+                                "\n".join(
+                                    source.content
+                                    for source in request.sources
+                                    if source.category == "requirement_baseline"
+                                ),
+                            )
+                        )
+                        if isinstance(result.output, TestCaseBaselineOutput)
+                        else None
+                    ),
+                )
                 return result, rendered
             except Exception as error:
                 detail = getattr(error, "detail", str(error))
+                if attempt == 4:
+                    raise
                 self.progress(
                     {
                         "step": "refining",
@@ -212,12 +310,10 @@ class Evaluation:
                         "detail": detail,
                     }
                 )
-                if attempt == 4:
-                    raise
                 request = replace(
-                    original,
+                    request,
                     messages=(
-                        *original.messages,
+                        *request.messages,
                         AIMessage(
                             role="assistant", text=result.output.model_dump_json()
                         ),
@@ -234,7 +330,19 @@ class Evaluation:
     ) -> object:
         """Measure wall latency including all stage repairs and reviews."""
         started = perf_counter()
-        self.stages[name] = {"status": "running"}
+        previous = self.stages.get(name, {})
+        history = list(previous.get("runs", []))
+        if previous:
+            history.append({k: v for k, v in previous.items() if k != "runs"})
+        self.active_stage = name
+        self.stages[name] = {
+            "status": "running",
+            "attempt": len(history) + 1,
+            "runs": history,
+            "accuracy": None,
+            "accuracy_basis": "not_measured",
+            "request_changes": 0,
+        }
         self.progress({"stage": name, "status": "running"})
         self.save()
         try:

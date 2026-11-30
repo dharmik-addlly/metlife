@@ -20,6 +20,7 @@ from core.v1.services.build.verification_generation import (
 )
 from tests.build_fixture import build_evidence
 from tests.native_build_fixture import native_profile
+from utils.v1.errors import ProviderUnavailableError
 
 CONTRACT_DETAILS = dict(
     interfaces="Fixed public operations and outputs",
@@ -30,6 +31,127 @@ CONTRACT_DETAILS = dict(
 
 
 class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        reviewer = patch(
+            "core.v1.services.build.verification_generation.review_artifact",
+            new_callable=AsyncMock,
+        )
+        self.contract_review = reviewer.start()
+        self.addCleanup(reviewer.stop)
+
+    async def test_contract_repair_precedes_native_batch_generation(self):
+        await self._check_contract_fixtures(repair=True)
+
+    async def test_unresolved_contract_blocks_every_native_batch(self):
+        await self._check_contract_fixtures(repair=False)
+
+    async def _check_contract_fixtures(self, *, repair):
+        self.contract_review.reset_mock()
+        generated = []
+        contracts = 0
+
+        async def generate(request):
+            nonlocal contracts
+            if issubclass(request.response_schema, VerificationContract):
+                contracts += 1
+                if contracts > 1:
+                    self.assertIn("seed password", request.system_instruction)
+                return SimpleNamespace(
+                    output=VerificationContract(
+                        contract="Public API",
+                        **{
+                            **CONTRACT_DETAILS,
+                            "test_lifecycle": (
+                                "seed password test-only; clock starts at 21:00:00Z"
+                                if repair and contracts > 1
+                                else "seed Admin username"
+                            ),
+                        },
+                    )
+                )
+            # No test batch can guess fixtures while the review is failing.
+            self.assertTrue(repair)
+            self.assertEqual(contracts, 2)
+            self.assertEqual(self.contract_review.await_count, 2)
+            key = re.search(r"TC-\d{3}", request.messages[-1].text)[0]
+            generated.append(key)
+            return SimpleNamespace(
+                output=VerificationSuite(
+                    contract="Public API",
+                    files=[
+                        dict(
+                            path="test_api.py",
+                            content="def test_api():\n    assert status == 200\n",
+                        )
+                    ],
+                    cases=[
+                        dict(
+                            test_id=key,
+                            requirement_ids=["REQ-001"],
+                            test_name="test_api",
+                        )
+                    ],
+                )
+            )
+
+        async def review(*args, **kwargs):
+            value = args[2]
+            if "seed password test-only" not in value.test_lifecycle:
+                raise QualityReviewError(
+                    ArtifactQualityReview(
+                        coverage=[
+                            dict(
+                                evidence="Privileged login",
+                                candidate_location="test_lifecycle",
+                                status="missing",
+                                explanation="No usable seed credentials",
+                            )
+                        ],
+                        decision_checks=[],
+                        findings=[
+                            dict(
+                                item_key="fixtures",
+                                location="test_lifecycle",
+                                issue="Missing seed password and exact clock fixture",
+                                evidence="Privileged login and exact boundary tests",
+                                correction="Define seed password and clock",
+                                severity="material",
+                                confidence="high",
+                            )
+                        ],
+                    )
+                )
+
+        self.contract_review.side_effect = review
+        profile = native_profile("python")
+        profile.verification_batch_size = 1
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        with patch(
+            "core.v1.services.build.verification_generation.check_verification",
+            new_callable=AsyncMock,
+        ):
+            call = draft_verification(
+                provider,
+                initial_request(
+                    build_evidence(
+                        cases={
+                            "TC-001": "REQ-001: First",
+                            "TC-002": "REQ-001: Second",
+                        }
+                    )
+                ),
+                {"TC-001", "TC-002"},
+                {"REQ-001"},
+                profile,
+            )
+            if repair:
+                await call
+                self.assertEqual(set(generated), {"TC-001", "TC-002"})
+            else:
+                with self.assertRaises(ProviderUnavailableError):
+                    await call
+                self.assertEqual(generated, [])
+
     async def test_combined_review_repairs_only_the_identified_partition(self):
         generated = []
 
@@ -65,6 +187,12 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
 
         async def review(*args):
             nonlocal combined
+            if (
+                len(args[2].cases) == 1
+                and args[2].cases[0].test_id == "TC-002"
+                and generated.count("TC-002") > 1
+            ):
+                self.assertIn("Use the frozen path", args[1].system_instruction)
             if len(args[2].cases) == 2:
                 combined += 1
                 if combined == 1:

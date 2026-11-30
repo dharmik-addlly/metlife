@@ -162,7 +162,12 @@ class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
         provider = LifecycleProvider([])
         with self.assertRaisesRegex(ConflictError, "No Build runtime profiles"):
             await select_runtime(
-                provider, initial_request(build_evidence()), BuildConfig(), None
+                provider,
+                initial_request(build_evidence()),
+                BuildConfig(
+                    _env_file=None,
+                ),
+                None,
             )
         self.assertEqual(provider.requests, [])
 
@@ -182,7 +187,7 @@ class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
         selected = await select_runtime(
             provider,
             initial_request(build_evidence()),
-            BuildConfig(AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True),
+            BuildConfig(_env_file=None, AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True),
             None,
         )
         self.assertIsNone(selected)
@@ -226,7 +231,7 @@ class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
         profile = await select_runtime(
             provider,
             initial_request(evidence),
-            BuildConfig(AIAE_BUILD_PROFILES=[native_profile("node")]),
+            BuildConfig(_env_file=None, AIAE_BUILD_PROFILES=[native_profile("node")]),
             None,
         )
         self.assertEqual(profile.id, "node-npm")
@@ -246,6 +251,8 @@ class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
             await select_runtime(
                 provider,
                 initial_request(evidence),
-                BuildConfig(AIAE_BUILD_PROFILES=[native_profile("node")]),
+                BuildConfig(
+                    _env_file=None, AIAE_BUILD_PROFILES=[native_profile("node")]
+                ),
                 None,
             )

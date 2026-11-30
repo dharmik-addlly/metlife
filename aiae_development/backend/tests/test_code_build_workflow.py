@@ -5,6 +5,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from pydantic import ValidationError
+
+from config.v1.code_change_config import CodeChangeConfig
 from core.v1.services.code_change import build_decision, build_runner
 from core.v1.services.code_change.build_workflow import CodeBuildWorkflow
 from core.v1.services.code_change.service import CodeChangeService
@@ -17,12 +20,27 @@ def _state(value: str) -> SimpleNamespace:
 
 
 class CodeBuildWorkflowTests(unittest.IsolatedAsyncioTestCase):
+    def test_patch_attempt_budget_is_operator_bounded(self) -> None:
+        self.assertEqual(
+            CodeChangeConfig(_env_file=None).AIAE_CODE_MAX_PATCH_ATTEMPTS, 8
+        )
+        self.assertEqual(
+            CodeChangeConfig(
+                _env_file=None, AIAE_CODE_MAX_PATCH_ATTEMPTS=20
+            ).AIAE_CODE_MAX_PATCH_ATTEMPTS,
+            20,
+        )
+        with self.assertRaises(ValidationError):
+            CodeChangeConfig(_env_file=None, AIAE_CODE_MAX_PATCH_ATTEMPTS=21)
+
     async def test_plan_approval_is_required_before_the_build_sequence(self) -> None:
         with (
             patch.object(
                 build_runner,
                 "CodeChangeConfig",
-                return_value=SimpleNamespace(AIAE_CODE_CHECKS_ENABLED=True),
+                return_value=SimpleNamespace(
+                    AIAE_CODE_CHECKS_ENABLED=True, AIAE_CODE_MAX_PATCH_ATTEMPTS=3
+                ),
             ),
             patch.object(
                 CodeChangeService,
@@ -46,7 +64,9 @@ class CodeBuildWorkflowTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 build_runner,
                 "CodeChangeConfig",
-                return_value=SimpleNamespace(AIAE_CODE_CHECKS_ENABLED=True),
+                return_value=SimpleNamespace(
+                    AIAE_CODE_CHECKS_ENABLED=True, AIAE_CODE_MAX_PATCH_ATTEMPTS=3
+                ),
             ),
             patch.object(
                 CodeChangeService,
@@ -98,7 +118,9 @@ class CodeBuildWorkflowTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 build_runner,
                 "CodeChangeConfig",
-                return_value=SimpleNamespace(AIAE_CODE_CHECKS_ENABLED=True),
+                return_value=SimpleNamespace(
+                    AIAE_CODE_CHECKS_ENABLED=True, AIAE_CODE_MAX_PATCH_ATTEMPTS=3
+                ),
             ),
             patch.object(
                 CodeChangeService,
@@ -138,6 +160,60 @@ class CodeBuildWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.state, "stuck")
         editor.assert_awaited_once()
         self.assertEqual(event.call_args.args[2], "RunStuck")
+
+    async def test_configured_budget_allows_a_fourth_repair_attempt(self) -> None:
+        session = SimpleNamespace(
+            scalars=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(all=lambda count=count: [object()] * count)
+                    for count in (1, 2, 3)
+                ]
+            ),
+        )
+        with (
+            patch.object(
+                build_runner,
+                "CodeChangeConfig",
+                return_value=SimpleNamespace(
+                    AIAE_CODE_CHECKS_ENABLED=True, AIAE_CODE_MAX_PATCH_ATTEMPTS=4
+                ),
+            ),
+            patch.object(
+                CodeChangeService,
+                "read",
+                new_callable=AsyncMock,
+                return_value=_state("workspace_ready"),
+            ),
+            patch.object(
+                CodeChangeService,
+                "edit",
+                new_callable=AsyncMock,
+                return_value=_state("edits_ready"),
+            ) as editor,
+            patch.object(
+                CodeChangeService,
+                "check",
+                new_callable=AsyncMock,
+                side_effect=[
+                    _state("repair_ready"),
+                    _state("repair_ready"),
+                    _state("repair_ready"),
+                    _state("review_ready"),
+                ],
+            ),
+            patch.object(CodeBuildWorkflow, "assess_build", new_callable=AsyncMock),
+            patch.object(
+                CodeBuildWorkflow,
+                "assess_review",
+                new_callable=AsyncMock,
+                return_value=_state("awaiting_review_approval"),
+            ),
+        ):
+            result = await CodeBuildWorkflow.run(
+                session, object(), uuid4(), uuid4(), object(), uuid4()
+            )
+        self.assertEqual(result.state, "awaiting_review_approval")
+        self.assertEqual(editor.await_count, 4)
 
     async def test_review_decision_rejects_a_stale_diff_hash(self) -> None:
         run = SimpleNamespace(state="awaiting_review_approval", id=uuid4())
