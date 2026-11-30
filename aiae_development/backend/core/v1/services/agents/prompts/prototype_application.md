@@ -29,11 +29,18 @@ states through the host inspection route or a task-relevant user journey instead
 ## Structure and state
 
 Include exactly one literal data-screen-id="SCR-..." content element for every planned
-view; inactive views use hidden. All navigation uses native buttons or anchors with
+view. Show the first screen of the primary journey on initial load and set hidden
+on every other screen. Implement the ordered journeys and visible outcomes from
+the inventory, including their recovery and draft-retention behavior. Use an
+appropriate same-screen state change when no navigation is specified.
+All navigation uses native buttons or anchors with
 href="#", literal data-screen-target and working addEventListener handlers. Use no
 inline event attributes. Never put data-screen-target on a form or container; the
 submit button carries the target, while the form handles validation. One
 navigation/validation handler owns each gated transition.
+Give navigation buttons outside form submission an explicit type="button". When
+using a delegated click handler, resolve the actionable control from nested content
+and let actual submit controls run the form's validation before navigation.
 Keep one authoritative in-memory state model, with separate draft records for
 independent forms/entities when required; never let one view overwrite another draft. Preserve input across view changes, dialogs and review
 probes. Render user input using textContent or safe escaping. Never execute user text.
@@ -62,9 +69,11 @@ fields merely because they exist in the data contract.
 
 Deliver a finished visual design with deliberate typography, consistent spacing,
 balanced content width, clear hierarchy and coherent color, focus, pending and error
-states. Use reusable CSS classes and tokens, not browser-default controls or repeated
-unstyled blocks. Minimal scope does not mean unfinished styling. Derive composition
-from this product's actual tasks; do not add filler sections, decorative metrics,
+states. Implement the agreed design_guidance with reusable components, CSS variables
+for semantic colors and spacing, and consistent form and action styles. Use visual
+weight and whitespace to make the main task and next action immediately apparent.
+Adapt composition between mobile and desktop, including long labels and dense data.
+Derive composition from this product's actual tasks; do not add filler sections, decorative metrics,
 marketing claims, extra navigation or fields to make a simple product look larger.
 
 Prefer native <dialog>. Open with showModal and close with close; provide an accessible

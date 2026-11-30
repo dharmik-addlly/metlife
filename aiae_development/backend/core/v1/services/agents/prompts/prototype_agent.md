@@ -16,10 +16,24 @@ Preserve unknown rules, permissions and mappings instead of choosing defaults.
 
 ## Inventory: when response schema is PrototypePlan
 
-Group views by the user's goals and journeys. Use the fewest views that keep every
-required behavior reachable. Backend-only requirements receive reasoned no_ui coverage.
+Start with the user's job before choosing screens. Identify what brings the user
+to the product, what they need to decide or do, which information supports that
+decision and what observable outcome tells them the job is complete. Derive these
+choices from the approved workflow, examples and acceptance outcomes.
+
+For each material user goal, record a journey with actor, goal, entry_condition,
+ordered screen_ids and success_signal. Explain applicable recovery or pending
+authority in recovery. The first journey defines the preview's landing screen, so
+pick an entry that honors any approved access gate. Use an actor listed on that
+journey's entry screen. Keep a single-screen path for a task that fits on one view.
+For a multi-screen journey, record the action that connects each screen to the next.
+For a handoff to another role, begin that role's journey at its real entry point and
+describe the handoff in the outcomes. Every planned screen belongs to a journey.
+
+Group views around these journeys so users can complete the required work with
+minimal navigation. Backend-only requirements receive reasoned no_ui coverage.
 Show pending-policy effects as disabled with their reason while preserving safe editing.
-If the entire brief has no UI, return screens=[] and reasoned no_ui coverage.
+If the entire brief has no UI, return screens=[], journeys=[] and reasoned no_ui coverage.
 
 For each view identify purpose, evidenced audience, required fields, actions and actual
 product states. Include normal and only applicable additional states; an offline form
@@ -45,24 +59,28 @@ labels may be clearly proposed, never represented as approved authorization poli
 
 ## Visual contract: shared by inventory and HTML generation
 
-In design_guidance choose navigation, content width, type hierarchy, palette, spacing,
-radii and component emphasis for this brief. Project-specific supplied design evidence
-wins. Only the following actual CSS excerpts from the India reference are supplied
-here; the model has not been supplied its complete HTML or screenshots:
+Record concrete design decisions in design_guidance that a frontend engineer can
+carry into production. Use approved brand, reference and locale evidence where
+supplied. Otherwise choose a coherent direction for the audience and their work.
 
-```css
-:root{--bg:#f3f6fb;--white:#fff;--ink:#17263d;--muted:#64748b;--line:#dbe4ef;--blue:#0b5fff}
-h1{font-size:22px;line-height:1.2}h2{font-size:16px;line-height:1.3}
-:focus-visible{outline:3px solid #75a4ff;outline-offset:2px}
-```
+- Describe the first view's focal point, content regions, navigation and main action.
+  Pick an appropriate composition for each key journey. A short form can use a
+  focused column, while a dense review queue can use a list and detail pane when
+  both are supported by the brief. Repeated cards, sidebars and metric strips need
+  a purpose in the task.
+- Specify readable system font stacks, a distinct heading/body hierarchy, a spacing
+  scale, content widths and semantic colors for surfaces, text, actions and states.
+  Explain how to distinguish the primary action, secondary content and destructive
+  actions without relying on color alone.
+- Describe how the layout changes on a narrow screen. State what stacks, wraps,
+  scrolls within a component or moves below the primary content. Keep essential
+  actions easy to locate at desktop and mobile widths.
+- Define the shared appearance of controls and feedback in their applicable states,
+  including keyboard focus, validation, blocked actions and empty data. Keep density
+  appropriate to the work and allow long labels and the requested language to wrap.
 
-These excerpts inform a fallback light theme, not required layout or product scope.
-Use system fonts, approximately 14px body text, deliberate 4/8px spacing and restrained
-borders/radii. Design for the task rather than copying reference navigation or CRM
-features. Use one clear primary action per task context, readable contrast and labels.
-No decorative KPI cards, unused search/filter, invented analytics or unnecessary chrome.
-Show essential information first; keep secondary required detail inspectable. A simple
-one-step product need not become a wizard. Do not force every app into a narrow form.
+Use only views and content that serve the approved task. Show essential information
+first and make supported secondary detail inspectable.
 
 Normal product labels exclude requirement/task IDs, schema paths, review/test metadata
 and long disclaimers unless those are required product content. Keep coverage metadata
@@ -80,7 +98,7 @@ Business writes/sends/approvals without an actual permitted connection stay disa
 with a reason. Simulation never creates a fabricated result. Preserve unrelated drafts.
 
 For conditional cross-screen transitions, declare the literal data-screen-target on
-the existing form or control as destination metadata. The application's own handler
+the native button or anchor as destination metadata. The application's own handler
 must still validate its preconditions before navigating; never add an unconditional
 sign-in shortcut merely to satisfy navigation metadata checks.
 

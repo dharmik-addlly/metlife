@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 from html.parser import HTMLParser
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -119,6 +120,7 @@ def validate_plan(
         for action in screen.interactions:
             if action.target_screen_id and action.target_screen_id not in screen_ids:
                 invalid(f"{screen.screen_id} links to an unknown screen.")
+    _validate_journeys(plan)
     for item in plan.coverage:
         mapped = {
             s.screen_id
@@ -164,6 +166,39 @@ def validate_plan(
         required = {t.task_id for t in tasks.tasks if t.ui_impact == "screens"}
         if not required <= linked:
             invalid(f"Missing UI implementation tasks: {sorted(required - linked)}")
+
+
+def _validate_journeys(plan: PrototypePlan) -> None:
+    """Connect each screen to a user's goal and an actual planned navigation path."""
+    if bool(plan.screens) != bool(plan.journeys):
+        invalid(
+            "Include user journeys for visual plans. Leave journeys empty for no UI."
+        )
+    screens = {screen.screen_id: screen for screen in plan.screens}
+    covered = set()
+    for journey in plan.journeys:
+        unknown = set(journey.screen_ids) - screens.keys()
+        if unknown:
+            invalid(
+                f"Journey {journey.goal!r} cites unknown screens {sorted(unknown)}."
+            )
+        entry = screens[journey.screen_ids[0]]
+        if journey.actor.casefold() not in {r.strip().casefold() for r in entry.roles}:
+            invalid(
+                f"Journey {journey.goal!r} must use an actor "
+                f"listed on {entry.screen_id}."
+            )
+        for source, target in pairwise(journey.screen_ids):
+            if source == target or target not in {
+                action.target_screen_id for action in screens[source].interactions
+            }:
+                invalid(
+                    f"Journey {journey.goal!r} has no planned transition "
+                    f"from {source} to {target}. Link the action or fix the path."
+                )
+        covered.update(journey.screen_ids)
+    if missing := screens.keys() - covered:
+        invalid(f"Connect these planned screens to a user journey: {sorted(missing)}.")
 
 
 def validate_criterion_coverage(plan: PrototypePlan, tasks: TaskPlan) -> None:
@@ -246,6 +281,7 @@ class PreviewDocument(HTMLParser):
         self.states: set[str] = set()
         self.targets: set[str] = set()
         self.screen_ids: list[str] = []
+        self.initial_screen_ids: list[str] = []
         self.review_hidden = False
         self.scripts: list[str] = []
         self.in_script = False
@@ -301,6 +337,8 @@ class PreviewDocument(HTMLParser):
             self.review_hidden = True
         if value := values.get("data-screen-id"):
             self.screen_ids.append(value)
+            if "hidden" not in values:
+                self.initial_screen_ids.append(value)
         if value := values.get("data-preview-state"):
             self.states.add(value)
         if value := values.get("data-screen-target"):
@@ -395,6 +433,14 @@ def validate_application(
             "Include exactly one data-screen-id content element for every planned "
             f"screen, and no other screen IDs: {sorted(known)}"
         )
+    if plan.journeys:
+        entry = plan.journeys[0].screen_ids[0]
+        if parser.initial_screen_ids != [entry]:
+            invalid(
+                f"Show the primary journey's entry screen {entry} in the initial HTML. "
+                f"Use the hidden attribute on every other screen. "
+                f"Initially visible: {parser.initial_screen_ids}."
+            )
     if not parser.targets <= known:
         invalid("Application navigation points to an unknown screen.")
     required = {

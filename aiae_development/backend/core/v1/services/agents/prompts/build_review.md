@@ -50,8 +50,14 @@ boundaries: typed concern-specific settings, central router composition, reusabl
 application-lifetime database resources with injected request sessions, thin routes,
 cohesive capability services and domain errors. Folder names alone do not establish
 compliance. Cite concrete lifecycle, typing, maintenance or portability defects.
-For a browser product, compare visual structure and states with the design evidence;
-a plain form or large inline-style component is not proof of the requested UI quality.
+For a browser product, compare the real entry point and component styling with the
+approved design guidance and reference CSS, where supplied. Check the primary
+journey's visual hierarchy, reusable styling, layout at narrow and wide widths and
+applicable interaction states. If a material departure leaves the workflow hard to
+scan or use, report it as medium or higher with the component or stylesheet path,
+exact source evidence and a concrete correction. Distinguish source-based review
+from browser observations and reserve findings for design departures or usability
+defects with evidence.
 Explicit reviewer requests for architecture, maintainability, portability and visual
 quality are acceptance conditions, even when generated functional tests pass. Audit
 each requested change against current source. Missing typed settings, per-request

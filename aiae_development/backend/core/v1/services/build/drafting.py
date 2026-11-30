@@ -42,6 +42,7 @@ from core.v1.services.build.model_generation import (
     review_candidate,
 )
 from core.v1.services.build.native_contract import profile_hash
+from core.v1.services.build.prompt_context import prototype_context
 from core.v1.services.build.readiness import assess_readiness
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from core.v1.services.build.runtime_seeds import (
@@ -557,6 +558,12 @@ async def draft_build(
             feedback=revision_feedback,
         )
     )
+    if state.phase == "coding" and state.project is not None and baseline_project:
+        # An imported or recovered draft may still carry the exact pinned manifest.
+        # All subsequent model operations must preserve the image-managed bytes.
+        state.project = attach_runtime_seeds(
+            state.project, seeds, repository_files=baseline_project.files
+        )
     if state.verification is not None:
         verification = state.verification
         verification_revisions = state.verification_revisions
@@ -712,7 +719,9 @@ async def draft_build(
                         BuildProject.model_validate(
                             await generate_checked(
                                 provider,
-                                current,
+                                prototype_context(
+                                    current, include_visual_reference=True
+                                ),
                                 validate,
                                 repair_checkpoint=workspace
                                 / f"source-draft-{state.attempt}.json",

@@ -94,6 +94,11 @@ Apply only categories relevant to the approved project:
   real response/event barriers; no blocking sleeps as synchronization.
   A browser journey must enter through the UI and assert all requested visible outcomes;
   API checks may supplement it but cannot replace its navigation or display assertions.
+  For approved responsive layout criteria, check the rendered application at the
+  required widths. Assert that essential content and the primary control remain
+  visible and operable, and check for page-wide overflow where relevant. Use browser
+  geometry or computed state; source-only matches and screenshots alone cannot
+  establish usability or accessibility.
   For keyboard cases, exercise both Tab and Shift+Tab, assert the focused control and
   its visible focus treatment, and repeat the required navigation after sign-in.
   Assert the loading indicator while the request is genuinely pending; never guard

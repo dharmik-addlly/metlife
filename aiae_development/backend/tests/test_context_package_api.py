@@ -508,6 +508,16 @@ class ContextPackageTests(
         )
         await self.session.commit()
 
+        artifact = await self.session.get(Artifact, package.artifact_id)
+        understanding = await ContextApprovalService.require_fresh_evidence(
+            self.session,
+            self.system.id,
+            self.conversation,
+            artifact,
+            at_generation=True,
+        )
+        self.assertEqual(understanding.artifact.kind, "understanding")
+
         with self.assertRaises(ConflictError):
             await self._decide(package.artifact_id, ContextDecision.APPROVE)
 

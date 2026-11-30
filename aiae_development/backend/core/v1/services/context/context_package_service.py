@@ -9,6 +9,7 @@ import asyncio
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -472,7 +473,10 @@ class ContextPackageService:
 
     @staticmethod
     async def load_latest_understanding(
-        session: AsyncSession, conversation: Conversation
+        session: AsyncSession,
+        conversation: Conversation,
+        *,
+        before: datetime | None = None,
     ) -> UnderstandingState:
         """Load the latest immutable Understanding and its successful execution."""
         row = (
@@ -482,6 +486,7 @@ class ContextPackageService:
                 .join(Artifact, Artifact.id == Execution.output_artifact_id)
                 .where(
                     Message.conversation_id == conversation.id,
+                    Message.created_at <= before if before is not None else True,
                     Message.message_kind == MessageKind.UNDERSTANDING,
                     Execution.system_id == conversation.system_id,
                     Execution.system_version_id == conversation.system_version_id,

@@ -289,7 +289,7 @@ async def repair_project(
     from core.v1.services.build.verification_generation import prototype_context
 
     current = replace(
-        prototype_context(request),
+        prototype_context(request, include_visual_reference=True),
         response_schema=ProjectRepair,
         system_instruction=request.system_instruction
         + "\n\n"

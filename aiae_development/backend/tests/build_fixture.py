@@ -141,6 +141,17 @@ def build_evidence(
             ]
             if ui
             else [],
+            journeys=[
+                dict(
+                    actor="user",
+                    goal="Complete the approved task",
+                    entry_condition="A user opens the task workspace.",
+                    screen_ids=["SCR-001"],
+                    success_signal="The workspace shows the completed result.",
+                )
+            ]
+            if ui
+            else [],
             coverage=[
                 dict(
                     requirement_id=k,

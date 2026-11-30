@@ -37,7 +37,7 @@ def initial_request(evidence: ApprovedEvidence) -> AIRequest:
         sources=tuple(row.source for row in (evidence, *evidence.additional)),
         response_schema=VerificationSuite,
         model=gemini_config.GEMINI_BUILD_MODEL or gemini_config.GEMINI_MODEL,
-        prompt_version="build-v14-tools",
+        prompt_version="build-v16-tools",
         max_output_tokens=gemini_config.GEMINI_BUILD_MAX_OUTPUT_TOKENS,
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
     )

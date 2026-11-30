@@ -7,6 +7,7 @@ and review without depending on any generation or review workflow.
 import json
 import re
 from dataclasses import replace
+from html.parser import HTMLParser
 
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIRequest
@@ -35,24 +36,60 @@ def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
     )
 
 
-def prototype_context(request: AIRequest) -> AIRequest:
-    """Retain approved screen/design contracts without repeating simulation code."""
+_VISUAL_REFERENCE_LIMIT = 12_000
+
+
+class _PrototypeStyles(HTMLParser):
+    """Read stylesheet text while ignoring HTML, scripts and HTML comments."""
+
+    def __init__(self) -> None:
+        """Initialize the stylesheet collection and element state."""
+        super().__init__()
+        self.styles: list[str] = []
+        self.in_style = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Start collecting text only inside a style element."""
+        if tag == "style":
+            self.in_style = True
+
+    def handle_endtag(self, tag: str) -> None:
+        """Stop collecting stylesheet text when its element closes."""
+        if tag == "style":
+            self.in_style = False
+
+    def handle_data(self, data: str) -> None:
+        """Keep CSS text without including page content or scripts."""
+        if self.in_style:
+            self.styles.append(data)
+
+
+def prototype_context(
+    request: AIRequest, *, include_visual_reference: bool = False
+) -> AIRequest:
+    """Retain the approved plan and optionally CSS evidence for visual decisions."""
     sources = []
     for source in request.sources:
         content = source.content
         if source.category == "html_prototype":
             document = json.loads(content)
-            # The approved screen inventory is the UI contract. Simulation code is
-            # not an API implementation and must not bias executable acceptance.
-            content = json.dumps(
-                {
-                    "plan": {
-                        key: value
-                        for key, value in document["plan"].items()
-                        if key != "criterion_coverage"
-                    }
-                }
-            )
+            plan = {
+                key: value
+                for key, value in document["plan"].items()
+                if key != "criterion_coverage"
+            }
+            context: dict[str, object] = {"plan": plan}
+            if include_visual_reference and plan.get("screens"):
+                styles = document.get("visual_reference_css", "")
+                html = (document.get("application") or {}).get("html")
+                if html:
+                    parser = _PrototypeStyles()
+                    parser.feed(html)
+                    parser.close()
+                    styles = "\n".join(parser.styles).strip()
+                if styles:
+                    context["visual_reference_css"] = styles[:_VISUAL_REFERENCE_LIMIT]
+            content = json.dumps(context)
         sources.append(replace(source, content=content))
     return replace(request, sources=tuple(sources))
 
@@ -71,11 +108,16 @@ def _selected_case_text(content: str, selected: set[str]) -> str:
 
 
 def verification_context(
-    request: AIRequest, selected: set[str] | None = None
+    request: AIRequest,
+    selected: set[str] | None = None,
+    *,
+    include_visual_reference: bool = False,
 ) -> AIRequest:
     """Remove implementation duplication while retaining complete QA obligations."""
     sources = []
-    for source in prototype_context(request).sources:
+    for source in prototype_context(
+        request, include_visual_reference=include_visual_reference
+    ).sources:
         if source.category in {
             "implementation_plan",
             "data_mapping_feasibility",
@@ -91,7 +133,7 @@ def verification_context(
 
 def coding_context(request: AIRequest) -> AIRequest:
     """Show cumulative active cases while retaining approved design and shared rules."""
-    request = prototype_context(request)
+    request = prototype_context(request, include_visual_reference=True)
     scope = next((s for s in request.sources if s.category == "build_task_scope"), None)
     if scope is None:
         return request

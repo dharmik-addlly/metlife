@@ -32,7 +32,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
     GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v5"
     GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v3"
-    GEMINI_UNDERSTANDING_PROMPT_VERSION: str = "understanding-v12"
+    GEMINI_UNDERSTANDING_PROMPT_VERSION: str = "understanding-v13"
     GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v11"
     GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v14"
     GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v13"
@@ -40,8 +40,8 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v9"
     GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v8"
     GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v7"
-    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v12"
-    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v20"
+    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v13"
+    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v22"
     GEMINI_PROTOTYPE_MAX_OUTPUT_TOKENS: int = Field(default=32768, ge=1024, le=65536)
     GEMINI_HISTORY_MESSAGE_LIMIT: int = Field(default=40, gt=0)
     GEMINI_MAX_SOURCE_ARTIFACTS: int = Field(default=20, gt=0)

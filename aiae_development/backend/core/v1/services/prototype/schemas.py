@@ -4,10 +4,12 @@ The model chooses screens, fields, journeys and visual design from approved evid
 These contracts describe the saved result without prescribing a business screen set.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+JourneyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class PrototypeModel(BaseModel):
@@ -84,6 +86,17 @@ class PrototypeCriterion(PrototypeModel):
         return " ".join(value.split())
 
 
+class PrototypeJourney(PrototypeModel):
+    """Describe how a user reaches an observable outcome through planned screens."""
+
+    actor: JourneyText
+    goal: JourneyText
+    entry_condition: JourneyText
+    screen_ids: list[str] = Field(min_length=1)
+    success_signal: JourneyText
+    recovery: JourneyText | None = None
+
+
 class PrototypePlan(PrototypeModel):
     """Return the full screen inventory before individual HTML generation."""
 
@@ -91,6 +104,10 @@ class PrototypePlan(PrototypeModel):
     summary: str = Field(min_length=1)
     design_guidance: str = Field(min_length=1)
     screens: list[PrototypeScreenSpec]
+    journeys: list[PrototypeJourney] = Field(
+        default_factory=list,
+        description="Ordered user journeys. Put the primary preview journey first.",
+    )
     coverage: list[PrototypeCoverage] = Field(min_length=1)
     open_decisions: list[str]
     criterion_coverage: list[PrototypeCriterion] = Field(default_factory=list)

@@ -36,11 +36,18 @@ a CLI returns the specified exit status and streams; a library exposes the appro
 public interface; a worker/pipeline produces the required outputs and failure behavior.
 Simulated dependencies or output fixtures cannot stand in for required functionality.
 
-When the project has an approved UI, preserve its minimal layout, navigation and
-required states. Include labels, keyboard access and responsive behavior appropriate
-to its target devices. Do not add decorative controls or extra screens. The host adds
-the approved offline artifact as prototype.html; do not regenerate or edit that asset
-or serve its simulated interactions as the working application.
+When the project has an approved UI, translate its design guidance and any
+visual_reference_css into the real application. Preserve the approved hierarchy,
+layout, navigation and required states while wiring each action to its real behavior.
+Carry visual tokens, responsive composition and shared component states across
+implemented screens. Treat reference CSS as design evidence from an offline preview
+and adapt selectors to the real component structure. Include accessible labels,
+keyboard access and viewport behavior. Use the approved journeys to implement the
+correct entry, actions, transitions and visible outcome for the active task. Connect
+them to real service and persistence behavior where required. Handle the approved
+recovery path and preserve prior task journeys during revisions. The host adds
+prototype.html as a protected asset. Implement the product UI in the selected stack
+and keep that asset intact.
 
 Validate inputs at the receiving boundary before changing state. Apply the project's
 actual authorization, consistency, encoding, transaction and concurrency requirements.

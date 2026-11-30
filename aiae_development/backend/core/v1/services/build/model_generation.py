@@ -27,12 +27,14 @@ from core.v1.services.build.schemas import (
     BuildCheck,
     BuildProject,
     BuildReview,
+    TaskBuildExecution,
     VerificationSuite,
 )
 from core.v1.services.build.structured_generation import BuildProvider as BuildProvider
 from core.v1.services.build.structured_generation import (
     generate_checked as generate_checked,
 )
+from core.v1.services.build.task_scope import coding_verification
 from core.v1.services.build.verification_integrity import validate_case_links
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from model.api.v1.code_change import CodeReviewAssessment
@@ -121,8 +123,13 @@ async def review_candidate(
         ),
         None,
     )
+    scope = TaskBuildExecution.model_validate_json(task_scope) if task_scope else None
+    active_cases = set(scope.active_test_ids) if scope else None
+    audit_corrections = bool(review_messages) and (
+        scope is None or scope.mode == "revision"
+    )
     review_request = replace(
-        verification_context(request),
+        verification_context(request, active_cases, include_visual_reference=True),
         response_schema=CodeReviewAssessment,
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
@@ -136,6 +143,8 @@ async def review_candidate(
             "even when the model maps their files to the current task. Shared UI "
             "rendering or contracts needed by active cases do not authorize future "
             "business operations. Cite the actual unauthorized implementation path. "
+            "An overall build comment or prototype may describe pending work. "
+            "Its absence is expected at this task boundary. "
             "Do not infer scope from a passing test count or a task mapping alone."
             " A pinned repository_baseline may already contain other features. "
             "Preserving their existing behavior is allowed and regression checks "
@@ -150,7 +159,9 @@ async def review_candidate(
                 + "\nReal checks:\n"
                 + review_feedback(result)
                 + "\nVerification:\n"
-                + verification.model_dump_json(exclude={"files"}),
+                + coding_verification(verification, active_cases).model_dump_json(
+                    exclude={"files"}
+                ),
             ),
             *review_messages,
             *(
@@ -166,13 +177,13 @@ async def review_candidate(
                         ),
                     ),
                 )
-                if review_messages
+                if audit_corrections
                 else ()
             ),
         ),
     )
     criteria = None
-    if review_messages:
+    if audit_corrections:
         from core.v1.services.build.correction_review import (
             CorrectiveReview,
             correction_criteria,

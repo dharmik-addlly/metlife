@@ -64,6 +64,11 @@ production mapping into a blocker for authorized in-memory work without external
 
 ## Independently usable delivery units
 
+When an approved prototype supplies journeys, check that the UI tasks preserve the
+entry conditions, visible outcomes and relevant recovery across those journeys.
+Point out a task that implements a screen without the action or result it exists to
+support, or exposes a downstream action before its actual prerequisites.
+
 For application development, reject horizontal decomposition into separate UI and
 API halves of one user capability. Each feature task includes the persistence, UI,
 API, setup and developer tests needed for its observable outcome and must pass the

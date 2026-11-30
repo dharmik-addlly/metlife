@@ -8,6 +8,7 @@ stages the artifact and records failures without leaving partial state.
 import asyncio
 import logging
 from dataclasses import dataclass, replace
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select
@@ -569,6 +570,8 @@ class UnderstandingService:
     async def load_grounding(
         session: AsyncSession,
         conversation_id: UUID,
+        *,
+        before: datetime | None = None,
     ) -> GroundingState:
         """Load authoritative formal answers and governed conversation records."""
         generated_execution = aliased(Execution)
@@ -582,6 +585,7 @@ class UnderstandingService:
                     )
                     .where(
                         Message.conversation_id == conversation_id,
+                        Message.created_at <= before if before is not None else True,
                         Message.message_kind.not_in(
                             (
                                 MessageKind.CLARIFICATION_ANSWER,
@@ -613,6 +617,7 @@ class UnderstandingService:
         ) = await UnderstandingService._load_authoritative_answers(
             session,
             conversation_id,
+            before=before,
         )
         records.extend(answer_records)
         return GroundingState(
@@ -626,6 +631,8 @@ class UnderstandingService:
     async def _load_authoritative_answers(
         session: AsyncSession,
         conversation_id: UUID,
+        *,
+        before: datetime | None = None,
     ) -> tuple[tuple[Message, ...], tuple[GroundingRecord, ...]]:
         """Load the latest answer to each clarification question."""
         question = aliased(Message)
@@ -643,6 +650,7 @@ class UnderstandingService:
             .join(question, question.id == Message.reply_to_message_id)
             .where(
                 Message.conversation_id == conversation_id,
+                Message.created_at <= before if before is not None else True,
                 Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
                 question.conversation_id == conversation_id,
                 question.message_kind == MessageKind.CLARIFICATION_QUESTION,

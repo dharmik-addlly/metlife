@@ -31,6 +31,9 @@ required viewports and real response/event barriers; persistence after restart a
 retrieval; permissions as actual permission state; cryptography through independently
 checked results; concurrency through overlapping operations. A waiting control already
 present is not asynchronous state-transition proof.
+For an approved responsive case, inspect assertions about actual rendered geometry,
+accessibility or operability at the specified widths. Setting a viewport or saving a
+screenshot alone leaves the responsive outcome unverified.
 
 Compare shared fixture assumptions across cases and approved requirements. If
 business time is explicitly independent of authentication time, reject any test

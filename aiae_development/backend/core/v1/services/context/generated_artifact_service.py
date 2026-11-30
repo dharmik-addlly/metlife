@@ -186,6 +186,10 @@ class GeneratedArtifactService:
             artifact_revision=revision,
             classification=metadata.classification,
         )
+        session.add(artifact)
+        # The worker disables autoflush. Persist the parent in this transaction
+        # before approvals and other dependent rows are added by the caller.
+        await session.flush()
         stored = staged.stored_object
         artifact_object = ArtifactObject(
             id=uuid4(),
@@ -198,7 +202,7 @@ class GeneratedArtifactService:
             size_bytes=stored.size_bytes,
             storage_status=ArtifactStorageStatus.AVAILABLE,
         )
-        session.add_all([artifact, artifact_object])
+        session.add(artifact_object)
         if staged.operation_id is not None:
             operation = await session.get(ExecutionOperation, staged.operation_id)
             if operation is None:

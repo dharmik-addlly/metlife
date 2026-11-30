@@ -117,7 +117,10 @@ editing or designing a view with a disabled dependent action. Never guess the po
 
 For UI work, ui_intent explains the user's goal, required fields and actions, allowed
 transitions, relevant validation/permission/recovery states, and what must stay in memory
-or blocked. Describe task behavior, not a fixed layout or screen count. Multiple tasks
+or blocked. Use the approved prototype's journeys to identify the user increment,
+its entry condition, observable result and real prerequisites. Carry the appropriate
+screen and interaction intent into the task without copying simulation code.
+Describe task behavior, not a fixed layout or screen count. Multiple tasks
 can share a view and one task can require several views/dialogs. For no_ui explain
 why no screen is needed. Use approved data references or Mapping pending; reference
 only supplied TC IDs. Compare the actual test steps and expected result with each

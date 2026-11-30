@@ -378,6 +378,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         identifier = uuid4()
         plan = prototype_plan()
         plan.screens = []
+        plan.journeys = []
         plan.criterion_coverage = []
         plan.coverage[0].disposition = "no_ui"
         plan.coverage[0].screen_ids = []

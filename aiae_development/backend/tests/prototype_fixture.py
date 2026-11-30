@@ -78,6 +78,16 @@ def prototype_plan(title="Contact review") -> PrototypePlan:
                 open_decisions=[],
             ),
         ],
+        journeys=[
+            dict(
+                actor="advisor",
+                goal="Review contact permission",
+                entry_condition="The advisor has a contact draft to review.",
+                screen_ids=["SCR-001", "SCR-002"],
+                success_signal="Confirmation shows the reviewed draft.",
+                recovery="Return to edit while keeping the draft.",
+            )
+        ],
         coverage=[
             dict(
                 requirement_id="REQ-001",

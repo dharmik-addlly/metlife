@@ -18,6 +18,7 @@ from core.v1.services.build.diagnosis import (
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.editing import ProjectRepair
 from core.v1.services.build.model_generation import review_feedback
+from core.v1.services.build.prompt_context import verification_context
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.verification_generation import (
     coding_context,
@@ -138,6 +139,43 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 )
             else:
                 self.assertEqual(old, new)
+
+    def test_visual_reference_reaches_coding_and_review_without_simulation_code(self):
+        css = ":root{--surface:#f3f3f0} @media(max-width:40rem){.layout{display:block}}"
+        html = (
+            "<!doctype html><html><head>"
+            "<!-- <style>.commented{color:red}</style> -->"
+            f"<style>{css}</style>"
+            "<script>const pasted = '<style>.script{color:red}</style>';</script>"
+            "</head><body>SIMULATION_ONLY</body></html>"
+        )
+        request = initial_request(build_evidence(html=html))
+
+        def preview_context(current):
+            source = next(s for s in current.sources if s.category == "html_prototype")
+            self.assertNotIn("SIMULATION_ONLY", source.content)
+            self.assertNotIn(".script", source.content)
+            self.assertNotIn(".commented", source.content)
+            return json.loads(source.content)
+
+        coding = coding_context(request)
+        self.assertEqual(preview_context(coding)["visual_reference_css"], css)
+        journey = preview_context(coding)["plan"]["journeys"][0]
+        self.assertEqual(journey["screen_ids"], ["SCR-001"])
+        self.assertEqual(coding_context(coding), coding)
+        review = verification_context(request, include_visual_reference=True)
+        self.assertEqual(preview_context(review)["visual_reference_css"], css)
+        self.assertEqual(
+            preview_context(verification_context(request))["plan"]["journeys"],
+            [journey],
+        )
+        self.assertNotIn(
+            "visual_reference_css", preview_context(verification_context(review))
+        )
+        nonvisual = initial_request(build_evidence(html=html, ui=False))
+        self.assertNotIn(
+            "visual_reference_css", preview_context(coding_context(nonvisual))
+        )
 
     async def test_non_application_diagnosis_cannot_smuggle_a_source_patch(self):
         result = DiagnosedRepair(
