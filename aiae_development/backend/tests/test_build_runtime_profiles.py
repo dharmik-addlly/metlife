@@ -3,12 +3,14 @@
 import base64
 import json
 import unittest
+from pathlib import Path
 
 from pydantic import ValidationError
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.build.native_contract import native_evidence
+from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.runtime_selection import (
     initial_request,
     runtime_instruction,
@@ -158,6 +160,13 @@ class RuntimeContractTests(unittest.TestCase):
 
 
 class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_runner_rejects_missing_profile_for_a_named_runtime(self):
+        runner = DockerBuildRunner(BuildConfig(_env_file=None), "sha256:fixture")
+        with self.assertRaisesRegex(ConflictError, "saved runtime profile"):
+            await runner.check(
+                native_project("node"), native_verification("node"), Path("."), 0
+            )
+
     async def test_empty_catalogue_stops_before_model_generation(self):
         provider = LifecycleProvider([])
         with self.assertRaisesRegex(ConflictError, "No Build runtime profiles"):
@@ -170,28 +179,6 @@ class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
                 None,
             )
         self.assertEqual(provider.requests, [])
-
-    async def test_fixed_adapter_is_offered_only_after_explicit_configuration(self):
-        provider = LifecycleProvider(
-            [
-                _agent_result(
-                    BuildRuntimeSelection(
-                        profile_id="python-stdlib",
-                        rationale="Explicitly configured fixture environment",
-                        blockers=[],
-                    ),
-                    "runtime",
-                )
-            ]
-        )
-        selected = await select_runtime(
-            provider,
-            initial_request(build_evidence()),
-            BuildConfig(_env_file=None, AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True),
-            None,
-        )
-        self.assertIsNone(selected)
-        self.assertIn("python-stdlib", provider.requests[0].messages[0].text)
 
     async def test_shared_prompts_and_node_contract_do_not_load_fixed_python_rules(
         self,

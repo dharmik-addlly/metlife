@@ -351,7 +351,7 @@ class SourceContextBuilder:
                     )
                 )
                 used.append(SourceUse(item.artifact_id, item.filename))
-                highest_classification = self._most_restrictive(
+                highest_classification = ArtifactClassification.most_restrictive(
                     highest_classification,
                     item.classification,
                 )
@@ -438,7 +438,7 @@ class SourceContextBuilder:
                 )
             )
             used.append(SourceUse(item.artifact_id, item.filename))
-            highest_classification = self._most_restrictive(
+            highest_classification = ArtifactClassification.most_restrictive(
                 highest_classification,
                 item.classification,
             )
@@ -640,16 +640,3 @@ class SourceContextBuilder:
         if is_explicit:
             raise BadRequestError(reason)
         skipped.append(SourceUse(item.artifact_id, item.filename, reason))
-
-    @staticmethod
-    def _most_restrictive(
-        first: ArtifactClassification,
-        second: ArtifactClassification,
-    ) -> ArtifactClassification:
-        """Return the more restrictive of two artifact classifications."""
-        rank = {
-            ArtifactClassification.INTERNAL: 0,
-            ArtifactClassification.CONFIDENTIAL: 1,
-            ArtifactClassification.RESTRICTED: 2,
-        }
-        return first if rank[first] >= rank[second] else second

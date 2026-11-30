@@ -146,6 +146,14 @@ class ArtifactClassification(StrEnum):
     CONFIDENTIAL = "confidential"
     RESTRICTED = "restricted"
 
+    @classmethod
+    def most_restrictive(
+        cls, *values: ArtifactClassification
+    ) -> ArtifactClassification:
+        """Keep the strongest input classification, defaulting to internal."""
+        rank = {cls.INTERNAL: 0, cls.CONFIDENTIAL: 1, cls.RESTRICTED: 2}
+        return max(values, key=rank.__getitem__, default=cls.INTERNAL)
+
 
 class ArtifactScanStatus(StrEnum):
     """List the supported values for artifact scan status."""

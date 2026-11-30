@@ -1,13 +1,35 @@
-"""Supply explicit runtime decisions for the original Build container fixtures."""
+"""Supply explicit Python runtime decisions for Build fixtures."""
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
-from core.v1.services.build.schemas import BuildDiagnosis
-from model.api.v1.build_runtime import BuildRuntimeSelection
+from core.v1.services.build.schemas import BuildDiagnosis, BuildProject, ProjectFile
+from model.api.v1.build_runtime import BuildRuntimeProfile, BuildRuntimeSelection
 from tests.agent_stream_results import LifecycleProvider, _agent_result
+from tests.native_build_fixture import native_profile
+from tests.test_build import project
+
+_PROFILE_ID = "python-pytest"
 
 
-class LegacyBuildProvider(LifecycleProvider):
-    """Model a compatible environment decision without changing coding fixtures."""
+def build_test_profile() -> BuildRuntimeProfile:
+    """Run the fixture with the bundled Python pipeline and its fixed commands."""
+    return native_profile(_PROFILE_ID).model_copy(
+        update={"allow_project_commands": False}
+    )
+
+
+def profiled_project(status: int = 200) -> BuildProject:
+    candidate = project(status)
+    candidate.runtime_id = _PROFILE_ID
+    candidate.files.append(
+        ProjectFile(
+            path="requirements-dev.txt", content="pytest==9.0.3\nruff==0.14.14\n"
+        )
+    )
+    return candidate
+
+
+class ProfiledBuildProvider(LifecycleProvider):
+    """Model the choice of the explicit Python test profile."""
 
     async def generate(self, request: AIRequest) -> AIResult:
         """Choose the compatible runtime before existing QA/code fixture calls."""
@@ -15,8 +37,8 @@ class LegacyBuildProvider(LifecycleProvider):
             self.requests.append(request)
             return _agent_result(
                 BuildRuntimeSelection(
-                    profile_id="python-stdlib",
-                    rationale="Fixture fits the stdlib runtime",
+                    profile_id=_PROFILE_ID,
+                    rationale="Fixture fits the provisioned Python test runtime",
                     blockers=[],
                 ),
                 "environment",

@@ -83,6 +83,21 @@ class PlanningInput(PlanModel):
     checksum_sha256: str
 
 
+class TestPrerequisite(PlanModel):
+    """Identify capabilities needed to execute one original acceptance case."""
+
+    test_id: str = Field(pattern=r"^TC-[0-9]{3,}$")
+    test_quote: str = Field(min_length=1)
+    required_task_ids: list[str] = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+
+class TestPrerequisites(PlanModel):
+    """Audit test prerequisites independently of the planner's test assignments."""
+
+    cases: list[TestPrerequisite]
+
+
 class PlanningBundle(PlanModel):
     """Persist a reviewed plan and its exact source manifest together."""
 
@@ -90,3 +105,4 @@ class PlanningBundle(PlanModel):
     inputs: list[PlanningInput]
     plan: TaskPlan
     obligations: list[TaskCriterion] = Field(default_factory=list)
+    test_dependencies: list[TestPrerequisite] = Field(default_factory=list)

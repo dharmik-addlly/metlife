@@ -16,9 +16,9 @@ from pwdlib.exceptions import PwdlibError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.auth_config import PasswordAuthConfig
 from config.v1.foundation_config import foundation_config
-from core.v1.services.auth.auth_service import AuthService
+from config.v1.jwt_config import JWT_ALGORITHM, JWTConfig
+from core.v1.services.auth.principal_service import AuthService
 from model.api.v1.auth import CurrentPrincipal, LoginRequest, LoginResponse
 from model.database.v1 import AccessAssignment, User, Workspace
 from utils.v1.auth import (
@@ -51,7 +51,7 @@ async def hash_password(password: str) -> str:
 
 
 async def login(
-    session: AsyncSession, payload: LoginRequest, settings: PasswordAuthConfig
+    session: AsyncSession, payload: LoginRequest, settings: JWTConfig
 ) -> LoginResponse:
     """Verify credentials without revealing whether an account exists or has access."""
     key = settings.signing_key
@@ -102,7 +102,7 @@ async def login(
             "ver": user.password_version,
         },
         key,
-        algorithm="HS256",
+        algorithm=JWT_ALGORITHM,
     )
     user.last_login_at = datetime.now(UTC)
     await session.commit()
@@ -114,7 +114,7 @@ async def login(
 
 
 async def session_principal(
-    request: Request, session: AsyncSession, settings: PasswordAuthConfig
+    request: Request, session: AsyncSession, settings: JWTConfig
 ) -> CurrentPrincipal:
     """Verify exact token claims, password version and current workspace access."""
     claims = getattr(request.state, "aiae_jwt_claims", None)

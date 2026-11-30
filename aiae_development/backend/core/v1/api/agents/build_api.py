@@ -33,6 +33,7 @@ Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
 
+
 @router.get("/{system_id}/build-tasks")
 async def list_task_builds(
     system_id: UUID,

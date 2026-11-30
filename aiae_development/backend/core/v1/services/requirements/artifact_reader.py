@@ -59,8 +59,9 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
             )
         artifacts = list(
             await session.scalars(
-                query.order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
-                .limit(limit)
+                query.order_by(
+                    Artifact.artifact_revision.desc(), Artifact.id.desc()
+                ).limit(limit)
             )
         )
         artifact_ids = [artifact.id for artifact in artifacts]

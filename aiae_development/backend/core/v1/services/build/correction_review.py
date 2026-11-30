@@ -18,6 +18,7 @@ from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.schemas import BuildModel, BuildProject
+from core.v1.services.build.structured_generation import generate_checked
 from model.api.v1.code_change import CodeReviewAssessment, CodeReviewFinding
 
 
@@ -65,8 +66,6 @@ async def correction_criteria(
     root: Path | None = None,
 ) -> CorrectionCriteria:
     """Extract once per exact feedback, task scope, instruction and model."""
-    from core.v1.services.build.model_generation import generate_checked
-
     prompt = load_agent_prompt(AgentPromptName.BUILD_CORRECTION_CRITERIA)
     scope = tuple(s for s in request.sources if s.category == "build_task_scope")
     comments = "\n".join(message.text for message in feedback)

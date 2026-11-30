@@ -133,6 +133,13 @@ Apply only categories relevant to the approved project:
 Use controlled resource/network faults for failure requirements and demonstrate the
 application encountered the fault. Isolate test data and bound setup/cleanup.
 
+Resilience and cleanup tests must first prove the actual feature is functioning.
+Streaming tests validate protocol framing, content type and a real event payload;
+an HTTP 200 with arbitrary JSON/HTML/text must fail. Crash recovery tests distinguish
+abrupt process death during a durable claim from graceful shutdown. Prove automatic
+post-restart progress and exactly-once effects when required; manual processing alone
+does not establish automatic-worker behavior. Use only approved guarded fault seams.
+
 When a case requires successful setup/startup or developer-test execution, actually
 invoke the declared entrypoint/command and check readiness/results. File presence is
 only evidence of packaging. A developer-test subprocess must select the developer

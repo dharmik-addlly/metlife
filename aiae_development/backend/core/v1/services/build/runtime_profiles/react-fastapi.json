@@ -1,0 +1,232 @@
+[
+  {
+    "environment": {
+      "PYTHONPATH": "${PROJECT}",
+      "PLAYWRIGHT_BROWSERS_PATH": "/opt/ms-playwright",
+      "JWT_SECRET": "evaluation-only-80bf66e6b4754db5bc9a963aef22a26e",
+      "AIAE_DATA_DIR": "${WORK}/data"
+    },
+    "memory_mb": 2048,
+    "workspace_mb": 2048,
+    "tmp_mb": 256,
+    "pids": 256,
+    "verification_batch_size": 3,
+    "acceptance_filter_args": [
+      "-k",
+      "${TEST_NAMES}"
+    ],
+    "platform_verification_capabilities": [
+      "git.source_policy",
+      "git.development_only",
+      "git.tests_required",
+      "delivery.handover"
+    ],
+    "verification_file_globs": [
+      "test_*.py",
+      "**/test_*.py",
+      "conftest.py",
+      "**/conftest.py",
+      "pytest.ini",
+      "**/pytest.ini"
+    ],
+    "id": "react-fastapi",
+    "image": "aiae-react-fastapi:build",
+    "description": "React 19 + TypeScript 5.9 + FastAPI on Python 3.14 with independent HTTP/Chromium acceptance, strict typing, linting, formatting and native developer tests.",
+    "instructions": "Use frontend/ for a real React + TypeScript Vite application and backend/ for Python FastAPI. backend/fastapi_application.py exports create_application() -> FastAPI (factory); launch with uvicorn backend.fastapi_application:create_application --factory. Backend responsibilities follow core/v1/api, core/v1/services, model/api/v1, model/database/v1, config/v1 and utils/v1, with __init__.py files where needed. Keep routes thin and business logic in services; use Pydantic DTOs, SQLAlchemy persistence, pwdlib Argon2 and PyJWT when requirements call for authentication. Read AIAE_DATA_DIR for SQLite database location and JWT_SECRET for signing configuration. Do not create an embedded-Python HTML app. Serve the built frontend/dist from the FastAPI application with a browser-route fallback; API routes must not fall through to HTML. The model generates application source and meaningful pytest backend + Vitest React developer tests, README and configuration. Image-owned frontend/package.json, frontend/package-lock.json and backend/requirements.txt are attached by the host: omit these three files from generation and never modify them during repair. Their dependencies are already provisioned and reproducible; do not add other dependencies. Provisioned versions: React 19.3.1, TypeScript 5.9.3, Vite 8.3.8, Vitest 5.1.1, jsdom 31.0.1, ESLint 10.15, TypeScript ESLint 8.73, Prettier 3.10, FastAPI 0.142.2, Pydantic 2.13.5, SQLAlchemy 2.1.3, PyJWT 2.15.1, pwdlib 0.4.2, pytest 9.0.3, Playwright 1.58, mypy 1.19 and Ruff 0.16.10. Use import type for React types, strict types and no type-check suppression, explicit Any, blanket lint disables or ignored errors. Frontend tsconfig covers src plus Vite/Vitest configuration. Use Vitest defineConfig from vitest/config with the React plugin; test environment jsdom. Native backend developer tests live backend/tests/test_*.py. React developer tests live frontend/src/**/*.test.tsx or *.test.ts. JUnit outputs are set by the operator commands. Frozen independent acceptance uses Python pytest plus actual HTTP and Playwright Chromium, importing only backend.fastapi_application.create_application after setting per-test isolated AIAE_DATA_DIR and JWT_SECRET. The frontend build exists before acceptance begins; use the real app/server on an ephemeral loopback port and close it. Avoid collection-time imports of future feature-private modules and global servers. Every test isolates database/state. All acceptance functions are unique test_<name>, one executable mapping per native TC. No API mocks for acceptance. Playwright chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage']). External network is disabled during setup and test execution; pip wheels and npm cache are provisioned in the immutable image. Configuration defaults must not erase required fail-closed secret behavior.",
+    "required_files": [
+      "backend/fastapi_application.py",
+      "backend/requirements.txt",
+      "frontend/package.json",
+      "frontend/package-lock.json",
+      "frontend/index.html",
+      "frontend/src/main.tsx",
+      "frontend/tsconfig.json",
+      "README.md"
+    ],
+    "developer_test_globs": [
+      "backend/tests/test_*.py",
+      "frontend/src/*.test.ts",
+      "frontend/src/*.test.tsx",
+      "frontend/src/**/*.test.ts",
+      "frontend/src/**/*.test.tsx"
+    ],
+    "developer_reports": [
+      "backend.xml",
+      "frontend.xml"
+    ],
+    "acceptance_reports": [
+      "acceptance.xml"
+    ],
+    "managed_files": {
+      "frontend/package.json": "/opt/aiae-fullstack/package.json",
+      "frontend/package-lock.json": "/opt/aiae-fullstack/package-lock.json",
+      "backend/requirements.txt": "/opt/aiae-fullstack/requirements.txt"
+    },
+    "formatter_entrypoint": "/opt/aiae-fullstack/format_project.py",
+    "commands": [
+      {
+        "stage": "setup",
+        "argv": [
+          "python3",
+          "-m",
+          "venv",
+          "--system-site-packages",
+          "/work/venv"
+        ],
+        "cwd": "."
+      },
+      {
+        "stage": "install",
+        "argv": [
+          "/work/venv/bin/python",
+          "-m",
+          "pip",
+          "install",
+          "--no-index",
+          "--find-links=/opt/wheels",
+          "-r",
+          "backend/requirements.txt"
+        ],
+        "cwd": "."
+      },
+      {
+        "stage": "install",
+        "argv": [
+          "npm",
+          "ci",
+          "--offline",
+          "--ignore-scripts",
+          "--cache=/opt/npm-cache",
+          "--no-audit",
+          "--no-fund"
+        ],
+        "cwd": "frontend"
+      },
+      {
+        "stage": "lint",
+        "argv": [
+          "ruff",
+          "format",
+          "--check",
+          "--isolated",
+          "--target-version",
+          "py314",
+          "backend"
+        ],
+        "cwd": "."
+      },
+      {
+        "stage": "lint",
+        "argv": [
+          "ruff",
+          "check",
+          "--isolated",
+          "--no-cache",
+          "--select=E,F,I,B,UP,SIM",
+          "--target-version=py314",
+          "--line-length=88",
+          "backend",
+          "--ignore-noqa"
+        ],
+        "cwd": "."
+      },
+      {
+        "stage": "lint",
+        "argv": [
+          "node",
+          "/opt/aiae-fullstack/node_modules/prettier/bin/prettier.cjs",
+          "--check",
+          "--print-width=88",
+          "src"
+        ],
+        "cwd": "frontend"
+      },
+      {
+        "stage": "lint",
+        "argv": [
+          "node",
+          "/opt/aiae-fullstack/node_modules/eslint/bin/eslint.js",
+          "--no-inline-config",
+          "--no-config-lookup",
+          "--config",
+          "/opt/aiae-fullstack/eslint.config.mjs",
+          "src"
+        ],
+        "cwd": "frontend"
+      },
+      {
+        "stage": "typecheck",
+        "argv": [
+          "mypy",
+          "--config-file=/opt/aiae-fullstack/mypy.ini",
+          "--cache-dir=/work/mypy-cache",
+          "backend/fastapi_application.py",
+          "backend/core",
+          "backend/model",
+          "backend/config",
+          "backend/utils"
+        ],
+        "cwd": "."
+      },
+      {
+        "stage": "typecheck",
+        "argv": [
+          "node",
+          "node_modules/typescript/bin/tsc",
+          "--noEmit",
+          "--strict"
+        ],
+        "cwd": "frontend"
+      },
+      {
+        "stage": "build",
+        "argv": [
+          "node",
+          "node_modules/vite/bin/vite.js",
+          "build"
+        ],
+        "cwd": "frontend"
+      },
+      {
+        "stage": "test",
+        "argv": [
+          "/work/venv/bin/python",
+          "-m",
+          "pytest",
+          "backend/tests",
+          "-q",
+          "--import-mode=importlib",
+          "--junitxml=${WORK}/reports/backend.xml"
+        ],
+        "cwd": "."
+      },
+      {
+        "stage": "test",
+        "argv": [
+          "node",
+          "node_modules/vitest/vitest.mjs",
+          "run",
+          "--reporter=junit",
+          "--outputFile=${WORK}/reports/frontend.xml"
+        ],
+        "cwd": "frontend"
+      },
+      {
+        "stage": "acceptance",
+        "argv": [
+          "/work/venv/bin/python",
+          "-m",
+          "pytest",
+          "${VERIFICATION}",
+          "-q",
+          "--import-mode=importlib",
+          "--junitxml=${ACCEPTANCE_REPORT}",
+          "--tb=short",
+          "-o",
+          "cache_dir=/work/pytest-cache"
+        ],
+        "cwd": "."
+      }
+    ]
+  }
+]

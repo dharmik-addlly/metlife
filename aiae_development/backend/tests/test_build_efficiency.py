@@ -2,10 +2,12 @@
 
 import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.build.diagnosis import (
@@ -17,11 +19,19 @@ from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.editing import ProjectRepair
 from core.v1.services.build.model_generation import review_feedback
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.build.verification_generation import prototype_context
+from core.v1.services.build.verification_generation import (
+    coding_context,
+    prototype_context,
+)
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
-from tests.build_runtime_fixture import LegacyBuildProvider, project_repair
+from tests.build_runtime_fixture import (
+    ProfiledBuildProvider,
+    build_test_profile,
+    profiled_project,
+    project_repair,
+)
 from tests.test_build import project, verification
 from tests.test_build_resilience import check
 from utils.v1.errors import ProviderUnavailableError
@@ -35,6 +45,48 @@ def gate_failure():
 
 
 class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
+    def test_feature_context_keeps_shared_rules_and_only_cumulative_active_cases(self):
+        request = initial_request(build_evidence())
+        baseline = next(
+            s for s in request.sources if s.category == "test_case_baseline"
+        )
+        text = "## TC-001\nCreate a request.\n## TC-002\nApprove a request."
+        baseline = replace(baseline, content=text)
+        scope = replace(
+            baseline,
+            artifact_id=uuid4(),
+            category="build_task_scope",
+            content=json.dumps(
+                {"active_test_ids": ["TC-001"], "pending_test_ids": ["TC-002"]}
+            ),
+        )
+        request = replace(
+            request,
+            sources=tuple(
+                baseline if s.category == "test_case_baseline" else s
+                for s in request.sources
+            )
+            + (scope,),
+        )
+        scoped = coding_context(request)
+        current = next(
+            s.content for s in scoped.sources if s.category == "test_case_baseline"
+        )
+        self.assertIn("Create a request.", current)
+        self.assertNotIn("Approve a request.", current)
+        self.assertEqual(baseline.content, text)
+        self.assertEqual(
+            next(s for s in scoped.sources if s.category == "requirement_baseline"),
+            next(s for s in request.sources if s.category == "requirement_baseline"),
+        )
+        invalid_scope = replace(
+            scope, content=json.dumps({"active_test_ids": ["TC-999"]})
+        )
+        with self.assertRaises(ValueError):
+            coding_context(
+                replace(request, sources=(*request.sources[:-1], invalid_scope))
+            )
+
     def test_passing_review_context_retains_case_identity_without_report_noise(self):
         result = check()
         result.log = "Install noise\nAIAE_STEP_RESULT=invalid\n"
@@ -113,8 +165,8 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(verification().files[0].content, sent.messages[-1].text)
 
     async def test_source_gate_diagnosis_repairs_once_then_reexecutes_real_gate(self):
-        before, after = project(500), project()
-        provider = LegacyBuildProvider(
+        before, after = profiled_project(500), profiled_project()
+        provider = ProfiledBuildProvider(
             [
                 _agent_result(verification(), "qa"),
                 _agent_result(before, "code"),
@@ -148,7 +200,9 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 build_evidence(),
                 BuildConfig(
-                    AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
                     AIAE_BUILD_ROOT=Path(directory),
                     AIAE_BUILD_REPAIRS=1,
                     AIAE_BUILD_VERIFICATION_PROBES=0,

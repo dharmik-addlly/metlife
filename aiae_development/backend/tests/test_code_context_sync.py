@@ -39,6 +39,9 @@ class CodeContextSyncTests(CodeContextFixture):
         await self.edit(before="2", after="3")
         self.assertIn("needle = 2", self.edit_calls[0]["files"][0]["content"])
         self.assertIn("needle = 3", (worktree / "src/service.ts").read_text())
+        match = self.edit_calls[0]["repository_context"]["search"]["matches"][0]
+        self.assertEqual(match["syntax"]["kind"], "declaration")
+        self.assertEqual(match["text"], "export const needle = 2;")
         self.assertIn("repository_context", self.events.call_args.args[3])
 
     async def test_modified_dependency_blocks_before_model_or_patch(self):

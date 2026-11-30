@@ -163,7 +163,6 @@ class ArtifactService:
                 id=artifact_id,
                 system_id=system.id,
                 introduced_in_version_id=version.id,
-                work_item_id=None,
                 origin_message_id=origin_message_id,
                 source_category_id=category.id,
                 created_by_id=principal.user_id,

@@ -135,11 +135,9 @@ class _CodeChangePlan:
             intent=request.intent,
             plan=plan_data,
             plan_hash=plan_hash,
-            plan_version=1,
             allowed_paths=request.allowed_paths,
             check_commands=commands,
             event_sequence=0,
-            retry_budget=2,
             state_version=0,
         )
         session.add(run)

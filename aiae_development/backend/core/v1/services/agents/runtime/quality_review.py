@@ -110,12 +110,16 @@ async def review_artifact(
     focus: str | None = None,
     require_candidate_quotes: bool = False,
     required_coverage_ids: set[str] | None = None,
+    enforce_source_inventory: bool = True,
+    candidate_quote_values: list[str] | None = None,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
     started = perf_counter()
     candidate = output.model_dump_json()
     inventory = (
-        source_need_inventory(request.sources) if require_candidate_quotes else {}
+        source_need_inventory(request.sources)
+        if require_candidate_quotes and enforce_source_inventory
+        else {}
     )
     prompt = load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW)
     if focus:
@@ -187,7 +191,11 @@ async def review_artifact(
         review = ArtifactQualityReview.model_validate(result.output)
         if not require_candidate_quotes and not required_ids:
             break
-        candidate_text = [candidate, *_text_values(output.model_dump())]
+        candidate_text = (
+            candidate_quote_values
+            if candidate_quote_values is not None
+            else [candidate, *_text_values(output.model_dump())]
+        )
         invalid = [
             check.evidence
             for check in review.coverage

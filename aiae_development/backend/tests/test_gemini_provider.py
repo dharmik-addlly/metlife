@@ -2,6 +2,7 @@ import asyncio
 import logging
 import unittest
 from collections.abc import Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any, get_args, get_type_hints
 from unittest.mock import AsyncMock, patch
@@ -11,7 +12,7 @@ from google.auth.credentials import Credentials
 from google.genai import types
 from pydantic import BaseModel
 
-from config.v1.metiq_config import GeminiConfig
+from config.v1.metiq_config import GeminiConfig, gemini_config
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.integrations.gemini.provider import (
     GeminiAIProvider,
@@ -25,6 +26,7 @@ from core.v1.services.agents.prompts import (
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from scripts.run_agent_worker import _provider as worker_provider
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -465,6 +467,51 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             await dependency.aclose()
 
         self.assertTrue(provider.closed)
+
+    async def test_http_and_worker_provider_factories_preserve_config_guards(self):
+        for factory in (asynccontextmanager(get_ai_provider), worker_provider):
+            for enabled, project, code in (
+                (False, "test-project", "provider_disabled"),
+                (True, None, "provider_not_configured"),
+            ):
+                with (
+                    self.subTest(factory=factory.__name__, code=code),
+                    patch.object(gemini_config, "GEMINI_ENABLED", enabled),
+                    patch.object(gemini_config, "GOOGLE_CLOUD_PROJECT", project),
+                    self.assertRaises(ProviderUnavailableError) as raised,
+                ):
+                    async with factory():
+                        self.fail("Invalid provider configuration was accepted")
+                self.assertEqual(raised.exception.error_code, code)
+
+    async def test_http_and_worker_provider_factories_close_on_all_exits(self):
+        for factory in (asynccontextmanager(get_ai_provider), worker_provider):
+            for error in (
+                None,
+                RuntimeError("workflow failed"),
+                asyncio.CancelledError(),
+            ):
+                with (
+                    self.subTest(factory=factory.__name__, error=type(error).__name__),
+                    patch.object(gemini_config, "GEMINI_ENABLED", True),
+                    patch.object(gemini_config, "GOOGLE_CLOUD_PROJECT", "test-project"),
+                    patch.object(
+                        GeminiAIProvider, "aclose", new_callable=AsyncMock
+                    ) as close,
+                ):
+
+                    async def execute(factory=factory, error=error):
+                        async with factory() as provider:
+                            self.assertIsInstance(provider, GeminiAIProvider)
+                            if error is not None:
+                                raise error
+
+                    if error is None:
+                        await execute()
+                    else:
+                        with self.assertRaises(type(error)):
+                            await execute()
+                    close.assert_awaited_once()
 
     def test_prompt_instructions_define_safety_and_authority_boundaries(self) -> None:
         instructions = (

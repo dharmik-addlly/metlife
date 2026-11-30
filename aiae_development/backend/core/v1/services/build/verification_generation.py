@@ -7,7 +7,6 @@ limits request scope; the combined suite still must cover the exact original bas
 import asyncio
 import hashlib
 import json
-import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
@@ -22,14 +21,26 @@ from core.v1.services.agents.runtime.quality_review import (
     review_artifact,
 )
 from core.v1.services.build.checkpoint import save_snapshot
-from core.v1.services.build.model_generation import check_verification, generate_checked
-from core.v1.services.build.runtime_selection import runtime_instruction
+from core.v1.services.build.model_generation import check_verification
+from core.v1.services.build.prompt_context import (
+    coding_context as coding_context,
+)
+from core.v1.services.build.prompt_context import (
+    prototype_context as prototype_context,
+)
+from core.v1.services.build.prompt_context import (
+    runtime_instruction,
+)
+from core.v1.services.build.prompt_context import (
+    verification_context as verification_context,
+)
 from core.v1.services.build.schemas import (
     BuildModel,
     PlatformVerificationCase,
     VerificationSuite,
 )
-from core.v1.services.build.validation import validate_suite
+from core.v1.services.build.structured_generation import generate_checked
+from core.v1.services.build.validation import generation_policy_identity, validate_suite
 from core.v1.services.build.verification_integrity import baseline_case_links
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
@@ -71,56 +82,33 @@ class VerificationContract(BuildModel):
     platform_cases: list[PlatformVerificationCase] = Field(default_factory=list)
 
 
-def prototype_context(request: AIRequest) -> AIRequest:
-    """Retain approved screen/design contracts without repeating simulation code."""
-    sources = []
-    for source in request.sources:
-        content = source.content
-        if source.category == "html_prototype":
-            document = json.loads(content)
-            # The approved screen inventory is the UI contract. Simulation code is
-            # not an API implementation and must not bias executable acceptance.
-            content = json.dumps(
-                {
-                    "plan": {
-                        key: value
-                        for key, value in document["plan"].items()
-                        if key != "criterion_coverage"
-                    }
-                }
+def verification_policy(
+    request: AIRequest, suite: VerificationSuite, profile: BuildRuntimeProfile | None
+) -> str:
+    """Bind inherited QA to current evidence, review rules, model and runtime."""
+    data = {
+        "version": "native-review-evidence-v2",
+        "policy": generation_policy_identity(),
+        "suite": suite.model_dump(mode="json"),
+        "sources": [
+            (str(s.artifact_id), s.category, str(s.content))
+            for s in verification_context(request).sources
+            if s.category not in {"build_task_scope", "repository_baseline"}
+        ],
+        "review_model": gemini_config.GEMINI_REVIEW_MODEL or request.model,
+        "review_thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        "runtime": profile.model_dump(mode="json") if profile else None,
+        "prompts": [
+            load_agent_prompt(name)
+            for name in (
+                AgentPromptName.ARTIFACT_QUALITY_REVIEW,
+                AgentPromptName.BUILD_VERIFICATION_REVIEW,
+                AgentPromptName.BUILD_VERIFICATION_CONTRACT,
+                AgentPromptName.BUILD_VERIFICATION,
             )
-        sources.append(replace(source, content=content))
-    return replace(request, sources=tuple(sources))
-
-
-def verification_context(
-    request: AIRequest, selected: set[str] | None = None
-) -> AIRequest:
-    """Remove implementation duplication while retaining complete QA obligations."""
-    sources = []
-    for source in prototype_context(request).sources:
-        if source.category in {
-            "implementation_plan",
-            "data_mapping_feasibility",
-            "data_flow_design",
-        }:
-            continue
-        content = source.content
-        if source.category == "test_case_baseline" and selected:
-            blocks = re.split(r"(?m)^(?=(?:#{1,6}\s+)?TC-\d{3,}\b)", content)
-            content = "\n".join(
-                block
-                for block in blocks
-                if (match := re.search(r"\bTC-\d{3,}\b", block))
-                and match[0] in selected
-            )
-            if (
-                set(re.findall(r"(?m)^(?:#{1,6}\s+)?(TC-\d{3,})\b", content))
-                != selected
-            ):
-                raise ValueError("Cannot scope the exact selected baseline cases.")
-        sources.append(replace(source, content=content))
-    return replace(request, sources=tuple(sources))
+        ],
+    }
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
 async def _draft_verification(
@@ -455,7 +443,8 @@ def verification_checkpoint(
 
     identity = json.dumps(
         {
-            "version": "reviewed-verification-v9",
+            "version": "reviewed-verification-v10",
+            "policy": generation_policy_identity(),
             "model": request.model,
             "prompt": request.system_instruction,
             "thinking": request.thinking_level,

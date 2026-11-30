@@ -97,7 +97,6 @@ class ManagedResource(Base):
         workspace_id: Identifier of the related workspace.
         system_id: Identifier of the related system.
         execution_id: Identifier of the related execution.
-        integration_id: Identifier of the related integration.
         retention_policy_id: Identifier of the related retention policy.
         resource_type: Kind of external resource being governed.
         resource_ref: Provider reference for the governed resource.
@@ -119,7 +118,6 @@ class ManagedResource(Base):
     workspace_id = Column(GUID(), ForeignKey("workspaces.id"), nullable=False)
     system_id = Column(GUID(), ForeignKey("systems.id"), nullable=False)
     execution_id = Column(GUID(), ForeignKey("executions.id"), nullable=True)
-    integration_id = Column(GUID(), ForeignKey("integrations.id"), nullable=True)
     retention_policy_id = Column(
         GUID(), ForeignKey("data_retention_policies.id"), nullable=False
     )
@@ -151,11 +149,6 @@ class ManagedResource(Base):
             ["execution_id", "system_id"],
             ["executions.id", "executions.system_id"],
             name="fk_managed_resources_execution_system",
-        ),
-        ForeignKeyConstraint(
-            ["integration_id", "system_id"],
-            ["integrations.id", "integrations.system_id"],
-            name="fk_managed_resources_integration_system",
         ),
         ForeignKeyConstraint(
             ["deletion_approval_id", "system_id"],

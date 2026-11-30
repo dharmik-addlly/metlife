@@ -1,13 +1,18 @@
 """Verify source-first planning, semantic repair and reuse of fully reviewed drafts."""
 
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.planning.drafting import draft_implementation_plan
-from core.v1.services.planning.schemas import PlanningObligations, TaskPlan
+from core.v1.services.planning.schemas import (
+    PlanningObligations,
+    TaskPlan,
+    TestPrerequisite,
+    TestPrerequisites,
+)
 from core.v1.services.requirements.evidence_service import (
     ApprovedEvidence,
     PriorEvidence,
@@ -16,10 +21,27 @@ from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.planning_results import task_plan
 from utils.v1.enum import ArtifactClassification
+from utils.v1.errors import ProviderUnavailableError
 
 
 class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
-    async def test_source_ledger_survives_task_repair_and_is_cached_with_evidence(self):
+    @patch(
+        "core.v1.services.planning.drafting.audit_test_dependencies",
+        new_callable=AsyncMock,
+    )
+    async def test_source_ledger_survives_task_repair_and_is_cached_with_evidence(
+        self, audit
+    ):
+        audit.return_value = TestPrerequisites(
+            cases=[
+                TestPrerequisite(
+                    test_id="TC-001",
+                    test_quote="Check permission before contact.",
+                    required_task_ids=["TASK-002"],
+                    reason="Fixture permission guard",
+                )
+            ]
+        )
         identifier, test_identifier = uuid4(), uuid4()
         evidence = ApprovedEvidence(
             system_version_id=uuid4(),
@@ -101,9 +123,7 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             "Clarify the affected permission outcome", requests[4].messages[-1].text
         )
         final_review_context = "\n".join(m.text for m in requests[5].messages)
-        self.assertNotIn(
-            "Clarify the affected permission outcome", final_review_context
-        )
+        self.assertIn("Clarify the affected permission outcome", final_review_context)
         self.assertIn("Preserve the original scope.", final_review_context)
         self.assertEqual(requests[5].sources[-1].content, repaired.model_dump_json())
         self.assertEqual(len(result.output.inputs), 2)
@@ -113,3 +133,7 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         )
         cached_provider.generate.assert_not_called()
         self.assertEqual(cached.output, result.output)
+        audit.side_effect = ProviderUnavailableError("provider_unavailable")
+        with self.assertRaises(ProviderUnavailableError):
+            await draft_implementation_plan(cached_provider, evidence, storage=storage)
+        cached_provider.generate.assert_not_called()

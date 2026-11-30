@@ -14,7 +14,8 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from config.v1.api_config import api_config
-from config.v1.auth_config import PasswordAuthConfig, get_password_auth_config
+from config.v1.auth_config import get_password_auth_config
+from config.v1.jwt_config import JWT_ALGORITHM, JWTConfig
 from utils.v1.errors import AuthenticationError, AuthorizationError, DomainError
 
 SESSION_COOKIE = "aiae_session"
@@ -53,7 +54,7 @@ def check_browser_origin(request: Request) -> None:
         )
 
 
-def verify_session_token(request: Request, settings: PasswordAuthConfig) -> dict:
+def verify_session_token(request: Request, settings: JWTConfig) -> dict:
     """Verify Bearer/cookie syntax, signature, expiry and required claim types."""
     header = request.headers.get("authorization")
     if header is not None:
@@ -74,7 +75,7 @@ def verify_session_token(request: Request, settings: PasswordAuthConfig) -> dict
         claims = jwt.decode(
             token,
             settings.signing_key,
-            algorithms=["HS256"],
+            algorithms=[JWT_ALGORITHM],
             audience=settings.AUTH_JWT_AUDIENCE,
             issuer=settings.AUTH_JWT_ISSUER,
             options={"require": ["sub", "iat", "nbf", "exp", "iss", "aud", "ver"]},

@@ -221,14 +221,8 @@ class RequirementsEvidenceService:
         additional: tuple[PriorEvidence, ...],
     ) -> ArtifactClassification:
         """Return the most restrictive classification across active inputs."""
-        rank = {
-            ArtifactClassification.INTERNAL: 0,
-            ArtifactClassification.CONFIDENTIAL: 1,
-            ArtifactClassification.RESTRICTED: 2,
-        }
-        return max(
-            (primary, *(item.classification for item in additional)),
-            key=rank.__getitem__,
+        return ArtifactClassification.most_restrictive(
+            primary, *(item.classification for item in additional)
         )
 
     @staticmethod

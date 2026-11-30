@@ -144,7 +144,7 @@ class TabularCacheTests(unittest.IsolatedAsyncioTestCase):
         storage.values["original"] = data
         session = SimpleNamespace(
             commit=AsyncMock(),
-            get=AsyncMock(return_value=SimpleNamespace(object_key="original"))
+            get=AsyncMock(return_value=SimpleNamespace(object_key="original")),
         )
         provider = SimpleNamespace(
             generate=AsyncMock(

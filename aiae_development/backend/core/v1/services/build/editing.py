@@ -4,7 +4,7 @@ Every edit must match its declared occurrence count (one by default). The host
 assembles and validates the complete candidate. Protected verification stays immutable.
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -279,7 +279,7 @@ async def repair_project(
     provider: AIProvider,
     request: AIRequest,
     project: BuildProject,
-    validate: Callable[[BuildProject], None],
+    validate: Callable[[BuildProject], Awaitable[None] | None],
     *,
     allowed_tasks: dict[str, set[str]] | None = None,
     protected_paths: frozenset[str] = frozenset(),

@@ -6,10 +6,12 @@ compliant asynchronous model integration.
 """
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Generic, Literal, Protocol, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel
+
+OutputT = TypeVar("OutputT", bound=BaseModel, default=BaseModel, covariant=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,10 +53,10 @@ class AIRequest:
 
 
 @dataclass(frozen=True, slots=True)
-class AIResult:
+class AIResult(Generic[OutputT]):
     """Return validated model output with usage, timing, and integrity metadata."""
 
-    output: BaseModel
+    output: OutputT
     provider: str
     model: str
     input_token_count: int | None

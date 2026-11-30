@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import replace
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIProvider, AIResult
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.build.drafting import draft_build
-from core.v1.services.build.schemas import BuildProject
+from core.v1.services.build.schemas import BuildBundle, BuildProject
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.planning.schemas import ImplementationTask
 from core.v1.services.requirements.evidence_service import ApprovedEvidence
@@ -27,11 +27,19 @@ from utils.v1.errors import ConflictError
 class IndependentTasks:
     """Own bounded source-isolated candidates and cancel them when the series stops."""
 
-    def __init__(self, limit: int, builder: Callable = draft_build) -> None:
+    def __init__(
+        self,
+        limit: int,
+        builder: Callable[..., Coroutine[object, object, AIResult[BuildBundle]]] = (
+            draft_build
+        ),
+    ) -> None:
         """Keep a per-run candidate pool; no shared SQLAlchemy session is used."""
         self.limit = limit
         self.builder = builder
-        self.pending = {}
+        self.pending: dict[
+            str, tuple[asyncio.Future[AIResult[BuildBundle]], BuildBundle]
+        ] = {}
 
     async def __aenter__(self) -> IndependentTasks:
         """Return the request-local pool."""
@@ -84,7 +92,7 @@ class IndependentTasks:
         evidence: ApprovedEvidence,
         settings: BuildConfig,
         progress: ProgressReporter | None,
-    ) -> AIResult:
+    ) -> AIResult[BuildBundle]:
         """Requalify merged bytes, or regenerate against the new head on a conflict."""
         entry = self.pending.pop(scope.task.task_id, None)
         if entry is None:
@@ -117,6 +125,7 @@ class IndependentTasks:
             return await self.builder(
                 provider, evidence, settings, progress, task_scope=scope
             )
+        assert branch.task_execution is not None
         metadata = branch.task_execution.model_copy(
             update={
                 "completed_task_ids": list(scope.completed_task_ids),

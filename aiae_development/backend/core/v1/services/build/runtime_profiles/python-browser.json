@@ -1,0 +1,112 @@
+[
+  {
+    "id": "python-browser",
+    "description": "Python 3.14 stdlib WSGI applications with real Chromium/Playwright browser tests, pytest JUnit and Ruff. Application dependencies remain stdlib; browser testing tools are provisioned separately.",
+    "image": "aiae-python-browser:build",
+    "instructions": "The approved application is Python 3.14 standard-library WSGI: app.py exports application(environ,start_response) and python app.py listens on port 8000. Application requirements.txt remains comment-only; do not add application dependencies. Native verification uses pytest 9.0.3 plus Playwright 1.58.0 with real Chromium headless shell. PLAYWRIGHT_BROWSERS_PATH is preconfigured. Use playwright.sync_api.sync_playwright and chromium.launch(headless=True,args=[\"--no-sandbox\",\"--disable-dev-shm-usage\"]). For browser tests run the real WSGI application on an ephemeral 127.0.0.1 port in a daemon thread, and close it after each test. Loopback works without external network. Verify UI behavior in Chromium, not source-text assertions or mock DOM. API-only cases may call WSGI in process. Account for each baseline TC exactly once using unique executable names. Each test must isolate AIAE_DATA_DIR before loading the public application. Never depend on unknown implementation-internal modules. Verification contains only test-specific files (test_*.py, conftest.py, pytest configuration), never app.py or application HTML/manifests. Developer tests live under tests/test_*.py; protected acceptance runs separately. README documents .venv setup and both unittest-compatible developer tests and actual pytest/browser QA commands. The operator installs QA tools in /work/venv before running the frozen commands; do not rewrite these commands or require extra unprovisioned packages.",
+    "required_files": [
+      "app.py",
+      "requirements.txt",
+      "README.md"
+    ],
+    "developer_test_globs": [
+      "tests/test_*.py"
+    ],
+    "commands": [
+      {
+        "stage": "setup",
+        "argv": [
+          "python3",
+          "-m",
+          "venv",
+          "/work/venv"
+        ]
+      },
+      {
+        "stage": "install",
+        "argv": [
+          "/work/venv/bin/python",
+          "-m",
+          "pip",
+          "install",
+          "--no-index",
+          "--find-links=/opt/wheels",
+          "pytest==9.0.3",
+          "ruff==0.14.14",
+          "playwright==1.58.0"
+        ]
+      },
+      {
+        "stage": "lint",
+        "argv": [
+          "/work/venv/bin/ruff",
+          "check",
+          "--isolated",
+          "--no-cache",
+          "--select=E9,F",
+          "."
+        ]
+      },
+      {
+        "stage": "build",
+        "argv": [
+          "/work/venv/bin/python",
+          "-m",
+          "compileall",
+          "-q",
+          "."
+        ]
+      },
+      {
+        "stage": "test",
+        "argv": [
+          "/work/venv/bin/python",
+          "-m",
+          "pytest",
+          "tests",
+          "-q",
+          "--import-mode=importlib",
+          "--junitxml=${DEVELOPER_REPORT}"
+        ]
+      },
+      {
+        "stage": "acceptance",
+        "argv": [
+          "/work/venv/bin/python",
+          "-m",
+          "pytest",
+          "${VERIFICATION}",
+          "-q",
+          "--import-mode=importlib",
+          "--junitxml=${ACCEPTANCE_REPORT}",
+          "--maxfail=1",
+          "--tb=short",
+          "-o",
+          "cache_dir=/work/pytest-cache"
+        ]
+      }
+    ],
+    "environment": {
+      "PYTHONPATH": "${PROJECT}",
+      "PLAYWRIGHT_BROWSERS_PATH": "/opt/ms-playwright"
+    },
+    "memory_mb": 1536,
+    "workspace_mb": 1536,
+    "tmp_mb": 256,
+    "pids": 256,
+    "verification_batch_size": 3,
+    "acceptance_filter_args": [
+      "-k",
+      "${TEST_NAMES}"
+    ],
+    "platform_verification_capabilities": [
+      "git.source_policy",
+      "git.development_only"
+    ],
+    "verification_file_globs": [
+      "test_*.py",
+      "conftest.py",
+      "pytest.ini"
+    ]
+  }
+]

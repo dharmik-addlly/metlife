@@ -17,17 +17,10 @@ from model.database.v1 import (
     Conversation,
     EvidenceLink,
     Execution,
-    Integration,
     Message,
-    MonitoringObservation,
-    Recommendation,
-    RecommendationEvidence,
-    Release,
     SourceCategory,
     System,
     SystemVersion,
-    TestResult,
-    TestRun,
     User,
     WorkItem,
     Workspace,
@@ -49,13 +42,9 @@ EXPECTED_AIAE_TABLES = {
     "code_runs",
     "code_run_events",
     "code_file_changes",
-    "code_file_change_requirements",
     "code_check_results",
-    "code_check_requirements",
-    "code_review_packages",
     "work_item_dependencies",
     "approval_inputs",
-    "delivery_candidates",
     "execution_operations",
     "data_retention_policies",
     "managed_resources",
@@ -66,14 +55,7 @@ EXPECTED_AIAE_TABLES = {
     "artifacts",
     "artifact_objects",
     "evidence_links",
-    "integrations",
     "executions",
-    "test_runs",
-    "test_results",
-    "releases",
-    "monitoring_observations",
-    "recommendations",
-    "recommendation_evidence",
     "audit_events",
 }
 
@@ -224,7 +206,6 @@ class DatabaseModelTests(unittest.TestCase):
                 "current_stage",
                 "lifecycle_template_key",
                 "working_version_id",
-                "live_version_id",
             },
             "system_versions": {
                 "id",
@@ -269,7 +250,6 @@ class DatabaseModelTests(unittest.TestCase):
             "work_items": {
                 "id",
                 "system_version_id",
-                "parent_id",
                 "item_revision",
                 "item_type",
                 "item_key",
@@ -295,7 +275,6 @@ class DatabaseModelTests(unittest.TestCase):
                 "subject_hash",
                 "input_fingerprint",
                 "scope_text",
-                "conditions_text",
                 "comment",
                 "requested_at",
                 "valid_from",
@@ -417,26 +396,20 @@ class DatabaseModelTests(unittest.TestCase):
         for (table, name), expected in expected_constraints.items():
             self.assertEqual(constraint_columns(table, name), expected)
 
-    def test_lifecycle_lineage_uses_expected_self_references(self) -> None:
+    def test_lifecycle_lineage_uses_the_previous_system_version(self) -> None:
         version_parent = next(iter(SystemVersion.__table__.c.based_on_id.foreign_keys))
-        work_item_parent = next(iter(WorkItem.__table__.c.parent_id.foreign_keys))
-
         self.assertEqual(version_parent.target_fullname, "system_versions.id")
-        self.assertEqual(work_item_parent.target_fullname, "work_items.id")
         self.assertTrue(version_parent.constraint.name)
-        self.assertTrue(work_item_parent.constraint.name)
 
-    def test_system_version_pointers_are_deferred_and_named(self) -> None:
-        for column_name in ("working_version_id", "live_version_id"):
-            foreign_key = next(
-                key
-                for key in System.__table__.c[column_name].foreign_keys
-                if key.name and key.name.endswith("_id_system_versions")
-            )
-
-            self.assertEqual(foreign_key.target_fullname, "system_versions.id")
-            self.assertTrue(foreign_key.use_alter)
-            self.assertTrue(foreign_key.name)
+    def test_system_working_version_pointer_is_named_and_added_separately(self) -> None:
+        column = System.__table__.c.working_version_id
+        foreign_key = next(
+            key
+            for key in column.foreign_keys
+            if key.name == "fk_systems_working_version_id_system_versions"
+        )
+        self.assertEqual(foreign_key.target_fullname, "system_versions.id")
+        self.assertTrue(foreign_key.use_alter)
 
     def test_artifact_domain_tables_have_exact_columns(self) -> None:
         expected_columns = {
@@ -454,7 +427,6 @@ class DatabaseModelTests(unittest.TestCase):
                 "id",
                 "system_id",
                 "introduced_in_version_id",
-                "work_item_id",
                 "origin_message_id",
                 "source_category_id",
                 "created_by_id",
@@ -533,118 +505,38 @@ class DatabaseModelTests(unittest.TestCase):
     def test_external_blob_storage_is_not_a_database_table(self) -> None:
         self.assertNotIn("blob_storage", Base.metadata.tables)
 
-    def test_delivery_tables_have_exact_columns(self) -> None:
-        expected_columns = {
-            "integrations": {
-                "id",
-                "system_id",
-                "integration_type",
-                "provider_key",
-                "endpoint_ref",
-                "scope_text",
-                "config_artifact_id",
-                "secret_ref",
-                "monitor_type",
-                "source_kind",
-                "source_name",
-                "read_only",
-                "freshness_limit_minutes",
-                "last_checked_at",
-                "check_status",
-                "status",
-            },
-            "executions": {
-                "id",
-                "parent_execution_id",
-                "system_id",
-                "system_version_id",
-                "run_type",
+    def test_execution_has_exact_columns(self) -> None:
+        self.assertEqual(
+            set(Execution.__table__.columns.keys()),
+            {
                 "agent_key",
-                "step_key",
-                "status",
-                "input_artifact_id",
-                "output_artifact_id",
-                "result_summary",
-                "input_hash",
-                "source_selection_text",
-                "output_hash",
-                "thread_id",
                 "checkpoint_id",
+                "completed_at",
                 "correlation_id",
-                "started_at",
-                "completed_at",
-                "provider_key",
-                "model_name",
-                "prompt_version",
-                "input_token_count",
-                "output_token_count",
-                "latency_ms",
                 "error_code",
-                "state_version",
+                "id",
+                "input_hash",
+                "input_token_count",
+                "latency_ms",
+                "model_name",
+                "output_artifact_id",
+                "output_hash",
+                "output_token_count",
+                "prompt_version",
+                "provider_key",
+                "result_summary",
                 "retry_count",
-                "last_verified_step",
-                "last_verified_at",
-                "max_attempts",
-                "timeout_seconds",
-                "token_limit",
-                "spend_limit",
-                "currency",
-                "reserved_amount",
-                "actual_amount",
-                "budget_input_tokens",
-                "budget_output_tokens",
-                "budget_updated_at",
-            },
-            "test_runs": {
-                "id",
-                "system_version_id",
-                "execution_id",
-                "candidate_id",
-                "run_kind",
-                "environment_key",
-                "dataset_artifact_id",
-                "evidence_artifact_id",
-                "status",
+                "run_type",
+                "source_selection_text",
                 "started_at",
-                "completed_at",
-            },
-            "test_results": {
-                "id",
-                "test_run_id",
-                "system_version_id",
-                "scenario_work_item_id",
+                "state_version",
                 "status",
-                "expected_summary",
-                "actual_summary",
-                "evidence_artifact_id",
-                "executed_at",
-            },
-            "releases": {
-                "id",
+                "step_key",
                 "system_id",
                 "system_version_id",
-                "deployment_execution_id",
-                "candidate_id",
-                "package_ref",
-                "package_digest",
-                "status",
-                "health_status",
-                "runbook_artifact_id",
-                "operations_owner_id",
-                "released_at",
+                "thread_id",
             },
-        }
-        tables = (
-            Integration.__table__,
-            Execution.__table__,
-            TestRun.__table__,
-            TestResult.__table__,
-            Release.__table__,
         )
-
-        self.assertEqual({table.name for table in tables}, set(expected_columns))
-        for table in tables:
-            self.assertEqual(set(table.columns.keys()), expected_columns[table.name])
 
     def test_execution_provider_metadata_columns(self) -> None:
         table = Execution.__table__
@@ -662,134 +554,40 @@ class DatabaseModelTests(unittest.TestCase):
         for column_name in expected_columns:
             self.assertTrue(table.c[column_name].nullable)
 
-    def test_execution_hierarchy_and_checkpoint_references_are_separate(self) -> None:
+    def test_execution_links_its_output_and_keeps_checkpoint_references_external(
+        self,
+    ) -> None:
         table = Execution.__table__
-        parent = next(iter(table.c.parent_execution_id.foreign_keys))
-
-        self.assertEqual(parent.target_fullname, "executions.id")
-        self.assertTrue(parent.constraint.name)
+        output = next(iter(table.c.output_artifact_id.foreign_keys))
+        self.assertEqual(output.target_fullname, "artifacts.id")
         self.assertFalse(table.c.thread_id.foreign_keys)
         self.assertFalse(table.c.checkpoint_id.foreign_keys)
-        self.assertTrue(
-            all(
-                not foreign_key.target_fullname.startswith("checkpoint")
-                for foreign_key in table.foreign_keys
-            )
-        )
 
-    def test_integration_stores_only_a_secret_reference(self) -> None:
-        column_names = set(Integration.__table__.columns.keys())
+    def test_execution_lookup_indexes_are_named(self) -> None:
+        names = {index.name for index in Execution.__table__.indexes}
+        self.assertIn("ix_executions_correlation_id", names)
+        self.assertIn("ix_executions_thread_checkpoint", names)
 
-        self.assertIn("secret_ref", column_names)
-        self.assertTrue(
-            all(
-                forbidden not in column_name
-                for column_name in column_names
-                for forbidden in ("password", "token", "credential", "secret_value")
-            )
-        )
-
-    def test_delivery_lookup_indexes_are_named(self) -> None:
-        expected_indexes = {
-            "executions": {
-                "ix_executions_correlation_id",
-                "ix_executions_thread_checkpoint",
-            },
-            "test_runs": {"ix_test_runs_version_status"},
-            "releases": {"ix_releases_system_version"},
-        }
-
-        for table_name, names in expected_indexes.items():
-            actual_names = {
-                index.name for index in Base.metadata.tables[table_name].indexes
-            }
-            self.assertTrue(names.issubset(actual_names))
-
-    def test_operations_tables_have_exact_columns(self) -> None:
-        expected_columns = {
-            "monitoring_observations": {
+    def test_audit_event_has_exact_columns(self) -> None:
+        self.assertEqual(
+            set(AuditEvent.__table__.columns.keys()),
+            {
+                "correlation_id",
+                "event_type",
                 "id",
-                "system_id",
-                "integration_id",
-                "release_id",
-                "observation_type",
-                "metric_key",
-                "numeric_value",
-                "text_value",
-                "source_record_ref",
-                "window_start",
-                "window_end",
-                "observed_at",
-                "freshness_status",
-                "evidence_hash",
-            },
-            "recommendations": {
-                "id",
-                "system_id",
-                "release_id",
-                "recommendation_type",
-                "title",
-                "proposed_change",
-                "expected_result",
-                "status",
-                "created_at",
-            },
-            "recommendation_evidence": {
-                "recommendation_id",
-                "observation_id",
-                "evidence_role",
-                "linked_at",
-            },
-            "audit_events": {
-                "id",
-                "workspace_id",
+                "occurred_at",
+                "subject_id",
+                "subject_type",
                 "system_id",
                 "user_id",
-                "event_type",
-                "subject_type",
-                "subject_id",
-                "correlation_id",
-                "occurred_at",
+                "workspace_id",
             },
-        }
-        tables = (
-            MonitoringObservation.__table__,
-            Recommendation.__table__,
-            RecommendationEvidence.__table__,
-            AuditEvent.__table__,
         )
 
-        self.assertEqual({table.name for table in tables}, set(expected_columns))
-        for table in tables:
-            self.assertEqual(set(table.columns.keys()), expected_columns[table.name])
-
-    def test_recommendation_evidence_uses_composite_primary_key(self) -> None:
-        primary_key_columns = tuple(
-            column.name for column in RecommendationEvidence.__table__.primary_key
-        )
-
-        self.assertEqual(
-            primary_key_columns,
-            ("recommendation_id", "observation_id"),
-        )
-
-    def test_operations_lookup_indexes_are_named(self) -> None:
-        expected_indexes = {
-            "monitoring_observations": {
-                "ix_monitoring_observations_system_release_observed",
-                "ix_monitoring_observations_integration_observed",
-            },
-            "audit_events": {
-                "ix_audit_events_workspace_system_occurred",
-                "ix_audit_events_correlation_id",
-            },
-        }
-
-        for table_name, names in expected_indexes.items():
-            actual_names = {
-                index.name for index in Base.metadata.tables[table_name].indexes
-            }
-            self.assertTrue(names.issubset(actual_names))
+    def test_audit_event_lookup_indexes_are_named(self) -> None:
+        names = {index.name for index in AuditEvent.__table__.indexes}
+        self.assertIn("ix_audit_events_workspace_system_occurred", names)
+        self.assertIn("ix_audit_events_correlation_id", names)
 
 
 class DatabaseRegistryTests(unittest.TestCase):

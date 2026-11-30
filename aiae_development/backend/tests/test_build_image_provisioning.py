@@ -16,13 +16,14 @@ from utils.v1.errors import ConflictError
 
 MODULE = "core.v1.services.build.image_provisioning"
 IMAGE_ID = "sha256:" + "a" * 64
+IMAGE = "aiae-toolchains:build"
 
 
 class ImageProvisioningTests(unittest.IsolatedAsyncioTestCase):
     async def test_installed_image_is_reused_without_build(self):
         with patch(MODULE + ".run_container", new_callable=AsyncMock) as command:
             command.return_value = (0, False, IMAGE_ID)
-            self.assertEqual(await image_identity(BuildConfig()), IMAGE_ID)
+            self.assertEqual(await image_identity(BuildConfig(), IMAGE), IMAGE_ID)
             self.assertEqual(command.await_count, 1)
 
     async def test_missing_image_is_built_from_configured_recipe_then_pinned(self):
@@ -62,21 +63,19 @@ class ImageProvisioningTests(unittest.IsolatedAsyncioTestCase):
         for settings in (
             BuildConfig(AIAE_BUILD_AUTO_BUILD_IMAGES=False),
             BuildConfig(AIAE_BUILD_IMAGE_DOCKERFILES={}),
-            BuildConfig(
-                AIAE_BUILD_IMAGE_DOCKERFILES={"python:3.14-slim": "/missing/recipe"}
-            ),
+            BuildConfig(AIAE_BUILD_IMAGE_DOCKERFILES={IMAGE: "/missing/recipe"}),
         ):
             with patch(MODULE + ".run_container", new_callable=AsyncMock) as command:
                 command.return_value = (1, False, "missing")
                 with self.assertRaises(ConflictError):
-                    await image_identity(settings)
+                    await image_identity(settings, IMAGE)
                 self.assertEqual(command.await_count, 1)
 
     async def test_daemon_failure_does_not_start_build(self):
         with patch(MODULE + ".run_container", new_callable=AsyncMock) as command:
             command.return_value = (1, False, "unavailable")
             with self.assertRaisesRegex(ConflictError, "Start Docker"):
-                await image_identity(BuildConfig())
+                await image_identity(BuildConfig(), IMAGE)
             self.assertEqual(command.await_count, 2)
 
     async def test_failed_or_timed_out_build_never_returns_identity(self):
@@ -93,7 +92,7 @@ class ImageProvisioningTests(unittest.IsolatedAsyncioTestCase):
                         result,
                     ]
                     with self.assertRaises(ConflictError):
-                        await image_identity(settings)
+                        await image_identity(settings, IMAGE)
                     self.assertEqual(command.await_count, 4)
 
     async def test_waiting_worker_reuses_image_built_by_another_worker(self):
@@ -105,7 +104,7 @@ class ImageProvisioningTests(unittest.IsolatedAsyncioTestCase):
                     (0, False, "daemon"),
                     (0, False, IMAGE_ID),
                 ]
-                self.assertEqual(await image_identity(settings), IMAGE_ID)
+                self.assertEqual(await image_identity(settings, IMAGE), IMAGE_ID)
                 self.assertEqual(command.await_count, 3)
 
 

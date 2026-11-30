@@ -5,6 +5,7 @@ They also remove staged objects so failed generation leaves no orphaned evidence
 """
 
 import asyncio
+from typing import Never
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,7 +17,7 @@ async def fail_provider(
     session: AsyncSession,
     handle: ExecutionHandle,
     exc: BaseException,
-) -> None:
+) -> Never:
     """Mark provider as failed and preserve safe failure evidence."""
     code = (
         exc.error_code

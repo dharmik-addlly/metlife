@@ -31,7 +31,6 @@ class System(Base):
         current_stage: Current governed lifecycle stage.
         lifecycle_template_key: Lifecycle template governing the system.
         working_version_id: System version currently being edited.
-        live_version_id: System version currently released to production.
     """
 
     __tablename__ = "systems"
@@ -61,27 +60,12 @@ class System(Base):
         ),
         nullable=True,
     )
-    live_version_id = Column(
-        GUID(),
-        ForeignKey(
-            "system_versions.id",
-            name="fk_systems_live_version_id_system_versions",
-            use_alter=True,
-        ),
-        nullable=True,
-    )
 
     __table_args__ = (
         ForeignKeyConstraint(
             ["working_version_id", "id"],
             ["system_versions.id", "system_versions.system_id"],
             name="fk_systems_working_version_system",
-            use_alter=True,
-        ),
-        ForeignKeyConstraint(
-            ["live_version_id", "id"],
-            ["system_versions.id", "system_versions.system_id"],
-            name="fk_systems_live_version_system",
             use_alter=True,
         ),
         UniqueConstraint(

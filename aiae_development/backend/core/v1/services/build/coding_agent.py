@@ -36,7 +36,7 @@ from core.v1.services.build.validation import (
     files_hash,
     validate_files,
 )
-from core.v1.services.build.verification_generation import prototype_context
+from core.v1.services.build.verification_generation import coding_context
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
@@ -45,10 +45,38 @@ class CodingBudgetExhausted(ConflictError):
     """A resumable coding window ended before the agent finished."""
 
 
+def coding_progress(session: CodingSession) -> list[bool]:
+    """Count committed source changes and new check outcomes, never read requests."""
+    sources, checks, progress = set(), set(), []
+    for observation in session.observations:
+        result = json.loads(observation.observations_json)
+        source = observation.source_sha256
+        changed = bool(
+            source not in sources and (result.get("draft") or result.get("patch"))
+        )
+        sources.add(source)
+        execution = result.get("execution", {})
+        outcomes = {
+            (source, "command", command["index"], command["exit_code"])
+            for command in execution.get("commands", [])
+        }
+        progress.append(changed or bool(outcomes - checks))
+        checks.update(outcomes)
+    return progress
+
+
+def stalled_turns(session: CodingSession) -> int:
+    """Keep unsuccessful edits and changing inspection ranges in the same budget."""
+    progress = coding_progress(session)[session.progress_epoch_start :]
+    return next(
+        (i for i, changed in enumerate(reversed(progress)) if changed), len(progress)
+    )
+
+
 def inspection_streak(session: CodingSession, source_sha256: str | None) -> int:
     """Count consecutive source inspections without an edit or executable check."""
     count = 0
-    for observation in reversed(session.observations):
+    for observation in reversed(session.observations[session.progress_epoch_start :]):
         if observation.source_sha256 != source_sha256:
             break
         result = json.loads(observation.observations_json)
@@ -88,21 +116,23 @@ async def continue_coding(
         try:
             return await run()
         except CodingBudgetExhausted, TimeoutError:
-            after = (
-                len(
-                    CodingSession.model_validate_json(
-                        journal_path.read_text()
-                    ).observations
-                )
+            saved = (
+                CodingSession.model_validate_json(journal_path.read_text())
                 if journal_path.exists()
-                else 0
+                else CodingSession()
             )
+            after = len(saved.observations)
             if (
                 window + 1 >= settings.AIAE_BUILD_AGENT_WINDOWS
                 or after <= before
                 or after >= total_turns
             ):
                 raise
+            if not any(coding_progress(saved)[before:]):
+                raise CodingBudgetExhausted(
+                    "Coding window made no source change or new executable-check "
+                    "progress; saved source and observations retained for review."
+                ) from None
             report(after)
     raise AssertionError("Coding window loop ended without a result")
 
@@ -128,7 +158,7 @@ async def code_with_tools(
         if journal_path.exists()
         else CodingSession()
     )
-    request = prototype_context(request)
+    request = coding_context(request)
     request = replace(
         request,
         sources=tuple(
@@ -147,6 +177,34 @@ async def code_with_tools(
         + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
         prompt_version=request.prompt_version + "-tools-v2",
     )
+    epoch = hashlib.sha256(
+        json.dumps(
+            {
+                "prompt": request.system_instruction,
+                "model": request.model,
+                "thinking": request.thinking_level,
+                "messages": [(m.role, m.text) for m in request.messages],
+                "sources": [
+                    (
+                        str(s.artifact_id),
+                        s.category,
+                        hashlib.sha256(
+                            s.content
+                            if isinstance(s.content, bytes)
+                            else s.content.encode()
+                        ).hexdigest(),
+                    )
+                    for s in request.sources
+                ],
+                "executor": executor_identity(),
+            },
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+    if session.progress_epoch_sha256 != epoch:
+        session.progress_epoch_sha256 = epoch
+        session.progress_epoch_start = len(session.observations)
+        save_snapshot(journal_path, session)
     catalog = [
         {"index": i, **c.model_dump()}
         for i, c in enumerate(profile.commands)
@@ -166,6 +224,13 @@ async def code_with_tools(
     async with asyncio.timeout(settings.AIAE_BUILD_AGENT_SECONDS):
         for sequence in range(len(session.observations), turn_end):
             started = perf_counter()
+            stalled = stalled_turns(session)
+            if stalled >= settings.AIAE_BUILD_AGENT_STALL_TURNS:
+                raise ConflictError(
+                    f"Coding agent stalled for {stalled} turns without progress: "
+                    "no committed source change or new check outcome. "
+                    "Source and observations retained; revise the diagnosis or task."
+                )
             streak = inspection_streak(
                 session, files_hash(project.files) if project else None
             )
@@ -189,6 +254,8 @@ async def code_with_tools(
                 "developer_commands": catalog,
                 "required_finish_commands": sorted(required_commands),
                 "turns_remaining": turn_end - sequence,
+                "turns_without_progress": stalled,
+                "stall_limit": settings.AIAE_BUILD_AGENT_STALL_TURNS,
             }
             if streak >= 6:
                 context["inspection_guidance"] = (
@@ -328,7 +395,7 @@ async def code_with_tools(
                     observed["finish"] = "Independent acceptance remains required."
             except ValueError as error:
                 observed["tool_error"] = str(error)
-            session.memory = turn.memory
+            session.memory = turn.memory or session.memory
             execution = observed.get("execution", {})
             progress_key = {
                 "source": files_hash(project.files) if project else None,
@@ -368,11 +435,16 @@ async def code_with_tools(
             if observed.get("finish"):
                 return project
             if (
-                len(session.observations) >= 3
+                len(session.observations) - session.progress_epoch_start >= 3
                 and len(
                     {
                         o.progress_sha256 or (o.source_sha256, o.observations_json)
-                        for o in session.observations[-3:]
+                        for o in session.observations[
+                            max(
+                                session.progress_epoch_start,
+                                len(session.observations) - 3,
+                            ) :
+                        ]
                     }
                 )
                 == 1

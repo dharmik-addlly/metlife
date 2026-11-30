@@ -155,9 +155,7 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
             "requirement_baseline",
             "data_source_catalog",
         )
-        artifacts = {
-            kind: SimpleNamespace(id=uuid4(), kind=kind) for kind in kinds
-        }
+        artifacts = {kind: SimpleNamespace(id=uuid4(), kind=kind) for kind in kinds}
         rows = [(artifacts[kind], SimpleNamespace(id=uuid4())) for kind in kinds]
         approvals = [
             (artifacts[kind].id, role.value)

@@ -19,6 +19,7 @@ from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.runtime.contracts import AIResult
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.build.acceptance_reporting import acceptance_results
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.schemas import BuildBundle, BuildCheck, BuildModel
 from core.v1.services.build.validation import files_hash
@@ -179,8 +180,6 @@ class FinalTestingService:
                     )
                 if bound.base_sha != merge_sha or files_hash(source) != sha:
                     raise ConflictError("Development changed during final regression.")
-            from core.v1.services.build.handover import acceptance_results
-
             cases = acceptance_results(
                 bundle.model_copy(update={"checks": [check]}), delivery
             )

@@ -5,26 +5,34 @@ import os
 from pathlib import Path
 
 from core.v1.services.build.schemas import BuildProject, VerificationSuite
-from model.api.v1.build_runtime import BuildRuntimeProfile
+from model.api.v1.build_runtime import BuildRuntimeProfile, RuntimeCommand
+from tests.native_build_fixture import native_profile
 
-
-def web_profile(identifier: str) -> BuildRuntimeProfile:
-    """Read the operator catalogue without forcing frameworks into agent logic."""
-    path = Path(__file__).parents[1] / "docs/runtime-profiles/profiles.json"
-    return next(
-        BuildRuntimeProfile.model_validate(value)
-        for value in json.loads(path.read_text())
-        if value["id"] == identifier
-    )
+_SMOKE_PROFILE_ID = "typescript-smoke"
 
 
 def smoke_profile() -> BuildRuntimeProfile:
-    """Use an explicitly supplied compiler-only image for a narrow technical check."""
-    profile = web_profile("typescript-node")
+    """Run the Node pipeline with TypeScript tooling from the CI image."""
+    profile = native_profile("node-npm")
+    profile.id = _SMOKE_PROFILE_ID
     profile.image = os.environ["AIAE_WEB_SMOKE_IMAGE"]
-    profile.instructions += (
-        " This synthetic fixture uses operator-staged file dependencies."
+    profile.description = "TypeScript and React compilation smoke tests."
+    profile.instructions = (
+        "Install the CI fixture's locked dependencies offline. "
+        "Compile the TypeScript project and run Node tests against its public API."
     )
+    profile.required_files.append("tsconfig.json")
+    build_index = next(
+        index
+        for index, command in enumerate(profile.commands)
+        if command.stage == "build"
+    )
+    profile.commands.insert(
+        build_index, RuntimeCommand(stage="typecheck", argv=["npm", "run", "typecheck"])
+    )
+    profile.memory_mb = 1024
+    profile.tmp_mb = 512
+    profile.pids = 256
     return profile
 
 
@@ -88,7 +96,7 @@ def smoke_project(
     }
     return BuildProject(
         title=kind + " technical smoke",
-        runtime_id="typescript-node",
+        runtime_id=_SMOKE_PROFILE_ID,
         files=[dict(path=key, content=value) for key, value in files.items()],
         tasks=[
             dict(

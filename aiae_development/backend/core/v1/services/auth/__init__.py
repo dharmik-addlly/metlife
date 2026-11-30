@@ -1,7 +1,7 @@
 """Public authentication service interface.
 
 API routes import authentication dependencies and services from this stable package
-interface. Implementation details remain in auth_service.py.
+interface. Principal lookup and JWT authentication live in separate modules.
 """
 
 from core.v1.services.auth.auth_service import (

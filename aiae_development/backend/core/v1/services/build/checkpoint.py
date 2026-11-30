@@ -10,7 +10,6 @@ import re
 import shutil
 from pathlib import Path
 from typing import Literal
-from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -25,6 +24,7 @@ from core.v1.services.build.schemas import (
     VerificationRevision,
     VerificationSuite,
 )
+from utils.v1.atomic_files import write_text_atomic
 
 
 def discard_completed_workspace(root: Path, bundle: BuildBundle) -> bool:
@@ -60,13 +60,7 @@ def discard_completed_workspace(root: Path, bundle: BuildBundle) -> bool:
 
 def save_snapshot(path: Path, value: BaseModel) -> None:
     """Publish one complete JSON snapshot and remove temporary files on failure."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix("." + uuid4().hex + ".tmp")
-    try:
-        temporary.write_text(value.model_dump_json())
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_text_atomic(path, value.model_dump_json())
 
 
 class BuildCheckpoint(BaseModel):
@@ -123,7 +117,9 @@ def recover_checkpoint(
     if current.is_file():
         return BuildCheckpoint.model_validate_json(current.read_text())
     source_fallback = False
-    if previous_executor is None and source_reference is not None:
+    if source_reference is not None and (
+        previous_executor is None or not previous_executor.is_file()
+    ):
         try:
             if source_reference.is_symlink():
                 return None

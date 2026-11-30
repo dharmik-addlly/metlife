@@ -8,12 +8,19 @@ import json
 from dataclasses import replace
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import load_agent_prompt
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AIResult,
+    AISource,
+)
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
@@ -31,6 +38,7 @@ from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
     RenderedDataDesign,
 )
+from core.v1.services.data_design.schemas import DataSourceCatalog
 from core.v1.services.data_design.source_inventory import DataDesignSourceInventory
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
 from core.v1.services.data_design.tabular_evidence import prepare_workbooks
@@ -171,10 +179,14 @@ class DataDesignGenerationService:
             input_hash=evidence.fingerprint,
             source_selection_text=",".join(
                 [str(item.artifact_id) for item in evidence.inputs]
-                + [
-                    str(item.artifact_id)
-                    for item in evidence.raw_context.object_identities
-                ]
+                + (
+                    [
+                        str(item.artifact_id)
+                        for item in evidence.raw_context.object_identities
+                    ]
+                    if evidence.raw_context is not None
+                    else []
+                )
             ),
             thread_id=str(conversation_id),
             model_name=gemini_config.GEMINI_MODEL,
@@ -223,174 +235,16 @@ class DataDesignGenerationService:
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
         try:
-            report_progress(
+            result, rendered = await DataDesignGenerationService._draft(
+                provider,
+                request,
+                evidence,
+                spec,
+                requirement_ids,
+                tabular_profiles,
+                source_inventory,
                 progress,
-                stage=stage,
-                step="drafting",
-                message=f"Creating {spec.progress_name}",
             )
-            review_request = request
-            result = None
-            for attempt in range(_MAX_ATTEMPTS):
-                missing_fields: set[str] = set()
-                status_issue = ""
-                try:
-                    result = await provider.generate(request)
-                    if source_inventory is not None:
-                        inventory = json.loads(source_inventory.content)
-                        required = {
-                            field["name"].casefold()
-                            for item in inventory["sources"]
-                            for field in item["fields"]
-                            if field["availability"] == "verified"
-                        }
-                        present = {
-                            field.name.casefold()
-                            for item in result.output.sources
-                            for field in item.fields
-                        }
-                        missing_fields = required - present
-                        verified_fields = {
-                            field["name"].casefold()
-                            for item in inventory["sources"]
-                            for field in item["fields"]
-                            if field["availability"] == "verified"
-                        }
-                        if any(
-                            field.availability == "verified"
-                            and field.name.casefold() not in verified_fields
-                            for item in result.output.sources
-                            for field in item.fields
-                        ):
-                            status_issue = (
-                                "Discovery-only fields were marked verified without "
-                                "a verified field record."
-                            )
-                        for label, state in (
-                            ("existence", "verified"),
-                            ("access", "available"),
-                            ("sample_data", "available"),
-                        ):
-                            if any(
-                                getattr(item, label) == state
-                                for item in result.output.sources
-                            ) and not any(
-                                item[label] == state for item in inventory["sources"]
-                            ):
-                                status_issue = (
-                                    f"{label}={state} lacks technical evidence "
-                                    "in the reviewed inventory."
-                                )
-                        if missing_fields or status_issue:
-                            raise ProviderUnavailableError("provider_invalid_response")
-                    report_progress(
-                        progress,
-                        stage=stage,
-                        step="checking",
-                        message=f"Checking {spec.progress_name} and traceability",
-                    )
-                    validation_error = None
-                    try:
-                        if step is DataDesignStep.SOURCES:
-                            DataDesignRenderer.source_profiles(
-                                result.output, tabular_profiles
-                            )
-                        DataDesignRenderer.reference_ids(
-                            result.output,
-                            (
-                                *request.sources,
-                                *(
-                                    evidence.raw_context.sources
-                                    if evidence.raw_context
-                                    else ()
-                                ),
-                            ),
-                        )
-                        rendered = DataDesignGenerationService._render(
-                            spec, result.output, evidence, requirement_ids
-                        )
-                    except ProviderUnavailableError as exc:
-                        if exc.error_code != "provider_invalid_response":
-                            raise
-                        validation_error = exc
-                    try:
-                        review_options = {}
-                        if focus := _FOCUSED_REVIEW.get(step):
-                            review_options["focus"] = focus
-                        review_result = await review_artifact(
-                            provider,
-                            review_request,
-                            result.output,
-                            **review_options,
-                        )
-                    except QualityReviewError as exc:
-                        if validation_error is not None:
-                            exc.detail = (
-                                f"Integrity: {validation_error.detail}\n"
-                                f"Quality: {exc.detail}"
-                            )
-                        raise
-                    if validation_error is not None:
-                        raise validation_error
-                    result = replace(
-                        result,
-                        input_token_count=(result.input_token_count or 0)
-                        + (review_result.input_token_count or 0),
-                        output_token_count=(result.output_token_count or 0)
-                        + (review_result.output_token_count or 0),
-                        cached_input_token_count=(result.cached_input_token_count or 0)
-                        + (review_result.cached_input_token_count or 0),
-                        latency_ms=result.latency_ms + review_result.latency_ms,
-                    )
-                    break
-                except ProviderUnavailableError as exc:
-                    if (
-                        exc.error_code != "provider_invalid_response"
-                        or attempt == _MAX_ATTEMPTS - 1
-                    ):
-                        raise
-                    correction = (
-                        " Include every approved requirement ID in at least one "
-                        "reachable flow step; represent unavailable behavior as a "
-                        "decision or stop step rather than as operational."
-                        if spec.step is DataDesignStep.FLOW
-                        else ""
-                    )
-                    if missing_fields:
-                        correction += (
-                            " Preserve these exact source field names: "
-                            + json.dumps(sorted(missing_fields), ensure_ascii=False)
-                            + "."
-                        )
-                    if status_issue:
-                        correction += f" {status_issue}"
-                    if detail := getattr(exc, "detail", None):
-                        correction += f" Fix this validation issue: {detail}"
-                    request = replace(
-                        request,
-                        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-                        messages=(
-                            *review_request.messages,
-                            *(
-                                [
-                                    AIMessage(
-                                        role="assistant",
-                                        text=result.output.model_dump_json(),
-                                    )
-                                ]
-                                if result is not None
-                                else []
-                            ),
-                            AIMessage(
-                                role="user",
-                                text=(
-                                    "The previous candidate had invalid or incomplete "
-                                    "references. Return a complete corrected "
-                                    f"replacement.{correction}"
-                                ),
-                            ),
-                        ),
-                    )
         except BaseException as exc:
             await fail_provider(session, handle, exc)
         try:
@@ -437,9 +291,203 @@ class DataDesignGenerationService:
         return response
 
     @staticmethod
+    async def _draft(
+        provider: AIProvider,
+        request: AIRequest,
+        evidence: DataDesignEvidence,
+        spec: DataDesignSpec,
+        requirement_ids: set[str],
+        tabular_profiles: tuple[AISource, ...],
+        source_inventory: AISource | None,
+        progress: ProgressReporter | None,
+    ) -> tuple[AIResult, RenderedDataDesign]:
+        """Draft, check, review and refine a candidate before artifact staging."""
+        step = spec.step
+        stage = f"data_{step.value}"
+        report_progress(
+            progress,
+            stage=stage,
+            step="drafting",
+            message=f"Creating {spec.progress_name}",
+        )
+        review_request = request
+        result = None
+        for attempt in range(_MAX_ATTEMPTS):
+            missing_fields: set[str] = set()
+            status_issue = ""
+            try:
+                result = await provider.generate(request)
+                if source_inventory is not None:
+                    missing_fields, status_issue = (
+                        DataDesignGenerationService._inventory_issues(
+                            DataSourceCatalog.model_validate(result.output),
+                            source_inventory,
+                        )
+                    )
+                    if missing_fields or status_issue:
+                        raise ProviderUnavailableError("provider_invalid_response")
+                report_progress(
+                    progress,
+                    stage=stage,
+                    step="checking",
+                    message=f"Checking {spec.progress_name} and traceability",
+                )
+                validation_error = None
+                rendered = None
+                try:
+                    if step is DataDesignStep.SOURCES:
+                        DataDesignRenderer.source_profiles(
+                            result.output, tabular_profiles
+                        )
+                    DataDesignRenderer.reference_ids(
+                        result.output,
+                        (
+                            *request.sources,
+                            *(
+                                evidence.raw_context.sources
+                                if evidence.raw_context
+                                else ()
+                            ),
+                        ),
+                    )
+                    rendered = DataDesignGenerationService._render(
+                        spec, result.output, evidence, requirement_ids
+                    )
+                except ProviderUnavailableError as exc:
+                    if exc.error_code != "provider_invalid_response":
+                        raise
+                    validation_error = exc
+                try:
+                    review_options = {}
+                    if focus := _FOCUSED_REVIEW.get(step):
+                        review_options["focus"] = focus
+                    review_result = await review_artifact(
+                        provider,
+                        review_request,
+                        result.output,
+                        **review_options,
+                    )
+                except QualityReviewError as exc:
+                    if validation_error is not None:
+                        exc.detail = (
+                            "Integrity: "
+                            + getattr(
+                                validation_error, "detail", validation_error.message
+                            )
+                            + "\n"
+                            f"Quality: {exc.detail}"
+                        )
+                    raise
+                if validation_error is not None:
+                    raise validation_error
+                if rendered is None:
+                    raise RuntimeError(
+                        "Data Design review produced no renderable output"
+                    )
+                result = replace(
+                    result,
+                    input_token_count=(result.input_token_count or 0)
+                    + (review_result.input_token_count or 0),
+                    output_token_count=(result.output_token_count or 0)
+                    + (review_result.output_token_count or 0),
+                    cached_input_token_count=(result.cached_input_token_count or 0)
+                    + (review_result.cached_input_token_count or 0),
+                    latency_ms=result.latency_ms + review_result.latency_ms,
+                )
+                return result, rendered
+            except ProviderUnavailableError as exc:
+                if (
+                    exc.error_code != "provider_invalid_response"
+                    or attempt == _MAX_ATTEMPTS - 1
+                ):
+                    raise
+                correction = (
+                    " Include every approved requirement ID in at least one "
+                    "reachable flow step; represent unavailable behavior as a "
+                    "decision or stop step rather than as operational."
+                    if spec.step is DataDesignStep.FLOW
+                    else ""
+                )
+                if missing_fields:
+                    correction += (
+                        " Preserve these exact source field names: "
+                        + json.dumps(sorted(missing_fields), ensure_ascii=False)
+                        + "."
+                    )
+                if status_issue:
+                    correction += f" {status_issue}"
+                if detail := getattr(exc, "detail", None):
+                    correction += f" Fix this validation issue: {detail}"
+                request = replace(
+                    request,
+                    thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+                    messages=(
+                        *review_request.messages,
+                        *(
+                            [
+                                AIMessage(
+                                    role="assistant",
+                                    text=result.output.model_dump_json(),
+                                )
+                            ]
+                            if result is not None
+                            else []
+                        ),
+                        AIMessage(
+                            role="user",
+                            text=(
+                                "The previous candidate had invalid or incomplete "
+                                "references. Return a complete corrected "
+                                f"replacement.{correction}"
+                            ),
+                        ),
+                    ),
+                )
+        raise AssertionError("Unreachable Data Design generation attempt")
+
+    @staticmethod
+    def _inventory_issues(
+        candidate: DataSourceCatalog, source_inventory: AISource
+    ) -> tuple[set[str], str]:
+        """Keep verified field names and reject unsupported source status claims."""
+        inventory = json.loads(source_inventory.content)["sources"]
+        verified = {
+            field["name"].casefold()
+            for item in inventory
+            for field in item["fields"]
+            if field["availability"] == "verified"
+        }
+        present = {
+            field.name.casefold() for item in candidate.sources for field in item.fields
+        }
+        issue = ""
+        if any(
+            field.availability == "verified" and field.name.casefold() not in verified
+            for item in candidate.sources
+            for field in item.fields
+        ):
+            issue = (
+                "Discovery-only fields were marked verified without "
+                "a verified field record."
+            )
+        for label, state in (
+            ("existence", "verified"),
+            ("access", "available"),
+            ("sample_data", "available"),
+        ):
+            if any(
+                getattr(item, label) == state for item in candidate.sources
+            ) and not any(item[label] == state for item in inventory):
+                issue = (
+                    f"{label}={state} lacks technical evidence "
+                    "in the reviewed inventory."
+                )
+        return verified - present, issue
+
+    @staticmethod
     def _render(
         spec: DataDesignSpec,
-        output: object,
+        output: BaseModel,
         evidence: DataDesignEvidence,
         requirement_ids: set[str],
     ) -> RenderedDataDesign:

@@ -10,13 +10,18 @@ from zipfile import ZipFile
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.build import BuildReader
+from core.v1.services.build.diagnosis import DiagnosedRepair
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
-from tests.build_runtime_fixture import LegacyBuildProvider as LifecycleProvider
-from tests.build_runtime_fixture import project_repair
+from tests.build_runtime_fixture import ProfiledBuildProvider as LifecycleProvider
+from tests.build_runtime_fixture import (
+    build_test_profile,
+    profiled_project,
+    project_repair,
+)
 from tests.test_build import project, verification
 
 
@@ -40,7 +45,7 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
         provider = LifecycleProvider(
             [
                 _agent_result(verification(), "qa"),
-                _agent_result(project(), "code"),
+                _agent_result(profiled_project(), "code"),
                 _agent_result(
                     CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
                 ),
@@ -52,7 +57,9 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 build_evidence(),
                 BuildConfig(
-                    AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
                     AIAE_BUILD_ROOT=Path(tmp),
                     AIAE_BUILD_REPAIRS=0,
                 ),
@@ -69,8 +76,10 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
         provider = LifecycleProvider(
             [
                 _agent_result(verification(), "qa"),
-                _agent_result(project(500), "bad"),
-                _agent_result(project_repair(project(500), project()), "fixed"),
+                _agent_result(profiled_project(500), "bad"),
+                _agent_result(
+                    project_repair(profiled_project(500), profiled_project()), "fixed"
+                ),
                 _agent_result(
                     CodeReviewAssessment(summary="Reviewed", verdict="ready"), "r"
                 ),
@@ -78,7 +87,9 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
         )
         with TemporaryDirectory() as tmp:
             settings = BuildConfig(
-                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                _env_file=None,
+                AIAE_BUILD_PROFILES=[build_test_profile()],
+                AIAE_BUILD_AGENT_ENABLED=False,
                 AIAE_BUILD_VERIFICATION_PROBES=0,
                 AIAE_BUILD_ROOT=Path(tmp),
                 AIAE_BUILD_REPAIRS=1,
@@ -88,7 +99,7 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(bundle.checks[0].passed)
             self.assertTrue(bundle.checks[1].passed)
             self.assertIn(
-                "Isolated venv and offline dependency setup passed",
+                "Successfully installed",
                 bundle.checks[1].log,
             )
             self.assertEqual(
@@ -109,11 +120,16 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exhausted_repairs_stay_failed(self):
         provider = LifecycleProvider(
-            [_agent_result(verification(), "qa"), _agent_result(project(500), "bad")]
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(profiled_project(500), "bad"),
+            ]
         )
         with TemporaryDirectory() as tmp:
             settings = BuildConfig(
-                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                _env_file=None,
+                AIAE_BUILD_PROFILES=[build_test_profile()],
+                AIAE_BUILD_AGENT_ENABLED=False,
                 AIAE_BUILD_VERIFICATION_PROBES=0,
                 AIAE_BUILD_ROOT=Path(tmp),
                 AIAE_BUILD_REPAIRS=0,
@@ -125,15 +141,24 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
     async def test_development_standard_failure_is_repaired_without_weakening_tests(
         self,
     ):
-        candidate = project()
+        candidate = profiled_project()
         candidate.files[0].content = candidate.files[0].content.replace(
-            "env: dict", "env"
+            "[b'ok']", "[missing]"
         )
         provider = LifecycleProvider(
             [
                 _agent_result(verification(), "qa"),
-                _agent_result(candidate, "untyped"),
-                _agent_result(project_repair(candidate, project()), "fixed"),
+                _agent_result(candidate, "lint-defect"),
+                _agent_result(
+                    DiagnosedRepair(
+                        category="application",
+                        explanation="The route returns an undefined name.",
+                        evidence="Ruff reported F821 for missing in app.py.",
+                        affected_paths=["app.py"],
+                        repair=project_repair(candidate, profiled_project()),
+                    ),
+                    "fixed",
+                ),
                 _agent_result(
                     CodeReviewAssessment(summary="Reviewed", verdict="ready"), "r"
                 ),
@@ -144,14 +169,16 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 build_evidence(),
                 BuildConfig(
-                    AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
                     AIAE_BUILD_VERIFICATION_PROBES=0,
                     AIAE_BUILD_ROOT=Path(tmp),
                     AIAE_BUILD_REPAIRS=1,
                 ),
             )
         self.assertEqual(result.output.status, "checks_passed")
-        self.assertIn("annotations", result.output.checks[0].log)
+        self.assertIn("Undefined name", result.output.checks[0].log)
         self.assertTrue(result.output.checks[1].passed)
         self.assertEqual(
             result.output.checks[0].verification_sha256,
@@ -160,10 +187,10 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout_terminates_container_and_never_passes(self):
         with TemporaryDirectory() as tmp:
-            settings = BuildConfig(
-                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True, AIAE_BUILD_TIMEOUT_SECONDS=1
+            settings = BuildConfig(AIAE_BUILD_TIMEOUT_SECONDS=1)
+            runner = DockerBuildRunner(
+                settings, await image_identity(settings, "python:3.14-slim")
             )
-            runner = DockerBuildRunner(settings, await image_identity(settings))
             stuck = project()
             stuck.files[
                 0
@@ -190,7 +217,7 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
         provider = LifecycleProvider(
             [
                 _agent_result(verification(), "q"),
-                _agent_result(project(), "c"),
+                _agent_result(profiled_project(), "c"),
                 _agent_result(review, "r"),
             ]
         )
@@ -199,7 +226,9 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 build_evidence(),
                 BuildConfig(
-                    AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
                     AIAE_BUILD_VERIFICATION_PROBES=0,
                     AIAE_BUILD_ROOT=Path(tmp),
                     AIAE_BUILD_REPAIRS=0,
@@ -228,10 +257,10 @@ class Isolation(unittest.TestCase):
             TemporaryDirectory() as tmp,
             patch.dict(os.environ, {"AIAE_TEST_HOST_SECRET": "not-for-container"}),
         ):
-            settings = BuildConfig(
-                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+            settings = BuildConfig()
+            runner = DockerBuildRunner(
+                settings, await image_identity(settings, "python:3.14-slim")
             )
-            runner = DockerBuildRunner(settings, await image_identity(settings))
             result = await runner.check(project(), verification(content), Path(tmp), 0)
             self.assertTrue(result.passed, result.log)
 
@@ -239,10 +268,10 @@ class Isolation(unittest.TestCase):
         self,
     ):
         with TemporaryDirectory() as tmp:
-            settings = BuildConfig(
-                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+            settings = BuildConfig()
+            runner = DockerBuildRunner(
+                settings, await image_identity(settings, "python:3.14-slim")
             )
-            runner = DockerBuildRunner(settings, await image_identity(settings))
             candidate = project()
             candidate.files[-1].content = "--index-url https://example.invalid\n"
             candidate.files[0].content += "raise RuntimeError('APP_EXECUTED')\n"

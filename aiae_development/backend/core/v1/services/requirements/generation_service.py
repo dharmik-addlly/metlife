@@ -153,8 +153,10 @@ class RequirementsGenerationService:
             correlation_id=correlation_id,
         )
         try:
-            requirement_ids = (
-                set(
+            requirement_ids = None
+            scenario_ids = None
+            if spec.kind != "requirement_baseline":
+                requirement_ids = set(
                     await session.scalars(
                         select(WorkItem.item_key).where(
                             WorkItem.system_version_id == evidence.system_version_id,
@@ -163,22 +165,14 @@ class RequirementsGenerationService:
                         )
                     )
                 )
-                if spec.kind != "requirement_baseline"
-                else None
-            )
-            if requirement_ids is not None:
                 await session.commit()
-            scenario_ids = (
-                set(
+                scenario_ids = set(
                     re.findall(
                         r"\bREQ-[0-9]{3,}-SC-[0-9]{2,}\b", evidence.source.content
                     )
                 )
-                if requirement_ids is not None
-                else None
-            )
-            if requirement_ids is not None and not scenario_ids:
-                raise ProviderUnavailableError("provider_invalid_response")
+                if not scenario_ids:
+                    raise ProviderUnavailableError("provider_invalid_response")
             request = AIRequest(
                 system_instruction=load_agent_prompt(spec.prompt),
                 messages=(

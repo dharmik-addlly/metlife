@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import replace
 from time import perf_counter
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -89,11 +90,12 @@ async def persist_task(
     evidence: ApprovedEvidence,
     storage: ArtifactStorage,
     correlation_id: UUID,
-    result: AIResult,
+    result: AIResult[BuildBundle],
     handle: ExecutionHandle,
 ) -> RequirementsArtifactResponse:
     """Persist checked or failed task evidence before any remote mutation."""
     task = result.output.task_execution
+    assert task is not None
     try:
         staged = await GeneratedArtifactService.stage_json(
             storage, result.output.model_dump_json(), session=session, handle=handle
@@ -127,6 +129,41 @@ async def persist_task(
     )
 
 
+async def _load_task_history(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    evidence: ApprovedEvidence,
+    storage: ArtifactStorage,
+) -> tuple[PriorEvidence | None, dict[str, tuple[UUID, BuildBundle]]]:
+    """Reconstruct the latest task per ID from the exact approved artifact chain."""
+    from core.v1.services.github.task_delivery import TaskBuildReader
+
+    prior, cursor = await task_prior(session, system_id, evidence, storage)
+    if prior is None:
+        return None, {}
+    cursor_id = prior.artifact_id
+    records: dict[str, tuple[UUID, BuildBundle]] = {}
+    visited: set[UUID] = set()
+    while cursor is not None and (execution := cursor.task_execution) is not None:
+        if cursor_id in visited:
+            raise ConflictError("Task artifact history contains a cycle.")
+        visited.add(cursor_id)
+        records.setdefault(execution.task_id, (cursor_id, cursor))
+        parent = execution.previous_artifact_id
+        if parent is None:
+            break
+        cursor_id = UUID(parent)
+        cursor = await TaskBuildReader.bundle(
+            session, principal, system_id, cursor_id, storage
+        )
+        if cursor.inputs != input_manifest(evidence):
+            raise ConflictError(
+                "Task predecessor belongs to a different approved baseline."
+            )
+    return prior, records
+
+
 async def draft_task_series(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -138,7 +175,7 @@ async def draft_task_series(
     evidence: ApprovedEvidence,
     settings: BuildConfig,
     progress: ProgressReporter | None = None,
-) -> AIResult:
+) -> AIResult[BuildBundle]:
     """Resume the exact approved series; a failed task or merge stops later work."""
     started = perf_counter()
     import httpx
@@ -167,32 +204,12 @@ async def draft_task_series(
             "and GITHUB_AUTO_DELIVERY=true. For explicit Git-free evaluation set "
             "AIAE_BUILD_TASK_DELIVERY_REQUIRED=false."
         )
-    # Reconstruct each completed task from immutable artifacts, not scratch folders.
-    prior, previous = await task_prior(session, system_id, evidence, storage)
-    records = {}
-    cursor_id, cursor = (prior.artifact_id if prior else None), previous
-    visited = set()
-    from core.v1.services.github.task_delivery import TaskBuildReader
-
-    while cursor and cursor.task_execution:
-        if str(cursor_id) in visited:
-            raise ConflictError("Task artifact history contains a cycle.")
-        visited.add(str(cursor_id))
-        records.setdefault(cursor.task_execution.task_id, (cursor_id, cursor))
-        parent = cursor.task_execution.previous_artifact_id
-        if parent is None:
-            break
-        cursor = await TaskBuildReader.bundle(
-            session, principal, system_id, UUID(parent), storage
-        )
-        if cursor.inputs != input_manifest(evidence):
-            raise ConflictError(
-                "Task predecessor belongs to a different approved baseline."
-            )
-        cursor_id = UUID(parent)
+    prior, records = await _load_task_history(
+        session, principal, system_id, evidence, storage
+    )
     full_prior = previous_build(evidence)
-    revision = bool(full_prior and evidence.review_messages and full_prior.task_results)
-    if revision:
+    if full_prior and evidence.review_messages and full_prior.task_results:
+        revision = True
         selection = await revision_selection(
             provider, evidence, full_prior, plan, settings.AIAE_BUILD_ROOT
         )
@@ -202,15 +219,20 @@ async def draft_task_series(
         records = {
             key: value
             for key, value in records.items()
-            if value[1].task_execution.mode == "revision"
-            and value[1].task_execution.revision_fingerprint == evidence.fingerprint
+            if (execution := value[1].task_execution) is not None
+            and execution.mode == "revision"
+            and execution.revision_fingerprint == evidence.fingerprint
         }
+        completed = [task.task_id for task in plan.plan.tasks]
+        summaries = list(full_prior.task_results)
+        previous = full_prior
     else:
+        revision = False
         scheduled = plan.plan.tasks
-    completed = [task.task_id for task in plan.plan.tasks] if revision else []
-    summaries = list(full_prior.task_results) if revision else []
+        completed = []
+        summaries = []
+        previous = None
     bundles, delivered = [], []
-    previous = full_prior if revision else None
     previous_id = str(prior.artifact_id) if prior else None
     async with (
         httpx.AsyncClient(timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS) as http,
@@ -245,6 +267,7 @@ async def draft_task_series(
             existing = records.get(ready.task_id)
             if existing and existing[1].status == "checks_passed":
                 artifact_id, bundle = existing
+                assert bundle.task_execution is not None
                 if bundle.task_execution.completed_task_ids != completed:
                     raise ConflictError(
                         "Saved task differs from the current dependency chain."
@@ -323,6 +346,7 @@ async def draft_task_series(
                     + str(artifact_id)
                 )
             receipt = {"status": "not_requested"}
+            delivery: Literal["merged", "not_requested"] = "not_requested"
             if use_git:
                 receipt = await delivery_status(
                     session, principal, system_id, artifact_id
@@ -343,6 +367,7 @@ async def draft_task_series(
                         ready.task_id + " passed checks but its PR did not merge; "
                         "later tasks remain pending. " + receipt.get("message", "")
                     )
+                delivery = "merged"
             delivered.append(ready.task_id)
             if ready.task_id not in completed:
                 completed.append(ready.task_id)
@@ -354,7 +379,7 @@ async def draft_task_series(
                     test_ids=ready.test_ids,
                     artifact_id=str(artifact_id),
                     source_sha256=files_hash(bundle.project.files),
-                    status=receipt["status"],
+                    status=delivery,
                     merge_sha=receipt.get("merge_sha"),
                     pull_request_url=receipt.get("pull_request_url"),
                 )
@@ -374,6 +399,7 @@ async def draft_task_series(
                 ),
                 status="completed",
             )
+    assert previous is not None
     native = {case.test_id for case in previous.verification.cases}
     if set(previous.checks[-1].executed_test_ids or []) != native:
         raise ConflictError(
@@ -398,8 +424,9 @@ async def draft_task_series(
             "invocation_latency_ms": int((perf_counter() - started) * 1000),
             "stage_timings_ms": timings,
             "coding_observations": [
-                row | {"task_id": bundle.task_execution.task_id}
+                row | {"task_id": execution.task_id}
                 for bundle in bundles
+                if (execution := bundle.task_execution) is not None
                 for row in bundle.coding_observations
             ],
         }

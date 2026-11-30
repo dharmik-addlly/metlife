@@ -50,6 +50,18 @@ Build malformed semantic inputs using valid transport bytes and prove the reques
 invocation executed. A fixture exception before application execution proves nothing.
 Assert rejected writes preserve state and valid input still succeeds.
 
+For resilience, recovery and cleanup cases, require evidence that the actual feature
+works before the fault and that its specified state/result is recovered afterward.
+An HTTP 200 response and arbitrary nonempty text cannot prove a streaming protocol.
+For SSE, require text/event-stream, complete valid event frames and a payload tied to
+a real business transition; assert post-overflow delivery and observable subscriber
+cleanup using a documented test seam. JSON null or a generic HTML fallback must fail.
+For crash recovery, normal lifespan shutdown/restart is not abrupt process death.
+Require an in-flight durable claim, abrupt termination, restart with the same state,
+and exactly-once eventual outcome. Manual dispatch cannot prove automatic processing.
+Require every original case to have a separate coverage entry citing its actual
+assertions in candidate_quote. Quote test code rather than metadata descriptions.
+
 Follow the actual test framework's fixture, process/thread and instrumentation rules.
 Do not invent caching or isolation behavior without source evidence. Required missing
 artifacts fail rather than skip. No tests may fabricate reporters, suppress failures

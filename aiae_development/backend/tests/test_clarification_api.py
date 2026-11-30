@@ -1373,7 +1373,7 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             await session.execute(
                 update(System)
                 .where(System.id == self.system.id)
-                .values(working_version_id=None, live_version_id=None)
+                .values(working_version_id=None)
             )
             await session.execute(
                 delete(SystemVersion).where(SystemVersion.system_id == self.system.id)

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from config.v1.build_config import BuildConfig
+from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from core.v1.services.build.runtime_selection import initial_request, select_runtime
@@ -20,40 +20,37 @@ from tests.web_runtime_fixture import (
     smoke_profile,
     smoke_project,
     smoke_suite,
-    web_profile,
 )
 
 
 class WebRuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_each_web_stack_uses_an_explicit_provisioned_profile(self):
-        for identifier in ("typescript-node", "react-typescript", "nextjs-typescript"):
-            with self.subTest(identifier=identifier):
-                profile = web_profile(identifier)
-                provider = LifecycleProvider(
-                    [
-                        _agent_result(
-                            BuildRuntimeSelection(
-                                profile_id=identifier,
-                                rationale="Explicit project stack",
-                                environment_plan=environment_plan(profile),
-                                blockers=[],
-                            ),
-                            "runtime",
-                        )
-                    ]
+    async def test_react_fastapi_uses_an_explicit_provisioned_profile(self):
+        settings = BuildConfig(
+            _env_file=None,
+            AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "react-fastapi.json",
+        )
+        profile = settings.AIAE_BUILD_PROFILES[0]
+        provider = LifecycleProvider(
+            [
+                _agent_result(
+                    BuildRuntimeSelection(
+                        profile_id=profile.id,
+                        rationale="Use the provisioned React and FastAPI contract.",
+                        blockers=[],
+                    ),
+                    "runtime",
                 )
-                selected = await select_runtime(
-                    provider,
-                    initial_request(build_evidence()),
-                    BuildConfig(_env_file=None, AIAE_BUILD_PROFILES=[profile]),
-                    None,
-                )
-                self.assertEqual(selected.id, identifier)
-                self.assertEqual(selected.image, "aiae-web-toolchains:build")
-                self.assertTrue(
-                    any(command.stage == "typecheck" for command in selected.commands)
-                )
-                self.assertEqual(selected.dependency_network, "none")
+            ]
+        )
+        selected = await select_runtime(
+            provider, initial_request(build_evidence()), settings, None
+        )
+        self.assertEqual(selected.id, "react-fastapi")
+        self.assertEqual(selected.image, "aiae-react-fastapi:build")
+        self.assertTrue(
+            any(command.stage == "typecheck" for command in selected.commands)
+        )
+        self.assertEqual(selected.dependency_network, "none")
 
 
 @unittest.skipUnless(

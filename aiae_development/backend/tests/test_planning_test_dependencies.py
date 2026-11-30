@@ -1,0 +1,145 @@
+"""Reject integration tests scheduled before their actual feature prerequisites."""
+
+import json
+import unittest
+from dataclasses import replace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.planning.schemas import TestPrerequisite, TestPrerequisites
+from core.v1.services.planning.test_dependencies import (
+    audit_test_dependencies,
+    validate_prerequisites,
+    validate_test_placement,
+)
+from tests.agent_stream_fakes import MemoryArtifactStorage
+from tests.agent_stream_results import _agent_result
+from tests.planning_results import task_plan
+from utils.v1.errors import ProviderUnavailableError
+
+
+class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.plan = task_plan()
+        self.text = (
+            "## TC-001 · Review\nOpen the UI and confirm permission.\n"
+            "## TC-002 · Guard\nReject missing consent."
+        )
+        self.cases = [
+            TestPrerequisite(
+                test_id="TC-001",
+                test_quote="Open the UI and confirm permission.",
+                required_task_ids=["TASK-001"],
+                reason="Needs the UI capability",
+            ),
+            TestPrerequisite(
+                test_id="TC-002",
+                test_quote="Reject missing consent.",
+                required_task_ids=["TASK-002"],
+                reason="Needs the server guard",
+            ),
+        ]
+
+    def test_future_feature_is_rejected_but_correct_placement_passes(self):
+        audit = TestPrerequisites(cases=self.cases)
+        validate_prerequisites(audit, self.plan, self.text)
+        with self.assertRaises(ProviderUnavailableError) as error:
+            validate_test_placement(self.plan, self.cases)
+        self.assertIn(
+            "TASK-002 assigns TC-001 before required tasks TASK-001",
+            error.exception.detail,
+        )
+        self.plan.tasks[1].test_ids = ["TC-002"]
+        validate_test_placement(self.plan, self.cases)
+
+    def test_transitive_prerequisites_are_available(self):
+        third = self.plan.tasks[1].model_copy(
+            update={"task_id": "TASK-003", "test_ids": []}
+        )
+        self.plan.tasks.append(third)
+        self.plan.tasks[1].depends_on = ["TASK-003"]
+        self.plan.tasks[1].test_ids = ["TC-002"]
+        self.cases[0].required_task_ids = ["TASK-001", "TASK-003"]
+        validate_test_placement(self.plan, self.cases)
+
+    def test_failed_case_cannot_be_removed_from_every_task(self):
+        self.plan.tasks[0].test_ids = []
+        self.plan.tasks[1].test_ids = ["TC-002"]
+        with self.assertRaises(ProviderUnavailableError) as error:
+            validate_test_placement(self.plan, self.cases)
+        self.assertIn("no implementing task: TC-001", error.exception.detail)
+
+    def test_cross_case_quotes_unknown_tasks_and_missing_cases_fail(self):
+        for change in [
+            {"test_quote": "   "},
+            {"test_quote": "Reject missing consent."},
+            {"required_task_ids": ["TASK-999"]},
+            {"required_task_ids": ["TASK-001", "TASK-001"]},
+        ]:
+            bad = TestPrerequisites(
+                cases=[self.cases[0].model_copy(update=change), self.cases[1]]
+            )
+            with self.assertRaises(ProviderUnavailableError):
+                validate_prerequisites(bad, self.plan, self.text)
+        with self.assertRaises(ProviderUnavailableError):
+            validate_prerequisites(
+                TestPrerequisites(cases=self.cases[:1]), self.plan, self.text
+            )
+
+    async def test_audit_excludes_assignments_and_reuses_only_matching_outcomes(self):
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", self.text
+        )
+        request = AIRequest(
+            system_instruction="Plan",
+            messages=(),
+            sources=(source,),
+            response_schema=type(self.plan),
+            model="fixture",
+            prompt_version="fixture",
+            thinking_level="high",
+            max_output_tokens=None,
+        )
+        clear = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="TC-001 and TC-002 prerequisites",
+                    candidate_location="cases",
+                    status="covered",
+                    explanation="Fixture audit",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(TestPrerequisites(cases=self.cases), "a"),
+            _agent_result(clear, "r"),
+        ]
+        storage = MemoryArtifactStorage()
+        result = await audit_test_dependencies(
+            provider, request, self.plan, [], storage
+        )
+        self.assertEqual(result.cases, self.cases)
+        audit_request = provider.generate.call_args_list[0].args[0]
+        outcomes = json.loads(audit_request.sources[-1].content)
+        self.assertTrue(all("test_ids" not in task for task in outcomes))
+        fixed = self.plan.model_copy(deep=True)
+        fixed.tasks[1].test_ids = ["TC-002"]
+        cached = AsyncMock()
+        await audit_test_dependencies(cached, request, fixed, [], storage)
+        cached.generate.assert_not_called()
+        changed = replace(
+            request,
+            sources=(replace(source, content=self.text + "\nA new expected outcome."),),
+        )
+        revised = AsyncMock()
+        revised.generate.side_effect = [
+            _agent_result(TestPrerequisites(cases=self.cases), "a"),
+            _agent_result(clear, "r"),
+        ]
+        await audit_test_dependencies(revised, changed, self.plan, [], storage)
+        self.assertEqual(revised.generate.await_count, 2)

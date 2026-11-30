@@ -710,7 +710,6 @@ class ConversationServiceTests(
         artifact = Artifact(
             system_id=system_id or self.system.id,
             introduced_in_version_id=version_id,
-            work_item_id=None,
             origin_message_id=None,
             source_category_id=None,
             created_by_id=self.principal.user_id,
@@ -800,7 +799,7 @@ class ConcurrentMessageTests(unittest.IsolatedAsyncioTestCase):
             await session.execute(
                 update(System)
                 .where(System.id == self.system.id)
-                .values(working_version_id=None, live_version_id=None)
+                .values(working_version_id=None)
             )
             await session.execute(
                 delete(SystemVersion).where(SystemVersion.system_id == self.system.id)

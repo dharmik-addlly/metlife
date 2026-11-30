@@ -343,7 +343,7 @@ class ContextPackageService:
                     "Context Package inputs changed during generation. "
                     "Please try again."
                 )
-            classification = ContextPackageService._most_restrictive(
+            classification = ArtifactClassification.most_restrictive(
                 package_sources.classification,
                 ArtifactClassification(understanding.artifact.classification),
             )
@@ -802,8 +802,7 @@ class ContextPackageService:
         if not citations:
             raise ProviderUnavailableError("provider_invalid_response")
         label = statement.classification.replace("_", " ").capitalize()
-        suffix = f" {' '.join(citations)}" if citations else ""
-        return f"- **{label}:** {statement.text.strip()}{suffix}"
+        return f"- **{label}:** {statement.text.strip()} {' '.join(citations)}"
 
     @staticmethod
     def _canonical_references(
@@ -873,18 +872,6 @@ class ContextPackageService:
             raise ConflictError("Context Package is available only in Context.")
         if ConversationStatus(conversation.status) is not ConversationStatus.OPEN:
             raise ConflictError("Context Package requires an open conversation.")
-
-    @staticmethod
-    def _most_restrictive(
-        first: ArtifactClassification, second: ArtifactClassification
-    ) -> ArtifactClassification:
-        """Return the more restrictive of two artifact classifications."""
-        order = {
-            ArtifactClassification.INTERNAL: 0,
-            ArtifactClassification.CONFIDENTIAL: 1,
-            ArtifactClassification.RESTRICTED: 2,
-        }
-        return first if order[first] >= order[second] else second
 
     @staticmethod
     async def _fail_provider(

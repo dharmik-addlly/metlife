@@ -9,6 +9,7 @@ import json
 from io import BytesIO, StringIO
 from zipfile import ZipFile
 
+from core.v1.services.build.acceptance_reporting import acceptance_results, case_csv
 from core.v1.services.build.business_uat import UATScope
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
@@ -19,8 +20,6 @@ def qualify_handover_archive(
     bundle: BuildBundle, baseline: str, scope: UATScope, delivery: dict, data: bytes
 ) -> bytes:
     """Bind completed handover assertions to verified export and merge evidence."""
-    from core.v1.services.build.handover import acceptance_results, case_csv
-
     cases = [
         c
         for c in bundle.verification.platform_cases

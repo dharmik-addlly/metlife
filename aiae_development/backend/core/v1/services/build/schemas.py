@@ -304,6 +304,7 @@ class BuildBundle(BuildModel):
     status: Literal["checks_passed", "checks_failed"]
     project: BuildProject
     verification: VerificationSuite
+    verification_policy_sha256: str | None = None
     checks: list[BuildCheck] = Field(min_length=1)
     reviews: list[BuildReview] = Field(default_factory=list)
     model_calls: int

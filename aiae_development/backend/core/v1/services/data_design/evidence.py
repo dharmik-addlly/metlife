@@ -145,9 +145,9 @@ class DataDesignEvidenceService:
             if prior_row is not None
             else None
         )
-        classification = DataDesignEvidenceService._classification(
-            [ArtifactClassification(row[0].classification) for row in rows]
-            + ([raw_context.classification] if raw_context is not None else [])
+        classification = ArtifactClassification.most_restrictive(
+            *(ArtifactClassification(row[0].classification) for row in rows),
+            *((raw_context.classification,) if raw_context is not None else ()),
         )
         fingerprint = DataDesignEvidenceService._fingerprint(
             conversation.system_version_id,
@@ -312,14 +312,12 @@ class DataDesignEvidenceService:
         ]
         approved_roles: dict[UUID, set[str]] = {}
         if approved_ids:
-            for artifact_id, role in (
-                await session.execute(
-                    select(Approval.subject_id, Approval.required_role_key).where(
-                        Approval.system_id == system_id,
-                        Approval.system_version_id == version_id,
-                        Approval.subject_id.in_(approved_ids),
-                        Approval.status == ApprovalStatus.APPROVED,
-                    )
+            for artifact_id, role in await session.execute(
+                select(Approval.subject_id, Approval.required_role_key).where(
+                    Approval.system_id == system_id,
+                    Approval.system_version_id == version_id,
+                    Approval.subject_id.in_(approved_ids),
+                    Approval.status == ApprovalStatus.APPROVED,
                 )
             ):
                 approved_roles.setdefault(artifact_id, set()).add(role)
@@ -451,16 +449,6 @@ class DataDesignEvidenceService:
                 f":{item.id}:{hashlib.sha256(item.body.encode()).hexdigest()}".encode()
             )
         return digest.hexdigest()
-
-    @staticmethod
-    def _classification(values: list[ArtifactClassification]) -> ArtifactClassification:
-        """Return the most restrictive classification among all inputs."""
-        rank = {
-            ArtifactClassification.INTERNAL: 0,
-            ArtifactClassification.CONFIDENTIAL: 1,
-            ArtifactClassification.RESTRICTED: 2,
-        }
-        return max(values or [ArtifactClassification.INTERNAL], key=rank.__getitem__)
 
     @staticmethod
     def require_current(system: System, conversation: Conversation) -> None:

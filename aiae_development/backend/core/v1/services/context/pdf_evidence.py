@@ -195,18 +195,6 @@ async def _cached_ocr(
     return text
 
 
-def _page_batch(
-    reader: PdfReader,
-    start: int,
-    width: int,
-) -> list[tuple[int, bytes]]:
-    """Materialize only the current OCR batch as single-page PDFs."""
-    return _selected_page_batch(
-        reader,
-        list(range(start, min(start + width, len(reader.pages)))),
-    )
-
-
 def _selected_page_batch(
     reader: PdfReader,
     page_indices: list[int],

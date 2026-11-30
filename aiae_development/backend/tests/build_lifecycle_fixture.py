@@ -146,7 +146,6 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
             self.settings = BuildConfig(
                 AIAE_BUILD_TASK_EXECUTION_ENABLED=False,
                 AIAE_BUILD_TASK_DELIVERY_REQUIRED=False,
-                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                 AIAE_BUILD_ENABLED=True,
                 AIAE_BUILD_ROOT=Path(self.directory.name),
             )

@@ -9,6 +9,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import replace
+from inspect import isawaitable
 
 from pydantic import BaseModel, ValidationError
 
@@ -72,10 +73,15 @@ async def reviewed_draft(
         if cached is not None:
             try:
                 output = request.response_schema.model_validate(cached)
-                check(output)
+                checked = check(output)
+                if isawaitable(checked):
+                    await checked
                 return output
-            except ValidationError, ProviderUnavailableError:
+            except ValidationError:
                 pass
+            except ProviderUnavailableError as error:
+                if error.error_code != "provider_invalid_response":
+                    raise
     current = request
     rejected = 0
     feedback_history = []
@@ -113,7 +119,6 @@ async def reviewed_draft(
             except ValidationError, KeyError, ValueError, TypeError:
                 pass
     for attempt in range(max_attempts):
-        result = None
         try:
             generated_request = (
                 revision_request(current, repair_candidate)
@@ -131,14 +136,9 @@ async def reviewed_draft(
                 else current.response_schema.model_validate(result.output)
             )
             repair_candidate = output
-            result = replace(
-                result,
-                output=output,
-                response_hash=hashlib.sha256(
-                    output.model_dump_json().encode()
-                ).hexdigest(),
-            )
-            check(output)
+            checked = check(output)
+            if isawaitable(checked):
+                await checked
             usage.append(await review_artifact(provider, current, output, focus=focus))
             if storage is not None:
                 await save_json(storage, key, output.model_dump(mode="json"))
@@ -159,18 +159,15 @@ async def reviewed_draft(
             if exc.error_code != "provider_invalid_response":
                 raise
             rejected += 1
-            feedback_history.append(
-                getattr(exc, "detail", "Invalid structured response.")
-            )
+            detail = getattr(exc, "detail", "Invalid structured response.")
+            feedback_history.append(detail)
             if storage is not None and repair_candidate is not None:
                 await save_json(
                     storage,
                     repair_key,
                     {
                         "candidate": repair_candidate.model_dump(mode="json"),
-                        "feedback": getattr(
-                            exc, "detail", "Invalid structured response."
-                        ),
+                        "feedback": detail,
                         "feedback_history": feedback_history,
                         "rejected_candidates": rejected,
                     },

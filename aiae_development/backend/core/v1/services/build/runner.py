@@ -17,6 +17,7 @@ from core.v1.services.build.profile_runner import ProfileBuildRunner
 from core.v1.services.build.schemas import BuildCheck, BuildProject, VerificationSuite
 from core.v1.services.build.validation import executor_identity, files_hash
 from model.api.v1.build_runtime import BuildRuntimeProfile
+from utils.v1.errors import ConflictError
 
 
 class DockerBuildRunner:
@@ -57,6 +58,9 @@ class DockerBuildRunner:
                 negative_control=negative_control,
                 case_ids=case_ids,
             )
+        if project.runtime_id != "python-stdlib":
+            raise ConflictError("This build requires its saved runtime profile.")
+        # Saved stdlib builds can replay their pinned image for final verification.
         base = workspace / f"attempt-{attempt}"
         for folder, files in (
             ("project", project.files),

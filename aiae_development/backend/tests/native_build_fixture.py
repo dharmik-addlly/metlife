@@ -3,10 +3,11 @@
 import json
 from pathlib import Path
 
+from config.v1.build_config import RUNTIME_PROFILES_DIR
 from core.v1.services.build.schemas import BuildProject, VerificationSuite
 from model.api.v1.build_runtime import BuildRuntimeProfile, ProjectEnvironmentPlan
 
-EXAMPLES = Path(__file__).parents[1] / "docs/runtime-profiles"
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def environment_plan(profile: BuildRuntimeProfile) -> ProjectEnvironmentPlan:
@@ -17,10 +18,10 @@ def environment_plan(profile: BuildRuntimeProfile) -> ProjectEnvironmentPlan:
 
 
 def native_profile(kind: str) -> BuildRuntimeProfile:
-    """Load the same operator configuration shipped in the setup documentation."""
+    """Load the same bundled operator configuration used by Build."""
     profiles = [
         BuildRuntimeProfile.model_validate(value)
-        for value in json.loads((EXAMPLES / "profiles.json").read_text())
+        for value in json.loads((RUNTIME_PROFILES_DIR / "profiles.json").read_text())
     ]
     return next(profile for profile in profiles if profile.id.startswith(kind))
 
@@ -38,7 +39,7 @@ def newer(left: str, right: str) -> bool:
         files = {
             "calculator.py": source,
             "requirements.txt": "packaging==25.0\n",
-            "requirements-dev.txt": "pytest==9.0.1\nruff==0.14.14\n",
+            "requirements-dev.txt": "pytest==9.0.3\nruff==0.14.14\n",
             "tests/test_calculator.py": "from calculator import newer\n"
             "def test_developer_version():\n    assert newer('2.0', '1.0')\n",
         }
@@ -60,7 +61,7 @@ def newer(left: str, right: str) -> bool:
                     },
                 }
             ),
-            "package-lock.json": (EXAMPLES / "node-example-lock.json").read_text(),
+            "package-lock.json": (FIXTURES / "node-example-lock.json").read_text(),
             "build.cjs": "const fs = require('node:fs');\n"
             "fs.mkdirSync('dist', {recursive:true});\n"
             "fs.copyFileSync('src/math.cjs', 'dist/math.cjs');\n",

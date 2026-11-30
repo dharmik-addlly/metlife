@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 from pydantic import ValidationError
 
-from config.v1.build_config import BuildConfig
+from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.build import BuildReader
 from core.v1.services.build.environment_plan import apply_environment_plan
 from core.v1.services.build.runtime_selection import initial_request, select_runtime
@@ -124,3 +124,20 @@ class ProjectEnvironmentTests(unittest.IsolatedAsyncioTestCase):
             path.write_text(json.dumps([profile.model_dump(mode="json")]))
             settings = BuildConfig(_env_file=None, AIAE_BUILD_PROFILES_FILE=path)
         self.assertEqual(settings.AIAE_BUILD_PROFILES[0].id, profile.id)
+
+    def test_previous_bundled_profile_path_still_loads_the_relocated_profile(self):
+        backend = Path(__file__).resolve().parents[1]
+        for prior_directory in ("docs/runtime-profiles", "config/runtime_profiles"):
+            with self.subTest(prior_directory=prior_directory):
+                previous_path = backend / prior_directory / "react-fastapi.json"
+                settings = BuildConfig(
+                    _env_file=None, AIAE_BUILD_PROFILES_FILE=previous_path
+                )
+                self.assertEqual(
+                    settings.AIAE_BUILD_PROFILES_FILE,
+                    RUNTIME_PROFILES_DIR / "react-fastapi.json",
+                )
+                self.assertEqual(
+                    [profile.id for profile in settings.AIAE_BUILD_PROFILES],
+                    ["react-fastapi"],
+                )

@@ -43,7 +43,6 @@ class Approval(Base):
         subject_hash: Hash of the exact subject presented for approval.
         input_fingerprint: Hash of the complete input set covered by approval.
         scope_text: Human-readable boundary of the approval authority.
-        conditions_text: Conditions attached to the approval decision.
         comment: Human comment supplied with the decision.
         requested_at: Timestamp when approval was requested.
         valid_from: Time from which the decision is valid.
@@ -99,7 +98,6 @@ class Approval(Base):
     subject_hash = Column(CHAR(64), nullable=True)
     input_fingerprint = Column(CHAR(64), nullable=True)
     scope_text = Column(Text, nullable=True)
-    conditions_text = Column(Text, nullable=True)
     comment = Column(Text, nullable=True)
     requested_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     valid_from = Column(DateTime(timezone=True), nullable=True)
