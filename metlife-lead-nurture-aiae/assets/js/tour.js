@@ -689,9 +689,11 @@
 
   /* ------------------------------------------------------------------ init & selftest hooks */
   tour.init = function (c) {
+    c = c || ctx();
+    // Application previews belong to the parent review; never resume the workspace tour inside them.
+    if (c.pageKey === 'prototype' && ((c.params || {}).embed === '1' || window.self !== window.top)) return;
     if (T.inited) return;
     T.inited = true;
-    c = c || ctx();
     var t = tstate();
     var p = c.params || {};
     var hasTourPosition = !!p.tourId || (p.tour !== undefined && p.tour !== '');
