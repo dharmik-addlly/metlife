@@ -8,14 +8,11 @@ import {
   CommandLineIcon,
   DocumentIcon,
   SparklesIcon,
-  XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
   clarificationQuestions,
-  contextGate,
-  contextPackage,
+  contextPackageDocumentFor,
   currentUser,
-  directoryUsers,
   outOfScope,
   understanding,
 } from "../../../data/mockData";
@@ -64,9 +61,6 @@ const registerRows = (answers) =>
     };
   });
 
-const nameOf = (personId) =>
-  directoryUsers.find((user) => user.id === personId)?.name ?? "Not named";
-
 export default function ContextPackage({
   system,
   answers = {},
@@ -75,17 +69,14 @@ export default function ContextPackage({
   onContinueToRequirements,
   onRequestChanges,
 }) {
+  const contextPackage = contextPackageDocumentFor(system.id);
   const location = useLocation();
   const navigate = useNavigate();
-  const { version, signoffs, changes, pending } = contextProgress.use(system.id);
+  const { version, changes, pending } = contextProgress.use(system.id);
   const register = registerRows(answers);
   /* The same open items the Understanding page lists, with whoever owns them. */
   const { unknowns, decisions } = collectItems(understanding.topics, answers);
   const openItems = [...unknowns, ...decisions];
-  const unowned = openItems.filter((item) => !isRecorded(pending[item.id])).length;
-  const assumptionCount =
-    contextPackage.sections.find((section) => section.id === "assumptions")
-      ?.assumptions.length ?? 0;
   const recordedAnswers = Object.values(answers).filter(isAnswerComplete).length;
   const [changeOpen, setChangeOpen] = useState(false);
   const steps = contextPackage.draftSteps;
@@ -95,7 +86,7 @@ export default function ContextPackage({
     location.state?.redraftContextPackage === true,
   );
   const [step, setStep] = useState(0);
-  const [noticeOpen, setNoticeOpen] = useState(
+  const [, setNoticeOpen] = useState(
     location.state?.redraftContextPackage === true,
   );
   const [active, setActive] = useState(contextPackage.sections[0].id);
@@ -175,7 +166,7 @@ export default function ContextPackage({
       });
       window.removeEventListener("resize", updateActive);
     };
-  }, []);
+  }, [system.id]);
 
   /* A material change to a source makes a new version: the package is drafted
      again and the gate has to be signed again. */
@@ -196,11 +187,15 @@ export default function ContextPackage({
     setDrafting(true);
   };
 
-  const sign = (signerId) => {
-    const next = signoffs.includes(signerId) ? signoffs : [...signoffs, signerId];
-
-    contextProgress.write(system.id, (current) => ({ ...current, signoffs: next }));
-    if (contextGate.signers.every((signer) => next.includes(signer.id))) onApprove?.();
+  const exportPackage = () => {
+    const content = contextPackage.sections.map(section => document.getElementById(`cp-${section.id}`)?.innerText ?? section.title).join("\n\n");
+    const blob = new Blob([`${system.name} — Context package — Version ${version}\n\n${content}`], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `context-package-${system.id}-v${version}.txt`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   if (drafting) {
@@ -239,11 +234,7 @@ export default function ContextPackage({
               Context Package approved · Version {version} locked
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-              Signed by{" "}
-              {contextGate.signers
-                .map((signer) => `${nameOf(signer.personId)} (${signer.role})`)
-                .join(" and ")}
-              . Open items stay open and are tracked from here.
+              Approved by {currentUser.name}. Open items stay open and are tracked from here.
             </p>
           </div>
 
@@ -272,35 +263,26 @@ export default function ContextPackage({
                 aria-hidden="true"
                 className="h-1.5 w-1.5 rounded-full bg-ai-500"
               />
-              AIAE generated document · Version {version}
+              Context · Version {version}
             </p>
 
             <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              {system.name}
+              Context package
             </h2>
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
-              Complete Context Package · Synthesised from{" "}
-              {systemFilesCount(contextPackage)} files &amp;{" "}
-              {recordedAnswers} answers
+              The business brief: what is included, how leads will be handled, the rules to follow and the decisions still needed.
             </p>
+            <p className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-ink-3">{systemFilesCount(contextPackage)} reference files · {recordedAnswers} responses · {openItems.length} open items <span className="tag" data-tone={approved ? "success" : "info"}>{approved ? "Approved" : "Draft for review"}</span></p>
           </div>
 
           <div className="flex shrink-0 flex-col gap-2">
-          <dl className="grid shrink-0 grid-cols-2 gap-2 lg:flex">
-            <Stat
-              label="Sources"
-              value={sourceInputs(contextPackage).length}
-            />
-            <Stat label="Answers" value={recordedAnswers} />
-            <Stat label="Open items" value={openItems.length} />
-          </dl>
-          <button
-            type="button"
-            onClick={() => setChangeOpen(true)}
-            className="btn btn--secondary btn--sm self-end"
-          >
-            A source changed
-          </button>
+            <button
+              type="button"
+              onClick={exportPackage}
+              className="btn btn--secondary btn--sm self-end"
+            >
+              Export package
+            </button>
           </div>
         </header>
 
@@ -355,7 +337,7 @@ export default function ContextPackage({
             </nav>
           </div>
 
-          <div className="min-w-0 px-4 py-5 sm:px-6">
+          <div className="min-w-0 px-4 py-6 sm:px-8">
             {contextPackage.sections.map((section, index) => (
               <Section
                 key={section.id}
@@ -377,7 +359,7 @@ export default function ContextPackage({
         <footer className="flex flex-col gap-3 rounded-b-card border-t border-line bg-n-25 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-[13px] leading-5 font-semibold text-ink">
-              {approved ? "Approval recorded" : "Review & sign off"}
+              {approved ? "Approval recorded" : "Review this context package"}
             </p>
             <p className="mt-0.5 max-w-[420px] text-[13px] leading-5 text-ink-3">
               {approved
@@ -387,22 +369,34 @@ export default function ContextPackage({
           </div>
 
           <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            {!approved && (
-              <button
-                type="button"
-                onClick={onRequestChanges}
-                className="btn btn--secondary"
-              >
-                <CommandLineIcon
-                  className="h-4 w-4 shrink-0"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                Request changes
-              </button>
-            )}
-
-            {approved && (
+            {!approved ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onRequestChanges}
+                  className="btn btn--secondary"
+                >
+                  <CommandLineIcon
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  Request changes
+                </button>
+                <button
+                  type="button"
+                  onClick={onApprove}
+                  className="btn btn--approve"
+                >
+                  <CheckIcon
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  Approve
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
                 onClick={onContinueToRequirements}
@@ -419,19 +413,11 @@ export default function ContextPackage({
           </div>
         </footer>
 
-        {!approved && (
-          <GateSignoff
-            signoffs={signoffs}
-            onSign={sign}
-            assumptions={assumptionCount}
-            openCount={openItems.length}
-            unowned={unowned}
-          />
-        )}
       </section>
 
       {changeOpen && (
         <SourceChangeDialog
+          contextPackage={contextPackage}
           onClose={() => setChangeOpen(false)}
           onConfirm={recordSourceChange}
         />
@@ -447,86 +433,6 @@ function sourceInputs(pkg) {
 
 function systemFilesCount(pkg) {
   return sourceInputs(pkg).length;
-}
-
-/** The gate question and the named people who answer it. */
-function GateSignoff({ signoffs, onSign, assumptions, openCount, unowned }) {
-  return (
-    <div className="border-t border-line px-6 py-4">
-      <p className="text-[13px] leading-5 font-semibold text-ink">
-        {contextGate.question}
-      </p>
-      <p className="mt-0.5 text-[12px] leading-4 text-ink-3">
-        Both named owners record their approval. Approving locks this package and
-        starts Requirements.
-      </p>
-
-      <div className="mt-3 rounded-ctl border border-line bg-n-25 px-3 py-2.5">
-        <p className="eyebrow">What your approval covers</p>
-        <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0 text-[13px] leading-5 text-ink-2">
-          <li>
-            Every supported statement is locked with its sources in this version.
-          </li>
-          <li>
-            {assumptions} assumptions stay marked as assumptions. They are not
-            approved policy.
-          </li>
-          <li>
-            {openCount === 0
-              ? "There are no open items."
-              : `${openCount} open items stay open. Approval does not resolve them.`}
-          </li>
-        </ul>
-        {unowned > 0 && (
-          <p className="mt-2 flex items-start gap-1.5 text-[12px] leading-[18px] text-warning-700">
-            <span
-              aria-hidden="true"
-              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning-500"
-            />
-            {unowned} of {openCount} open items have no owner or next action yet.
-            You can still approve, but they will stay unowned.
-          </p>
-        )}
-      </div>
-
-      <ul className="m-0 mt-3 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
-        {contextGate.signers.map((signer) => {
-          const signed = signoffs.includes(signer.id);
-
-          return (
-            <li
-              key={signer.id}
-              className="flex items-center justify-between gap-3 rounded-ctl border border-line px-3 py-2.5"
-            >
-              <span className="min-w-0">
-                <span className="block text-[13px] leading-5 font-semibold text-ink">
-                  {signer.role}
-                </span>
-                <span className="block truncate text-[12px] leading-4 text-ink-3">
-                  {nameOf(signer.personId)} · {signer.note}
-                </span>
-              </span>
-
-              {signed ? (
-                <span className="tag shrink-0" data-tone="success">
-                  Approved
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onSign(signer.id)}
-                  className="btn btn--approve btn--sm shrink-0"
-                >
-                  <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-                  Approve
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
 }
 
 /** Version 2 and later: what changed, so the owners know what to re-read. */
@@ -579,9 +485,9 @@ function VersionBanner({ version, changes }) {
 }
 
 /** Tell AIAE a source changed in a way that matters. */
-function SourceChangeDialog({ onClose, onConfirm }) {
+function SourceChangeDialog({ contextPackage, onClose, onConfirm }) {
   const inputs = sourceInputs(contextPackage);
-  const [source, setSource] = useState(inputs[0].name);
+  const [source, setSource] = useState(inputs[0]?.name ?? "");
   const [to, setTo] = useState("");
   const [reason, setReason] = useState("");
   const from = inputs.find((input) => input.name === source)?.version;
@@ -854,33 +760,8 @@ function OpenItems({ items, pending, onRecord }) {
   );
 }
 
-function Stat({ label, value, tone = false }) {
-  return (
-    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
-      <dt className="eyebrow">{label}</dt>
-      <dd className="mt-1">
-        {tone ? (
-          <span
-            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
-              tone === "approved" ? "text-success-700" : "text-warning-700"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                tone === "approved" ? "bg-success-600" : "bg-warning-500"
-              }`}
-            />
-            {value}
-          </span>
-        ) : (
-          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
-            {value}
-          </span>
-        )}
-      </dd>
-    </div>
-  );
+function DocumentBlocks({ blocks = [], cards = false }) {
+  return <div className="flex flex-col gap-5">{blocks.map(block => <div key={block.id} className={cards ? "rounded-ctl border border-line p-4" : ""}><h4 className="text-[14px] font-semibold text-ink">{block.title}</h4><p className="mt-2 text-[14px] leading-6 text-ink-2">{block.body}</p>{block.sources?.length > 0 && <div className="mt-2"><SourceChips sources={block.sources} /></div>}</div>)}</div>;
 }
 
 function Section({ index, section, register, openItems, pending, onRecord }) {
@@ -888,7 +769,7 @@ function Section({ index, section, register, openItems, pending, onRecord }) {
     <section
       id={`cp-${section.id}`}
       aria-labelledby={`cp-${section.id}-title`}
-      className="mt-2 scroll-mt-6 border-b border-line pb-6 last:border-b-0 last:pb-0"
+      className="scroll-mt-6 border-b border-line py-7 first:pt-0 last:border-b-0 last:pb-0"
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex items-start gap-3">
@@ -911,18 +792,13 @@ function Section({ index, section, register, openItems, pending, onRecord }) {
 
       </div>
 
-      <div className="mt-5 pl-0 sm:pl-9">
-        {section.id === "scope" && <ScopeBasis section={section} />}
-        {section.id === "register" && <ClarificationRegister register={register} />}
-        {section.id === "open" && (
-          <OpenItems items={openItems} pending={pending} onRecord={onRecord} />
-        )}
-        {section.id === "sources" && <SourceTable section={section} />}
-        {section.id === "journeys" && <LeadFlow section={section} />}
+      <div className="mt-5 pl-0">
+        {section.id === "scope" && <><DocumentBlocks blocks={section.blocks} /><details className="mt-5 rounded-ctl border border-line bg-n-25 p-3"><summary className="cursor-pointer text-[13px] font-medium text-ink">Supporting details from documents and answers</summary><div className="mt-4"><ScopeBasis section={section} /></div></details></>}
+        {section.id === "sources" && <><SourceChips sources={section.inputs.map(input => input.name)} /><SourceTable section={section} /></>}
+        {section.id === "journeys" && <><DocumentBlocks blocks={section.blocks} /><div className="mt-5"><LeadFlow section={section} /></div></>}
+        {section.id === "open" && <><ClarificationRegister register={register.filter(row => row.state !== "answered")} /><div className="mt-5"><OpenItems items={openItems} pending={pending} onRecord={onRecord} /></div>{register.some(row => row.state === "answered") && <details className="mt-4 rounded-ctl border border-line p-3"><summary className="cursor-pointer text-[13px] font-medium">Recorded answers</summary><div className="mt-3"><ClarificationRegister register={register.filter(row => row.state === "answered")} /></div></details>}</>}
+        {section.id === "operation" && <><DocumentBlocks blocks={section.blocks} cards /><div className="mt-5"><h4 className="mb-2 text-[13px] font-semibold text-ink">Assumptions and proposed rules</h4><StatementList items={section.assumptions} kind="Assumption" /></div></>}
 
-        {section.id === "assumptions" && (
-          <StatementList items={section.assumptions} kind="Assumption" />
-        )}
       </div>
     </section>
   );
@@ -1031,7 +907,7 @@ function LeadFlow({ section }) {
   return (
     <>
       <h4 className="text-[13px] leading-5 font-semibold text-ink">
-        {section.title === "Lead journey map" ? "Lead flow" : "Flow"}
+        {"Lead flow"}
       </h4>
       <p className="mt-1 text-[13px] leading-5 text-ink-2">
         <span className="font-semibold text-ink">
@@ -1065,7 +941,7 @@ function LeadFlow({ section }) {
                   <span className="rounded-xs bg-blue-50 px-1.5 py-0.5 text-[11px] leading-4 font-semibold tracking-[0.04em] text-blue-700 uppercase">
                     Rule
                   </span>
-                  {section.rule}
+                  Proposed flow; confirm in Requirements.
                 </p>
               </div>
             </li>
@@ -1075,5 +951,4 @@ function LeadFlow({ section }) {
     </>
   );
 }
-
 

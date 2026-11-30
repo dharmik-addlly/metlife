@@ -382,7 +382,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
         id: system.id,
         label: system.name,
         detail: module?.label ?? system.stage,
-        badge: workspace.regionCode,
+        badge: system.marketCode ?? workspace.regionCode,
         onSelect: () => navigate(onBoards ? `/boards/${system.id}` : `/systems/${system.id}`),
       };
     }),

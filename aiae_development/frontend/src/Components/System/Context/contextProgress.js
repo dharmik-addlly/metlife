@@ -12,6 +12,8 @@ import { createSessionStore } from "../../../util/sessionStore";
 export const contextProgress = createSessionStore(() => ({
   finished: [],
   approved: false,
+  /** True once the Understanding analysis has been started and completed. */
+  analysisDone: false,
   answers: {},
   /** Package version; a material source change makes the next one. */
   version: 1,

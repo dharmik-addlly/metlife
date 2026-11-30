@@ -224,11 +224,11 @@ export default function NewSystem() {
                 aria-hidden="true"
                 className="h-1.5 w-1.5 rounded-full bg-ai-500"
               />
-              AIAE Onboarding · New system
+              AIAE Onboarding
             </p>
 
             <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              New system
+              New Project
             </h1>
             <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
               {steps[step].title}

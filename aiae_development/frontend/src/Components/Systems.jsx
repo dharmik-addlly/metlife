@@ -1,9 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  ChartBarIcon,
   ChatBubbleLeftRightIcon,
-  CheckBadgeIcon,
   CheckIcon,
   ClipboardDocumentCheckIcon,
   ComputerDesktopIcon,
@@ -29,58 +27,12 @@ import FilterBar from "../util/FilterBar";
 const ICON = { strokeWidth: 1.75 };
 
 const steps = [
-  {
-    n: 1,
-    phase: "Discover",
-    title: "Upload what you have",
-    icon: DocumentArrowUpIcon,
-    tone: "blue",
-  },
-  {
-    n: 2,
-    phase: "Discover",
-    title: "AIAE confirms what it understood",
-    icon: ClipboardDocumentCheckIcon,
-    tone: "success",
-  },
-  {
-    n: 3,
-    phase: "Discover",
-    title: "Chat to fill the gaps",
-    icon: ChatBubbleLeftRightIcon,
-    tone: "ai",
-  },
-  {
-    n: 4,
-    phase: "Discover",
-    title: "Context package",
-    icon: FolderOpenIcon,
-    tone: "warning",
-    approve: true,
-  },
-  {
-    n: 5,
-    phase: "Design",
-    title: "AIAE designs the system",
-    icon: ShareIcon,
-    tone: "ai",
-  },
-  {
-    n: 6,
-    phase: "Design",
-    title: "Clickable HTML prototype",
-    icon: ComputerDesktopIcon,
-    tone: "ai",
-    approve: true,
-  },
-  {
-    n: 7,
-    phase: "Build & handoff",
-    title: "Build, test and hand off",
-    icon: ChartBarIcon,
-    tone: "success",
-    approve: true,
-  },
+  { n: 1, phase: "Define", title: "Context", icon: DocumentArrowUpIcon, tone: "blue" },
+  { n: 2, phase: "Define", title: "Requirements", icon: ClipboardDocumentCheckIcon, tone: "success" },
+  { n: 3, phase: "Create", title: "Design & plan", icon: ShareIcon, tone: "ai" },
+  { n: 4, phase: "Create", title: "Build", icon: ComputerDesktopIcon, tone: "ai" },
+  { n: 5, phase: "Review", title: "Development checks", icon: ChatBubbleLeftRightIcon, tone: "success" },
+  { n: 6, phase: "Review", title: "Handover", icon: FolderOpenIcon, tone: "warning" },
 ];
 
 const tileTone = {
@@ -91,30 +43,17 @@ const tileTone = {
 };
 
 const prepareMostUseful = [
-  {
-    label: "Project brief or BRD",
-    detail: "Goals, scope and what success looks like.",
-  },
-  {
-    label: "Lead nurturing workflow",
-    detail: "Journeys or scenarios, even as a rough diagram.",
-  },
-  {
-    label: "Data sources and field lists",
-    detail: "Tables or exports that hold your leads, with no customer records.",
-  },
-  {
-    label: "Consent and contact rules",
-    detail:
-      "Consent per channel, do-not-contact, contact hours and follow-up limits.",
-  },
+  { label: "Business requirements and workflows", detail: "Goals, scope, journeys and expected results." },
+  { label: "Permitted sources and field mappings", detail: "Approved test data, source fields and their meanings." },
+  { label: "Consent and business rules", detail: "Consent by channel, contact limits and routing decisions." },
+  { label: "Supplied API contracts", detail: "Interfaces and data contracts where relevant." },
 ];
 
 const prepareHelpful = [
   "Meeting notes, call transcripts and chat exports",
   "Approved message templates",
   "KPIs and baseline",
-  "Existing test cases",
+  "Existing test cases and expected outcomes",
 ];
 
 /** Green when handoffs are climbing, red when they are falling, blue when level. */
@@ -206,11 +145,11 @@ function SystemCard({ system }) {
 
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3.5">
         <Link
-          to="/monitoring"
+          to={`/systems/${system.id}`}
           className="link-btn relative z-10 text-[13px]"
-          aria-label={`Check monitoring for ${system.name}`}
+          aria-label={`Open project ${system.name}`}
         >
-          Check monitoring
+          Open project
         </Link>
         <span className="text-[13px] text-ink-3">{system.note}</span>
       </div>
@@ -222,8 +161,8 @@ const filterFields = [
   {
     key: "q",
     type: "search",
-    label: "Search systems",
-    placeholder: "Search by name, journey or channel",
+    label: "Search projects",
+    placeholder: "Search projects",
     defaultValue: "",
   },
   ...[
@@ -248,7 +187,7 @@ const matchField = (system, key, value) => {
     field.defaultValue ?? (field.type === "select" ? field.options?.[0] : "");
   if (value === fallback) return true;
 
-  if (key === "stage") return system.stage === value;
+  if (key === "stage") return value === "In progress" ? !["POC", "Live"].includes(system.stage) : system.stage === value;
   if (key === "journey") return system.journeys.includes(value);
   if (key === "channel") return system.channels.includes(value);
   if (key === "owner") return system.owner === value;
@@ -257,7 +196,7 @@ const matchField = (system, key, value) => {
 };
 
 function SystemsTable({ rows }) {
-  const head = ["System", "Stage", "Health", "Handoffs", ""];
+  const head = ["Project", "Stage", "Health", "Handoffs", ""];
 
   return (
     <div className="card mt-4 overflow-hidden">
@@ -322,7 +261,7 @@ function SystemsTable({ rows }) {
                 </td>
 
                 <td className="px-4 py-3 text-right whitespace-nowrap">
-                  <span className="link-btn text-[13px]">Check monitoring</span>
+                  <Link to={`/systems/${system.id}`} className="link-btn text-[13px]">Open project</Link>
                 </td>
               </tr>
             ))}
@@ -366,21 +305,17 @@ function SystemsRegistry() {
   return (
     <section aria-labelledby="systems-registry">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2
-          id="systems-registry"
-          className="text-[20px] leading-7 font-semibold tracking-[-0.018em] text-ink"
-        >
-          Lead nurturing systems in {workspace.regionName} ·{" "}
-          {workspace.workspaceName}
-        </h2>
-
-        <button
-          onClick={() => navigate("/systems/new")}
-          type="button"
-          className="btn btn--secondary"
-        >
+        <div>
+          <h1 id="systems-registry" className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink sm:text-[30px] sm:leading-10">
+            Your projects
+          </h1>
+          <p className="mt-1 text-[13px] leading-5 text-ink-3">
+            {workspace.regionName} · {workspace.workspaceName} · {systems.length} {systems.length === 1 ? "project" : "projects"}
+          </p>
+        </div>
+        <button  onClick={() => navigate("/systems/new")} type="button" className="btn btn--primary">
           <PlusIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-          <span>New lead nurturing system</span>
+          <span>New project</span>
         </button>
       </div>
 
@@ -391,9 +326,7 @@ function SystemsRegistry() {
             <p className="mt-1.5 text-[30px] leading-9 font-semibold tracking-[-0.02em] text-ink">
               {item.value}
             </p>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-3">
-              {item.foot}
-            </p>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-3">{item.foot}</p>
           </div>
         ))}
       </div>
@@ -405,11 +338,7 @@ function SystemsRegistry() {
           value={filters}
           onChange={setFilter}
           onClear={() =>
-            setFilters(
-              Object.fromEntries(
-                filterFields.map((f) => [f.key, f.defaultValue]),
-              ),
-            )
+            setFilters(Object.fromEntries(filterFields.map((f) => [f.key, f.defaultValue])))
           }
           align="end"
           width={360}
@@ -447,9 +376,9 @@ function SystemsRegistry() {
         <EmptyState
           className="mt-4"
           icon={MagnifyingGlassIcon}
-          title="No systems match these filters"
-          description="Clear the search or pick a different stage, journey, channel or owner."
-          action={{
+          title={systems.length ? "No projects match these filters" : "No projects yet"}
+          description={systems.length ? "Clear the search or pick a different stage, journey, channel or owner." : "Create your first project to get started."}
+          action={!systems.length ? { label: "New project", onClick: () => navigate("/systems/new") } : {
             label: "Clear filters",
             onClick: () =>
               setFilters(
@@ -472,7 +401,7 @@ function SystemsRegistry() {
   );
 }
 
-function StepCard({ n, phase, title, icon: Icon, tone, approve }) {
+function StepCard({ n, phase, title, icon: Icon, tone }) {
   return (
     <article className="card card--flush flex items-start gap-3.5 px-4 py-3.5">
       <span
@@ -494,16 +423,6 @@ function StepCard({ n, phase, title, icon: Icon, tone, approve }) {
         </p>
       </div>
 
-      {approve && (
-        <span className="tag shrink-0 self-center" data-tone="info">
-          <CheckBadgeIcon
-            className="h-3.5 w-3.5"
-            aria-hidden="true"
-            {...ICON}
-          />
-          You approve
-        </span>
-      )}
     </article>
   );
 }
@@ -551,90 +470,45 @@ function PrepareList({ title, checked }) {
 }
 
 export default function Systems() {
-  const navigate = useNavigate();
-  const hasSystems = systems.length > 0;
-  const activeSystem = systems[0];
-
   return (
     <div className="flex flex-col gap-5">
-      <section className="rounded-xl border border-line bg-surface px-6 py-7 sm:px-8 sm:py-8">
-        {hasSystems && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="tag gap-1.5 bg-surface">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-primary"
-              />
-              <span className="font-bold text-ink">{workspace.regionCode}</span>
-              <span className="font-medium text-ink-3">
-                {workspace.regionName} · {activeSystem.stage}
-              </span>
-            </span>
-            <span className="text-[13px] text-ink-3">
-              Welcome to {workspace.productName}
-            </span>
-          </div>
-        )}
-
-        <h1
-          className={`max-w-[820px] text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink sm:text-[30px] sm:leading-10 ${
-            hasSystems ? "mt-4" : ""
-          }`}
-        >
-          Create your lead nurturing system
-        </h1>
-
-        <p className="mt-2.5 max-w-[760px] text-[15px] leading-6 text-ink-2">
-          Design, deliver, and monitor lead nurturing systems with AI assistance
-          and human approval.
-        </p>
-
-        <button
-          type="button"
-          onClick={() => navigate("/systems/new")}
-          className="btn btn--lg mt-6 max-w-full border-primary bg-primary font-semibold text-on-solid hover:bg-primary-hover active:bg-primary-active"
-        >
-          <PlusIcon
-            className="h-[18px] w-[18px] shrink-0"
-            aria-hidden="true"
-            {...ICON}
-          />
-          <span className="min-w-0 truncate">Create a lead nurturing system</span>
-        </button>
-
-        <h2 className="mt-9 text-[13px] leading-4 font-semibold text-ink-2">
-          How it works
-        </h2>
-
-        <div className="mt-3.5 grid grid-cols-1 gap-3 xl:grid-cols-2">
-          {steps.map((step) => (
-            <StepCard key={step.n} {...step} />
-          ))}
-        </div>
-      </section>
-
-      <section className="card px-6 py-6 sm:px-7">
-        <div className="flex items-start gap-3.5">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">
-            <ListBulletIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
-              Prepare before you start
-            </h2>
-            <p className="mt-1 text-[13px] leading-5 text-ink-3">
-              Bring what you have. All of it or only some: anything missing can
-              be added later, and AIAE asks about it.
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-6 grid grid-cols-1 gap-8 md:grid-cols-2">
-          <PrepareList title="Most useful" checked />
-          <PrepareList title="Helpful" checked={false} />
-        </div>
-      </section>
       <SystemsRegistry />
+
+      <section aria-labelledby="getting-started" className="mt-2 flex flex-col gap-4 border-t border-line pt-5">
+        <h2 id="getting-started" className="eyebrow text-ink-3">Getting started</h2>
+
+        <section className="rounded-xl border border-line bg-surface px-6 py-7 sm:px-8 sm:py-8">
+          <h3 className="text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+            How AIAE works
+          </h3>
+          <div className="mt-3.5 grid grid-cols-1 gap-3 xl:grid-cols-2">
+            {steps.map((step) => <StepCard key={step.n} {...step} />)}
+          </div>
+          <p className="mt-3 text-[13px] leading-5 text-ink-3">
+            Named people review Context, Requirements, Design and Handover. MetLife owns formal QA, UAT and acceptance after handover.
+          </p>
+        </section>
+
+        <section className="card px-6 py-6 sm:px-7">
+          <div className="flex items-start gap-3.5">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">
+              <ListBulletIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+                Prepare before you start
+              </h3>
+              <p className="mt-1 text-[13px] leading-5 text-ink-3">
+                Start with the inputs you have. AIAE asks for what is missing; unresolved required information holds the affected work.
+              </p>
+            </div>
+          </div>
+          <div className="mt-6 grid grid-cols-1 gap-8 md:grid-cols-2">
+            <PrepareList title="Most useful" checked />
+            <PrepareList title="Helpful" checked={false} />
+          </div>
+        </section>
+      </section>
     </div>
   );
 }

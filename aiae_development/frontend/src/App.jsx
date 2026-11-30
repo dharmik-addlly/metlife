@@ -1,11 +1,12 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import SignIn from "./Components/SignIn";
 import Systems from "./Components/Systems";
 import DashboardLayout from "./Components/Layout/DashboardLayout";
 import PageLoader from "./util/PageLoader";
 import { AZURE_BOARDS_ENABLED } from "./config/features";
 import { ToastProvider } from './Components/ToastNotifications';
+import { syncSystemDataFromPath } from "./data/mockData";
 const Approvals = lazy(() => import("./Components/Approvals"));
 const Monitoring = lazy(() => import("./Components/Monitoring"));
 const BoardsHub = lazy(() => import("./Components/AzureBoards/BoardsHub"));
@@ -18,6 +19,10 @@ const WorkspaceSettings = lazy(
 );
 
 function App() {
+  const { pathname } = useLocation();
+  // Point the mock-data façade at the project in the URL before any screen reads it.
+  syncSystemDataFromPath(pathname);
+
   return (
     <Suspense fallback={<PageLoader fullscreen />}>
       <ToastProvider>

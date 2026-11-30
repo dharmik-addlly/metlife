@@ -14,21 +14,24 @@ import {
 const sessions = new Map();
 
 /** Requirement ids that are already signed off when the stage is opened. */
-const OPENING_STATE = requirementDetails.items.map((item) => ({
-  ...item,
-  pendingReview: false,
-  revisedFrom: null,
-  revisedBy: null,
-  revisionNote: null,
-  baseStatement: null,
-  notes: [],
-  removed: false,
-}));
+const openingState = () =>
+  requirementDetails.items.map((item) => ({
+    ...item,
+    pendingReview: false,
+    revisedFrom: null,
+    revisedBy: null,
+    revisionNote: null,
+    baseStatement: null,
+    baseAcceptance: null,
+    notes: [],
+    evidence: item.evidence ?? null,
+    removed: false,
+  }));
 
 const readSession = (systemId) => {
   if (!sessions.has(systemId)) {
     sessions.set(systemId, {
-      items: OPENING_STATE.map((item) => ({ ...item })),
+      items: openingState().map((item) => ({ ...item })),
       questions: requirementDetails.questions.map((question) => ({
         id: question.id,
         status: "open",
@@ -84,6 +87,18 @@ const endSentence = (text) => {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 };
 
+/** Changing approved work sends the exact version back for review. */
+const clearApproval = (current) => ({ ...current, approved: null, signoffs: {} });
+
+/** Decisions may append to either the rule or its acceptance check. */
+const effectFor = (option) =>
+  typeof option.effect === "string"
+    ? { field: "statement", text: option.effect }
+    : {
+        field: option.effect?.field === "acceptance" ? "acceptance" : "statement",
+        text: option.effect?.append ?? option.effect?.text ?? "",
+      };
+
 /**
  * Holds the Requirements session for one system.
  *
@@ -112,7 +127,7 @@ export default function useRequirementState(systemId) {
   const reviewItem = useCallback(
     (id) =>
       update((current) => ({
-        ...current,
+        ...clearApproval(current),
         items: withItem(current.items, id, (item) => ({
           status: item.status === "changed" ? "changed" : "reviewed",
           pendingReview: false,
@@ -124,7 +139,7 @@ export default function useRequirementState(systemId) {
   const unreviewItem = useCallback(
     (id) =>
       update((current) => ({
-        ...current,
+        ...clearApproval(current),
         items: withItem(current.items, id, (item) =>
           item.status === "changed"
             ? { pendingReview: true }
@@ -137,7 +152,7 @@ export default function useRequirementState(systemId) {
   const saveItemEdit = useCallback(
     (id, fields) =>
       update((current) => ({
-        ...current,
+        ...clearApproval(current),
         items: withItem(current.items, id, (item) => ({
           ...fields,
           revisedFrom: item.revisedFrom ?? {
@@ -170,8 +185,12 @@ export default function useRequirementState(systemId) {
 
         if (!definition || !option) return current;
 
+        const effect = effectFor(option);
+        const baseKey =
+          effect.field === "acceptance" ? "baseAcceptance" : "baseStatement";
+
         return {
-          ...current,
+          ...clearApproval(current),
           questions: current.questions.map((question) =>
             question.id === questionId
               ? {
@@ -182,14 +201,19 @@ export default function useRequirementState(systemId) {
                 }
               : question,
           ),
-          items: withItem(current.items, definition.affects, (item) => ({
-            baseStatement: item.baseStatement ?? item.statement,
-            statement: `${item.baseStatement ?? item.statement} ${endSentence(option.effect)}`,
-            notes: [
-              ...item.notes.filter((note) => note.questionId !== questionId),
-              { questionId, text: endSentence(option.effect) },
-            ],
-          })),
+          items: withItem(current.items, definition.affects, (item) => {
+            const base = item[baseKey] ?? item[effect.field];
+
+            return {
+              ...item,
+              [baseKey]: base,
+              [effect.field]: `${base} ${endSentence(effect.text)}`,
+              notes: [
+                ...item.notes.filter((note) => note.questionId !== questionId),
+                { questionId, field: effect.field, text: endSentence(effect.text) },
+              ],
+            };
+          }),
         };
       }),
     [update],
@@ -205,16 +229,27 @@ export default function useRequirementState(systemId) {
 
         if (!definition) return current;
 
+        const record = current.questions.find(
+          (question) => question.id === questionId,
+        );
+        const answered = definition.options.find(
+          (option) => option.value === record?.answer,
+        );
+        const effect = effectFor(answered ?? definition.options[0] ?? {});
+        const baseKey =
+          effect.field === "acceptance" ? "baseAcceptance" : "baseStatement";
+
         return {
-          ...current,
+          ...clearApproval(current),
           questions: current.questions.map((question) =>
             question.id === questionId
               ? { ...question, status: "open", answer: null, answerLabel: null }
               : question,
           ),
           items: withItem(current.items, definition.affects, (item) => ({
-            statement: item.baseStatement ?? item.statement,
-            baseStatement: null,
+            ...item,
+            [effect.field]: item[baseKey] ?? item[effect.field],
+            [baseKey]: null,
             notes: item.notes.filter(
               (note) => note.questionId !== questionId,
             ),
@@ -251,7 +286,7 @@ export default function useRequirementState(systemId) {
         const items = [...current.items];
         items.splice(items.indexOf(source) + 1, 0, copy);
 
-        return { ...current, items };
+        return { ...clearApproval(current), items };
       }),
     [update],
   );
@@ -259,7 +294,7 @@ export default function useRequirementState(systemId) {
   const removeItem = useCallback(
     (id) =>
       update((current) => ({
-        ...current,
+        ...clearApproval(current),
         items: withItem(current.items, id, () => ({ removed: true })),
       })),
     [update],
@@ -268,21 +303,43 @@ export default function useRequirementState(systemId) {
   const restoreItem = useCallback(
     (id) =>
       update((current) => ({
-        ...current,
+        ...clearApproval(current),
         items: withItem(current.items, id, () => ({ removed: false })),
       })),
     [update],
   );
 
+  /** One person approves the exact current version, as in the prototype. */
   const approve = useCallback(
     (by) =>
+      update((current) => {
+        const counts = countRequirements(
+          current.items.filter((item) => !item.removed),
+          current.questions,
+        );
+
+        if (counts.pending > 0 || counts.open > 0) return current;
+
+        const at = new Date().toISOString();
+
+        return {
+          ...current,
+          signoffs: { business: { by, at } },
+          approved: { by, version: requirementDetails.version, at },
+        };
+      }),
+    [update],
+  );
+
+  /** A change request reopens the version so it cannot stay approved. */
+  const requestChanges = useCallback(() => update(clearApproval), [update]);
+
+  /** Owner and source evidence is saved on the requirement itself. */
+  const saveItemEvidence = useCallback(
+    (id, evidence) =>
       update((current) => ({
         ...current,
-        approved: {
-          by,
-          version: requirementDetails.version,
-          at: new Date().toISOString(),
-        },
+        items: withItem(current.items, id, () => ({ evidence })),
       })),
     [update],
   );
@@ -337,5 +394,7 @@ export default function useRequirementState(systemId) {
     removeItem,
     restoreItem,
     approve,
+    requestChanges,
+    saveItemEvidence,
   };
 }

@@ -107,13 +107,6 @@ const DESIGN_NEXT = {
   architecture: "prototype",
 };
 
-const referenceInputFiles = documentGroups.flatMap((group) =>
-  (referenceDocuments[group.id] ?? []).map((file) => ({
-    ...asSource(file),
-    group: group.title,
-  })),
-);
-
 const readCollapsed = () => {
   try {
     return localStorage.getItem(COLLAPSE_KEY) === "1";
@@ -124,6 +117,12 @@ const readCollapsed = () => {
 
 export default function SystemLayout() {
   const { systemId, moduleId, viewId } = useParams();
+  const referenceInputFiles = documentGroups.flatMap((group) =>
+    (referenceDocuments[group.id] ?? []).map((file) => ({
+      ...asSource(file),
+      group: group.title,
+    })),
+  );
   const navigate = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
   const [navRoute, setNavRoute] = useState(null);
@@ -131,7 +130,7 @@ export default function SystemLayout() {
   const drawerOpen = navOpen && navRoute === currentRoute;
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [panel, setPanel] = useState(null);
-  const [toast, setToast] = useState(null);
+  const [, setToast] = useState(null);
   const { notifyScenario } = useToast();
   const { on: devMode } = useDevMode();
   const requirements = useRequirementState(systemId);
@@ -196,6 +195,9 @@ export default function SystemLayout() {
     (reopenedViewId) =>
       contextProgress.write(systemId, (current) => ({
         ...current,
+        ...(reopenedViewId === "clarification"
+          ? { analysisDone: false, approved: false, signoffs: [] }
+          : {}),
         finished: current.finished.filter(
           (finishedId) =>
             finishedId !== reopenedViewId &&
@@ -616,7 +618,7 @@ export default function SystemLayout() {
           onMakeDecision={(decision) =>
             setPanel({ kind: "chat", decisionId: decision.id })
           }
-          onRequestChanges={() => setPanel({ kind: "chat" })}
+          onRequestChanges={(ask) => setPanel({ kind: "chat", ask: ask ?? "" })}
           onContinue={() => navigate(`/systems/${system.id}/data/sources`)}
           onApprove={() => {
             showToast({ tone: "success", ...testCasesScreen.gate.approvedToast });
@@ -912,6 +914,7 @@ export default function SystemLayout() {
         <ContextView
           view={moduleViews.context[viewId] ?? ClarificationQuestions}
           system={system}
+          inputFilesCount={inputFiles.length}
           answers={clarificationAnswers}
           onAnswer={answerQuestion}
           completed={isFinished("clarification")}
@@ -921,7 +924,9 @@ export default function SystemLayout() {
             navigate(`/systems/${system.id}/${module.id}/${nextViewId}`);
           }}
           onEditAnswers={() =>
-            navigate(`/systems/${system.id}/${module.id}/clarification`)
+            navigate(`/systems/${system.id}/${module.id}/clarification`, {
+              state: { editAnswers: true },
+            })
           }
           onRequestChanges={() => setPanel({ kind: "chat" })}
           approved={contextApproved}
