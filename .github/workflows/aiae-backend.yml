@@ -1,0 +1,91 @@
+name: AIAE backend
+
+on:
+  pull_request:
+    paths:
+      - 'aiae_development/backend/**'
+      - '.github/workflows/aiae-backend.yml'
+  push:
+    branches: [main, master]
+    paths:
+      - 'aiae_development/backend/**'
+      - '.github/workflows/aiae-backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aiae-backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: aiae_development/backend
+    env:
+      POSTGRES_DB_NAME: AIAE
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: aiae-ci-disposable
+      GEMINI_ENABLED: 'false'
+    services:
+      postgres:
+        image: postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+        env:
+          POSTGRES_DB: AIAE
+          POSTGRES_PASSWORD: aiae-ci-disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -d AIAE -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: '0.12.9'
+          cache-dependency-glob: aiae_development/backend/uv.lock
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Check lint and formatting
+        run: |
+          uv run --locked ruff check --extend-exclude .agents .
+          uv run --locked ruff format --check --extend-exclude .agents .
+      - name: Check typed provider contracts
+        run: >-
+          uvx --python 3.14.7 --from mypy==2.4.1 mypy --strict --follow-imports=silent
+          --python-executable .venv/bin/python
+          -m core.v1.services.agents.runtime.contracts
+          -m core.v1.integrations.gemini.dependency
+      - name: Audit locked dependencies
+        run: |
+          uv export --locked --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/aiae-backend-lock.txt"
+          uvx --python 3.14.7 --from pip-audit==2.10.1 pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/aiae-backend-lock.txt"
+          npm --prefix dockerfiles/fullstack audit --package-lock-only --ignore-scripts
+      - name: Apply schema to the disposable test database
+        run: uv run --locked alembic upgrade head
+      - name: Build the native and browser test toolchains
+        run: |
+          docker pull python:3.14-slim
+          docker build -t aiae-toolchains:build -f dockerfiles/Dockerfile dockerfiles
+          docker build -t aiae-python-browser:build -f dockerfiles/python-browser.Dockerfile dockerfiles
+          docker build -t aiae-react-fastapi:build -f dockerfiles/react-fastapi.Dockerfile dockerfiles
+      - name: Audit the generated-app Python toolchain
+        run: |
+          docker run --rm --network none --entrypoint python aiae-react-fastapi:build -m pip list --format freeze > "$RUNNER_TEMP/aiae-toolchain-python.txt"
+          uvx --python 3.14.7 --from pip-audit==2.10.1 pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/aiae-toolchain-python.txt"
+      - name: Run backend and opt-in integration tests
+        env:
+          AIAE_TEST_MIGRATIONS: '1'
+          AIAE_RUN_CONTAINER_TESTS: '1'
+          AIAE_WEB_SMOKE_IMAGE: aiae-react-fastapi:build
+          AIAE_WEB_SMOKE_FIXTURE: dockerfiles/fullstack
+        run: uv run --locked python -m unittest discover -s tests -q
