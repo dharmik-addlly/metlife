@@ -129,7 +129,7 @@
   /* ---------------------------------------------------------------- tables */
   var GATE_BY_CHECKPOINT = {
     'context.approved': 'context', 'requirements.review': 'repoBaseline', 'requirements.approved': 'requirements', 'data.approved': 'data', 'data.cases': 'testCases',
-    'design.approved': 'design', 'plan.ready': 'design', 'plan.approved': 'plan', 'budget.approved': 'plan', 'build.provisioning': 'preview', 'build.approved': 'code', 'test.approved': 'uatRelease',
+    'prototype.approved': 'preview', 'synthetic.approved': 'synthetic', 'design.approved': 'design', 'plan.ready': 'design', 'plan.approved': 'plan', 'budget.approved': 'plan', 'build.provisioning': 'preview', 'build.approved': 'code', 'test.approved': 'uatRelease',
     'golive.done': 'golive', 'enterprise.deployed': 'enterprise', 'uat.signedoff': 'uat', 'acceptance.approved': 'acceptance'
   };
   /* Jobs left running (at step 2) by a "running" checkpoint. A job definition can also declare
@@ -498,7 +498,7 @@
     }
     if(!AIAE.preview){[['testCases',function(){return AIAE.requirementsModel&&AIAE.requirementsModel.currentCasesApproval(sys);}],['preview',function(){return AIAE.workflow&&AIAE.workflow.currentPrototypeApproval(sys);}],['synthetic',function(){return AIAE.syntheticData&&AIAE.syntheticData.currentApproval(sys);}],['golive',function(){return AIAE.workflow&&AIAE.workflow.currentHandoverApproval(sys);}]].forEach(function(pair){if(sys.gates[pair[0]].status==='approved'&&!pair[1]())AIAE.GATE_ORDER.slice(gateIndex(pair[0])).forEach(function(k){var g=sys.gates[k];if(['approved','awaiting'].indexOf(g.status)>=0){(g.history||(g.history=[])).push({status:'invalidated',at:Date.now(),version:g.version,previous:{by:g.approvedBy,signoffs:U.clone(g.signoffs||{})},note:'Reviewed stage inputs changed.'});g.status='invalidated';g.signoffs={};g.approvedBy=null;g.approvedAt=null;}});});}
 
-    if(AIAE.design && sys.gates.design && sys.gates.design.status==='approved' && !AIAE.design.currentSignoff(sys)){AIAE.GATE_ORDER.slice(gateIndex('design')).forEach(function(key){var gate=sys.gates[key];if(gate&&['approved','awaiting'].indexOf(gate.status)>=0){(gate.history||(gate.history=[])).push({status:'invalidated',at:Date.now(),version:gate.version,previous:{by:gate.approvedBy,signoffs:U.clone(gate.signoffs||{})},note:'Design inputs or reviewed output changed.'});gate.status='invalidated';gate.signoffs={};gate.approvedBy=null;gate.approvedAt=null;}});}
+    if(!AIAE.preview && AIAE.design && sys.gates.design && sys.gates.design.status==='approved' && !AIAE.design.currentSignoff(sys)){AIAE.GATE_ORDER.slice(gateIndex('design')).forEach(function(key){var gate=sys.gates[key];if(gate&&['approved','awaiting'].indexOf(gate.status)>=0){(gate.history||(gate.history=[])).push({status:'invalidated',at:Date.now(),version:gate.version,previous:{by:gate.approvedBy,signoffs:U.clone(gate.signoffs||{})},note:'Design inputs or reviewed output changed.'});gate.status='invalidated';gate.signoffs={};gate.approvedBy=null;gate.approvedAt=null;}});}
     if(!AIAE.preview&&AIAE.planModel&&sys.gates.plan&&sys.gates.plan.status==='approved'&&!AIAE.planModel.currentApproval(sys)){AIAE.GATE_ORDER.slice(gateIndex('plan')).forEach(function(k){var g=sys.gates[k];if(g&&['approved','awaiting'].indexOf(g.status)>=0){g.status='invalidated';g.signoffs={};g.approvedBy=null;g.approvedAt=null;}});}
     if(!AIAE.preview&&AIAE.buildModel&&sys.gates.code&&sys.gates.code.status==='approved'&&!AIAE.buildModel.canRelease(sys)){AIAE.GATE_ORDER.slice(gateIndex('code')).forEach(function(k){var g=sys.gates[k];if(g&&['approved','awaiting'].indexOf(g.status)>=0){(g.history||(g.history=[])).push({status:'invalidated',at:Date.now(),note:'No current candidate-bound execution evidence is available.'});g.status='invalidated';g.signoffs={};g.approvedBy=null;g.approvedAt=null;}});}
     AIAE.GATE_ORDER.forEach(function (k, i) {
@@ -881,6 +881,7 @@
     if (!Number.isInteger(position) || position < 0 || !steps[position]) return null;
     var entries = [];
     steps.forEach(function (s, index) {
+      if (s.handoff) return; // A team update is not another review of the viewer's stage.
       var view = s.params && s.params.view;
       if (stage.key === 'prototype' && s.page === 'prototype') view = 'prototype';
       else if (s.page !== stage.page) return;
@@ -1615,7 +1616,7 @@
     refreshGates(sys);
   }
   function approveAll(sys, gateKey, t) {
-    if(gateKey==='design' || gateKey==='arb' || !sys.gates[gateKey])return;
+    if((gateKey==='design' && !AIAE.preview) || gateKey==='arb' || !sys.gates[gateKey])return;
     if (sys.fixture) {
       var gate = sys.gates[gateKey];
       gate.status = 'approved'; gate.sample = true;

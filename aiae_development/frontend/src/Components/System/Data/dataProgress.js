@@ -16,6 +16,8 @@ export const sourcesProgress = createSessionStore(() => ({
   /** Owner and access set by a person, by source id. They override what AIAE found. */
   owners: {},
   access: {},
+  /** Sources included in mapping. Null means the default: all of them. */
+  selected: null,
   /** True once the sources are handed on to Field mapping, which locks them. */
   approved: false,
 }));

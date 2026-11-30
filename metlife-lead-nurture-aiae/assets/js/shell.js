@@ -96,12 +96,12 @@
   function pageViews(ctx) {
     var def = ctx.page || {};
     var base = registryViews(ctx.pageKey);
-    if(ctx.pageKey==='design'||ctx.pageKey==='data')return base;
+    if(ctx.pageKey==='design'||ctx.pageKey==='data')return base.filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
     if (def.views && Object.keys(def.views).length) {
       return Object.keys(def.views).map(function (k) {
         var known = base.filter(function (b) { return b.key === k; })[0];
         return { key: k, label: (def.views[k] && def.views[k].label) || (known && known.label) || k };
-      });
+      }).filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
     }
     return base;
   }
@@ -337,7 +337,7 @@
     return { status: idx < bestIdx ? 'done' : idx === bestIdx ? 'current' : 'available' };
   }
   function stageViewList(ctx, st) {
-    return st.views.slice();
+    return st.views.filter(function (v) { return AIAE.tour.allows(st.page, {view:v.key}, ctx); });
   }
   function pageViewHref(ctx, page, view) {
     var entry = AIAE.preview && page === 'design' && AIAE.tour && AIAE.tour.viewPreviewHref ? AIAE.tour.viewPreviewHref(ctx, page, view) : null;
@@ -398,7 +398,7 @@
     var running = runningStages(sys);
     var inUse = sys.status === 'in-use';
     var live = sys.revision && sys.revision.live;
-    var rows = AIAE.aiaeStages().map(function (st) {
+    var rows = AIAE.aiaeStages().filter(function (st) { return AIAE.tour.allows(st.page, {}, ctx); }).map(function (st) {
       var info = prog.stages[st.key] || safeStage(sys, st.key) || { key: st.key, status: 'locked', pct: 0, blockers: [] };
       info.key = st.key;
       return railRow(ctx, st, info, prog, running);
@@ -684,7 +684,11 @@
       ${qs.length ? h`<p class="s-exsec__label">Your answers</p><ul class="s-exlist">${exRow({ icon: 'message', title: answered + ' of ' + qs.length + ' questions answered', href: href('context', { sys: sys.id, view: 'questions' }) })}</ul>` : ''}
       ${setup.length ? h`<p class="s-exsec__label">Lead management setup</p><ul class="s-exlist">${setup}</ul>` : ''}`;
     /* Created by AIAE */
-    var arts = arr(sys.artifacts).slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+    var arts = arr(sys.artifacts).filter(function (a) {
+      var plan = ARTIFACT_PLAN.find(function (p) { return p.kind === a.kind; });
+      var stage = AIAE.stage(a.stage || (plan && plan.stage));
+      return stage ? AIAE.tour.allows(stage.page, {}, ctx) : AIAE.tour.audience(ctx) === 'full';
+    }).sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
     var have = {};
     arts.forEach(function (a) { have[a.kind] = true; have[a.id] = true; });
     var artRows = arts.map(function (a) {
@@ -704,6 +708,8 @@
     });
     /* Upcoming = planned documents of stages that are not finished yet (finished stages list what they really created). */
     var upcoming = ARTIFACT_PLAN.filter(function (p) {
+      var stage = AIAE.stage(p.stage);
+      if (stage && !AIAE.tour.allows(stage.page, {}, ctx)) return false;
       if (have[p.kind]) return false;
       var si = safeStage(sys, p.stage);
       return !si || si.status !== 'done';
@@ -724,7 +730,7 @@
     /* Code (only after the first build) */
     var runs = sys.build && arr(sys.build.runs);
     var codeSec = '';
-    if (runs && runs.length) {
+    if (runs && runs.length && AIAE.tour.allowsArtifact('code', ctx)) {
       var files = arr(sys.build.files);
       var codeRows = files.slice(0, 12).map(function (f) {
         var name = typeof f === 'string' ? f : (f.path || f.name || 'file');
@@ -817,7 +823,7 @@
         ${isReqChangeMode && S.askOpts.document ? h`<a class="s-ask__document" href="${S.askOpts.document.href}">${icon('file-text',{size:18})}<span><small>Requesting changes to</small><strong>${S.askOpts.document.title}</strong><small>${chat.documentMeta(ctx,S.askOpts.document)} · View item</small></span>${icon('arrow-up-right',{size:16})}</a>` : ''}
         ${!isReqChangeMode && prov && prov.toolbar ? prov.toolbar(ctx) : ''}
         ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: placeholder, hint: false, label: isReqChangeMode ? 'Changes requested for ' + about : 'Message AIAE', value: askDraft(ctx, stage), attach: 'shell-chat-attach', fileInput: true, multiple: true, attachments: askAttachments(ctx, stage), removeAttachment: 'shell-chat-remove-file', allowEmpty: true }) : ''}
-        <p class="s-ask__note">${icon(isReqChangeMode ? 'link' : 'info', { size: 12 })}<span>${isReqChangeMode ? 'Your message will be saved as a change request for this item.' : "AIAE answers from this system's documents and decisions. It never approves anything."}</span></p>
+        <p class="s-ask__note">${icon(isReqChangeMode ? 'link' : 'info', { size: 12 })}<span>${isReqChangeMode ? (AIAE.preview ? 'Try a sample change request. Saved project work is unchanged.' : 'Your message will be saved as a change request for this item.') : "AIAE answers from this system's documents and decisions. It never approves anything."}</span></p>
       </div>
     </div>`;
   }
@@ -1094,6 +1100,7 @@
       afterRender(ctx);
     }
     if(AIAE.contextHelp)AIAE.contextHelp.enhance(app,ctx);
+    if (AIAE.tour) AIAE.tour.filterNavigation(ctx);
     document.title = AIAE.documentTitle(ctx.pageKey, ctx.view, ctx.sys);
     scheduleCoach(ctx);
   };
@@ -1289,7 +1296,7 @@
     return U.esc(s.slice(0, i)) + '<mark>' + U.esc(s.slice(i, i + t.length)) + '</mark>' + U.esc(s.slice(i + t.length));
   }
   function searchResults(ctx, q) {
-    var idx = searchIndex(ctx);
+    var idx = searchIndex(ctx).filter(function (item) { return AIAE.tour.allowsHref(item.href, ctx); });
     var terms = String(q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
     var hits = terms.length ? idx.filter(function (r) { var t = (r.text + ' ' + r.title).toLowerCase(); return terms.every(function (x) { return t.indexOf(x) !== -1; }); }) : idx.filter(function (r) { return r.kind === 'system'; });
     var ws = AIAE.workspace(ctx.session.workspaceId) || {};

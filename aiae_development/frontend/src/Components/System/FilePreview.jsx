@@ -42,25 +42,23 @@ export default function FilePreview({ file, onClose, onViewUnderstanding }) {
       }
       footer={
         <>
-          <button
-            type="button"
-            className="btn btn--secondary"
-            onClick={onClose}
-          >
+          <button type="button" className="btn btn--secondary" onClick={onClose}>
             Close
           </button>
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={onViewUnderstanding}
-          >
-            View in Understanding
-            <ArrowRightIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-          </button>
+          {onViewUnderstanding && (
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={onViewUnderstanding}
+            >
+              View in Understanding
+              <ArrowRightIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+            </button>
+          )}
         </>
       }
     >

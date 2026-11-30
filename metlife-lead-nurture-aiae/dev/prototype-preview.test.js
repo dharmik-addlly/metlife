@@ -3,6 +3,61 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
+test('prototype review embeds the application without resuming a saved workspace tour', () => {
+  const expression = `(async () => {
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+    if (AIAE.ctx().pageKey === 'systems') {
+      Object.assign(AIAE.ctx().session.tour, {active:true, open:true, track:'full', stepId:'T07I'});
+      AIAE.store.persist();
+      return {seeded:true};
+    }
+    function inspect(win) {
+      return {page:win.AIAE.ctx().pageKey, app:!!win.document.querySelector('[data-tour="prototype-app"]'),
+        tour:!!win.document.querySelector('.s-tour'), version:win.AIAE.ctx().params.v};
+    }
+    if (AIAE.ctx().pageKey === 'prototype') return inspect(window);
+    const frame = document.querySelector('.wf-prototype-frame');
+    const before = JSON.stringify(AIAE.ctx().session.tour);
+    const inline = inspect(frame.contentWindow);
+    const reviewVersion = frame.closest('section').querySelector('h2').textContent.match(/v([0-9]+)/)[1];
+    const link = frame.closest('section').querySelector('a[target="_blank"]');
+    const sameLink = link.href === frame.src;
+    document.querySelector('[data-action="wf-prototype-expand"]').click();
+    let expanded;
+    for (let i=0;i<50;i++) {
+      expanded = document.querySelector('dialog iframe');
+      if (expanded?.contentWindow?.AIAE?.ctx().sys && expanded.contentDocument.querySelector('[data-tour="prototype-app"]')) break;
+      await delay(100);
+    }
+    const popup = inspect(expanded.contentWindow);
+    const w = expanded.contentWindow, picker = w.document.querySelector('[data-action="jp-pick"], #p-proto-screen-sel');
+    if (picker) {picker.selectedIndex=1;picker.dispatchEvent(new w.Event('change',{bubbles:true}));}
+    await delay(150);
+    return {inline,popup,reviewVersion,sameLink,changedScreen:!!picker && (w.AIAE.ctx().params.jpScreen || w.AIAE.ctx().params.screen) === picker.value,
+      stillApplication:inspect(w).page === 'prototype', parentUnchanged:before===JSON.stringify(AIAE.ctx().session.tour)};
+  })()`;
+  const pages = ['systems.html?u=1'];
+  for (const sys of ['jp-newsletter','in-lead-nurturing']) {
+    for (const track of ['full','business']) {
+      pages.push('interactive-prototype.html?sys='+sys+'&view=prototype&at=design.done&tourId=T40I&track='+track+'&demo=1&preview=1&freeze=1');
+      pages.push('prototype.html?sys='+sys+'&v=2&embed=1&at=design.done&track='+track+'&preview=1&freeze=1');
+    }
+  }
+  pages.push('prototype.html?sys=jp-newsletter&v=1&experience=japan&jpScreen=dashboard&at=design.done&track=full&tourId=JP-DASHBOARD&demo=1&preview=1&freeze=1');
+  const run = spawnSync(process.execPath, ['dev/smoke.js','--fresh','--port','9821','--wait','1000','--eval',expression,...pages],
+    {cwd:path.resolve(__dirname,'..'),encoding:'utf8',maxBuffer:12*1024*1024,timeout:120000});
+  assert.equal(run.status,0,run.stdout+run.stderr);
+  for (const report of JSON.parse(run.stdout).slice(1)) {
+    const r=report.eval;
+    assert.ok(r,JSON.stringify(report));
+    for (const app of r.inline ? [r.inline,r.popup] : [r]) {
+      const guided = report.page.includes('tourId=JP-DASHBOARD');
+      assert.deepEqual(app,{page:'prototype',app:true,tour:guided,version:r.reviewVersion || (guided?'1':'2')},report.page);
+    }
+    if (r.inline) for (const key of ['sameLink','changedScreen','stillApplication','parentUnchanged']) assert.equal(r[key],true,key+': '+JSON.stringify(report));
+  }
+});
+
 test('a completed prototype opens every screen for a newly created system', () => {
   const expression = `(() => {
     if (AIAE.ctx().pageKey === 'systems') {

@@ -78,9 +78,10 @@
     ['handoff','Advisor handoff queue','Review ready leads and the advisor handoff summary. A handoff remains distinct from an actual application and sale.'],
     ['campaign-dashboard','Campaign reporting','Review sample campaign activity and outcomes. These are prototype metrics, not connected production reporting.']
   ].forEach(function(s,i){add('IN-APP-'+i,'India Application','prototype',params('app','design.done',{screen:s[0],v:'1'}),'prototype-app',s[1],s[2],ALL,{intro:true,markets:['IN']});});
+  add('T43C','Interactive Prototype','interactive-prototype',params('prototype','design.done'),'request-sheet','Request a prototype change with AIAE','Request changes opens this AIAE conversation with the prototype and version attached. Describe the screen and change you need, for example: "Show consent status beside each lead." Send a sample message to see the acknowledgement, then review the revised version before approval. Next returns to the walkthrough; saved project work is unchanged.',BQ,{open:'request-changes',openAction:'wf-prototype-change',explore:'[data-action="wf-prototype-change"]'});
   add('T43E','Interactive Prototype','interactive-prototype',params('prototype','design.done'),'prototype-decision','Approve the application experience','After exploring the screens and workflows, request changes linked to the prototype version or approve it. Synthetic Test Data follows this decision.',ALL,{oldScreens:[14]});
-  add('T52BI','Synthetic Test Data','synthetic-data',params('data','build.sampleDataReady'),'synthetic-preview','Preview generated ER-based records','AIAE generates records for the approved ER tables. Inspect keys, relationships and every row; business tables generally have more records than small authentication or reference tables.',ALL,{intro:true});
-  add('T52B','Synthetic Test Data','synthetic-data',params('data','build.sampleDataReady',{source:'uploaded'}),'synthetic-upload','Upload and use an existing dataset','The alternative path accepts Excel, CSV and JSON. Uploaded rows use the same ER validation as generated rows, so missing keys, type mismatches and relationship failures remain visible.',TQ,{intro:true});
+  add('T52BI','Synthetic Test Data','synthetic-data',params('data','synthetic.review'),'synthetic-preview','Preview generated ER-based records','AIAE generates records for the approved ER tables. Inspect keys, relationships and every row; business tables generally have more records than small authentication or reference tables.',ALL,{intro:true});
+  add('T52B','Synthetic Test Data','synthetic-data',params('data','synthetic.review',{source:'uploaded'}),'synthetic-upload','Upload and use an existing dataset','The alternative path accepts Excel, CSV and JSON. Uploaded rows use the same ER validation as generated rows, so missing keys, type mismatches and relationship failures remain visible.',TQ,{intro:true});
   add('T45I','Implementation Plan','plan',params('plan','plan.review'),'plan-page-intro','Turn the approved scope into implementation tasks','The plan organizes requirements into detailed tasks, phases, estimates and dependencies. Test cases remain in their dedicated stage.',ALL,{intro:true,oldScreens:[15,16,17]});
   add('T45','Implementation Plan','plan',params('plan','plan.review'),'requirement-plan','Inspect what to develop and how','Open a task to review its scope, implementation steps, libraries, interfaces, code areas, deliverables and acceptance criteria. Dependencies determine which tasks can run together.',TQ,{explore:'[data-action="plan-task-open"]'});
   add('T47A','Implementation Plan','plan',params('plan','plan.review'),'plan-review-preview','Review the implementation plan decision','Use the single Request changes and Approve footer. Approval starts Build with the agreed tasks and inputs; the demo does not record that approval.',BT);
@@ -99,15 +100,64 @@
   var itineraries = {
     full: ['T00I','T03I','T07I','T10I','T11I','T77I','T13','T22','T28','T31','T32','T34','T35I','T38II','T43BI','T30A','T40I',
       'JP-LOGIN','JP-DASHBOARD','JP-CAPTURE','JP-IDENTITY','JP-LEAD','JP-CONSENT','JP-AGENTS','JP-SCOPE','JP-CAMPAIGNS','JP-HANDOFF','JP-APPLICATIONS','JP-REVIVAL','JP-CUSTOMERS','JP-ANALYTICS',
-      'T43E','T52BI','T45','T48','T51','T53I','T55','T56EI','T56H'],
-    business: ['T00I','T07I','T77I','T22','T28','T40I','JP-LEAD','JP-SCOPE','JP-HANDOFF','JP-APPLICATIONS','JP-ANALYTICS','T56H'],
+      'T43C','T43E','T52BI','T45','T48','T51','T53I','T55','T56EI','T56H'],
+    business: ['T00I','T07I','T77I','T22','T28','T40I','JP-LEAD','JP-SCOPE','JP-HANDOFF','JP-APPLICATIONS','JP-ANALYTICS','T43C','T43E','T56H'],
     technical: ['T00I','T11I','T13','T28','T31','T32','T34','T35I','T38II','T43BI','JP-AGENTS','T52BI','T45','T48','T51','T53I','T56EI','T56H'],
-    qa: ['T00I','T77I','T28','T34','T35I','T30A','T40I','JP-CONSENT','JP-SCOPE','JP-APPLICATIONS','T52BI','T48T','T55','T56EI','T56H']
+    qa: ['T00I','T77I','T28','T34','T35I','T30A','T40I','JP-CONSENT','JP-SCOPE','JP-APPLICATIONS','T43C','T52BI','T48T','T55','T56EI','T56H']
   };
   // The India sample has its own screens; never send its tour to the Japan application.
   var indiaScreens = {'JP-LOGIN':'IN-APP-2','JP-DASHBOARD':'IN-APP-3','JP-CAPTURE':'IN-APP-0','JP-IDENTITY':'IN-APP-4','JP-LEAD':'IN-APP-4',
     'JP-CONSENT':'IN-APP-1','JP-AGENTS':'IN-APP-5','JP-SCOPE':'IN-APP-5','JP-CAMPAIGNS':'IN-APP-7','JP-HANDOFF':'IN-APP-6','JP-APPLICATIONS':'IN-APP-6',
     'JP-REVIVAL':'IN-APP-5','JP-CUSTOMERS':'IN-APP-1','JP-ANALYTICS':'IN-APP-7'};
+  // Handoffs stay on an owned screen and explain the work between audience-specific stops.
+  function handoff(track, id, before, anchor, title, narration, work) {
+    var source = steps.find(function (s) { return s.id === anchor; });
+    var step = {id:id, chapter:'Team handoff: '+work[0].label, page:source.page, params:Object.assign({},source.params,{handoff:id}),
+      highlight:'team-handoff', title:title, narration:narration, work:work, handoff:true, track:[track], oldScreens:[], notes:[], feedback:[]};
+    steps.splice(steps.findIndex(function (s) { return s.id === before; }),0,step);
+    itineraries[track].splice(itineraries[track].indexOf(before),0,id);
+  }
+  handoff('business','TEAM-BUSINESS-SETUP','T77I','T07I','The Technical team is preparing the repository',
+    'The Technical team is working with AIAE to prepare the project repository and connection details. You will continue with the business clarification questions next.',
+    [{label:'Repository setup',team:'Technical team'}]);
+  handoff('business','TEAM-BUSINESS-DESIGN','T40I','T28','Technical and QA teams are preparing the design',
+    'Requirements are approved. The Technical team and AIAE are preparing data design and solution architecture. QA and AIAE are preparing test cases. Next: review the interactive prototype.',
+    [{label:'Data Design',team:'Technical team'},{label:'Solution Architecture',team:'Technical team'},{label:'Test Cases',team:'QA team'}]);
+  handoff('business','TEAM-BUSINESS-DELIVERY','T56H','T40I','Technical and QA teams are preparing delivery',
+    'The Technical and QA teams are working with AIAE to prepare test data, plan and build the application, and review its test evidence. Next, you will review the handover and business UAT materials.',
+    [{label:'Synthetic Test Data',team:'QA team'},{label:'Implementation Plan',team:'Technical team'},{label:'Build',team:'Technical team'},{label:'Application Testing',team:'QA team'}]);
+  handoff('technical','TEAM-TECHNICAL-CONTEXT','T13','T11I','The Business team is clarifying the scope',
+    'The Business team is working with AIAE to clarify the market process, channels and expected outcomes. You will review the resulting Understanding next.',
+    [{label:'Business clarification',team:'Business team'}]);
+  handoff('technical','TEAM-TECHNICAL-REVIEW','JP-AGENTS','T43BI','Business and QA teams are reviewing the experience',
+    'The QA team is working with AIAE on requirement-linked test cases, while the Business team reviews the interactive prototype with AIAE. Next, you will inspect the application orchestration.',
+    [{label:'Test Cases',team:'QA team'},{label:'Interactive Prototype review',team:'Business team'}]);
+  handoff('qa','TEAM-QA-SETUP','T77I','T00I','Business and Technical teams are setting up the project',
+    'The Business team is bringing the requirements and source documents, and the Technical team is preparing the repository with AIAE. Next, you will inspect the clarification questions.',
+    [{label:'Project inputs and scope',team:'Business team'},{label:'Repository setup',team:'Technical team'}]);
+  handoff('qa','TEAM-QA-DESIGN','T30A','T35I','The Technical team is preparing the architecture',
+    'The Technical team is working with AIAE on infrastructure, AI architecture and controlled orchestration. Next, you will inspect the requirement-linked test cases.',
+    [{label:'Solution Architecture',team:'Technical team'}]);
+  handoff('qa','TEAM-QA-BUILD','T48T','T52BI','The Technical team is implementing the application',
+    'The Technical team is working with AIAE to prepare the implementation plan, build the tasks and run their checks. Next, you will inspect the completed task checks before application testing.',
+    [{label:'Implementation Plan',team:'Technical team'},{label:'Build',team:'Technical team'}]);
+  // Setup/clarification handoffs precede review; all downstream work requires its owner's signoff.
+  [
+    ['TEAM-BUSINESS-DESIGN','requirements','signoff-approve','requirements.approved','T28','decision-bar'],
+    ['TEAM-BUSINESS-DELIVERY','preview','wf-prototype-approve','prototype.approved','T43E','prototype-decision'],
+    ['TEAM-TECHNICAL-REVIEW','design','design-gate-approve','design.approved','T43BI','design-gate'],
+    ['TEAM-QA-DESIGN','data','data-approve-model','data.approved','T35I','decision-bar'],
+    ['TEAM-QA-BUILD','synthetic','sd-approve','synthetic.approved','T52BI','synthetic-decision']
+  ].forEach(function (entry) {
+    var handoff = steps.find(function (s) { return s.id === entry[0]; });
+    handoff.afterApproval = entry[1];
+    handoff.approvalAction = entry[2];
+    handoff.approvalStep = entry[4];
+    handoff.params.at = entry[3];
+    var review = steps.find(function (s) { return s.id === handoff.approvalStep; });
+    review.highlightByTrack = review.highlightByTrack || {};
+    review.highlightByTrack[handoff.track[0]] = entry[5];
+  });
   A.tourItineraries = itineraries;
   A.tourStepsFor = function (track, market) {
     track = A.tourTracks.some(function (t) { return t.key === track; }) ? track : 'full';
@@ -117,6 +167,7 @@
     }).map(function (id) { return steps.find(function (s) { return s.id === id; }); }).filter(function (s) { return s && (!s.markets || s.markets.indexOf(market) !== -1); });
   };
   steps.forEach(function (s) {
+    s.audiences = s.track.slice(); // Keep ownership for optional references outside the itinerary.
     s.track = Object.keys(itineraries).filter(function (track) { return ['JP','IN'].some(function (market) { return A.tourStepsFor(track, market).indexOf(s) !== -1; }); });
     s.referenceOnly = !s.track.length;
   });
@@ -124,9 +175,9 @@
     var s = steps.find(function (step) { return step.id === id; });
     Object.assign(s, { title:title, narration:narration }, extra || {});
   }
-  explain('T00I','Start a focused lead management tour','Sign-in protects the workspace. Choose a focused audience tour, then follow the selected project from its inputs to delivery. Sample states leave saved project decisions unchanged.');
+  explain('T00I','Start a focused lead management tour','Sign-in protects the workspace. Your selected demo follows the project from its inputs to delivery, showing the screens assigned to your audience. Sample states leave saved project decisions unchanged.');
   explain('T07I','Create the project and attach its inputs','Name the application and upload requirements, journeys, data rules or other documents. Missing information becomes a clarification or assumption. One reviewer can cover every stage, or stages can have different reviewers.');
-  explain('T77I','Clarify the current market process','Answer six questions from the Market Validation Request about channels, existing customers, contact rules, systems, automation and measures. Save responses for Understanding, or skip unknown items.');
+  explain('T77I','Clarify the current market process','Answer the clarification questions about channels, customers, contact rules, systems, approvals, measures, advisor handoff, follow-up, duplicates, outcomes and process gaps. Save responses for Understanding, or skip unknown items.');
   explain('T13','Review the overall Understanding','Review scope, people, end-to-end behaviour, data and controls using the contents. Clear answers are confirmed inputs; missing or unclear answers create working assumptions. Approve this version to prepare its Context Package.',{intro:true});
   explain('T22','Review and approve the application context','The Context Package carries the approved Understanding, source basis and working assumptions. Questions stay in Clarification questions. Request changes opens the linked conversation; approval continues to Requirements.',{intro:true});
   explain('T28','Review a requirement and its acceptance criteria','Open a capability card to inspect its description, rules and measurable acceptance criteria. Close the detail to request changes or approve the requirement set. Implementation tasks are defined later.',{intro:true});
@@ -136,7 +187,7 @@
   explain('T35I','Review the ER model and its constraints','Inspect entities, primary and foreign keys, types and relationships. This model defines the generated or uploaded test dataset. Request changes or approve the diagram to continue to Solution Design.');
   explain('T43BI','Inspect AI architecture and controlled orchestration','Trace the lead from intake, identity and consent through classification, Japanese content, engagement, advisor handoff and outcomes. Inspect LangGraph orchestration, MetIQ model access, G1–G5 reviews and audit history.');
   explain('T30A','Inspect requirement-linked test coverage','Open a case for its preconditions, inputs, steps and expected result. Check happy paths, invalid inputs, permissions, boundaries, duplicate events and failure handling. Close the detail to request changes or approve the proposed case set.',{intro:true});
-  explain('T40I','Explore the proposed application experience','Expand the interactive application and follow a customer from enquiry to outcome. Its navigation remains available for optional screens. Review the experience before synthetic data and implementation planning.');
+  explain('T40I','Explore the proposed application experience','Expand the interactive application and follow a customer from enquiry to outcome. Its navigation shows the screens assigned to your selected audience. Review the experience before synthetic data and implementation planning.');
   explain('JP-LOGIN','Review application access and account controls','The delivered application has its own sign-in, registration and account controls. Explore the sample forms and sign-out behaviour; the walkthrough does not authenticate against production systems.');
   explain('JP-LEAD','Inspect a lead and its operating context','Review identity, needs, purpose/channel permission, supplied score, engagement and decision history. The next action explains the pending agent or human step. Advisor handoff and policy sale remain distinct.');
   explain('JP-AGENTS','Trace orchestration, agents and decision history','Follow the connected LangGraph flow and the selected lead state. Inspect agent inputs, outputs, retries and human-return paths; use Activity for the decision history. These local samples do not call external model or delivery services.');

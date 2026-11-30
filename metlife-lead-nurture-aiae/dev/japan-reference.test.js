@@ -51,7 +51,7 @@ test('questions cite real sections; requirements, ER records and task dependenci
       guidance:[...document.querySelectorAll('[data-clarification] textarea')].every(t=>!!document.getElementById(t.getAttribute('aria-describedby'))),
       sequential:[...document.querySelectorAll('.p-context-clarification__num')].every((el,i)=>Number(el.textContent)===i+1)};
   })()`, initial, 9830);
-  assert.deepEqual(result, {count:6,citations:true,refsValid:true,dag:true,covered:true,sourceCount:9,originals:3,proposedOutcomes:true,guidance:true,sequential:true});
+  assert.deepEqual(result, {count:12,citations:true,refsValid:true,dag:true,covered:true,sourceCount:9,originals:3,proposedOutcomes:true,guidance:true,sequential:true});
 });
 
 test('upgrading old questions preserves answers, uploaded files and approved document history', () => {
@@ -66,13 +66,13 @@ test('upgrading old questions preserves answers, uploaded files and approved doc
     return {first,second,history:JSON.stringify(c.clarificationVersions)===history,upload:JSON.stringify(c.sources.find(x=>x.id==='user-file'))===upload,
       approved:JSON.stringify(c.approvedUnderstanding)===approved,notRelabelled:c.clarifications.every(q=>q.status==='pending'&&!q.answer),count:c.clarifications.length};
   })()`, initial, 9831);
-  assert.deepEqual(result, {first:true,second:false,history:true,upload:true,approved:true,notRelabelled:true,count:6});
+  assert.deepEqual(result, {first:true,second:false,history:true,upload:true,approved:true,notRelabelled:true,count:12});
 });
 
-test('exactly six clarifications use only the Market Validation Request and retain all thirteen earlier answers', () => {
+test('twelve clarifications use only the Market Validation Request and retain all thirteen earlier answers', () => {
   const result = browser(`(() => {
     const A=AIAE,s=A.ctx().sys,K=A.contextKit,c=s.context;
-    const expected=['brd-entry','brd-customer','brd-permission','brd-data','brd-gates','brd-measures'];
+    const expected=['brd-entry','brd-customer','brd-permission','brd-data','brd-gates','brd-measures','brd-readiness','brd-allocation','brd-follow-up','brd-duplicates','brd-outcome-reporting','brd-process-gaps'];
     const sourceOnly=c.clarifications.every(q=>q.cites.length&&q.cites.every(cite=>cite.docId==='doc-validation-request')&&q.validationRefs.length);
     const noPoc=c.clarifications.every(q=>!/(POC|JP_|80|0–1|three follow-ups)/i.test([q.text,q.why,q.hint].join(' ')));
     const shown=[...document.querySelectorAll('[data-form=ctx-clarifications] [data-clarification]')].map(row=>row.dataset.clarification);
@@ -86,14 +86,14 @@ test('exactly six clarifications use only the Market Validation Request and reta
     K.refreshClarifications(s);A.rerender();
     return {sourceOnly,noPoc,shown,questionSource,historyPreserved:history===JSON.stringify(c.clarificationVersions),
       oldAnswers:c.clarificationVersions[0].questions.length,current:c.clarifications.length,clean:c.clarifications.every(q=>q.status==='pending'&&!q.answer),
-      stillSix:document.querySelectorAll('[data-clarification]').length===6,
+      stillTwelve:document.querySelectorAll('[data-clarification]').length===12,
       feedbackPreserved:feedback===JSON.stringify(c.packageQuestions),
       sourcesPreserved:sources===JSON.stringify(c.sources),expected};
   })()`, initial, 9852);
   assert.equal(result.sourceOnly,true);assert.equal(result.noPoc,true);
   assert.deepEqual(result.shown,result.expected);assert.deepEqual(result.questionSource,['doc-validation-request']);
-  for(const key of ['historyPreserved','clean','stillSix','sourcesPreserved','feedbackPreserved'])assert.equal(result[key],true,key);
-  assert.equal(result.oldAnswers,13);assert.equal(result.current,6);
+  for(const key of ['historyPreserved','clean','stillTwelve','sourcesPreserved','feedbackPreserved'])assert.equal(result[key],true,key);
+  assert.equal(result.oldAnswers,13);assert.equal(result.current,12);
 });
 
 test('Other documents accepts the supplied BRD, extracts DOCX text, and rejects an oversized expanded document', () => {

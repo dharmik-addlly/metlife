@@ -35,6 +35,7 @@ import PersonPicker from "../../util/PersonPicker";
 
 const ACCEPT = ACCEPT_ATTR;
 
+const ICON = { strokeWidth: 1.75 };
 
 const groupIcons = {
   doc: DocumentTextIcon,
@@ -492,27 +493,27 @@ export default function Inputs({
     <>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div>
-          <label htmlFor="system-name" className="label">
-            System name
+          <label htmlFor="project-name" className="label">
+            Project name
           </label>
           <input
-            id="system-name"
+            id="project-name"
             className="field mt-1.5"
             value={name}
             onChange={(e) => onNameChange(e.target.value)}
-            placeholder="Name this system"
+            placeholder="Name this project"
             autoFocus
           />
         </div>
 
         <div>
-          <span className="label">System owner</span>
+          <span className="label">Project owner</span>
           <div className="mt-1.5">
             <PersonPicker
               personId={owner}
               onChange={onOwnerChange}
-              placeholder="Choose a system owner"
-              labelledBy="System owner"
+              placeholder="Choose a project owner"
+              labelledBy="Project owner"
             />
           </div>
           <p className="hint mt-1.5">Choose a person from this workspace.</p>
@@ -520,16 +521,16 @@ export default function Inputs({
       </div>
 
       <div className="mt-5">
-        <label htmlFor="system-description" className="label">
+        <label htmlFor="project-description" className="label">
           Description <span className="font-normal text-ink-3">(optional)</span>
         </label>
         <textarea
-          id="system-description"
+          id="project-description"
           className="field mt-1.5"
           rows={3}
           value={description}
           onChange={(e) => onDescriptionChange(e.target.value)}
-          placeholder="Purpose of this system"
+          placeholder="Purpose of this project"
         />
       </div>
 

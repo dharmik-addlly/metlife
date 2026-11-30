@@ -117,7 +117,9 @@ export default function Dialog({
         <div
           className={
             wide
-              ? "flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-4"
+              ? `flex min-h-0 flex-1 flex-col px-4 py-4 ${
+                  fit ? "overflow-y-auto" : "overflow-hidden"
+                }`
               : "min-h-0 flex-1 overflow-y-auto px-6 py-5"
           }
         >

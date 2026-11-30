@@ -940,7 +940,7 @@
   }
   function prototypeModelView(ctx) {
     var v = selectedModel(ctx), relations = v ? v.lineage.relations : arr(lib(ctx).relations);
-    var ok = DM.currentModelApproval(ctx.sys), ready = AIAE.preview || !!(v && (AIAE.prototypeApprovalsOpen || v.basis === DM.modelBasis(ctx.sys)));
+    var ok = !!(AIAE.preview && ctx.sys.gates.data.sample && ctx.sys.gates.data.status === 'approved') || DM.currentModelApproval(ctx.sys), ready = AIAE.preview || !!(v && (AIAE.prototypeApprovalsOpen || v.basis === DM.modelBasis(ctx.sys)));
     return h`<section class="data-model-modern" aria-label="Entity relationship diagram">
       <div class="data-model-workspace"><div class="p-data-erd-host" data-erd-host data-tour="erd"></div>
         <ul class="sr-only" aria-label="Table relationships">${relations.map(function (r) { return h`<li>${r.from} → ${r.to}. ${r.label}</li>`; })}</ul>

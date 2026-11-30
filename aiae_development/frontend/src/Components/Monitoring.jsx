@@ -4,15 +4,15 @@ import {
   PresentationChartLineIcon,
   PlusIcon,
 } from "@heroicons/react/24/outline";
-import { monitoringOverview, systems, workspace } from "../data/mockData";
+import { monitoringOverviewFor, systems } from "../data/mockData";
 import { Sparkline } from "../util/charts";
 import EmptyState from "../util/EmptyState";
 
 const ICON = { strokeWidth: 1.75 };
 
-const fmtN = (value) => {
+const fmtN = (value, locale = "ja-JP") => {
   try {
-    return Number(value).toLocaleString("en-IN");
+    return Number(value).toLocaleString(locale);
   } catch {
     return String(value);
   }
@@ -56,12 +56,13 @@ const HEALTH = {
 };
 
 function SystemCard({ system }) {
-  const funnel = monitoringOverview.funnel;
+  const overview = monitoringOverviewFor(system.id);
+  const funnel = overview.funnel;
   const first = funnel[0] ?? { label: "Selected", count: 0 };
   const last = funnel[funnel.length - 1] ?? { count: 0 };
   const health = HEALTH.healthy;
-  const openSuggestions = monitoringOverview.suggestions.length;
-  const spark = monitoringOverview.kpis[1]?.spark ?? [];
+  const openSuggestions = overview.suggestions.length;
+  const spark = overview.kpis[1]?.spark ?? [];
 
   return (
     <article className="card flex flex-col gap-3 p-5">
@@ -84,8 +85,8 @@ function SystemCard({ system }) {
             aria-hidden="true"
             className="h-1.5 w-1.5 rounded-full bg-primary"
           />
-          <span className="font-bold text-ink">{workspace.regionCode}</span>
-          <span className="font-medium text-ink-3">{workspace.regionName}</span>
+          <span className="font-bold text-ink">{system.marketCode}</span>
+          <span className="font-medium text-ink-3">{system.marketName}</span>
         </span>
         <span className="tag" data-tone="info">
           POC
@@ -96,7 +97,7 @@ function SystemCard({ system }) {
       <div className="flex items-center gap-3 text-ink-3">
         <div className="flex flex-col">
           <strong className="text-[20px] leading-7 font-semibold text-ink tabular-nums">
-            {fmtN(first.count)}
+            {fmtN(first.count, system.locale)}
           </strong>
           <span className="text-xs text-ink-2">{first.label}</span>
         </div>
@@ -109,7 +110,7 @@ function SystemCard({ system }) {
 
         <div className="flex flex-col">
           <strong className="text-[20px] leading-7 font-semibold text-ink tabular-nums">
-            {fmtN(last.count)}
+            {fmtN(last.count, system.locale)}
           </strong>
           <span className="text-xs text-ink-2">{last.label}</span>
         </div>
@@ -221,8 +222,7 @@ export default function Monitoring() {
               Monitoring
             </h1>
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
-              Lead nurturing systems in {workspace.regionName} ·{" "}
-              {workspace.workspaceName}. Only this workspace is shown.
+              Systems in this workspace. Only this workspace is shown.
             </p>
           </div>
 

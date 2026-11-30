@@ -3,204 +3,124 @@ import { useLocation } from "react-router-dom";
 import {
   ArrowRightIcon,
   ChatBubbleLeftEllipsisIcon,
+  CheckIcon,
   ChevronDownIcon,
   DocumentIcon,
   ExclamationTriangleIcon,
   PencilSquareIcon,
+  PlayIcon,
+  SparklesIcon,
 } from "@heroicons/react/24/outline";
-import { understanding, directoryUsers, pendingPriorities, pendingTreatments } from "../../../data/mockData";
+import { understandingDocumentFor, directoryUsers, pendingPriorities, pendingTreatments } from "../../../data/mockData";
 import Collapse from "../../../util/Collapse";
-import { contextProgress } from "./contextProgress";
+import { LoaderStatus } from "../../../util/Loader";
+import { contextProgress, answerChoice, isAnswerComplete } from "./contextProgress";
 import Dropdown from "../../../util/Dropdown";
 import { collectItems, isRecorded, personName } from "./pendingItems";
-import { useToast } from "../../ToastNotifications";
 
 const ICON = { strokeWidth: 1.75 };
-const CATEGORY_TONE = {
-  Process: "bg-ai-50 text-ai-700",
-  Data: "bg-blue-50 text-blue-700",
-  Channel: "bg-ai-50 text-ai-700",
-  Constraint: "bg-warning-50 text-warning-700",
-  Test: "bg-success-50 text-success-700",
-};
-
 export default function Understanding({
   system,
+  inputFilesCount = 0,
   onRequestChanges,
   onEditAnswers,
   onCreatePackage,
 }) {
-  const topics = understanding.topics;
+  const { topics, sections, questions, documents } = understandingDocumentFor(system.id);
   const location = useLocation();
   const [open, setOpen] = useState({});
-  const [view, setView] = useState("understanding");
-  const [active, setActive] = useState(topics[0]?.id);
-  const conflicts = topics.filter((topic) => topic.conflict);
-  const reviewCount = topics.filter((topic) => topic.confidence === "review").length;
-  const highCount = topics.length - reviewCount;
-  const { pending, answers } = contextProgress.use(system.id);
-  const { unknowns, decisions } = collectItems(topics, answers);
-  const allPending = [...unknowns, ...decisions];
-  const recordedCount = allPending.filter((item) => isRecorded(pending[item.id])).length;
-  const selectedTopic = topics.find((topic) => topic.id === active) ?? topics[0];
-  const selectedIndex = topics.findIndex((topic) => topic.id === selectedTopic?.id);
-  const { notifyScenario } = useToast();
+  const [active, setActive] = useState("overview");
+  const { answers, analysisDone } = contextProgress.use(system.id);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState(0);
   const jumpTo = (id) => {
-    setView("understanding");
     setActive(id);
+    document.getElementById(`understanding-${id}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
-
-  // Context Package can deep-link to the Pending inputs tab.
   useEffect(() => {
-    if (location.state?.focus === "pending") setView("pending");
-  }, [location.state]);
+    if (analysisDone && location.state?.focus === "pending") {
+      setActive("confirmation");
+      document.getElementById("understanding-confirmation")?.scrollIntoView({ block: "start" });
+    }
+  }, [analysisDone, location.key, location.state?.focus]);
+  const unresolved = questions.filter((q) => !isAnswerComplete(answers?.[q.id]) || ["Skip", "Not sure"].includes(answerChoice(answers?.[q.id])));
+
+  useEffect(() => {
+    if (!running) return undefined;
+
+    const timer = setInterval(
+      () => setProgress((value) => Math.min(value + 8, 96)),
+      140,
+    );
+    const done = setTimeout(() => {
+      setProgress(100);
+      contextProgress.write(system.id, (current) => ({
+        ...current,
+        analysisDone: true,
+      }));
+      setRunning(false);
+    }, 1900);
+
+    return () => {
+      clearInterval(timer);
+      clearTimeout(done);
+    };
+  }, [running, system.id]);
+
+  if (!analysisDone) {
+    return (
+      <AnalysisReadyCard
+        fileCount={inputFilesCount}
+        running={running}
+        progress={progress}
+        onStart={() => {
+          setProgress(0);
+          setRunning(true);
+        }}
+      />
+    );
+  }
 
   return (
-    <div className="mx-auto flex w-full min-w-0 max-w-[1320px] flex-col gap-5">
-      <section className="card min-w-0 overflow-hidden">
-        <header className="border-b border-line px-4 py-5 sm:px-6 sm:py-6 lg:px-7">
-          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-            <div className="min-w-0">
-              <p className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.08em] text-ai-700 uppercase">
-                <span className="h-2 w-2 rounded-full bg-ai-500" aria-hidden="true" />
-                AIAE understanding
-              </p>
-              <h1 className="mt-2 break-words text-[22px] leading-tight font-semibold tracking-[-0.025em] text-ink sm:text-[29px]">
-                {system.name}
-              </h1>
-              <p className="mt-1.5 max-w-[680px] text-[13px] leading-6 text-ink-2">
-                {understanding.headline}
-              </p>
-            </div>
-            <dl className="grid w-full min-w-0 grid-cols-3 gap-1.5 sm:w-auto sm:gap-3">
-              <HeaderStat label="Topics" value={topics.length} />
-              <HeaderStat label="High confidence" value={highCount} />
-              <HeaderStat label="Needs review" value={reviewCount} tone="review" />
-            </dl>
-          </div>
-          {conflicts.length > 0 && (
-            <div className="mt-6 border-t border-line pt-4">
-              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <span
-                    aria-hidden="true"
-                    className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-ctl border border-warning-200 bg-warning-50 text-[12px] font-semibold tabular-nums text-warning-700"
-                  >
-                    {String(conflicts.length).padStart(2, "0")}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="eyebrow text-warning-700">Needs a decision · {conflicts[0].label}</p>
-                    <p className="mt-1 text-[14px] font-semibold leading-5 text-ink sm:text-[15px]">
-                      {conflicts[0].conflict.title}
-                    </p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink-3">
-                      Two sources need clarification before this topic can be finalized.
-                      {conflicts.length > 1 ? ` ${conflicts.length - 1} more topic${conflicts.length > 2 ? "s" : ""} also need review.` : ""}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => jumpTo(conflicts[0].id)}
-                  className="btn btn--secondary w-full shrink-0 sm:w-auto"
-                >
-                  Review evidence
-                  <ArrowRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-                </button>
-              </div>
-            </div>
-          )}
+    <div className="mx-auto w-full min-w-0 max-w-[1320px]">
+      <section className="card min-w-0">
+        <header className="border-b border-line px-5 py-5 sm:px-7">
+          <h1 className="text-[20px] font-semibold text-ink">Overall understanding</h1>
+          <p className="mt-1 text-[13px] leading-6 text-ink-3">Review what the system will do, how leads will be handled and what still needs a decision.</p>
         </header>
-
-        <div className="min-w-0 border-b border-line px-4 pt-2 sm:px-6 lg:px-7">
-          <div role="tablist" aria-label="Understanding sections" className="grid grid-cols-2 gap-2 sm:flex sm:gap-6">
-            <button type="button" role="tab" id="u-tab-understanding" aria-controls="u-panel-understanding" aria-selected={view === "understanding"} onClick={() => setView("understanding")}
-              className={`min-w-0 border-b-2 px-1 py-3 text-center text-[12px] font-semibold leading-5 transition-colors sm:text-left sm:text-[14px] ${view === "understanding" ? "border-primary text-primary-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
-              Understanding <span className="ml-1 rounded-full bg-n-100 px-2 py-0.5 text-[11px]">{topics.length}</span>
-            </button>
-            <button type="button" role="tab" id="u-tab-pending" aria-controls="u-panel-pending" aria-selected={view === "pending"} onClick={() => setView("pending")}
-              className={`min-w-0 border-b-2 px-1 py-3 text-center text-[12px] font-semibold leading-5 transition-colors sm:text-left sm:text-[14px] ${view === "pending" ? "border-primary text-primary-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
-              Pending inputs & decisions <span className="ml-1 rounded-full bg-warning-50 px-2 py-0.5 text-[11px] text-warning-700">{allPending.length - recordedCount}</span>
-            </button>
-          </div>
-        </div>
-
-        {view === "understanding" ? (
-          <div role="tabpanel" id="u-panel-understanding" aria-labelledby="u-tab-understanding" className="grid min-w-0 grid-cols-1 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[265px_minmax(0,1fr)]">
-            <aside className="min-w-0 border-b border-line bg-surface lg:border-b-0 lg:border-r">
-              <nav aria-label="Understanding topics" className="min-w-0 px-4 py-4 sm:px-6 lg:sticky lg:top-24 lg:px-5 lg:py-5">
-                <p className="eyebrow mb-3">Contents</p>
-                <ol className="-mx-1 flex min-w-0 list-none gap-1.5 overflow-x-auto px-1 pb-2 lg:mx-0 lg:grid lg:grid-cols-1 lg:gap-0.5 lg:overflow-visible lg:px-0 lg:pb-0">
-                  {topics.map((topic, index) => {
-                    const isActive = active === topic.id;
-                    const needsReview = topic.confidence === "review";
-                    return (
-                      <li key={topic.id} className="shrink-0 lg:min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => jumpTo(topic.id)}
-                          aria-current={isActive ? "step" : undefined}
-                          className={`flex min-h-10 w-full items-center gap-2.5 rounded-ctl px-2 py-2 text-left text-[13px] leading-5 transition-colors ${isActive ? "bg-blue-25 font-semibold text-blue-800" : "text-ink-2 hover:bg-n-100 hover:text-ink"}`}
-                        >
-                          <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-xs text-[12px] font-semibold tabular-nums ${isActive ? "bg-primary text-on-solid" : "bg-n-100 text-ink-2"}`}>
-                            {index + 1}
-                          </span>
-                          <span className="max-w-[180px] min-w-0 flex-1 text-[12px] leading-5 lg:max-w-none lg:text-[13px]">
-                            {topic.label}
-                          </span>
-                          {needsReview && (
-                            <span className="h-2 w-2 shrink-0 rounded-full bg-warning-500" title="Needs review" aria-label="Needs review" />
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </nav>
-            </aside>
-            <div className="min-w-0 px-4 py-4 sm:px-6 sm:py-6 lg:px-7">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[12px] text-ink-3">Topic {selectedIndex + 1} of {topics.length}</p>
-                <div className="flex items-center gap-2">
-                  <button type="button" disabled={selectedIndex <= 0} onClick={() => jumpTo(topics[selectedIndex - 1].id)} className="btn btn--secondary btn--sm min-h-10 disabled:opacity-40">Previous</button>
-                  <button type="button" disabled={selectedIndex >= topics.length - 1} onClick={() => jumpTo(topics[selectedIndex + 1].id)} className="btn btn--secondary btn--sm min-h-10 disabled:opacity-40">Next</button>
-                </div>
-              </div>
-              {selectedTopic && (
-                <ol className="m-0 list-none p-0">
-                  <Topic key={selectedTopic.id} index={selectedIndex} topic={selectedTopic}
-                    onResolveConflict={onRequestChanges} open={Boolean(open[selectedTopic.id])}
-                    onToggle={() => setOpen((current) => ({ ...current, [selectedTopic.id]: !current[selectedTopic.id] }))} />
-                </ol>
-              )}
-              {allPending.some((item) => item.topic === selectedTopic?.label) && (
-                <div className="mt-5 flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <span className="text-[13px] text-ink-2">This topic has an open decision or missing input.</span>
-                  <button type="button" onClick={() => setView("pending")}
-                    className="link-btn shrink-0 text-[13px] font-semibold">
-                    View pending inputs <ArrowRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[255px_minmax(0,1fr)]">
+          <aside className="min-w-0 border-b border-line lg:border-b-0 lg:border-r">
+            <nav aria-label="On this page" className="px-4 py-5 lg:sticky lg:top-24">
+              <p className="eyebrow mb-3">On this page</p>
+              <ol className="m-0 flex list-none flex-col gap-1 p-0">
+                {sections.map((section, index) => <li key={section.id}>
+                  <button type="button" aria-current={active === section.id ? "location" : undefined} onClick={() => jumpTo(section.id)} className={`flex w-full items-start gap-2 rounded-ctl px-2 py-1.5 text-left text-[12px] leading-5 ${active === section.id ? "bg-blue-25 font-semibold text-blue-800" : "text-ink-2 hover:bg-n-100"}`}>
+                    <span className="w-5 shrink-0 tabular-nums">{index + 1}.</span><span>{section.title}</span>
                   </button>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div role="tabpanel" id="u-panel-pending" aria-labelledby="u-tab-pending">
-            <PendingInputs system={system} topics={topics} />
-          </div>
-        )}
-
-        <footer className="flex min-w-0 flex-col gap-4 border-t border-line bg-sidebar px-4 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-7">
-          <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-ink">Review this understanding.</p>
-            <p className="mt-1 max-w-[590px] text-[12px] leading-5 text-ink-3">
-              This is AIAE's evidence review. Create the Context Package to freeze the accepted scope, sources, journey and assumptions.
-            </p>
-            {onEditAnswers && <button type="button" onClick={onEditAnswers} className="link-btn mt-2 text-[12px]"><PencilSquareIcon className="h-4 w-4" {...ICON} />Edit clarification answers</button>}
-          </div>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap lg:shrink-0">
-            <button type="button" onClick={onRequestChanges} className="btn btn--secondary w-full justify-center sm:w-auto"><ChatBubbleLeftEllipsisIcon className="h-4 w-4" {...ICON} />Request changes</button>
-            <button type="button" onClick={onCreatePackage} className="btn btn--primary w-full justify-center sm:w-auto">Create Context Package<ArrowRightIcon className="h-4 w-4" {...ICON} /></button>
+                </li>)}
+              </ol>
+            </nav>
+          </aside>
+          <article className="min-w-0 px-5 sm:px-7 lg:px-9">
+            {sections.map((section, index) => <section key={section.id} id={`understanding-${section.id}`} className="scroll-mt-28 border-b border-line py-6 last:border-b-0">
+              <h2 className="text-[16px] font-semibold leading-6 text-ink">{index + 1}. {section.title}</h2>
+              <p className="mt-2 text-[14px] leading-7 text-ink-2">{section.body}</p>
+              {section.sources.length > 0 && <p className="mt-2 break-words text-[12px] leading-5 text-ink-3">Based on: {section.sources.join(" · ")}</p>}
+              {section.topics.length > 0 && <ol className="m-0 mt-3 list-none space-y-4 p-0">{section.topics.map((topic) => <Topic key={topic.id} topic={topic} open={Boolean(open[topic.id])} onToggle={() => setOpen((current) => ({ ...current, [topic.id]: !current[topic.id] }))} onResolveConflict={onRequestChanges} />)}</ol>}
+              {section.id === "sources" && <div className="mt-3 space-y-3">{documents.map((doc) => <div key={doc.id}><p className="break-words text-[13px] font-medium text-ink">{doc.name}</p><p className="text-[12px] leading-5 text-ink-3">{doc.sourceType || "Reference input"} · Mock reference</p></div>)}</div>}
+              {section.id === "confirmation" && <>
+                <div className="mt-4 space-y-4">{unresolved.length ? unresolved.map((q) => <div key={q.id} className="border-l-2 border-line pl-3"><p className="text-[13px] font-semibold text-ink">{q.topic || q.question}</p><p className="mt-1 text-[12px] text-ink-3">Response: {answerChoice(answers?.[q.id]) || "Not recorded"}</p><p className="mt-1 text-[13px] leading-6 text-ink-2">{q.reason}</p><p className="text-[13px] leading-6 text-ink-2"><strong>Confirm:</strong> {q.question}</p></div>) : <p className="text-[13px] text-ink-3">No unresolved questionnaire responses.</p>}</div>
+                <PendingInputs system={system} topics={topics} />
+              </>}
+              {section.id === "documents" && <ol className="mt-3 list-decimal space-y-2 pl-5 text-[13px] leading-6 text-ink-2">{documents.map((doc) => <li key={doc.id} className="break-words">{doc.name}</li>)}</ol>}
+            </section>)}
+          </article>
+        </div>
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-sidebar px-5 py-4 sm:px-7">
+          {onEditAnswers && <button type="button" onClick={onEditAnswers} className="link-btn text-[13px]"><PencilSquareIcon className="h-4 w-4" {...ICON} />Edit clarification answers</button>}
+          <div className="ml-auto flex flex-wrap gap-2">
+            <button type="button" onClick={onRequestChanges} className="btn btn--secondary"><ChatBubbleLeftEllipsisIcon className="h-4 w-4" {...ICON} />Request changes</button>
+            <button type="button" onClick={onCreatePackage} className="btn btn--primary">Create Context Package<ArrowRightIcon className="h-4 w-4" {...ICON} /></button>
           </div>
         </footer>
       </section>
@@ -208,69 +128,68 @@ export default function Understanding({
   );
 }
 
-/** One statement, with its sources and the evidence behind them. */
-function Topic({ topic, index, open, onToggle, onResolveConflict }) {
-  const needsReview = topic.confidence === "review";
-  const id = `u-${topic.id}`;
+/** The first view of Understanding: confirm the inputs before AIAE reads them. */
+function AnalysisReadyCard({ fileCount, running, progress, onStart }) {
+  const reviewed = Math.min(fileCount, Math.round((progress / 100) * fileCount));
 
   return (
-    <li
-      id={id}
-      className="min-w-0 rounded-card border border-line bg-surface p-3 sm:p-5"
-    >
-      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-2 sm:gap-3">
-        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-xs bg-blue-50 text-[12px] leading-none font-semibold text-blue-700 tabular-nums">
-          {String(index + 1).padStart(2, "0")}
-        </span>
-
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-            <div className="min-w-0">
-              <span
-                className={`inline-block rounded-xs px-1.5 py-0.5 text-[11px] leading-4 font-semibold tracking-[0.04em] uppercase ${
-                  CATEGORY_TONE[topic.category] ?? CATEGORY_TONE.Process
-                }`}
-              >
-                {topic.category}
-              </span>
-              <h2
-                id={`${id}-title`}
-                className="mt-1.5 text-[16px] leading-6 font-semibold text-ink"
-              >
-                {topic.label}
-              </h2>
-            </div>
-
-            <span
-              className="tag shrink-0" data-tone={needsReview ? "warning" : "success"}
-            >
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full ${
-                  needsReview ? "bg-warning-500" : "bg-success-600"
-                }`}
-              />
-              {needsReview ? "Needs review" : "High confidence"}
+    <div className="mx-auto flex w-full min-w-0 max-w-[1000px] flex-col gap-5">
+      <section className="card px-5 py-6 sm:px-7 sm:py-8">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-ctl bg-ai-50 text-ai-700">
+              <SparklesIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
             </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="eyebrow text-ai-700">Document analysis</p>
+                <span className="tag" data-tone={running ? "ai" : "success"}>
+                  {running ? "In progress" : "Ready"}
+                </span>
+              </div>
+              <h1 className="mt-2 text-[22px] leading-tight font-semibold tracking-[-0.025em] text-ink sm:text-[26px]">
+                {running ? "Preparing your understanding" : "Ready to review your inputs"}
+              </h1>
+              <p className="mt-2 max-w-[620px] text-[13px] leading-6 text-ink-2">
+                Connecting your requirements, sources and answers into a clear understanding of what to build.
+              </p>
+            </div>
           </div>
 
-          <p className="mt-4 max-w-[760px] break-words text-[14px] leading-6 text-ink sm:text-[15px] sm:leading-7">
-            {topic.statement}
-          </p>
-
-          {topic.sources.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-ctl border border-line bg-canvas px-2.5 py-2">
-              <span className="eyebrow shrink-0">Sources</span>
-              <ul className="flex min-w-0 flex-wrap gap-2">
-                {topic.sources.map((source) => (
-                  <li key={source}>
-                    <SourceChip source={source} />
-                  </li>
-                ))}
-              </ul>
+          {running ? (
+            <div className="w-full max-w-[340px] shrink-0">
+              <LoaderStatus
+                title="Reading inputs"
+                subtitle="Finding the facts, rules and gaps in your sources"
+                percent={progress}
+              />
             </div>
+          ) : (
+            <button type="button" className="btn btn--primary shrink-0" onClick={onStart}>
+              <PlayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Start analysis
+            </button>
           )}
+        </div>
 
+        <footer className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-4 text-[12px] leading-5 text-ink-3">
+          <span className="inline-flex items-center gap-1.5">
+            <CheckIcon className="h-4 w-4 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
+            {reviewed} of {fileCount} inputs reviewed
+          </span>
+          <span>AIAE reads accepted sources only.</span>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+/** One statement, with its sources and the evidence behind them. */
+function Topic({ topic, open, onToggle, onResolveConflict }) {
+  return <li className="min-w-0">
+    <h3 className="text-[13px] font-semibold text-ink">{topic.label}</h3>
+    <p className="mt-1 text-[14px] leading-7 text-ink-2">{topic.statement}</p>
+    {topic.sources.length > 0 && <p className="mt-1 break-words text-[12px] leading-5 text-ink-3">Based on: {topic.sources.join(" · ")}</p>}
           {topic.conflict && (
             <div className="banner mt-3 flex flex-wrap items-center gap-3 sm:flex-nowrap" data-tone="warning">
               <ExclamationTriangleIcon
@@ -303,6 +222,7 @@ function Topic({ topic, index, open, onToggle, onResolveConflict }) {
             </div>
           )}
 
+    {topic.evidence.length > 0 && <>
           <button
             type="button"
             onClick={onToggle}
@@ -343,19 +263,8 @@ function Topic({ topic, index, open, onToggle, onResolveConflict }) {
               ))}
             </ul>
           </Collapse>
-        </div>
-      </div>
-    </li>
-  );
-}
-
-function HeaderStat({ label, value, tone }) {
-  return (
-    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-1.5 py-2.5 text-center sm:min-w-[110px] sm:px-3 sm:py-3">
-      <dd className={`text-[22px] leading-7 font-semibold tabular-nums ${tone === "review" && Number(value) > 0 ? "text-warning-700" : "text-ink"}`}>{value}</dd>
-      <dt className="mt-1 text-[10px] leading-4 font-medium text-ink-3">{label}</dt>
-    </div>
-  );
+    </>}
+  </li>;
 }
 
 /** Where a statement or a quotation came from. */
@@ -394,7 +303,7 @@ function PendingInputs({ system, topics }) {
     <section
       id="u-pending"
       aria-labelledby="u-pending-title"
-      className="px-5 py-6 sm:px-7"
+      className="mt-5 border-t border-line pt-5"
     >
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">

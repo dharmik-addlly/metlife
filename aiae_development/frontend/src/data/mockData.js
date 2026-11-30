@@ -1,4 +1,17 @@
 /**
+ * Market-aware mock data façade.
+ *
+ * The India fixtures are embedded below in `india`; this single module keeps the
+ * same named exports, but points them at the Japan dataset when the reader is
+ * in the Japan project and at the original India dataset for sys-001. Japan is
+ * the first project; India stays available as the second one.
+ *
+ * No UI is added here: the existing system switcher, cards and screens simply
+ * receive data for the project they are showing.
+ */
+
+const india = (() => {
+/**
  * TEMPORARY mock data.
  *
  * Every surface that shows workspace data reads from this file: the app bar
@@ -14,15 +27,15 @@
  * recent list, and the registry section empties out.
  */
 
-export const workspace = {
-  productName: "AIAE Lead Nurturing",
+const workspace = {
+  productName: "AIAE Lead Management",
   regionCode: "IN",
   regionName: "India",
   workspaceName: "Lead Nurturing",
-  systemLabel: "All systems",
+  systemLabel: "All projects",
 };
 
-export const systems = [
+const systems = [
   {
     id: "sys-001",
     name: "India Lead Nurturing System",
@@ -48,40 +61,40 @@ export const systems = [
   },
 ];
 
-/** Stages that count as live, for the "In use" tile. */
+/** Stages treated as live for the "In progress" tile. */
 const liveStages = ["POC", "Live"];
 
 /**
  * The four headline tiles, derived from the list so the numbers can never
  * drift from the systems shown underneath them.
  */
-export function summaryStats(items = systems) {
+function summaryStats(items = systems) {
   return [
     {
       label: "In progress",
       value: items.filter((s) => !liveStages.includes(s.stage)).length,
-      foot: "Being designed, built or tested",
+      foot: "Design, build and review",
     },
     {
-      label: "In use",
-      value: items.filter((s) => liveStages.includes(s.stage)).length,
-      foot: "POC",
+      label: "With outcome data",
+      value: items.filter((s) => Number.isFinite(s.handoffs) && s.trend?.length > 0).length,
+      foot: "Sample data",
     },
     {
       label: "Waiting for you",
       value: items.reduce((n, s) => n + s.pendingApprovals, 0),
-      foot: "Nothing to approve",
+      foot: items.some((s) => s.pendingApprovals > 0) ? "Approvals pending" : "Nothing to approve",
     },
     {
-      label: `Advisor handoffs · last 30 days`,
+      label: "Advisor handoffs",
       value: items.reduce((n, s) => n + s.handoffs, 0).toLocaleString("en-IN"),
-      foot: "Systems in use, live handoffs",
+      foot: "Sample data",
     },
   ];
 }
 
 /** The signed-in person, shown in the app bar account menu. */
-export const currentUser = {
+const currentUser = {
   initials: "PS",
   name: "Priya Sharma",
   role: "Business Owner · India · Lead Nurturing",
@@ -93,7 +106,7 @@ export const currentUser = {
    app bar carries no prose and this stays the one place to edit wording. */
 
 /** "Getting started" checklist. Each step names where in the app it is done. */
-export const gettingStarted = {
+const gettingStarted = {
   done: 6,
   total: 6,
   intro: "Each step links to where you do it.",
@@ -123,7 +136,7 @@ export const gettingStarted = {
 };
 
 /** "Glossary", grouped exactly as the prototype groups it. */
-export const glossarySections = [
+const glossarySections = [
   {
     title: "Basics",
     terms: [
@@ -320,18 +333,18 @@ export const glossarySections = [
 ];
 
 /** "Keyboard shortcuts". `keys` renders as separate chips, "+" and "or" as text. */
-export const keyboardShortcuts = [
+const keyboardShortcuts = [
   { label: "Search", keys: ["Ctrl", "+", "K", "or", "/"] },
   { label: "Close a menu, drawer or dialog", keys: ["Esc"] },
   { label: "Show keyboard shortcuts", keys: ["?"] },
   { label: "Move to the next field", keys: ["Tab"] },
 ];
 
-export const shortcutsNote =
+const shortcutsNote =
   "Shortcuts are ignored while you are typing in a field.";
 
 /** Filter options for the registry toolbar. */
-export const systemFilters = [
+const systemFilters = [
   {
     label: "All stages",
     options: ["All stages", "In progress", "POC", "Live"],
@@ -363,7 +376,7 @@ export const systemFilters = [
 
 /** Everyone in the India directory who may be granted access, whether or not
     they are in the workspace yet. "Add person" picks from here. */
-export const directoryUsers = [
+const directoryUsers = [
   {
     id: "dir-001",
     initials: "PS",
@@ -522,7 +535,7 @@ export const directoryUsers = [
 ];
 
 /** Every role a person can hold in this workspace. */
-export const workspaceRoles = [
+const workspaceRoles = [
   "Requester",
   "Viewer",
   "Business Owner",
@@ -545,7 +558,7 @@ export const workspaceRoles = [
 ];
 
 /** Microsoft Entra groups a person can be placed in. */
-export const accessGroups = [
+const accessGroups = [
   "owners",
   "approvers",
   "User testing approvers",
@@ -556,7 +569,7 @@ export const accessGroups = [
 ];
 
 /** People with access to this workspace, and the access group each one joins. */
-export const workspacePeople = [
+const workspacePeople = [
   {
     id: "per-001",
     directoryId: "dir-001",
@@ -777,7 +790,7 @@ export const workspacePeople = [
 ];
 
 /** Default approvals a new lead nurturing system starts with. */
-export const approverDecisions = [
+const approverDecisions = [
   {
     id: "dec-001",
     decision: "Business Owner",
@@ -907,7 +920,7 @@ export const approverDecisions = [
 ];
 
 /** Source control connection shared by every system in this workspace. */
-export const repositoryConnection = {
+const repositoryConnection = {
   provider: "Azure Repos",
   organisation: "pnbmetlife-aiae",
   area: workspace.workspaceName,
@@ -923,7 +936,7 @@ export const repositoryConnection = {
 };
 
 /** Fixed facts about this regional instance. The region itself cannot move. */
-export const regionDetails = {
+const regionDetails = {
   instanceName: "India AIAE instance (PNB MetLife)",
   lockNote: "Region is fixed. Workspace details can be edited.",
   region: workspace.regionName,
@@ -937,7 +950,7 @@ export const regionDetails = {
 };
 
 /** Why this data never leaves the region, and the rules that enforce it. */
-export const dataResidency = {
+const dataResidency = {
   blurb: `Lead data, documents, decisions and approvals for ${workspace.regionName} · ${workspace.workspaceName} stay in the India AIAE instance (PNB MetLife). Japan and India never share data, rules or approvers.`,
   references: [
     {
@@ -954,7 +967,7 @@ export const dataResidency = {
 };
 
 /** Programme dates. The POC window is a decision, not a deployment. */
-export const keyDates = [
+const keyDates = [
   { id: "date-001", label: "India readiness review", value: "4 Jan 2027" },
   { id: "date-002", label: "India build", value: "4 Jan 2027 – 15 Jan 2027" },
   {
@@ -970,7 +983,7 @@ export const keyDates = [
 ];
 
 /** Deliberately not built in this phase, so nobody asks for it mid-build. */
-export const outOfScope = [
+const outOfScope = [
   "WhatsApp chatbots",
   "Product recommendation",
   "AI role-play or open-ended assistants",
@@ -979,7 +992,7 @@ export const outOfScope = [
 ];
 
 /** The four document slots a new system starts with. Each starts empty. */
-export const documentGroups = [
+const documentGroups = [
   { id: "requirements", title: "Requirements & notes", icon: "doc" },
   { id: "workflows", title: "Workflows & messages", icon: "flow" },
   { id: "data", title: "Data & rules", icon: "database" },
@@ -992,7 +1005,7 @@ export const documentGroups = [
  * `preview` is what the read-only drawer shows. Uploaded files have none, and
  * the drawer says so rather than showing an empty page.
  */
-export const referenceDocuments = {
+const referenceDocuments = {
   requirements: [
     {
       id: "doc-001",
@@ -1153,14 +1166,14 @@ export const referenceDocuments = {
 };
 
 /** What the upload control accepts, and the limit, shown under the groups. */
-export const documentRules =
+const documentRules =
   "PDF, Word, Excel, PowerPoint, CSV or text · 20 MB per file";
 
 /**
  * What intake recorded for each reference document: owner, region, version,
  * date, provenance and whether it may be processed. Keyed by document id.
  */
-export const referenceIntake = {
+const referenceIntake = {
   "doc-001": { ownerId: "dir-001", region: "India", version: "v1.0", date: "2026-08-21", provenance: "Provided by the business", permission: "permitted" },
   "doc-002": { ownerId: "dir-001", region: "India", version: "v1", date: "2026-09-04", provenance: "Workshop or meeting notes", permission: "permitted" },
   "doc-003": { ownerId: "dir-001", region: "India", version: "v3", date: "2026-09-10", provenance: "Provided by the business", permission: "permitted" },
@@ -1175,7 +1188,7 @@ export const referenceIntake = {
  *
  * `advanced` roles are folded under a heading rather than shown up front.
  */
-export const systemApproverRoles = [
+const systemApproverRoles = [
   {
     id: "business-owner",
     role: "Business Owner",
@@ -1242,15 +1255,36 @@ export const systemApproverRoles = [
   },
 ];
 
+/** Stage-based review assignments for new-project onboarding only. */
+const systemReviewStages = [
+  { id: "context", title: "Context", hint: "Context package and repository baseline.", defaultRoleId: "data-owner" },
+  { id: "requirements", title: "Requirements", hint: "Business scope, feasibility and expected results.", defaultRoleId: "business-owner" },
+  { id: "data-design", title: "Data Design", hint: "Mappings, data flows and the ER model.", defaultRoleId: "data-owner" },
+  { id: "solution-design", title: "Solution Design", hint: "System, infrastructure and AI architecture.", defaultRoleId: "design-reviewer-2" },
+  { id: "test-cases", title: "Test Cases", hint: "Requirement coverage, cases and expected results.", defaultRoleId: "qa-lead" },
+  { id: "interactive-prototype", title: "Interactive Prototype", hint: "Interactive screens and workflow review.", defaultRoleId: "design-reviewer-1" },
+  { id: "synthetic-test-data", title: "Synthetic Test Data", hint: "Generated or uploaded records, ER validation and dataset approval.", defaultRoleId: "qa-lead" },
+  { id: "implementation-plan", title: "Implementation Plan", hint: "Build tasks, dependencies and estimates.", defaultRoleId: "technical-lead" },
+  { id: "application-testing-handover", title: "Application Testing & Handover", hint: "Regression, test evidence, the handover pack and Business UAT sheet.", defaultRoleId: "qa-lead" },
+].map((stage) => ({
+  ...stage,
+  personId: systemApproverRoles.find((role) => role.id === stage.defaultRoleId)?.personId,
+}));
+
+const stageApproverNote =
+  "Build and CI checks run automatically. Assignment does not approve any work or bypass its required checks.";
+
 /** Shown under the approver list, so nobody thinks AIAE approves on its own. */
-export const approverNote =
+const approverNote =
   "AIAE prepares evidence. Named people make and record every approval.";
 
 /** Repository defaults for a new system, and what connecting it will trigger. */
-export const newSystemRepository = {
-  provider: "Azure Repos",
-  connectAction: "Authorize with Azure DevOps",
-  pendingNote: "You will be sent to Microsoft Entra to approve access.",
+const newSystemRepository = {
+  provider: "GitHub",
+  connectAction: "Connect with PAT",
+  pendingNote: "Personal access token",
+  demoToken: "demo-github-pat",
+  demoNote: "Demo only. Use a sample token; no GitHub request is made.",
   organisation: "pnbmetlife-aiae",
   project: "Lead Nurturing",
   repositories: [
@@ -1260,14 +1294,12 @@ export const newSystemRepository = {
   ],
   repositoryHint: "Dedicated repository for this system.",
   defaultBranch: "main",
-  workingBranch: "development",
-  branchNote:
-    "AIAE builds each task on its own feature branch, merges passing work into development, and opens a development → main pull request for MetLife. It never writes to main.",
+  workingBranch: "aiae/aiae-india-lead-nurturing-system",
+  branchNote: "Changes go through pull-request review, with no direct writes to the default branch.",
   permissions: [
-    "Read code",
-    "Create feature branches from development",
-    "Open pull requests for human review",
-    "Read build and test results",
+    "Contents: read and write",
+    "Pull requests: read and write",
+    "Actions: read",
   ],
   whatHappensNext: [
     {
@@ -1290,7 +1322,7 @@ export const newSystemRepository = {
 };
 
 /** Requirements the global search can find, grouped under their system. */
-export const requirements = [
+const requirements = [
   {
     id: "req-01",
     code: "REQ-01",
@@ -1332,7 +1364,7 @@ export const requirements = [
 ];
 
 /** Said under every search result set, so the limit is never a surprise. */
-export const searchScopeNote =
+const searchScopeNote =
   "Search is limited to the region workspace assigned through your sign-in.";
 
 /**
@@ -1342,7 +1374,7 @@ export const searchScopeNote =
  * agreed so far, what has been produced, and who owns it — so the page never
  * hard-codes facts that the rest of the app also needs to agree with.
  */
-export const systemOverview = {
+const systemOverview = {
   /**
    * The next thing to do, which is what the Continue button opens. The question
    * count is left out on purpose — it is derived from `systemFiles`, so the
@@ -1418,7 +1450,7 @@ export const systemOverview = {
  * all of them. Defaults here come from the workspace, which is what the note
  * under People is telling the reader.
  */
-export const systemSettings = {
+const systemSettings = {
   intro: "Details, people and the code repository for this system.",
 
   sections: [
@@ -1477,7 +1509,7 @@ export const systemSettings = {
  * The upcoming list is the point of the panel — it names the documents ahead so
  * nobody has to ask what a lifecycle module will actually produce.
  */
-export const systemFiles = {
+const systemFiles = {
   questionsTotal: 11,
   questionsAnswered: 0,
   createdTotal: 11,
@@ -1525,7 +1557,7 @@ export const systemFiles = {
  * the system's own state rather than written here — only the things that are
  * genuinely fixed about the panel live in this file.
  */
-export const systemChat = {
+const systemChat = {
   /** Offered under the opening message, before anything has been asked. */
   suggestions: [
     "What should I do next?",
@@ -1558,9 +1590,10 @@ export const systemChat = {
  *  - ifSkipped:         frontend only, not in the API: what AIAE does when the
  *                       owner is not sure. Shown in the Context Package.
  */
-export const clarificationQuestions = [
+const clarificationQuestions = [
   {
     id: "q01",
+    answerHint: "Name the authoritative document and any exceptions.",
     topic: "Source of truth",
     question:
       "When the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
@@ -1572,17 +1605,14 @@ export const clarificationQuestions = [
       "IN_Workflows_and_Segments_v3.xlsx",
       "IN_Consent_DND_Contact_Rules.pdf",
     ],
-    answerMode: "single_choice",
-    suggestedAnswers: [
-      "The BRD (v1.0) wins on any conflict",
-      "The Workflows sheet (v3) wins on any conflict",
-      "The Consent rules win on anything about consent and contact",
-    ],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
       "No source is treated as the winner, so AIAE asks you at each conflict instead of resolving it.",
   },
   {
     id: "q02",
+    answerHint: "List the lead sources and systems that hold their data.",
     topic: "Lead sources",
     question: "Where do your leads and their data come from?",
     reason:
@@ -1596,6 +1626,7 @@ export const clarificationQuestions = [
   },
   {
     id: "q03",
+    answerHint: "List permitted channels and relevant consent rules.",
     topic: "Channels",
     question: "Which channels will contact your leads?",
     reason:
@@ -1605,13 +1636,14 @@ export const clarificationQuestions = [
       "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
       "IN_Consent_DND_Contact_Rules.pdf",
     ],
-    answerMode: "multiple_choice",
-    suggestedAnswers: ["Email", "SMS", "WhatsApp", "Outbound voice call"],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
       "Channels are taken from the BRD (Email, SMS, WhatsApp) until confirmed, and each is marked as an assumption.",
   },
   {
     id: "q04",
+    answerHint: "Describe the workflows and segments in scope.",
     topic: "Scope",
     question: "Which workflows or lead segments should this system cover?",
     reason:
@@ -1628,6 +1660,7 @@ export const clarificationQuestions = [
   },
   {
     id: "q05",
+    answerHint: "List the products and any exclusions.",
     topic: "Products",
     question: "Which products are in scope?",
     reason:
@@ -1641,6 +1674,7 @@ export const clarificationQuestions = [
   },
   {
     id: "q06",
+    answerHint: "Name the destination and responsible team.",
     topic: "Handoff",
     question: "Where should qualified leads go?",
     reason: "The destination receives the lead and the advisor summary.",
@@ -1653,6 +1687,7 @@ export const clarificationQuestions = [
   },
   {
     id: "q07",
+    answerHint: "Describe the main business outcome.",
     topic: "Goal",
     question: "What is the main goal of this system?",
     reason: "AIAE traces requirements and monitoring back to this outcome.",
@@ -1665,6 +1700,7 @@ export const clarificationQuestions = [
   },
   {
     id: "q08",
+    answerHint: "List the measures, definitions and targets if known.",
     topic: "Success measures",
     question: "How will success be measured?",
     reason:
@@ -1678,6 +1714,7 @@ export const clarificationQuestions = [
   },
   {
     id: "q09",
+    answerHint: "Identify which documents are approved and which are drafts.",
     topic: "Document status",
     question:
       "Are the 6 uploaded items approved references, working drafts, or a mix?",
@@ -1685,17 +1722,14 @@ export const clarificationQuestions = [
       "Working drafts are never presented as approved policy or approved message wording.",
     required: false,
     sourceReferences: [],
-    answerMode: "single_choice",
-    suggestedAnswers: [
-      "All are approved references",
-      "All are working drafts",
-      "A mix of approved references and working drafts",
-    ],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
       "Every uploaded item is treated as a working draft, never as approved policy or wording.",
   },
   {
     id: "q10",
+    answerHint: "Specify which fields should be considered for mapping.",
     topic: "Data fields",
     question:
       "I found 3 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
@@ -1707,11 +1741,8 @@ export const clarificationQuestions = [
       "IN_Approved_Templates_EN_HI.xlsx",
       "IN_Lead_Intake_Fields.csv",
     ],
-    answerMode: "single_choice",
-    suggestedAnswers: [
-      "Yes, use every column as a candidate field",
-      "No, use only the columns I confirm later",
-    ],
+    answerMode: "free_text",
+    suggestedAnswers: [],
     ifSkipped:
       "Only fields confirmed later are mapped; the first mapping draft will be shorter.",
   },
@@ -1724,7 +1755,7 @@ export const clarificationQuestions = [
  * disagrees with another is shown as a conflict rather than quietly resolved —
  * a decision the owner has not made yet must not look decided.
  */
-export const understanding = {
+const understanding = {
   headline:
     "Built from your accepted sources and clarification answers. Every statement remains linked to its source.",
   /** Left as a count so it can only ever describe the topics actually listed. */
@@ -1877,8 +1908,8 @@ export const understanding = {
 };
 
 /** Choices for recording how an open item will be handled. */
-export const pendingPriorities = ["High", "Medium", "Low"];
-export const pendingTreatments = ["Follow up", "Hold"];
+const pendingPriorities = ["High", "Medium", "Low"];
+const pendingTreatments = ["Follow up", "Hold"];
 
 /**
  * The Context Package — the one document Context ends by producing.
@@ -1887,7 +1918,7 @@ export const pendingTreatments = ["Follow up", "Hold"];
  * what AIAE understood, what it read, the path a lead takes, and what is still
  * assumed rather than sourced.
  */
-export const contextPackage = {
+const contextPackage = {
   version: "Version 1",
   status: "Draft",
   /** The agent's own account of the work, shown while it is happening. */
@@ -2022,7 +2053,7 @@ export const contextPackage = {
 };
 
 /** The gate that ends Context: who signs, and the question they answer. */
-export const contextGate = {
+const contextGate = {
   question: "Understanding and scope basis accepted for BRD generation?",
   signers: [
     { id: "data", role: "Data Owner", note: "Named source owner", personId: "dir-002" },
@@ -2035,7 +2066,7 @@ export const contextGate = {
  * version before the next stage opens; asking for changes revises the stage and
  * both approve the new version.
  */
-export const requirementGate = {
+const requirementGate = {
   code: "G2",
   question: "Are these requirements, and the check for each, agreed?",
   unlocks: "Sources and mapping",
@@ -2053,7 +2084,7 @@ export const requirementGate = {
  * open questions are the rules the approved sources do not settle on their own;
  * answering one folds the chosen rule into the requirement it affects.
  */
-export const requirementDetails = {
+const requirementDetails = {
   version: 1,
   status: "Draft",
   businessOwner: "Priya Sharma",
@@ -2393,7 +2424,7 @@ export const requirementDetails = {
  * Discovered" until someone confirms it, and the stage is not approvable until
  * every one of them has been.
  */
-export const dataSources = {
+const dataSources = {
   sources: [
     {
       id: "src-web",
@@ -2502,7 +2533,7 @@ export const dataSources = {
  * Approval G3 ends sources and mapping. The Data Owner and the Business Owner
  * approve them together, once every field has a home or a recorded reason.
  */
-export const mappingGate = {
+const mappingGate = {
   code: "G3",
   unlocks: "Data flow",
   signers: [
@@ -2512,7 +2543,7 @@ export const mappingGate = {
 };
 
 /** The requirements each target entity serves, so a mapping can be traced to the need behind it. */
-export const mappingRequirements = {
+const mappingRequirements = {
   lead: ["REQ-01"],
   campaign: ["REQ-01"],
   consent: ["REQ-02"],
@@ -2529,7 +2560,7 @@ export const mappingRequirements = {
  * where two sources disagree about the same target. Edges that pass through a
  * conversion rule are drawn in two parts, so the rule sits between them.
  */
-export const fieldMapping = {
+const fieldMapping = {
   nodes: [
     {
       id: "web",
@@ -2911,7 +2942,7 @@ export const fieldMapping = {
  * Approval G4 ends the data flow. The Data Owner and the Technical Owner
  * approve how data moves, once the flow agrees with the approved mapping.
  */
-export const flowGate = {
+const flowGate = {
   code: "G4",
   unlocks: "ER diagram",
   signers: [
@@ -2920,7 +2951,7 @@ export const flowGate = {
   ],
 };
 
-export const dataFlow = {
+const dataFlow = {
   lanes: [
     { id: "src", label: "Sources" },
     { id: "sys", label: "Lead nurturing system" },
@@ -3166,7 +3197,7 @@ export const dataFlow = {
  * cards: a source feeds the step in its column, the step carries on to the next
  * one, and anything it hands off leaves from there.
  */
-export const dataFlowGraph = (() => {
+const dataFlowGraph = (() => {
   const cards = dataFlow.stages.flatMap((stage, index) =>
     stage.cards.map((card) => ({ ...card, stage: stage.id, number: index + 1 })),
   );
@@ -3213,7 +3244,7 @@ export const dataFlowGraph = (() => {
  * approve the data structure once it agrees with the approved flow and
  * Compliance has confirmed the protection items.
  */
-export const modelGate = {
+const modelGate = {
   code: "G5",
   unlocks: "Test cases",
   /** Who confirms the protection items. */
@@ -3224,7 +3255,7 @@ export const modelGate = {
   ],
 };
 
-export const dataModel = {
+const dataModel = {
   entities: [
     {
       id: "lead",
@@ -3425,7 +3456,7 @@ export const dataModel = {
  * and what AIAE does inside it. Each is a set of tiers with the components that
  * live in them and what passes between them.
  */
-export const architecture = {
+const architecture = {
   version: "v1",
   region: "India instance",
   decisions: 5,
@@ -4035,7 +4066,7 @@ export const architecture = {
  * requirements it carries, the data it touches, and the controls it holds
  * itself to. Anything still open is listed with the part.
  */
-export const componentDetail = {
+const componentDetail = {
   reqTitles: {
     "REQ-01": "Capture leads without duplicates",
     "REQ-02": "Check consent before every message",
@@ -4324,7 +4355,7 @@ export const componentDetail = {
  * actually see, grouped by who uses it. Each carries the path it lives at, so
  * the version can be opened as a whole or one screen at a time.
  */
-export const prototypeScreens = {
+const prototypeScreens = {
   version: "V1",
   groups: [
     { id: "customer", label: "Customer" },
@@ -4433,7 +4464,7 @@ export const prototypeScreens = {
  * — every task carries the requirements it answers and the scenarios that cover
  * it, which is what makes the pair reviewable side by side.
  */
-export const buildPlan = {
+const buildPlan = {
   version: 1,
   estimateDays: 6,
 
@@ -4744,7 +4775,7 @@ export const buildPlan = {
  * proves. The cases for each scenario are the seven types in
  * `testCasesScreen.caseTypes`, so Plan, Requirements and Test read one set.
  */
-export const testScenarios = {
+const testScenarios = {
   version: 1,
   scenarios: [
     {
@@ -4936,7 +4967,7 @@ export const testScenarios = {
  * one line in the technical log, so the reviewer can see what was done and in
  * what order.
  */
-export const codingRun = {
+const codingRun = {
   id: "#1",
   branch: "aiae/india-lead-nurturing-system",
   filesChanged: 8,
@@ -4980,7 +5011,7 @@ export const codingRun = {
  * diff it the way a repository would: a new file has nothing before it, an
  * edited file has both sides.
  */
-export const codeReview = {
+const codeReview = {
   repo: "pnbmetlife-aiae/aiae-india-lead-nurturing-system",
   branch: "aiae/india-lead-nurturing-system",
   build: "#1",
@@ -5215,7 +5246,7 @@ def test_fourth_follow_up_never_sent(lead_with_three):
  * It is created isolated from production, which is the whole point of it.
  * The steps below are what the environment agent does to set up the complete dev environment.
  */
-export const sandboxBuild = {
+const sandboxBuild = {
   banner: {
     title: "Synthetic data only",
     body: "This loads the synthetic dataset accepted in the Data stage. Only made-up records are used and production access is blocked.",
@@ -5268,7 +5299,7 @@ export const sandboxBuild = {
  * is read from a real system; it is designed once, versioned and signed off,
  * and the build only loads it.
  */
-export const syntheticData = {
+const syntheticData = {
   version: "v1",
   banner: {
     title: "Synthetic data only",
@@ -5330,7 +5361,7 @@ export const syntheticData = {
  * from a production system, and they exist so the approved test scenarios have
  * something to run against.
  */
-export const sampleDataRun = {
+const sampleDataRun = {
   banner: {
     title: "Synthetic data only",
     body: "Only generated synthetic data is used and production access is blocked. No production systems or production records are accessed.",
@@ -5375,7 +5406,7 @@ export const sampleDataRun = {
  * Every scenario carries the result the development environment observed and the count that
  * backs it, so the numbers on screen are never invented by the view.
  */
-export const testingRun = {
+const testingRun = {
   versionLabel: "Version 1 · Build #1",
   leads: 400,
   datasetLabel: "synthetic India leads",
@@ -5630,7 +5661,7 @@ export const testingRun = {
  * the live URL, and the seed state the run starts in (four scenarios passed,
  * one untouched, one failed with tester feedback).
  */
-export const userTesting = {
+const userTesting = {
   version: 1,
   protoVersion: 1,
   liveUrl: "https://uat-leadnurture.metlife.in/systems/sys-001",
@@ -5807,7 +5838,7 @@ export const userTesting = {
  * MetLife. It never merges, never writes to main, never runs MetLife's SIT, QA
  * or UAT, and never claims final acceptance.
  */
-export const candidateHandoff = {
+const candidateHandoff = {
   readiness: [
     { id: "demo", label: "Demonstration cleared the candidate to package" },
     { id: "commit", label: "Exact development commit verified" },
@@ -5844,7 +5875,7 @@ export const candidateHandoff = {
  * reads for analysis. Sampled evidence only until a monitoring service is
  * connected — nothing is written back to any source.
  */
-export const monitoringConnections = {
+const monitoringConnections = {
   environment: {
     environment: "production",
     region: "India",
@@ -6016,7 +6047,7 @@ export const monitoringConnections = {
  * hero funnel, headline measures per time range and the AIAE suggestions that
  * are waiting for a decision. Sample evidence only.
  */
-export const monitoringOverview = {
+const monitoringOverview = {
   trafficNote: "POC: only leads with valid consent for a channel are contacted.",
   healthTitle: "Running normally",
   healthBody:
@@ -6229,7 +6260,7 @@ export const monitoringOverview = {
  * {v} {base} {existing} {total} {newFrom} {newTo} {leads} {env} and the role
  * names {businessOwner} {compliance} {deploymentOwner} {uatTech} {uatBiz}.
  */
-export const changeDefs = [
+const changeDefs = [
   {
     recId: "REC-IN-01",
     kind: "business",
@@ -6426,7 +6457,7 @@ export const changeDefs = [
 ];
 
 /** Builds a definition for a change started from free text rather than a suggestion. */
-export const manualChangeDef = (summary) => {
+const manualChangeDef = (summary) => {
   const title = String(summary || "Update this system").trim();
   const lower = title.charAt(0).toLowerCase() + title.slice(1);
 
@@ -6581,7 +6612,7 @@ export const manualChangeDef = (summary) => {
 };
 
 /** Change progress weights, matching the reference: Scope 25 · Build & test 35 · User check 25 · Release 15. */
-export const CHANGE_PROGRESS_WEIGHTS = {
+const CHANGE_PROGRESS_WEIGHTS = {
   scope: 25,
   buildTest: 35,
   userCheck: 25,
@@ -6609,7 +6640,7 @@ const dayLabels = (count) => {
   return labels;
 };
 
-export const monitoringHealth = {
+const monitoringHealth = {
   pipeline: [
     {
       id: "select",
@@ -6759,7 +6790,7 @@ export const monitoringHealth = {
 // API-shaped records here so the UI can later switch to real endpoints
 // without rewriting the component layout.
 
-export const boardMembers = [
+const boardMembers = [
   { id: "m1", name: "Priya Sharma", initials: "PS", color: "#dbeafe", ink: "#1e40af", role: "Business Owner" },
   { id: "m2", name: "Arjun Mehta", initials: "AM", color: "#ffedd5", ink: "#9a3412", role: "Customer Data Lead" },
   { id: "m3", name: "Neha Iyer", initials: "NI", color: "#f3e8ff", ink: "#6b21a8", role: "Solution Architect" },
@@ -6769,7 +6800,7 @@ export const boardMembers = [
   { id: "m7", name: "Sanjay Kulkarni", initials: "SK", color: "#fee2e2", ink: "#991b1b", role: "Compliance Officer" },
 ];
 
-export const boardLabels = {
+const boardLabels = {
   Feature: { tone: "info" },
   Integration: { tone: "warning" },
   Consent: { tone: "ai" },
@@ -6779,9 +6810,9 @@ export const boardLabels = {
 };
 
 /** The work-item types the project's process defines (Agile here). */
-export const workItemTypes = ["Task", "Bug", "User Story", "Feature", "Epic"];
+const workItemTypes = ["Task", "Bug", "User Story", "Feature", "Epic"];
 
-export const workItemTypeTone = {
+const workItemTypeTone = {
   Task: "neutral",
   Bug: "danger",
   "User Story": "info",
@@ -6790,7 +6821,7 @@ export const workItemTypeTone = {
   Enabler: "warning",
 };
 
-export const boardColumns = [
+const boardColumns = [
   { id: "todo", title: "To do", dot: "bg-n-400" },
   { id: "progress", title: "In progress", dot: "bg-blue-600" },
   { id: "review", title: "In review", dot: "bg-ai-500" },
@@ -6798,7 +6829,7 @@ export const boardColumns = [
 ];
 
 /** The single board: one system, one project. */
-export const boardProject = {
+const boardProject = {
   id: "india-lead-nurturing",
   key: "LNS",
   name: "India Lead Nurturing System",
@@ -6813,7 +6844,7 @@ export const boardProject = {
 /** Every workspace project has a board — one project per system. The India
     system owns the mock project as-is; for any other system, the name and key
     follow the system until boards arrive from the API. */
-export const boardProjectFor = (system) => {
+const boardProjectFor = (system) => {
   if (system.name === boardProject.name) return boardProject;
 
   const initials = system.name
@@ -6836,7 +6867,7 @@ export const boardProjectFor = (system) => {
 /** Work items AIAE generates, grouped by the lifecycle stage that produced
     them. `activeStatus` is the status while the stage is still running; once
     the stage finishes, every one of its items is Done. */
-export const aiWorkItemsByModuleId = {
+const aiWorkItemsByModuleId = {
   context: [
     { key: "LNS-101", title: "Summarise the India BRD into the system brief", description: "Distil goals, journeys and scope from the India BRD so every later stage reads the same brief.", priority: "Normal", assigneeId: "m1", labels: ["Feature"], due: "Nov 2", dueISO: "2026-11-02", activeStatus: "In progress" },
     { key: "LNS-102", title: "Draft clarification questions for consent gaps", description: "Ask about the SMS STOP reply scope and the channel-wide opt-out before requirements begin.", priority: "High", assigneeId: "m1", labels: ["Consent"], due: "Nov 3", dueISO: "2026-11-03", activeStatus: "In progress" },
@@ -6923,19 +6954,19 @@ const workItemComments = {
 };
 
 /** Where a work item links on the Azure DevOps org. */
-export const workItemUrl = (key, baseUrl = "https://dev.azure.com/metlife-india/Lead%20Nurturing") =>
+const workItemUrl = (key, baseUrl = "https://dev.azure.com/metlife-india/Lead%20Nurturing") =>
   `${baseUrl}/_workitems/edit/${String(key).split("-").pop()}`;
 
 /** The project's iterations. Sprint 6 is running; its planning data carries
     the capacity board. Sprint 7 holds the planned backlog items. */
-export const boardSprints = [
+const boardSprints = [
   { id: "sprint-5", name: "Sprint 5", startISO: "2026-10-12", endISO: "2026-10-25", state: "closed" },
   { id: "sprint-6", name: "Sprint 6", startISO: "2026-10-26", endISO: "2026-11-08", state: "current" },
   { id: "sprint-7", name: "Sprint 7", startISO: "2026-11-09", endISO: "2026-11-22", state: "future" },
 ];
 
 /** Per-member capacity for sprint planning, in working days of the sprint. */
-export const boardCapacity = {
+const boardCapacity = {
   "sprint-6": [
     { memberId: "m1", capacity: 7, daysOff: 3 },
     { memberId: "m2", capacity: 9, daysOff: 1 },
@@ -6997,7 +7028,7 @@ const featureNode = (id, key, title) => ({
   children: [...leavesForFeature(id), ...featureLeaves[id]],
 });
 
-export const boardBacklog = [
+const boardBacklog = [
   {
     id: "epic-lns-v1",
     key: "LNS-1",
@@ -7013,7 +7044,7 @@ export const boardBacklog = [
 ];
 
 /** Mock estimate for time and budget planning display. */
-export const timeAndBudgetEstimate = {
+const timeAndBudgetEstimate = {
   currency: "INR",
   status: "pending",
   tasks: [
@@ -7056,7 +7087,7 @@ export const timeAndBudgetEstimate = {
 /** The AIAE work items the given lifecycle progress has produced. A stage
     that has started puts its items on the board; a finished stage marks them
     all Done; a stage not yet reached stays off the board entirely. */
-export const aiTasksFor = (progressById = {}) => {
+const aiTasksFor = (progressById = {}) => {
   const tasks = [];
   for (const [moduleId, items] of Object.entries(aiWorkItemsByModuleId)) {
     const percent = progressById[moduleId] ?? 0;
@@ -7092,7 +7123,7 @@ export const aiTasksFor = (progressById = {}) => {
  * preview waits on. Ticket, owner, scope, target date, escalation, evidence,
  * verification and expiry start empty — MetLife fills them in.
  */
-export const enablerNeeded = {
+const enablerNeeded = {
   metlife: "MetLife onboarding",
   design: "Stage 04 · Design",
   build: "Stage 06 · Build",
@@ -7106,7 +7137,7 @@ const enabler = (row) => ({
   source: "intake", ...row,
 });
 
-export const enablerRecords = [
+const enablerRecords = [
   enabler({ id: "EN-01", action: "01", title: "EAI code", category: "Registration", group: "Governance", needed: "metlife", team: "Enterprise Application Inventory",
     summary: "Register the application in the Enterprise Application Inventory.",
     message: "Please raise the EAI registration for this use case and share the EAI code once it is issued." }),
@@ -7152,7 +7183,7 @@ export const enablerRecords = [
  * The support material Stage 04 prepares for MetLife's registration and review.
  * AIAE prepares it; it is never approved here.
  */
-export const governancePack = [
+const governancePack = [
   { id: "pega", title: "PEGA AI Lifecycle entry", detail: "Use case summary, owners and lifecycle stage for registration." },
   { id: "ruai", title: "RUAI questionnaire material", detail: "Answers drawn from the architecture's AI limits and guardrails." },
   { id: "pra", title: "PRA material", detail: "Personal data handled, purpose and retention, from the data design." },
@@ -7160,7 +7191,7 @@ export const governancePack = [
 ];
 
 /** What Stage 04 adds once the architecture is approved: the exact needs. */
-export const enablerStage04Needs = [
+const enablerStage04Needs = [
   enabler({ id: "EN-S1", title: "Model access", category: "Model", group: "Infrastructure", needed: "build", source: "stage04",
     team: "MetIQ onboarding team", summary: "The exact model endpoints and deployments the architecture calls.",
     message: "Please provision access to the models named in the approved architecture, with the limits it states." }),
@@ -7184,7 +7215,7 @@ export const enablerStage04Needs = [
  * Demonstration and Handoff all point at. Its commit is the identity every
  * piece of evidence is tied to.
  */
-export const candidate = {
+const candidate = {
   version: "v1.0.0-dev.1",
   commit: "e41c9ab7",
   branch: "development",
@@ -7223,7 +7254,7 @@ export const candidate = {
  * reads a repository, runs a check, or saves an approval; a backend will own
  * those records when it is connected.
  */
-export const buildCandidateWorkspace = {
+const buildCandidateWorkspace = {
   version: 1,
   planVersion: buildPlan.version,
   branch: candidate.branch,
@@ -7357,7 +7388,7 @@ export const buildCandidateWorkspace = {
  * E2E checklist v3 action numbers. AIAE records what MetLife reports; it never
  * approves any of it. Evidence lives in MetLife's systems.
  */
-export const metlifeValidation = {
+const metlifeValidation = {
   banner: "MetLife-owned. AIAE records what MetLife reports here and never approves it. Evidence stays in MetLife's systems.",
   /** M1 actions 06 and 07; 01–05 are read from Enabler readiness. */
   m1: [
@@ -7397,7 +7428,7 @@ export const metlifeValidation = {
 };
 
 /** Task pipeline: one row per coding task, each on its own branch. */
-export const pipelineTasks = [
+const pipelineTasks = [
   ["T-03", "Lead capture from web and campaign forms", "aiae/in-lead-nurturing/t-03", "Lead management"],
   ["T-04", "Duplicate check by phone, e164 or email", "aiae/in-lead-nurturing/t-04", "Lead management"],
   ["T-05", "Consent, opt-out and do-not-contact check", "aiae/in-lead-nurturing/t-05", "Compliance"],
@@ -7422,13 +7453,13 @@ export const pipelineTasks = [
 }));
 
 /** The checks every task passes before it merges, and those run after the merge. */
-export const pipelineChecks = {
+const pipelineChecks = {
   pr: ["Checkout", "Secret scan", "Dependency scan", "Tests", "Build", "SonarQube", "Veracode SAST", "Auto-merge"],
   ci: ["JFrog dependencies", "Tests", "Build", "SonarQube", "Veracode Sandbox", "Docker/BuildKit", "Container scan (CSA)", "Container registry (ACR)"],
 };
 
 /** Stage 08: the demonstration. Feedback is classified and routed by impact. */
-export const demonstration = {
+const demonstration = {
   scenarios: [
     { id: "d1", title: "A new web lead is captured once", req: "REQ-01" },
     { id: "d2", title: "A lead who opted out of SMS gets no SMS", req: "REQ-02" },
@@ -7453,7 +7484,7 @@ export const demonstration = {
 
 /** The repository baseline: the check between Context and Requirements. A repository
     that is connected is not yet verified — named people confirm it first. */
-export const repositoryBaseline = {
+const repositoryBaseline = {
   title: "Repository baseline",
   banner: {
     title: "Record the baseline as not applicable",
@@ -7502,7 +7533,7 @@ export const repositoryBaseline = {
  * the scenario, so a scenario's seven cases all say something about that
  * scenario rather than repeating one generic line.
  */
-export const scenarioCases = {
+const scenarioCases = {
   "SC-01": {
     negative: ["Form with no phone and no email", "Submit the website form with both phone and email empty.", "The submission is rejected with a reason and no lead record is created."],
     boundary: ["Phone with exactly 10 digits", "Submit a form whose phone has exactly 10 digits after +91.", "The number is accepted and stored in E.164 form (+91…)."],
@@ -7653,7 +7684,7 @@ export const scenarioCases = {
  * Cases that rest on a field Field mapping has held, left out or not decided,
  * keyed by case id. Such a case stays in the specification but is marked.
  */
-export const caseDependencies = {
+const caseDependencies = {
   "TC-SC-18-P": ["consent.whatsapp_template_consent"],
   "TC-SC-18-C": ["consent.whatsapp_template_consent"],
   "TC-SC-13-B": ["messaging.reply_keyword"],
@@ -7663,7 +7694,7 @@ export const caseDependencies = {
  * Approval G6 locks the expected results. The QA Lead owns them and the
  * Business Owner confirms the outcomes; both approve the same version.
  */
-export const qaGate = {
+const qaGate = {
   code: "G6",
   unlocks: "Synthetic data",
   signers: [
@@ -7672,11 +7703,11 @@ export const qaGate = {
   ],
 };
 
-export const CASES_PER_SCENARIO = 7; // equals testCasesScreen.caseTypes.length
+const CASES_PER_SCENARIO = 7; // equals testCasesScreen.caseTypes.length
 
 /** Test and UAT cases (Requirements stage 02a): drafted with the requirements, approved
     and locked by the QA Lead. Every scenario gets one case of each type below. */
-export const testCasesScreen = {
+const testCasesScreen = {
   title: "POC Test Specification",
   approver: { name: "Rohan Gupta", role: "MetLife QA Lead" },
   version: 1,
@@ -7778,3 +7809,1222 @@ export const testCasesScreen = {
     roleLabels: { business: "Business UAT approver", technical: "Technical UAT approver" },
   },
 };
+
+  return {
+    workspace,
+    systems,
+    summaryStats,
+    currentUser,
+    gettingStarted,
+    glossarySections,
+    keyboardShortcuts,
+    shortcutsNote,
+    systemFilters,
+    directoryUsers,
+    workspaceRoles,
+    accessGroups,
+    workspacePeople,
+    approverDecisions,
+    repositoryConnection,
+    regionDetails,
+    dataResidency,
+    keyDates,
+    outOfScope,
+    documentGroups,
+    referenceDocuments,
+    documentRules,
+    referenceIntake,
+    systemApproverRoles,
+    systemReviewStages,
+    stageApproverNote,
+    approverNote,
+    newSystemRepository,
+    requirements,
+    searchScopeNote,
+    systemOverview,
+    systemSettings,
+    systemFiles,
+    systemChat,
+    clarificationQuestions,
+    understanding,
+    pendingPriorities,
+    pendingTreatments,
+    contextPackage,
+    contextGate,
+    requirementGate,
+    requirementDetails,
+    dataSources,
+    mappingGate,
+    mappingRequirements,
+    fieldMapping,
+    flowGate,
+    dataFlow,
+    dataFlowGraph,
+    modelGate,
+    dataModel,
+    architecture,
+    componentDetail,
+    prototypeScreens,
+    buildPlan,
+    testScenarios,
+    codingRun,
+    codeReview,
+    sandboxBuild,
+    syntheticData,
+    sampleDataRun,
+    testingRun,
+    userTesting,
+    candidateHandoff,
+    monitoringConnections,
+    monitoringOverview,
+    changeDefs,
+    manualChangeDef,
+    CHANGE_PROGRESS_WEIGHTS,
+    monitoringHealth,
+    boardMembers,
+    boardLabels,
+    workItemTypes,
+    workItemTypeTone,
+    boardColumns,
+    boardProject,
+    boardProjectFor,
+    aiWorkItemsByModuleId,
+    workItemUrl,
+    boardSprints,
+    boardCapacity,
+    boardBacklog,
+    timeAndBudgetEstimate,
+    aiTasksFor,
+    enablerNeeded,
+    enablerRecords,
+    governancePack,
+    enablerStage04Needs,
+    candidate,
+    buildCandidateWorkspace,
+    metlifeValidation,
+    pipelineTasks,
+    pipelineChecks,
+    demonstration,
+    repositoryBaseline,
+    scenarioCases,
+    caseDependencies,
+    qaGate,
+    CASES_PER_SCENARIO,
+    testCasesScreen,
+  };
+})();
+
+const JP_ID = "jp-newsletter";
+const IN_ID = "sys-001";
+
+const registrySystems = [
+  {
+    id: JP_ID,
+    name: "Japan Lead Management System",
+    release: "POC",
+    summary:
+      "Routes newsletter and quote sign-ups into email journeys, emails only people who opted in, and hands engaged leads to advisors. Proof of concept on sample data.",
+    health: "Healthy",
+    stage: "POC",
+    currentModule: "context",
+    contextPercent: 0,
+    fileCount: 6,
+    owner: "Digital Sales",
+    journeys: ["Newsletter subscriber", "Consultation request"],
+    channels: ["Email"],
+    pendingApprovals: 0,
+    handoffs: 96,
+    handoffWindow: "30 days",
+    trend: [12, 18, 16, 24, 21, 30, 28, 38, 35, 46, 43, 52],
+    note: "Synced 2 hours ago",
+    marketCode: "JP",
+    marketName: "Japan",
+    workspaceId: "ws-jp-digital-sales",
+    locale: "ja-JP",
+    timeZone: "Asia/Tokyo",
+    timeZoneLabel: "JST",
+  },
+  {
+    ...india.systems[0],
+    marketCode: "IN",
+    marketName: "India",
+    workspaceId: "ws-in-digital-marketing",
+    locale: "en-IN",
+    timeZone: "Asia/Kolkata",
+    timeZoneLabel: "IST",
+  },
+];
+
+/** Deep-copy while turning India wording into the Japan example's wording. */
+function japanize(value) {
+  if (typeof value === "string") return japanizeString(value);
+  if (Array.isArray(value)) return value.map(japanize);
+  if (value && typeof value === "object") {
+    if (value instanceof Date) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, japanize(item)]),
+    );
+  }
+  return value;
+}
+
+const INDIA_NAMES = [
+  "Priya Sharma", "Arjun Mehta", "Neha Iyer", "Rohan Gupta", "Kavya Reddy",
+  "Vikram Singh", "Ananya Das", "Sanjay Kulkarni", "Meera Joshi", "Rahul Thakur",
+  "Aditi Nair", "Suresh Pillai", "Nisha Bhandari", "Imtiaz Khan", "Deepak Rao",
+  "Pooja Menon", "Rajesh Pillai", "Anjali Verma", "Sameer Gupta", "Kiran Patel",
+  "Riya Chatterjee", "Manish Agarwal", "Sneha Kulkarni", "Arjun Desai", "Farhan Ali",
+  "Divya Rao", "Nikhil Verma", "Priyanka Sen", "Rohan Malhotra", "Tanvi Shah",
+];
+
+const JAPAN_NAMES = [
+  "Aiko Tanaka", "Kenji Sato", "Yuki Mori", "Haruto Ito", "Daichi Suzuki",
+  "Mei Kobayashi", "Ren Takahashi", "Sora Watanabe", "Hana Ogawa", "Emi Nakamura",
+  "Yui Sato", "Ken Tanaka", "Misaki Suzuki", "Hina Takahashi", "Daisuke Watanabe",
+  "Akira Ito", "Yu Kobayashi", "Megumi Yamamoto", "Sakura Kato", "Sota Yamada",
+  "Aoi Nishimura", "Riku Hashimoto", "Hana Fujimoto", "Ren Matsumoto", "Emi Chiba",
+  "Yuto Ikeda", "Nana Saito", "Kaito Okada", "Mio Hasegawa", "Haru Nakamura",
+];
+
+/* Longest first so a phrase is replaced once, as a whole. */
+const REPLACEMENTS = [
+  ["PNB MetLife India Insurance Company Limited", "MetLife Japan"],
+  ["India Lead Nurturing System", "Japan Lead Management System"],
+  ["India AIAE instance (PNB MetLife)", "Japan AIAE instance"],
+  ["India telemarketing preferences (TRAI TCCCPR / DND)", "Japan rules for marketing email (opt-in)"],
+  ["India data protection rules (PDDP Act 2023)", "Japan privacy rules (APPI)"],
+  ["aiae-india-lead-nurturing-shared", "aiae-japan-lead-management-shared"],
+  ["aiae-india-lead-nurturing-system", "aiae-japan-lead-management-system"],
+  ["Reusing Japan content, data or rules", "Reusing India content, data or rules"],
+  ["Go live (pilot)", "Hand over the Japan POC"],
+  ["Business UAT sheet", "Business UAT sheet"],
+  ["India pilot environment", "Japan POC environment · sample traffic"],
+  ["per-channel consent and opt-outs", "email opt-in (OPT_IN)"],
+  ["per-channel consent", "email opt-in (OPT_IN)"],
+  ["SMS STOP reply scope", "OPT_IN withdrawal scope"],
+  ["do-not-contact list", "opt-in withdrawal list"],
+  ["Do-not-contact list", "Opt-in withdrawal list"],
+  ["do-not-contact", "opt-in withdrawal"],
+  ["Do-not-contact", "Opt-in withdrawal"],
+  ["WhatsApp messages waiting for an approved template", "Japanese emails waiting for compliance review"],
+  ["WhatsApp templates", "approved Japanese email templates"],
+  ["English or Hindi", "Japanese or English"],
+  ["English, Hindi", "Japanese, English"],
+  ["English revival messages", "Japanese revival messages"],
+  ["Head of Digital Marketing", "Digital Sales Manager, Japan"],
+  ["Customer Data Lead", "Customer Data Manager"],
+  ["QA and Security Lead", "QA Lead, Digital Sales"],
+  ["CRM Platform Lead", "Platform Operations Lead"],
+  ["Growth Analyst", "Digital Sales Analyst"],
+  ["Pune", "Tokyo"],
+  ["Central India", "Japan"],
+  ["PNB MetLife", "MetLife Japan"],
+  ["pnbmetlife-aiae", "metlife-jp-aiae"],
+  ["metlife-india", "metlife-japan"],
+  ["metlife.in", "newsletter.metlife-japan.example"],
+  ["DPDP Act 2023", "APPI"],
+  ["TRAI TCCCPR / DND", "Japan email opt-in rules"],
+  ["Aadhaar", "customer reference number"],
+  ["PAN card", "identity document"],
+  ["IRDAI", "Japan regulator"],
+  ["PMLI", "MetLife Japan"],
+  ["印度", "日本"],
+  ["India Lead Nurturing", "Japan Lead Management"],
+  ["Lead Nurturing", "Lead Management"],
+  ["WhatsApp", "LINE"],
+  ["whatsapp", "line"],
+  ["Hindi", "Japanese"],
+  ["Tamil", "Japanese"],
+  ["Indian", "Japanese"],
+  ["India", "Japan"],
+  ["Asia/Kolkata", "Asia/Tokyo"],
+  ["en-IN", "ja-JP"],
+  ["IST", "JST"],
+  ["INR", "JPY"],
+  ["₹", "¥"],
+  ["Young professional", "Newsletter subscriber"],
+  ["young professional", "newsletter subscriber"],
+  ["Senior customer", "Consultation request"],
+  ["senior customer", "consultation request"],
+  ["Dormant revival", "Seminar applicant"],
+  ["dormant revival", "seminar applicant"],
+  ["Active buyer", "Consultation request"],
+  ["active buyer", "consultation request"],
+  ["J1 Intake", "Newsletter subscriber"],
+  ["J2 Nurture", "Brochure requester"],
+  ["J3 Revival", "Seminar applicant"],
+  ["J4 Escalation", "Consultation request"],
+  ["consent_active", "OPT_IN"],
+  ["phone_e164", "QUOTE_NO / MAIL_ID"],
+  ["Pilot", "POC"],
+  ["pilot", "POC"],
+  ...INDIA_NAMES.map((name, i) => [name, JAPAN_NAMES[i]]),
+].sort((a, b) => b[0].length - a[0].length);
+
+function japanizeString(text) {
+  return REPLACEMENTS.reduce(
+    (value, [from, to]) => value.split(from).join(to),
+    text,
+  );
+}
+
+const JP_PEOPLE = [
+  { name: "Aiko Tanaka", initials: "AT", title: "Digital Sales Manager, Japan", roles: ["Requester", "Business Owner", "Design Reviewer", "AIAE Technical Reviewer"], accessGroup: "owners" },
+  { name: "Kenji Sato", initials: "KS", title: "Customer Data Manager", roles: ["Data Owner"], accessGroup: "approvers" },
+  { name: "Yuki Mori", initials: "YM", title: "Solution Architect", roles: ["Design Reviewer", "Technical Lead"], accessGroup: "approvers" },
+  { name: "Haruto Ito", initials: "HI", title: "Information Security Lead", roles: ["Security Owner", "MetLife QA Lead"], accessGroup: "testers" },
+  { name: "Daichi Suzuki", initials: "DS", title: "QA Lead, Digital Sales", roles: ["MetLife QA Lead"], accessGroup: "testers" },
+  { name: "Mei Kobayashi", initials: "MK", title: "Campaign Manager", roles: ["Business UAT Approver"], accessGroup: "testers" },
+  { name: "Ren Takahashi", initials: "RT", title: "Release Manager", roles: ["Release"], accessGroup: "release" },
+  { name: "Sora Watanabe", initials: "SW", title: "Platform Operations Lead", roles: ["MetLife IT / Platform Owner"], accessGroup: "operations" },
+  { name: "Hana Ogawa", initials: "HO", title: "Finance Business Partner", roles: ["Budget Owner"], accessGroup: "finance" },
+  { name: "Emi Nakamura", initials: "EN", title: "Compliance Officer · Governance", roles: ["Compliance"], accessGroup: "compliance" },
+  { name: "Ishaan Verma", initials: "IV", title: "AIAE Platform Administrator", roles: ["Viewer"], accessGroup: "viewers" },
+  ...JAPAN_NAMES.slice(10).map((name, i) => ({
+    name,
+    initials: name.split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase(),
+    title: i === 2 ? "Customer journey specialist" : "Digital Sales team",
+    roles: ["Viewer"],
+    accessGroup: "viewers",
+  })),
+];
+
+const jpDirectoryUsers = JP_PEOPLE.map((person, i) => ({
+  id: `dir-${String(i + 1).padStart(3, "0")}`,
+  initials: person.initials,
+  name: person.name,
+  title: person.title,
+}));
+
+const jpWorkspacePeople = JP_PEOPLE.map((person, i) => ({
+  id: `per-${String(i + 1).padStart(3, "0")}`,
+  directoryId: `dir-${String(i + 1).padStart(3, "0")}`,
+  initials: person.initials,
+  name: person.name,
+  title: person.title,
+  roles: person.roles,
+  accessGroup: person.accessGroup,
+  ...(i === 0 ? { isCurrentUser: true } : {}),
+}));
+
+function summaryStatsFor(items, locale) {
+  return [
+    {
+      label: "In progress",
+      value: items.filter((s) => !["POC", "Live"].includes(s.stage)).length,
+      foot: "Design, build and review",
+    },
+    {
+      label: "With outcome data",
+      value: items.filter((s) => Number.isFinite(s.handoffs) && s.trend?.length > 0).length,
+      foot: "Sample data",
+    },
+    {
+      label: "Waiting for you",
+      value: items.reduce((n, s) => n + s.pendingApprovals, 0),
+      foot: items.some((s) => s.pendingApprovals > 0) ? "Approvals pending" : "Nothing to approve",
+    },
+    {
+      label: "Advisor handoffs",
+      value: items.reduce((n, s) => n + s.handoffs, 0).toLocaleString(locale),
+      foot: "Sample data",
+    },
+  ];
+}
+
+function makeJapanData() {
+  const transformed = Object.fromEntries(
+    Object.entries(india).map(([key, value]) => {
+      if (typeof value === "function") {
+        if (key === "summaryStats") {
+          return [key, (items = registrySystems) => summaryStatsFor(items, "ja-JP")];
+        }
+        if (key === "workItemUrl") {
+          return [
+            key,
+            (workItemKey, baseUrl = "https://dev.azure.com/metlife-japan/Lead%20Management") =>
+              india.workItemUrl(workItemKey, baseUrl),
+          ];
+        }
+        return [key, (...args) => japanize(value(...args))];
+      }
+      return [key, japanize(value)];
+    }),
+  );
+
+  const glossarySections = transformed.glossarySections.map((section) => ({
+    ...section,
+    terms: section.terms.map(([term, description]) => [
+      term,
+      term === "Region / instance"
+        ? "Japan or India. Each has its own separate copy of AIAE, so data, rules and approvals never cross."
+        : description,
+    ]),
+  }));
+
+  return {
+    ...transformed,
+    clarificationQuestions: [
+  {
+    "id": "jp-cq-01",
+    "question": "Which digital channels do you use to acquire leads today?",
+    "reason": "Identify the entry points used in your current process.",
+    "answerHint": "For example: organic, paid, agent-led, direct online purchase, or existing-customer enquiries through an app or portal.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+      "IN_Workflows_and_Segments_v3.xlsx",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-02",
+    "question": "How does your process differ for existing customers compared with new prospects?",
+    "reason": "Confirm where existing customers follow a different route.",
+    "answerHint": "Describe the stages that differ and the journeys you run, such as renewal, retention, cross-sell or reactivation.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "IN_Workflows_and_Segments_v3.xlsx",
+      "IN_Discovery_Workshop_Notes_2026-09.docx",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-03",
+    "question": "Which contact channels are permitted, and what consent and contact limits apply?",
+    "reason": "Confirm the rules for contacting leads and customers.",
+    "answerHint": "List allowed channels, where consent is recorded, and any opt-out, do-not-call, contact-hour or frequency rules.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "IN_Consent_DND_Contact_Rules.pdf",
+      "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-04",
+    "question": "Which systems hold lead, customer, policy, servicing and interaction data, and are they connected?",
+    "reason": "Identify where the business information is held and how it is shared.",
+    "answerHint": "Name the systems and connections used today. Note any gaps in linking the lead source to a policy sold.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "IN_Discovery_Workshop_Notes_2026-09.docx",
+      "IN_Lead_Intake_Fields.csv",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-05",
+    "question": "Where is AI or automation used today, and which decisions need human approval?",
+    "reason": "Separate current automation from the human controls your market requires.",
+    "answerHint": "Describe current automation and required reviews for advice, acceptance, communications, scoring, routing or rule changes.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "IN_Discovery_Workshop_Notes_2026-09.docx",
+      "IN_Consent_DND_Contact_Rules.pdf",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-06",
+    "question": "Which lead-management measures do you track today, and how do you define them?",
+    "reason": "Confirm the measures already used to assess the process.",
+    "answerHint": "For example: response time, lead-to-policy conversion, cost per policy sold, re-engagement or customer satisfaction.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-07",
+    "question": "How do you decide which leads are ready to be passed on to an advisor?",
+    "reason": "Describe the information, checks or customer actions used to confirm readiness.",
+    "answerHint": "Include the criteria used today and who confirms that a lead is ready.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "IN_Workflows_and_Segments_v3.xlsx",
+      "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-08",
+    "question": "How are leads assigned to advisors, and who owns the follow-up?",
+    "reason": "Describe the allocation rules, response expectations and what happens when an advisor is unavailable.",
+    "answerHint": "Include who receives the lead, who follows up and how reassignment is handled.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "IN_Workflows_and_Segments_v3.xlsx",
+      "IN_Discovery_Workshop_Notes_2026-09.docx",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-09",
+    "question": "What happens when a lead does not respond or is not ready to proceed?",
+    "reason": "Describe your follow-up process, when contact stops and when a lead may be contacted again.",
+    "answerHint": "Include how you pause, close or restart follow-up in the current process.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "IN_Workflows_and_Segments_v3.xlsx",
+      "IN_Consent_DND_Contact_Rules.pdf",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-10",
+    "question": "How do you identify and handle duplicate lead records?",
+    "reason": "Describe how repeat enquiries are matched and what happens when information differs between records.",
+    "answerHint": "Include the identifiers used and who resolves uncertain or conflicting matches.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "IN_Lead_Intake_Fields.csv",
+      "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-11",
+    "question": "How are application and policy outcomes reported back to the lead-management process?",
+    "reason": "Describe who updates the outcome, when it is recorded and how it is linked to the original lead.",
+    "answerHint": "Include the systems or teams that provide updates and any gaps in the return process.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+      "IN_Discovery_Workshop_Notes_2026-09.docx",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  },
+  {
+    "id": "jp-cq-12",
+    "question": "Which parts of the current process require manual work or cause delays?",
+    "reason": "Identify repeated tasks, handoff gaps or exceptions that the application should help address.",
+    "answerHint": "Describe where the delay occurs, who handles it and what would help.",
+    "required": false,
+    "answerMode": "free_text",
+    "suggestedAnswers": [],
+    "sourceReferences": [
+      "IN_Discovery_Workshop_Notes_2026-09.docx",
+      "IN_Workflows_and_Segments_v3.xlsx",
+    ],
+    "ifSkipped": "This detail remains unconfirmed and must be reviewed before it is relied on."
+  }
+],
+    understanding: {
+      ...transformed.understanding,
+      topics: transformed.understanding.topics.map((topic) => {
+        const statements = {
+          goal: "Nurture opted-in newsletter and quote leads through approved email and pass engaged leads to advisors.",
+          journeys: "Route leads by survey answers, age and life event. Survey reminder rules still require confirmation.",
+          data: "Proposed match identifiers are QUOTE_NO / MAIL_ID; retain source, consent and engagement evidence.",
+          channels: "Email through Adobe Campaign only; Japanese or English copy after compliance review.",
+          consent: "Gate every email on OPT_IN. Proposed quiet hours are 21:00–08:00 JST, with at most three follow-ups.",
+          handoff: "Proposed rule-based priority score of 80; require advisor acceptance before recording an application.",
+          tests: "AIAE will propose test cases for the POC; existing test coverage needs confirmation.",
+        };
+        const source = "Japan POC requirements (mock)";
+        return { ...topic, statement: statements[topic.id], sources: [source],
+          evidence: [],
+          ...(topic.conflict ? { conflict: { title: "Survey reminder rule needs confirmation", detail: "Confirm the reminder rule against the market inputs." } } : {}),
+          ...(topic.pending ? { pending: topic.pending.map((item) => ({ ...item, sources: [source], text: item.id === "consent-window" ? "Quiet hours 21:00–08:00 JST are proposed, not approved." : item.text })) } : {}),
+        };
+      }),
+    },
+    workspace: {
+      productName: "AIAE Lead Management",
+      regionCode: "JP",
+      regionName: "Japan",
+      workspaceName: "Digital Sales",
+      systemLabel: "All projects",
+    },
+    currentUser: {
+      initials: "AT",
+      name: "Aiko Tanaka",
+      role: "Business Owner · Japan · Digital Sales",
+      department: "Digital Sales Manager, Japan",
+    },
+    glossarySections,
+    systemFilters: [
+      { label: "All stages", options: ["All stages", "In progress", "POC", "Live"] },
+      {
+        label: "All journeys",
+        options: ["All journeys", "Newsletter subscriber", "Consultation request", "J1 Intake", "J2 Nurture", "J3 Revival"],
+      },
+      { label: "All channels", options: ["All channels", "Email", "LINE", "SMS", "WhatsApp", "Web"] },
+      { label: "All owners", options: ["All owners", "Digital Sales", "Advisory"] },
+    ],
+    directoryUsers: jpDirectoryUsers,
+    workspacePeople: jpWorkspacePeople,
+    repositoryConnection: {
+      provider: "GitHub",
+      organisation: "metlife-jp-aiae",
+      area: "Digital Sales",
+      connectionNote: "Demo connection",
+      note: "AIAE works on its own pull-request branch and proposes every change for human review. It never changes the default branch directly.",
+      repositories: [
+        {
+          id: "repo-001",
+          slug: "aiae-japan-lead-management-system",
+          systemName: "Japan Lead Management System",
+        },
+      ],
+    },
+    regionDetails: {
+      instanceName: "Japan AIAE instance",
+      lockNote: "Region is fixed. Workspace details can be edited.",
+      region: "Japan",
+      phase: "POC",
+      phaseNote: "Proof of concept on sample data. No live customers.",
+      department: "Digital Sales",
+      timeZone: "JST",
+      channels: ["Email"],
+      summary: "Lead management systems for MetLife Japan. Proof of concept.",
+    },
+    dataResidency: {
+      blurb: "Lead data, documents, decisions and approvals for Japan · Digital Sales stay in the Japan AIAE instance. Japan and India never share data, rules or approvers.",
+      references: [
+        { id: "ref-001", title: "Japan privacy rules (APPI)", note: "Reference — confirm with Compliance" },
+        { id: "ref-002", title: "Japan rules for marketing email (opt-in)", note: "Reference — confirm with Compliance" },
+      ],
+    },
+    keyDates: [
+      { id: "date-001", label: "Japan POC build starts", value: "7 Dec 2026" },
+      { id: "date-002", label: "Japan POC build and test", value: "7 Dec 2026 – 18 Dec 2026" },
+      { id: "date-003", label: "Human review and UAT", value: "21 Dec 2026 – 25 Dec 2026" },
+      { id: "date-004", label: "POC handover decision", value: "14 Jan 2027" },
+    ],
+    outOfScope: [
+      "Changes to Japan’s existing lead management system",
+      "Live customers or live connections",
+      "LINE and SMS (future tier)",
+      "Predictive scoring models (the priority score stays rule-based)",
+    ],
+    newSystemRepository: {
+      ...transformed.newSystemRepository,
+      organisation: "metlife-jp-aiae",
+      project: "Lead Management",
+      repositories: [
+        "aiae-japan-lead-management-system",
+        "aiae-japan-lead-management-shared",
+        "aiae-reference-content",
+      ],
+      workingBranch: "aiae/aiae-japan-lead-management-system",
+    },
+    requirements: [
+      { id: "req-01", code: "REQ-01", title: "Capture newsletter and quote sign-ups as one lead record", systemId: JP_ID },
+      { id: "req-02", code: "REQ-02", title: "Gate every email on opt-in (OPT_IN)", systemId: JP_ID },
+      { id: "req-03", code: "REQ-03", title: "Route leads by survey answers, age and life event", systemId: JP_ID },
+      { id: "req-04", code: "REQ-04", title: "No sends 21:00–08:00 JST, at most three follow-ups", systemId: JP_ID },
+      { id: "req-05", code: "REQ-05", title: "Hand off at rule-based priority score 80", systemId: JP_ID },
+      { id: "req-06", code: "REQ-06", title: "Send Japanese or English copy after compliance review", systemId: JP_ID },
+      { id: "req-07", code: "REQ-07", title: "Require advisor acceptance before recording an application", systemId: JP_ID },
+      { id: "req-08", code: "REQ-08", title: "Retain source, consent and engagement evidence for review", systemId: JP_ID },
+    ],
+    requirementDetails: {
+      ...transformed.requirementDetails,
+      version: 1,
+      status: "Draft",
+      businessOwner: "Aiko Tanaka",
+      scope: {
+        body:
+          "A lead management system for MetLife Japan that captures newsletter, quote, consultation and seminar sign-ups, emails only people who opted in, routes each lead into one of four journeys and hands engaged leads to advisors in Salesforce. It runs as a proof of concept on sample data and must match the deployed Japan POC for J-01–J-04.",
+        facts: [
+          { label: "Goal", value: "More completed consultations within the same budget" },
+          { label: "Market", value: "Japan · proof of concept · times in JST" },
+          { label: "Channel", value: "Email through Adobe Campaign. LINE and SMS later." },
+          { label: "Handoff", value: "Salesforce advisor queue with an 8-field summary" },
+        ],
+        cites: ["BRD v1.2 · Goals", "Workshop notes · Sep 2026"],
+      },
+      brd: {
+        objective:
+          "Email only opted-in people and hand ready leads to advisors in Salesforce.",
+        inScope: [
+          "Newsletter, quote, consultation and seminar sign-ups",
+          "OPT_IN gating and quiet hours (proposed)",
+          "Four journeys with survey and age-based routing",
+          "Rule-based priority score",
+          "Salesforce advisor handoff with an 8-field summary",
+        ],
+        dependencies: [
+          "Approved Context Package, Version 1",
+          "Adobe Campaign email access",
+          "Compliance confirmation of quiet hours",
+        ],
+        gate: "The Business Owner approves the exact requirements version before Data design opens.",
+      },
+      itemExtras: {
+        "REQ-01": { priority: "Must", exclusions: "Merging separate people who happen to share an email." },
+        "REQ-02": { priority: "Must", exclusions: "Sending email on the basis of a service interaction alone." },
+        "REQ-03": { priority: "Must", exclusions: "Free-text product recommendation." },
+        "REQ-04": { priority: "Must", exclusions: "LINE and SMS sends; they are a later tier." },
+        "REQ-05": { priority: "Should", exclusions: "Predictive or machine-learned scoring." },
+        "REQ-06": { priority: "Must", exclusions: "Sending to a queue without the 8-field summary." },
+        "REQ-07": { priority: "Should", exclusions: "Contacting active leads more often than their journey allows." },
+        "REQ-08": { priority: "Must", exclusions: "Reading advisor outcomes back from Salesforce in the POC." },
+      },
+      items: [
+        {
+          id: "REQ-01",
+          title: "Capture and de-duplicate sign-ups",
+          type: "Functional",
+          priority: "Must",
+          flowStage: "capture",
+          dependencies: [],
+          businessReason: "Creates one trusted lead record before routing, emailing or handoff.",
+          statement:
+            "Capture newsletter, quote, consultation and seminar sign-ups, and match the same person across the three tables by email.",
+          acceptance:
+            "A person who signs up twice is stored once, with both sources recorded.",
+          exclusions: "Merging separate people who happen to share an email.",
+          status: "drafted",
+          cites: ["Schema · 3 lead tables", "BRD v1.2 · §2 Lead capture"],
+          rewrite: {
+            statement:
+              "Capture every newsletter, quote, consultation and seminar sign-up. When the same email appears in more than one table, keep one lead and record each source.",
+            acceptance:
+              "A person who signs up twice is stored once, and both sign-ups are listed on the lead.",
+          },
+        },
+        {
+          id: "REQ-02",
+          title: "Email only people who opted in",
+          type: "Functional",
+          priority: "Must",
+          flowStage: "consent",
+          dependencies: ["REQ-01"],
+          businessReason: "Protects opt-in and prevents email to people who withdrew consent.",
+          statement:
+            "Send lead management email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.",
+          acceptance:
+            "No email is queued for a lead whose opt-in is 0, missing or withdrawn.",
+          exclusions: "Sending email on the basis of a service interaction alone.",
+          status: "drafted",
+          cites: ["Consent rules · §1 Opt-in", "Schema · OPT_IN"],
+          rewrite: {
+            statement:
+              "Send lead management email only to people whose OPT_IN is 1. If the opt-in is missing or has been withdrawn, send nothing.",
+            acceptance:
+              "A lead with OPT_IN 0, no OPT_IN or a withdrawn opt-in never has an email queued.",
+          },
+        },
+        {
+          id: "REQ-03",
+          title: "Route each lead to the right journey",
+          type: "Functional",
+          priority: "Must",
+          flowStage: "routing",
+          dependencies: ["REQ-01"],
+          businessReason: "Keeps each lead on one relevant journey instead of conflicting messages.",
+          statement:
+            "Route each lead using survey answers (consideration status ANS3, life event ANS4, asset formation ANS5) and age (from POWN_DOB) into four journeys: Email newsletter subscriber, Brochure requester, OLB applicant, Seminar applicant.",
+          acceptance:
+            "Each sample lead lands in exactly one journey that matches its answers and age band.",
+          exclusions: "Free-text product recommendation.",
+          status: "drafted",
+          cites: ["Journeys deck · Survey routing", "Schema · ANS3–ANS5"],
+          rewrite: {
+            statement:
+              "Put each lead into one of four journeys (Email newsletter subscriber, Brochure requester, OLB applicant, Seminar applicant) using the survey answers ANS3, ANS4 and ANS5 and the age band from POWN_DOB.",
+            acceptance:
+              "Every sample lead ends up in exactly one journey that fits its answers and age band.",
+          },
+        },
+        {
+          id: "REQ-04",
+          title: "Respect quiet hours and follow-up limits",
+          type: "Functional",
+          priority: "Must",
+          flowStage: "nurture",
+          dependencies: ["REQ-02", "REQ-03"],
+          businessReason: "Controls when and how often email is sent so the journey stays consistent.",
+          statement:
+            "No email 21:00–08:00 JST (proposed). At most 3 follow-ups, the first after 1 day. Skip the survey reminder if the survey is already complete.",
+          acceptance:
+            "Email due during quiet hours is held until 08:00 JST, and a 4th follow-up is never sent.",
+          exclusions: "LINE and SMS sends; they are a later tier.",
+          status: "drafted",
+          cites: ["Consent rules · §3 Quiet hours", "Workshop notes · follow-ups"],
+          rewrite: {
+            statement:
+              "Hold email between 21:00 and 08:00 JST (proposed). Send at most 3 follow-ups, starting 1 day after sign-up, and skip the survey reminder when the survey is already done.",
+            acceptance:
+              "An email due during quiet hours waits until 08:00 JST, and no lead ever gets a 4th follow-up.",
+          },
+        },
+        {
+          id: "REQ-05",
+          title: "Rule-based priority score",
+          type: "Functional",
+          priority: "Should",
+          flowStage: "priority",
+          dependencies: ["REQ-03", "REQ-04"],
+          businessReason: "Makes advisor handoff decisions explainable.",
+          statement:
+            "Score priority from email opens and clicks and consultation-page visits. Every score change is explainable.",
+          acceptance: "Each score change lists the events that caused it.",
+          exclusions: "Predictive or machine-learned scoring.",
+          status: "drafted",
+          cites: ["BRD v1.2 · §5 Priority score"],
+          rewrite: {
+            statement:
+              "Raise a lead’s priority score (rule-based) when they open or click an email or visit the consultation page, and keep the reason for every change.",
+            acceptance: "Every score change shows the events that caused it.",
+          },
+        },
+        {
+          id: "REQ-06",
+          title: "Hand off ready leads to advisors",
+          type: "Functional",
+          priority: "Must",
+          flowStage: "handoff",
+          dependencies: ["REQ-05"],
+          businessReason: "Gives advisors the context they need to take the next action.",
+          statement:
+            "Leads at priority 80+, or who request a consultation, go to the Salesforce advisor queue with an 8-field summary.",
+          acceptance:
+            "Leads at 80+ reach the advisor queue within 5 minutes with all 8 fields.",
+          exclusions: "Sending to a queue without the 8-field summary.",
+          status: "drafted",
+          cites: ["BRD v1.2 · §6 Advisor handoff", "Your answer · handoff fields"],
+          rewrite: {
+            statement:
+              "Send a lead to the Salesforce advisor queue when its priority score reaches 80 or when it asks for a consultation, with the 8-field handoff summary.",
+            acceptance:
+              "A lead at 80+ is in the advisor queue within 5 minutes, with all 8 summary fields filled.",
+          },
+        },
+        {
+          id: "REQ-07",
+          title: "Slow down dormant leads",
+          type: "Functional",
+          priority: "Should",
+          flowStage: "nurture",
+          dependencies: ["REQ-02", "REQ-03"],
+          businessReason: "Prevents repeated email to leads who have stopped engaging.",
+          statement:
+            "Leads with no activity for 180 days move to a monthly revival email (reference rule).",
+          acceptance: "An inactive lead gets at most one email a month.",
+          exclusions: "Contacting active leads more often than their journey allows.",
+          status: "drafted",
+          cites: ["Journeys deck · Dormant leads"],
+          rewrite: {
+            statement:
+              "When a lead has done nothing for 180 days, switch it to one revival email a month (reference rule).",
+            acceptance: "A lead inactive for 180 days receives no more than one email a month.",
+          },
+        },
+        {
+          id: "REQ-08",
+          title: "Record decisions and match the deployed Japan POC",
+          type: "Functional",
+          priority: "Must",
+          flowStage: "audit",
+          dependencies: ["REQ-02", "REQ-04", "REQ-06"],
+          businessReason: "Makes every send, hold and handoff traceable for review.",
+          statement:
+            "Keep an audit trail of every send, hold and handoff decision with its rule and version. Outputs match the deployed Japan POC for J-01–J-04.",
+          acceptance: "J-01–J-04 pass, and each decision shows its rule and version.",
+          exclusions: "Reading advisor outcomes back from Salesforce in the POC.",
+          status: "drafted",
+          cites: ["UAT cases · J-01–J-04"],
+          rewrite: {
+            statement:
+              "Log every send, hold and handoff with the rule and version that decided it, and produce the same results as the deployed Japan POC for J-01–J-04.",
+            acceptance:
+              "J-01 to J-04 pass, and every decision in the log names its rule and version.",
+          },
+        },
+      ],
+      nonFunctional: [
+        { id: "NFR-01", title: "Times in Japan time", text: "Every schedule, hold and report uses JST." },
+        { id: "NFR-02", title: "Data stays in Japan", text: "Lead data is stored and processed only in the Japan AIAE instance (confirm with Compliance)." },
+        { id: "NFR-03", title: "Fast advisor handoff", text: "A ready lead reaches the advisor queue within 5 minutes." },
+        { id: "NFR-04", title: "Sample data in the POC", text: "The proof of concept runs on sample leads and never contacts live customers." },
+        { id: "NFR-05", title: "Explainable decisions", text: "Every send, hold and handoff can be traced to its rule and version." },
+      ],
+      measures: [
+        { id: "SM-01", title: "Completed consultations", text: "More completed consultations within the same budget, against the KPI baseline from the deployed Japan POC." },
+        { id: "SM-02", title: "Zero consent breaches", text: "No email to a lead without OPT_IN 1, and none during quiet hours." },
+        { id: "SM-03", title: "Handoff time", text: "Leads at priority 80+ reach an advisor within 5 minutes." },
+        { id: "SM-04", title: "Matches the deployed POC", text: "J-01–J-04 produce the same outcomes as the deployed Japan POC." },
+      ],
+      assumptions: [
+        { id: "AS-01", title: "Quiet hours are proposed", text: "Quiet hours of 21:00–08:00 JST stay proposed until Compliance confirms them." },
+        { id: "AS-02", title: "Four prospect types first", text: "Data is confirmed for 4 of 8 prospect types. The other four follow discovery." },
+        { id: "AS-03", title: "Salesforce is one-way", text: "Salesforce is not connected back in the POC, so advisor outcomes are not read." },
+        { id: "AS-04", title: "Page visits after linking", text: "Consultation-page visits count once Adobe Analytics is linked to lead IDs." },
+      ],
+      questions: [
+        {
+          id: "RQ-1",
+          affects: "REQ-04",
+          topic: "Follow-ups",
+          text: "Does the survey reminder count toward the 3 follow-ups?",
+          why: "REQ-04 allows at most 3 follow-ups, but the journeys deck lists the survey reminder separately.",
+          impact: "Until this is recorded, AIAE cannot finalize or test the follow-up limit in REQ-04.",
+          cites: ["Journeys deck · Survey reminder"],
+          options: [
+            {
+              value: "separate",
+              label: "No, it’s separate",
+              effect: { field: "statement", append: "The survey reminder does not count toward the 3 follow-ups." },
+            },
+            {
+              value: "counts",
+              label: "Yes, it counts as one",
+              effect: { field: "statement", append: "The survey reminder counts as one of the 3 follow-ups." },
+            },
+          ],
+          defaultValue: "separate",
+        },
+        {
+          id: "RQ-2",
+          affects: "REQ-06",
+          topic: "Handoff",
+          text: "A consultation request can arrive without an email address (web-to-call). Should it still go to an advisor?",
+          why: "T_CONSULT_REQ allows an empty EMAIL_ADDRESS. REQ-06 hands consultation requests to advisors, but REQ-01 matches people by email.",
+          impact: "Until this is recorded, AIAE cannot finalize the handoff check in REQ-06.",
+          cites: ["Schema · T_CONSULT_REQ"],
+          options: [
+            {
+              value: "phone",
+              label: "Yes, with the phone number",
+              effect: { field: "acceptance", append: "A consultation request without an email still reaches the advisor queue, with the phone number." },
+            },
+            {
+              value: "hold",
+              label: "No, hold it",
+              effect: { field: "acceptance", append: "A consultation request without an email is held until an email is added." },
+            },
+          ],
+          defaultValue: "phone",
+        },
+      ],
+      approvesUnlock: "Data design unlocks: AIAE maps your lead data sources to the new system.",
+    },
+    systemOverview: {
+      ...transformed.systemOverview,
+      blueprint: {
+        rows: [
+          { label: "Target Audiences", value: "Newsletter subscriber, Consultation request" },
+          { label: "Delivery Channels", value: "Email · Adobe Campaign" },
+          { label: "Primary Match Key", value: "QUOTE_NO / MAIL_ID", mono: true, suffix: "Canonical" },
+          { label: "Contact Window", value: "09:00–21:00 JST", suffix: "No sends 21:00–08:00 JST" },
+          { label: "Sales Handoff", value: "Salesforce · sales / consultation", suffix: "at priority score ≥ 80" },
+          { label: "Supported Languages", value: "Japanese, English" },
+        ],
+        basedOn: { documents: 6, answers: 12 },
+      },
+      owners: [
+        { label: "Business Owner", personId: "dir-001" },
+        { label: "Data Owner", personId: "dir-002" },
+      ],
+      repositoryLabel: "aiae-japan-lead-mana…",
+    },
+    systemSettings: {
+      ...transformed.systemSettings,
+      general: {
+        ...transformed.systemSettings.general,
+        shortName: "Japan Lead Management System",
+      },
+      repository: {
+        ...transformed.systemSettings.repository,
+        provider: "GitHub",
+        organisation: "metlife-jp-aiae",
+        area: "Digital Sales",
+        repository: "aiae-japan-lead-management-system",
+        workingBranch: "aiae/aiae-japan-lead-management-system",
+        connectedAt: "14 Oct 2026 · 16:03 JST",
+      },
+    },
+    systemFiles: {
+      ...transformed.systemFiles,
+      questionsTotal: 12,
+    },
+    monitoringConnections: {
+      ...transformed.monitoringConnections,
+      environment: {
+        ...transformed.monitoringConnections.environment,
+        region: "Japan",
+        resourceGroup: "lead-management-jp-poc",
+        identity: "aiae-monitoring-reader-jp",
+        url: "https://newsletter.metlife-japan.example",
+        database: "lead-management-jp-poc / monitoring views",
+        logs: "lead-management-jp-poc-logs / AppTraces",
+        metrics: "lead-management-jp-poc-insights",
+        langsmith: "lead-management-jp-poc-traces",
+        alerts: "lead-management-jp-operations",
+      },
+    },
+    monitoringOverview: {
+      ...transformed.monitoringOverview,
+      trafficNote: "POC: only leads with email opt-in (OPT_IN) are contacted.",
+      healthBody: "No breach appears in the latest sample evidence; one advisor handoff suggestion needs review.",
+      heroLabel: "leads handed to advisors",
+      funnel: [
+        { id: "captured", label: "Captured", count: 1240 },
+        { id: "optedIn", label: "Opted in", count: 930 },
+        { id: "nurture", label: "In lead management", count: 860 },
+        { id: "priority", label: "Priority score 80+", count: 112 },
+        { id: "handedOff", label: "Handed to advisors", count: 96 },
+      ],
+      funnelPrev: [1180, 880, 820, 96, 82],
+      filters: {
+        journeys: [
+          { value: "newsletter", label: "Newsletter subscriber", share: 0.58, mult: [1, 1.02, 1, 1.18, 1.22] },
+          { value: "consultation", label: "Consultation request", share: 0.42, mult: [1, 0.98, 1, 1.1, 1.12] },
+        ],
+        sources: [
+          { value: "quote", label: "Newsletter / quote registration", share: 0.62, mult: [1, 1.04, 1, 1.06, 1.06] },
+          { value: "consult", label: "Consultation request form", share: 0.38, mult: [1, 0.98, 1, 1.02, 1.04] },
+        ],
+        channels: [
+          { value: "email", label: "Email · Adobe Campaign", share: 1, mult: [1, 1, 1, 1, 1] },
+        ],
+      },
+      stuck: [
+        { id: "optin", icon: "shield", count: 310, label: "{n} leads have no OPT_IN evidence", reason: "No email is sent until opt-in is recorded." },
+        { id: "quiet", icon: "clock", count: 128, label: "{n} sends held by proposed quiet hours", reason: "No sends 21:00–08:00 JST." },
+        { id: "handoff", icon: "handoff", count: 41, label: "{n} priority leads wait for advisor acceptance", reason: "REC-01 reviews the handoff queue." },
+      ],
+      dropText: "Biggest drop: 93 opted-in leads are still in nurture. REC-01 reviews advisor handoff readiness.",
+    },
+  };
+}
+
+const japanData = makeJapanData();
+const datasets = { [JP_ID]: japanData, [IN_ID]: india };
+
+let activeSystemId = JP_ID;
+
+/** Keep the data façade aligned with the project in the current URL. */
+export function syncSystemDataFromPath(pathname =
+  typeof window === "undefined" ? "" : window.location.pathname) {
+  const match = pathname.match(/^\/systems\/([^/]+)/);
+  const candidate = match?.[1];
+  activeSystemId =
+    candidate && candidate !== "new" && registrySystems.some((s) => s.id === candidate)
+      ? candidate
+      : JP_ID;
+  return activeSystemId;
+}
+
+// Modules that derive constants at import time need the right market before
+// the first render, especially on a direct load of /systems/sys-001/....
+syncSystemDataFromPath();
+
+function currentData() {
+  syncSystemDataFromPath();
+  return datasets[activeSystemId] ?? japanData;
+}
+
+/** Monitoring cards on a portfolio page show each project's own sample funnel. */
+export function monitoringOverviewFor(systemId) {
+  return datasets[systemId]?.monitoringOverview ?? japanData.monitoringOverview;
+}
+
+const proxyCache = new Map();
+
+/** A stable reference that resolves its contents from the active market. */
+function live(name) {
+  if (proxyCache.has(name)) return proxyCache.get(name);
+
+  const target = india[name];
+  const handler = {
+    get(_target, prop) {
+      const value = currentData()[name];
+      const resolved = Reflect.get(value, prop, value);
+      return typeof resolved === "function" && prop !== "constructor"
+        ? resolved.bind(value)
+        : resolved;
+    },
+    set(_target, prop, next) {
+      return Reflect.set(currentData()[name], prop, next);
+    },
+  };
+  if (typeof target === "function") {
+    handler.apply = (_target, thisArg, args) =>
+      Reflect.apply(currentData()[name], thisArg, args);
+    handler.construct = (_target, args, newTarget) =>
+      Reflect.construct(currentData()[name], args, newTarget);
+  }
+
+  const proxy = new Proxy(target, handler);
+  proxyCache.set(name, proxy);
+  return proxy;
+}
+
+/* Local exports below deliberately shadow the embedded India names. */
+export const workspace = live("workspace");
+export const systems = registrySystems;
+export const summaryStats = live("summaryStats");
+export const currentUser = live("currentUser");
+export const gettingStarted = live("gettingStarted");
+export const glossarySections = live("glossarySections");
+export const keyboardShortcuts = live("keyboardShortcuts");
+export const systemFilters = live("systemFilters");
+export const directoryUsers = live("directoryUsers");
+export const workspaceRoles = live("workspaceRoles");
+export const accessGroups = live("accessGroups");
+export const workspacePeople = live("workspacePeople");
+export const approverDecisions = live("approverDecisions");
+export const repositoryConnection = live("repositoryConnection");
+export const regionDetails = live("regionDetails");
+export const dataResidency = live("dataResidency");
+export const keyDates = live("keyDates");
+export const outOfScope = live("outOfScope");
+export const documentGroups = live("documentGroups");
+export const referenceDocuments = live("referenceDocuments");
+export const referenceIntake = live("referenceIntake");
+export const systemApproverRoles = live("systemApproverRoles");
+export const systemReviewStages = live("systemReviewStages");
+export const newSystemRepository = live("newSystemRepository");
+export const requirements = live("requirements");
+export const systemOverview = live("systemOverview");
+export const systemSettings = live("systemSettings");
+export const systemFiles = live("systemFiles");
+export const systemChat = live("systemChat");
+export const clarificationQuestions = live("clarificationQuestions");
+export const understanding = live("understanding");
+export const pendingPriorities = live("pendingPriorities");
+export const pendingTreatments = live("pendingTreatments");
+export const contextPackage = live("contextPackage");
+export const contextGate = live("contextGate");
+export const requirementGate = live("requirementGate");
+export const requirementDetails = live("requirementDetails");
+export const dataSources = live("dataSources");
+export const mappingGate = live("mappingGate");
+export const mappingRequirements = live("mappingRequirements");
+export const fieldMapping = live("fieldMapping");
+export const flowGate = live("flowGate");
+export const dataFlow = live("dataFlow");
+export const dataFlowGraph = live("dataFlowGraph");
+export const modelGate = live("modelGate");
+export const dataModel = live("dataModel");
+export const architecture = live("architecture");
+export const componentDetail = live("componentDetail");
+export const prototypeScreens = live("prototypeScreens");
+export const buildPlan = live("buildPlan");
+export const testScenarios = live("testScenarios");
+export const codingRun = live("codingRun");
+export const codeReview = live("codeReview");
+export const sandboxBuild = live("sandboxBuild");
+export const syntheticData = live("syntheticData");
+export const sampleDataRun = live("sampleDataRun");
+export const testingRun = live("testingRun");
+export const userTesting = live("userTesting");
+export const candidateHandoff = live("candidateHandoff");
+export const monitoringConnections = live("monitoringConnections");
+export const monitoringOverview = live("monitoringOverview");
+export const changeDefs = live("changeDefs");
+export const manualChangeDef = live("manualChangeDef");
+export const CHANGE_PROGRESS_WEIGHTS = live("CHANGE_PROGRESS_WEIGHTS");
+export const monitoringHealth = live("monitoringHealth");
+export const boardMembers = live("boardMembers");
+export const boardLabels = live("boardLabels");
+export const workItemTypes = live("workItemTypes");
+export const workItemTypeTone = live("workItemTypeTone");
+export const boardColumns = live("boardColumns");
+export const boardProject = live("boardProject");
+export const boardProjectFor = live("boardProjectFor");
+export const aiWorkItemsByModuleId = live("aiWorkItemsByModuleId");
+export const workItemUrl = live("workItemUrl");
+export const boardSprints = live("boardSprints");
+export const boardCapacity = live("boardCapacity");
+export const boardBacklog = live("boardBacklog");
+export const timeAndBudgetEstimate = live("timeAndBudgetEstimate");
+export const aiTasksFor = live("aiTasksFor");
+export const enablerNeeded = live("enablerNeeded");
+export const enablerRecords = live("enablerRecords");
+export const governancePack = live("governancePack");
+export const enablerStage04Needs = live("enablerStage04Needs");
+export const candidate = live("candidate");
+export const buildCandidateWorkspace = live("buildCandidateWorkspace");
+export const metlifeValidation = live("metlifeValidation");
+export const pipelineTasks = live("pipelineTasks");
+export const pipelineChecks = live("pipelineChecks");
+export const demonstration = live("demonstration");
+export const repositoryBaseline = live("repositoryBaseline");
+export const scenarioCases = live("scenarioCases");
+export const caseDependencies = live("caseDependencies");
+export const qaGate = live("qaGate");
+export const testCasesScreen = live("testCasesScreen");
+
+/* Plain shared copy and constants. */
+export const shortcutsNote = india.shortcutsNote;
+export const documentRules = india.documentRules;
+export const approverNote = india.approverNote;
+export const stageApproverNote = india.stageApproverNote;
+export const searchScopeNote = india.searchScopeNote;
+export const CASES_PER_SCENARIO = india.CASES_PER_SCENARIO;
+
+/** Document-style Understanding view; existing topic IDs remain stable for pending records. */
+export function understandingDocumentFor(systemId) {
+  const data = datasets[systemId] ?? currentData();
+  const jp = data === japanData;
+  const topics = data.understanding.topics;
+  const byId = (id) => topics.find((topic) => topic.id === id);
+  const docs = Object.values(data.referenceDocuments).flat().filter((doc) => doc.reference);
+  const section = (id, title, body, topicIds = [], sourceIds = []) => ({
+    id, title, body, topics: topicIds.map(byId).filter(Boolean),
+    sources: docs.filter((doc) => sourceIds.includes(doc.id)).map((doc) => doc.name),
+  });
+  return {
+    topics, questions: data.clarificationQuestions, documents: docs,
+    sections: [
+      section("overview", "What we are developing", jp ? registrySystems[0].summary : india.systems[0].summary),
+      section("objectives", "Business objectives and success measures", jp ? "Move opted-in leads toward advisor consultation. Confirm measurement definitions, baselines and targets during review." : "Move qualified leads to sales faster. Candidate measures include survey completion, time to first sales contact and unsubscribe rate; baselines and targets require approval.", ["goal"], ["doc-001"]),
+      section("people", "People and responsibilities", jp ? "Digital Sales owns the business outcome; the Data Owner reviews data use, and Compliance reviews messaging. Advisor allocation and follow-up ownership still need confirmation." : "The Business Owner reviews requirements, the Data Owner reviews data use, and Compliance reviews outreach changes. Salesforce handoff ownership and dormant-revival ownership require confirmation."),
+      section("scope", "Release scope and boundaries", jp ? "POC on sample data only. Live connections, live customers, LINE, SMS and predictive scoring are out of scope." : "The India POC covers digital lead nurturing. Confirm the workflows with approved templates and the integration boundaries before release."),
+      section("behaviour", "End-to-end application behaviour", jp ? "Capture newsletter and quote sign-ups, match lead records, check opt-in, route by survey answers and life event, send approved email, then hand qualified leads to an advisor." : "Capture digital leads, check duplicates and channel consent, route into approved workflows, follow up and hand qualified leads to sales.", ["journeys"]),
+      section("data", "Data and integration contracts", jp ? "The proposed match identifiers are QUOTE_NO / MAIL_ID. Adobe Campaign supports email and Salesforce is the proposed handoff destination. Confirm integration contracts and refresh frequency." : "Confirm source systems, field mappings, access and refresh frequency before integration.", ["data"]),
+      section("contact", "Contact timing and follow-up", "Contact rules and message templates must be confirmed before use.", ["channels", "consent"]),
+      section("human", "Human review and AI boundaries", "AIAE prepares proposed work; named reviewers approve required gates. Confirm which business decisions require human review. No live customer processing is implied by this POC."),
+      section("handoff", "Qualification, advisor handoff and policy outcomes", jp ? "Advisor acceptance is required before recording an application. Confirm allocation, follow-up and policy outcome reporting." : "Confirm queue ownership, advisor acceptance and how policy outcomes are linked to the originating lead.", ["handoff"]),
+      section("acceptance", "Acceptance and evidence", "Validate the agreed requirements on sample data and retain evidence for human review.", ["tests"]),
+      section("sources", "Source basis", "The following mock reference inputs form the starting basis. Source conflicts and unconfirmed rules remain visible; inclusion does not imply approval."),
+      section("confirmation", "What still needs confirmation", "Review unresolved clarification responses and record owners and next actions for outstanding gaps and decisions."),
+      section("documents", "Documents used", "Reference inputs listed for this market in the mock dataset."),
+    ],
+  };
+}
+
+/** Presentation model for the Context Package; legacy package fixtures stay intact. */
+export function contextPackageDocumentFor(systemId) {
+  const data = datasets[systemId] ?? currentData();
+  const pkg = data.contextPackage;
+  const doc = understandingDocumentFor(systemId);
+  const get = (id) => pkg.sections.find((section) => section.id === id);
+  const pick = (...ids) => doc.sections.filter((section) => ids.includes(section.id));
+  return { ...pkg, sections: [
+    { ...get("scope"), title: "Business summary", blurb: "", blocks: pick("overview", "objectives", "people", "scope") },
+    { ...get("sources"), title: "Documents used", blurb: "Each input, its owner, version and permitted use." },
+    { ...get("journeys"), title: "How a lead moves through the system", blurb: "", blocks: pick("behaviour") },
+    { id: "open", title: "What still needs confirmation", blurb: "Unresolved questions and decisions remain open after approval." },
+    { id: "operation", title: "How the system will work", blurb: "", blocks: pick("people", "handoff", "contact", "human", "data", "acceptance"), assumptions: get("assumptions")?.assumptions ?? [] },
+  ], legacy: pkg };
+}

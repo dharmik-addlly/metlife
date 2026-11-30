@@ -60,17 +60,18 @@ export const buildCandidateProgress = createSessionStore(() => ({
   approved: false,
 }));
 
-const tasks = buildPlan.tasks.map((task) => {
-  const files = buildCandidateWorkspace.files.filter((file) =>
-    file.taskIds.includes(task.id),
-  );
+const tasks = () =>
+  buildPlan.tasks.map((task) => {
+    const files = buildCandidateWorkspace.files.filter((file) =>
+      file.taskIds.includes(task.id),
+    );
 
-  return {
-    ...task,
-    files,
-    changes: files.length,
-  };
-});
+    return {
+      ...task,
+      files,
+      changes: files.length,
+    };
+  });
 
 function Stat({ label, value, word = false }) {
   return (
@@ -370,7 +371,7 @@ export default function BuildCandidate({ system }) {
           <span className="eyebrow">Task</span><span className="eyebrow">Owner</span><span className="eyebrow">Files</span><span className="eyebrow">Changes</span><span />
         </div>
         <ol className="m-0 list-none p-0">
-          {tasks.map((task, index) => (
+          {tasks().map((task, index) => (
             <TaskRow key={task.id} task={task} index={index} expanded={expandedTask === task.id}
               onToggle={() => setExpandedTask((current) => (current === task.id ? null : task.id))} />
           ))}

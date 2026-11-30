@@ -1,6 +1,6 @@
+import { useState } from "react";
 import {
   CheckIcon,
-  KeyIcon,
   PlayCircleIcon,
   ShareIcon,
   UserIcon,
@@ -9,10 +9,36 @@ import {
   directoryUsers,
   newSystemRepository as defaults,
 } from "../../data/mockData";
-import Dropdown from "../../util/Dropdown";
+import InfoButton from "../../util/InfoButton";
 import { Spinner } from "../../util/Loader";
 
 const ICON = { strokeWidth: 1.75 };
+
+const FIELD_HELP = {
+  organisation: {
+    title: "GitHub owner or organisation",
+    what: "The GitHub account that owns the repository.",
+    action: "From github.com/owner/repository, enter only the owner part.",
+  },
+  repository: {
+    title: "Repository",
+    what: "The repository where the application code belongs.",
+    action: "Enter the repository name, without the full URL.",
+  },
+  defaultBranch: {
+    title: "Default branch",
+    what: "The starting branch in the repository.",
+    action: "Use the existing default branch, commonly main.",
+    next: "Application changes are prepared on a working branch for review.",
+  },
+  pat: {
+    title: "Personal access token (PAT)",
+    what: "A GitHub credential used to grant repository access.",
+    action:
+      "Use the demo token in this prototype. Do not paste a real credential into the demo.",
+    next: "The demo connection does not make a GitHub request.",
+  },
+};
 
 function RepositoryTimeline() {
   return (
@@ -96,20 +122,33 @@ export default function Repository({
   summary,
   footer,
 }) {
+  const [pat, setPat] = useState("");
+  const [error, setError] = useState("");
+  const connect = () => {
+    if (pat !== defaults.demoToken) {
+      setError("Use the sample token for this demo. No GitHub request is made.");
+      return;
+    }
+    setError("");
+    setPat("");
+    onConnect(); // Existing parent demo connection handler; never pass or persist PAT.
+  };
+  const info = (key) => <InfoButton {...FIELD_HELP[key]} />;
   const set = (key, value) => onRepoChange({ ...repo, [key]: value });
 
-  const field = (id, label, key, hint) => (
-    <div>
-      <label htmlFor={id} className="label">
-        {label}
-      </label>
+  const field = (id, label, key, full = false) => (
+    <div className={full ? "sm:col-span-2" : undefined}>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="label">{label}</label>
+        {info(key)}
+      </div>
       <input
         id={id}
         className="field mt-1.5"
-        value={repo[key]}
+        value={repo[key] ?? ""}
+        disabled={connected || authorizing}
         onChange={(e) => set(key, e.target.value)}
       />
-      {hint && <p className="hint mt-1.5">{hint}</p>}
     </div>
   );
 
@@ -140,8 +179,7 @@ export default function Repository({
         </div>
 
         <p className="mt-1.5 max-w-[620px] text-[13px] leading-5 text-ink-2">
-          The repository holds this system's code. AIAE works on a separate
-          branch and sends changes to your team for review.
+          Connect a GitHub repository using a personal access token.
         </p>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-ctl border border-line bg-n-25 px-4 py-3">
@@ -166,7 +204,7 @@ export default function Repository({
                     aria-hidden="true"
                     {...ICON}
                   />
-                  Connected as {connectedAs}
+                  {connectedAs ? `Connected as ${connectedAs}` : "Demo connection"}
                 </span>
               ) : (
                 <span className="block text-xs leading-4 text-ink-3">
@@ -186,62 +224,36 @@ export default function Repository({
               Authorized
             </span>
           ) : (
-            <button
-              type="button"
-              className="btn btn--secondary btn--sm"
-              onClick={onConnect}
-              disabled={authorizing}
-            >
-              {authorizing ? (
-                <>
-                  <Spinner size={14} />
-                  Authorizing…
-                </>
-              ) : (
-                <>
-                  <KeyIcon
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                  {defaults.connectAction}
-                </>
-              )}
-            </button>
+            <span className="text-xs text-ink-3">{defaults.demoNote}</span>
           )}
         </div>
 
         <div className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
-          {field("repo-organisation", "Organisation", "organisation")}
-          {field("repo-project", "Azure DevOps project", "project")}
-          {connected ? (
-            <div>
-              <span className="label">Repository</span>
-              <div className="mt-1.5">
-                <Dropdown
-                  label={repo.repository}
-                  ariaLabel="Repository"
-                  field
-                  full
-                  width={320}
-                  items={defaults.repositories.map((name) => ({
-                    id: name,
-                    label: name,
-                    onSelect: () => set("repository", name),
-                  }))}
-                />
+          {field("repo-organisation", "GitHub owner or organisation", "organisation")}
+          {field("repo-repository", "Repository", "repository")}
+          {field("repo-branch", "Default branch", "defaultBranch", true)}
+          {!connected && (
+            <div className="sm:col-span-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="repo-pat" className="label">Personal access token (PAT)</label>
+                {info("pat")}
               </div>
-              <p className="hint mt-1.5">{defaults.repositoryHint}</p>
+              <input id="repo-pat" type="password" autoComplete="off" className="field mt-1.5"
+                placeholder="Enter a demo token" value={pat} disabled={authorizing}
+                aria-describedby="repo-pat-hint" aria-invalid={Boolean(error)}
+                onChange={(e) => { setPat(e.target.value); setError(""); }} />
+              <p id="repo-pat-hint" className="hint mt-1.5">Use {defaults.demoToken}. Tokens are never saved.</p>
+              {error && <p role="alert" className="mt-1.5 text-xs text-ink">{error}</p>}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <button type="button" className="btn btn--secondary btn--sm" disabled={authorizing}
+                  onClick={() => { setPat(defaults.demoToken); setError(""); }}>Use demo token</button>
+                <button type="button" className="btn btn--secondary" onClick={connect}
+                  disabled={authorizing || !pat.trim() || ![repo.organisation, repo.repository, repo.defaultBranch].every((v) => v?.trim())}>
+                  {authorizing ? <><Spinner size={14} /> Connecting…</> : defaults.connectAction}
+                </button>
+              </div>
             </div>
-          ) : (
-            field(
-              "repo-repository",
-              "Repository",
-              "repository",
-              defaults.repositoryHint,
-            )
           )}
-          {field("repo-branch", "Default branch", "defaultBranch")}
         </div>
 
         <p className="mt-4 flex items-start gap-2.5 rounded-ctl bg-ai-25 px-3.5 py-3 text-[13px] leading-5 text-ai-700">
@@ -251,8 +263,8 @@ export default function Repository({
             {...ICON}
           />
           <span>
-            Development branch:{" "}
-            <span className="font-medium">{defaults.workingBranch}</span>.{" "}
+            Working branch:{" "}
+            <span className="font-medium">{`aiae/${(repo.repository || defaults.repositories[0]).trim()}`}</span>.{" "}
             {defaults.branchNote}
           </span>
         </p>
@@ -260,9 +272,10 @@ export default function Repository({
         <div className="rule my-6" />
 
         <h3 className="text-[13px] font-semibold text-ink">
-          Proposed permissions
+          Fine-grained PAT permissions
         </h3>
 
+        <p className="hint mt-2">Limit access to the selected repository.</p>
         <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {defaults.permissions.map((permission) => (
             <li

@@ -38,7 +38,7 @@
   function screenChoices(ctx) {
     var prototype = AIAE.content(ctx.sys, 'design').prototype || {};
     return HERO_SCREENS.concat(ctx.sys.market === 'IN' && (prototype.templates || []).length
-      ? [{ key: 'message-templates', label: 'WhatsApp & SMS templates', group: 'Sales' }] : []);
+      ? [{ key: 'message-templates', label: 'WhatsApp & SMS templates', group: 'Sales' }] : []).filter(function(s){return AIAE.tour.allows('prototype',{screen:s.key},ctx);});
   }
   function heroScreen(ctx) {
     var p = ctx.params.screen;
@@ -47,7 +47,7 @@
     if (p === 'dashboard') return 'campaign-dashboard';
     if (p === 'leads') return 'lead-queue';
     if (p === 'lead') return 'lead-profile';
-    return 'signup';
+    return screenChoices(ctx)[0].key;
   }
   function isHeroScreen(key) {
     return HERO_KEYS.indexOf(key) !== -1 || key === 'message-templates';

@@ -28,9 +28,9 @@ test('each clarification offers only Answer, Skip and a text box', () => {
       status: form.querySelector('[data-clarification-save-status]').textContent,
       submit: form.querySelector('button[type="submit"]').textContent.trim() };
   })()`, initial, 9373);
-  assert.equal(r.count, 6);
-  assert.equal(r.total, 6);
-  assert.equal(r.questions.length, 6);
+  assert.equal(r.count, 12);
+  assert.equal(r.total, 12);
+  assert.equal(r.questions.length, 12);
   assert.equal(r.questions[0], 'Which digital channels do you use to acquire leads today?');
   assert.ok(r.questions.some(text => text.includes('automation')));
   assert.ok(r.descriptions.every(text => !/JP_.*\.(pptx|docx|pdf|xlsx)/.test(text)));
@@ -47,7 +47,7 @@ test('blank answers fail validation; written answers and skips save with history
     const A = AIAE; A.preview = false;
     const form = () => document.querySelector('[data-form="ctx-clarifications"]');
     form().requestSubmit();
-    const rejected = form().querySelectorAll('[data-error="1"]').length === 6 && A.ctx().sys.context.clarifications.every(q => q.status === 'pending');
+    const rejected = form().querySelectorAll('[data-error="1"]').length === 12 && A.ctx().sys.context.clarifications.every(q => q.status === 'pending');
     const previousScope = JSON.stringify({channels:A.ctx().sys.channels,journeys:A.ctx().sys.journeys,handoff:A.ctx().sys.handoff});
     const rows = [...form().querySelectorAll('[data-clarification]')];
     rows.forEach((row, i) => { const t = row.querySelector('textarea'); t.value = i === 2 ? 'Renewal | request for more cover' : 'Written answer ' + (i + 1); t.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -75,7 +75,7 @@ test('blank answers fail validation; written answers and skips save with history
   })()`, initial, 9344);
   for (const key of ['rejected', 'skipHidesText', 'draftKept', 'records', 'exactText', 'scopePreserved', 'answerIncluded', 'chat', 'understanding', 'skipped', 'review']) assert.equal(r[key], true, key);
   assert.equal(r.dirty, 'Unsaved changes');
-  assert.equal(r.progress, '6 of 6 responses');
+  assert.equal(r.progress, '12 of 12 responses');
   assert.equal(r.version, 1);
   assert.equal(r.saved, 'Saved');
 });
@@ -120,13 +120,13 @@ test('existing questionnaires are replaced without relabelling or losing saved a
     A.rerender();
     const updated = A.ctx().sys.context;
     const versionsPreserved = JSON.stringify(updated.clarificationVersions) === original;
-    const cleanQuestions = updated.clarifications.length === 6 && updated.clarifications.every(q => q.status === 'pending' && !q.answer);
+    const cleanQuestions = updated.clarifications.length === 12 && updated.clarifications.every(q => q.status === 'pending' && !q.answer);
     const count = document.querySelectorAll('[data-clarification]').length;
     A.rerender();
     return {versionsPreserved,cleanQuestions,count,sourcesPreserved:JSON.parse(sources).every(source=>updated.sources.some(next=>next.id===source.id)),
       idempotent:JSON.stringify(updated.clarificationVersions)===original};
   })()`, initial, 9391);
-  assert.deepEqual(r, {versionsPreserved:true,cleanQuestions:true,count:6,sourcesPreserved:true,idempotent:true});
+  assert.deepEqual(r, {versionsPreserved:true,cleanQuestions:true,count:12,sourcesPreserved:true,idempotent:true});
 });
 
 test('unchanged legacy answers retain their structured values, measures and source records', () => {
@@ -170,4 +170,22 @@ test('clarification save stays visible while scrolling on desktop and mobile', (
     })()`, initial, port, width);
     assert.deepEqual(r, {overflow:false, sticky:'sticky', visible:true});
   }
+});
+
+
+test('six-question upgrades preserve answers and add six pending questions that feed Understanding',()=>{
+ const r=browser(`(()=>{
+  const A=AIAE,s=A.ctx().sys,c=s.context,K=A.contextKit;
+  const old=c.clarifications.slice(0,6).map((q,i)=>({...q,referenceVersion:'japan-brd-20261126-3',status:i===1?'skipped':'answered',answer:i===1?null:'Saved answer '+i,answerLabel:i===1?null:'Saved answer '+i,skippedByChoice:i===1,answeredBy:'u-aiko',at:123}));
+  c.clarifications=A.util.clone(old);c.clarificationVersions=[{number:1,at:123,questions:A.util.clone(old)}];
+  const history=JSON.stringify(c.clarificationVersions),gates=JSON.stringify(s.gates),sources=JSON.stringify(c.sources);
+  const first=K.refreshClarifications(s),answers=c.clarifications.slice(0,6).every((q,i)=>['status','answer','answerLabel','skippedByChoice','answeredBy','at'].every(k=>JSON.stringify(q[k])===JSON.stringify(old[i][k])));
+  const extra=c.clarifications.slice(6),pending=extra.length===6&&extra.every(q=>q.status==='pending'&&!q.answer),second=K.refreshClarifications(s);
+  extra.forEach((q,i)=>{q.status='answered';q.answer=q.answerLabel='Current process detail '+i;});
+  const brief=K.understandingDocument(s,A.content(s,'context'));
+  const sections=['handoff','users','channels','data','handoff','goal'];
+  const included=extra.every((q,i)=>brief.sections.find(section=>section.id===sections[i]).items.some(item=>item.text==='Current process detail '+i));
+  return {count:c.clarifications.length,first,second,answers,pending,included,history:history===JSON.stringify(c.clarificationVersions),gates:gates===JSON.stringify(s.gates),sources:sources===JSON.stringify(c.sources)};
+ })()`,initial,9840);
+ assert.deepEqual(r,{count:12,first:true,second:false,answers:true,pending:true,included:true,history:true,gates:true,sources:true});
 });

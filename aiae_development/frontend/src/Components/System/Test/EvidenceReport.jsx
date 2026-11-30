@@ -39,7 +39,7 @@ import { finalCheckTotals } from "./testFixtures";
 const ICON = { strokeWidth: 1.75 };
 const TOTAL_SCENARIOS = testScenarios.scenarios.length;
 const TOTAL_CASES = TOTAL_SCENARIOS * CASES_PER_SCENARIO;
-const TOTAL_REQS = requirements.length;
+const totalReqs = () => requirements.length;
 
 /** What the evidence job does, in order, before the report appears. */
 const EVIDENCE_STEPS = [
@@ -239,7 +239,7 @@ export default function EvidenceReport({ system, onEvidenceRecorded }) {
       `${testingRun.versionLabel} · created ${ev.createdAt ? fmtDateTime(ev.createdAt) : "—"}`,
       `Scenarios passed: ${resultsAvailable ? `${passedScenarios}/${TOTAL_SCENARIOS}` : "not available"}`,
       `Plan test cases: ${resultsAvailable ? `${passedCases}/${TOTAL_CASES}` : "not available"}`,
-      `Requirements covered: ${resultsAvailable ? `${coveredReqs}/${TOTAL_REQS}` : "not available"}`,
+      `Requirements covered: ${resultsAvailable ? `${coveredReqs}/${totalReqs()}` : "not available"}`,
       `Leads tested: ${testingRun.leads} ${testingRun.datasetLabel}`,
       run.issue
         ? `Issue: ${testingRun.issue.id} · ${testingRun.issue.title} · ${
@@ -466,7 +466,7 @@ export default function EvidenceReport({ system, onEvidenceRecorded }) {
               <dl className="grid w-full grid-cols-3 gap-2 sm:w-auto">
                 <Stat label="Scenarios" value={resultsAvailable ? `${passedScenarios}/${TOTAL_SCENARIOS}` : "—"} />
                 <Stat label="Test cases" value={resultsAvailable ? `${passedCases}/${TOTAL_CASES}` : "—"} />
-                <Stat label="Requirements" value={resultsAvailable ? `${coveredReqs}/${TOTAL_REQS}` : "—"} />
+                <Stat label="Requirements" value={resultsAvailable ? `${coveredReqs}/${totalReqs()}` : "—"} />
               </dl>
               <button type="button" onClick={downloadSummary} className="btn btn--secondary btn--sm w-full justify-center sm:w-auto">
                 <DocumentArrowDownIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
@@ -513,7 +513,7 @@ export default function EvidenceReport({ system, onEvidenceRecorded }) {
                     <div className="min-w-0">
                       <h3 className="text-[14px] font-semibold text-ink">{resultsAvailable ? `${passedScenarios} of ${TOTAL_SCENARIOS} scenarios passed` : "Run results are not available"}</h3>
                       <p className="mt-1 text-[13px] leading-5 text-ink-2">
-                        {resultsAvailable ? `${passedCases} of ${TOTAL_CASES} test cases passed. ${coveredReqs} of ${TOTAL_REQS} requirements have all scenarios passed.` : "The evidence record is visible, but the underlying development test run has not been completed or its decision is pending. Results cannot be confirmed."}
+                        {resultsAvailable ? `${passedCases} of ${TOTAL_CASES} test cases passed. ${coveredReqs} of ${totalReqs()} requirements have all scenarios passed.` : "The evidence record is visible, but the underlying development test run has not been completed or its decision is pending. Results cannot be confirmed."}
                       </p>
                     </div>
                   </div>
@@ -574,7 +574,7 @@ export default function EvidenceReport({ system, onEvidenceRecorded }) {
                 <div>
                   <p className="eyebrow">03 · Requirement coverage</p>
                   <h2 className="mt-1 text-[18px] font-semibold text-ink">Coverage against approved requirements</h2>
-                  <p className="mt-1 text-[13px] text-ink-2">{TOTAL_REQS} requirements · {TOTAL_SCENARIOS} linked scenarios</p>
+                  <p className="mt-1 text-[13px] text-ink-2">{totalReqs()} requirements · {TOTAL_SCENARIOS} linked scenarios</p>
                 </div>
                 <ul className="m-0 flex list-none flex-col divide-y divide-line rounded-ctl border border-line p-0">
                   {reqRows.map((row) => (

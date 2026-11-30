@@ -86,22 +86,23 @@ export const planStagePercent = (systemId) => {
 const TICK = 620;
 const CASE_TICK = 780;
 
-const PLAN_STEPS = buildPlan.agents.map((agent) => agent.steps.length);
+const PLAN_STEPS = () => buildPlan.agents.map((agent) => agent.steps.length);
 
-const caseSteps = requirements.map((requirement) => {
-  const scenarios = testScenarios.scenarios.filter(
-    (scenario) => scenario.req === requirement.code,
-  );
+const caseSteps = () =>
+  requirements.map((requirement) => {
+    const scenarios = testScenarios.scenarios.filter(
+      (scenario) => scenario.req === requirement.code,
+    );
 
-  return `Running ${requirement.code} · ${scenarios.length} scenarios · ${
-    scenarios.length * CASES_PER_SCENARIO
-  } cases`;
-});
+    return `Running ${requirement.code} · ${scenarios.length} scenarios · ${
+      scenarios.length * CASES_PER_SCENARIO
+    } cases`;
+  });
 
 const planDone = (state) =>
-  state.planStep >= PLAN_STEPS[0] && state.testsStep >= PLAN_STEPS[1];
+  state.planStep >= PLAN_STEPS()[0] && state.testsStep >= PLAN_STEPS()[1];
 
-const casesDone = (state) => state.caseStep >= caseSteps.length;
+const casesDone = (state) => state.caseStep >= caseSteps().length;
 
 /** The run that writes the build plan and the test scenarios, in parallel. */
 export function usePlanRun(systemId) {
@@ -118,8 +119,8 @@ export function usePlanRun(systemId) {
       planProgress.write(systemId, (current) => {
         const next = {
           ...current,
-          planStep: Math.min(current.planStep + 1, PLAN_STEPS[0]),
-          testsStep: Math.min(current.testsStep + 1, PLAN_STEPS[1]),
+          planStep: Math.min(current.planStep + 1, PLAN_STEPS()[0]),
+          testsStep: Math.min(current.testsStep + 1, PLAN_STEPS()[1]),
         };
 
         done = planDone(next);
@@ -135,8 +136,8 @@ export function usePlanRun(systemId) {
   const stop = useCallback(() => {
     planProgress.write(systemId, (current) => ({
       ...current,
-      planStep: PLAN_STEPS[0],
-      testsStep: PLAN_STEPS[1],
+      planStep: PLAN_STEPS()[0],
+      testsStep: PLAN_STEPS()[1],
       created: true,
       testsCreated: true,
     }));
@@ -169,7 +170,7 @@ export function useCaseRun(systemId) {
       planProgress.write(systemId, (current) => {
         const next = {
           ...current,
-          caseStep: Math.min(current.caseStep + 1, caseSteps.length),
+          caseStep: Math.min(current.caseStep + 1, caseSteps().length),
         };
 
         done = casesDone(next);
@@ -185,7 +186,7 @@ export function useCaseRun(systemId) {
   const stop = useCallback(() => {
     planProgress.write(systemId, (current) => ({
       ...current,
-      caseStep: caseSteps.length,
+      caseStep: caseSteps().length,
       casesRun: true,
     }));
   }, [systemId]);
@@ -202,7 +203,7 @@ export function CaseRun({ step, onStop }) {
         subtitle={`Every scenario is walked through with the ${CASES_PER_SCENARIO} cases of the locked POC Test Specification — ${testScenarios.scenarios.length} scenarios · ${
           testScenarios.scenarios.length * CASES_PER_SCENARIO
         } cases in total.`}
-        lines={caseSteps.map((label) => ({ label }))}
+        lines={caseSteps().map((label) => ({ label }))}
         current={step}
         onStop={onStop}
         agent={{
