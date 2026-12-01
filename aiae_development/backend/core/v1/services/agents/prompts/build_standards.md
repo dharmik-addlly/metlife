@@ -121,13 +121,24 @@ agent orchestration, market policies or other unrelated platform behavior into p
   boundaries, invalid inputs, failure paths and persistence where required. For projects with a UI, preserve
   minimal responsive layouts, associated labels and keyboard use.
 - For a browser product, implement the approved design with reusable pages and
-  controls, shared CSS tokens and a typed API boundary. Make the main task and
+  controls, shared CSS values from the design guidance and a typed API boundary.
+  Keep state with the component or view that owns it. Make the main task and
   primary action prominent through type scale, placement and spacing. Use restrained
   surfaces, readable contrast and consistent focus, pending, error and success
   states. Check the real layout on narrow and wide screens, including wrapping
   actions and long labels. Keep evidenced wide tables in their own scroll area.
   Show only product copy and controls that serve the approved task. A UI sign-in
   success requires every protected operation in that journey to succeed.
+- For browser navigation, use links for addressable views and buttons for actions.
+  Keep Back, reload and deep links working where users need to return to or share
+  a view. Keep private inputs and transient drafts out of URLs. Format dates,
+  amounts and numbers in the approved product locale where applicable.
+- Use appropriate form input types, names and autocomplete hints. Allow paste
+  and password managers. On invalid submission, focus the first invalid field
+  and retain valid values. Keep keyboard focus visible around sticky regions and
+  make essential controls usable with touch and keyboard.
+- Give frequent actions immediate feedback. Use brief, interruptible motion when
+  it clarifies a transition, with equivalent feedback under reduced motion.
 
 ## Verification and evidence
 

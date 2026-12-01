@@ -8,10 +8,96 @@ import base64
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter, sleep
+from urllib.parse import urlsplit
+
+
+def visual_review(project: Path, environment: dict[str, str], runtime: str) -> None:
+    """Capture matching entry viewports in the offline browser runtime."""
+    if runtime == "react-fastapi":
+        command = [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "backend.fastapi_application:create_application",
+            "--factory",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8000",
+        ]
+    elif runtime == "python-browser":
+        command = [sys.executable, "app.py"]
+    else:
+        raise ValueError("This runtime has no provisioned browser entrypoint.")
+    url = "http://127.0.0.1:8000"
+    prototype = Path("/project/prototype.html").as_uri()
+    with TemporaryDirectory(dir="/work", prefix="visual-") as data:
+        server = subprocess.Popen(
+            command,
+            cwd=project,
+            env=environment | {"AIAE_DATA_DIR": data},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            for _ in range(30):
+                if server.poll() is not None:
+                    raise RuntimeError("Application stopped before visual review.")
+                try:
+                    with socket.create_connection(("127.0.0.1", 8000), timeout=0.1):
+                        break
+                except OSError:
+                    sleep(0.1)
+            else:
+                raise RuntimeError("Application was unavailable for visual review.")
+            capture_visual(url, prototype)
+        finally:
+            server.kill()
+            server.wait()
+
+
+def capture_visual(url: str, prototype: str) -> None:
+    """Capture the approved prototype and live application at matching widths."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            args=["--no-sandbox", "--disable-dev-shm-usage"]
+        )
+        pairs = []
+        for width, height in ((1200, 800), (390, 844)):
+            viewport = {"width": width, "height": height}
+            pair = dict(viewport)
+            for subject, address in (
+                ("prototype", prototype),
+                ("application", url),
+            ):
+                page = browser.new_page(viewport=viewport)
+                response = page.goto(address, timeout=3500)
+                if response is None or not response.ok:
+                    raise RuntimeError("A visual review entry view could not load.")
+                if page.evaluate("document.contentType") != "text/html":
+                    raise RuntimeError("Visual review requires HTML entry views.")
+                if subject == "application":
+                    if not page.url.startswith(url + "/"):
+                        raise RuntimeError("The app left its local review boundary.")
+                    pair["application_path"] = urlsplit(page.url).path
+                image = page.screenshot(
+                    type="jpeg", quality=48, animations="disabled", timeout=4000
+                )
+                if len(image) > 65_000:
+                    raise RuntimeError("Visual review image exceeds its limit.")
+                pair[subject] = base64.b64encode(image).decode("ascii")
+                page.context.close()
+            pairs.append(pair)
+        browser.close()
+    print(json.dumps(pairs), flush=True)
 
 
 def main() -> None:
@@ -23,6 +109,15 @@ def main() -> None:
     work = Path("/work")
     profile = json.loads(Path("/runtime.json").read_text())
     project = work / "project"
+    isolated = bool(profile.get("acceptance_server"))
+    if phase == "verify":
+        run_verifier(profile, sys.argv[2:])
+        return
+    if phase == "visual_verify":
+        with TemporaryDirectory(dir="/tmp") as home:
+            os.environ["HOME"] = home
+            capture_visual("http://127.0.0.1:8000", Path("/prototype.html").as_uri())
+        return
     if phase == "setup":
         shutil.copytree("/project", project)
         for folder in ("reports", "data", "home"):
@@ -53,10 +148,19 @@ def main() -> None:
             "CI": "true",
         }
     )
+    if phase == "visual":
+        visual_review(project, environment, profile["id"])
+        return
+    if phase == "serve":
+        argv = profile["acceptance_server"]
+        os.chdir(project)
+        os.execvpe(argv[0], argv, environment)
     code = 0
     static_failed = False
     for command in profile["commands"]:
         if (command["stage"] in {"setup", "install"}) != (phase == "setup"):
+            continue
+        if isolated and command["stage"] == "acceptance":
             continue
         if static_failed and command["stage"] not in {"lint", "typecheck"}:
             break
@@ -105,27 +209,93 @@ def main() -> None:
                 phase == "probe" and command["stage"] == "test"
             ):
                 break
+    else:
+        if isolated and phase == "probe":
+            code = 0
     if phase in {"checks", "probe", "task"}:
-        for kind in ("developer", "acceptance"):
-            for filename in profile[kind + "_reports"]:
-                path = work / "reports" / filename
-                if not path.is_file():
-                    continue
-                with path.open("rb") as report:
-                    raw = report.read(120_001)
-                if len(raw) > 120_000:
-                    raise RuntimeError("JUnit report exceeds the evidence limit.")
-                print(
-                    "AIAE_NATIVE_REPORT="
-                    + json.dumps(
-                        {
-                            "kind": kind,
-                            "path": filename,
-                            "content": base64.b64encode(raw).decode(),
-                        }
-                    ),
-                    flush=True,
-                )
+        emit_reports(work / "reports", "developer", profile["developer_reports"])
+        if not isolated:
+            emit_reports(work / "reports", "acceptance", profile["acceptance_reports"])
+    sys.exit(code)
+
+
+def emit_reports(directory: Path, kind: str, filenames: list[str]) -> None:
+    """Emit bounded native report bytes from one phase's output directory."""
+    for filename in filenames:
+        path = directory / filename
+        if not path.is_file():
+            continue
+        with path.open("rb") as report:
+            raw = report.read(120_001)
+        if len(raw) > 120_000:
+            raise RuntimeError("JUnit report exceeds the evidence limit.")
+        print(
+            "AIAE_NATIVE_REPORT="
+            + json.dumps(
+                {
+                    "kind": kind,
+                    "path": filename,
+                    "content": base64.b64encode(raw).decode(),
+                }
+            ),
+            flush=True,
+        )
+
+
+def run_verifier(profile: dict, selected: list[str]) -> None:
+    """Use immutable tools and QA files in a container with only loopback access."""
+    for _ in range(80):
+        try:
+            with socket.create_connection(("127.0.0.1", 8000), timeout=0.1):
+                break
+        except OSError:
+            sleep(0.1)
+    else:
+        raise RuntimeError("The candidate HTTP server did not start.")
+    root = Path("/tmp/qa")
+    reports = root / "reports"
+    reports.mkdir(parents=True)
+    environment = os.environ | {
+        "HOME": str(root),
+        "AIAE_ACCEPTANCE_URL": "http://127.0.0.1:8000",
+        "AIAE_VERIFICATION_DIR": "/verification",
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "CI": "true",
+    }
+    code = 0
+    acceptance_report = str(reports / profile["acceptance_reports"][0])
+    for command in profile["commands"]:
+        if command["stage"] != "acceptance":
+            continue
+        args = command["argv"][3:]
+        if selected:
+            names = profile.get("acceptance_filter_joiner", " or ").join(selected)
+            args.extend(
+                argument.replace("${TEST_NAMES}", names)
+                for argument in profile.get("acceptance_filter_args", [])
+            )
+        argv = [
+            arg.replace("${VERIFICATION}", "/verification")
+            .replace("${ACCEPTANCE_REPORT}", acceptance_report)
+            .replace("${WORK}", str(root))
+            for arg in args
+        ]
+        with subprocess.Popen(
+            [sys.executable, "-I", "-m", "pytest", *argv],
+            cwd="/verification",
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        ) as process:
+            assert process.stdout is not None
+            while line := process.stdout.readline(8192):
+                # Only file collection emits evidence records.
+                sys.stdout.buffer.write(b"QA: " + line)
+                sys.stdout.buffer.flush()
+            code = process.wait() or code
+    print(flush=True)
+    emit_reports(reports, "acceptance", profile["acceptance_reports"])
     sys.exit(code)
 
 

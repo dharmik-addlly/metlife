@@ -23,7 +23,6 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import review_artifact
-from core.v1.services.context.source_cache import read_json, save_json
 from core.v1.services.prototype.application_revision import (
     PrototypeApplicationRevision,
     apply_revision,
@@ -31,6 +30,7 @@ from core.v1.services.prototype.application_revision import (
 )
 from core.v1.services.prototype.schemas import PrototypeApplication
 from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -46,6 +46,7 @@ async def reviewed_draft(
     stage: str = "prototype",
     max_attempts: int = 3,
     initial_candidate: BaseModel | None = None,
+    coverage_subjects: Callable[[BaseModel], dict[str, tuple[str, str]]] | None = None,
 ) -> BaseModel:
     """Reuse or produce one structurally and semantically checked model output."""
     identity = json.dumps(
@@ -55,6 +56,7 @@ async def reviewed_draft(
             "version": request.prompt_version,
             "model": request.model,
             "focus": focus,
+            **({"subject_review": True} if coverage_subjects is not None else {}),
             "review_model": gemini_config.GEMINI_REVIEW_MODEL,
             "review_prompt": load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW),
             "review_thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
@@ -139,7 +141,16 @@ async def reviewed_draft(
             checked = check(output)
             if isawaitable(checked):
                 await checked
-            usage.append(await review_artifact(provider, current, output, focus=focus))
+            review_options = (
+                {"coverage_subjects": coverage_subjects(output)}
+                if coverage_subjects is not None
+                else {}
+            )
+            usage.append(
+                await review_artifact(
+                    provider, current, output, focus=focus, **review_options
+                )
+            )
             if storage is not None:
                 await save_json(storage, key, output.model_dump(mode="json"))
                 await save_json(

@@ -67,14 +67,13 @@ fields merely because they exist in the data contract.
 
 ## Accessible, responsive controls
 
-Deliver a finished visual design with deliberate typography, consistent spacing,
-balanced content width, clear hierarchy and coherent color, focus, pending and error
-states. Implement the agreed design_guidance with reusable components, CSS variables
-for semantic colors and spacing, and consistent form and action styles. Use visual
-weight and whitespace to make the main task and next action immediately apparent.
-Adapt composition between mobile and desktop, including long labels and dense data.
-Derive composition from this product's actual tasks; do not add filler sections, decorative metrics,
-marketing claims, extra navigation or fields to make a simple product look larger.
+Implement the agreed design_guidance with CSS variables and consistent controls
+and feedback. Keep the main task and next action easy to find with long labels,
+user-entered text, dense data and applicable empty, invalid and recovery states.
+Check that wrapping controls and feedback leave the next action usable at narrow
+widths. Use action labels that describe the outcome and give empty states a
+supported next step where one exists. Put recovery near the affected control or
+region. Include only content and controls that serve the approved task.
 
 Prefer native <dialog>. Open with showModal and close with close; provide an accessible
 name, initial focus on the safe choice, focus trapping and Escape/Cancel focus restore.

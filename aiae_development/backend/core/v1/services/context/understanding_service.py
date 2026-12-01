@@ -29,12 +29,6 @@ from core.v1.services.agents.runtime.schemas import (
     UnderstandingStatementOutput,
 )
 from core.v1.services.context.clarification_service import ClarificationService
-from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
-from core.v1.services.context.generated_artifact_service import (
-    GeneratedArtifactMetadata,
-    GeneratedArtifactService,
-    StagedGeneratedArtifact,
-)
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.prompt_budget import require_message_budget
@@ -45,6 +39,15 @@ from core.v1.services.context.source_context_builder import (
 )
 from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactMetadata,
+    GeneratedArtifactService,
+    StagedGeneratedArtifact,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal

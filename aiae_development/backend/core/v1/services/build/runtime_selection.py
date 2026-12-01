@@ -18,7 +18,7 @@ from core.v1.services.build.prompt_context import (
 )
 from core.v1.services.build.schemas import BuildBundle, VerificationSuite
 from core.v1.services.build.structured_generation import generate_checked
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from model.api.v1.build_runtime import BuildRuntimeProfile, BuildRuntimeSelection
 from utils.v1.errors import ConflictError
 

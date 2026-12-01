@@ -4,8 +4,8 @@ The JSON bundle remains the immutable plan artifact; task rows and typed depende
 edges make requirement links and prerequisite tasks queryable without a new schema.
 """
 
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable, WorkItemDraft
 from core.v1.services.planning.schemas import PlanningBundle
-from core.v1.services.requirements.rendering import RenderedDeliverable, WorkItemDraft
 
 
 def render_tasks(bundle: PlanningBundle) -> RenderedDeliverable:

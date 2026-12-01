@@ -144,6 +144,12 @@ class RequestMiddlewareTests(unittest.IsolatedAsyncioTestCase):
 
 
 class CorsTests(unittest.TestCase):
+    def test_missing_cors_origins_defaults_to_no_cross_origin_access(self) -> None:
+        from fastapi_application import _get_cors_origins, api_config
+
+        with patch.object(api_config, "BACKEND_CORS_ORIGINS", None):
+            self.assertEqual(_get_cors_origins(), [])
+
     def test_cors_origins_are_trimmed_and_empty_values_removed(self) -> None:
         from fastapi_application import _get_cors_origins, api_config
 

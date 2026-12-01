@@ -40,11 +40,7 @@ PUBLIC_ROUTES = frozenset(
 def check_browser_origin(request: Request) -> None:
     """Reject cross-origin cookie writes while allowing configured browser origins."""
     origin = request.headers.get("origin")
-    allowed = {
-        x.strip()
-        for x in (api_config.BACKEND_CORS_ORIGINS or "").split(",")
-        if x.strip()
-    }
+    allowed = set(api_config.cors_origins)
     allowed.add(str(request.base_url).rstrip("/"))
     if origin is not None and origin not in allowed:
         raise AuthorizationError("Browser origin is not permitted.")

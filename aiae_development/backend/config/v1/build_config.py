@@ -29,6 +29,7 @@ class BuildConfig(BaseSettingsWrapper):
     AIAE_BUILD_AGENT_WINDOWS: int = Field(default=3, ge=1, le=8)
     AIAE_BUILD_AGENT_STALL_TURNS: int = Field(default=12, ge=3, le=64)
     AIAE_BUILD_ROOT: Path = Path(__file__).resolve().parents[2] / ".data/builds"
+    AIAE_BUILD_SCRATCH_RETENTION_DAYS: int | None = Field(default=None, ge=1)
     AIAE_BUILD_AUTO_BUILD_IMAGES: bool = True
     AIAE_BUILD_IMAGE_BUILD_TIMEOUT_SECONDS: int = Field(default=600, ge=1, le=3600)
     AIAE_BUILD_IMAGE_DOCKERFILES: dict[str, Path] = Field(

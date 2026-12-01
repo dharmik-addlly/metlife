@@ -1,4 +1,4 @@
-"""Rollback and object cleanup for failed Requirements persistence.
+"""Roll back failed lifecycle persistence and clean up staged objects.
 
 The cleanup helper rolls back failed baseline persistence and deletes any newly staged
 artifact object. Cleanup errors are handled without hiding the original generation
@@ -9,8 +9,11 @@ import asyncio
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
-from core.v1.services.context.generated_artifact_service import (
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
+from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
     StagedGeneratedArtifact,
 )

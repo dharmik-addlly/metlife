@@ -8,6 +8,7 @@ BACKEND = Path(__file__).parents[1]
 PUBLIC_SERVICE_PACKAGES = {
     "build",
     "github",
+    "lifecycle",
     "auth",
     "code_change",
     "conversation",

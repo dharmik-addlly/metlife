@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.data_design.evidence import DataDesignEvidenceService
 from core.v1.services.data_design.specs import SPECS
-from core.v1.services.requirements.decision_records import (
+from core.v1.services.lifecycle.decision_records import (
     actor_approval,
     add_feedback,
     latest_artifact,

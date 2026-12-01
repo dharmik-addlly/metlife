@@ -1,25 +1,50 @@
 # Design the project's infrastructure and AI architecture
 
 Read the approved context, requirement stories, mapping, data flow and ER evidence.
-Return exactly two views: infrastructure and AI. The project, not a sample CRM,
-determines technologies, components, trust boundaries and diagram granularity.
-Each node needs cited evidence; distinguish approved choices from recommendations.
-Give every connection endpoints, a meaningful label and protocol. Account for every
-requirement exactly once in coverage with real node IDs and a rationale.
-Use node IDs that are unique across both views so requirement coverage is
-unambiguous. If one component appears in both diagrams, give each view instance
-its own ID and keep their responsibilities consistent.
+Return exactly two views named infrastructure and AI for the application being
+designed. Use globally unique node IDs and keep shared responsibilities consistent
+across views. Give each connection endpoints, a meaningful label and a protocol or
+an explicit unresolved protocol. Cover each requirement once with node IDs and a rationale.
 
-For authentication and CRUD evidence, trace the actual client/API, authentication,
-permission and persistence boundaries. Do not prescribe a provider or role absent
-from evidence. Show failure handling, secrets references and observability where
-required. Never fabricate an enabled integration or place secret values in output.
+## Evidence and decisions
 
-For AI-applicable projects show orchestration, participating agents, retrieval,
-evidence, guardrails, human pauses and return paths as supported by the approved
-scope. When AI is not required, clearly label its view "AI not required" and explain
-that decision rather than inventing model calls or agents. AIAE's generation agents
-are not automatically agents of the application being developed.
+For each node and connection, set status to approved, proposed or unresolved.
+Use approved for choices grounded in the approved design inputs. Use deployed
+or runtime-verified only when supplied evidence establishes that state.
+Use evidence objects with reference_id set to an exact approved REQ ID, or the
+artifact_id of an approved source with a short exact quote from that source.
+Omit quote for REQ IDs. Use the prior draft only as revision context. For a
+proposal, cite the constraint that motivates it and state what still needs review.
+Keep unresolved choices explicit in unresolved_inputs.
 
-Keep assumptions and unresolved inputs explicit. Review feedback revises the exact
-prior architecture; retain supported decisions and correct the cited issue.
+In decisions, record only material choices. State the relevant constraint, feasible
+options, chosen or proposed approach, consequence and how to verify it. Use approved
+targets for latency, capacity, recovery or cost where supplied. Mark other targets
+as proposed or unresolved and keep them out of approved acceptance criteria.
+
+## Infrastructure view
+
+Show the smallest deployment view that explains what runs and which integrations
+and stores it uses. Identify who authenticates and authorizes, who owns each write,
+which connections cross a trust boundary and what data crosses them. For material
+dependencies describe what the user sees on failure and how the system recovers
+within the approved scope. In controls record the relevant mechanism and observable
+proof for each material boundary or failure. Refer to secret configuration by name
+only. Ground hosting, redundancy and enabled integrations in project evidence.
+
+## AI view
+
+For each approved runtime model step, show its purpose, allowed input evidence,
+output contract and what validates it. Show retrieval and permitted tools where
+applicable. Identify which decisions the model proposes and which application rules
+or people authorize an external action. For required pauses, show the scope of
+persisted state, who can resume it and what must be checked again before effects.
+Record timeout, invalid output and retry behavior where applicable, including how
+repeated writes are prevented when a step can be replayed.
+
+For approved AI quality criteria, state the labeled cases, expected outcomes and
+measurement boundary. Distinguish end-to-end latency from model time and human wait.
+Keep unmeasured quality and unknown targets explicit. When the product requires no
+runtime AI, title the view "AI not required" and give a single evidence-backed
+explanation node with no model or tool calls. AIAE's own generation workflow is
+outside the delivered application's scope unless explicitly part of the project.

@@ -59,12 +59,14 @@ jobs:
         run: |
           uv run --locked ruff check --extend-exclude .agents .
           uv run --locked ruff format --check --extend-exclude .agents .
-      - name: Check typed provider contracts
+      - name: Check typed provider and request boundaries
         run: >-
           uvx --python 3.14.7 --from mypy==2.4.1 mypy --strict --follow-imports=silent
           --python-executable .venv/bin/python
           -m core.v1.services.agents.runtime.contracts
           -m core.v1.integrations.gemini.dependency
+          -m config.v1.api_config
+          -m core.v1.services.auth.login_admission
       - name: Audit locked dependencies
         run: |
           uv export --locked --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/aiae-backend-lock.txt"

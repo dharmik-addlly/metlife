@@ -14,7 +14,7 @@ from langgraph.types import interrupt
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.delivery_stages.service import DeliveryStageService
 from core.v1.services.delivery_stages.specs import SPECS
-from core.v1.services.requirements import RequirementsDecisionService
+from core.v1.services.lifecycle import ArtifactDecisionService
 from model.api.v1.requirements import RequirementsDecisionRequest
 from utils.v1.enum import ApprovalStatus
 
@@ -71,7 +71,7 @@ def decision_gate(
             {"kind": stage + "_decision", "artifact_id": state[stage + "_artifact_id"]}
         )
         context = runtime.context
-        response = await RequirementsDecisionService.decide(
+        response = await ArtifactDecisionService.decide(
             context.session,
             context.principal,
             UUID(state["system_id"]),

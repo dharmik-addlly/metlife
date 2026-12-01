@@ -28,11 +28,14 @@ class DockerBuildRunner:
         settings: BuildConfig,
         image_id: str,
         profile: BuildRuntimeProfile | None = None,
+        *,
+        visual_review: bool = False,
     ) -> None:
         """Pin the image once for all attempts in one build."""
         self.settings = settings
         self.image_id = image_id
         self.profile = profile
+        self.visual_review = visual_review
 
     async def check(
         self,
@@ -50,6 +53,7 @@ class DockerBuildRunner:
                 self.profile,
                 self.image_id,
                 self.settings.AIAE_BUILD_TIMEOUT_SECONDS,
+                visual_review=self.visual_review,
             ).check(
                 project,
                 verification,

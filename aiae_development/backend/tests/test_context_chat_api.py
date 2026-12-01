@@ -20,10 +20,10 @@ from core.v1.services.agents.runtime.schemas import GroundedChatOutput
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.context_chat_service import ContextChatService
-from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.foundation import FoundationSeedService
+from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )

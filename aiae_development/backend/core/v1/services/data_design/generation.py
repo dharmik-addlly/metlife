@@ -26,8 +26,6 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     review_artifact,
 )
-from core.v1.services.context.execution_service import ExecutionService
-from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.data_design.evidence import (
     DataDesignEvidence,
@@ -42,7 +40,11 @@ from core.v1.services.data_design.schemas import DataSourceCatalog
 from core.v1.services.data_design.source_inventory import DataDesignSourceInventory
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
 from core.v1.services.data_design.tabular_evidence import prepare_workbooks
-from core.v1.services.requirements.generation_failures import (
+from core.v1.services.lifecycle.execution_service import ExecutionService
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
+from core.v1.services.lifecycle.generation_failures import (
     fail_provider,
     fail_staging,
 )
@@ -83,8 +85,9 @@ _FOCUSED_REVIEW = {
     ),
     DataDesignStep.MODEL: (
         "Inspect EACH relationship status against source identifier semantics, "
-        "matching evidence, keys, and cardinality. A source lead_id with the same "
-        "spelling as a proposed application ID does not establish a verified join. "
+        "matching evidence, keys, and cardinality. Check each endpoint minimum "
+        "against the evidence and flag values filled in by assumption. Identical "
+        "source and application field names cannot establish a verified join. "
         "Check that every distinct persisted decision, hold, attempt, event, and "
         "history required by the approved mapping and flow has a sufficient entity. "
         "Report material unsupported supported-links and missing lifecycles."
@@ -527,7 +530,14 @@ class DataDesignGenerationService:
                 output, source_fields, requirement_ids, ready_sources
             )
         if spec.step is DataDesignStep.FLOW:
-            return DataDesignRenderer.flow(output, requirement_ids)
+            catalog = inputs["data_source_catalog"]
+            mapping = inputs["data_mapping_feasibility"]
+            data_ids = {
+                *(item["source_id"] for item in catalog["sources"]),
+                *(item["mapping_id"] for item in mapping["mappings"]),
+                *(item["entity_id"] for item in mapping["target_entities"]),
+            }
+            return DataDesignRenderer.flow(output, requirement_ids, data_ids)
         mapping = inputs["data_mapping_feasibility"]
         return DataDesignRenderer.model(
             output,

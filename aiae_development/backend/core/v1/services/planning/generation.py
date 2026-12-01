@@ -11,18 +11,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.progress import ProgressReporter
-from core.v1.services.context.execution_service import ExecutionService
-from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
-from core.v1.services.planning.drafting import draft_implementation_plan
-from core.v1.services.planning.rendering import render_tasks
-from core.v1.services.requirements.evidence_queries import deliverable_inputs
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
-from core.v1.services.requirements.generation_failures import (
+from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.execution_service import ExecutionService
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
+from core.v1.services.lifecycle.generation_failures import (
     fail_provider,
     fail_staging,
 )
-from core.v1.services.requirements.persistence import RequirementsPersistence
-from core.v1.services.requirements.recovery import saved_deliverable
+from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.lifecycle.recovery import saved_deliverable
+from core.v1.services.planning.drafting import draft_implementation_plan
+from core.v1.services.planning.rendering import render_tasks
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -47,7 +49,7 @@ class PlanningGenerationService:
         progress: ProgressReporter | None = None,
     ) -> RequirementsArtifactResponse:
         """Create a reviewed task plan and persist its exact inputs and review gates."""
-        evidence = await RequirementsEvidenceService.load(
+        evidence = await ArtifactEvidenceService.load(
             session,
             principal,
             system_id,
@@ -96,7 +98,7 @@ class PlanningGenerationService:
         except BaseException:
             await fail_staging(session, handle)
             raise
-        return await RequirementsPersistence.persist(
+        return await ArtifactPersistence.persist(
             session,
             principal,
             system_id,

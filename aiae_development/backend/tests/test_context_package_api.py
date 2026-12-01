@@ -20,13 +20,13 @@ from core.v1.services.agents.runtime.schemas import (
 from core.v1.services.auth import AuthService
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.context_package_service import ContextPackageService
-from core.v1.services.context.generated_artifact_service import (
-    GeneratedArtifactService,
-)
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.foundation import FoundationSeedService
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )

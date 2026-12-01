@@ -6,7 +6,7 @@ from uuid import uuid4
 import httpx
 from cryptography.fernet import Fernet
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from config.v1.github_config import GitHubConfig
 from core.v1.services.github import GitHubService
@@ -130,6 +130,28 @@ class GitHubPATTests(GitHubDatabaseCase):
             await GitHubService.repositories(
                 self.session, self.principal, self.system.id, self.github
             )
+
+    async def test_connect_preserves_newer_binding_revision_during_remote_check(self):
+        await self.connect()
+        system_id = self.system.id
+        self.reset_statement_count()
+        send = self.github.request
+
+        async def provider_call(method, path, token):
+            if path == "/user":
+                self.assertFalse(any("FOR UPDATE" in sql for sql in self.executed_sql))
+                await self.session.execute(
+                    update(GitHubConnection)
+                    .where(GitHubConnection.system_id == system_id)
+                    .values(access_revision=GitHubConnection.access_revision + 1)
+                )
+            return await send(method, path, token)
+
+        with (
+            patch.object(self.github, "request", side_effect=provider_call),
+            self.assertRaisesRegex(ConflictError, "connection changed"),
+        ):
+            await self.connect()
 
     async def test_classic_pat_uses_the_same_encrypted_repository_binding(self):
         self.token = "ghp_" + "A1b2C3" * 6

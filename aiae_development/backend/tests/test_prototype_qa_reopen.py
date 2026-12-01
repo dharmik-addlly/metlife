@@ -49,13 +49,13 @@ class PrototypeQAReopenTests(BuildLifecycleCase):
         self.assertIn("Browser evidence", messages[0].body)
         from uuid import UUID
 
-        from core.v1.services.requirements.evidence_queries import deliverable_inputs
-        from core.v1.services.requirements.evidence_service import (
-            RequirementsEvidenceService,
+        from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
+        from core.v1.services.lifecycle.evidence_service import (
+            ArtifactEvidenceService,
         )
-        from core.v1.services.requirements.recovery import saved_deliverable
+        from core.v1.services.lifecycle.recovery import saved_deliverable
 
-        evidence = await RequirementsEvidenceService.load(
+        evidence = await ArtifactEvidenceService.load(
             self.session,
             self.principal,
             self.system.id,

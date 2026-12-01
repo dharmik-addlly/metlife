@@ -21,6 +21,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.schemas import (
@@ -36,7 +37,6 @@ from core.v1.services.prototype.validation import (
     validate_application,
     validate_plan,
 )
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 

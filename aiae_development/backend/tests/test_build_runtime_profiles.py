@@ -4,11 +4,13 @@ import base64
 import json
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from pydantic import ValidationError
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.build.model_generation import visual_review_sources
 from core.v1.services.build.native_contract import native_evidence
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.runtime_selection import (
@@ -36,6 +38,33 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_visual_sources_require_both_pairs_and_exact_candidate(self):
+        image = base64.b64encode(b"\xff\xd8\xfffixture").decode()
+        pairs = [
+            dict(
+                width=width,
+                height=height,
+                application_path="/login",
+                prototype=image,
+                application=image,
+            )
+            for width, height in ((1200, 800), (390, 844))
+        ]
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "visual-review.json"
+            evidence = {"project_sha256": "candidate", "pairs": pairs}
+            path.write_text(json.dumps(evidence))
+            sources = visual_review_sources(path, "candidate")
+            self.assertEqual(len(sources), 4)
+            self.assertEqual(
+                sources[-1].display_name, "application entry 390x844 at /login"
+            )
+            self.assertEqual(sources[-1].media_type, "image/jpeg")
+            self.assertEqual(visual_review_sources(path, "different candidate"), ())
+            del pairs[-1]["application"]
+            path.write_text(json.dumps(evidence))
+            self.assertEqual(visual_review_sources(path, "candidate"), ())
+
     def test_verification_cannot_supply_the_subject_application(self):
         suite, profile = native_verification("python"), native_profile("python")
         profile.verification_file_globs = ["test_*.py", "conftest.py"]

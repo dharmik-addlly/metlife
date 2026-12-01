@@ -7,38 +7,15 @@ normalized drafts for persistence.
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
 
 from core.v1.services.agents.runtime.schemas import (
     RequirementsBaselineOutput,
     TestCaseBaselineOutput,
 )
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable, WorkItemDraft
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.errors import ProviderUnavailableError
-
-
-@dataclass(frozen=True, slots=True)
-class WorkItemDraft:
-    """Store the values that define work item draft."""
-
-    item_type: str
-    item_key: str
-    title: str
-    description: str
-    acceptance_criteria: str
-    references: tuple[str, ...]
-    dependency_keys: tuple[str, ...] = ()
-    prerequisite_keys: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class RenderedDeliverable:
-    """Define the data and behavior for rendered deliverable."""
-
-    markdown: str
-    message_body: str
-    work_items: tuple[WorkItemDraft, ...]
 
 
 class RequirementsRenderer:

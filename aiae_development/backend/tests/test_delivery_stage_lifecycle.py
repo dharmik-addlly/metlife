@@ -1,19 +1,21 @@
 """Rollback-isolated API tests for architecture, data import, review and metrics."""
 
 from datetime import UTC, datetime
+from unittest.mock import patch
 from uuid import uuid4
 
 from sqlalchemy import select
 
 from core.v1.api.agents.delivery_stage_api import router as stage_router
 from core.v1.api.agents.metrics_api import router as metrics_router
-from core.v1.services.context.generated_artifact_service import (
+from core.v1.services.delivery_stages.schemas import ArchitectureEvidence
+from core.v1.services.lifecycle.evidence_queries import required_roles
+from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
 )
 from core.v1.services.prototype.schemas import PrototypeBundle
-from core.v1.services.requirements.evidence_queries import required_roles
-from model.database.v1 import AccessAssignment, Approval
+from model.database.v1 import AccessAssignment, AgentRun, Approval, Artifact
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.delivery_stage_results import architecture, dataset, er_model
 from tests.prototype_fixture import (
@@ -23,6 +25,7 @@ from tests.prototype_fixture import (
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.enum import ArtifactClassification, LifecycleStage, RoleKey
+from utils.v1.errors import ConflictError
 
 
 class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
@@ -121,7 +124,22 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self,
     ):
         await self.stage(LifecycleStage.SOLUTION_DESIGN)
-        self.provider = LifecycleProvider([_agent_result(architecture(), "a")])
+        candidate = architecture()
+        context = next(a for a in self.input_artifacts if a.kind == "context_package")
+        unrelated = next(
+            a for a in self.input_artifacts if a.kind == "test_case_baseline"
+        )
+        approved_quote = "Only contact leads with confirmed consent."
+        invalid_draft = candidate.model_copy(deep=True)
+        invalid_draft.views[0].edges[0].evidence = [
+            ArchitectureEvidence(reference_id=str(unrelated.id), quote=approved_quote)
+        ]
+        candidate.views[0].edges[0].evidence = [
+            ArchitectureEvidence(reference_id=str(context.id), quote=approved_quote)
+        ]
+        self.provider = LifecycleProvider(
+            [_agent_result(invalid_draft, "x"), _agent_result(candidate, "a")]
+        )
         response = await self._stream({"action": "start_architecture"})
         self.assertNotIn(
             "workflow_failed",
@@ -132,6 +150,10 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
                 ).parse_sse(response.text)
             ],
             response.text,
+        )
+        self.assertIn(
+            f"cites unapproved evidence '{unrelated.id}'",
+            self.provider.requests[1].messages[-1].text,
         )
         first = self._event_data(response, "architecture_completed")[
             "architecture_artifact_id"
@@ -175,6 +197,15 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             sum(s["request_changes"] for s in report["stages"].values()), 1
         )
         self.assertTrue(all(r["accuracy"] is None for r in report["observations"]))
+        endpoint = f"/systems/{self.system.id}/workflow-metrics"
+        first = (await self.client.get(endpoint, params={"limit": 1})).json()
+        later = (
+            await self.client.get(endpoint, params={"limit": 1, "offset": 1})
+        ).json()
+        self.assertEqual(first["pagination"]["next_offset"], 1)
+        self.assertEqual(first["stages"], later["stages"])
+        self.assertEqual(len(first["observations"]), 1)
+        self.assertNotEqual(first["observations"], later["observations"])
 
     async def test_generated_and_uploaded_auth_crud_data_are_validated_and_approved(
         self,
@@ -218,19 +249,40 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(uploaded.status_code, 200, uploaded.text)
         self.assertTrue(uploaded.json()["validation"]["ok"])
         self.assertEqual(len(self.provider.requests), before)
-        saved = await self.client.post(
-            f"/systems/{self.system.id}/synthetic-data/import",
-            data={"conversation_id": str(self.conversation.id), "save": "true"},
-            files={
-                "file": (
-                    "existing.json",
-                    dataset().model_dump_json(),
-                    "application/json",
+        system_id = self.system.id
+        endpoint = f"/systems/{system_id}/synthetic-data/import"
+        save_data = {"conversation_id": str(self.conversation.id), "save": "true"}
+        files = {
+            "file": ("existing.json", dataset().model_dump_json(), "application/json")
+        }
+        with patch(
+            "core.v1.services.agents.jobs.service.AgentRunStore.append",
+            side_effect=ConflictError("Injected review enqueue failure."),
+        ):
+            rejected = await self.client.post(endpoint, data=save_data, files=files)
+        self.assertEqual(rejected.status_code, 409, rejected.text)
+        artifact_ids = list(
+            await self.session.scalars(
+                select(Artifact.id).where(
+                    Artifact.system_id == system_id,
+                    Artifact.kind == "synthetic_dataset",
                 )
-            },
+            )
         )
+        self.assertEqual([str(artifact_id) for artifact_id in artifact_ids], [identity])
+        self.assertIsNone(
+            await self.session.scalar(
+                select(AgentRun.id).where(
+                    AgentRun.system_id == system_id,
+                    AgentRun.action == "start_synthetic_data",
+                )
+            )
+        )
+        saved = await self.client.post(endpoint, data=save_data, files=files)
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertTrue(saved.json()["run_id"])
+        await self.session.refresh(self.system)
+        await self.session.refresh(self.conversation)
         identity = saved.json()["artifact_id"]
         # The queued start only adopts the pending uploaded artifact; no model request.
         adopted = await self._stream({"action": "start_synthetic_data"})

@@ -112,6 +112,7 @@ async def review_artifact(
     required_coverage_ids: set[str] | None = None,
     enforce_source_inventory: bool = True,
     candidate_quote_values: list[str] | None = None,
+    coverage_subjects: dict[str, tuple[str, str]] | None = None,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
     started = perf_counter()
@@ -168,7 +169,25 @@ async def review_artifact(
         response_schema=ArtifactQualityReview,
         prompt_version="artifact-quality-review-v13" + ("-focused" if focus else ""),
     )
-    required_ids = set(inventory) | (required_coverage_ids or set())
+    required_ids = (
+        set(inventory) | (required_coverage_ids or set()) | set(coverage_subjects or {})
+    )
+    if coverage_subjects:
+        review_request = replace(
+            review_request,
+            messages=(
+                *review_request.messages,
+                AIMessage(
+                    role="user",
+                    text="For each subject, independently judge whether its citations "
+                    "support its status, responsibility or connection. Return exactly "
+                    "one coverage entry with the subject ID followed by a space in "
+                    "evidence. Use the supplied location and copy the exact claim "
+                    "into candidate_quote for covered entries. Coverage subjects: "
+                    + json.dumps(coverage_subjects, ensure_ascii=False),
+                ),
+            ),
+        )
     if required_ids:
         review_request = replace(
             review_request,
@@ -209,6 +228,27 @@ async def review_artifact(
                 )
             )
         ]
+        if coverage_subjects:
+            by_subject = {}
+            for check in review.coverage:
+                key = (
+                    check.evidence.split(maxsplit=1)[0].rstrip(":")
+                    if check.evidence
+                    else ""
+                )
+                if key in coverage_subjects:
+                    by_subject.setdefault(key, []).append(check)
+            for key, (location, claim) in coverage_subjects.items():
+                entries = by_subject.get(key, [])
+                if (
+                    len(entries) != 1
+                    or entries[0].candidate_location != location
+                    or (
+                        entries[0].status == "covered"
+                        and entries[0].candidate_quote != claim
+                    )
+                ):
+                    invalid.append(key)
         evidence_text = "\n".join(check.evidence for check in review.coverage)
         reviewed_ids = {
             identifier

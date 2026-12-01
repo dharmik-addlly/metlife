@@ -6,16 +6,16 @@ from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.lifecycle.evidence_service import (
+    ApprovedEvidence,
+    PriorEvidence,
+)
 from core.v1.services.planning.drafting import draft_implementation_plan
 from core.v1.services.planning.schemas import (
     PlanningObligations,
     TaskPlan,
     TestPrerequisite,
     TestPrerequisites,
-)
-from core.v1.services.requirements.evidence_service import (
-    ApprovedEvidence,
-    PriorEvidence,
 )
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result

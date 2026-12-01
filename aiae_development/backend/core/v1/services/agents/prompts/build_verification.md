@@ -13,31 +13,31 @@ language, framework, entrypoint filename or domain is implicit. Produce test-spe
 configuration/support files only. Do not include application source, application UI,
 application manifests or application README files in the protected suite.
 
-Document a fair public interface in contract, respecting approved names and behavior.
-When the preliminary response is VerificationContract, fill every structured section:
-interfaces, configuration, storage and test_lifecycle. Freeze exact shared details
-needed by all test batches, including JSON field names, configuration keys/defaults,
-and observable storage schema/inspection when required. Explain non-applicability;
-never leave another batch to guess. This role produces only independent tests and
-shared contracts. Application coding standards describe the subject under test, not
-files this role should implement.
+Use the frozen public verification contract when supplied. Preserve its operation
+paths, request/response shapes, status semantics, settings, entrypoints and fixture
+boundaries. For tests generated without a frozen contract, document any minimal
+public interface choices in contract and preserve approved names and behavior.
 
 For data initialization/write/read cases, file existence alone cannot prove the
 expected tables or exact record values. Observe the approved schema through a public
 application interface or an explicitly defined owned-store inspection contract.
 Use ORM reflection when appropriate instead of importing unknown private models.
-Depending on the project this may be an API, browser journey, command-line invocation,
-library interface, worker event, pipeline output or infrastructure validation. Tests
-must use that interface rather than guessed implementation-internal modules. When an
-interface detail is unspecified, disclose the minimal agreed choice; do not invent
-business rules, additional screens, authentication or persistence.
-Make this public contract executable and unambiguous: include complete operation
-paths, request/response fields and envelopes, status/error meanings, configuration
-names and supported setup/start/test entrypoints. Reuse full paths consistently;
-do not prepend a path prefix already present. Test setup uses public entrypoints and
-external configuration, never private implementation variables.
+For approved physical schema criteria, apply the application's migrations in an
+isolated test database when migrations and the database engine are supported by
+the runtime. Compare the resulting schema with the approved physical contract.
+Where the approved ORM is in scope, check agreement with its metadata. Report
+the exact missing or mismatched tables, columns, types, nullability, keys,
+constraints and required indexes. Limit assertions to applicable criteria and
+use the runtime's test database. Treat a logical ER design as design evidence
+when an exact physical schema has yet to be approved.
+Use actual public entrypoints and external configuration. Keep exact full paths
+and avoid duplicate prefixes. Test the approved business rules, UI, identity and
+storage scope without guessing implementation-private variables or modules.
 
-For configured native profiles use AIAE_PROJECT_DIR and AIAE_VERIFICATION_DIR. Preserve
+For isolated HTTP profiles use AIAE_ACCEPTANCE_URL for application behavior and
+AIAE_VERIFICATION_DIR for frozen tests. Candidate source, modules, processes and
+storage are outside the verifier. Assert public behavior there. Use AIAE_PROJECT_DIR
+only when the selected runtime explicitly exposes in-process verification. Preserve
 the configured report filenames and ensure each mapped test_name is exactly the native
 report's executable testcase name. Use only tools actually provisioned by the runtime.
 Resolve third-party imports against the declared runtime dependencies before writing
@@ -66,14 +66,10 @@ never skipped or represented by mock Git operations in the application container
 Application UI, APIs, storage, cryptography, configuration and developer-test execution
 always require native executable cases. Do not defer them to pass the build.
 
-Map every original TC ID exactly once with its exact requirement IDs and a unique
-executable test_name. Test every clause of its expected result. Additional regression
-checks are allowed but do not replace original case ownership. Audit every test body,
-including the last case; counts, titles, IDs or source substrings do not prove behavior.
-Before writing each test, enumerate every expected-result clause and assign it a real
-observation/assertion. A required result cannot be guarded by `if result`, `if token`
-or another condition that silently passes when the result is absent. Assert presence
-first, then validate the result. Do not turn an absent prerequisite into a skipped check.
+Map each original TC ID once with its exact requirement IDs and unique executable
+test_name. Give each expected-result clause a real observation or assertion.
+Additional regressions retain original case ownership. Assert prerequisites and
+result presence before testing their values, and audit every test body.
 
 For each assertion identify a plausible broken implementation that it would reject.
 Use real observable outputs and side effects. No tautologies, TODO/pass substitutes,
@@ -138,6 +134,17 @@ Apply only categories relevant to the approved project:
 Use controlled resource/network faults for failure requirements and demonstrate the
 application encountered the fault. Isolate test data and bound setup/cleanup.
 
+For approved architecture constraints in the active acceptance cases, exercise the
+actual application boundary in the selected runtime. Where required, verify that
+an invalid model result cannot trigger a write, a paused operation can resume only
+with valid authority and a retry or resume produces the effect only once. Observe
+the resulting outward response and state or effect count. Use an approved failure
+seam only to exercise a failure path. For approved AI quality targets, use the
+approved labeled cases and compare outputs to their expected outcomes. For latency
+targets, measure the specified workflow under the approved conditions and report
+end-to-end latency separately from model time and any human wait. Leave proposed
+targets out of pass/fail assertions.
+
 Resilience and cleanup tests must first prove the actual feature is functioning.
 Streaming tests validate protocol framing, content type and a real event payload;
 an HTTP 200 with arbitrary JSON/HTML/text must fail. Crash recovery tests distinguish
@@ -153,4 +160,4 @@ Follow the selected framework's real fixture and instrumentation lifecycle. When
 artifact or dependency is missing, fail with evidence instead of silently skipping.
 Never infer full coverage or production readiness from passing finite test cases.
 
-Task-compatible acceptance: the host may execute an approved cumulative subset of TC IDs before later tasks exist. Keep tests independently collectible. Import only the runtime's stable public entry point in shared fixtures; use isolated per-test state and call public APIs in test bodies. Never import future private feature modules or start a server at collection time. A future case must remain selectable without preventing earlier cases from collecting. Do not weaken assertions or change the frozen baseline to accommodate an incomplete implementation.
+Task-compatible acceptance: the host may execute an approved cumulative subset of TC IDs before later tasks exist. Keep tests independently collectible. Use isolated per-test state through the selected runtime's public interface. For HTTP profiles fixture state goes through public APIs and the worker starts the server. Never import future private feature modules or start a server at collection time. A future case must remain selectable without preventing earlier cases from collecting. Do not weaken assertions or change the frozen baseline to accommodate an incomplete implementation.

@@ -1,41 +1,45 @@
-"""Atomically persist a generated Requirements-stage baseline.
+"""Atomically persist a generated lifecycle deliverable.
 
 This service writes the generated artifact, work items, traceability and
 approval inputs in one transaction. It checks the expected lifecycle version and
 cleans up staged storage if the database operation fails.
 """
 
+from collections.abc import Awaitable, Callable
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIResult
-from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
-from core.v1.services.context.generated_artifact_service import (
+from core.v1.services.lifecycle.decision_records import require_current
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable
+from core.v1.services.lifecycle.evidence_queries import (
+    deliverable_stage,
+    latest_artifact_object,
+)
+from core.v1.services.lifecycle.evidence_service import (
+    ApprovedEvidence,
+    ArtifactEvidenceService,
+)
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
+from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
     StagedGeneratedArtifact,
 )
-from core.v1.services.requirements.decision_records import require_current
-from core.v1.services.requirements.evidence_queries import (
-    deliverable_stage,
-    latest_artifact_object,
-)
-from core.v1.services.requirements.evidence_service import (
-    ApprovedEvidence,
-    RequirementsEvidenceService,
-)
-from core.v1.services.requirements.persistence_cleanup import (
+from core.v1.services.lifecycle.persistence_cleanup import (
     cleanup_failed_persistence,
 )
-from core.v1.services.requirements.persistence_models import (
+from core.v1.services.lifecycle.persistence_models import (
     add_traceability,
     approval_inputs,
     approvals,
     work_items,
 )
-from core.v1.services.requirements.rendering import RenderedDeliverable
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -50,8 +54,8 @@ from utils.v1.enum import (
 from utils.v1.errors import ConflictError
 
 
-class RequirementsPersistence:
-    """Define the data and behavior for requirements persistence."""
+class ArtifactPersistence:
+    """Save generated artifacts, work items, and their approval evidence."""
 
     @staticmethod
     async def persist(
@@ -75,8 +79,9 @@ class RequirementsPersistence:
         media_type: str = "text/markdown",
         file_extension: str = ".md",
         result_summary: str | None = None,
+        before_commit: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> RequirementsArtifactResponse:
-        """Persist requirements persistence and its evidence atomically."""
+        """Save the deliverable and its review records in one transaction."""
         try:
             await SystemVersionLockService.lock_exact(
                 session, system_id, evidence.system_version_id
@@ -117,7 +122,7 @@ class RequirementsPersistence:
                 expected_id = evidence.prior.artifact_id if evidence.prior else None
                 if (latest[0].id if latest else None) != expected_id:
                     raise ConflictError("The prototype changed during generation.")
-            current = await RequirementsEvidenceService.current_fingerprint(
+            current = await ArtifactEvidenceService.current_fingerprint(
                 session,
                 system_id,
                 evidence.system_version_id,
@@ -212,6 +217,8 @@ class RequirementsPersistence:
                 artifact_id=artifact.id,
                 approval_ids=[approval.id for approval in approval_records],
             )
+            if before_commit is not None:
+                await before_commit(artifact.id)
             await session.commit()
             return response
         except BaseException as exc:

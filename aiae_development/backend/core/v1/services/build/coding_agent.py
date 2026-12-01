@@ -137,6 +137,29 @@ async def continue_coding(
     raise AssertionError("Coding window loop ended without a result")
 
 
+def _coding_request(request: AIRequest) -> AIRequest:
+    """Apply the coding contract and expose repository bytes through tools only."""
+    request = coding_context(request)
+    return replace(
+        request,
+        sources=tuple(
+            replace(
+                source,
+                content="Pinned repository files are available through "
+                "the source inventory, reads and searches; inspect relevant files.",
+            )
+            if source.category == "repository_baseline"
+            else source
+            for source in request.sources
+        ),
+        response_schema=CodingTurn,
+        system_instruction=request.system_instruction
+        + "\n\n"
+        + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
+        prompt_version=request.prompt_version + "-tools-v2",
+    )
+
+
 async def code_with_tools(
     provider: AIProvider,
     request: AIRequest,
@@ -158,25 +181,7 @@ async def code_with_tools(
         if journal_path.exists()
         else CodingSession()
     )
-    request = coding_context(request)
-    request = replace(
-        request,
-        sources=tuple(
-            replace(
-                source,
-                content="Pinned repository files are available through "
-                "the source inventory, reads and searches; inspect relevant files.",
-            )
-            if source.category == "repository_baseline"
-            else source
-            for source in request.sources
-        ),
-        response_schema=CodingTurn,
-        system_instruction=request.system_instruction
-        + "\n\n"
-        + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
-        prompt_version=request.prompt_version + "-tools-v2",
-    )
+    request = _coding_request(request)
     epoch = hashlib.sha256(
         json.dumps(
             {
@@ -240,10 +245,9 @@ async def code_with_tools(
                 compact = tool_context(observation.observations_json)
                 if used + len(compact) > 40000 and recent:
                     break
-                recent.insert(
-                    0, observation.model_dump() | {"observations_json": compact}
-                )
+                recent.append(observation.model_dump() | {"observations_json": compact})
                 used += len(compact)
+            recent.reverse()
             context = {
                 "inventory": source_inventory(project),
                 "task_mappings": [t.model_dump() for t in project.tasks]

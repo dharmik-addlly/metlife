@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.context.execution_service import ExecutionHandle
+from core.v1.services.lifecycle.execution_service import ExecutionHandle
 from core.v1.storage.artifact_storage import ArtifactStorage, StoredArtifactObject
 from core.v1.storage.bytes_reader import BytesAsyncReader
 from model.database.v1 import Artifact, ArtifactObject, ExecutionOperation

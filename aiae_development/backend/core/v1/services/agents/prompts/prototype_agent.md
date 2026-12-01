@@ -63,21 +63,18 @@ Record concrete design decisions in design_guidance that a frontend engineer can
 carry into production. Use approved brand, reference and locale evidence where
 supplied. Otherwise choose a coherent direction for the audience and their work.
 
-- Describe the first view's focal point, content regions, navigation and main action.
-  Pick an appropriate composition for each key journey. A short form can use a
-  focused column, while a dense review queue can use a list and detail pane when
-  both are supported by the brief. Repeated cards, sidebars and metric strips need
-  a purpose in the task.
-- Specify readable system font stacks, a distinct heading/body hierarchy, a spacing
-  scale, content widths and semantic colors for surfaces, text, actions and states.
-  Explain how to distinguish the primary action, secondary content and destructive
-  actions without relying on color alone.
-- Describe how the layout changes on a narrow screen. State what stacks, wraps,
-  scrolls within a component or moves below the primary content. Keep essential
-  actions easy to locate at desktop and mobile widths.
-- Define the shared appearance of controls and feedback in their applicable states,
-  including keyboard focus, validation, blocked actions and empty data. Keep density
-  appropriate to the work and allow long labels and the requested language to wrap.
+- For each key journey, name what the user needs to see first and what they
+  should do next. Describe the regions, reading order, navigation and main action.
+  Explain one choice about composition, density or emphasis that follows from
+  how the product is used. Give repeated cards, sidebars and metrics a task purpose.
+- Record concrete shared values for system font stacks, type sizes and weights,
+  spacing, content widths, control sizes and semantic colors. Distinguish primary
+  actions, secondary content and destructive actions without relying on color alone.
+- Describe the order of regions at narrow widths and what wraps, scrolls within
+  a component or moves into accessible detail. Keep essential actions easy to find.
+- Define shared control and feedback styles for applicable states, including
+  focus, validation, blocked actions and empty data. Record a screen-specific
+  exception only when its content or workflow calls for one.
 
 Use only views and content that serve the approved task. Show essential information
 first and make supported secondary detail inspectable.

@@ -19,8 +19,8 @@ from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.schemas import BuildBundle, BuildProject
 from core.v1.services.build.task_scope import TaskBuildScope
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import ImplementationTask
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
 from utils.v1.errors import ConflictError
 
 

@@ -3,7 +3,7 @@
     "id": "python-browser",
     "description": "Python 3.14 stdlib WSGI applications with real Chromium/Playwright browser tests, pytest JUnit and Ruff. Application dependencies remain stdlib; browser testing tools are provisioned separately.",
     "image": "aiae-python-browser:build",
-    "instructions": "The approved application is Python 3.14 standard-library WSGI: app.py exports application(environ,start_response) and python app.py listens on port 8000. Application requirements.txt remains comment-only; do not add application dependencies. Native verification uses pytest 9.0.3 plus Playwright 1.58.0 with real Chromium headless shell. PLAYWRIGHT_BROWSERS_PATH is preconfigured. Use playwright.sync_api.sync_playwright and chromium.launch(headless=True,args=[\"--no-sandbox\",\"--disable-dev-shm-usage\"]). For browser tests run the real WSGI application on an ephemeral 127.0.0.1 port in a daemon thread, and close it after each test. Loopback works without external network. Verify UI behavior in Chromium, not source-text assertions or mock DOM. API-only cases may call WSGI in process. Account for each baseline TC exactly once using unique executable names. Each test must isolate AIAE_DATA_DIR before loading the public application. Never depend on unknown implementation-internal modules. Verification contains only test-specific files (test_*.py, conftest.py, pytest configuration), never app.py or application HTML/manifests. Developer tests live under tests/test_*.py; protected acceptance runs separately. README documents .venv setup and both unittest-compatible developer tests and actual pytest/browser QA commands. The operator installs QA tools in /work/venv before running the frozen commands; do not rewrite these commands or require extra unprovisioned packages.",
+    "instructions": "The approved application is Python 3.14 standard-library WSGI: app.py exports application(environ,start_response) and python app.py listens on port 8000. Application requirements.txt remains comment-only; do not add application dependencies. Native verification uses pytest 9.0.3 plus Playwright 1.58.0 with real Chromium headless shell. PLAYWRIGHT_BROWSERS_PATH is preconfigured. Use playwright.sync_api.sync_playwright and chromium.launch(headless=True,args=[\"--no-sandbox\",\"--disable-dev-shm-usage\"]). The worker starts the WSGI server on loopback. Acceptance uses a separate QA container and connects to os.environ[\"AIAE_ACCEPTANCE_URL\"] through HTTP and real Chromium. Connect only to this URL. Do not import app.py, start another server or refer to source or app data paths. Account for each baseline TC exactly once with unique names. Use distinct per-test identities or reset state over public APIs. The worker creates a fresh datastore per attempt. Verification contains only test-specific files (test_*.py, conftest.py, pytest configuration), never app.py or application HTML/manifests. Developer tests live under tests/test_*.py; protected acceptance runs separately. README documents .venv setup and both unittest-compatible developer tests and actual pytest/browser QA commands. The operator installs QA tools in /work/venv before running the frozen commands; do not rewrite these commands or require extra unprovisioned packages.",
     "required_files": [
       "app.py",
       "requirements.txt",
@@ -82,7 +82,7 @@
           "--maxfail=1",
           "--tb=short",
           "-o",
-          "cache_dir=/work/pytest-cache"
+          "cache_dir=${WORK}/pytest-cache"
         ]
       }
     ],
@@ -107,6 +107,10 @@
       "test_*.py",
       "conftest.py",
       "pytest.ini"
+    ],
+    "acceptance_server": [
+      "/work/venv/bin/python",
+      "app.py"
     ]
   }
 ]

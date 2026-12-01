@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from model.api.v1.conversation import MessageResponse
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import Approval, AuditEvent, Execution, Message

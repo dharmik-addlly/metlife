@@ -19,7 +19,7 @@ from core.v1.services.context.source_context_builder import (
     SourceFingerprintState,
 )
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.requirements.evidence_queries import (
+from core.v1.services.lifecycle.evidence_queries import (
     latest_artifact_object,
     required_roles,
 )

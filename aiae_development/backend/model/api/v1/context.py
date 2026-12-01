@@ -159,12 +159,6 @@ class ContextPackageGenerateRequest(SourceSelectionRequest):
     pass
 
 
-class ContextRevisionRequest(SourceSelectionRequest):
-    """Validate the API input for context revision."""
-
-    pass
-
-
 class ContextPackageResponse(GeneratedDocumentResponse):
     """Return context package data through the API."""
 

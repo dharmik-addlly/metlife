@@ -11,6 +11,10 @@ from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
 )
+from core.v1.services.lifecycle.evidence_service import (
+    ApprovedEvidence,
+    PriorEvidence,
+)
 from core.v1.services.prototype.application_revision import (
     HtmlEdit,
     PrototypeApplicationRevision,
@@ -20,10 +24,6 @@ from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.drafting import draft_prototype
 from core.v1.services.prototype.schemas import PrototypeApplication
 from core.v1.services.prototype.validation import validate_document
-from core.v1.services.requirements.evidence_service import (
-    ApprovedEvidence,
-    PriorEvidence,
-)
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.prototype_fixture import application_output, prototype_plan

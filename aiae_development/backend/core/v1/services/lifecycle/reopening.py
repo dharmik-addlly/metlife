@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation import ConversationService
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.requirements.decision_records import add_feedback, latest_artifact
-from core.v1.services.requirements.evidence_queries import approved_input
+from core.v1.services.lifecycle.decision_records import add_feedback, latest_artifact
+from core.v1.services.lifecycle.evidence_queries import approved_input
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import ConversationCreateRequest

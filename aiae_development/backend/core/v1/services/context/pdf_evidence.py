@@ -21,12 +21,12 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.schemas import StructuredOutput
-from core.v1.services.context.source_cache import read_json, save_json
 from core.v1.services.context.source_extractors import (
     SourceExtractionError,
     extract_pdf_pages,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.errors import ProviderUnavailableError
 

@@ -1,8 +1,8 @@
-"""Build Requirements-stage persistence records without side effects.
+"""Build lifecycle persistence records from a validated deliverable.
 
 These builders convert validated drafts into database work items, approvals, inputs and
 traceability links. They construct records only; transaction control remains with
-RequirementsPersistence.
+ArtifactPersistence.
 """
 
 import hashlib
@@ -11,8 +11,8 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
-from core.v1.services.requirements.rendering import RenderedDeliverable
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from model.database.v1 import (
     Approval,
     ApprovalInput,

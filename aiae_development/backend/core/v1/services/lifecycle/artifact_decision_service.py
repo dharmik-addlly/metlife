@@ -1,8 +1,7 @@
-"""Record exact-role decisions for Requirements-stage approval groups.
+"""Record role-based decisions for generated artifacts across lifecycle stages.
 
-The service records role-specific accept or change decisions for requirement and test-
-case baselines. It advances the lifecycle only after every required role has supplied a
-valid decision.
+Each decision is bound to the current artifact and its evidence. The service advances
+the lifecycle after every required role has approved that version.
 """
 
 from datetime import UTC, datetime
@@ -12,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.requirements.decision_records import (
+from core.v1.services.lifecycle.decision_records import (
     actor_approval,
     add_feedback,
     latest_artifact,
@@ -20,7 +19,7 @@ from core.v1.services.requirements.decision_records import (
     require_fresh,
     set_item_status,
 )
-from core.v1.services.requirements.evidence_queries import deliverable_stage
+from core.v1.services.lifecycle.evidence_queries import deliverable_stage
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import (
@@ -47,8 +46,8 @@ from utils.v1.enum import (
 from utils.v1.errors import ConflictError, NotFoundError
 
 
-class RequirementsDecisionService:
-    """Coordinate requirements decision business operations."""
+class ArtifactDecisionService:
+    """Apply review decisions to the current artifact and workflow stage."""
 
     @staticmethod
     async def decide(
@@ -62,7 +61,7 @@ class RequirementsDecisionService:
         artifact_kind: str,
         gate_key: str,
     ) -> RequirementsDecisionResponse:
-        """Record and apply the decision for requirements decision."""
+        """Record an authorized decision and advance after the final approval."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )

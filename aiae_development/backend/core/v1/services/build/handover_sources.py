@@ -12,9 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.context.context_approval_service import ContextApprovalService
-from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.source_context_builder import SourceContextBuilder
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import Artifact, ArtifactObject, Conversation, Execution
@@ -107,7 +107,7 @@ async def source_documents(
         files.append(
             (
                 path,
-                await RequirementsEvidenceService._read(storage, obj),
+                await ArtifactEvidenceService._read(storage, obj),
                 False,
             )
         )
@@ -126,7 +126,7 @@ async def source_documents(
     files.append(
         (
             "documents/understanding.md",
-            await RequirementsEvidenceService._read(storage, obj),
+            await ArtifactEvidenceService._read(storage, obj),
             False,
         )
     )

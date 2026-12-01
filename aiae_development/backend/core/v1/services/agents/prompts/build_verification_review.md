@@ -55,6 +55,10 @@ Assert rejected writes preserve state and valid input still succeeds.
 
 For resilience, recovery and cleanup cases, require evidence that the actual feature
 works before the fault and that its specified state/result is recovered afterward.
+For approved AI or infrastructure constraints, verify the assertion observes the
+application boundary and the resulting state or effect. For a latency target,
+check that samples use the approved workload and timing boundary. For an AI quality
+target, check the approved labeled cases and independently expected outcomes.
 An HTTP 200 response and arbitrary nonempty text cannot prove a streaming protocol.
 For SSE, require text/event-stream, complete valid event frames and a payload tied to
 a real business transition; assert post-overflow delivery and observable subscriber

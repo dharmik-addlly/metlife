@@ -9,9 +9,10 @@ transformation, use, storage, delivery, failure handling, and audit.
   evidence. Recheck material source and destination claims.
 - Start at each data arrival and finish at every supported destination or recorded end
   state. Keep steps atomic, reachable, and connected with explicit conditions.
-- In `input_ids` and `output_ids`, use only approved SRC, MAP, ENT, or STEP identifiers
-  that are actually consumed or produced by that step. Use requirement IDs only in
-  `requirement_ids`.
+- In `input_ids` and `output_ids`, cite the exact IDs of data the step consumes
+  or produces. Use SRC IDs from the source catalog, MAP and ENT IDs from approved
+  mapping, and STEP IDs from this flow. Use requirement IDs only in
+  `requirement_ids`. Leave an input or output list empty when the step has none.
 - Put every requirement that moves, evaluates, stores, exposes, or controls data in at
   least one step. Put a requirement with no data behavior in `non_data_requirements`
   with a reason. Classify every requirement exactly once.

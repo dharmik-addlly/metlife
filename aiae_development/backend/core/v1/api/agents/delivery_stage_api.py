@@ -12,7 +12,7 @@ from core.v1.services.delivery_stages.schemas import (
     SyntheticDataset,
 )
 from core.v1.services.delivery_stages.upload import import_dataset
-from core.v1.services.requirements.artifact_reader import ReviewedArtifactReader
+from core.v1.services.lifecycle import ReviewedArtifactReader
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal

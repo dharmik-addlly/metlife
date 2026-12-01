@@ -5,6 +5,7 @@ generated first and frozen; only application source changes during bounded repai
 """
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
@@ -62,6 +63,7 @@ from core.v1.services.build.schemas import (
     BuildProject,
     TaskBuildExecution,
     TaskImplementation,
+    VerificationRevision,
     VerificationSuite,
 )
 from core.v1.services.build.task_scope import TaskBuildScope, coding_verification
@@ -84,7 +86,7 @@ from core.v1.services.build.verification_generation import (
 from core.v1.services.build.verification_integrity import validate_case_links
 from core.v1.services.build.verification_revision import revise_verification
 from core.v1.services.build.verification_strength import assess_verification
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
@@ -223,23 +225,128 @@ def _task_instruction(
     )
 
 
-async def draft_build(
+async def _prepare_verification(
     provider: AIProvider,
-    evidence: ApprovedEvidence,
+    request: AIRequest,
+    profile: BuildRuntimeProfile,
+    previous: BuildBundle | None,
     settings: BuildConfig,
-    progress: ProgressReporter | None = None,
-    *,
-    task_scope: TaskBuildScope | None = None,
-) -> AIResult[BuildBundle]:
-    """Return actual execution evidence and a complete downloadable source bundle."""
-    started = perf_counter()
-    usage: list[AIResult] = []
-    provider = BuildProvider(
-        provider,
-        usage,
-        settings.AIAE_BUILD_ROOT / "telemetry" / (uuid4().hex + ".json"),
+    image_id: str,
+    case_ids: set[str],
+    requirements: set[str],
+    report: Callable[[str, str], None],
+    prior_artifact_id: str | None,
+) -> tuple[VerificationSuite, list[VerificationRevision]]:
+    """Freeze or recheck the approved native suite before application changes."""
+    report("verification", "Preparing independent acceptance tests")
+    verification = (
+        previous.verification
+        if previous
+        else await draft_verification(
+            provider,
+            request,
+            case_ids,
+            requirements,
+            profile,
+            cache_root=settings.AIAE_BUILD_ROOT / "verification-cache",
+            image_id=image_id,
+        )
     )
-    request = initial_request(evidence)
+    validate_suite(verification, case_ids, requirements, profile)
+    if previous and previous.verification_policy_sha256 != verification_policy(
+        request, verification, profile
+    ):
+        report(
+            "verification_review",
+            "Rechecking inherited QA against current review policy",
+        )
+        await check_verification(
+            provider, request, verification, case_ids, requirements, profile
+        )
+    verification_revisions = list(previous.verification_revisions) if previous else []
+    if (
+        previous
+        and settings.AIAE_BUILD_QA_REPAIR_ENABLED
+        and previous.status == "checks_failed"
+        and previous.diagnoses
+        and previous.diagnoses[-1].category == "verification"
+        and len(verification_revisions) < settings.AIAE_BUILD_QA_REPAIR_LIMIT
+    ):
+        report(
+            "verification_revision", "Independently correcting a diagnosed QA defect"
+        )
+        verification, revision = await revise_verification(
+            provider,
+            request,
+            previous,
+            case_ids,
+            requirements,
+            profile,
+            settings.AIAE_BUILD_ROOT / "verification-revisions",
+        )
+        verification_revisions.append(revision)
+        if prior_artifact_id is not None:
+            verification_revisions[-1] = revision.model_copy(
+                update={"previous_artifact_id": prior_artifact_id}
+            )
+    return verification, verification_revisions
+
+
+async def _review_build_attempt(
+    provider: AIProvider,
+    request: AIRequest,
+    state: BuildCheckpoint,
+    verification: VerificationSuite,
+    profile: BuildRuntimeProfile,
+    review_messages: tuple[AIMessage, ...],
+    workspace: Path,
+    save: Callable[[], None],
+) -> bool:
+    """Review the exact latest checked source, reusing only an equivalent pass."""
+    result = state.checks[-1]
+    assert state.project is not None
+    cached = next(
+        (
+            r
+            for r in reversed(state.reviews)
+            if r.attempt == result.attempt
+            and r.project_sha256
+            == result.project_sha256
+            == files_hash(state.project.files)
+            and r.assessment.verdict == "ready"
+            and not any(f.severity in {"high", "medium"} for f in r.assessment.findings)
+        ),
+        None,
+    )
+    if cached:
+        review, ready = cached, True
+    else:
+        review, ready = await review_candidate(
+            provider,
+            request,
+            state.project,
+            result,
+            verification,
+            profile,
+            review_messages,
+            visual_evidence=(
+                workspace / f"attempt-{result.attempt}" / "visual-review.json"
+            ),
+        )
+        state.reviews.append(review)
+        save_snapshot(workspace / f"review-{result.attempt}.json", review)
+        save()
+    if not ready:
+        state.feedback += (
+            "\nIndependent review:\n" + review.assessment.model_dump_json()
+        )
+    return ready
+
+
+def _repository_request(
+    request: AIRequest, task_scope: TaskBuildScope | None
+) -> tuple[AIRequest, BuildProject | None, dict[str, str] | None]:
+    """Bind a pinned repository source to the initial Build request."""
     baseline_project = None
     repository_baseline = None
     if task_scope and task_scope.baseline_files:
@@ -287,6 +394,29 @@ async def draft_build(
                 ),
             ),
         )
+    return request, baseline_project, repository_baseline
+
+
+async def draft_build(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    settings: BuildConfig,
+    progress: ProgressReporter | None = None,
+    *,
+    task_scope: TaskBuildScope | None = None,
+) -> AIResult[BuildBundle]:
+    """Return actual execution evidence and a complete downloadable source bundle."""
+    started = perf_counter()
+    usage: list[AIResult] = []
+    provider = BuildProvider(
+        provider,
+        usage,
+        settings.AIAE_BUILD_ROOT / "telemetry" / (uuid4().hex + ".json"),
+    )
+    request = initial_request(evidence)
+    request, baseline_project, repository_baseline = _repository_request(
+        request, task_scope
+    )
     timings: dict[str, int] = {}
     step_started = perf_counter()
     active_step = "readiness"
@@ -376,58 +506,19 @@ async def draft_build(
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_VERIFICATION),
     )
-    report("verification", "Preparing independent acceptance tests")
     requirements = {r for t in full_plan.plan.tasks for r in t.requirement_ids}
-    verification = (
-        previous.verification
-        if previous
-        else await draft_verification(
-            provider,
-            request,
-            case_ids,
-            requirements,
-            profile,
-            cache_root=settings.AIAE_BUILD_ROOT / "verification-cache",
-            image_id=image_id,
-        )
+    verification, verification_revisions = await _prepare_verification(
+        provider,
+        request,
+        profile,
+        previous,
+        settings,
+        image_id,
+        case_ids,
+        requirements,
+        report,
+        str(evidence.prior.artifact_id) if evidence.prior else None,
     )
-    validate_suite(verification, case_ids, requirements, profile)
-    if previous and previous.verification_policy_sha256 != verification_policy(
-        request, verification, profile
-    ):
-        report(
-            "verification_review",
-            "Rechecking inherited QA against current review policy",
-        )
-        await check_verification(
-            provider, request, verification, case_ids, requirements, profile
-        )
-    verification_revisions = list(previous.verification_revisions) if previous else []
-    if (
-        previous
-        and settings.AIAE_BUILD_QA_REPAIR_ENABLED
-        and previous.status == "checks_failed"
-        and previous.diagnoses
-        and previous.diagnoses[-1].category == "verification"
-        and len(verification_revisions) < settings.AIAE_BUILD_QA_REPAIR_LIMIT
-    ):
-        report(
-            "verification_revision", "Independently correcting a diagnosed QA defect"
-        )
-        verification, revision = await revise_verification(
-            provider,
-            request,
-            previous,
-            case_ids,
-            requirements,
-            profile,
-            settings.AIAE_BUILD_ROOT / "verification-revisions",
-        )
-        verification_revisions.append(revision)
-        if evidence.prior:
-            verification_revisions[-1] = revision.model_copy(
-                update={"previous_artifact_id": str(evidence.prior.artifact_id)}
-            )
     validate_case_links(verification, request.sources)
     active_case_ids = (
         {case.test_id for case in verification.cases}
@@ -571,7 +662,7 @@ async def draft_build(
         validate_case_links(verification, request.sources)
     workspace = settings.AIAE_BUILD_ROOT.resolve() / state.workspace_key
     workspace.mkdir(parents=True, exist_ok=True)
-    runner = DockerBuildRunner(settings, image_id, profile)
+    runner = DockerBuildRunner(settings, image_id, profile, visual_review=True)
     coding_workspace = (
         CodingWorkspace(profile, image_id, workspace / "coding-tools")
         if settings.AIAE_BUILD_AGENT_ENABLED
@@ -604,6 +695,11 @@ async def draft_build(
         save_snapshot(workspace / "checkpoint.json", state)
         save_snapshot(resume_path, state)
         save_source_reference(source_reference, resume_path)
+
+    allowed_tasks = {
+        task.task_id: set(task.requirement_ids) for task in plan.plan.tasks
+    }
+    protected_paths = frozenset(file.path for file in seeds)
 
     try:
         while state.attempt <= settings.AIAE_BUILD_REPAIRS:
@@ -697,12 +793,8 @@ async def draft_build(
                             canonicalize,
                             validate,
                             retain_tool_source,
-                            allowed_tasks={
-                                task.task_id: set(task.requirement_ids)
-                                for task in plan.plan.tasks
-                            },
-                            protected_paths=frozenset(file.path for file in seeds)
-                            | {"prototype.html"},
+                            allowed_tasks=allowed_tasks,
+                            protected_paths=protected_paths | {"prototype.html"},
                         )
 
                     state.project = await continue_coding(
@@ -733,13 +825,8 @@ async def draft_build(
                             current,
                             state.project,
                             validate,
-                            allowed_tasks={
-                                task.task_id: set(task.requirement_ids)
-                                for task in plan.plan.tasks
-                            }
-                            if task_scope
-                            else None,
-                            protected_paths=frozenset(file.path for file in seeds),
+                            allowed_tasks=allowed_tasks if task_scope else None,
+                            protected_paths=protected_paths,
                             repair_checkpoint=workspace
                             / f"source-draft-{state.attempt}.json",
                         )
@@ -763,42 +850,18 @@ async def draft_build(
             state.feedback = check_feedback(result)
             if result.passed:
                 report("review", "Reviewing application behaviour and code")
-                cached = next(
-                    (
-                        r
-                        for r in reversed(state.reviews)
-                        if r.attempt == result.attempt
-                        and r.project_sha256
-                        == result.project_sha256
-                        == files_hash(state.project.files)
-                        and r.assessment.verdict == "ready"
-                        and not any(
-                            f.severity in {"high", "medium"}
-                            for f in r.assessment.findings
-                        )
-                    ),
-                    None,
+                ready = await _review_build_attempt(
+                    provider,
+                    request,
+                    state,
+                    verification,
+                    profile,
+                    evidence.review_messages,
+                    workspace,
+                    save,
                 )
-                if cached:
-                    review, ready = cached, True
-                else:
-                    review, ready = await review_candidate(
-                        provider,
-                        request,
-                        state.project,
-                        result,
-                        verification,
-                        profile,
-                        evidence.review_messages,
-                    )
-                    state.reviews.append(review)
-                    save_snapshot(workspace / f"review-{result.attempt}.json", review)
-                    save()
                 if ready:
                     break
-                state.feedback += (
-                    "\nIndependent review:\n" + review.assessment.model_dump_json()
-                )
             else:
                 report(
                     "diagnosis",
@@ -812,13 +875,8 @@ async def draft_build(
                     candidate = apply_repair(
                         state.project,
                         repair,
-                        allowed_tasks={
-                            task.task_id: set(task.requirement_ids)
-                            for task in plan.plan.tasks
-                        }
-                        if task_scope
-                        else None,
-                        protected_paths=frozenset(file.path for file in seeds),
+                        allowed_tasks=allowed_tasks if task_scope else None,
+                        protected_paths=protected_paths,
                     )
                     candidate = await format_project(
                         candidate, profile, image_id, settings.AIAE_BUILD_ROOT

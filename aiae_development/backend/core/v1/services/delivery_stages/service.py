@@ -8,10 +8,13 @@ without model rewriting.
 
 import hashlib
 import re
+from collections.abc import Awaitable, Callable
 from time import perf_counter
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import load_agent_prompt
@@ -22,8 +25,6 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter
-from core.v1.services.context.execution_service import ExecutionService
-from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
@@ -35,17 +36,21 @@ from core.v1.services.delivery_stages.validation import (
     validate_architecture,
     validate_dataset,
 )
-from core.v1.services.prototype.draft_cache import reviewed_draft
-from core.v1.services.prototype.validation import invalid
-from core.v1.services.requirements.evidence_queries import deliverable_inputs
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
-from core.v1.services.requirements.generation_failures import (
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable
+from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.execution_service import ExecutionService
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
+from core.v1.services.lifecycle.generation_failures import (
     fail_provider,
     fail_staging,
 )
-from core.v1.services.requirements.persistence import RequirementsPersistence
-from core.v1.services.requirements.recovery import saved_deliverable
-from core.v1.services.requirements.rendering import RenderedDeliverable
+from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.lifecycle.recovery import saved_deliverable
+from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.prototype.validation import invalid
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -68,6 +73,7 @@ class DeliveryStageService:
         *,
         progress: ProgressReporter | None = None,
         uploaded: SyntheticDataset | None = None,
+        before_commit: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> RequirementsArtifactResponse:
         """Generate or import a new immutable exact-input revision, never auto-
         approve.
@@ -96,7 +102,7 @@ class DeliveryStageService:
             raise AuthorizationError(
                 "An assigned reviewer or administrator must start this operation."
             )
-        evidence = await RequirementsEvidenceService.load(
+        evidence = await ArtifactEvidenceService.load(
             session,
             principal,
             system_id,
@@ -112,6 +118,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
+        prompt_version = "architecture-v3" if stage == "architecture" else f"{stage}-v1"
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -127,8 +134,12 @@ class DeliveryStageService:
             model_name="uploaded-data"
             if uploaded is not None
             else gemini_config.GEMINI_MODEL,
-            prompt_version=stage + "-v1",
+            prompt_version=prompt_version,
             correlation_id=correlation_id,
+        )
+        approved_inputs = (
+            evidence.source,
+            *(item.source for item in evidence.additional),
         )
         request = AIRequest(
             system_instruction=load_agent_prompt(spec.prompt),
@@ -140,13 +151,12 @@ class DeliveryStageService:
                 *evidence.review_messages,
             ),
             sources=(
-                evidence.source,
-                *(i.source for i in evidence.additional),
+                *approved_inputs,
                 *((evidence.prior.source,) if evidence.prior else ()),
             ),
             response_schema=spec.schema,
             model=gemini_config.GEMINI_MODEL,
-            prompt_version=stage + "-v1",
+            prompt_version=prompt_version,
             max_output_tokens=32768,
             thinking_level="high",
         )
@@ -156,7 +166,18 @@ class DeliveryStageService:
             """Enforce schema identities and constraints before persisting output."""
             if stage == "architecture":
                 validate_architecture(
-                    output, set(re.findall(r"\bREQ-\d{3,}\b", evidence.source.content))
+                    output,
+                    set(
+                        re.findall(
+                            r"(?m)^#{1,6}[ \t]+(REQ-[0-9]{3,})(?=[ \t:·]|$)",
+                            evidence.source.content,
+                        )
+                    ),
+                    {
+                        str(item.artifact_id): item.content
+                        for item in approved_inputs
+                        if isinstance(item.content, str)
+                    },
                 )
             else:
                 source = next(
@@ -178,10 +199,13 @@ class DeliveryStageService:
                     validate,
                     (
                         "Trace each approved requirement through the architecture "
-                        "nodes and labeled edges. Check trust boundaries, identity, "
-                        "data storage, failure paths and operational controls against "
-                        "the actual evidence. Reject invented runtime AI where none "
-                        "is required, and unsupported provider or security claims."
+                        "nodes and labeled edges. Check whether citations support the "
+                        "claim and its status, including trade-offs, trust boundaries, "
+                        "write ownership, failure paths and operational controls. "
+                        "For runtime AI check evidence inputs, output contracts, "
+                        "authorization, recovery and evaluation against approved scope."
+                        " Reject unsupported runtime AI, technology, provider and "
+                        "security claims."
                         if stage == "architecture"
                         else "Check evidence coverage, correctness and exact schema "
                         "identities."
@@ -190,10 +214,15 @@ class DeliveryStageService:
                     progress,
                     storage,
                     stage=stage,
+                    coverage_subjects=(
+                        architecture_review_subjects
+                        if stage == "architecture"
+                        else None
+                    ),
                 )
             else:
                 output = uploaded
-                validate(output)
+                await run_in_threadpool(validate, output)
             content = output.model_dump_json()
             result = AIResult(
                 output=output,
@@ -217,7 +246,7 @@ class DeliveryStageService:
         except BaseException:
             await fail_staging(session, handle)
             raise
-        return await RequirementsPersistence.persist(
+        return await ArtifactPersistence.persist(
             session,
             principal,
             system_id,
@@ -240,4 +269,22 @@ class DeliveryStageService:
             result=result,
             media_type="application/json",
             file_extension=".json",
+            before_commit=before_commit,
         )
+
+
+def architecture_review_subjects(output: BaseModel) -> dict[str, tuple[str, str]]:
+    """Bind one independent semantic-review row to each node and connection."""
+    architecture = ArchitectureDesign.model_validate(output)
+    subjects = {}
+    for view in architecture.views:
+        for index, node in enumerate(view.nodes, 1):
+            key = f"ARCH-{view.kind.upper()}-NODE-{index:03d}"
+            subjects[key] = (
+                f"{view.kind}.nodes[{index - 1}].responsibility",
+                node.responsibility,
+            )
+        for index, edge in enumerate(view.edges, 1):
+            key = f"ARCH-{view.kind.upper()}-EDGE-{index:03d}"
+            subjects[key] = (f"{view.kind}.edges[{index - 1}].label", edge.label)
+    return subjects

@@ -1,8 +1,7 @@
-"""Load the exact approved artifact used by a Requirements-stage agent.
+"""Load the exact approved artifacts used to generate a lifecycle deliverable.
 
-The service assembles the approved Context Package, prior baseline and correction
-feedback used for generation. It rejects missing, stale or mismatched evidence before a
-provider request is made.
+The service assembles approved inputs, the prior deliverable, and review feedback.
+It verifies artifact bytes and rejects missing or mismatched evidence before generation.
 """
 
 import hashlib
@@ -13,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.requirements.evidence_queries import (
+from core.v1.services.lifecycle.evidence_queries import (
     approved_input,
     deliverable_stage,
     latest_artifact_object,
@@ -58,8 +57,8 @@ class PriorEvidence:
     source: AISource
 
 
-class RequirementsEvidenceService:
-    """Coordinate requirements evidence business operations."""
+class ArtifactEvidenceService:
+    """Resolve and verify the evidence for a generated artifact."""
 
     @staticmethod
     async def load(
@@ -73,15 +72,13 @@ class RequirementsEvidenceService:
         output_kind: str,
         supplemental_kinds: tuple[str, ...] = (),
     ) -> ApprovedEvidence:
-        """Load and return requirements evidence."""
+        """Load approved inputs and relevant review history for generation."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )
         conversation = scope.conversation
         assert conversation is not None
-        RequirementsEvidenceService._require_stage(
-            scope.system, conversation, output_kind
-        )
+        ArtifactEvidenceService._require_stage(scope.system, conversation, output_kind)
         artifact, artifact_object = await approved_input(
             session,
             system_id,
@@ -98,7 +95,7 @@ class RequirementsEvidenceService:
             )
             for kind in supplemental_kinds
         ]
-        fingerprint = RequirementsEvidenceService._fingerprint(
+        fingerprint = ArtifactEvidenceService._fingerprint(
             conversation.system_version_id,
             artifact_object,
             comments,
@@ -111,7 +108,7 @@ class RequirementsEvidenceService:
             output_kind,
         )
         await session.commit()
-        data = await RequirementsEvidenceService._read(storage, artifact_object)
+        data = await ArtifactEvidenceService._read(storage, artifact_object)
         additional_items: list[PriorEvidence] = []
         for item, item_object in additional_rows:
             additional_items.append(
@@ -126,9 +123,7 @@ class RequirementsEvidenceService:
                         category=item.kind,
                         media_type=item.media_type or "application/json",
                         content=(
-                            await RequirementsEvidenceService._read(
-                                storage, item_object
-                            )
+                            await ArtifactEvidenceService._read(storage, item_object)
                         ).decode("utf-8"),
                     ),
                 )
@@ -137,7 +132,7 @@ class RequirementsEvidenceService:
         prior = None
         if prior_row is not None:
             prior_artifact, prior_object = prior_row
-            prior_data = await RequirementsEvidenceService._read(storage, prior_object)
+            prior_data = await ArtifactEvidenceService._read(storage, prior_object)
             prior = PriorEvidence(
                 artifact_id=prior_artifact.id,
                 object_id=prior_object.id,
@@ -157,7 +152,7 @@ class RequirementsEvidenceService:
             artifact_id=artifact.id,
             object_id=artifact_object.id,
             checksum_sha256=artifact_object.checksum_sha256,
-            classification=RequirementsEvidenceService._classification(
+            classification=ArtifactEvidenceService._classification(
                 ArtifactClassification(artifact.classification),
                 (
                     *additional,
@@ -201,7 +196,7 @@ class RequirementsEvidenceService:
         storage: ArtifactStorage,
         artifact_object: ArtifactObject,
     ) -> bytes:
-        """Read and return requirements evidence."""
+        """Read stored bytes and verify their size and checksum."""
         data = bytearray()
         async for chunk in storage.stream(artifact_object.object_key):
             data.extend(chunk)
@@ -244,7 +239,7 @@ class RequirementsEvidenceService:
             supplemental_objects.append(
                 (await approved_input(session, system_id, version_id, kind))[1]
             )
-        return RequirementsEvidenceService._fingerprint(
+        return ArtifactEvidenceService._fingerprint(
             version_id, artifact_object, comments, tuple(supplemental_objects)
         )
 

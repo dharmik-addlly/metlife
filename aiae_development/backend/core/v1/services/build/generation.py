@@ -4,6 +4,7 @@ Build consumes exact approved upstream artifacts and uses the same immutable art
 execution, input fingerprint, review and durable-worker machinery as Planning/Prototype.
 """
 
+import asyncio
 from uuid import UUID
 
 from sqlalchemy import select
@@ -13,21 +14,23 @@ from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.progress import ProgressReporter
-from core.v1.services.build.checkpoint import discard_completed_workspace
+from core.v1.services.build.checkpoint import retire_workspace
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.task_generation import draft_task_series
-from core.v1.services.context.execution_service import ExecutionService
-from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
-from core.v1.services.requirements.evidence_queries import deliverable_inputs
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
-from core.v1.services.requirements.generation_failures import (
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable
+from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.execution_service import ExecutionService
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
+from core.v1.services.lifecycle.generation_failures import (
     fail_provider,
     fail_staging,
 )
-from core.v1.services.requirements.persistence import RequirementsPersistence
-from core.v1.services.requirements.recovery import saved_deliverable
-from core.v1.services.requirements.rendering import RenderedDeliverable
+from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.lifecycle.recovery import saved_deliverable
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -55,7 +58,7 @@ class BuildGenerationService:
         settings = BuildConfig()
         if not settings.AIAE_BUILD_ENABLED:
             raise ConflictError("Application Build is disabled on this server.")
-        evidence = await RequirementsEvidenceService.load(
+        evidence = await ArtifactEvidenceService.load(
             session,
             principal,
             system_id,
@@ -122,7 +125,7 @@ class BuildGenerationService:
             await fail_staging(session, handle)
             raise
         passed = bundle.status == "checks_passed"
-        persisted = await RequirementsPersistence.persist(
+        persisted = await ArtifactPersistence.persist(
             session,
             principal,
             system_id,
@@ -151,7 +154,7 @@ class BuildGenerationService:
             media_type="application/json",
             file_extension=".json",
         )
-        discard_completed_workspace(settings.AIAE_BUILD_ROOT, bundle)
+        await asyncio.to_thread(retire_workspace, settings.AIAE_BUILD_ROOT, bundle)
         return persisted
 
     @staticmethod

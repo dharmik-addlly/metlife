@@ -14,12 +14,12 @@ from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
 from core.v1.services.github.access import access
-from core.v1.services.planning.schemas import PlanningBundle
-from core.v1.services.requirements.evidence_queries import (
+from core.v1.services.lifecycle.evidence_queries import (
     approved_input,
     deliverable_inputs,
 )
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -58,7 +58,7 @@ async def task_bundle_under_lock(
     if obj is None:
         raise ConflictError("Task predecessor is outside the current version.")
     return TaskBuildReader.schema.model_validate_json(
-        await RequirementsEvidenceService._read(storage, obj)
+        await ArtifactEvidenceService._read(storage, obj)
     )
 
 
@@ -79,7 +79,7 @@ async def qualified_task_build(
     await SystemVersionLockService.lock_exact(session, system_id, version_id)
     scope = await access(session, principal, system_id, write=True, lock=True)
     await session.refresh(scope.system)
-    from core.v1.services.requirements.decision_records import latest_artifact
+    from core.v1.services.lifecycle.decision_records import latest_artifact
 
     latest = await latest_artifact(
         session, system_id, version_id, "task_build_candidate"
@@ -116,7 +116,7 @@ async def qualified_task_build(
     )
     if execution is None:
         raise ConflictError("Task execution identity is missing.")
-    fingerprint = await RequirementsEvidenceService.current_fingerprint(
+    fingerprint = await ArtifactEvidenceService.current_fingerprint(
         session,
         system_id,
         version_id,
@@ -131,7 +131,7 @@ async def qualified_task_build(
     _, plan_obj = await approved_input(
         session, system_id, version_id, "implementation_plan"
     )
-    raw = await RequirementsEvidenceService._read(storage, plan_obj)
+    raw = await ArtifactEvidenceService._read(storage, plan_obj)
     plan = PlanningBundle.model_validate_json(raw)
     tasks = {t.task_id: t for t in plan.plan.tasks}
     approved = tasks.get(task.task_id)

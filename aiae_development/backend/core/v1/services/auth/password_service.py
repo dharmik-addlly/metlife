@@ -31,10 +31,11 @@ from utils.v1.auth import (
     verify_session_token,
 )
 from utils.v1.enum import AssignmentStatus, UserStatus, WorkspaceStatus
-from utils.v1.errors import AuthenticationError, BadRequestError
+from utils.v1.errors import AuthenticationError, BadRequestError, LoginRateLimitError
 
 PASSWORDS = PasswordHash.recommended()
 DUMMY_HASH = PASSWORDS.hash("aiae-nonexistent-account-timing-control")
+_verification_slots = asyncio.BoundedSemaphore(4)
 
 
 async def hash_password(password: str) -> str:
@@ -48,6 +49,23 @@ async def hash_password(password: str) -> str:
             "Password must contain 8–128 valid Unicode characters."
         ) from error
     return await asyncio.to_thread(PASSWORDS.hash, password)
+
+
+async def _verify_password(password: str, encoded: str) -> bool:
+    """Keep admission occupied until the worker finishes, even after cancellation."""
+    if _verification_slots.locked():
+        raise LoginRateLimitError(retry_after=1)
+    await _verification_slots.acquire()
+    task = asyncio.create_task(asyncio.to_thread(PASSWORDS.verify, password, encoded))
+
+    def release(completed: asyncio.Task[bool]) -> None:
+        """Free the slot only after hashing ends and consume abandoned errors."""
+        _verification_slots.release()
+        if not completed.cancelled():
+            completed.exception()
+
+    task.add_done_callback(release)
+    return await asyncio.shield(task)
 
 
 async def login(
@@ -77,9 +95,7 @@ async def login(
     user = users[0] if len(users) == 1 else None
     encoded = user.password_hash if user and user.password_hash else DUMMY_HASH
     try:
-        valid = await asyncio.to_thread(
-            PASSWORDS.verify, payload.password.get_secret_value(), encoded
-        )
+        valid = await _verify_password(payload.password.get_secret_value(), encoded)
     except ValueError, PwdlibError:
         valid = False
     if not user or not user.password_hash or not valid:

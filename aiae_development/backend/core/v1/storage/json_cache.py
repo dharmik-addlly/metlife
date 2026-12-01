@@ -1,7 +1,7 @@
-"""Read and write bounded JSON artifacts used by source preparation.
+"""Read and write bounded JSON cache entries in artifact storage.
 
-Evidence and OCR processing share this small persistence boundary so corrupt, missing,
-or oversized cache entries are consistently ignored without weakening source checks.
+Evidence preparation and generation can reuse cached values. Missing, corrupt, and
+oversized entries are ignored consistently across callers.
 """
 
 import json

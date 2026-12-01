@@ -12,7 +12,7 @@ from langgraph.types import interrupt
 
 from core.v1.services.agents.nodes import requirements_agent, test_cases_agent
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
-from core.v1.services.requirements import RequirementsDecisionService
+from core.v1.services.lifecycle import ArtifactDecisionService
 from model.api.v1.requirements import (
     RequirementsDecisionRequest,
     RequirementsDecisionResponse,
@@ -40,7 +40,7 @@ async def requirements_decision_gate(
     )
     request = RequirementsDecisionRequest.model_validate(payload)
     context = _runtime(runtime)
-    response = await RequirementsDecisionService.decide(
+    response = await ArtifactDecisionService.decide(
         context.session,
         context.principal,
         UUID(state["system_id"]),
@@ -72,7 +72,7 @@ async def test_case_decision_gate(
     )
     request = RequirementsDecisionRequest.model_validate(payload)
     context = _runtime(runtime)
-    response = await RequirementsDecisionService.decide(
+    response = await ArtifactDecisionService.decide(
         context.session,
         context.principal,
         UUID(state["system_id"]),

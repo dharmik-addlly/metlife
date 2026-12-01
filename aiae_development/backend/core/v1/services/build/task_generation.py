@@ -5,6 +5,7 @@ Persist real checks before delivery and resume only matching source and feedback
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from dataclasses import replace
 from time import perf_counter
@@ -20,29 +21,35 @@ from config.v1.metiq_config import gemini_config
 from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.build.checkpoint import retire_workspace
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.parallel_tasks import IndependentTasks
 from core.v1.services.build.schemas import BuildBundle, TaskBuildResult
 from core.v1.services.build.task_revision import revision_selection
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import files_hash, input_manifest, previous_build
-from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
-from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.github.delivery import deliver_build, delivery_status
 from core.v1.services.github.source_snapshot import bound_source
-from core.v1.services.planning.schemas import PlanningBundle
-from core.v1.services.requirements.evidence_queries import latest_artifact_object
-from core.v1.services.requirements.evidence_service import (
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable
+from core.v1.services.lifecycle.evidence_queries import latest_artifact_object
+from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
+    ArtifactEvidenceService,
     PriorEvidence,
-    RequirementsEvidenceService,
 )
-from core.v1.services.requirements.generation_failures import (
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
+from core.v1.services.lifecycle.generation_failures import (
     fail_provider,
     fail_staging,
 )
-from core.v1.services.requirements.persistence import RequirementsPersistence
-from core.v1.services.requirements.rendering import RenderedDeliverable
+from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -64,7 +71,7 @@ async def task_prior(
     if row is None:
         return None, None
     artifact, obj = row
-    content = (await RequirementsEvidenceService._read(storage, obj)).decode()
+    content = (await ArtifactEvidenceService._read(storage, obj)).decode()
     prior = PriorEvidence(
         artifact_id=artifact.id,
         object_id=obj.id,
@@ -103,7 +110,7 @@ async def persist_task(
     except BaseException:
         await fail_staging(session, handle)
         raise
-    return await RequirementsPersistence.persist(
+    return await ArtifactPersistence.persist(
         session,
         principal,
         system_id,
@@ -339,7 +346,10 @@ async def draft_task_series(
                     handle,
                 )
                 artifact_id, bundle = response.artifact_id, result.output
-            if bundle.status != "checks_passed":
+                await asyncio.to_thread(
+                    retire_workspace, settings.AIAE_BUILD_ROOT, bundle
+                )
+            if bundle.status != "checks_passed" or not bundle.checks[-1].passed:
                 raise ConflictError(
                     ready.task_id
                     + " failed; later tasks remain pending. Inspect /build-tasks/"

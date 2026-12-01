@@ -1,7 +1,7 @@
-"""Persistence helpers for Requirements-stage human decisions.
+"""Persistence helpers for human decisions across lifecycle stages.
 
 These helpers load current artifacts and approval records, verify freshness and record
-reviewer feedback. They are shared by requirement and test-case decision paths.
+reviewer feedback for generated deliverables and their exact inputs.
 """
 
 from uuid import UUID
@@ -9,8 +9,8 @@ from uuid import UUID
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.requirements.evidence_queries import deliverable_inputs
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
+from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from model.database.v1 import (
     AccessAssignment,
     Approval,
@@ -113,7 +113,7 @@ async def require_fresh(
         if artifact.kind == "requirement_baseline"
         else "requirement_baseline"
     )
-    current = await RequirementsEvidenceService.current_fingerprint(
+    current = await ArtifactEvidenceService.current_fingerprint(
         session,
         artifact.system_id,
         artifact.introduced_in_version_id,

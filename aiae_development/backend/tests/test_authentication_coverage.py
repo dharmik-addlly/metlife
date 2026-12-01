@@ -11,6 +11,8 @@ import jwt
 import fastapi_application
 from config.v1.auth_config import PasswordAuthConfig, get_password_auth_config
 from core.v1.services.auth import get_current_principal
+from core.v1.services.auth.login_admission import LoginAdmission
+from utils.v1.errors import AuthenticationError
 
 PUBLIC_OPERATIONS = {
     ("/api/v1/auth/login", "POST"),
@@ -61,6 +63,34 @@ class AuthenticationCoverageTests(unittest.IsolatedAsyncioTestCase):
         await self.client.aclose()
         self.app.dependency_overrides.clear()
         self.app.dependency_overrides.update(self.previous_overrides)
+
+    async def test_login_rate_limit_runs_before_password_verification_and_resets(self):
+        path = "/api/v1/auth/login"
+        payload = {"username": "rate-test", "password": "test-password"}
+        admit = LoginAdmission()
+        with (
+            patch.object(self.app.state, "login_admission", admit, create=True),
+            patch("core.v1.services.auth.login_admission.monotonic") as clock,
+            patch(
+                "core.v1.api.auth.auth_api.login",
+                new_callable=AsyncMock,
+                side_effect=AuthenticationError("Invalid credentials."),
+            ) as verify,
+            patch("fastapi_application.logger"),
+        ):
+            clock.return_value = 100.0
+            for _ in range(8):
+                self.assertEqual(
+                    (await self.client.post(path, json=payload)).status_code, 401
+                )
+            rejected = await self.client.post(path, json=payload)
+            self.assertEqual(rejected.status_code, 429)
+            self.assertEqual(rejected.headers["Retry-After"], "60")
+            self.assertEqual(verify.await_count, 8)
+            clock.return_value += 60
+            self.assertEqual(
+                (await self.client.post(path, json=payload)).status_code, 401
+            )
 
     async def test_every_business_operation_rejects_missing_invalid_and_expired_jwt(
         self,

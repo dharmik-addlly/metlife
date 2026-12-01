@@ -4,21 +4,42 @@ Preview and save share project visibility and exact-schema validation. Only savi
 creates a new immutable artifact and human review; no uploaded values are generated.
 """
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from time import perf_counter
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation import ConversationScopeService
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.importing import import_report, parse_datasets
+from core.v1.services.delivery_stages.schemas import SyntheticDataset
 from core.v1.services.delivery_stages.service import DeliveryStageService
 from core.v1.services.delivery_stages.validation import validate_dataset
-from core.v1.services.requirements.evidence_queries import approved_input
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
+from core.v1.services.lifecycle.evidence_queries import approved_input
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from utils.v1.errors import ConflictError
+
+_import_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="dataset-import")
+
+
+def _import_files(
+    data: bytes,
+    filename: str,
+    entity_id: str | None,
+    additional_files: tuple[tuple[str, bytes], ...],
+    model: EntityRelationshipDesign,
+) -> tuple[SyntheticDataset, dict]:
+    """Parse and validate uploaded data without accessing the request database."""
+    if not additional_files:
+        return import_report(data, filename, model, entity_id)
+    files = (((filename, data),) if filename else ()) + additional_files
+    dataset = parse_datasets(files, model)
+    return dataset, validate_dataset(dataset, model)
 
 
 async def import_dataset(
@@ -46,15 +67,22 @@ async def import_dataset(
         "entity_relationship_design",
     )
     model = EntityRelationshipDesign.model_validate_json(
-        await RequirementsEvidenceService._read(storage, obj)
+        await ArtifactEvidenceService._read(storage, obj)
     )
     try:
-        if additional_files:
-            source_files = (((filename, data),) if filename else ()) + additional_files
-            output = parse_datasets(source_files, model)
-            report = validate_dataset(output, model)
-        else:
-            output, report = import_report(data, filename, model, entity_id)
+        output, report = await asyncio.get_running_loop().run_in_executor(
+            _import_workers,
+            _import_files,
+            data,
+            filename,
+            entity_id,
+            additional_files,
+            model,
+        )
+    except ValidationError as error:
+        raise ConflictError(
+            "Uploaded dataset does not match the supported format."
+        ) from error
     except ValueError as error:
         raise ConflictError(str(error)) from error
     response = {
@@ -66,6 +94,24 @@ async def import_dataset(
     if save:
         if not report["ok"]:
             raise ConflictError("Correct dataset validation errors before saving.")
+        from core.v1.services.agents.jobs import AgentRunService
+        from model.api.v1.delivery_stage import StartSyntheticDataAction
+
+        async def queue_review(artifact_id: UUID) -> None:
+            """Enqueue review inside the transaction that saves the artifact."""
+            run = await AgentRunService.submit(
+                session,
+                principal,
+                system_id,
+                StartSyntheticDataAction(
+                    action="start_synthetic_data", conversation_id=conversation_id
+                ),
+                correlation_id,
+                "dataset-review:" + str(artifact_id),
+                commit=False,
+            )
+            response["run_id"] = str(run.id)
+
         result = await DeliveryStageService.generate(
             session,
             principal,
@@ -76,21 +122,8 @@ async def import_dataset(
             correlation_id,
             "synthetic_data",
             uploaded=output,
+            before_commit=queue_review,
         )
-        from core.v1.services.agents.jobs import AgentRunService
-        from model.api.v1.delivery_stage import StartSyntheticDataAction
-
-        run = await AgentRunService.submit(
-            session,
-            principal,
-            system_id,
-            StartSyntheticDataAction(
-                action="start_synthetic_data", conversation_id=conversation_id
-            ),
-            correlation_id,
-            "dataset-review:" + str(result.artifact_id),
-        )
-        response["run_id"] = str(run.id)
         response.update(
             saved=True,
             artifact_id=str(result.artifact_id),

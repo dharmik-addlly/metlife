@@ -27,7 +27,6 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.schemas import StructuredOutput
 from core.v1.services.context.pdf_evidence import extract_pdf_text
-from core.v1.services.context.source_cache import read_json, save_json
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
@@ -37,6 +36,7 @@ from core.v1.services.context.source_extractors import (
     label_untrusted_text,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from model.database.v1 import Artifact
 from utils.v1.enum import ArtifactExtractionStatus
 from utils.v1.errors import NotFoundError, ProviderUnavailableError

@@ -46,6 +46,17 @@ class ConflictError(DomainError):
     status_code = 409
 
 
+class LoginRateLimitError(DomainError):
+    """Report a temporary login admission limit with a retry hint."""
+
+    status_code = 429
+
+    def __init__(self, retry_after: int) -> None:
+        """Return a generic login error and the safe time before retry."""
+        self.retry_after = retry_after
+        super().__init__("Too many sign-in attempts. Try again shortly.")
+
+
 class ProviderUnavailableError(DomainError):
     """Safe provider failure with an internal operational code."""
 

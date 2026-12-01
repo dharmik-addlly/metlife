@@ -1,8 +1,7 @@
-"""Database queries for exact approved Requirements-stage evidence.
+"""Database queries and stage rules for exact approved lifecycle evidence.
 
-These queries load approved Context inputs, artifact objects, review comments and
-required reviewer roles. Every result is constrained to the active system and exact
-version.
+Queries load approved inputs, artifact objects, and review comments for an exact system
+version. The stage rules define the inputs and reviewer roles for each deliverable.
 """
 
 from uuid import UUID

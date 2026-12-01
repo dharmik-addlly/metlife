@@ -8,9 +8,9 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from core.v1.services.requirements.evidence_queries import deliverable_inputs
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
-from core.v1.services.requirements.recovery import saved_deliverable
+from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.recovery import saved_deliverable
 from model.database.v1 import Approval
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.enum import LifecycleStage
@@ -52,7 +52,7 @@ class BuildQAReopenTests(BuildLifecycleCase):
         }
         self.assertEqual(before, after)
         cid = UUID(data["conversation_id"])
-        evidence = await RequirementsEvidenceService.load(
+        evidence = await ArtifactEvidenceService.load(
             self.session,
             self.principal,
             self.system.id,

@@ -19,6 +19,7 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import (
     PlanningBundle,
     PlanningInput,
@@ -34,7 +35,6 @@ from core.v1.services.planning.validation import (
     validate_task_plan,
 )
 from core.v1.services.prototype.draft_cache import reviewed_draft
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
 from core.v1.storage.artifact_storage import ArtifactStorage
 
 

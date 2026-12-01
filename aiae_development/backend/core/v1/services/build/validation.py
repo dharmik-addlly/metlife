@@ -20,10 +20,10 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from core.v1.services.build.verification_integrity import reject_placeholder_assertions
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.prototype.preview import render_preview
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypeInput
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
@@ -83,7 +83,7 @@ def source_contract(
     actual = {
         (r.artifact_id, r.object_id, r.source.category, r.checksum_sha256) for r in rows
     }
-    from core.v1.services.requirements.evidence_queries import deliverable_inputs
+    from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
 
     for bundle, kind in ((plan, "implementation_plan"), (prototype, "html_prototype")):
         expected = {

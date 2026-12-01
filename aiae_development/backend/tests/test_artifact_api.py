@@ -13,11 +13,11 @@ from sqlalchemy import func, select
 from starlette.datastructures import Headers, UploadFile
 
 from config.v1.artifact_storage_config import ArtifactStorageConfig
-from core.v1.services.context.generated_artifact_service import (
+from core.v1.services.foundation import FoundationSeedService
+from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
 )
-from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,

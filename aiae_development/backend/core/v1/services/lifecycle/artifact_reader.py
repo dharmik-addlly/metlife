@@ -11,7 +11,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import Approval, Artifact, ArtifactObject, Execution
@@ -134,5 +134,5 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
         if row is None:
             raise NotFoundError("Reviewed artifact not found.")
         await session.commit()
-        data = await RequirementsEvidenceService._read(storage, row)
+        data = await ArtifactEvidenceService._read(storage, row)
         return cls.schema.model_validate_json(data)

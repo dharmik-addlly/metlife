@@ -1,4 +1,4 @@
-"""Safely terminalize failed Requirements-stage executions.
+"""Record terminal failures for lifecycle generation.
 
 These helpers mark provider or artifact-staging failures on the active execution record.
 They also remove staged objects so failed generation leaves no orphaned evidence.
@@ -9,7 +9,10 @@ from typing import Never
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
 from utils.v1.errors import DomainError, ProviderUnavailableError
 
 

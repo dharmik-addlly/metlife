@@ -2,10 +2,12 @@
 
 import io
 import unittest
+from uuid import uuid4
 
 from openpyxl import Workbook
 
 from core.v1.services.delivery_stages.importing import import_report
+from core.v1.services.delivery_stages.schemas import ArchitectureEvidence
 from core.v1.services.delivery_stages.validation import (
     valid_type,
     validate_architecture,
@@ -83,6 +85,52 @@ class DeliveryStageTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError):
             validate_architecture(broken, {"REQ-001"})
 
+    def test_architecture_evidence_matches_exact_approved_inputs(self):
+        artifact_id = str(uuid4())
+        sources = {artifact_id: "Only the API\nmay write contact records."}
+        output = architecture()
+        output.views[0].nodes[0].evidence = ["REQ-999"]
+        with self.assertRaises(ProviderUnavailableError) as rejected:
+            validate_architecture(output, {"REQ-001"}, sources)
+        self.assertIn(
+            "node api cites unapproved evidence 'REQ-999'", rejected.exception.detail
+        )
+
+        output = architecture()
+        edge = output.views[0].edges[0]
+        for reference_id, quote, message in (
+            (str(uuid4()), "the API may write", "cites unapproved evidence"),
+            (artifact_id, "may write billing records", "needs an exact quote"),
+            (artifact_id, None, "needs an exact quote"),
+        ):
+            with self.subTest(reference_id=reference_id, quote=quote):
+                edge.evidence = [
+                    ArchitectureEvidence(reference_id=reference_id, quote=quote)
+                ]
+                with self.assertRaises(ProviderUnavailableError) as rejected:
+                    validate_architecture(output, {"REQ-001"}, sources)
+                self.assertIn(message, rejected.exception.detail)
+        edge.evidence = [
+            ArchitectureEvidence(
+                reference_id=artifact_id,
+                quote="the API may write contact records",
+            )
+        ]
+        validate_architecture(output, {"REQ-001"}, sources)
+
+    def test_saved_architecture_without_structured_citations_remains_readable(self):
+        output = architecture()
+        saved = output.model_dump()
+        for view in saved["views"]:
+            for node in view["nodes"]:
+                node["evidence"] = ["Legacy citation"]
+                del node["status"]
+            for edge in view["edges"]:
+                del edge["status"], edge["evidence"]
+        restored = type(output).model_validate(saved)
+        self.assertEqual(restored.views[0].nodes[0].evidence, ["Legacy citation"])
+        self.assertEqual(restored.views[0].edges[0].evidence, [])
+
     def test_auth_and_crud_rows_have_real_keys_and_measured_constraint_results(self):
         report = validate_dataset(dataset(), er_model())
         self.assertTrue(report["ok"], report)
@@ -112,6 +160,41 @@ class DeliveryStageTests(unittest.TestCase):
         )
         self.assertFalse(report["ok"])
         self.assertEqual(len(partial.tables), 1)
+
+    def test_relationship_minima_apply_in_both_directions(self):
+        model, output = er_model(), dataset()
+        relation = model.relationships[0]
+        model.entities[1].fields[1].required = False
+        relation.required = None
+        relation.from_minimum = 1
+        output.tables[1].rows[0][1] = None
+        report = validate_dataset(output, model)
+        self.assertFalse(report["ok"])
+        self.assertTrue(
+            any("non-null reference" in e["message"] for e in report["errors"])
+        )
+        relation.from_minimum = 0
+        self.assertTrue(validate_dataset(output, model)["ok"])
+        relation.to_minimum = 1
+        output.tables[1].rows = []
+        report = validate_dataset(output, model)
+        self.assertFalse(report["ok"])
+        self.assertEqual(
+            sum("requires a related record" in e["message"] for e in report["errors"]),
+            len(output.tables[0].rows),
+        )
+
+    def test_import_normalizes_invalid_formats_and_bounds_table_rows(self):
+        model = er_model()
+        with self.assertRaisesRegex(ValueError, "CSV is malformed"):
+            import_report(b'id,email\n"1,broken\n', "input.csv", model, "ENT-001")
+        with self.assertRaisesRegex(ValueError, "Excel workbook is malformed"):
+            import_report(b"invalid workbook", "input.xlsx", model)
+        raw = b"id,email\n" + b"1,test@example.test\n" * 500
+        output, _ = import_report(raw, "input.csv", model, "ENT-001")
+        self.assertEqual(len(output.tables[0].rows), 500)
+        with self.assertRaisesRegex(ValueError, "at most 500 rows"):
+            import_report(raw + b"1,test@example.test\n", "input.csv", model, "ENT-001")
 
     def test_excel_upload_uses_all_er_tables_and_rejects_executable_formulas(self):
         book = Workbook()

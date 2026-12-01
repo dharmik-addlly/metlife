@@ -3,9 +3,12 @@
 Ground review requests in real check results, approved scope, and current source.
 """
 
+import base64
 import hashlib
 import json
 from dataclasses import replace
+from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
 from xml.etree.ElementTree import ParseError
 
 from defusedxml.common import DefusedXmlException
@@ -17,6 +20,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
     AIRequest,
+    AISource,
 )
 from core.v1.services.build.prompt_context import (
     runtime_instruction,
@@ -105,6 +109,53 @@ def repeated_failures(previous: BuildCheck, current: BuildCheck) -> bool:
         return False
 
 
+def visual_review_sources(path: Path, project_sha256: str) -> tuple[AISource, ...]:
+    """Attach complete capture pairs belonging to the exact checked candidate."""
+    try:
+        with path.open("rb") as source:
+            raw = source.read(400_001)
+        if len(raw) > 400_000:
+            return ()
+        evidence = json.loads(raw)
+        if evidence["project_sha256"] != project_sha256:
+            return ()
+        images = []
+        for pair, (width, height) in zip(
+            evidence["pairs"], ((1200, 800), (390, 844)), strict=True
+        ):
+            if (pair["width"], pair["height"]) != (width, height):
+                return ()
+            route = pair["application_path"]
+            if (
+                not isinstance(route, str)
+                or not route.startswith("/")
+                or len(route) > 512
+            ):
+                return ()
+            for subject in ("prototype", "application"):
+                content = base64.b64decode(pair[subject], validate=True)
+                if not content.startswith(b"\xff\xd8\xff") or len(content) > 65_000:
+                    return ()
+                label = f"{subject} entry {width}x{height}"
+                if subject == "application":
+                    label += f" at {route}"
+                digest = hashlib.sha256(content).hexdigest()
+                images.append(
+                    AISource(
+                        artifact_id=uuid5(
+                            NAMESPACE_URL, f"{project_sha256}/{label}/{digest}"
+                        ),
+                        display_name=label,
+                        category=f"visual_review_{subject}",
+                        media_type="image/jpeg",
+                        content=content,
+                    )
+                )
+        return tuple(images)
+    except OSError, ValueError, KeyError, TypeError:
+        return ()
+
+
 async def review_candidate(
     provider: AIProvider,
     request: AIRequest,
@@ -113,6 +164,8 @@ async def review_candidate(
     verification: VerificationSuite,
     profile: BuildRuntimeProfile | None = None,
     review_messages: tuple[AIMessage, ...] = (),
+    *,
+    visual_evidence: Path | None = None,
 ) -> tuple[BuildReview, bool]:
     """Review the exact checked project and reject unsupported finding paths."""
     task_scope = next(
@@ -128,8 +181,15 @@ async def review_candidate(
     audit_corrections = bool(review_messages) and (
         scope is None or scope.mode == "revision"
     )
+    context = verification_context(request, active_cases, include_visual_reference=True)
+    images = (
+        visual_review_sources(visual_evidence, result.project_sha256)
+        if visual_evidence is not None
+        else ()
+    )
     review_request = replace(
-        verification_context(request, active_cases, include_visual_reference=True),
+        context,
+        sources=(*context.sources, *images),
         response_schema=CodeReviewAssessment,
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
@@ -204,7 +264,13 @@ async def review_candidate(
                 source
                 for source in review_request.sources
                 if source.category
-                in {"requirement_baseline", "build_task_scope", "html_prototype"}
+                in {
+                    "requirement_baseline",
+                    "build_task_scope",
+                    "html_prototype",
+                    "visual_review_prototype",
+                    "visual_review_application",
+                }
             ),
             messages=(
                 AIMessage(

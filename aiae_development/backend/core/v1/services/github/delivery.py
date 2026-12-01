@@ -24,7 +24,7 @@ from core.v1.services.github.task_delivery import (
     aggregate_task_receipts,
     qualified_task_build,
 )
-from core.v1.services.requirements.decision_records import (
+from core.v1.services.lifecycle.decision_records import (
     latest_artifact,
     require_fresh,
 )

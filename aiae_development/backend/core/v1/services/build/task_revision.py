@@ -19,8 +19,8 @@ from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.runtime_seeds import prompt_project
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildBundle, BuildModel
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
 
 
 class TaskRevisionSelection(BuildModel):

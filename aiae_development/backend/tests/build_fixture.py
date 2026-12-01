@@ -4,15 +4,15 @@ import hashlib
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.lifecycle.evidence_service import (
+    ApprovedEvidence,
+    PriorEvidence,
+)
 from core.v1.services.planning.schemas import PlanningBundle, PlanningInput, TaskPlan
 from core.v1.services.prototype.schemas import (
     PrototypeApplication,
     PrototypeBundle,
     PrototypePlan,
-)
-from core.v1.services.requirements.evidence_service import (
-    ApprovedEvidence,
-    PriorEvidence,
 )
 from utils.v1.enum import ArtifactClassification
 

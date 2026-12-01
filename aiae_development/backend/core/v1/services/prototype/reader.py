@@ -4,8 +4,8 @@ This specialization selects the prototype kind/schema while the common reader en
 visibility, byte integrity and version-bound review/history queries.
 """
 
+from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
 from core.v1.services.prototype.schemas import PrototypeBundle
-from core.v1.services.requirements.artifact_reader import ReviewedArtifactReader
 
 
 class PrototypeReader(ReviewedArtifactReader[PrototypeBundle]):

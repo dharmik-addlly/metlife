@@ -19,7 +19,7 @@ from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.nodes.build import build_agent
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.github.delivery import deliver_build
-from core.v1.services.requirements import RequirementsDecisionService
+from core.v1.services.lifecycle import ArtifactDecisionService
 from model.api.v1.requirements import RequirementsDecisionRequest
 from model.database.v1 import GitHubConnection
 from utils.v1.enum import ApprovalStatus
@@ -37,7 +37,7 @@ async def build_decision_gate(
     context = runtime.context
     if context is None:
         raise RuntimeError("Agent runtime context is required.")
-    response = await RequirementsDecisionService.decide(
+    response = await ArtifactDecisionService.decide(
         context.session,
         context.principal,
         UUID(state["system_id"]),

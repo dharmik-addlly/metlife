@@ -30,7 +30,10 @@ class NativeReportError(ValueError):
 
 def profile_hash(profile: BuildRuntimeProfile) -> str:
     """Bind execution and revisions to the exact operator-supplied configuration."""
-    return hashlib.sha256(profile.model_dump_json().encode()).hexdigest()
+    excluded = set() if profile.acceptance_server else {"acceptance_server"}
+    return hashlib.sha256(
+        profile.model_dump_json(exclude=excluded).encode()
+    ).hexdigest()
 
 
 def validate_native_project(

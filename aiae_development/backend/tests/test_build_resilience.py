@@ -13,7 +13,11 @@ from zipfile import ZipFile
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.build.checkpoint import discard_completed_workspace
+from core.v1.services.build.checkpoint import (
+    discard_completed_workspace,
+    expire_persisted_workspaces,
+    mark_persisted_workspace,
+)
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.editing import ProjectRepair, apply_repair
 from core.v1.services.build.model_generation import BuildProvider, review_candidate
@@ -433,9 +437,28 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(discard_completed_workspace(Path(tmp), result.output))
             saved.unlink()
             saved.write_bytes(original)
-            self.assertTrue(discard_completed_workspace(Path(tmp), result.output))
+            mark_persisted_workspace(Path(tmp), result.output)
+            marker = workspace / ".persisted"
+            self.assertTrue(marker.is_file())
+            published_at = marker.stat().st_mtime
+            self.assertEqual(
+                expire_persisted_workspaces(Path(tmp), 1, now=published_at), 0
+            )
+            pending.write_text(
+                json.dumps({"workspace_key": result.output.workspace_key})
+            )
+            cutoff = published_at + 2 * 86400
+            self.assertEqual(expire_persisted_workspaces(Path(tmp), 1, now=cutoff), 0)
+            pending.unlink()
+            saved.write_bytes(original + b" ")
+            self.assertEqual(expire_persisted_workspaces(Path(tmp), 1, now=cutoff), 0)
+            saved.write_bytes(original)
+            self.assertEqual(expire_persisted_workspaces(Path(tmp), 1, now=cutoff), 1)
             self.assertFalse(workspace.exists())
             self.assertTrue(target.exists())
+            workspace.mkdir()
+            saved.write_bytes(original)
+            self.assertTrue(discard_completed_workspace(Path(tmp), result.output))
 
     async def test_test_or_environment_failures_stop_without_editing_application(self):
         for kind in ("verification", "environment", "unknown"):

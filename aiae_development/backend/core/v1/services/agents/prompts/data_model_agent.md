@@ -34,6 +34,13 @@ whether the design contains entities or not. This is required output metadata.
 - Use relationship status `supported` only when evidence establishes the link, identity,
   compatible types, and cardinality. Otherwise use `proposed`, state the rationale and
   evidence, and keep the required confirmation unresolved.
+- Use cardinality to state the maximum at each end. For each relationship, state
+  how many from-side records can relate to one to-side record and vice versa.
+  Set `from_minimum` and `to_minimum` independently to 0 or 1 when evidence supports
+  the value. Leave an unknown minimum null and record the question to resolve.
+  Cite the rule supporting each known minimum in the relationship rationale and
+  keep any more precise business limits there.
+  The legacy `required` flag is for older artifacts and may be omitted.
 - Include privacy, consent, access, retention, audit, masking, and deletion controls only
   when supported or required. Do not choose physical database technology.
 

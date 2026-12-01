@@ -99,15 +99,27 @@ class LifecycleProvider:
                 ),
                 None,
             )
+            subjects = next(
+                (
+                    json.loads(m.text.split("Coverage subjects: ", 1)[1])
+                    for m in request.messages
+                    if "Coverage subjects: " in m.text
+                ),
+                {},
+            )
             return _agent_result(
                 ArtifactQualityReview(
                     decision_checks=[],
                     coverage=[
                         dict(
                             evidence=evidence,
-                            candidate_location="fixture",
+                            candidate_location=subjects.get(
+                                evidence, ("fixture", quote)
+                            )[0],
                             status="covered",
-                            candidate_quote=quote,
+                            candidate_quote=subjects.get(evidence, ("fixture", quote))[
+                                1
+                            ],
                             explanation="Fixture covers its evidence",
                         )
                         for evidence in (

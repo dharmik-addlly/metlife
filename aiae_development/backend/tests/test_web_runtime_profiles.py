@@ -9,7 +9,11 @@ from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from core.v1.services.build.runtime_selection import initial_request, select_runtime
-from core.v1.services.build.schemas import BuildDiagnosis
+from core.v1.services.build.schemas import (
+    BuildDiagnosis,
+    BuildProject,
+    VerificationSuite,
+)
 from model.api.v1.build_runtime import BuildRuntimeSelection
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import LifecycleProvider, _agent_result
@@ -58,6 +62,104 @@ class WebRuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
     "Provide an offline compiler image and real npm fixture lockfile",
 )
 class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_http_acceptance_has_a_separate_filesystem_and_runs_real_assertions(
+        self,
+    ):
+        settings = BuildConfig(
+            _env_file=None,
+            AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "python-browser.json",
+            AIAE_BUILD_TIMEOUT_SECONDS=90,
+            AIAE_BUILD_AUTO_BUILD_IMAGES=False,
+        )
+        profile = settings.AIAE_BUILD_PROFILES[0]
+        profile.image = os.environ.get("AIAE_BROWSER_TEST_IMAGE", profile.image)
+        files = {
+            "app.py": (
+                "from wsgiref.simple_server import make_server\n"
+                "from pathlib import Path\n\n"
+                "def application(environ, start_response):\n"
+                "    start_response('200 OK', [('Content-Type', 'text/html')])\n"
+                "    visible = Path('/verification').exists()\n"
+                "    return [b'shared' if visible else b'<h1>ready</h1>']\n\n"
+                "if __name__ == '__main__':\n"
+                "    with make_server('127.0.0.1', 8000, application) as server:\n"
+                "        server.serve_forever()\n"
+            ),
+            "requirements.txt": "# Standard library application.\n",
+            "README.md": "Run the local HTTP fixture with python app.py.\n",
+            "prototype.html": "<!doctype html><html><body><h1>ready</h1></body></html>",
+            "tests/test_developer.py": "def test_developer():\n    assert 1 + 1 == 2\n",
+        }
+        project = BuildProject(
+            title="Isolated HTTP fixture",
+            runtime_id=profile.id,
+            files=[dict(path=path, content=content) for path, content in files.items()],
+            tasks=[
+                dict(
+                    task_id="TASK-001",
+                    requirement_ids=["REQ-001"],
+                    paths=list(files),
+                    explanation="Expose one HTTP endpoint.",
+                )
+            ],
+            limitations=[],
+        )
+        tests = (
+            "import os\nfrom pathlib import Path\n"
+            "from urllib.request import urlopen\n"
+            "from playwright.sync_api import sync_playwright\n\n"
+            "def test_http():\n"
+            "    assert not Path('/project').exists()\n"
+            "    assert not Path('/work/project').exists()\n"
+            "    url = os.environ['AIAE_ACCEPTANCE_URL']\n"
+            "    with urlopen(url, timeout=5) as response:\n"
+            "        assert response.read() == b'<h1>ready</h1>'\n\n"
+            "def test_browser():\n"
+            "    with sync_playwright() as playwright:\n"
+            "        browser = playwright.chromium.launch(args=['--no-sandbox'])\n"
+            "        page = browser.new_page()\n"
+            "        page.goto(os.environ['AIAE_ACCEPTANCE_URL'])\n"
+            "        assert page.locator('body').inner_text() == 'ready'\n"
+            "        browser.close()\n"
+        )
+        suite = VerificationSuite(
+            contract="Verify independent HTTP behavior with no candidate mounts.",
+            files=[dict(path="test_http.py", content=tests)],
+            cases=[
+                dict(
+                    test_id="TC-001", requirement_ids=["REQ-001"], test_name="test_http"
+                ),
+                dict(
+                    test_id="TC-002",
+                    requirement_ids=["REQ-001"],
+                    test_name="test_browser",
+                ),
+            ],
+        )
+        runner = DockerBuildRunner(
+            settings,
+            await image_identity(settings, profile.image),
+            profile,
+            visual_review=True,
+        )
+        with TemporaryDirectory() as directory:
+            first = await runner.check(project, suite, Path(directory), 0)
+            self.assertTrue(first.passed, first.log)
+            self.assertEqual(first.acceptance_boundary, "isolated_http")
+            self.assertEqual(first.executed_test_ids, ["TC-001", "TC-002"])
+            self.assertTrue(
+                (Path(directory) / "attempt-0" / "visual-review.json").is_file(),
+                first.log,
+            )
+            app = project.files[0]
+            app.content = app.content.replace("<h1>ready</h1>", "<h1>broken</h1>")
+            failed = await runner.check(
+                project, suite, Path(directory), 1, case_ids={"TC-001"}
+            )
+        self.assertFalse(failed.passed)
+        self.assertEqual(failed.failed_test_names, ["test_http"], failed.log)
+        self.assertEqual(first.verification_sha256, failed.verification_sha256)
+
     async def check(self, kind, **changes):
         profile = smoke_profile()
         settings = BuildConfig(

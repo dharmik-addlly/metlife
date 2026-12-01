@@ -25,7 +25,7 @@ from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.validation import files_hash
 from core.v1.services.github.delivery import approved_build, delivery_status
 from core.v1.services.github.task_delivery import TaskBuildReader
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import ArtifactObject
@@ -70,7 +70,7 @@ async def handover_zip(
     )
     if obj is None or obj.checksum_sha256 != source.checksum_sha256:
         raise ConflictError("Approved test baseline is unavailable or changed.")
-    content = await RequirementsEvidenceService._read(storage, obj)
+    content = await ArtifactEvidenceService._read(storage, obj)
     if isinstance(content, bytes):
         content = content.decode()
     delivery = await delivery_status(session, principal, system_id, artifact_id)
@@ -83,6 +83,7 @@ async def handover_zip(
         "source_sha256": files_hash(bundle.project.files),
         "acceptance_cases": cases,
         "acceptance_pass_percentage": 100 * passed / len(cases),
+        "acceptance_boundary": final.check.acceptance_boundary,
         "business_uat": "not_run",
         "business_uat_case_ids": [
             item.test_id for item in scope.cases if item.audience == "business"
@@ -143,7 +144,7 @@ async def handover_zip(
             or document.checksum_sha256 != item.checksum_sha256
         ):
             raise ConflictError("A handover input document is unavailable or changed.")
-        payload = await RequirementsEvidenceService._read(storage, document)
+        payload = await ArtifactEvidenceService._read(storage, document)
         text = payload.decode("utf-8") if isinstance(payload, bytes) else payload
         extension = "json" if text.lstrip().startswith(("{", "[")) else "md"
         files.append(("documents/" + item.kind + "." + extension, text, False))

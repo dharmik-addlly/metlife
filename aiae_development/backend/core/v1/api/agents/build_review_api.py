@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.requirements.reopening import reopen_artifact_for_qa
+from core.v1.services.lifecycle import reopen_artifact_for_qa
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import ArtifactQAReopenRequest
 from utils.v1.connections import get_db

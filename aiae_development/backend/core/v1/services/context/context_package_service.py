@@ -32,12 +32,6 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageStatementOutput,
 )
-from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
-from core.v1.services.context.generated_artifact_service import (
-    GeneratedArtifactMetadata,
-    GeneratedArtifactService,
-    StagedGeneratedArtifact,
-)
 from core.v1.services.context.input_fingerprint import (
     FingerprintMessage,
     InputFingerprint,
@@ -52,6 +46,15 @@ from core.v1.services.context.source_context_builder import (
 from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactMetadata,
+    GeneratedArtifactService,
+    StagedGeneratedArtifact,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -149,7 +152,7 @@ class ContextPackageService:
         understanding = await ContextPackageService.load_latest_understanding(
             session, conversation
         )
-        from core.v1.services.requirements.evidence_queries import approved_input
+        from core.v1.services.lifecycle.evidence_queries import approved_input
 
         await approved_input(
             session, system_id, conversation.system_version_id, "understanding"
