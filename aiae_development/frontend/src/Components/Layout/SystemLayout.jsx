@@ -17,12 +17,8 @@ import {
   flowProgress,
   mappingProgress,
   modelProgress,
-  syntheticProgress,
 } from "../System/Data/dataProgress";
-import {
-  designProgress,
-  prototypeProgress,
-} from "../Design/designProgress";
+import { designProgress } from "../Design/designProgress";
 import SystemOverview from "../System/SystemOverview";
 import SystemSettings from "../System/SystemSettings";
 import FilesPanel from "../System/FilesPanel";
@@ -32,23 +28,20 @@ import ConversationHistory from "../System/ConversationHistory";
 
 import PageLoader from "../../util/PageLoader";
 import { contextProgress } from "../System/Context/contextProgress";
+import { contextInputs, understandingApprovalFor, packageApprovalFor, recordContextAnswer, refreshContextCurrentness, approveUnderstanding, approvePackage } from "../System/Context/contextSnapshots";
 import { useDevMode } from "../../hooks/useDevMode";
 import BuildPlan, {
   planProgress,
   planStagePercent,
 } from "../System/Plan/BuildPlan";
-import BuildCandidate, {
-  buildCandidateProgress,
-} from "../System/Build/BuildCandidate";
-import BuildSandbox, { sandboxProgress } from "../System/Build/BuildSandbox";
-import ReviewAndApprove, {
-  approvedWhen,
-  codeReviewProgress,
-} from "../System/Build/ReviewAndApprove";
-import Testing from "../System/Test/Testing";
+import BuildTasks from "../System/Build/BuildTasks";
+import { buildProgress, buildPercent } from "../System/Build/buildProgress";
+// What Changed (ReviewAndApprove.jsx) is retained, intentionally unregistered.
 import FinalSystemTesting from "../System/Test/FinalSystemTesting";
 import EvidenceReport from "../System/Test/EvidenceReport";
-import { testStagePercent } from "../System/Test/testProgress";
+import { testStagePercentFrom } from "../System/Test/testProgress";
+import { testingState, currentRun, currentApproval, finalPassed } from "../System/Test/testingState";
+import Handover from "../System/Handover/Handover";
 import {
   ClockIcon,
   Cog6ToothIcon,
@@ -58,6 +51,8 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
+  buildPlan,
+  currentUser,
   documentGroups,
   referenceDocuments,
   repositoryBaseline,
@@ -69,14 +64,13 @@ import { countedLifecycleModules, lifecycleModules } from "../../util/Common";
 import { asSource, uniqueSources } from "../../util/intake";
 import { intakeProgress } from "../System/Intake/intakeProgress";
 import TestCases from "../System/Requirement/TestCases";
+import { lockTestCases, testCasesProgress } from "../System/Requirement/testCasesProgress";
 import RepositoryBaseline from "../System/Requirement/RepositoryBaseline";
 import {
   repositoryProgress,
   verifyBaseline,
 } from "../System/Requirement/repositoryProgress";
-import TaskPipeline from "../System/Build/TaskPipeline";
 import {
-  addStage04Needs,
   blockersFor,
   enablerStore,
 } from "../System/enablerProgress";
@@ -87,25 +81,14 @@ const FieldMapping = lazy(() => import("../System/Data/FieldMapping"));
 const DataFlow = lazy(() => import("../System/Data/DataFlow"));
 const ERDiagram = lazy(() => import("../System/Data/ERDiagram"));
 const SyntheticData = lazy(() => import("../System/Data/SyntheticData"));
-/* Demonstration.jsx and Handover.jsx are intentionally kept but unregistered:
-   handover now sits at the end of the evidence report. */
+/* The legacy Demonstration remains unregistered. */
 const Architecture = lazy(() => import("../System/Design/Architecture"));
-const PrototypeAndVersions = lazy(
-  () => import("../System/Design/PrototypeAndVersions"),
-);
-
-// MetLife validation and Corrections only exist after handoff, so neither is
-// needed to open a system.
-const TestScenarios = lazy(() => import("../System/Plan/TestScenarios"));
+const InteractivePrototype = lazy(() => import("../System/Design/InteractivePrototype"));
 
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
 const ICON = { strokeWidth: 1.75 };
 const CONTEXT_VIEWS = ["clarification", "understanding", "package"];
 const AZURE_VIEWS = AZURE_BOARDS_ENABLED ? ["boards"] : [];
-/** Where each Design step hands on to; the last two steps have their own sign-offs. */
-const DESIGN_NEXT = {
-  architecture: "prototype",
-};
 
 const readCollapsed = () => {
   try {
@@ -138,13 +121,13 @@ export default function SystemLayout() {
   const flowApproved = flowProgress.use(systemId).approved;
   const mapping = mappingProgress.use(systemId);
   const model = modelProgress.use(systemId);
-  const synthetic = syntheticProgress.use(systemId);
   const design = designProgress.use(systemId);
-  const prototype = prototypeProgress.use(systemId);
+  const testCases = testCasesProgress.use(systemId);
   const plan = planProgress.use(systemId);
-  const candidateApproval = buildCandidateProgress.use(systemId);
-  const codeReview = codeReviewProgress.use(systemId);
-  const sandbox = sandboxProgress.use(systemId);
+  const build = buildProgress.use(systemId);
+  const finalState = testingState.use(systemId);
+  const finalRun = currentRun(finalState, build);
+  const buildCompletion = buildPercent(buildPlan.tasks, build.tasks);
   const enablerState = enablerStore.use(systemId);
   const { records: enablerRecords, baseline } = enablerState;
   const intakeState = intakeProgress.use(systemId);
@@ -160,11 +143,15 @@ export default function SystemLayout() {
     (linkedNeed === "build" && !baseline.confirmed);
   const linkedLabel = linkedNeed === "build" ? "Build" : "Testing";
 
-  const {
-    finished: finishedViews,
-    approved: contextApproved,
-    answers: clarificationAnswers,
-  } = contextProgress.use(systemId);
+  const contextState = contextProgress.use(systemId);
+  const contextSystem = systems.find((item) => item.id === systemId);
+  const contextSources = contextInputs(systemId);
+  const understandingApproval = contextSystem && understandingApprovalFor(contextSystem, contextState, contextSources);
+  const contextApproval = contextSystem && packageApprovalFor(contextSystem, contextState, contextSources);
+  const contextApproved = Boolean(contextApproval);
+  const clarificationAnswers = contextState.answers;
+  const finishedViews = contextState.finished.filter((id) => id === "understanding" ? understandingApproval : id === "package" ? contextApproved : true);
+  useEffect(() => { refreshContextCurrentness(systemId); }, [systemId, contextState, intakeState]);
   const closeNav = useCallback(() => setNavOpen(false), []);
 
   const openNav = () => {
@@ -173,11 +160,7 @@ export default function SystemLayout() {
   };
 
   const answerQuestion = useCallback(
-    (questionKey, option) =>
-      contextProgress.write(systemId, (current) => ({
-        ...current,
-        answers: { ...current.answers, [questionKey]: option },
-      })),
+    (questionKey, option) => recordContextAnswer(systemId, questionKey, option),
     [systemId],
   );
 
@@ -248,13 +231,9 @@ export default function SystemLayout() {
   const rail = collapsed && !drawerOpen;
 
   const approveContextPackage = useCallback(() => {
-    contextProgress.write(systemId, (current) => ({
-      ...current,
-      approved: true,
-    }));
-    finishView("package");
+    approvePackage(systemId, currentUser.name);
     notifyScenario("context_approved", { detail: "Preparing requirements from the approved package…" });
-  }, [systemId, finishView]);
+  }, [systemId, notifyScenario]);
 
   const system = systems.find((item) => item.id === systemId);
   if (!system) return <Navigate to="/systems" replace />;
@@ -274,7 +253,6 @@ export default function SystemLayout() {
      dev mode or out of it. */
   const designDoneViews = [
     design.approved && "architecture",
-    prototype.approved && "prototype",
   ].filter(Boolean);
   const doneViewsByModule = {
     context: CONTEXT_VIEWS.filter(isFinished),
@@ -284,21 +262,16 @@ export default function SystemLayout() {
       mapping.approved && "mapping",
       flowApproved && "flow",
       model.approved && "model",
-      isFinished("cases") && "cases",
-      synthetic.accepted && "synthetic",
     ].filter(Boolean),
     design: designDoneViews,
+    cases: [testCases.locked && "cases"].filter(Boolean),
+    "interactive-prototype": [],
+    "synthetic-data": [],
     plan: [
       plan.approved && "plan",
-      plan.approved && "tests",
     ].filter(Boolean),
-    build: [
-      candidateApproval.approved && "candidate",
-      codeReview.approved && "review",
-      isFinished("pipeline") && "pipeline",
-      sandbox.reviewed && "sandbox",
-    ].filter(Boolean),
-    test: ["running", "final", "evidence"].filter(isFinished),
+    build: buildCompletion === 100 ? ["tasks"] : [],
+    test: [finalPassed(finalRun) && "final", currentApproval(finalState.evidenceApproval, finalRun) && "evidence", currentApproval(finalState.handoverApproval, finalRun) && "handover"].filter(Boolean),
     metlife: [],
     corrections: [],
   };
@@ -328,15 +301,15 @@ export default function SystemLayout() {
         100,
     ),
     plan: planStagePercent(systemId),
-    build: Math.round(
-      (doneViewsByModule.build.length /
-        (lifecycleModules.find((item) => item.id === "build")?.views.length ||
-          1)) *
-        100,
-    ),
-    /* Task tests, final validation and the recorded evidence report all count.
-       Test has no separate sign-off; recording the report finishes the stage. */
-    test: testStagePercent(systemId),
+    cases: testCases.locked ? 100 : 0,
+    // A real preview must be supplied before this stage can be approved.
+    "interactive-prototype": 0,
+    // Sample preview rows do not constitute a prepared, approved dataset.
+    "synthetic-data": 0,
+    build: buildCompletion,
+    /* Final regression, evidence approval and handover approval each count
+       toward the current build's final stage. */
+    test: testStagePercentFrom(finalState, build),
   };
 
   /* Where the system really is: the stages and how far each one has got, so
@@ -432,6 +405,26 @@ export default function SystemLayout() {
     countedLifecycleModules.find(
       (item) => openModuleIds[item.id] !== undefined,
     ) ?? countedLifecycleModules[0];
+
+  if (moduleId === "test" && !["final", "evidence", "handover"].includes(viewId)) {
+    return <Navigate to={`/systems/${system.id}/test/final`} replace />;
+  }
+
+  if (moduleId === "build" && viewId !== "tasks") {
+    return <Navigate to={`/systems/${system.id}/build/tasks`} replace />;
+  }
+
+  if (moduleId === "plan" && viewId === "tests") {
+    return <Navigate to={`/systems/${system.id}/cases/cases`} replace />;
+  }
+
+  if (moduleId === "data" && viewId === "cases") {
+    return <Navigate to={`/systems/${system.id}/cases/cases${window.location.search}`} replace />;
+  }
+
+  if (moduleId === "data" && viewId === "synthetic") {
+    return <Navigate to={`/systems/${system.id}/synthetic-data/data`} replace />;
+  }
 
   if (moduleId === "azure") {
     // Azure Boards is switched off for now (see config/features.js): the route
@@ -547,30 +540,24 @@ export default function SystemLayout() {
     requirements: { review: RequirementReview },
     design: {
       architecture: Architecture,
-      prototype: PrototypeAndVersions,
     },
+    cases: { cases: TestCases },
+    "interactive-prototype": { prototype: InteractivePrototype },
+    "synthetic-data": { data: SyntheticData },
     data: {
       sources: Sources,
       mapping: FieldMapping,
       flow: DataFlow,
       model: ERDiagram,
-      cases: TestCases,
-      synthetic: SyntheticData,
     },
     plan: {
       plan: BuildPlan,
-      tests: TestScenarios
     },
-    build: {
-      candidate: BuildCandidate,
-      review: ReviewAndApprove,
-      pipeline: TaskPipeline,
-      sandbox: BuildSandbox,
-    },
+    build: { tasks: BuildTasks },
     test: {
-      running: Testing,
       final: FinalSystemTesting,
-      evidence: EvidenceReport
+      evidence: EvidenceReport,
+      handover: Handover,
     },
   };
 
@@ -626,6 +613,29 @@ export default function SystemLayout() {
           }}
         />
       ) : null
+    ) : module?.id === "cases" ? (
+      <ModuleView
+        key={system.id}
+        view={moduleViews.cases[viewId]}
+        system={system}
+        requirements={requirements}
+        onRequestChanges={() => setPanel({ kind: "chat", ask: "Review the test cases and expected results." })}
+        onApprove={() => {
+          lockTestCases(system.id);
+          finishView("cases");
+        }}
+      />
+    ) : module?.id === "interactive-prototype" ? (
+      <ModuleView
+        view={moduleViews["interactive-prototype"][viewId]}
+        system={system}
+      />
+    ) : module?.id === "synthetic-data" ? (
+      <ModuleView
+        key={system.id}
+        view={moduleViews["synthetic-data"][viewId]}
+        system={system}
+      />
     ) : module?.id === "data" ? (
       moduleViews.data[viewId] ? (
         <ModuleView
@@ -644,25 +654,10 @@ export default function SystemLayout() {
               state: { startMapping: true },
             });
           }}
-          onContinueToModel={() =>
-            navigate(`/systems/${system.id}/data/flow`, {
-              state: { startFlow: true },
-            })
-          }
           approved={viewId === "flow" ? flowApproved : model.approved}
 
           requirements={requirements}
-          onContinue={() => {
-            finishView("cases");
-            navigate(`/systems/${system.id}/data/synthetic`);
-          }}
           onApprove={() => {
-            if (viewId === "cases") {
-              finishView("cases");
-              showToast({ tone: "success", ...testCasesScreen.gate.approvedToast });
-              return;
-            }
-
             if (viewId === "mapping") {
               finishView("mapping");
               navigate(`/systems/${system.id}/data/flow`, {
@@ -680,33 +675,17 @@ export default function SystemLayout() {
               return;
             }
 
-            if (viewId === "synthetic") {
-              syntheticProgress.write(system.id, (current) => ({
-                ...current,
-                accepted: true,
-              }));
-              finishView("synthetic");
-              setToast({
-                tone: "success",
-                title: "Synthetic dataset accepted!",
-                text: "Data is signed off. Preparing implementation planning.",
-              });
-              setTimeout(() => setToast(null), 6000);
-              navigate(`/systems/${system.id}/plan/plan`, {
-                state: { startPlan: true },
-              });
-              return;
-            }
-
             modelProgress.write(system.id, { approved: true });
             finishView("model");
             setToast({
               tone: "success",
               title: "Data Model approved!",
-              text: "Next, AIAE shows the POC test cases.",
+              text: "Solution Design is next: review infrastructure and AI architecture.",
             });
             setTimeout(() => setToast(null), 6000);
-            navigate(`/systems/${system.id}/data/cases`);
+            navigate(`/systems/${system.id}/design/architecture`, {
+              state: { startArchitecture: true },
+            });
           }}
           onContinueToModel={() => {
             finishView("flow");
@@ -717,7 +696,9 @@ export default function SystemLayout() {
           onContinueToDesign={() => {
             if (viewId === "model") {
               finishView("model");
-              navigate(`/systems/${system.id}/data/cases`);
+              navigate(`/systems/${system.id}/design/architecture`, {
+                state: { startArchitecture: true },
+              });
               return;
             }
 
@@ -732,184 +713,46 @@ export default function SystemLayout() {
         <ModuleView
           view={moduleViews.design[viewId]}
           system={system}
-          approved={viewId === "architecture" ? design.approved : prototype.approved}
+          approved={design.approved}
           onRequestChanges={() => setPanel({ kind: "chat" })}
           onApprove={() => {
-            if (viewId === "architecture") {
-              designProgress.write(system.id, { approved: true });
-              finishView("architecture");
-              addStage04Needs(system.id);
-              setToast({
-                tone: "success",
-                title: "Architecture review recorded!",
-                text: "Prototype is next and requested access is in Enabler readiness. G7 and G8 approvals still follow.",
-              });
-              setTimeout(() => setToast(null), 6000);
-              navigate(`/systems/${system.id}/design/prototype`);
-              return;
-            }
-
-            prototypeProgress.write(system.id, { approved: true });
-            finishView("prototype");
-            setToast({
-              tone: "success",
-              title: "Prototype approved!",
-              text: "Prototype is signed off. Ready to build.",
-            });
-            setTimeout(() => setToast(null), 6000);
-            navigate(`/systems/${system.id}/build/candidate`);
-          }}
-          onContinue={() => {
-            const next = DESIGN_NEXT[viewId];
-
-            finishView(viewId);
-            if (next) navigate(`/systems/${system.id}/design/${next}`);
+            designProgress.write(system.id, (current) => ({
+              ...current,
+              approved: true,
+              approvedAt: Date.now(),
+            }));
+            finishView("architecture");
           }}
         />
       ) : null
     ) : module?.id === "plan" ? (
       moduleViews.plan[viewId] ? (
         <ModuleView
+          key={system.id}
           view={moduleViews.plan[viewId]}
           system={system}
           approved={
             plan.approved
-              ? { by: "Technical Owner and Business Owner", version: 1, at: plan.approvedAt }
+              ? { by: plan.approvedBy, version: buildPlan.version, at: plan.approvedAt }
               : false
           }
           onRequestChanges={() => setPanel({ kind: "chat" })}
           onApprove={() => {
-            /* Once every named approver has signed off, the test scenarios open. */
-            const goToScenarios = () => {
-              finishView("tests");
-              navigate(`/systems/${system.id}/plan/tests`, {
-                state: { startCases: true },
-              });
-            };
-            finishView("plan");
-            setToast({
-              tone: "success",
-              title: "Build plan approved!",
-              text: "Next, review the test scenarios.",
-            });
-            setTimeout(() => setToast(null), 6000);
-
-            goToScenarios();
-          }}
-          onContinue={() =>
-            navigate(`/systems/${system.id}/plan/tests`, {
-              state: { startCases: true },
-            })
-          }
-          onReopen={() => {
-            planProgress.write(system.id, (state) => ({
-              ...state,
-              approved: false,
-              approvedAt: null,
-              approvedBy: null,
-              signoffs: { "business-owner": null, "technical-owner": null },
+            planProgress.write(system.id, (current) => ({
+              ...current,
+              created: true,
+              approved: true,
+              approvedAt: Date.now(),
+              approvedBy: currentUser.name,
             }));
-            setToast({
-              tone: "warning",
-              title: "Plan reopened",
-              text: "The tasks and scenarios are open for changes again.",
-            });
-            setTimeout(() => setToast(null), 6000);
+            finishView("plan");
           }}
-          onContinueToDesign={() =>
-            navigate(`/systems/${system.id}/design/architecture`, {
-              state: { startArchitecture: true },
-            })
-          }
         />
       ) : null
     ) : module?.id === "build" ? (
-      moduleViews.build[viewId] ? (
-        <ModuleView
-          view={moduleViews.build[viewId]}
-          system={system}
-          approved={
-            codeReview.approved
-              ? {
-                by: "AIAE Technical Reviewer",
-                version: "v1",
-                when: approvedWhen(codeReview.approvedAt),
-              }
-              : false
-          }
-          onRequestChanges={() => setPanel({ kind: "chat" })}
-          onApprove={() => {
-            codeReviewProgress.write(system.id, (current) => ({
-              ...current,
-              approved: true,
-              approvedAt: Date.now(),
-            }));
-            finishView("review");
-            setToast({
-              tone: "success",
-              title: "Code changes approved!",
-              text: "Next, check the task pipeline, then create the development environment.",
-            });
-            setTimeout(() => setToast(null), 6000);
-          }}
-          onContinue={() => {
-            /* Every Build screen hands off to the next one — review to the task
-               pipeline, pipeline to the development environment, sandbox to the
-               test stage — and the last one hands off to the first screen of
-               the module after Build. */
-            if (viewId === "pipeline") finishView("pipeline");
-
-            const next =
-              module.views[module.views.findIndex((view) => view.id === viewId) + 1];
-
-            if (next) navigate(`/systems/${system.id}/build/${next.id}`);
-            else
-              navigate(`/systems/${system.id}/test/running`, {
-                state: { startTesting: true },
-              });
-          }}
-          onContinueToDev={() => {
-            finishView("pipeline");
-            navigate(`/systems/${system.id}/build/sandbox`);
-          }}
-        />
-      ) : null
+      <ModuleView view={BuildTasks} system={system} />
     ) : module?.id === "test" ? (
-      moduleViews.test[viewId] ? (
-        <ModuleView
-          view={moduleViews.test[viewId]}
-          system={system}
-          onRequestChanges={() => setPanel({ kind: "chat" })}
-          onContinueTesting={() => {
-            finishView("running");
-            setToast({
-              tone: "success",
-              title: "Task tests recorded!",
-              text: "Next, check the whole candidate together.",
-            });
-            setTimeout(() => setToast(null), 6000);
-            navigate(`/systems/${system.id}/test/final`);
-          }}
-          onFinalComplete={() => {
-            finishView("final");
-            setToast({
-              tone: "success",
-              title: "Final system testing recorded!",
-              text: "The evidence report is now open for review.",
-            });
-            setTimeout(() => setToast(null), 6000);
-          }}
-          onEvidenceRecorded={() => {
-            finishView("evidence");
-            setToast({
-              tone: "success",
-              title: "Evidence report recorded!",
-              text: "The handover link is now available at the end of the report.",
-            });
-            setTimeout(() => setToast(null), 6000);
-          }}
-        />
-      ) : null
+      moduleViews.test[viewId] ? <ModuleView view={moduleViews.test[viewId]} system={system} requirements={requirements} /> : null
     ) : module?.id === "context" ? (
         <ContextView
           view={moduleViews.context[viewId] ?? ClarificationQuestions}
@@ -935,7 +778,7 @@ export default function SystemLayout() {
             navigate(`/systems/${system.id}/requirements/review`)
           }
           onCreatePackage={() => {
-            finishView("understanding");
+            approveUnderstanding(system.id, currentUser.name);
             navigate(
               `/systems/${system.id}/${module.id}/${module.views[2]?.id ?? "package"}`,
               { state: { redraftContextPackage: true } },
@@ -1084,7 +927,7 @@ export default function SystemLayout() {
                   className="btn btn--primary btn--sm mt-3"
                   onClick={() => {
                     try { localStorage.setItem("aiae-dev-mode", "on"); } catch { /* storage may be unavailable */ }
-                    navigate(`/systems/${system.id}/build/candidate`);
+                    navigate(`/systems/${system.id}/build/tasks`);
                     window.location.reload();
                   }}
                 >
@@ -1150,7 +993,7 @@ export default function SystemLayout() {
 }
 
 function ContextView({ view: View, system, onContinue, ...rest }) {
-  return <View system={system} onContinue={onContinue} {...rest} />;
+  return <View key={system.id} system={system} onContinue={onContinue} {...rest} />;
 }
 
 /** The stages past Plan have no screens yet, so they say so rather than

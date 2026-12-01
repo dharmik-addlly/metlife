@@ -1,12 +1,8 @@
 import { createSessionStore } from "../../util/sessionStore";
 
 /**
- * The Design stage's review records.
- *
- * Architecture is a review confirmation before there is a prototype to look
- * at; the prototype carries the G8 sign-off. They are kept apart and live
- * outside the views so moving between them, or leaving the system and coming
- * back, does not lose the record. Nothing is written to storage.
+ * The Solution Design approval outlives the page for this session.
+ * The retained prototype component uses its own separate approval store.
  */
 export const designProgress = createSessionStore(() => ({ approved: false, signoffs: {} }));
 

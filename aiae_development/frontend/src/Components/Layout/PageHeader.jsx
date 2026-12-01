@@ -1,0 +1,93 @@
+const STATUS_TONES = {
+  approved: { label: "Approved", tone: "success" },
+  "in-review": { label: "In review", tone: "warning" },
+  draft: { label: "Draft", tone: "warning" },
+  locked: { label: "Locked", tone: "success" },
+};
+
+function approvalTime(value, system) {
+  if (!value) return "";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: system?.marketCode === "JP" ? "Asia/Tokyo" : "Asia/Kolkata",
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(value));
+  } catch {
+    return "";
+  }
+}
+
+function StatItem({ label, value, tone = false }) {
+  return (
+    <div className="flex min-w-0 grow basis-[var(--stat-basis)] flex-col justify-between rounded-ctl border border-line bg-n-25 px-1 py-2.5 text-center @min-[440px]/page-header:px-3">
+      <dt className="eyebrow text-[10px] tracking-[0.02em] @min-[440px]/page-header:text-[11px] @min-[440px]/page-header:tracking-[0.08em]">{label}</dt>
+      <dd className={`mt-1 flex items-center justify-center gap-1.5 text-[15px] leading-5 font-semibold tabular-nums [overflow-wrap:anywhere] ${tone ? tone === "approved" ? "text-success-700" : "text-warning-700" : "text-ink"}`}>
+        {tone && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone === "approved" ? "bg-success-600" : "bg-warning-500"}`} aria-hidden="true" />}
+        <span className="min-w-0">{value}</span>
+      </dd>
+    </div>
+  );
+}
+
+export default function PageHeader({
+  eyebrow,
+  title,
+  subtitle,
+  stats = [],
+  approvalStatus,
+  approvalLabel,
+  approvalVersion,
+  approvalBy,
+  approvalAt,
+  system,
+  extraActions,
+  className = "",
+}) {
+  const visibleStats = approvalStatus ? stats.filter((stat) => stat.label !== "Status") : stats;
+  const status = STATUS_TONES[approvalStatus] ?? STATUS_TONES.draft;
+  const time = approvalTime(approvalAt, system);
+  const metadata = [approvalVersion && `Version ${approvalVersion}`, approvalBy, time].filter(Boolean);
+
+  return (
+    <header className={`@container/page-header border-b border-line ${className}`}>
+      <div className="px-4 py-5 @min-[600px]/page-header:px-6">
+        <div className="grid min-w-0 gap-4 @min-[900px]/page-header:grid-cols-[minmax(0,1fr)_auto] @min-[900px]/page-header:items-center @min-[900px]/page-header:gap-6">
+          <div className="min-w-0">
+            {eyebrow && (
+              <p className="flex items-center gap-1.5 text-[11px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+                <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-ai-500" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">{eyebrow}</span>
+              </p>
+            )}
+            <h2 className={`${eyebrow ? "mt-1.5 " : ""}text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink [overflow-wrap:anywhere] @min-[600px]/page-header:text-[24px] @min-[600px]/page-header:leading-8`}>
+              {title}
+            </h2>
+            {subtitle && <p className="mt-1.5 max-w-[680px] text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{subtitle}</p>}
+          </div>
+
+          {visibleStats.length > 0 && (
+            <dl
+              className="flex w-full max-w-full flex-wrap gap-2 @min-[440px]/page-header:grid @min-[440px]/page-header:w-[var(--stat-width)] @min-[440px]/page-header:grid-cols-[repeat(var(--stat-count),minmax(0,1fr))]"
+              style={{ "--stat-count": visibleStats.length, "--stat-width": `${visibleStats.length * 136 - 8}px`, "--stat-basis": visibleStats.length > 3 ? "calc((100% - 8px) / 2)" : "96px" }}
+            >
+              {visibleStats.map((stat, index) => <StatItem key={stat.label ?? index} {...stat} />)}
+            </dl>
+          )}
+        </div>
+
+        {(approvalStatus || extraActions) && (
+          <div className="mt-4 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line pt-3">
+            {approvalStatus && (
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-[12px] leading-5 text-ink-3 [overflow-wrap:anywhere]">
+                <span className="tag" data-tone={status.tone}>{approvalLabel ?? status.label}</span>
+                {metadata.length > 0 && <span className="min-w-0">{metadata.join(" · ")}</span>}
+              </div>
+            )}
+            {extraActions && <div className="flex max-w-full flex-wrap items-center gap-2 [&>.btn]:min-h-10 [&>.btn]:whitespace-normal">{extraActions}</div>}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

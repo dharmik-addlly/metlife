@@ -9,7 +9,7 @@ import {
   PencilSquareIcon,
   SparklesIcon,
 } from "@heroicons/react/24/outline";
-import Dialog from "../../../util/Dialog";
+import Drawer from "../../../util/Drawer";
 import { currentUser, requirementDetails } from "../../../data/mockData";
 import { isReviewed } from "./useRequirementState";
 import wordDiff, { changedFields } from "./wordDiff";
@@ -356,7 +356,6 @@ function RequirementEditor({ item, onSave, onCancel }) {
 }
 
 function EvidenceSection({ item, onSave }) {
-  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(
     item.evidence ?? {
       owner: currentUser.name,
@@ -375,7 +374,7 @@ function EvidenceSection({ item, onSave }) {
     setDraft((current) => ({ ...current, [field]: event.target.value }));
 
   return (
-    <details className="group mt-5 rounded-ctl border border-line bg-n-25">
+    <details open className="group mt-5 rounded-ctl border border-line bg-n-25">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3 text-[13px] leading-5 font-medium text-ink">
         Sources and ownership
         <span className="text-ink-3">
@@ -384,30 +383,11 @@ function EvidenceSection({ item, onSave }) {
       </summary>
 
       <div className="border-t border-line px-4 py-4">
-        {!editing ? (
-          <>
-            <p className="m-0 text-[13px] leading-5 text-ink-2">
-              Owner: <strong className="font-semibold text-ink">{draft.owner || "Not recorded"}</strong>
-              {" · "}Recorded source links:{" "}
-              <strong className="font-semibold text-ink">
-                {sources.length ? sources.join(", ") : "None"}
-              </strong>
-            </p>
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="btn btn--ghost btn--sm mt-3"
-            >
-              Edit owner and evidence
-            </button>
-          </>
-        ) : (
           <form
             className="flex flex-col gap-3"
             onSubmit={(event) => {
               event.preventDefault();
               onSave(item.id, draft);
-              setEditing(false);
             }}
           >
             <label className="flex flex-col gap-1.5">
@@ -462,7 +442,6 @@ function EvidenceSection({ item, onSave }) {
               </button>
             </div>
           </form>
-        )}
       </div>
     </details>
   );
@@ -500,11 +479,10 @@ export default function RequirementDetailDialog({
     .filter(Boolean);
 
   return (
-    <Dialog
+    <Drawer
       title={`${item.id} · ${item.title}`}
       description={`Requirements · Version ${version}`}
-      wide
-      fit
+      width={800}
       onClose={onClose}
       footer={
         locked ? (
@@ -667,6 +645,6 @@ export default function RequirementDetailDialog({
           <EvidenceSection item={item} onSave={onSaveEvidence} />
         </>
       )}
-    </Dialog>
+    </Drawer>
   );
 }

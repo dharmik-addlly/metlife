@@ -10,6 +10,334 @@
  * receive data for the project they are showing.
  */
 
+/** The connected application flowchart shown on Data flow in the prototype. */
+export const applicationFlow = {
+  eyebrow: "Complete application flow",
+  title: "From sign-in to consultation and sign-out",
+  intro: "Follow the arrows. Select any step for its inputs, actions and outcome.",
+  start: "Start",
+  end: {
+    eyebrow: "End of session",
+    title: "Session closed. Lead work preserved.",
+    body: "Open leads and saved activity remain available at the next sign-in.",
+  },
+  legend: [
+    { id: "terminal", label: "Start / end" },
+    { id: "process", label: "Process" },
+    { id: "decision", label: "Decision" },
+    { id: "branch", label: "Alternative path" },
+  ],
+  // Explicit graph links; the backend can return the same contract.
+  edges: [
+    { from: "start", to: "login" },
+    { from: "login", to: "session" },
+    { from: "session", to: "dashboard", label: "Yes" },
+    { from: "dashboard", to: "capture" },
+    { from: "capture", to: "validation" },
+    { from: "validation", to: "dedupe", label: "Yes" },
+    { from: "dedupe", to: "consent" },
+    { from: "consent", to: "routing", label: "Yes" },
+    { from: "routing", to: "nurture" },
+    { from: "nurture", to: "engagement" },
+    { from: "engagement", to: "priority" },
+    { from: "priority", to: "qualification" },
+    { from: "qualification", to: "handoff", label: "Yes" },
+    { from: "handoff", to: "outcome" },
+    { from: "outcome", to: "reporting" },
+    { from: "reporting", to: "signout" },
+    { from: "login", to: "login-branch", kind: "alternative" },
+    { from: "login-branch", to: "login", kind: "loop" },
+    { from: "session", to: "session-branch", kind: "alternative", label: "No" },
+    { from: "session-branch", to: "login", kind: "loop" },
+    { from: "validation", to: "validation-branch", kind: "alternative", label: "No" },
+    { from: "validation-branch", to: "validation", kind: "loop" },
+    { from: "dedupe", to: "dedupe-branch", kind: "alternative" },
+    { from: "dedupe-branch", to: "dedupe", kind: "loop" },
+    { from: "consent", to: "consent-branch", kind: "alternative", label: "No" },
+    { from: "consent-branch", to: "consent", kind: "loop" },
+    { from: "nurture", to: "nurture-branch", kind: "alternative" },
+    { from: "nurture-branch", to: "nurture", kind: "loop" },
+    { from: "qualification", to: "qualification-branch", kind: "alternative", label: "No" },
+    { from: "qualification-branch", to: "nurture", kind: "loop" },
+    { from: "outcome", to: "outcome-branch", kind: "alternative" },
+    { from: "outcome-branch", to: "outcome", kind: "loop" },
+  ],
+  phases: [
+    {
+      id: "intake",
+      title: "Sign in & receive leads",
+      summary: "Enter the application and bring lead registrations into the workspace.",
+      steps: [
+        {
+          id: "login",
+          title: "Sign in",
+          caption: "Email address + password",
+          icon: "lock",
+          shape: "process",
+          actor: "Application user",
+          input: "A registered email address and password.",
+          actions: [
+            "Register and verify an email before the first sign-in.",
+            "Enter credentials on the sign-in page.",
+            "Validate the account without exposing which field was wrong.",
+          ],
+          output: "An authenticated session, or a sign-in error.",
+          branch: { text: "Retry sign-in / access help", backTo: "login" },
+        },
+        {
+          id: "session",
+          title: "Access allowed?",
+          caption: "Load session and permissions",
+          icon: "shield",
+          shape: "decision",
+          actor: "Application",
+          input: "Authenticated account, session and assigned permissions.",
+          actions: [
+            "Check that the session is valid and has not expired.",
+            "Load the permitted workspace, screens and actions.",
+            "Keep protected data unavailable to unauthorised users.",
+          ],
+          output: "A permitted workspace with access controls applied.",
+          branch: { text: "Sign in again", backTo: "login" },
+        },
+        {
+          id: "dashboard",
+          title: "Open dashboard",
+          caption: "See leads and follow-up work",
+          icon: "grid",
+          shape: "process",
+          actor: "Application user",
+          input: "Accessible lead records, activity and assigned follow-ups.",
+          actions: [
+            "Show the lead work queue and available summary measures.",
+            "Let the user search, filter and open permitted records.",
+            "Show the latest recorded status and next action.",
+          ],
+          output: "A selected lead or an intake action to work on.",
+        },
+        {
+          id: "capture",
+          title: "Receive lead data",
+          caption: "Collect registrations and requests",
+          icon: "database",
+          shape: "process",
+          actor: "Application / permitted intake process",
+          input: "Lead registrations and consultation requests from the selected sources.",
+          actions: [
+            "Retain source reference, contact details, survey responses and consent.",
+            "Record intake failures for correction instead of dropping a lead.",
+          ],
+          output: "Source-linked lead inputs ready for validation.",
+        },
+      ],
+    },
+    {
+      id: "prepare",
+      title: "Prepare each lead",
+      summary: "Create a reliable lead profile and decide whether contact is allowed.",
+      steps: [
+        {
+          id: "validation",
+          title: "Data valid?",
+          caption: "Check required fields and formats",
+          icon: "check",
+          shape: "decision",
+          actor: "Application",
+          input: "Received source records and the agreed field mapping.",
+          actions: [
+            "Check required identifiers, formats and allowed values.",
+            "Normalise values only through the agreed mapping rules.",
+            "Hold records that cannot be interpreted safely.",
+          ],
+          output: "Validated values, or a record waiting for correction.",
+          branch: { text: "Correct missing data", backTo: "validation" },
+        },
+        {
+          id: "dedupe",
+          title: "Match duplicates",
+          caption: "Build one linked lead profile",
+          icon: "users",
+          shape: "process",
+          actor: "Application",
+          input: "Validated identifiers and existing lead profiles.",
+          actions: [
+            "Compare agreed identity keys such as email or phone.",
+            "Link duplicate registrations while preserving source history.",
+            "Route ambiguous matches for review rather than merging.",
+          ],
+          output: "One lead profile with linked registrations.",
+          branch: { text: "Review before merging", backTo: "dedupe" },
+        },
+        {
+          id: "consent",
+          title: "Contact allowed?",
+          caption: "Confirm permission per channel",
+          icon: "shield",
+          shape: "decision",
+          actor: "Application",
+          input: "Recorded opt-in, withdrawals, contact preferences and applicable rules.",
+          actions: [
+            "Check permission before every outbound contact.",
+            "Apply unsubscribe or do-not-contact instructions.",
+            "Preserve consent history even when contact is blocked.",
+          ],
+          output: "Contact allowed for a permitted channel, or a contact hold.",
+          branch: { text: "Contact on hold", backTo: "consent" },
+        },
+        {
+          id: "routing",
+          title: "Assign journey",
+          caption: "Use profile and survey answers",
+          icon: "route",
+          shape: "process",
+          actor: "Application",
+          input: "Lead profile, survey responses and permitted contact channels.",
+          actions: [
+            "Apply the agreed journey rules to profile and survey data.",
+            "Record the selected journey and rule version.",
+            "Keep unclear routing inputs visible rather than inventing a preference.",
+          ],
+          output: "A lead journey with the applicable next action.",
+        },
+      ],
+    },
+    {
+      id: "manage",
+      title: "Manage & qualify leads",
+      summary: "Follow up responsibly and identify the leads ready for a consultation.",
+      steps: [
+        {
+          id: "nurture",
+          title: "Manage follow-ups",
+          caption: "Use permitted contact channels",
+          icon: "chat",
+          shape: "process",
+          actor: "Application / approved messaging service",
+          input: "Journey assignment, consent and approved content.",
+          actions: [
+            "Select approved content for the lead’s current journey.",
+            "Apply the agreed contact window, frequency and limits.",
+            "Recheck consent at send time and record delivery events.",
+          ],
+          output: "A recorded message attempt and its delivery status.",
+          branch: { text: "Wait until allowed", backTo: "nurture" },
+        },
+        {
+          id: "engagement",
+          title: "Record engagement",
+          caption: "Link permitted responses to a lead",
+          icon: "activity",
+          shape: "process",
+          actor: "Application / permitted event source",
+          input: "Available delivery events, opens, clicks and customer responses.",
+          actions: [
+            "Attach events only when a reliable identity link exists.",
+            "Record survey changes, consultation requests and unsubscribe events.",
+          ],
+          output: "An updated lead activity history.",
+        },
+        {
+          id: "priority",
+          title: "Prioritise leads",
+          caption: "Explain the next best action",
+          icon: "target",
+          shape: "process",
+          actor: "Application",
+          input: "Permitted engagement history and the agreed priority rules.",
+          actions: [
+            "Apply only the agreed scoring or priority rules.",
+            "Preserve a supplied score where the contract requires it.",
+            "Store the rule and supporting activity behind each decision.",
+          ],
+          output: "A lead priority with an explainable next action.",
+        },
+        {
+          id: "qualification",
+          title: "Consultation ready?",
+          caption: "Check readiness or an explicit request",
+          icon: "route",
+          shape: "decision",
+          actor: "Application / business rules",
+          input: "Lead profile, consultation request and qualification criteria.",
+          actions: [
+            "Check for an explicit request or the agreed qualification trigger.",
+            "Prepare eligible leads for advisor handoff.",
+            "Keep other leads in the permitted follow-up journey.",
+          ],
+          output: "Advisor handoff, or continued permitted lead management.",
+          branch: { text: "Continue follow-ups", backTo: "nurture" },
+        },
+      ],
+    },
+    {
+      id: "complete",
+      title: "Consult, report & sign out",
+      summary: "Complete the handoff, review recorded outcomes and close the session.",
+      steps: [
+        {
+          id: "handoff",
+          title: "Hand off to advisor",
+          caption: "Share the permitted consultation summary",
+          icon: "handoff",
+          shape: "process",
+          actor: "Application / advisor",
+          input: "Qualified lead, survey responses, contact details and relevant activity.",
+          actions: [
+            "Prepare the agreed consultation summary with its reason.",
+            "Pass it to the configured advisor destination.",
+            "Record handoff status and any delivery failure.",
+          ],
+          output: "A recorded consultation handoff or a visible retry action.",
+        },
+        {
+          id: "outcome",
+          title: "Advisor follow-up",
+          caption: "Confirm consultation status and next action",
+          icon: "user",
+          shape: "process",
+          actor: "Assigned advisor / permitted business user",
+          input: "Handoff summary and the advisor’s consultation update.",
+          actions: [
+            "Review the lead and follow the agreed consultation process.",
+            "Record or confirm the outcome through an approved return path.",
+          ],
+          output: "A recorded outcome where supported.",
+          branch: { text: "Explicit update required", backTo: "outcome" },
+        },
+        {
+          id: "reporting",
+          title: "Review reports",
+          caption: "Track activity and recorded results",
+          icon: "chart",
+          shape: "process",
+          actor: "Permitted business user",
+          input: "Recorded lead, contact, handoff and available outcome data.",
+          actions: [
+            "Review lead volumes, engagement and handoff measures.",
+            "Calculate outcomes only from recorded evidence.",
+            "Keep personal data limited to the user’s permissions.",
+          ],
+          output: "An evidence-based view of lead activity and business results.",
+        },
+        {
+          id: "signout",
+          title: "Sign out",
+          caption: "Close the session securely",
+          icon: "logout",
+          shape: "terminal",
+          actor: "Application user / application",
+          input: "Active authenticated session.",
+          actions: [
+            "End the session and invalidate its access.",
+            "Return to sign-in and protect previously opened routes.",
+          ],
+          output: "A closed session; saved lead work remains available.",
+        },
+      ],
+    },
+  ],
+};
+
 const india = (() => {
 /**
  * TEMPORARY mock data.
@@ -2530,15 +2858,14 @@ const dataSources = {
 };
 
 /**
- * Approval G3 ends sources and mapping. The Data Owner and the Business Owner
- * approve them together, once every field has a home or a recorded reason.
+ * Approval G3 ends sources and mapping. One Business Owner approves them once
+ * every field has a home or a recorded reason.
  */
 const mappingGate = {
   code: "G3",
   unlocks: "Data flow",
   signers: [
-    { id: "data", role: "Data Owner", note: "Owns the source systems", personId: "dir-002" },
-    { id: "business", role: "Business Owner", note: "Owns what the data means", personId: "dir-001" },
+    { id: "business", role: "Business Owner", note: "Approves the source systems and mapping", personId: "dir-001" },
   ],
 };
 
@@ -2939,15 +3266,14 @@ const fieldMapping = {
  * destinations that take it away.
  */
 /**
- * Approval G4 ends the data flow. The Data Owner and the Technical Owner
- * approve how data moves, once the flow agrees with the approved mapping.
+ * Approval G4 ends the data flow. One Business Owner approves how data moves,
+ * once the flow agrees with the approved mapping.
  */
 const flowGate = {
   code: "G4",
   unlocks: "ER diagram",
   signers: [
-    { id: "data", role: "Data Owner", note: "Owns what moves and why", personId: "dir-002" },
-    { id: "technical", role: "Technical Owner", note: "Owns how it can be built", personId: "dir-003" },
+    { id: "business", role: "Business Owner", note: "Approves the complete data flow", personId: "dir-001" },
   ],
 };
 
@@ -3240,18 +3566,16 @@ const dataFlowGraph = (() => {
  * it comes from.
  */
 /**
- * Approval G5 ends database design. The Data Owner and the Technical Owner
- * approve the data structure once it agrees with the approved flow and
- * Compliance has confirmed the protection items.
+ * Approval G5 ends database design. The Data Owner approves the data
+ * structure once the data flow and field provenance checks are complete.
  */
 const modelGate = {
   code: "G5",
-  unlocks: "Test cases",
+  unlocks: "Solution Design",
   /** Who confirms the protection items. */
   compliance: { name: "Sanjay Kulkarni", role: "Compliance Officer" },
   signers: [
     { id: "data", role: "Data Owner", note: "Owns what the data means", personId: "dir-002" },
-    { id: "technical", role: "Technical Owner", note: "Owns how it is stored", personId: "dir-003" },
   ],
 };
 
@@ -7475,7 +7799,7 @@ const demonstration = {
     { id: "integration", label: "Integration", route: "04", routeLabel: "Stage 04 · Design" },
     { id: "downstream", label: "Downstream", route: "M", routeLabel: "MetLife validation" },
   ],
-  routeLinks: { "06": "build/candidate", "07": "test/running", "02": "requirements/review", "04": "design/architecture", "01": "context/clarification" },
+  routeLinks: { "06": "build/candidate", "07": "test/final", "02": "requirements/review", "04": "design/architecture", "01": "context/clarification" },
   gate: {
     question: "Candidate ready to package for MetLife-led validation?",
     note: "Packaging hands the candidate over; it does not start SIT, QA or UAT.",

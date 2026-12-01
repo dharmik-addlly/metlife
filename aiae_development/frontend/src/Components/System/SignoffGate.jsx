@@ -7,7 +7,7 @@ import {
   ExclamationTriangleIcon,
   LockClosedIcon,
 } from "@heroicons/react/24/outline";
-import Dialog from "../../util/Dialog";
+import Drawer from "../../util/Drawer";
 import { directoryUsers } from "../../data/mockData";
 
 const ICON = { strokeWidth: 1.75 };
@@ -203,7 +203,7 @@ export default function SignoffGate({
       </footer>
 
       {confirming && (
-        <Dialog
+        <Drawer
           title={`Approve as ${confirming.role}?`}
           description={confirmDescription}
           onClose={() => setConfirming(null)}
@@ -227,7 +227,7 @@ export default function SignoffGate({
           }
         >
           <p className="text-[14px] leading-6 text-ink-2">{confirmNote}</p>
-        </Dialog>
+        </Drawer>
       )}
     </section>
   );

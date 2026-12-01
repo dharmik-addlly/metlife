@@ -1,7 +1,5 @@
 import { useState } from "react";
-import Dropdown from "../../../util/Dropdown";
 import {
-  CheckIcon,
   ChevronDownIcon,
   ExclamationTriangleIcon,
   LockClosedIcon,
@@ -49,7 +47,7 @@ function RequirementChips({ ids }) {
 }
 
 /** What was decided about a field with no mapping, and who decided it. */
-function Decision({ decision, label, onUndo, locked }) {
+function Decision({ decision, label }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="tag" data-tone={decision.kind === "map" ? "success" : "info"}>
@@ -61,81 +59,13 @@ function Decision({ decision, label, onUndo, locked }) {
       <span className="text-[12px] leading-4 text-ink-3">
         {decision.by} · {stamp(decision.at)}
       </span>
-      {!locked && (
-        <button type="button" onClick={onUndo} className="btn btn--ghost btn--sm">
-          Undo
-        </button>
-      )}
-    </div>
-  );
-}
 
-/**
- * Deciding a field that has no mapping: choose where it goes, or record why it
- * is not used. A reason is required, so "leave out" is a decision, not a skip.
- */
-function Decide({ id, options, placeholder, leaveLabel, onDecide }) {
-  const [leaving, setLeaving] = useState(false);
-  const [reason, setReason] = useState("");
-
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 max-w-[320px] flex-1">
-          <Dropdown
-            id={`${id}-pick`}
-            field
-            full
-            ariaLabel={placeholder}
-            label={placeholder}
-            items={options.flatMap((group) =>
-              group.items.map((item) => ({
-                id: item.ref,
-                label: item.label,
-                detail: group.label,
-                onSelect: () => onDecide({ kind: "map", to: item.ref }),
-              })),
-            )}
-          />
-        </div>
-        {!leaving && (
-          <button type="button" onClick={() => setLeaving(true)} className="btn btn--secondary btn--sm">
-            {leaveLabel}
-          </button>
-        )}
-      </div>
-
-      {leaving && (
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${id}-reason`} className="sr-only">
-            Why
-          </label>
-          <input
-            id={`${id}-reason`}
-            className="field min-w-0 max-w-[420px] flex-1"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="Why? For example: not needed for the POC"
-          />
-          <button
-            type="button"
-            disabled={!reason.trim()}
-            onClick={() => onDecide({ kind: "leave-out", reason: reason.trim() })}
-            className="btn btn--primary btn--sm"
-          >
-            Save
-          </button>
-          <button type="button" onClick={() => setLeaving(false)} className="btn btn--ghost btn--sm">
-            Cancel
-          </button>
-        </div>
-      )}
     </div>
   );
 }
 
 /** One mapping out of a source field: where it goes, by what rule, and what to do about it. */
-function EdgeLine({ edge, logged, locked, onAccept, onOpen }) {
+function EdgeLine({ edge, logged, onOpen }) {
   const rule = (edge.via ?? []).map(ruleOf).filter(Boolean);
 
   return (
@@ -161,24 +91,18 @@ function EdgeLine({ edge, logged, locked, onAccept, onOpen }) {
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
         {edge.status === "conflict" ? (
           <span className="tag" data-tone="danger">Conflict</span>
-        ) : edge.status === "suggested" ? (
-          <span className="tag" data-tone="ai">AI · {edge.confidence}%</span>
+        ) : edge.status === "suggested" || edge.status === "review" ? (
+          <span className="tag" data-tone="ai" title={typeof edge.confidence === "number" ? `${edge.confidence}% confidence` : undefined}>AI involvement</span>
         ) : (
           <span className="tag" data-tone="success">Confirmed</span>
         )}
 
-        {edge.status === "suggested" && !locked && (
-          <button type="button" onClick={() => onAccept(edge)} className="btn btn--secondary btn--sm">
-            <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-            Accept
-          </button>
-        )}
         <button
           type="button"
           onClick={() => onOpen(edge)}
-          className={`btn btn--sm ${edge.status === "conflict" && !locked ? "btn--secondary" : "btn--ghost"}`}
+          className="btn btn--ghost btn--sm"
         >
-          {edge.status === "conflict" && !locked ? "Resolve" : "Details"}
+          Details
         </button>
       </div>
     </div>
@@ -186,8 +110,8 @@ function EdgeLine({ edge, logged, locked, onAccept, onOpen }) {
 }
 
 /**
- * Every source field, system by system, with where it goes and what is left to
- * decide. The diagram is the overview; this is where each field is settled.
+ * Every source field, system by system, with its connections, conversion rules and available details.
+ * This list is an inspection view; mapping changes are supplied upstream.
  */
 export default function MappingList({
   groups,
@@ -195,13 +119,7 @@ export default function MappingList({
   decisions,
   log,
   requiredTargets,
-  targetOptions,
-  sourceOptions,
-  locked,
-  onAccept,
   onOpen,
-  onDecide,
-  onUndo,
 }) {
   const [onlyOpen, setOnlyOpen] = useState(false);
 
@@ -209,7 +127,7 @@ export default function MappingList({
   const fieldOpen = (ref) => {
     const mine = edgesFrom(ref);
     if (mine.length === 0) return !decisions[ref];
-    return mine.some((edge) => edge.status === "suggested" || edge.status === "conflict");
+    return mine.some((edge) => edge.status === "suggested" || edge.status === "review" || edge.status === "conflict");
   };
 
   const sourceLabel = (ref) => {
@@ -224,8 +142,7 @@ export default function MappingList({
     <div className="px-5 py-5 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-[640px] text-[13px] leading-5 text-ink-3">
-          Every source field and where it lands. Accept AIAE&rsquo;s matches, settle
-          conflicts, and decide the fields that have no target.
+          Every source field, where it lands, and the AI involvement or conversion rules behind it.
         </p>
         <label className="flex cursor-pointer items-center gap-2 text-[13px] leading-5 text-ink-2">
           <input
@@ -234,7 +151,7 @@ export default function MappingList({
             onChange={(event) => setOnlyOpen(event.target.checked)}
             className="h-4 w-4 accent-[var(--blue-700)]"
           />
-          Only what needs a decision
+          Only fields needing review
         </label>
       </div>
 
@@ -254,9 +171,9 @@ export default function MappingList({
                 </span>
                 {group.added && <span className="tag" data-tone="info">Added on Sources</span>}
                 {openCount > 0 ? (
-                  <span className="tag" data-tone="warning">{openCount} to decide</span>
+                  <span className="tag" data-tone="warning">{openCount} need review</span>
                 ) : (
-                  <span className="tag" data-tone="success">All settled</span>
+                  <span className="tag" data-tone="success">Mapped</span>
                 )}
                 <ChevronDownIcon
                   className="ml-auto h-4 w-4 shrink-0 text-ink-3 transition-transform duration-150 group-open:rotate-180"
@@ -303,8 +220,6 @@ export default function MappingList({
                               key={edge.id}
                               edge={edge}
                               logged={log[edge.id]}
-                              locked={locked}
-                              onAccept={onAccept}
                               onOpen={onOpen}
                             />
                           ))}
@@ -314,24 +229,14 @@ export default function MappingList({
                               <Decision
                                 decision={decision}
                                 label={targetLabel}
-                                locked={locked}
-                                onUndo={() => onUndo(ref)}
-                              />
+                                />
                             ) : (
                               <>
                                 <p className="flex items-center gap-1.5 text-[13px] leading-5 font-medium text-warning-700">
                                   <ExclamationTriangleIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
                                   No target yet
                                 </p>
-                                {!locked && (
-                                  <Decide
-                                    id={`decide-${group.id}-${field.id}`}
-                                    options={targetOptions}
-                                    placeholder="Choose a target field…"
-                                    leaveLabel="Leave out"
-                                    onDecide={(next) => onDecide(ref, next)}
-                                  />
-                                )}
+
                               </>
                             ))}
                         </div>
@@ -379,20 +284,8 @@ export default function MappingList({
                           <Decision
                             decision={decision}
                             label={sourceLabel}
-                            locked={locked}
-                            onUndo={() => onUndo(item.ref)}
                           />
-                        ) : (
-                          !locked && (
-                            <Decide
-                              id={`decide-${item.ref.replace(".", "-")}`}
-                              options={sourceOptions}
-                              placeholder="Use a source field…"
-                              leaveLabel="Hold, with a reason"
-                              onDecide={(next) => onDecide(item.ref, next)}
-                            />
-                          )
-                        )}
+                        ) : null}
                       </div>
                     </li>
                   );

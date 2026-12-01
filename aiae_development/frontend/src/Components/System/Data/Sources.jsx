@@ -29,6 +29,7 @@ import {
 } from "../Intake/intakeProgress";
 import { SourceIntakeDrawer } from "../Intake/SourceIntake";
 import { statusOf } from "../../../util/intake";
+import PageHeader from "../../Layout/PageHeader";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -42,7 +43,7 @@ const SOURCE_ICON = {
 
 const SOURCE_TONE = {
   in: "bg-blue-50 text-blue-600",
-  out: "bg-ai-50 text-ai-700",
+  out: "bg-blue-50 text-blue-700",
   ref: "bg-n-100 text-ink-2",
 };
 
@@ -74,12 +75,12 @@ function SourceCard({ source, selected, disabled, onToggleSelected, onOpen }) {
   return (
     <li
       id={`source-${source.id}`}
-      className={`relative min-w-0 scroll-mt-28 rounded-card border bg-surface transition-colors ${
-        selected ? "border-ai-300 shadow-sm" : "border-line hover:border-line-strong"
+      className={`relative flex min-w-0 scroll-mt-28 rounded-card border bg-surface transition-colors ${
+        selected ? "border-blue-300 shadow-sm hover:border-blue-400" : "border-line hover:border-blue-200"
       }`}
     >
       <label
-        className={`absolute left-3 top-4 z-10 grid h-11 w-11 place-items-center rounded-ctl ${
+        className={`absolute right-5 top-5 z-10 grid h-11 w-11 place-items-center rounded-ctl ${
           disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-n-50"
         }`}
       >
@@ -89,7 +90,7 @@ function SourceCard({ source, selected, disabled, onToggleSelected, onOpen }) {
           disabled={disabled}
           onChange={() => onToggleSelected(source.id)}
           aria-label={`Include ${source.name}`}
-          className="h-5 w-5 accent-ai-600"
+          className="h-5 w-5 accent-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
         />
         <span className="sr-only">Include {source.name}</span>
       </label>
@@ -98,36 +99,24 @@ function SourceCard({ source, selected, disabled, onToggleSelected, onOpen }) {
         type="button"
         onClick={() => onOpen(source)}
         aria-haspopup="dialog"
-        className="group flex min-h-[168px] w-full flex-col rounded-card py-4 pr-4 pl-14 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600"
+        className="group flex h-full min-h-[224px] w-full min-w-0 flex-col rounded-card p-5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
-        <span className="flex min-w-0 items-start gap-3">
+        <span className="flex min-h-11 items-center pr-14">
           <span
             aria-hidden="true"
-            className={`grid h-9 w-9 shrink-0 place-items-center rounded-ctl ${tone}`}
+            className={`grid h-11 w-11 shrink-0 place-items-center rounded-ctl ${tone}`}
           >
-            <Icon className="h-[18px] w-[18px]" {...ICON} />
+            <Icon className="h-5 w-5" {...ICON} />
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[14px] leading-5 font-semibold text-ink break-words">
-              {source.name}
-            </span>
-            <span
-              title={subtitle}
-              className="mt-1 line-clamp-2 block min-h-[36px] text-[12px] leading-[18px] text-ink-2 break-words"
-            >
-              {subtitle}
-            </span>
-          </span>
-          <ChevronRightIcon
-            aria-hidden="true"
-            className="mt-1 h-4 w-4 shrink-0 text-ink-3 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary"
-            {...ICON}
-          />
         </span>
-
-        <span className="mt-auto flex items-center justify-between gap-3 border-t border-line pt-3 text-[12px] leading-[18px] text-ink-3">
-          <span>{ROLE_LABEL[source.direction] ?? "Source"}</span>
-          <span className="shrink-0">{fieldCountLabel(source)}</span>
+        <span className="mt-4 block w-full text-[15px] leading-6 font-semibold text-ink [overflow-wrap:anywhere]">{source.name}</span>
+        <span title={subtitle} className="mt-1.5 block w-full text-[12px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{subtitle}</span>
+        <span className="mt-auto block w-full pt-5">
+          <span className="flex items-center gap-2 border-t border-line pt-3 text-[12px] leading-5 text-ink-3">
+            <span className="min-w-0 flex-1">{ROLE_LABEL[source.direction] ?? "Source"}</span>
+            <span className="max-w-[60%] text-right">{fieldCountLabel(source)}</span>
+            <ChevronRightIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-blue-600" {...ICON} />
+          </span>
         </span>
       </button>
     </li>
@@ -273,35 +262,6 @@ function useDataSourceState(systemId) {
     recordSheet,
     continueToMapping,
   };
-}
-
-function Stat({ label, value, tone = false }) {
-  return (
-    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
-      <dt className="eyebrow">{label}</dt>
-      <dd className="mt-1">
-        {tone ? (
-          <span
-            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
-              tone === "approved" ? "text-success-700" : "text-warning-700"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                tone === "approved" ? "bg-success-600" : "bg-warning-500"
-              }`}
-            />
-            {value}
-          </span>
-        ) : (
-          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
-            {value}
-          </span>
-        )}
-      </dd>
-    </div>
-  );
 }
 
 /**
@@ -689,33 +649,18 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
   };
 
   return (
-    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
+    <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
       <article className="card overflow-hidden px-0 py-0">
-        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
-              AIAE Data · Sources and mapping
-            </p>
-            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              Source systems
-              <span className="tag ml-2 align-middle" data-tone="info">{total}</span>
-            </h2>
-            <p className="mt-1.5 max-w-[680px] text-[13px] leading-5 text-ink-2">
-              Select the sources to include in field mapping.
-            </p>
-          </div>
-
-          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
-            <Stat label="Systems" value={total} />
-            <Stat label="Ready" value={`${readyCount}/${total}`} />
-            <Stat
-              label="Need input"
-              value={waiting.length}
-              tone={waiting.length === 0 ? "approved" : true}
-            />
-          </dl>
-        </header>
+        <PageHeader
+          eyebrow="Data · Sources and mapping"
+          title="Source systems"
+          subtitle="Select the sources to include in field mapping."
+          stats={[
+            { label: "Systems", value: total },
+            { label: "Ready", value: `${readyCount}/${total}` },
+            { label: "Need input", value: waiting.length, tone: waiting.length === 0 ? "approved" : "warning" },
+          ]}
+        />
 
         <section className="px-5 pt-5 pb-5 sm:px-6">
           {locked ? (
@@ -780,7 +725,7 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
                   disabled={locked}
                   onChange={(event) => setSelection(event.target.checked)}
                   aria-label="Select all sources"
-                  className="h-5 w-5 accent-ai-600"
+                  className="h-5 w-5 accent-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
                 />
                 Select all
               </label>
@@ -795,7 +740,8 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
 
           <ul
             aria-label="Source systems"
-            className="m-0 mt-3 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+            className="m-0 mt-3 grid auto-rows-fr list-none gap-3 p-0"
+            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))" }}
           >
             {sources.map((source) => (
               <SourceCard

@@ -1,283 +1,69 @@
-/* eslint-disable react-refresh/only-export-components --
-   Candidate handoff is one screen: the store the lifecycle rail reads lives
-   here beside the view that writes it. */
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  CheckCircleIcon,
-  CheckIcon,
-  ExclamationTriangleIcon,
-  ShareIcon,
-} from "@heroicons/react/24/outline";
-import { createSessionStore } from "../../../util/sessionStore";
-import { useDevMode } from "../../../hooks/useDevMode";
-import {
-  candidate,
-  candidateHandoff,
-  directoryUsers,
-  testingRun,
-} from "../../../data/mockData";
-import { BuildManifest, CandidateCard } from "../CandidateCard";
-import { demoProgress } from "../Test/Testing";
+import { CodeBracketIcon, DocumentTextIcon, CircleStackIcon, ClipboardDocumentCheckIcon, WindowIcon, TableCellsIcon } from "@heroicons/react/24/outline";
+import { dataModel } from "../../../data/mockData";
+import Dropdown from "../../../util/Dropdown";
+import { sampleTables } from "../Data/syntheticPreview";
+import { buildProgress } from "../Build/buildProgress";
+import { CodeReview } from "../Build/BuildTasks";
+import { testingState, currentRun, finalPassed, currentApproval } from "../Test/testingState";
+import TestResults, { TestingDrawer } from "../Test/TestResults";
+import { TestingHeader, TestingGuard, TestingDecision, ExecutionRecord } from "../Test/TestingUI";
+import { businessCases, download, evidenceSnapshot, handoverZIP, projectSnapshot, sourceFiles, uatCSV } from "../Test/handoverArtifacts";
 
-const ICON = { strokeWidth: 1.75 };
-
-/**
- * The handoff, per system. `released` stays the name the rest of the app
- * reads, but it only means "handed to MetLife": AIAE deploys nothing.
- */
-export const handoverProgress = createSessionStore(() => ({
-  commitVerified: false,
-  decision: null,
-  reason: "",
-  signoffs: [],
-  prUpdated: false,
-  released: false,
-}));
-
-export const handoverStagePercent = (systemId) => {
-  const state = handoverProgress.read(systemId);
-  if (state.decision === "ready") return 100;
-
-  const done = [
-    demoProgress.read(systemId).ready,
-    state.commitVerified,
-  ].filter(Boolean).length;
-
-  return Math.round((done / candidateHandoff.readiness.length) * 100);
-};
-
-const nameOf = (personId) =>
-  directoryUsers.find((user) => user.id === personId)?.name ?? "Not named";
-
-function Check({ ok, label, action }) {
-  return (
-    <li className="flex items-start gap-3 rounded-ctl border border-line px-4 py-3">
-      {ok ? (
-        <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
-      ) : (
-        <span aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 rounded-full border border-line-strong" />
-      )}
-      <span className="min-w-0 flex-1 text-[13px] leading-5 font-medium text-ink">{label}</span>
-      {action}
-    </li>
-  );
+function DataPreview({ system }) {
+  const tables = sampleTables(dataModel, system.marketCode);
+  const [tableId, setTableId] = useState(tables[0]?.id);
+  const [page, setPage] = useState(1);
+  const table = tables.find((item) => item.id === tableId) ?? tables[0];
+  if (!table) return <p className="text-[13px] text-ink-2">No ER tables available.</p>;
+  const start = (page - 1) * 10;
+  return <div className="space-y-4"><p className="text-[13px] leading-6 text-ink-2">ER-based sample preview only. No approved dataset has been supplied and these rows were not used by application tests.</p><Dropdown field full ariaLabel="Preview data table" label={`${table.label ?? table.name ?? table.id} (${table.rows.length})`} selected={table.id} items={tables.map((item) => ({ id: item.id, label: `${item.label ?? item.name ?? item.id} (${item.rows.length})`, onSelect: () => { setTableId(item.id); setPage(1); } }))} /><div className="overflow-x-auto rounded-ctl border border-line" role="region" aria-label="Sample dataset rows" tabIndex={0}><table className="w-full min-w-max text-left text-[12px] leading-5"><thead className="border-b border-line bg-n-25"><tr><th className="px-3 py-2">Row</th>{table.fields.map((field) => <th key={field.id} className="px-3 py-2 font-semibold text-ink-2">{field.id}</th>)}</tr></thead><tbody>{table.rows.slice(start, start + 10).map((row, index) => <tr key={index} className="border-b border-line last:border-0"><th className="px-3 py-3 font-medium">{start + index + 1}</th>{table.fields.map((field) => <td key={field.id} className="px-3 py-3 text-ink-2">{String(row[field.id] ?? "")}</td>)}</tr>)}</tbody></table></div><div className="flex flex-wrap items-center justify-between gap-3 text-[12px] text-ink-3"><span>{start + 1}–{Math.min(start + 10, table.rows.length)} of {table.rows.length} rows</span><div className="flex gap-2"><button className="btn btn--secondary btn--sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button><button className="btn btn--secondary btn--sm" disabled={start + 10 >= table.rows.length} onClick={() => setPage(page + 1)}>Next</button></div></div></div>;
 }
 
-/**
- * Stage 09 · Candidate handoff. AIAE's initial generation ends here: a
- * versioned candidate and an open, unmerged development → main pull request go
- * to MetLife, which leads SIT, QA and UAT.
- */
-export default function Handover({ system, onApproveHandover }) {
-  const navigate = useNavigate();
-  const { on: devMode } = useDevMode();
-  const state = handoverProgress.use(system.id);
-  const demo = demoProgress.use(system.id);
-  const [choice, setChoice] = useState(state.decision ?? "ready");
-  const [notice, setNotice] = useState("");
+function UATPreview({ system, requirements }) {
+  const rows = businessCases(system, requirements);
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState(null);
+  const start = (page - 1) * 15;
+  return <div className="space-y-4"><p className="text-[13px] leading-6 text-ink-2">Business UAT has not been executed. Actual results, tester and sign-off remain blank for business users to complete.</p><div className="overflow-x-auto rounded-ctl border border-line" role="region" aria-label="Business UAT sheet" tabIndex={0}><table className="w-full min-w-[1000px] text-left text-[12px] leading-5"><thead className="bg-n-25"><tr>{["Test case", "Scenario / requirement", "Expected result", "Actual result", "Tester", "Sign-off", "Details"].map((title) => <th key={title} className="px-3 py-3 font-semibold text-ink-2">{title}</th>)}</tr></thead><tbody>{rows.slice(start, start + 15).map((row) => <tr key={row.id} className="border-t border-line"><th className="px-3 py-3 font-mono font-normal text-primary">{row.id}</th><td className="max-w-[230px] px-3 py-3 text-ink-2">{row.scenario}<span className="block text-ink-3">{row.requirement}</span></td><td className="max-w-[280px] px-3 py-3 text-ink-2">{row.expected}</td><td className="px-3 py-3" aria-label="Actual result blank">—</td><td className="px-3 py-3" aria-label="Tester blank">—</td><td className="px-3 py-3" aria-label="Sign-off blank">—</td><td className="px-3 py-3"><button className="btn btn--ghost btn--sm" onClick={() => setSelected(row)}>Details</button></td></tr>)}</tbody></table></div><div className="flex flex-wrap items-center justify-between gap-3 text-[12px] text-ink-3"><span>{start + 1}–{Math.min(start + 15, rows.length)} of {rows.length} cases</span><div className="flex gap-2"><button className="btn btn--secondary btn--sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button><button className="btn btn--secondary btn--sm" disabled={start + 15 >= rows.length} onClick={() => setPage(page + 1)}>Next</button></div></div>{selected && <TestingDrawer title={selected.scenario} description={selected.id} width={760} onClose={() => setSelected(null)}><div className="space-y-5">{[["Preconditions", selected.preconditions], ["Steps", selected.steps.join("\n")], ["Inputs", selected.inputs], ["Expected result", selected.expected]].map(([title, content]) => <section key={title}><h4 className="eyebrow">{title}</h4><p className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-ink-2">{content || "Not specified"}</p></section>)}</div></TestingDrawer>}</div>;
+}
 
-  const set = (patch) =>
-    handoverProgress.write(system.id, (current) => ({ ...current, ...patch }));
+const artifacts = [
+  { id: "code", title: "Code", icon: CodeBracketIcon, description: "Inspect the available sample application source and its changes.", availability: "Sample source" },
+  { id: "documents", title: "Project documents", icon: DocumentTextIcon, description: "Context, requirements, architecture, ER model, plan and current approvals.", availability: "Current snapshot", download: "Download JSON" },
+  { id: "data", title: "Test data", icon: CircleStackIcon, description: "Preview ER-based sample rows. An approved execution dataset has not been supplied.", availability: "Sample data" },
+  { id: "evidence", title: "Test evidence", icon: ClipboardDocumentCheckIcon, description: "Inspect final simulation checks, results and the execution record.", availability: "Simulation", download: "Download JSON" },
+  { id: "prototype", title: "Interactive prototype", icon: WindowIcon, description: "The interactive preview will appear here when it is ready.", availability: "Awaiting prototype" },
+  { id: "uat", title: "Business UAT sheet", icon: TableCellsIcon, description: "Review acceptance cases and expected results. Actual results remain blank.", availability: "Not run", download: "Download CSV" },
+];
 
-  const checks = {
-    demo: demo.ready,
-    commit: state.commitVerified,
-    trace: true,
-    package: demo.ready,
+export default function Handover({ system, requirements }) {
+  const build = buildProgress.use(system.id);
+  const state = testingState.use(system.id);
+  const run = currentRun(state, build);
+  const evidenceApproved = finalPassed(run) && currentApproval(state.evidenceApproval, run);
+  const approval = evidenceApproved && currentApproval(state.handoverApproval, run);
+  const [preview, setPreview] = useState(null);
+  const [code, setCode] = useState(null);
+  const [exportError, setExportError] = useState(null);
+  const saveArtifact = (kind) => {
+    if (kind === "uat") download(`${system.id}-business-uat.csv`, uatCSV(system, requirements), "text/csv;charset=utf-8");
+    else download(`${system.id}-${kind}.json`, JSON.stringify(kind === "evidence" ? evidenceSnapshot(system, build, state, requirements) : projectSnapshot(system, state, requirements), null, 2), "application/json");
   };
-  const allReady = Object.values(checks).every(Boolean);
-  const decided = Boolean(state.decision);
-  const needsReason = choice !== "ready";
-
-  const sign = (signerId) => {
-    const next = state.signoffs.includes(signerId) ? state.signoffs : [...state.signoffs, signerId];
-
-    set({ signoffs: next });
-    if (!candidateHandoff.owners.every((owner) => next.includes(owner.id))) return;
-
-    set({
-      signoffs: next,
-      decision: choice,
-      released: choice === "ready",
-    });
-    if (choice === "ready") onApproveHandover?.();
-  };
-
-  if (!demo.ready && !devMode) {
-    return (
-      <article className="card mx-auto max-w-[760px] px-6 py-8 text-center">
-        <ExclamationTriangleIcon className="mx-auto h-6 w-6 text-warning-600" aria-hidden="true" {...ICON} />
-        <h2 className="mt-3 text-[18px] leading-6 font-semibold text-ink">Complete the demonstration first</h2>
-        <p className="mx-auto mt-1 max-w-[460px] text-[13px] leading-5 text-ink-2">
-          The candidate is handed off once the demonstration clears it to package.
-        </p>
-        <button type="button" className="btn btn--primary mt-4" onClick={() => navigate(`/systems/${system.id}/test/demo`)}>
-          Go to Demonstration
-        </button>
-      </article>
-    );
-  }
-
-  return (
-    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
-      {decided && (
-        <section role="status" className="flex flex-wrap items-center gap-3 rounded-card border border-success-200 bg-success-50 px-4 py-3.5">
-          <CheckCircleIcon className="h-5 w-5 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
-          <p className="min-w-0 flex-1 basis-64 text-[14px] leading-6 font-semibold text-ink">
-            {state.decision === "ready"
-              ? `Candidate ${candidate.version} handed to MetLife for validation`
-              : state.decision === "return"
-                ? `Candidate ${candidate.version} returned for correction`
-                : `Candidate ${candidate.version} closed`}
-            {state.reason ? ` · ${state.reason}` : ""}
-          </p>
-        </section>
-      )}
-
-      <article className="card overflow-hidden px-0 py-0">
-        <header className="px-5 py-5 sm:px-6">
-          <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
-            AIAE Handoff · Stage 09
-          </p>
-          <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-            Candidate handoff
-          </h2>
-          <p className="mt-1.5 max-w-[680px] text-[13px] leading-5 text-ink-2">
-            Verify the candidate, record the decision, and hand MetLife a versioned
-            candidate with an open pull request. This is a proof of concept
-            handoff, not a production release.
-          </p>
-        </header>
-
-        <div className="flex flex-col gap-4 border-t border-line px-5 py-5 sm:px-6">
-          <section aria-label="Readiness">
-            <h3 className="text-[14px] leading-5 font-semibold text-ink">Readiness</h3>
-            <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
-              {candidateHandoff.readiness.map((item) => (
-                <Check
-                  key={item.id}
-                  ok={checks[item.id]}
-                  label={item.label}
-                  action={
-                    item.id === "commit" && !state.commitVerified ? (
-                      <button type="button" className="btn btn--secondary btn--sm shrink-0" onClick={() => set({ commitVerified: true })}>
-                        Verify commit {candidate.commit}
-                      </button>
-                    ) : null
-                  }
-                />
-              ))}
-            </ul>
-          </section>
-
-          <CandidateCard note="The commit above is the exact development commit being handed over." />
-          <BuildManifest />
-
-          <section aria-label="Candidate package">
-            <h3 className="text-[14px] leading-5 font-semibold text-ink">Candidate package</h3>
-            <ul className="m-0 mt-2 grid list-none grid-cols-1 gap-2 p-0 md:grid-cols-2">
-              {candidateHandoff.package.map((item) => (
-                <li key={item.id} className="rounded-ctl border border-line px-4 py-3">
-                  <span className="block text-[13px] leading-5 font-semibold text-ink">{item.title}</span>
-                  <span className="block text-[12px] leading-4 text-ink-3">
-                    {item.id === "history"
-                      ? "None yet. This is the first candidate."
-                      : item.id === "limits"
-                        ? `${testingRun.limitations.length} limitations recorded`
-                        : item.detail}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section aria-label="Pull request" className="rounded-ctl border border-line px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
-                <ShareIcon className="h-4 w-4 text-ink-2" aria-hidden="true" {...ICON} />
-                Development → main pull request
-              </h3>
-              <span className="tag" data-tone="info">{candidate.pullRequest.status}</span>
-            </div>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
-              <span className="font-mono">{candidate.pullRequest.reference}</span>{" "}
-              {candidate.pullRequest.from} → {candidate.pullRequest.to}
-              {state.prUpdated ? " · updated for the corrected candidate" : ""}. AIAE does not merge
-              this pull request or write to main. MetLife reviews and merges it.
-            </p>
-            {state.decision === "return" && !state.prUpdated && (
-              <button type="button" className="btn btn--secondary btn--sm mt-3" onClick={() => { set({ prUpdated: true }); setNotice("Pull request updated for the corrected candidate. It is still unmerged."); }}>
-                Update pull request
-              </button>
-            )}
-            {notice && <p role="status" className="mt-2 text-[12px] text-success-700">{notice}</p>}
-          </section>
-        </div>
-
-        {!decided && (
-          <section className="border-t border-line bg-n-25 px-5 py-4 sm:px-6">
-            <p className="text-[13px] leading-5 font-semibold text-ink">Decision for candidate {candidate.version}</p>
-
-            <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
-              {candidateHandoff.decisions.map((option) => (
-                <label
-                  key={option.id}
-                  className={`flex cursor-pointer items-start gap-2.5 rounded-ctl border bg-surface px-3.5 py-3 ${choice === option.id ? "border-blue-300" : "border-line"}`}
-                >
-                  <input type="radio" name="handoff-decision" className="mt-1 shrink-0" checked={choice === option.id} onChange={() => setChoice(option.id)} />
-                  <span>
-                    <span className="block text-[13px] leading-5 font-semibold text-ink">{option.label}</span>
-                    <span className="block text-[12px] leading-4 text-ink-3">{option.hint}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-
-            {needsReason && (
-              <div className="mt-3">
-                <label htmlFor="handoff-reason" className="label">Reason</label>
-                <input id="handoff-reason" className="field mt-1.5" value={state.reason} onChange={(e) => set({ reason: e.target.value })} />
-              </div>
-            )}
-
-            <ul className="m-0 mt-3 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
-              {candidateHandoff.owners.map((owner) => {
-                const blocked = (choice === "ready" && !allReady && !devMode) || (needsReason && !state.reason.trim());
-
-                return (
-                  <li key={owner.id} className="flex items-center justify-between gap-3 rounded-ctl border border-line bg-surface px-3 py-2.5">
-                    <span className="min-w-0">
-                      <span className="block text-[13px] leading-5 font-semibold text-ink">{owner.role}</span>
-                      <span className="block truncate text-[12px] leading-4 text-ink-3">{nameOf(owner.personId)}</span>
-                    </span>
-                    {state.signoffs.includes(owner.id) ? (
-                      <span className="tag shrink-0" data-tone="success">Recorded</span>
-                    ) : (
-                      <button type="button" disabled={blocked} onClick={() => sign(owner.id)} className="btn btn--approve btn--sm shrink-0">
-                        <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-                        Record
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-
-        <footer className="border-t border-line px-5 py-4 sm:px-6">
-          <p className="text-[13px] leading-5 font-semibold text-ink">
-            AIAE initial generation ends here. MetLife leads SIT, QA and UAT.
-          </p>
-          <ul className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">
-            {candidateHandoff.boundary.map((line) => (
-              <li key={line} className="text-[12px] leading-5 text-ink-3">{line}</li>
-            ))}
-          </ul>
-        </footer>
-      </article>
-    </div>
-  );
+  const selected = artifacts.find((item) => item.id === preview);
+  return <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-5">
+    <TestingHeader title="Handover" subtitle="Preview the deliverables, then download the available source and artifact pack." system={system} approval={approval} status={evidenceApproved ? "For review" : "Not ready"} actions={evidenceApproved && <button type="button" className="btn btn--primary" onClick={() => { try { setExportError(null); download(`${system.id}-handover.zip`, handoverZIP(system, build, state, requirements)); } catch (error) { setExportError(error.message || "The handover pack could not be prepared. Try again."); } }}>Download complete ZIP</button>} />
+    {!evidenceApproved ? <TestingGuard system={system} type="evidence" /> : <>
+      {exportError && <p role="alert" className="banner text-[13px] text-danger-700">{exportError}</p>}
+      <section className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Handover artifacts">{artifacts.map((artifact) => <article className="card flex min-w-0 flex-col p-5 sm:p-6" key={artifact.id}><div className="flex items-start justify-between gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-ctl bg-blue-50 text-primary"><artifact.icon className="h-5 w-5" aria-hidden="true" /></span><span className="tag" data-tone={artifact.id === "prototype" ? undefined : "info"}>{artifact.availability}</span></div><h3 className="mt-4 text-[16px] font-semibold text-ink">{artifact.title}</h3><p className="mt-2 flex-1 text-[13px] leading-6 text-ink-2">{artifact.description}</p><footer className="mt-5 flex flex-wrap gap-2"><button type="button" className="btn btn--secondary btn--sm" aria-label={`Preview ${artifact.title}`} disabled={artifact.id === "prototype"} title={artifact.id === "prototype" ? "Awaiting prototype preview" : undefined} onClick={(event) => artifact.id === "code" ? setCode({ trigger: event.currentTarget }) : setPreview(artifact.id)}>Preview</button>{artifact.download && <button type="button" className="btn btn--ghost btn--sm" onClick={() => saveArtifact(artifact.id)}>{artifact.download}</button>}</footer></article>)}</section>
+      {approval ? <p role="status" className="card p-5 text-[14px] font-semibold text-success-700">Handover approved</p> : <TestingDecision system={system} kind="handoverApproval" ready={Boolean(evidenceApproved)} />}
+    </>}
+    {selected && evidenceApproved && <TestingDrawer title={selected.title} width={1100} description={selected.availability} onClose={() => setPreview(null)}>
+      {preview === "documents" && <pre tabIndex={0} className="whitespace-pre-wrap break-words text-[12px] leading-6 text-ink-2 [overflow-wrap:anywhere]">{JSON.stringify(projectSnapshot(system, state, requirements), null, 2)}</pre>}
+      {preview === "data" && <DataPreview system={system} />}
+      {preview === "evidence" && <div className="space-y-4"><TestResults system={system} build={build} state={state} requirements={requirements} /><ExecutionRecord run={run} /></div>}
+      {preview === "uat" && <UATPreview system={system} requirements={requirements} />}
+    </TestingDrawer>}
+    {code && evidenceApproved && <CodeReview files={sourceFiles(system, build)} returnFocus={code.trigger} onClose={() => setCode(null)} />}
+  </div>;
 }

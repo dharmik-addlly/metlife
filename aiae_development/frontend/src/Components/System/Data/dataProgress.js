@@ -1,5 +1,6 @@
-import { dataSources } from "../../../data/mockData";
-import { createSessionStore } from "../../../util/sessionStore";
+import { dataSources } from "../../../data/mockData.js";
+import { createSessionStore } from "../../../util/sessionStore.js";
+import { lifecycleModules } from "../../../util/Common.js";
 
 /**
  * The Data stage's progress, kept where the rail can read it.
@@ -119,7 +120,8 @@ export const syntheticProgress = createSessionStore(() => ({
 
 /** How much of the Data stage is done, as a share of the whole stage. */
 export const dataStagePercent = (systemId) => {
-  const sources = resolveSources(sourcesProgress.read(systemId));
+  const sourceState = sourcesProgress.read(systemId);
+  const sources = resolveSources(sourceState);
   const ready = sources.filter((source) => sourceNeeds(source).length === 0).length;
   const sourcePercent = sources.length ? Math.round((ready / sources.length) * 100) : 0;
 
@@ -128,12 +130,18 @@ export const dataStagePercent = (systemId) => {
   const model = modelProgress.read(systemId);
   const synthetic = syntheticProgress.read(systemId);
 
-  return Math.round(
-    (sourcePercent +
-      (mapping.approved ? 100 : 0) +
-      (flow.approved ? 100 : 0) +
-      (model.approved ? 100 : 0) +
-      (synthetic.accepted ? 100 : 0)) /
-      5,
-  );
+  const progress = {
+    sources: sourceState.approved ? 100 : Math.min(sourcePercent, 99),
+    mapping: mapping.approved ? 100 : 0,
+    flow: flow.approved ? 100 : 0,
+    model: model.approved ? 100 : 0,
+    synthetic: synthetic.accepted ? 100 : 0,
+  };
+  // Only registered steps can hold up the next stage; hidden steps have no review path.
+  const views = lifecycleModules.find((module) => module.id === "data").views;
+  const values = views.map((view) => progress[view.id] ?? 0);
+  const percent = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return values.every((value) => value === 100)
+    ? 100
+    : Math.min(Math.round(percent), 99);
 };

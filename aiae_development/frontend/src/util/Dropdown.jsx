@@ -217,7 +217,10 @@ export default function Dropdown({
         close();
     };
     const onKey = (e) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") {
+        close();
+        rootRef.current?.querySelector("button")?.focus();
+      }
     };
 
     document.addEventListener("pointerdown", onPointerDown);
@@ -300,7 +303,7 @@ export default function Dropdown({
               // option, so nothing is cut off mid-word.
               minWidth: anchor?.width ?? width,
               width: full ? "max-content" : (anchor?.width ?? width),
-              maxWidth: "calc(100vw - 16px)",
+              maxWidth: full ? `calc(100vw - ${anchor?.left ?? 8}px - 16px)` : "calc(100vw - 16px)",
               maxHeight: anchor?.maxHeight,
               // The menu grows out of the edge it opened from.
               transformOrigin: `${anchor?.up ? "bottom" : "top"} ${

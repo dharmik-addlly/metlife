@@ -28,7 +28,8 @@ export default function Drawer({
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === "Escape") closeRef.current();
+      const menuOpen = [...document.querySelectorAll('[role="menu"]')].some((menu) => menu.getClientRects().length);
+      if (e.key === "Escape" && !menuOpen && panelRef.current === [...document.querySelectorAll('[role="dialog"]')].at(-1)) closeRef.current();
     };
 
     document.addEventListener("keydown", onKey);
@@ -62,7 +63,7 @@ export default function Drawer({
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div className="min-w-0">
-            <h2 className="truncate text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+            <h2 className="break-words text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
               {title}
             </h2>
             {description && (
@@ -76,7 +77,7 @@ export default function Drawer({
             type="button"
             onClick={requestClose}
             aria-label="Close"
-            className="icon-btn -mr-1.5 -mt-1"
+            className="icon-btn -mr-1.5 -mt-1 shrink-0"
           >
             <XMarkIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
           </button>
@@ -96,7 +97,7 @@ export default function Drawer({
         </div>
 
         {footer && (
-          <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-n-25 px-6 py-3">
+          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line bg-n-25 px-6 py-3">
             {footer}
           </div>
         )}

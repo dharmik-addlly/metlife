@@ -32,6 +32,9 @@ const MODULE_ICONS = {
   requirements: ClipboardDocumentCheckIcon,
   data: CircleStackIcon,
   design: SwatchIcon,
+  cases: BeakerIcon,
+  "interactive-prototype": ViewColumnsIcon,
+  "synthetic-data": CircleStackIcon,
   plan: MapIcon,
   build: WrenchScrewdriverIcon,
   test: BeakerIcon,
@@ -258,7 +261,7 @@ export default function SystemSidebar({
                         percent={ringPercent}
                         active={isCurrent}
                       />
-                      <span className="min-w-0 flex-1 truncate text-left">
+                      <span className="min-w-0 flex-1 text-left">
                         {item.label}
                       </span>
                       <ModuleMeta
@@ -293,7 +296,7 @@ export default function SystemSidebar({
                     className={rowClass(false, false, locked)}
                   >
                     <ModuleIcon Icon={Icon} state={state} />
-                    <span className="min-w-0 flex-1 truncate text-left">
+                    <span className="min-w-0 flex-1 text-left">
                       {item.label}
                     </span>
                     <ModuleMeta

@@ -36,68 +36,83 @@ export const lifecycleModules = [
       { id: "mapping", label: "Field mapping" },
       { id: "flow", label: "Data flow" },
       { id: "model", label: "ER Diagram" },
-      { id: "cases", label: "Test Cases" },
-      { id: "synthetic", label: "Synthetic data" },
     ],
   },
   {
     id: "design",
     stageId: "08",
     gateQuestion: "Architecture and design accepted?",
-    label: "Design",
+    label: "Solution Design",
     /** What has to be approved before this module opens. */
     gate: "Data",
     description: null,
     views: [
-      { id: "architecture", label: "Architecture" },
-      { id: "prototype", label: "Prototype & versions" },
+      { id: "architecture", label: "Architecture & approval" },
     ],
   },
   {
-    id: "plan",
+    id: "cases",
+    stageId: "05",
+    gateQuestion: "Test cases and expected results approved?",
+    label: "Test Cases",
+    gate: "Solution Design",
+    description: null,
+    views: [{ id: "cases", label: "Generate, review & approve" }],
+  },
+  {
+    id: "interactive-prototype",
+    stageId: "06",
+    gateQuestion: "Interactive prototype reviewed and approved?",
+    label: "Interactive Prototype",
+    gate: "Test Cases",
+    description: null,
+    views: [{ id: "prototype", label: "Prototype & approval" }],
+  },
+  {
+    id: "synthetic-data",
     stageId: "07",
-    gateQuestion: "Build plan and estimate approved?",
-    label: "Plan",
+    gateQuestion: "Synthetic test dataset reviewed and approved?",
+    label: "Synthetic Test Data",
+    gate: "Interactive Prototype",
+    description: null,
+    views: [{ id: "data", label: "Dataset" }],
+  },
+  {
+    id: "plan",
+    stageId: "08",
+    gateQuestion: "Implementation plan and estimates approved?",
+    label: "Implementation Plan",
     /** What has to be approved before this module opens. */
-    gate: "Design",
+    gate: "Synthetic Test Data",
     description: null,
     views: [
-      { id: "plan", label: "Build plan" },
-      { id: "tests", label: "Test scenarios" },
+      { id: "plan", label: "Plan" },
     ],
   },
   {
     id: "build",
-    stageId: "09 · 10",
-    gateQuestion: "Candidate built, checked and G9-approved for testing?",
+    stageId: "09",
+    gateQuestion: "Have all implementation task checks passed?",
     label: "Build",
-    /** What has to be approved before this module opens. */
-    gate: "Plan",
+    gate: "Implementation Plan",
     description: null,
-    views: [
-      { id: "candidate", label: "Build Candidate" },
-      { id: "review", label: "What Changed" },
-      { id: "pipeline", label: "Task Pipeline" },
-      { id: "sandbox", label: "Dev Environment" },
-    ],
+    views: [{ id: "tasks", label: "Tasks" }],
   },
   {
     id: "test",
-    stageId: "11",
-    gateQuestion: "Test evidence recorded for MetLife handover?",
-    label: "Test",
-    /** What has to be approved before this module opens. */
+    stageId: "10",
+    gateQuestion: "Final checks passed, evidence and handover approved?",
+    label: "Application Testing & Handover",
     gate: "Build",
     description: null,
     views: [
-      { id: "running", label: "Task tests" },
-      { id: "final", label: "Final system testing" },
-      { id: "evidence", label: "Evidence report" },
+      { id: "final", label: "Final testing" },
+      { id: "evidence", label: "Test evidence" },
+      { id: "handover", label: "Handover" },
     ],
   },
 ];
 
-/* `Demonstration.jsx` and `Handover.jsx` are retained but deliberately not
-   registered: handover now appears at the end of the final evidence report. */
+/* The legacy demonstration is deliberately unregistered. */
 
 export const countedLifecycleModules = lifecycleModules;

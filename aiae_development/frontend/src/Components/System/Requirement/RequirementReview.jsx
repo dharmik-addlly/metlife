@@ -8,7 +8,6 @@ import {
   Square2StackIcon,
   SparklesIcon,
 } from "@heroicons/react/24/outline";
-import Dialog from "../../../util/Dialog";
 import Drawer from "../../../util/Drawer";
 import Loader from "../../../util/Loader";
 import { currentUser, requirementDetails } from "../../../data/mockData";
@@ -17,6 +16,7 @@ import { currentDecisions, isReviewed } from "./useRequirementState";
 import RequirementDetailDialog, {
   RequirementDiff,
 } from "./RequirementDetailDialog";
+import PageHeader from "../../Layout/PageHeader";
 
 const ICON = { strokeWidth: 1.75 };
 const TICK = 620;
@@ -118,7 +118,7 @@ function formatApprovedAt(value, system) {
 }
 
 /**
- * The Requirements stage: a card grid of what AIAE drafted, a detail dialog for
+ * The Requirements stage: a card grid of what AIAE drafted, a detail drawer for
  * each rule, and one approval gate for the exact version.
  */
 export default function RequirementReview({
@@ -148,6 +148,7 @@ export default function RequirementReview({
   );
   const [step, setStep] = useState(0);
   const [requestOpen, setRequestOpen] = useState(false);
+  const [approvalOpen, setApprovalOpen] = useState(false);
   const [requestText, setRequestText] = useState("");
   const [changeRequest, setChangeRequest] = useState(null);
   const [compareId, setCompareId] = useState(null);
@@ -218,7 +219,7 @@ export default function RequirementReview({
   const approvedAt = formatApprovedAt(approved?.at, system);
 
   return (
-    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
+    <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
       {contextChanged && (
         <section role="status" className="banner" data-tone="warning">
           <div className="flex flex-wrap items-center gap-3">
@@ -283,23 +284,23 @@ export default function RequirementReview({
       )}
 
       <article className="card overflow-hidden">
-        <header className="flex flex-col gap-4 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <p className="eyebrow">Review &amp; approve</p>
-            <h1 className="mt-1.5 text-[28px] leading-9 font-semibold tracking-[-0.02em] text-ink">
-              Requirements
-            </h1>
-            <p className="mt-1.5 max-w-[680px] text-[13px] leading-5 text-ink-2">
-              Define what to build, with clear descriptions and acceptance
-              criteria.
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <span className="tag" data-tone={approved ? "success" : "ai"}>
-              {approved ? "Approved" : requirementDetails.status} · Version{" "}
-              {requirementDetails.version}
-            </span>
+        <PageHeader
+          eyebrow="Requirements · Review & approve"
+          title="Requirements"
+          subtitle="Define what to build, with clear descriptions and acceptance criteria."
+          stats={[
+            { label: "Total", value: counts.total },
+            { label: "Reviewed", value: counts.reviewed },
+            { label: "Pending", value: counts.pending, tone: counts.pending > 0 ? "warning" : "approved" },
+            { label: "Open decisions", value: counts.open, tone: counts.open > 0 ? "warning" : "approved" },
+          ]}
+          approvalStatus={approved ? "approved" : "in-review"}
+          approvalLabel={approved ? "Approved" : requirementDetails.status}
+          approvalVersion={requirementDetails.version}
+          approvalBy={approved?.by}
+          approvalAt={approved?.at}
+          system={system}
+          extraActions={
             <button
               type="button"
               onClick={onOpenContextPackage}
@@ -312,8 +313,8 @@ export default function RequirementReview({
               />
               Context package
             </button>
-          </div>
-        </header>
+          }
+        />
 
         <div className="flex flex-wrap items-center gap-2 border-b border-line bg-n-25 px-5 py-3 sm:px-6">
           <span className="eyebrow">Version {requirementDetails.version}</span>
@@ -407,7 +408,7 @@ export default function RequirementReview({
               </button>
               <button
                 type="button"
-                onClick={() => approve(currentUser.name)}
+                onClick={() => setApprovalOpen(true)}
                 disabled={blockers.length > 0}
                 className="btn btn--approve"
               >
@@ -438,19 +439,52 @@ export default function RequirementReview({
             closeDetail();
             onMakeDecision(decision);
           }}
-          onRequestChanges={() => setRequestOpen(true)}
+          onRequestChanges={() => {
+            closeDetail();
+            setRequestOpen(true);
+          }}
           onCompare={openCompare}
           onSaveEvidence={saveItemEvidence}
           onGoto={openDetail}
         />
       )}
 
+      {approvalOpen && (
+        <Drawer
+          title="Approve requirements"
+          description={`Requirements · Version ${requirementDetails.version}`}
+          onClose={() => setApprovalOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn btn--ghost" onClick={() => setApprovalOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--approve"
+                disabled={blockers.length > 0 || locked}
+                onClick={() => {
+                  approve(currentUser.name);
+                  setApprovalOpen(false);
+                }}
+              >
+                Approve
+              </button>
+            </>
+          }
+        >
+          <p className="text-[14px] leading-6 text-ink-2">
+            Confirm that these {items.length} requirements and their acceptance criteria are ready.
+            Approval locks this version. {requirementDetails.approvesUnlock}
+          </p>
+        </Drawer>
+      )}
+
       {compareItem?.revisedFrom && (
-        <Dialog
+        <Drawer
           title={`${compareItem.id} · what changed`}
           description="Removed words are struck through; new words are underlined."
-          wide
-          fit
+          width={800}
           onClose={() => setCompareId(null)}
           footer={
             <>
@@ -487,7 +521,7 @@ export default function RequirementReview({
               acceptance: compareItem.acceptance,
             }}
           />
-        </Dialog>
+        </Drawer>
       )}
 
       {requestOpen && (

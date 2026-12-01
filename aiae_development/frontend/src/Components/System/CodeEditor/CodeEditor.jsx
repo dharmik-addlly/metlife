@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Editor from "@monaco-editor/react";
+import ReadOnlyDiff from "./ReadOnlyDiff";
 import { diffLines } from "diff";
 import {
   ArrowUturnLeftIcon,
@@ -48,6 +49,7 @@ import {
 } from "./editorStore";
 
 const ICON = { strokeWidth: 1.75 };
+const READ_ONLY_STORE = { files: {}, folders: [], paths: {}, deleted: {}, newFiles: [] };
 
 /** Code size, in pixels. Zooming steps it; it is remembered while the app is open. */
 const DEFAULT_SIZE = 13;
@@ -238,6 +240,7 @@ function TreeRows({
   onOpen,
   store,
   query,
+  readOnly = false,
 }) {
   return node.children.map((child) => {
     const guides = Array.from({ length: depth }, (_, level) => (
@@ -258,7 +261,7 @@ function TreeRows({
           <div
             className={`group relative flex items-center rounded-[3px] ${over ? "bg-blue-50 ring-1 ring-blue-200" : ""
               }`}
-            draggable
+            draggable={!readOnly}
             onDragStart={(event) => {
               event.dataTransfer.setData(
                 "text/plain",
@@ -283,7 +286,7 @@ function TreeRows({
               event.preventDefault();
               const id = event.dataTransfer.getData("text/plain");
 
-              if (id) onMove(id, child.path);
+              if (id && !readOnly) onMove(id, child.path);
               onDropPath(null);
             }}
           >
@@ -320,7 +323,7 @@ function TreeRows({
 
             {/* A file or a folder can be added inside this one without
                 opening it, and the folder itself can be renamed or removed. */}
-            <span className="absolute right-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
+            <span style={readOnly ? { display: "none" } : undefined} className="absolute right-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
               <button
                 type="button"
                 onClick={() => onCreateIn(child.path)}
@@ -395,6 +398,7 @@ function TreeRows({
                 onOpen={onOpen}
                 store={store}
                 query={query}
+                readOnly={readOnly}
               />
             </ul>
           </Collapse>
@@ -412,7 +416,7 @@ function TreeRows({
         <div
           className={`group relative flex items-center rounded-[3px] ${dragging === `file:${file.id}` ? "opacity-50" : ""
             }`}
-          draggable
+          draggable={!readOnly}
           onDragStart={(event) => {
             event.dataTransfer.setData("text/plain", `file:${file.id}`);
             event.dataTransfer.effectAllowed = "move";
@@ -466,7 +470,7 @@ function TreeRows({
           </button>
 
           {/* Rename and delete, shown when the row is looked at. */}
-          <span className="absolute right-1.5 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
+          <span style={readOnly ? { display: "none" } : undefined} className="absolute right-1.5 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
             <button
               type="button"
               onClick={() => onRename(file)}
@@ -539,11 +543,20 @@ function gutterMarks(before, after, monaco) {
  * is Monaco, given the same neutrals so the two do not look like separate
  * products.
  */
-export default function CodeEditor({ files, activeFileId, onClose }) {
-  const store = editorProgress.use(EDITOR_KEY);
+export default function CodeEditor({ files, activeFileId, onClose, readOnly = false, enableDiff = false }) {
+  const [view, setView] = useState("code");
+  const [sideBySide, setSideBySide] = useState(() => window.innerWidth >= 768);
+  useEffect(() => {
+    if (!enableDiff) return undefined;
+    const resize = () => setSideBySide(window.innerWidth >= 768);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [enableDiff]);
+  const editorState = editorProgress.use(EDITOR_KEY);
+  const store = readOnly ? READ_ONLY_STORE : editorState;
   const tree = useMemo(
-    () => buildTree(files, store.folders ?? []),
-    [files, store.folders],
+    () => buildTree(files, readOnly ? [] : store.folders ?? []),
+    [files, store.folders, readOnly],
   );
 
   const first = activeFileId ?? files[0]?.id;
@@ -559,6 +572,11 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
   const [dragging, setDragging] = useState(null);
   const [dropPath, setDropPath] = useState(null);
   const [deleting, setDeleting] = useState(null);
+  const panelRef = useRef(null);
+
+  useEffect(() => {
+    if (readOnly) panelRef.current?.querySelector("button")?.focus();
+  }, [readOnly]);
 
   const searchRef = useRef(null);
   const codeRef = useRef(null);
@@ -568,9 +586,9 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
   const saveRef = useRef(() => { });
 
   const file = files.find((entry) => entry.id === activeId) ?? null;
-  const content = file ? contentFor(file, store) : "";
-  const dirty = file ? isDirty(file, store) : false;
-  const edited = file ? hasEdit(file, store) : false;
+  const content = file ? readOnly ? file.after : contentFor(file, store) : "";
+  const dirty = !readOnly && file ? isDirty(file, store) : false;
+  const edited = !readOnly && file ? hasEdit(file, store) : false;
   const unsaved = files.filter((entry) => isDirty(entry, store)).length;
 
   /* The editor's own colours follow the app's tokens, so a palette or
@@ -796,7 +814,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
   };
 
   const save = () => {
-    if (file) saveContent(file.id, content);
+    if (file && !readOnly) saveContent(file.id, content);
   };
 
   // The keyboard shortcut is registered once, so it reads the latest save here.
@@ -828,13 +846,13 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
   useEffect(() => {
     const editor = editorRef.current;
     const monaco = monacoRef.current;
-    if (!editor || !monaco || !file) return;
+    if (!editor || !monaco || !file || view === "diff") return;
 
     marksRef.current?.clear();
     marksRef.current = editor.createDecorationsCollection(
       gutterMarks(file.before, content, monaco),
     );
-  }, [file, content]);
+  }, [file, content, view]);
 
   const mount = (editor, monaco) => {
     editorRef.current = editor;
@@ -862,9 +880,10 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
 
   return (
     <div
+      ref={panelRef}
       role="dialog"
       aria-modal="true"
-      aria-label="Edit code"
+      aria-label={readOnly ? "Code review" : "Edit code"}
       className="fixed inset-0 z-[80] flex flex-col bg-page"
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
@@ -882,13 +901,15 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
         </button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[14px] leading-5 font-semibold text-ink">
-            Edit code
+            {readOnly ? "Code review" : "Edit code"}
           </p>
           <p className="truncate text-[12px] leading-4 text-ink-3">
-            {files.length} changed files · changes you save here are shown in
-            the diff
+            {readOnly ? `${files.length} files · Sample code · Read only` : `${files.length} changed files · changes you save here are shown in the diff`}
           </p>
         </div>
+        {enableDiff && <div className="flex shrink-0 rounded-ctl border border-line bg-n-25 p-0.5" aria-label="Code review view">
+          {[{ id: "code", label: "Code" }, { id: "diff", label: "Diff" }].map((option) => <button key={option.id} type="button" aria-pressed={view === option.id} onClick={() => { editorRef.current = null; marksRef.current = null; setView(option.id); }} className={`rounded-xs px-3 py-1.5 text-[12px] font-medium ${view === option.id ? "bg-surface text-primary shadow-xs" : "text-ink-2 hover:text-ink"}`}>{option.label}</button>)}
+        </div>}
       </header>
      
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
@@ -905,6 +926,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                 type="button"
                 onClick={() => startCreate("")}
                 className="icon-btn h-6 w-6"
+                style={readOnly ? { display: "none" } : undefined}
                 aria-label="New file"
                 title="New file"
               >
@@ -914,6 +936,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                 type="button"
                 onClick={() => startNewFolder("")}
                 className="icon-btn h-6 w-6"
+                style={readOnly ? { display: "none" } : undefined}
                 aria-label="New folder"
                 title="New folder"
               >
@@ -1094,7 +1117,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
           >
             {matches.length === 0 ? (
               <li className="px-4 py-6 text-center text-[13px] leading-5 text-ink-3">
-                No files match “{query.trim()}”.
+                {files.length === 0 ? "No files available" : `No files match “${query.trim()}”.`}
               </li>
             ) : (
               <TreeRows
@@ -1127,6 +1150,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                 onOpen={open}
                 store={store}
                 query={tokens[0] ?? ""}
+                readOnly={readOnly}
               />
             )}
           </ul>
@@ -1235,7 +1259,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                 </nav>
 
                 <div className="flex shrink-0 items-center gap-2">
-                  <button
+                  {!(enableDiff && view === "diff") && <button
                     type="button"
                     onClick={() => editorRef.current?.getAction("actions.find")?.run()}
                     className="icon-btn h-7 w-7"
@@ -1243,7 +1267,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                     title="Find in this file (Ctrl F)"
                   >
                     <MagnifyingGlassIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-                  </button>
+                  </button>}
 
                   <span
                     role="group"
@@ -1293,12 +1317,17 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
               </div>
 
               <div ref={codeRef} className="min-h-0 flex-1">
-                <Editor
+                {enableDiff && view === "diff" ? <ReadOnlyDiff
+                  before={file.before ?? ""}
+                  after={file.status === "D" ? "" : content ?? ""}
+                  size={size}
+                  split={sideBySide}
+                /> : <Editor
                   height="100%"
-                  path={`${file.dir}${file.name}`}
+                  path={`${readOnly ? "build-source/" : ""}${file.dir}${file.name}`}
                   language={language}
                   value={content}
-                  onChange={(value) => setContent(file.id, value ?? "")}
+                  onChange={readOnly ? undefined : (value) => setContent(file.id, value ?? "")}
                   onMount={mount}
                   theme={editorTheme}
                   loading={
@@ -1312,6 +1341,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                     </span>
                   }
                   options={{
+                    readOnly,
                     fontSize: size,
                     lineHeight: Math.round(size * 1.6),
                     fontFamily: MONO,
@@ -1344,7 +1374,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                     automaticLayout: true,
                     tabSize: 4,
                   }}
-                />
+                />}
               </div>
 
               <div className="flex h-7 shrink-0 items-center gap-4 border-t border-line bg-n-25 px-3 text-[11px] leading-4 text-ink-3">
@@ -1370,7 +1400,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                 ) : (
                   <span className="flex items-center gap-1.5 text-ai-700">
                     <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
-                    Written by AIAE
+                    {readOnly ? view === "diff" ? "Before / after" : "Read only" : "Written by AIAE"}
                   </span>
                 )}
               </div>
@@ -1387,7 +1417,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                   No file open
                 </p>
                 <p className="mt-1 text-[13px] leading-5 text-ink-3">
-                  Pick a file from the explorer to read or edit it.
+                  {files.length ? `Pick a file from the explorer to ${readOnly ? "review" : "read or edit"} it.` : "No code is available for this task yet."}
                 </p>
               </div>
             </div>
@@ -1454,7 +1484,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
           </p>
         </Dialog>
       )}
-       <footer className="flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-2.5 sm:px-5">
+       {!readOnly && <footer className="flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-2.5 sm:px-5">
         <>
           <p className="mr-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-5 text-ink-3 max-md:hidden">
             {[
@@ -1502,7 +1532,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
             Save changes
           </button>
         </>
-      </footer>
+      </footer>}
     </div>
   );
 }

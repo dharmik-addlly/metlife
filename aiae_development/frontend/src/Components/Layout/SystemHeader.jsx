@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { lifecycleModules } from "../../util/Common";
 import {
@@ -40,6 +41,22 @@ export default function SystemHeader({
   const moduleId = moduleIdProp ?? params.moduleId ?? (routeParts[0] === "systems" ? routeParts[2] : undefined);
   const viewId = viewIdProp ?? params.viewId ?? (routeParts[0] === "systems" ? routeParts[3] : undefined);
   const activeModule = lifecycleModules.find((item) => item.id === moduleId);
+  const activeTab = useRef(null);
+  const finishedTabs = [...doneViews, ...completedViews].join(",");
+  useEffect(() => {
+    const revealActive = () => {
+      const tab = activeTab.current;
+      const container = tab?.parentElement;
+      if (!container) return;
+      const bounds = container.getBoundingClientRect();
+      const selected = tab.getBoundingClientRect();
+      if (selected.left < bounds.left) container.scrollLeft += selected.left - bounds.left;
+      else if (selected.right > bounds.right) container.scrollLeft += selected.right - bounds.right;
+    };
+    revealActive();
+    window.addEventListener("resize", revealActive);
+    return () => window.removeEventListener("resize", revealActive);
+  }, [moduleId, viewId, finishedTabs]);
   const isFinished = (id) => doneViews.includes(id) || completedViews.includes(id);
 
   // Keep the same sequential view-unlocking rule as SystemSidebar.ModuleViews.
@@ -76,6 +93,7 @@ export default function SystemHeader({
 
                 return (
                   <button
+                    ref={selected ? activeTab : undefined}
                     key={view.id}
                     type="button"
                     aria-current={selected ? "page" : undefined}

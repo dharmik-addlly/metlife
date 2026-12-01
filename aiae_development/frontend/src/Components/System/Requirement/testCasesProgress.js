@@ -5,13 +5,11 @@ import {
   testCasesScreen,
 } from "../../../data/mockData";
 
-const { caseTypes, evidence } = testCasesScreen;
-
 /**
  * The test and UAT cases for a system.
  *
  * AIAE drafts them the first time the screen opens, and the QA Lead's approval
- * locks them — that lock is what lets Data design open. Kept outside the view
+ * locks them after Solution Design. Kept outside the view
  * so leaving the screen, or the system, does not lose the draft or the sign-off.
  * Nothing is written to storage.
  */
@@ -35,7 +33,7 @@ export const lockTestCases = (systemId) =>
   }));
 
 export const CASE_TONE = Object.fromEntries(
-  caseTypes.map((type) => [type.id, type.tone]),
+  testCasesScreen.caseTypes.map((type) => [type.id, type.tone]),
 );
 
 /**
@@ -45,7 +43,7 @@ export const CASE_TONE = Object.fromEntries(
  * scenario without them falls back to the type's general wording.
  */
 export const casesFor = (scenario) =>
-  caseTypes.map((type) => {
+  testCasesScreen.caseTypes.map((type) => {
     const written = scenarioCases[scenario.id]?.[type.id];
     const id = `TC-${scenario.id}-${type.suffix}`;
 
@@ -60,7 +58,7 @@ export const casesFor = (scenario) =>
           : [written?.[1] ?? type.setup, scenario.when],
       expected:
         type.id === "positive" ? scenario.then : (written?.[2] ?? type.expected),
-      evidence: evidence[type.id],
+      evidence: testCasesScreen.evidence[type.id],
       dependsOn: caseDependencies[id] ?? [],
     };
   });

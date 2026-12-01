@@ -1,22 +1,21 @@
-/* BUILD PLAN REVIEW UI — unified approval panel, updated 2026-11-20. */
+/* Implementation Plan review; shared legacy progress helpers stay available. */
 /* eslint-disable react-refresh/only-export-components --
-   The plan stage keeps its store, its run and both of its views in one place,
-   so this file also exports the progress the lifecycle rail reads. */
+   The page shares its progress store and retained run helpers with other screens. */
 import { useCallback, useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
+  ArrowUpRightIcon,
   BeakerIcon,
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
   CheckIcon,
-  ChevronDownIcon,
   ClockIcon,
   ListBulletIcon,
   LockOpenIcon,
   ShieldCheckIcon,
-  UserIcon,
 } from "@heroicons/react/24/outline";
 import Dialog from "../../../util/Dialog";
+import Drawer from "../../../util/Drawer";
 import Loader, {
   AgentPanel,
   LoaderStatus,
@@ -27,13 +26,14 @@ import { createSessionStore } from "../../../util/sessionStore";
 import {
   buildPlan,
   requirements,
+  requirementDetails,
   testScenarios,
   CASES_PER_SCENARIO,
-  enablerNeeded,
   currentUser,
   directoryUsers,
 } from "../../../data/mockData";
-import { enablerStore, statusOf } from "../enablerProgress";
+import PageHeader from "../../Layout/PageHeader";
+import Dropdown from "../../../util/Dropdown";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -44,12 +44,8 @@ export const PLAN_APPROVERS = [
 ];
 
 /**
- * The Plan stage's sign-off.
- *
- * The build plan and the test scenarios are produced together and reviewed
- * together, so one approval covers both. It lives outside the views so moving
- * between the two tabs, or leaving the system and coming back, does not lose the
- * sign-off. Nothing is written to storage.
+ * The Implementation Plan approval survives page navigation in this session.
+ * Run fields are retained for existing consumers; Test Cases are a separate stage.
  */
 export const planProgress = createSessionStore(() => ({
   created: false,
@@ -73,7 +69,7 @@ export const planStagePercent = (systemId) => {
   const state = planProgress.read(systemId);
   if (state.approved) return 100;
 
-  return state.created && state.testsCreated ? 50 : 0;
+  return state.created ? 50 : 0;
 };
 
 /**
@@ -648,366 +644,198 @@ export function PlanGateBar({
   );
 }
 
-/** Compact task row. Open details preserve the original task evidence and metadata. */
-function TaskCard({ task, enablers, expanded, onToggle }) {
-  const phase = buildPlan.phases.find((entry) => entry.n === task.phase);
-  const extras = buildPlan.taskExtras[task.id];
-  const needs = (extras?.needs ?? [])
-    .map((id) => enablers.find((record) => record.id === id))
-    .filter(Boolean);
-  const waiting = needs.filter((record) => statusOf(record) !== "verified").length;
-  const detailId = `build-task-${task.id}-details`;
+/** Keep mixed task estimates in the same working-hour unit. */
+function estimateHours(value) {
+  if (typeof value === "number") return value;
+  const amount = Number.parseFloat(value) || 0;
+  return /day/i.test(value ?? "") ? amount * 8 : amount;
+}
 
+function estimateLabel(value) {
+  if (typeof value !== "number") return value || "To estimate";
+  return `${value} ${value === 1 ? "hour" : "hours"}`;
+}
+
+function taskScope(task) {
+  return task.implementation?.scope || task.detail || task.description || "";
+}
+
+function DetailList({ title, items, ordered = false }) {
+  if (!items?.length) return null;
+  const List = ordered ? "ol" : "ul";
   return (
-    <article className="min-w-0 overflow-hidden rounded-ctl border border-line bg-surface">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        aria-controls={detailId}
-        className={`flex min-h-16 w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-n-25 sm:px-4 ${expanded ? "bg-blue-25" : ""}`}
-      >
-        <code className="mt-0.5 shrink-0 rounded-xs border border-line bg-n-50 px-2 py-0.5 text-[12px] leading-5 text-ink-2">{task.id}</code>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[14px] leading-5 font-semibold text-ink">{task.title}</span>
-          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-4 text-ink-3">
-            <span>{task.owner}</span>
-            <span>{task.estimate}</span>
-            <span>{task.reqs.join(", ")}</span>
-            {waiting > 0 && <span className="font-medium text-warning-700">{waiting} enabler{waiting > 1 ? "s" : ""} waiting</span>}
-          </span>
-        </span>
-        <ChevronDownIcon className={`mt-1 h-4 w-4 shrink-0 text-ink-3 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" {...ICON} />
-      </button>
-      {expanded && (
-        <div id={detailId} className="flex flex-col gap-3 border-t border-line px-3 py-4 sm:px-4">
-          <p className="text-[12px] leading-4 font-medium text-ink-3">Phase {task.phase} · {phase?.label}</p>
-      <dl className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
-        <div className="flex items-center gap-1">
-          <dt className="sr-only">Phase</dt>
-          <dd className="m-0">
-            Phase {task.phase} · {phase?.label}
-          </dd>
-        </div>
-        <div className="flex items-center gap-1">
-          <dt className="sr-only">Owner</dt>
-          <UserIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
-          <dd className="m-0">{task.owner}</dd>
-        </div>
-        <div className="flex items-center gap-1">
-          <dt className="sr-only">Estimate</dt>
-          <ClockIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
-          <dd className="m-0">{task.estimate}</dd>
-        </div>
-      </dl>
-
-      {extras && (
-        <p className="m-0 text-[12px] leading-5 text-ink-3">
-          {extras.lead} · {extras.sub} · up to {extras.retries}{" "}
-          {extras.retries === 1 ? "retry" : "retries"}
-        </p>
-      )}
-
-      {task.deps?.length > 0 && (
-        <p className="m-0 flex flex-wrap items-center gap-1 text-[12px] leading-5 text-ink-3">
-          <span className="font-medium text-ink-2">Waits on</span>
-          {task.deps.map((dep) => (
-            <code
-              key={dep}
-              className="rounded-xs border border-line bg-n-50 px-1.5 text-[11px] text-ink-2"
-            >
-              {dep}
-            </code>
-          ))}
-        </p>
-      )}
-
-      {needs.length > 0 && (
-        <div className="flex flex-col gap-1 rounded-ctl border border-line px-3 py-2.5">
-          <h4 className="eyebrow">Depends on</h4>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0">
-            {needs.map((record) => (
-              <li key={record.id} className="flex flex-wrap items-center gap-x-2 text-[12px] leading-5 text-ink-2">
-                <code className="rounded-xs border border-line bg-n-50 px-1.5 text-[11px]">{record.id}</code>
-                <span className="min-w-0 flex-1">
-                  {record.title} · {record.owner || "no MetLife owner yet"} · before {enablerNeeded[record.needed]}
-                </span>
-                <span className="tag" data-tone={statusOf(record) === "verified" ? "success" : "warning"}>
-                  {statusOf(record) === "verified" ? "Verified" : "Waiting"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="flex flex-col gap-1">
-        <h4 className="eyebrow">Description</h4>
-        <p className="text-[13px] leading-5 text-ink-2">{task.description}</p>
-      </div>
-
-      <div className="flex flex-col gap-1 rounded-ctl border border-line bg-n-25 px-3 py-2.5">
-        <h4 className="eyebrow">Details</h4>
-        <p className="text-[13px] leading-5 text-ink-2">{task.detail}</p>
-      </div>
-
-      <footer
-        className="mt-auto flex flex-wrap items-center gap-1 border-t border-line pt-3"
-        aria-label="Requirements this task delivers"
-      >
-        {task.reqs.map((code) => (
-          <span
-            key={code}
-            title={
-              requirements.find((requirement) => requirement.code === code)
-                ?.title
-            }
-            className="rounded-xs border border-ai-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-blue-700"
-          >
-            {code}
-          </span>
-        ))}
-        {task.scenarios.length > 0 && (
-          <span className="ml-auto text-[11px] text-ink-3">
-            {task.scenarios.length}{" "}
-            {task.scenarios.length === 1 ? "scenario" : "scenarios"}
-          </span>
-        )}
-      </footer>
-        </div>
-      )}
-    </article>
+    <section>
+      <h3 className="eyebrow">{title}</h3>
+      <List className={`mt-2 space-y-2 pl-5 text-[13px] leading-6 text-ink-2 ${ordered ? "list-decimal" : "list-disc"}`}>
+        {items.map((item, index) => <li key={index}>{item}</li>)}
+      </List>
+    </section>
   );
 }
 
-export default function BuildPlan({
-  system,
-  approved,
-  onRequestChanges,
-  onApprove,
-  onReopen,
-}) {
-  const { running, steps, stop } = usePlanRun(system.id);
-  const { records: enablers } = enablerStore.use(system.id);
-  const [buildView, setBuildView] = useState("tasks");
-  const [selectedPhase, setSelectedPhase] = useState(() => String(buildPlan.phases[0]?.n ?? 1));
-  const [expandedTask, setExpandedTask] = useState(null);
+function TaskDetails({ task, phase, system, onClose, returnFocus }) {
+  const detail = task.implementation;
+  const linkedRequirements = (task.reqs ?? []).map((id) => {
+    const supplied = detail?.requirements?.find((item) => item.id === id);
+    return supplied ?? requirementDetails.items.find((item) => (item.code ?? item.id) === id) ?? { id };
+  });
 
-
-  if (running) return <PlanRun steps={steps} onStop={stop} />;
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const trap = (event) => {
+      if (event.key !== "Tab") return;
+      const controls = [...(document.querySelector('[role="dialog"]')?.querySelectorAll('button, a[href], input, select, textarea, [tabindex="0"]') ?? [])]
+        .filter((element) => element.getClientRects().length);
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault(); last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); first?.focus();
+      }
+    };
+    document.addEventListener("keydown", trap);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", trap);
+      returnFocus?.focus();
+    };
+  }, [returnFocus]);
 
   return (
-    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
-      {approved && (
-        <PlanApprovedBanner approved={approved} />
-      )}
-
-      <article className="card overflow-hidden px-0 py-0">
-        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <h2 className="flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              Build plan
-              <span className="tag" data-tone="ai">
-                AI draft · for review
-              </span>
-            </h2>
-            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
-              Tasks to deliver the approved requirements. Every task names the
-              requirements it answers and the scenarios that check it.
-            </p>
+    <Drawer title={task.title} description={`${task.id} · ${phase?.label ?? `Phase ${task.phase}`}`} width={800} onClose={onClose}>
+      <div className="min-w-0 space-y-6 [overflow-wrap:anywhere]">
+        <dl className="grid gap-3 rounded-ctl border border-line bg-n-25 p-4 text-[13px] sm:grid-cols-2">
+          <div><dt className="eyebrow">Estimate</dt><dd className="mt-1 font-medium text-ink">{estimateLabel(task.estimate)}</dd></div>
+          <div><dt className="eyebrow">Dependencies</dt><dd className="mt-1 text-ink-2">{task.deps?.join(", ") || "No dependencies"}</dd></div>
+        </dl>
+        {taskScope(task) && <section><h3 className="eyebrow">What to develop</h3><p className="mt-2 text-[13px] leading-6 text-ink-2">{taskScope(task)}</p>{task.description && task.description !== taskScope(task) && <p className="mt-2 text-[13px] leading-6 text-ink-2">{task.description}</p>}</section>}
+        <DetailList title="How to implement" items={detail?.steps} ordered />
+        {detail?.libraries?.length > 0 && <section>
+          <h3 className="eyebrow">Libraries and tools</h3>
+          {detail.note && <p className="mt-2 text-[12px] leading-5 text-ink-3">{detail.note}</p>}
+          <div className="mt-3 overflow-x-auto rounded-ctl border border-line">
+            <table className="w-full min-w-[440px] text-left text-[13px] leading-6">
+              <thead className="border-b border-line bg-n-25"><tr><th scope="col" className="px-3 py-2 font-semibold text-ink">Library / tool</th><th scope="col" className="px-3 py-2 font-semibold text-ink">Use in this task</th></tr></thead>
+              <tbody>{detail.libraries.map((library) => <tr key={library.name} className="border-b border-line last:border-b-0"><th scope="row" className="px-3 py-2 font-medium text-ink">{library.name}{library.source && <span className="block text-[11px] font-normal text-ink-3">{library.source}</span>}</th><td className="px-3 py-2 text-ink-2">{library.purpose}</td></tr>)}</tbody>
+            </table>
           </div>
+        </section>}
+        <DetailList title="Approved data inputs" items={detail?.inputs} />
+        <DetailList title="Proposed code areas" items={detail?.codeAreas} />
+        <DetailList title="Integration contracts" items={detail?.interfaces} />
+        <DetailList title="Expected deliverables" items={detail?.outputs} />
+        <DetailList title="Acceptance criteria" items={detail?.acceptance} />
+        {linkedRequirements.length > 0 && <section>
+          <h3 className="eyebrow">Requirements</h3>
+          <div className="mt-3 space-y-3">
+            {linkedRequirements.map((requirement, index) => {
+              const id = task.reqs[index];
+              return <div key={id} className="border-t border-line pt-3 first:border-0 first:pt-0">
+                <Link to={`/systems/${system.id}/requirements/review?req=${encodeURIComponent(id)}`} className="text-[13px] leading-6 font-semibold text-blue-700 underline decoration-blue-200 underline-offset-4">{id}{requirement.title ? ` · ${requirement.title}` : ""}</Link>
+                {requirement.statement && <p className="mt-1 text-[13px] leading-6 text-ink-2">{requirement.statement}</p>}
+                {requirement.acceptance && <p className="mt-1 text-[12px] leading-5 text-ink-3"><span className="font-medium">Requirement acceptance:</span> {requirement.acceptance}</p>}
+              </div>;
+            })}
+          </div>
+        </section>}
+      </div>
+    </Drawer>
+  );
+}
 
-          <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
-            {[
-              { label: "Tasks", value: buildPlan.tasks.length },
-              { label: "Requirements", value: requirements.length },
-              { label: "Phases", value: buildPlan.phases.length },
-              { label: "Estimate", value: `${buildPlan.estimateDays} days` },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:min-w-[86px] sm:px-3"
-              >
-                <dt className="eyebrow max-sm:tracking-[0.02em]">{stat.label}</dt>
-                <dd className="mt-1 text-[15px] leading-5 font-semibold text-ink tabular-nums">
-                  {stat.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <p className="mt-2 text-[11px] leading-4 text-ink-3 sm:text-right">
-            Task estimates add up to about 45 h of AIAE work, which fits the
-            6-day estimate. Tasks with no scenario are infrastructure, review or
-            packaging work, not untested code.
-          </p>
-        </header>
+function TaskCard({ task, onOpen }) {
+  return (
+    <button type="button" onClick={onOpen} aria-label={`Open ${task.id}: ${task.title}`}
+      className="flex h-full min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-4 text-left shadow-xs transition-colors hover:border-blue-300 hover:bg-blue-25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600 sm:p-5">
+      <span className="flex items-center gap-3">
+        <code className="rounded-ctl bg-blue-50 px-2 py-1 text-[11px] leading-4 text-blue-700">{task.id}</code>
+        <span className="ml-auto text-[12px] leading-5 text-ink-3">{estimateLabel(task.estimate)}</span>
+        <ArrowUpRightIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
+      </span>
+      <strong className="text-[14px] leading-6 font-semibold text-ink [overflow-wrap:anywhere]">{task.title}</strong>
+      {taskScope(task) && <span className="line-clamp-2 text-[13px] leading-6 text-ink-3 [overflow-wrap:anywhere]">{taskScope(task)}</span>}
+      <span className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-line pt-3">
+        <span className="flex flex-wrap gap-1.5">{(task.reqs ?? []).map((id) => <span key={id} className="rounded-xs border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] leading-4 text-ink-3">{id}</span>)}</span>
+        <span className="text-[12px] leading-5 text-ink-3">{task.deps?.length ? `After ${task.deps.join(", ")}` : "No dependencies"}</span>
+      </span>
+    </button>
+  );
+}
 
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-6">
-          <span className="eyebrow">Built from</span>
-          {buildPlan.inputs.map((input) => (
-            <span
-              key={input.id}
-              className="rounded-full border border-line bg-n-50 px-2.5 py-0.5 text-[12px] text-ink-2"
-            >
-              {input.label}
-              <span className="text-ink-3"> · {input.detail}</span>
-            </span>
-          ))}
+export default function BuildPlan({ system, approved, onRequestChanges, onApprove }) {
+  const [selectedPhase, setSelectedPhase] = useState("all");
+  const [selection, setSelection] = useState(null);
+  const tasks = buildPlan.tasks.map((task) => {
+    const update = {};
+    if (task.id === "T-02" && /^Load (synthetic|sample|500 sample)/i.test(task.title)) {
+      update.title = "Load the approved ER-based test dataset";
+    }
+    if (system.marketCode === "JP" && task.id === "T-07") {
+      update.description = "Respect Japan quiet hours and the approved follow-up limit.";
+      update.detail = "Hold email due during quiet hours from 21:00 to 08:00 JST until 08:00 JST, and never send a fourth follow-up.";
+    }
+    if (system.marketCode === "JP" && task.id === "T-08") {
+      update.title = "Approved Japanese and English email templates";
+      update.description = "Prepare the approved email template in the lead’s language for compliance review.";
+      update.detail = "Select the approved Japanese or English email template and retain its version. Release the message only after the required compliance review; LINE, SMS and WhatsApp sending are outside this release.";
+    }
+    return {
+      ...task,
+      ...update,
+      ...(task.implementation && update.detail ? { implementation: { ...task.implementation, scope: update.detail } } : {}),
+    };
+  });
+  const phases = buildPlan.phases.filter((phase) => tasks.some((task) => String(task.phase) === String(phase.n)));
+  const selectedTask = tasks.find((task) => task.id === selection?.id);
+  const linkedRequirements = new Set(tasks.flatMap((task) => task.reqs ?? []));
+  const hours = tasks.reduce((total, task) => total + estimateHours(task.estimate), 0);
+
+  return (
+    <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
+      <section className="card min-w-0 overflow-hidden">
+        <PageHeader eyebrow="Plan" title="Implementation Plan" subtitle="The work to deliver your application, organized into phases and tasks."
+          stats={[{ label: "Tasks", value: tasks.length }, { label: "Phases", value: phases.length }, { label: "Requirements", value: linkedRequirements.size }, { label: "Estimated hours", value: hours }]}
+          approvalStatus={approved ? "approved" : "in-review"} approvalLabel={approved ? "Approved" : "For review"}
+          approvalVersion={approved?.version ?? buildPlan.version} approvalAt={approved?.at} approvalBy={approved?.by} system={system} />
+      </section>
+      <section className="min-w-0" aria-labelledby="implementation-tasks-title">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 id="implementation-tasks-title" className="text-[16px] leading-6 font-semibold text-ink">Implementation tasks</h3>
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <span className="text-[12px] text-ink-3">Phase</span>
+            <div className="min-w-0 flex-1 sm:w-[260px]">
+              <Dropdown field full ariaLabel="Filter tasks by phase" selected={selectedPhase}
+                label={selectedPhase === "all" ? "All phases" : `${selectedPhase}. ${phases.find((phase) => String(phase.n) === selectedPhase)?.label ?? "Phase"}`}
+                items={[{id:"all", label:"All phases"}, ...phases.map((phase) => ({id:String(phase.n), label:`${phase.n}. ${phase.label}`}))].map((item) => ({...item, onSelect:() => setSelectedPhase(item.id)}))} />
+            </div>
+          </div>
         </div>
-
-        <div className="border-b border-line px-5 sm:px-6">
-          <div role="tablist" aria-label="Build plan views" className="flex gap-5 overflow-x-auto">
-            {[
-              ["tasks", "Build tasks"],
-              ["dependencies", "Dependencies"],
-              ["risks", "Risks & scope"],
-            ].map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={buildView === value}
-                onClick={() => setBuildView(value)}
-                className={`shrink-0 border-b-2 px-1 py-3 text-[13px] font-medium transition-colors ${buildView === value ? "border-primary text-primary-ink" : "border-transparent text-ink-3 hover:text-ink"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+        <div className="mt-5 space-y-6">
+          {phases.filter((phase) => selectedPhase === "all" || String(phase.n) === selectedPhase).map((phase) => {
+            const phaseTasks = tasks.filter((task) => String(task.phase) === String(phase.n));
+            return <section key={phase.n} aria-labelledby={`plan-phase-${phase.n}`}>
+              <header className="mb-3 flex items-center gap-3">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-ctl border border-line bg-surface text-[12px] font-medium text-ink-2">{phase.n}</span>
+                <h4 id={`plan-phase-${phase.n}`} className="min-w-0 text-[14px] leading-6 font-semibold text-ink">{phase.label}</h4>
+                <span className="ml-auto shrink-0 text-[12px] text-ink-3">{phaseTasks.length} {phaseTasks.length === 1 ? "task" : "tasks"}</span>
+              </header>
+              <div className="grid min-w-0 gap-3 md:grid-cols-2">
+                {phaseTasks.map((task) => <TaskCard key={task.id} task={task} onOpen={(event) => setSelection({ id:task.id, trigger:event.currentTarget })} />)}
+              </div>
+            </section>;
+          })}
+          {!tasks.length && <p className="rounded-card border border-line bg-surface px-4 py-10 text-center text-[13px] text-ink-3">No implementation tasks in this plan yet.</p>}
         </div>
-
-        {buildView === "tasks" && (
-          <section className="px-4 py-5 sm:px-6" aria-label="Build tasks by phase">
-            <div className="flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <h3 className="text-[15px] font-semibold text-ink">Tasks by phase</h3>
-                <p className="mt-1 text-[12px] leading-5 text-ink-3">Select a phase, then expand any task to review its requirements, dependencies and implementation details.</p>
-              </div>
-              <span className="text-[12px] text-ink-3">{buildPlan.tasks.length} tasks · {buildPlan.phases.length} phases</span>
-            </div>
-            <div role="group" aria-label="Select build phase" className="mt-4 flex flex-wrap gap-2">
-              {buildPlan.phases.map((phase) => {
-                const chosen = selectedPhase === String(phase.n);
-                const count = buildPlan.tasks.filter((task) => String(task.phase) === String(phase.n)).length;
-                return (
-                  <button
-                    key={phase.n}
-                    type="button"
-                    aria-pressed={chosen}
-                    onClick={() => { setSelectedPhase(String(phase.n)); setExpandedTask(null); }}
-                    className={`min-h-9 rounded-ctl border px-3 py-1.5 text-[13px] font-medium transition-colors ${chosen ? "border-blue-200 bg-blue-50 text-blue-800" : "border-line bg-surface text-ink-2 hover:bg-n-50"}`}
-                  >
-                    Phase {phase.n} <span className="ml-1 text-[11px] opacity-70">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {buildPlan.phases.filter((phase) => String(phase.n) === selectedPhase).map((phase) => (
-              <div key={phase.n} className="mt-5">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-                  <h4 className="text-[14px] font-semibold text-ink">Phase {phase.n} · {phase.label}</h4>
-                  <span className="text-[12px] text-ink-3">{buildPlan.tasks.filter((task) => String(task.phase) === selectedPhase).length} tasks</span>
-                </div>
-                <ol className="m-0 flex list-none flex-col gap-2 p-0">
-                  {buildPlan.tasks.filter((task) => String(task.phase) === selectedPhase).map((task) => (
-                    <li key={task.id} className="min-w-0">
-                      <TaskCard task={task} enablers={enablers} expanded={expandedTask === task.id} onToggle={() => setExpandedTask((current) => current === task.id ? null : task.id)} />
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            ))}
-          </section>
-        )}
-
-        {buildView === "dependencies" && (
-          <section className="px-5 py-5 sm:px-6">
-            <h3 className="mb-2 text-[15px] font-semibold text-ink">Task execution order</h3>
-        <section className="px-0 py-0">
-          <h3 className="eyebrow">Critical path</h3>
-          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] leading-5 text-ink-2">
-            {["T-01", "T-02", "T-03", "T-04", "T-05 / T-06", "T-07", "T-08 / T-09", "T-10", "T-11", "T-12", "T-13", "T-14"].map((step, index, list) => (
-              <span key={step} className="flex items-center gap-1.5">
-                <code className="rounded-xs border border-line bg-n-50 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
-                  {step}
-                </code>
-                {index < list.length - 1 && (
-                  <span aria-hidden="true" className="text-ink-3">
-                    →
-                  </span>
-                )}
-              </span>
-            ))}
-          </p>
-          <p className="mt-1 text-[11px] leading-4 text-ink-3">
-            Tasks on the same step run in parallel; everything else waits on the
-            step before it.
-          </p>
-        </section>
-
-
-            <div className="mt-5 border-t border-line pt-4">
-              <h4 className="text-[14px] font-semibold text-ink">External enablers</h4>
-              <p className="mt-1 text-[12px] text-ink-3">Pending prerequisites remain attached to their related tasks in the Build tasks view.</p>
-              <ul className="mt-3 flex list-none flex-col gap-2 p-0">
-                {enablers.map((record) => (
-                  <li key={record.id} className="flex flex-wrap items-center gap-2 rounded-ctl border border-line px-3 py-2 text-[12px] text-ink-2">
-                    <code className="rounded-xs bg-n-50 px-1.5 py-0.5">{record.id}</code>
-                    <span className="min-w-0 flex-1">{record.title} · {record.owner || "No owner yet"}</span>
-                    <span className="tag" data-tone={statusOf(record) === "verified" ? "success" : "warning"}>{statusOf(record) === "verified" ? "Verified" : "Waiting"}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </section>
-        )}
-
-        {buildView === "risks" && (
-          <section className="px-5 py-5 sm:px-6">
-        <section className="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-2">
-          <div>
-            <h3 className="text-[14px] leading-5 font-semibold text-ink">Risks</h3>
-            <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
-              {buildPlan.risks.map((risk) => (
-                <li key={risk.id} className="rounded-ctl border border-line px-3 py-2.5">
-                  <span className="block text-[13px] leading-5 font-semibold text-ink">
-                    <span className="mr-1.5 font-mono text-[11px] text-ink-3">{risk.id}</span>
-                    {risk.title}
-                  </span>
-                  <span className="block text-[12px] leading-5 text-ink-2">{risk.detail}</span>
-                  <span className="block text-[12px] leading-5 text-ink-3">Mitigation: {risk.mitigation}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div>
-            <h3 className="text-[14px] leading-5 font-semibold text-ink">Led by MetLife, not estimated here</h3>
-            <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
-              The estimate is AIAE's work only.
-            </p>
-            <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
-              {buildPlan.external.map((line) => (
-                <li key={line} className="rounded-ctl border border-line px-3 py-2 text-[13px] leading-5 text-ink-2">
-                  {line}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-
-          </section>
-        )}
-
-        <PlanGateBar
-          system={system}
-          approved={approved}
-          onApprove={onApprove}
-          onRequestChanges={onRequestChanges}
-          onReopen={onReopen}
-        />
-      </article>
+      </section>
+      <footer className="card flex flex-wrap items-center justify-end gap-2 px-4 py-4 sm:px-6">
+        {approved ? <span className="tag" data-tone="success">Approved</span> : <>
+          <button type="button" className="btn btn--secondary" onClick={onRequestChanges}>Request changes</button>
+          <button type="button" className="btn btn--approve" onClick={onApprove} disabled={!tasks.length}>Approve</button>
+        </>}
+      </footer>
+      {selectedTask && <TaskDetails key={selectedTask.id} task={selectedTask} phase={phases.find((phase) => String(phase.n) === String(selectedTask.phase))} system={system} returnFocus={selection.trigger} onClose={() => setSelection(null)} />}
     </div>
   );
 }

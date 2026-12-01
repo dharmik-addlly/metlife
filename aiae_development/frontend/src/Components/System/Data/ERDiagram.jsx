@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   ArrowRightIcon,
+  ChatBubbleLeftRightIcon,
+  ListBulletIcon,
   ArrowsPointingOutIcon,
   CursorArrowRaysIcon,
   KeyIcon,
@@ -36,9 +38,8 @@ import {
   modelGate,
 } from "../../../data/mockData";
 import { flowProgress, mappingProgress, modelProgress } from "./dataProgress";
-import SignoffGate from "../SignoffGate";
-import ModelProtection from "./ModelProtection";
 import { fieldOrigin } from "./modelOrigin";
+import PageHeader from "../../Layout/PageHeader";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -106,7 +107,7 @@ function TableNode({ data }) {
                 data.onField(data.id, field.id);
               }
             }}
-            className={`nodrag nopan flex h-[30px] cursor-pointer items-center gap-1.5 border-b border-line px-3 text-[12px] transition-colors duration-150 last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ai-600 ${
+            className={`nodrag nopan relative flex h-[30px] cursor-pointer items-center gap-1.5 border-b border-line px-3 text-[12px] transition-colors duration-150 last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ai-600 ${
               data.selected === field.id ? "bg-blue-25" : "hover:bg-n-25"
             }`}
           >
@@ -159,7 +160,7 @@ function TableNode({ data }) {
             )}
 
             {field.pii && (
-              <span className="shrink-0 text-ink-300" title="Personal data">
+              <span className="shrink-0 text-ink-3" title="Personal data">
                 <svg
                   viewBox="0 0 16 16"
                   className="h-2.5 w-2.5"
@@ -260,7 +261,7 @@ function FitWhenSettled() {
   const pane = useStore((state) => state.domNode);
 
   useEffect(() => {
-    const fit = () => fitView({ padding: 0.1, minZoom: 0.5 });
+    const fit = () => fitView({ padding: 0.1, minZoom: 0.1 });
     fit();
 
     // Follow the canvas's real size rather than guessing how long a dialog
@@ -289,7 +290,7 @@ function ERDLegend({ className = "" }) {
         Link to another record
       </li>
       <li className="flex items-center gap-1.5">
-        <span className="text-ink-300">
+        <span className="text-ink-3">
           <svg
             viewBox="0 0 16 16"
             className="h-3 w-3"
@@ -345,8 +346,8 @@ function ERDCanvas({
         onNodeMouseLeave={() => onLit(null)}
         onPaneClick={() => onLit(null)}
         fitView
-        fitViewOptions={{ padding: 0.1, minZoom: 0.5 }}
-        minZoom={0.3}
+        fitViewOptions={{ padding: 0.1, minZoom: 0.1 }}
+        minZoom={0.1}
         maxZoom={1.5}
         proOptions={PRO}
         className="bg-transparent"
@@ -426,7 +427,7 @@ function FieldDetail({ entity, field, origin, onClose }) {
           <dt className="eyebrow">Personal data</dt>
           <dd className="mt-0.5 text-[13px] leading-5 text-ink">
             {field.pii
-              ? "Yes. It is covered by the data-protection items."
+              ? "Yes. This field contains personal data."
               : "No"}
           </dd>
         </div>
@@ -476,14 +477,12 @@ export default function ERDiagram({
   const mappingDecisions = mappingProgress.use(system.id).decisions;
   const decisions = useMemo(() => mappingDecisions ?? {}, [mappingDecisions]);
   const approved = Boolean(modelState.approved);
-  const signoffs = modelState.signoffs ?? {};
-  const compliance = modelState.compliance ?? null;
-  const held = modelState.held ?? {};
   const [drawing, setDrawing] = useState(
     () => location.state?.startErd === true && !modelledSystems.has(system.id),
   );
   const [step, setStep] = useState(0);
   const [technical, setTechnical] = useState(false);
+  const [view, setView] = useState("diagram");
   const [lit, setLit] = useState(null);
   const [fullScreen, setFullScreen] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -595,12 +594,11 @@ export default function ERDiagram({
     };
   }, [lit, technical, selected, origins, pickField]);
 
-  const items = dataModel.protection;
-  const heldCount = items.filter((item) => held[item.id]).length;
-  const confirmed = compliance ? items.length - heldCount : 0;
-  const protectionDone = items.every((item) => held[item.id] || compliance);
   const noSource = Object.values(origins).filter((origin) => origin.kind === "none").length;
-  const heldColumns = Object.values(origins).filter((origin) => origin.kind === "held").length;
+  const blockers = [
+    !flowApproved && "Approve Data flow before approving the data model.",
+    noSource > 0 && `${noSource} ${noSource === 1 ? "column has" : "columns have"} no source and no recorded decision.`,
+  ].filter(Boolean);
 
   const selectedEntity = selected
     ? dataModel.entities.find((entity) => entity.id === selected.entity)
@@ -610,43 +608,26 @@ export default function ERDiagram({
   const writeModel = (change) =>
     modelProgress.write(system.id, (current) => change(current));
 
-  const confirmCompliance = () =>
+  const approve = () => {
+    if (approved || blockers.length > 0) return;
+    const signer = modelGate.signers[0];
+    if (!signer) return;
+
     writeModel((current) => ({
       ...current,
-      compliance: { by: modelGate.compliance.name, at: Date.now() },
-    }));
-  const undoCompliance = () => writeModel((current) => ({ ...current, compliance: null }));
-  const holdItem = (id, next) =>
-    writeModel((current) => ({ ...current, held: { ...(current.held ?? {}), [id]: next } }));
-  const releaseItem = (id) =>
-    writeModel((current) => {
-      const { [id]: removed, ...rest } = current.held ?? {};
-      void removed;
-      return { ...current, held: rest };
-    });
-
-  /** One owner approves. When every owner has, the model is approved and locked. */
-  const sign = (roleId) =>
-    writeModel((current) => {
-      if (current.signoffs?.[roleId]) return current;
-
-      const next = {
+      signoffs: {
         ...(current.signoffs ?? {}),
-        [roleId]: { at: new Date().toISOString() },
-      };
-
-      return {
-        ...current,
-        signoffs: next,
-        approved: modelGate.signers.every((signer) => next[signer.id]),
-      };
-    });
+        [signer.id]: { at: new Date().toISOString() },
+      },
+      approved: true,
+    }));
+  };
 
   if (drawing) {
     return (
       <Loader
         title="Generating Entity Relationship Diagram (ERD) in progress"
-        subtitle="Synthesizing relational schema, primary & foreign keys, table cardinality, and compliance controls."
+        subtitle="Synthesizing relational schema, primary & foreign keys, table cardinality, and field provenance."
         lines={dataModel.prepareSteps}
         current={step}
         agent={{
@@ -659,250 +640,224 @@ export default function ERDiagram({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
+    <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
       <article className="card overflow-hidden px-0 py-0">
-        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-ai-500"
-              />
-              AIAE Data Design · Phase 3
-            </p>
-            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              Entity Relationship Diagram (ERD) &amp; Data Model
-            </h2>
-            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
-              The tables that hold a lead&rsquo;s data, how they link, and where
-              every column&rsquo;s value comes from. Open a column in the diagram
-              to see its source.
-            </p>
-          </div>
-
-          <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
-            {[
-              { label: "Tables", value: dataModel.entities.length },
-              { label: "Relations", value: dataModel.relations.length },
-              {
-                label: "Protection",
-                value: `${confirmed}/${dataModel.protection.length}`,
-              },
-              { label: "Status", value: approved ? "Approved" : "In Review" },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                className="min-w-0 rounded-ctl border border-line bg-n-25 px-3 py-2 text-center sm:min-w-[86px]"
-              >
-                <dt className="eyebrow">{stat.label}</dt>
-                <dd className="mt-1 text-[15px] leading-5 font-semibold text-ink tabular-nums">
-                  {stat.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </header>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6">
-          <div className="min-w-0">
-            <h3 className="flex flex-wrap items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
-              Entity Relationship Diagram (ERD)
-              <span className="rounded-full bg-n-100 px-2 py-0.5 text-[12px] font-semibold text-ink-2 tabular-nums">
-                {dataModel.entities.length} tables
-              </span>
-            </h3>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-              Visual schema canvas showing primary/foreign keys and table
-              relationships.
-            </p>
-          </div>
-
-<div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setFullScreen(true)}
-              className="btn btn--secondary btn--sm shrink-0"
-              aria-haspopup="dialog"
-            >
-              <ArrowsPointingOutIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-              Full screen
-            </button>
-
-            <div
-              role="group"
-              aria-label="Column names"
-              className="flex shrink-0 overflow-hidden rounded-ctl border border-line max-sm:w-full"
-            >
-            {[
-              [false, "Business names"],
-              [true, "Technical schema (PK/FK)"],
-            ].map(([value, label]) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setTechnical(value)}
-                aria-pressed={technical === value}
-                className={`px-3 py-2.5 text-[12px] font-medium transition-colors duration-150 max-sm:flex-1 pointer-fine:md:py-1.5 ${
-                  technical === value
-                    ? "bg-primary text-surface"
-                    : "bg-surface text-ink-2 hover:bg-n-50"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="relative border-t border-line">
-          <ERDCanvas
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onLit={setLit}
-            legend
-            className="relative h-[480px] sm:h-[560px] lg:h-[620px]"
-          />
-
-          {selectedEntity && selectedField && (
-            <FieldDetail
-              entity={selectedEntity}
-              field={selectedField}
-              origin={origins[`${selectedEntity.id}.${selectedField.id}`]}
-              onClose={() => setSelected(null)}
-            />
-          )}
-        </div>
-
-        <section aria-label="Tables and relationships" className="border-t border-line bg-n-25 px-5 py-5 sm:px-6">
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="min-w-0">
-              <h3 className="text-[15px] leading-6 font-semibold text-ink">Tables</h3>
-              <ul className="m-0 mt-2 flex list-none flex-col p-0">
-                {dataModel.entities.map((entity) => {
-                  const heldHere = entity.fields.filter(
-                    (field) => origins[`${entity.id}.${field.id}`].kind === "held",
-                  ).length;
-
-                  return (
-                    <li
-                      key={entity.id}
-                      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 last:border-b-0"
-                    >
-                      <span className="min-w-0 flex-[1_1_9rem] text-[13px] leading-5 font-medium text-ink">
-                        {entity.title}
-                      </span>
-                      <span className="text-[12px] leading-4 text-ink-3">
-                        {entity.fields.length} columns
-                      </span>
-                      {heldHere > 0 && (
-                        <span className="tag" data-tone="info">{heldHere} held</span>
-                      )}
-                      {(mappingRequirements[entity.id] ?? []).map((id) => (
-                        <span
-                          key={id}
-                          title="The requirement this table serves"
-                          className="rounded-xs bg-n-100 px-1.5 py-0.5 font-mono text-[11px] leading-4 font-medium text-ink-2"
-                        >
-                          {id}
-                        </span>
-                      ))}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-
-            <div className="min-w-0">
-              <h3 className="text-[15px] leading-6 font-semibold text-ink">Relationships</h3>
-              <ul className="m-0 mt-2 flex list-none flex-col p-0">
-                {dataModel.relations.map((relation) => {
-                  const from = relation.from.split(".")[0];
-                  const to = relation.to.split(".")[0];
-
-                  return (
-                    <li
-                      key={`${relation.from}-${relation.to}`}
-                      onMouseEnter={() => setLit(from)}
-                      onMouseLeave={() => setLit(null)}
-                      className="border-b border-line py-2 last:border-b-0"
-                    >
-                      <p className="flex flex-wrap items-center gap-x-2 text-[13px] leading-5 font-medium text-ink">
-                        {titleOf(from)}
-                        <span aria-hidden="true" className="text-ink-3">→</span>
-                        {titleOf(to)}
-                        <span className="tag">{cardinality[relation.card] ?? relation.card}</span>
-                      </p>
-                      <p className="text-[12px] leading-5 text-ink-3">{relation.label}</p>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <ModelProtection
-          compliance={compliance}
-          held={held}
-          locked={approved}
-          onConfirm={confirmCompliance}
-          onUndoConfirm={undoCompliance}
-          onHold={holdItem}
-          onRelease={releaseItem}
+        <PageHeader
+          eyebrow="Data Design · Phase 3"
+          title="Entity Relationship Diagram (ERD) & Data Model"
+          subtitle="The tables that hold a lead's data, how they link, and where every column's value comes from. Open a column in the diagram to see its source."
+          stats={[
+            { label: "Tables", value: dataModel.entities.length },
+            { label: "Relations", value: dataModel.relations.length },
+          ]}
+          approvalStatus={approved ? "approved" : "in-review"}
+          approvalLabel={approved ? "Approved" : "In Review"}
         />
 
-        <div className="border-t border-line bg-n-25 p-4 sm:p-6">
-          <SignoffGate
-            id="model-signoff"
-            code={modelGate.code}
-            title="Approve the data model"
-            approvedTitle="Data model approved"
-            intro={`The Data Owner and the Technical Owner approve the data structure together. Approving locks the model and opens ${modelGate.unlocks}.`}
-            approvedIntro={`The data model is locked. ${modelGate.unlocks} is next.`}
-            covers={[
-              `${dataModel.entities.length} tables and ${dataModel.relations.length} relationships between them`,
-              heldColumns > 0
-                ? `Where every column's value comes from. ${heldColumns} ${heldColumns === 1 ? "column is" : "columns are"} held, with the reason recorded on Field mapping`
-                : "Where every column's value comes from",
-              `${items.length - heldCount} data-protection items confirmed by Compliance${heldCount > 0 ? `, ${heldCount} held with an owner` : ""}`,
-            ]}
-            checks={[
-              {
-                met: flowApproved,
-                label: flowApproved ? "Data flow approved" : "Data flow is not approved yet",
-              },
-              {
-                met: noSource === 0,
-                label:
-                  noSource === 0
-                    ? "Every column has a source or a recorded reason"
-                    : `${noSource} ${noSource === 1 ? "column has" : "columns have"} no source and no decision`,
-              },
-              {
-                met: protectionDone,
-                label: protectionDone
-                  ? "Compliance has confirmed the protection items"
-                  : "Compliance has not confirmed the protection items yet",
-              },
-            ]}
-            signers={modelGate.signers}
-            signoffs={signoffs}
-            approved={approved}
-            onSign={sign}
-            onRequestChanges={onRequestChanges}
-            requestHint="Not right yet? Ask for changes. AIAE revises the model and both owners approve it again."
-            onContinue={onContinueToDesign}
-            continueLabel={`Continue to ${modelGate.unlocks}`}
-            confirmDescription="You are agreeing that the tables, their relationships and the source of each column are right. After both owners approve, any change needs a new version."
-            confirmNote={`Approving locks the data model and opens ${modelGate.unlocks}.`}
-          />
-        </div>
+        <nav aria-label="Data model view" className="flex flex-wrap gap-1 border-b border-line px-4 sm:px-6">
+          {[
+            { id: "diagram", label: "ER Diagram", icon: MapIcon },
+            { id: "details", label: "Tables & relationships", icon: ListBulletIcon },
+          ].map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={view === id}
+              onClick={() => {
+                setView(id);
+                setSelected(null);
+                setLit(null);
+              }}
+              className={`flex min-h-11 items-center gap-2 border-b-2 px-3 text-[13px] font-medium transition-colors ${
+                view === id ? "border-primary text-primary-ink" : "border-transparent text-ink-2 hover:text-primary-ink"
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        {view === "diagram" ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+              <div className="min-w-0">
+                <h3 className="flex flex-wrap items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
+                  Entity Relationship Diagram (ERD)
+                  <span className="rounded-full bg-n-100 px-2 py-0.5 text-[12px] font-semibold text-ink-2 tabular-nums">
+                    {dataModel.entities.length} tables
+                  </span>
+                </h3>
+                <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+                  Visual schema canvas showing primary/foreign keys and table
+                  relationships.
+                </p>
+              </div>
+
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFullScreen(true)}
+                  className="btn btn--secondary btn--sm shrink-0"
+                  aria-haspopup="dialog"
+                >
+                  <ArrowsPointingOutIcon
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  Full screen
+                </button>
+
+                <div
+                  role="group"
+                  aria-label="Column names"
+                  className="flex min-w-0 overflow-hidden rounded-ctl border border-line max-sm:w-full"
+                >
+                {[
+                  [false, "Business names"],
+                  [true, "Technical schema (PK/FK)"],
+                ].map(([value, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => setTechnical(value)}
+                    aria-pressed={technical === value}
+                    className={`px-3 py-2.5 text-[12px] font-medium transition-colors duration-150 max-sm:flex-1 pointer-fine:md:py-1.5 ${
+                      technical === value
+                        ? "bg-primary text-on-solid"
+                        : "bg-surface text-ink-2 hover:bg-n-50"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="relative border-t border-line">
+              <ERDCanvas
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={nodeTypes}
+                onLit={setLit}
+                legend
+                className="relative h-[440px] min-w-0 overflow-hidden sm:h-[560px] lg:h-[620px]"
+              />
+
+              {selectedEntity && selectedField && (
+                <FieldDetail
+                  entity={selectedEntity}
+                  field={selectedField}
+                  origin={origins[`${selectedEntity.id}.${selectedField.id}`]}
+                  onClose={() => setSelected(null)}
+                />
+              )}
+            </div>
+
+          </>
+        ) : (
+          <section aria-label="Tables and relationships" className="bg-n-25 px-4 py-5 sm:px-6">
+            <div className="mb-4">
+              <h3 className="text-[15px] font-semibold text-ink">Data model overview</h3>
+              <p className="mt-1 text-[13px] leading-5 text-ink-3">Review the tables, their fields and how records are connected.</p>
+            </div>
+            <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+              <section className="card min-w-0 overflow-hidden">
+                <header className="flex items-center justify-between border-b border-line px-4 py-3">
+                  <h4 className="text-[14px] font-semibold text-ink">Tables</h4>
+                  <span className="tag">{dataModel.entities.length} tables</span>
+                </header>
+                <div className="divide-y divide-line">
+                  {dataModel.entities.map((entity) => {
+                    const Icon = TABLE_ICON[entity.icon] ?? Squares2X2Icon;
+                    return (
+                      <details key={entity.id} className="group px-4 py-3">
+                        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 [&::-webkit-details-marker]:hidden">
+                          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700">
+                            <Icon className="h-4 w-4" aria-hidden="true" {...ICON} />
+                          </span>
+                          <span className="min-w-0 flex-1 text-[13px] font-medium text-ink">{entity.title}</span>
+                          <span className="text-[12px] text-ink-3">{entity.fields.length} columns</span>
+                          <span className="text-ink-3 transition-transform group-open:rotate-90" aria-hidden="true">›</span>
+                        </summary>
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {(mappingRequirements[entity.id] ?? []).map((id) => <span key={id} className="tag">{id}</span>)}
+                        </div>
+                        <ul className="mt-2 divide-y divide-line rounded-ctl border border-line">
+                          {entity.fields.map((field) => (
+                            <li key={field.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px]">
+                              <span className="min-w-0 flex-1 wrap-anywhere text-ink">{field.label}</span>
+                              {field.pk && <span className="tag" data-tone="warning">PK</span>}
+                              {field.fk && <span className="tag" data-tone="ai">FK</span>}
+                              <span className="font-mono text-ink-3">{field.type}</span>
+                              {field.pii && <span className="tag">Personal data</span>}
+                              {origins[`${entity.id}.${field.id}`]?.kind === "none" && <span className="tag" data-tone="warning">No source</span>}
+                              {origins[`${entity.id}.${field.id}`]?.kind === "held" && <span className="tag" data-tone="info">Held</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    );
+                  })}
+                </div>
+              </section>
+              <section className="card min-w-0 overflow-hidden">
+                <header className="flex items-center justify-between border-b border-line px-4 py-3">
+                  <h4 className="text-[14px] font-semibold text-ink">Relationships</h4>
+                  <span className="tag">{dataModel.relations.length} relations</span>
+                </header>
+                <ul className="divide-y divide-line">
+                  {dataModel.relations.map((relation) => {
+                    const [from, fromField] = relation.from.split(".");
+                    const [to, toField] = relation.to.split(".");
+                    return (
+                      <li key={`${relation.from}-${relation.to}`} className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
+                          <span>{titleOf(from)}</span>
+                          <ArrowRightIcon className="h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
+                          <span>{titleOf(to)}</span>
+                          <span className="tag" data-tone="info">{cardinality[relation.card] ?? relation.card}</span>
+                        </div>
+                        <p className="mt-1 wrap-anywhere font-mono text-[11px] text-ink-3">{fromField} → {toField}</p>
+                        <p className="mt-1 text-[12px] leading-5 text-ink-2">{relation.label}</p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            </div>
+          </section>
+        )}
+
+        <footer id="model-signoff" aria-label="Data model approval" className="flex flex-col gap-3 border-t border-line bg-n-25 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-ink">{approved ? "Data model approved" : "Review data model"}</p>
+            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">{modelGate.unlocks} is next</p>
+            {!approved && blockers.map((blocker) => (
+              <p key={blocker} className="mt-1 text-[12px] leading-5 text-warning-700">{blocker}</p>
+            ))}
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row lg:shrink-0">
+            {approved ? (
+              <button type="button" onClick={onContinueToDesign} className="btn btn--primary">
+                Continue to {modelGate.unlocks}
+                <ArrowRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={onRequestChanges} className="btn btn--secondary">
+                  <ChatBubbleLeftRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+                  Request changes
+                </button>
+                <button type="button" onClick={approve} disabled={blockers.length > 0 || !modelGate.signers.length} title={blockers[0]} className="btn btn--approve">
+                  Approve
+                </button>
+              </>
+            )}
+          </div>
+        </footer>
       </article>
 
       {fullScreen && (
@@ -933,7 +888,7 @@ export default function ERDiagram({
       <div
         role="group"
         aria-label="Column names"
-        className="flex shrink-0 overflow-hidden rounded-ctl border border-line"
+        className="flex min-w-0 flex-wrap overflow-hidden rounded-ctl border border-line"
       >
         {[
           [false, "Business names"],
@@ -946,7 +901,7 @@ export default function ERDiagram({
             aria-pressed={technical === value}
             className={`px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 ${
               technical === value
-                ? "bg-primary text-surface"
+                ? "bg-primary text-on-solid"
                 : "bg-surface text-ink-2 hover:bg-n-50"
             }`}
           >
@@ -960,20 +915,21 @@ export default function ERDiagram({
       <span className="tag hidden lg:inline-flex">
         {dataModel.relations.length} relations
       </span>
-      <span className="tag hidden lg:inline-flex">
-        <ShieldCheckIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
-        {confirmed}/{dataModel.protection.length} protection
-      </span>
     </header>
 
+    <div className="relative min-h-0 flex-1">
     <ERDCanvas
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
       onLit={setLit}
       legend
-      className="relative min-h-0 flex-1"
+      className="relative h-full min-h-0"
     />
+    {selectedEntity && selectedField && (
+      <FieldDetail entity={selectedEntity} field={selectedField} origin={origins[`${selectedEntity.id}.${selectedField.id}`]} onClose={() => setSelected(null)} />
+    )}
+    </div>
   </div>
 )}
     </div>

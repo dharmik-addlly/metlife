@@ -1,506 +1,463 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
-  ArrowsPointingOutIcon,
-  CheckIcon,
-  ArrowsRightLeftIcon,
-  DocumentTextIcon,
+  ArrowRightIcon,
+  ChatBubbleLeftRightIcon,
+  CheckCircleIcon,
+  CircleStackIcon,
   ExclamationTriangleIcon,
-  ListBulletIcon,
   MapIcon,
-  ShieldCheckIcon,
-  SignalIcon,
-  ArrowLeftIcon,
 } from "@heroicons/react/24/outline";
+import Drawer from "../../../util/Drawer";
 import Loader from "../../../util/Loader";
-import { dataFlow, dataFlowGraph, flowGate } from "../../../data/mockData";
-import { flowProgress, mappingProgress } from "./dataProgress";
-import SignoffGate from "../SignoffGate";
-import { stageIssues, stageState } from "./flowIssues";
+import { applicationFlow, dataFlow, flowGate } from "../../../data/mockData";
+import {
+  flowProgress,
+  mappingProgress,
+  resolveSources,
+  sourcesProgress,
+} from "./dataProgress";
+import PageHeader from "../../Layout/PageHeader";
 
 const ICON = { strokeWidth: 1.75 };
-
-const TONE_ICON = {
-  data: DocumentTextIcon,
-  decision: ArrowsRightLeftIcon,
-  system: SignalIcon,
-  step: null,
-};
-
-const COLUMNS = (stages) =>
-  `var(--lane) repeat(${stages}, 208px)`;
+const NEXT_STAGE = "ER Diagram";
 const tracedSystems = new Set();
 
-/** What a stage's state says on its card in the diagram. */
-const FLAG = {
-  attention: { text: "Needs a decision", tone: "warning" },
-  held: { text: "Part of it is held", tone: "info" },
+const pad = (number) => String(number).padStart(2, "0");
+
+/** Japan uses email only; India keeps the broader channel wording. */
+function localizeStep(step, japan, destination, sources) {
+  let next = { ...step, actions: [...(step.actions ?? [])] };
+
+  if (step.id === "capture") {
+    next.input = `${sources.length ? sources.join(", ") : "No input source selected"}.`;
+  }
+
+  if (japan && step.id === "consent") {
+    next = {
+      ...next,
+      caption: "Confirm email permission",
+      output: "Email permission allowed, or an email contact hold.",
+      actions: next.actions.map((action, index) =>
+        index === 0
+          ? "Check permission before every email."
+          : index === 1
+            ? "Apply opt-in withdrawal and do-not-email instructions."
+            : action,
+      ),
+      branch: { ...next.branch, text: "Missing or withdrawn consent → no email" },
+    };
+  }
+
+  if (japan && step.id === "nurture") {
+    next = {
+      ...next,
+      caption: "Send permitted emails",
+      actions: next.actions.map((action, index) =>
+        index === 0 ? "Select approved email content for the lead’s current journey." : action,
+      ),
+      branch: { ...next.branch, text: "Outside contact window → wait until allowed" },
+    };
+  }
+
+  if (step.id === "handoff") {
+    next.actions[1] = `Pass it to ${destination}.`;
+  }
+
+  if (japan && step.id === "outcome") {
+    next.actions[2] =
+      "For the Japan POC, no automatic outcome sync is assumed; external updates need an explicit return path.";
+  }
+
+  return next;
+}
+
+/** The prototype's connected flow, worded for the active system and its sources. */
+function buildApplicationFlow({ definition, japan, destination, sources }) {
+  let number = 0;
+  const byId = Object.create(null);
+  const order = [];
+
+  const phases = definition.phases.map((phase) => ({
+    ...phase,
+    steps: phase.steps.map((step) => {
+      const localized = definition === applicationFlow
+        ? localizeStep(step, japan, destination, sources)
+        : { ...step, actions: step.actions ?? [] };
+      number += 1;
+      const numbered = { ...localized, number };
+      byId[numbered.id] = numbered;
+      order.push(numbered.id);
+      return numbered;
+    }),
+  }));
+
+  return {
+    ...definition,
+    phases,
+    byId,
+    order,
+    startId: definition.edges?.find(edge => edge.from === "start")?.to ?? order[0],
+    total: number,
+  };
+}
+
+function center(box, side) {
+  const x = (box.left + box.right) / 2;
+  const y = (box.top + box.bottom) / 2;
+  return side === "left" ? { x: box.left, y } : side === "right" ? { x: box.right, y } : side === "top" ? { x, y: box.top } : { x, y: box.bottom };
+}
+
+const line = (points) => points.map((p, i) => `${i ? "L" : "M"} ${p.x} ${p.y}`).join(" ");
+
+const LEGEND_CLASSES = {
+  terminal: "h-[11px] w-4 rounded-full border-blue-500 bg-blue-50",
+  process: "h-[11px] w-4 rounded-xs border-blue-300 bg-surface",
+  decision: "size-[11px] rotate-45 border-success-600 bg-success-50",
+  branch: "h-[11px] w-4 rounded-xs border-warning-600 bg-warning-50",
 };
 
-function FlowCard({ card, flag, register, highlighted }) {
-  const Icon = TONE_ICON[card.tone] ?? null;
-  const shown = flag ? FLAG[flag] : null;
+function StepNode({ step, register, onOpen, isFirst, startLabel, layout }) {
+  const desktop = layout === "desktop";
+  const tablet = layout === "tablet";
+  const decision = step.shape === "decision";
+  const terminal = step.shape === "terminal";
+  const slotClasses = desktop
+    ? "row-span-2 grid-rows-subgrid items-start"
+    : `items-center gap-y-[26px] ${tablet ? "grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-x-[42px]" : "grid-cols-1"}`;
+  const shapeClasses = decision
+    ? `group border-0 bg-transparent ${desktop ? "min-h-28 w-full max-w-[180px] px-[20%]" : "min-h-[116px] w-full max-w-[220px] px-[18%]"} pt-[27px] pb-[18px]`
+    : terminal
+      ? "rounded-full border-success-600 bg-success-50"
+      : "rounded-ctl border-blue-300 bg-surface";
 
   return (
-    <div
-      ref={(node) => register(node, card.id)}
-      className={`rounded-ctl border bg-surface px-2.5 py-2 transition-shadow duration-150 ${
-        highlighted
-          ? "border-blue-500 shadow-md"
-          : shown?.tone === "warning"
-            ? "border-warning-200 shadow-xs"
-            : "border-line shadow-xs"
-      }`}
+    <li
+      ref={el => register(el, `slot:${step.id}`)}
+      className={`relative grid min-w-0 justify-items-center [direction:ltr] ${slotClasses}`}
     >
-      <p className="flex items-center gap-1.5 text-[12px] leading-4 font-semibold text-ink">
-        {Icon && (
-          <span className="grid h-5 w-5 shrink-0 place-items-center rounded-xs bg-n-100 text-ink-2">
-            <Icon className="h-3 w-3" {...ICON} />
+      {isFirst && (
+        <span
+          ref={el => register(el, "start")}
+          className={`z-[2] min-w-20 max-w-full rounded-full border border-blue-500 bg-blue-50 px-3.5 py-1 text-center text-[11px] font-medium text-blue-700 ${desktop ? "absolute -top-12 left-1/2 -translate-x-1/2" : "col-start-1 row-start-1 min-h-8"}`}
+        >
+          {startLabel}
+        </span>
+      )}
+      <div className={`grid w-full min-w-0 place-items-center ${desktop ? "h-full min-h-28" : `col-start-1 ${isFirst ? "row-start-2" : "row-start-1"}`}`}>
+        <button
+          ref={el => register(el, step.id)}
+          type="button"
+          onClick={() => onOpen(step)}
+          aria-label={`Step ${step.number}: ${step.title}. View details.`}
+          className={`relative z-[2] flex w-full cursor-pointer flex-col items-center justify-center gap-1 text-center text-ink [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-focus ${decision ? "" : desktop ? "min-h-20" : "min-h-[84px] max-w-[280px]"} ${decision ? "" : "border px-[9px] pt-[23px] pb-2.5 hover:border-focus hover:shadow-xs"} ${shapeClasses}`}
+        >
+          {decision && (
+            <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 180 112" preserveAspectRatio="none" aria-hidden="true">
+              <polygon points="90,1 179,56 90,111 1,56" vectorEffect="non-scaling-stroke" className="fill-success-50 stroke-success-600 group-hover:stroke-focus" strokeWidth="1.2" />
+            </svg>
+          )}
+          <span className={`absolute text-[10px] font-medium ${decision ? "top-[17px] left-1/2 -translate-x-1/2 text-ink-3" : terminal ? "top-[5px] left-1/2 -translate-x-1/2 text-success-700" : "top-[5px] left-2 text-ink-3"}`}>
+            {pad(step.number)}
           </span>
-        )}
-        <span className="min-w-0 flex-1">{card.title}</span>
-      </p>
-
-      {card.body && (
-        <p className="mt-1 text-[11px] leading-4 text-ink-3">{card.body}</p>
+          <strong className={`relative max-w-full font-semibold leading-[1.4] ${desktop ? "text-xs" : "text-[13px]"}`}>
+            {step.title}
+          </strong>
+          {!decision && step.caption && (
+            <span className={`text-ink-3 leading-[1.4] ${desktop ? "text-[11px]" : "text-xs"}`}>{step.caption}</span>
+          )}
+        </button>
+      </div>
+      {step.branch && (
+        <div
+          ref={el => register(el, `${step.id}-branch`)}
+          className={`relative z-[2] grid w-full place-items-center rounded-ctl border border-warning-600 bg-warning-50 px-[9px] py-[7px] text-center leading-[1.4] text-warning-700 [overflow-wrap:anywhere] ${desktop ? "mt-[26px] min-h-[42px] text-[11px]" : `min-h-11 max-w-[240px] text-xs ${tablet ? `col-start-2 ${isFirst ? "row-start-2" : "row-start-1"}` : `col-start-1 ${isFirst ? "row-start-3" : "row-start-2"}`}`}`}
+        >
+          {step.branch.text}
+        </div>
       )}
-
-      {card.req?.length > 0 && (
-        <ul className="m-0 mt-1.5 flex list-none flex-wrap gap-1 p-0">
-          {card.req.map((req) => (
-            <li
-              key={req}
-              className="rounded-xs border border-ai-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-blue-700"
-            >
-              {req}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {shown && (
-        <p className="mt-1.5">
-          <span className="tag" data-tone={shown.tone}>
-            {shown.text}
-          </span>
-        </p>
-      )}
-    </div>
+    </li>
   );
 }
 
-function FlowConnector({ from, to, bend, arrow, hot }) {
-  if (!from || !to) return null;
-
-  const head = to.x > from.x ? 1 : -1;
-  const size = hot ? 6 : 4.5;
-
-  return (
-    <g>
-      <path
-        d={`M ${from.x} ${from.y} H ${bend} V ${to.y} H ${to.x}`}
-        fill="none"
-        stroke="var(--text-3)"
-        strokeWidth={hot ? 2.5 : 1.5}
-        strokeDasharray="0.1 4"
-        strokeLinecap="round"
-        style={{ transition: "stroke-width 150ms" }}
-      />
-
-      {arrow && (
-        <path
-          d={`M ${to.x - head * size} ${to.y - size * 0.8} L ${to.x} ${to.y} L ${
-            to.x - head * size
-          } ${to.y + size * 0.8}`}
-          fill="none"
-          stroke="var(--text-3)"
-          strokeWidth={hot ? 2.5 : 1.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          style={{ transition: "stroke-width 150ms" }}
-        />
-      )}
-    </g>
-  );
-}
-
-function FlowLabel({ from, to, bend, label }) {
-  if (!label || !from || !to) return null;
-
-  const top = Math.min(from.y, to.y) - 13;
-  const width = label.length * 5.4 + 14;
-
-  return (
-    <g>
-      <rect
-        x={bend - width / 2}
-        y={top}
-        width={width}
-        height="18"
-        rx="9"
-        fill="var(--bg-surface)"
-        stroke="var(--border)"
-      />
-      <text
-        x={bend}
-        y={top + 12.5}
-        textAnchor="middle"
-        fontSize="10.5"
-        fill="var(--text-2)"
-      >
-        {label}
-      </text>
-    </g>
-  );
-}
-
-function Pipeline({ bare = false, flags = {} }) {
-  const { cards, edges } = dataFlowGraph;
-  const scroller = useRef(null);
-  const board = useRef(null);
-  const cardNodes = useRef(new Map());
-  const [wires, setWires] = useState([]);
-  const [open, setOpen] = useState(null);
-  const [hovered, setHovered] = useState(null);
-  const [atEnd, setAtEnd] = useState(false);
-
+function ApplicationFlow({ flow, selectedSources, onOpenStep }) {
+  const root = useRef(null);
+  const viewport = useRef(null);
+  const [layout, setLayout] = useState("mobile");
+  const nodes = useRef(new Map());
+  const [edges, setEdges] = useState([]);
+  const marker = useId().replace(/:/g, "");
   const register = useCallback((node, id) => {
-    if (node) cardNodes.current.set(id, node);
-    else cardNodes.current.delete(id);
+    if (node) nodes.current.set(id, node); else nodes.current.delete(id);
   }, []);
-
-
+  const columns = Math.max(1, ...flow.phases.map(p => p.steps.length));
+  // Use available diagram width, not the device viewport: sidebars can change it.
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return undefined;
+    const update = () => {
+      const width = el.clientWidth;
+      setLayout(width >= Math.max(760, columns * 185 + 48) ? "desktop" : width >= 500 ? "tablet" : "mobile");
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [columns]);
   const measure = useCallback(() => {
-    const frame = board.current?.getBoundingClientRect();
+    const frame = root.current?.getBoundingClientRect();
     if (!frame) return;
-
-    const track = scroller.current;
-    if (track) {
-      setAtEnd(track.scrollLeft + track.clientWidth >= track.scrollWidth - 2);
-    }
-
-    setWires(
-      edges
-        .map((edge) => {
-          const from = cardNodes.current.get(edge.from);
-          const to = cardNodes.current.get(edge.to);
-          if (!from || !to) return null;
-
-          const a = from.getBoundingClientRect();
-          const b = to.getBoundingClientRect();
-
-          const exit = a.right - frame.left;
-          const across = b.left - frame.left > exit;
-
-          const bend = across ? (exit + b.left - frame.left) / 2 : exit + 20;
-
-          return {
-            ...edge,
-            fromId: edge.from,
-            toId: edge.to,
-            control: edge.kind === "control",
-            from: { x: exit, y: a.top + a.height / 2 - frame.top },
-            to: {
-              x: across ? b.left - frame.left : b.right - frame.left,
-              y: b.top + b.height / 2 - frame.top,
-            },
-            bend,
-          };
-        })
-        .filter(Boolean),
-    );
-  }, [edges]);
-
+    const box = id => {
+      const r = nodes.current.get(id)?.getBoundingClientRect();
+      return r && { left: r.left-frame.left, right: r.right-frame.left, top: r.top-frame.top, bottom: r.bottom-frame.top };
+    };
+    const phaseByStep = new Map();
+    flow.phases.forEach((p, i) => p.steps.forEach(s => { phaseByStep.set(s.id, i); phaseByStep.set(`${s.id}-branch`, i); }));
+    const result = [];
+    const add = (edge, points, at) => result.push({...edge, d: line(points), at: at || {x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2}});
+    const connections = flow.edges ?? [
+      ...(flow.order.length ? [{from:"start", to:flow.order[0]}] : []),
+      ...flow.order.flatMap((id,i) => {
+        const step = flow.byId[id]; const next = flow.order[i+1];
+        return [...(next ? [{from:id,to:next,label:step.shape === "decision" ? "Yes" : undefined}] : []),
+          ...(step.branch ? [{from:id,to:`${id}-branch`,kind:"alternative",label:step.shape === "decision" ? "No" : undefined}, ...(step.branch.backTo ? [{from:`${id}-branch`,to:step.branch.backTo,kind:"loop"}] : [])] : [])];
+      })
+    ];
+    const lanes = new Map();
+    const crossLanes = {left:0,right:0};
+    connections.forEach((edge, index) => {
+      const a = box(edge.from), b = box(edge.to); if (!a || !b) return;
+      const pa = phaseByStep.get(edge.from), pb = phaseByStep.get(edge.to);
+      const ac = center(a,"bottom"), bc = center(b,"top");
+      const e = {...edge,id:edge.id ?? `${edge.from}-${edge.to}-${index}`};
+      if (layout !== "desktop") {
+        const phaseA = box(`phase:${pa}`);
+        const midpoint = (p, q) => ({x:(p.x+q.x)/2,y:(p.y+q.y)/2});
+        const down = (p, q) => {
+          const y = (p.y+q.y)/2;
+          add(e,[p,{x:p.x,y},{x:q.x,y},q],{x:(p.x+q.x)/2,y});
+        };
+        if (edge.from === "start") {
+          down(ac,bc);
+        } else if (edge.kind === "alternative" && pa === pb) {
+          if (layout === "tablet") {
+            const p = center(a,"right"), q = center(b,"left"), x = (p.x+q.x)/2;
+            add(e,[p,{x,y:p.y},{x,y:q.y},q],midpoint(p,q));
+          } else down(ac,bc);
+        } else if (edge.kind === "loop") {
+          // Return paths use the right-hand gutter; never run through a node.
+          const key = `compact:${pa}`;
+          const n = lanes.get(key) || 0; lanes.set(key,n+1);
+          const p = center(a,"right");
+          const x = pa === pb && phaseA ? phaseA.right-9-(n%3)*5 : frame.width-4-(n%3)*3;
+          if (layout === "tablet") {
+            const q = center(b,"top"), y = q.y-13;
+            add(e,[p,{x,y:p.y},{x,y},{x:q.x,y},q],{x,y:(p.y+y)/2});
+          } else {
+            const q = center(b,"right");
+            add(e,[p,{x,y:p.y},{x,y:q.y},q],{x,y:(p.y+q.y)/2});
+          }
+        } else if (pa === pb && b.top > a.bottom && (layout === "tablet" || !box(`${edge.from}-branch`))) {
+          down(ac,bc);
+        } else {
+          // Bypass exception cards and phase headings using a separate left lane.
+          const p = center(a,"left"), q = center(b,"top");
+          const x = pa === pb && phaseA ? phaseA.left+10 : 5;
+          const y = q.y-15;
+          add(e,[p,{x,y:p.y},{x,y},{x:q.x,y},q],{x:Math.max(18,x),y:p.y+20});
+        }
+      } else if (edge.from === "start" || (edge.kind === "alternative" && pa === pb && Math.abs(ac.x-bc.x)<5)) {
+        const mid = (ac.y+bc.y)/2; add(e,[ac,{x:ac.x,y:mid},{x:bc.x,y:mid},bc],{x:ac.x,y:mid});
+      } else if (edge.kind === "loop" && pa === pb) {
+        const phase = box(`phase:${pa}`); if (!phase) return;
+        const slot = box(`slot:${edge.to}`);
+        const n = lanes.get(pa) || 0; lanes.set(pa,n+1);
+        const y = phase.bottom - 12 - n*14;
+        const side = bc.x <= ac.x ? "left" : "right";
+        const end = center(b,side);
+        const x = side === "left" ? (slot?.left ?? b.left)-12 : (slot?.right ?? b.right)+12;
+        add(e,[ac,{x:ac.x,y},{x,y},{x,y:end.y},end]);
+      } else if (pa !== pb || edge.kind === "loop") {
+        const direction = flow.phases[pa]?.direction ?? (pa % 2 === 0 ? "ltr" : "rtl");
+        const side = direction === "rtl" ? "left" : "right";
+        const aPoint = center(a,side), bPoint = center(b,side);
+        const lane = crossLanes[side]++;
+        const x = side === "right" ? frame.width-10-lane%3*6 : 10+lane%3*6;
+        // Standard cross-phase links leave the end of one row and enter the next.
+        add(e,[aPoint,{x,y:aPoint.y},{x,y:bPoint.y},bPoint],{x,y:(aPoint.y+bPoint.y)/2});
+      } else {
+        const right = bc.x > ac.x; const p = center(a,right?"right":"left"), q = center(b,right?"left":"right");
+        const x = (p.x+q.x)/2;
+        add(e,[p,{x,y:p.y},{x,y:q.y},q],{x,y:(p.y+q.y)/2});
+      }
+    });
+    setEdges(result);
+  }, [flow, layout]);
   useLayoutEffect(() => {
     measure();
-  }, [measure]);
-
-  useEffect(() => {
-    const node = board.current;
-    if (!node) return undefined;
-
     const observer = new ResizeObserver(measure);
-    observer.observe(node);
-
-    const scrollerNode = scroller.current;
-    scrollerNode?.addEventListener("scroll", measure, { passive: true });
-
-    return () => {
-      observer.disconnect();
-      scrollerNode?.removeEventListener("scroll", measure);
-    };
+    if (root.current) observer.observe(root.current);
+    nodes.current.forEach(el => observer.observe(el));
+    let alive = true;
+    document.fonts?.ready.then(() => { if (alive) measure(); });
+    return () => { alive = false; observer.disconnect(); };
   }, [measure]);
-
-  const reading = hovered ?? open;
-
-  const touches = useCallback(
-    (a, b) =>
-      (a === reading && b !== reading) || (b === reading && a !== reading),
-    [reading],
-  );
-
-  const inPath = useCallback(
-    (id) => reading !== null && edges.some((edge) => touches(edge.from, id)),
-    [edges, reading, touches],
-  );
-
   return (
-    <div
-      className={`${bare ? "my-auto" : "border-t border-line"} px-5 py-4 sm:px-6`}
-    >
-      <div
-        ref={scroller}
-        className={`overflow-x-auto pb-2 ${
-          atEnd
-            ? ""
-            : "[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)]"
-        }`}
-      >
-        <div
-          ref={board}
-          className="relative w-max min-w-full [--lane:96px] sm:[--lane:132px]"
-        >
-          <div
-            className="grid gap-6"
-            style={{ gridTemplateColumns: COLUMNS(dataFlow.stages.length) }}
-          >
-            <p className="eyebrow sticky left-0 z-30 self-end bg-surface pb-2 pl-1">
-              Lane
-            </p>
-            {dataFlow.stages.map((stage, index) => (
-              <p key={stage.id} className="flex items-center gap-1.5 pb-2">
-                <span
-                  aria-hidden="true"
-                  className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-[10px] font-bold text-white"
-                >
-                  {index + 1}
-                </span>
-                <span className="text-[12px] font-semibold text-ink">
-                  {stage.label}
-                </span>
-              </p>
-            ))}
+    <div className="min-w-0 max-w-full bg-surface px-2.5 py-5 [overflow-wrap:anywhere] @min-[661px]:px-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="eyebrow">{flow.eyebrow}</p>
+            <h3 className="mt-1 text-[18px] leading-6 font-semibold tracking-[-0.02em] text-ink">
+              {flow.title}
+            </h3>
+            <p className="mt-1 text-[12px] leading-5 text-ink-2">{flow.intro}</p>
           </div>
+          <span className="tag shrink-0">
+            <MapIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
+            Proposed flow
+          </span>
+        </div>
 
-          <div className="pointer-events-none absolute inset-0 z-0">
-            <svg className="h-full w-full" aria-hidden="true">
-              {wires.map((wire) => (
-                <FlowConnector
-                  key={`${wire.from.id}-${wire.to.id}`}
-                  {...wire}
-                  hot={touches(wire.fromId, wire.toId)}
-                  arrow={wire.control}
-                />
-              ))}
-            </svg>
-          </div>
+        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Flowchart symbols">
+          {flow.legend.map((item) => (
+            <span key={item.id} className="inline-flex items-center gap-1.5 text-[11px] leading-4 text-ink-2">
+              <i
+                aria-hidden="true"
+                className={`block shrink-0 border ${LEGEND_CLASSES[item.id] ?? LEGEND_CLASSES.process}`}
+              />
+              {item.label}
+            </span>
+          ))}
+        </div>
 
-          <div className="pointer-events-none absolute inset-0 z-20">
-            <svg className="h-full w-full" aria-hidden="true">
-              {wires.map((wire) => (
-                <FlowLabel key={`${wire.from.id}-${wire.to.id}`} {...wire} />
-              ))}
-            </svg>
-          </div>
-
-          <div className="relative z-10 grid gap-2">
-            {dataFlow.lanes.map((lane) => (
-              <div
-                key={lane.id}
-                className="grid items-start gap-6"
-                style={{ gridTemplateColumns: COLUMNS(dataFlow.stages.length) }}
-              >
-                <p className="sticky left-0 z-30 rounded-ctl bg-n-100 px-3 py-2 text-[12px] leading-4 font-semibold text-ink-2">
-                  {lane.label}
-                </p>
-
-                {dataFlow.stages.map((stage) => {
-                  const here = cards.filter(
-                    (card) => card.stage === stage.id && card.lane === lane.id,
-                  );
-
-                  return (
-                    <div
-                      key={stage.id}
-                      className={`min-h-[88px] rounded-ctl border border-dashed p-1.5 ${
-                        here.length ? "border-transparent" : "border-line/70"
-                      }`}
-                    >
-                      <div className="flex flex-col gap-2">
-                        {here.map((card) => (
-                          <button
-                            key={card.id}
-                            type="button"
-                            onClick={() =>
-                              setOpen(open === card.id ? null : card.id)
-                            }
-                            aria-pressed={open === card.id}
-                            onMouseEnter={() => setHovered(card.id)}
-                            onMouseLeave={() => setHovered(null)}
-                            onFocus={() => setHovered(card.id)}
-                            onBlur={() => setHovered(null)}
-                            className="block w-full cursor-pointer text-left"
-                          >
-                            <FlowCard
-                              card={card}
-                              flag={card.lane === "sys" ? flags[card.stage] : null}
-                              register={register}
-                              dimmed={Boolean(reading) && !inPath(card.id)}
-                              highlighted={
-                                open === card.id || inPath(card.id)
-                              }
-                            />
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
+        {selectedSources.length > 0 && (
+          <div className="mb-6 flex items-start gap-3 rounded-ctl border border-blue-100 bg-blue-50 px-3.5 py-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl border border-blue-100 bg-surface text-blue-600">
+              <CircleStackIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+            </span>
+            <div className="min-w-0">
+              <h4 className="text-[12px] leading-5 font-semibold text-ink">
+                Selected lead sources <span className="text-blue-700">{pad(selectedSources.length)}</span>
+              </h4>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {selectedSources.map((source) => (
+                  <span key={source.id} className="min-w-0 max-w-full [overflow-wrap:anywhere] rounded-sm border border-blue-100 bg-surface px-1.5 py-0.5 text-[10px] leading-4 text-ink-2">
+                    {source.name}
+                  </span>
+                ))}
               </div>
-            ))}
+            </div>
           </div>
+        )}
+
+
+      <div ref={viewport} className="w-full min-w-0 max-w-full overflow-x-hidden pb-[5px]" role="region" aria-label="Application flow diagram">
+        <div ref={root} className={`relative isolate flex w-full min-w-0 max-w-full flex-col ${layout === "desktop" ? "gap-6 px-6" : "gap-[26px] px-2.5 @min-[361px]:px-3.5"}`} data-layout={layout}>
+          <svg className="pointer-events-none absolute inset-0 z-[1] size-full overflow-visible" aria-hidden="true">
+            <defs>{["main","alternative","loop"].map(kind => <marker key={kind} id={`${marker}-${kind}`} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path className={kind === "main" ? "fill-blue-600" : "fill-warning-600"} d="M0 0 L6 3 L0 6 Z" /></marker>)}</defs>
+            {edges.map(wire => { const kind = wire.kind || "main"; const width = Math.max(26,wire.label?.length*6+12 || 0); return <g key={wire.id} className={kind === "main" ? "text-blue-600" : "text-warning-600"}>
+              <path fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={kind === "loop" ? "4 3" : undefined} d={wire.d} markerEnd={`url(#${marker}-${kind})`} />
+              {wire.label && <g><rect className={kind === "alternative" ? "fill-warning-50 stroke-warning-200" : "fill-surface stroke-line"} x={wire.at.x-width/2} y={wire.at.y-9} width={width} height="18" rx="9"/><text className={`text-[10px] ${kind === "alternative" ? "fill-warning-700" : "fill-ink-2"}`} x={wire.at.x} y={wire.at.y+3.5} textAnchor="middle">{wire.label}</text></g>}
+            </g>; })}
+          </svg>
+          {flow.phases.map((phase,i) => {
+            const reverse = phase.direction ? phase.direction === "rtl" : i%2===1;
+            const first = phase.steps.some(s => s.id === flow.startId);
+            const loops = flow.edges ? flow.edges.filter(e=>e.kind === "loop" && phase.steps.some(s=>`${s.id}-branch`===e.from)).length : phase.steps.filter(s=>s.branch?.backTo).length;
+            return <section key={phase.id} ref={el=>register(el,`phase:${i}`)} className={`min-w-0 rounded-card border border-line bg-canvas pt-4 pb-6 ${layout === "desktop" ? "px-3" : layout === "tablet" ? "px-[30px]" : "px-6 @min-[361px]:px-[27px]"}`} aria-label={phase.title} style={{paddingBottom:layout === "desktop" ? 24+loops*14 : undefined}}>
+              <header className={`relative flex items-start gap-2.5 ${layout === "desktop" ? "mb-[18px]" : "mb-[22px]"} ${layout === "mobile" ? "-mx-2.5" : ""}`}>
+                <span className="grid h-[27px] min-w-[27px] shrink-0 place-items-center rounded-ctl bg-blue-50 text-[11px] font-semibold text-blue-700">{pad(i+1)}</span>
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <h4 className="m-0 text-[13px] font-semibold text-ink">{phase.title}</h4>
+                  <p className="mt-[3px] text-xs leading-normal text-ink-2">{phase.summary}</p>
+                </div>
+              </header>
+              <ol className={`m-0 grid list-none items-start p-0 ${layout === "desktop" ? `grid-rows-[auto_auto] gap-x-[38px] gap-y-0 ${first ? "pt-[52px]" : ""}` : "grid-cols-1 gap-y-[34px]"}`} style={{gridTemplateColumns:layout === "desktop" ? `repeat(${Math.max(1,phase.steps.length)}, minmax(0,1fr))` : undefined,direction:layout === "desktop" && reverse ? "rtl" : "ltr"}}>
+                {phase.steps.map(step=><StepNode key={step.id} step={step} register={register} onOpen={onOpenStep} isFirst={step.id===flow.startId} startLabel={flow.start} layout={layout}/>)}
+              </ol>
+            </section>;
+          })}
         </div>
       </div>
+          <div
+            className="mt-5 flex items-start gap-3 rounded-card border border-success-200 bg-success-50 px-4 py-3.5"
+          >
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl border border-success-200 bg-surface text-success-700">
+              <CheckCircleIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
+            </span>
+            <div>
+              <p className="text-[9px] font-semibold tracking-[0.08em] text-success-700 uppercase">
+                {flow.end.eyebrow}
+              </p>
+              <h4 className="mt-0.5 text-[13px] leading-5 font-semibold text-ink">{flow.end.title}</h4>
+              <p className="mt-0.5 text-[11px] leading-4 text-ink-2">{flow.end.body}</p>
+            </div>
+          </div>
+
     </div>
   );
 }
 
-/** One field a stage reads or writes, marked when the mapping holds or has not settled it. */
-function FieldChip({ field, tone, issue }) {
-  const base = "rounded-xs border px-1.5 py-0.5 font-mono text-[12px] leading-4";
-
-  if (issue?.kind === "held") {
-    return (
-      <span
-        title={issue.text}
-        className={`${base} border-line bg-n-50 text-ink-3 line-through`}
-      >
-        {field}
-      </span>
-    );
-  }
-
-  if (issue) {
-    return (
-      <span
-        title={issue.text}
-        className={`${base} border-warning-200 bg-warning-50 text-warning-700`}
-      >
-        {field}
-      </span>
-    );
-  }
-
-  return <span className={`${base} ${tone}`}>{field}</span>;
-}
-
-/** One stage: what it does, what it reads and writes, who owns it, and what happens when it fails. */
-function StageContract({ stage, number, issues }) {
-  const state = stageState(issues);
-  const issueOf = (ref) => issues.find((issue) => issue.ref === ref);
-
+function StepDetail({ step, total, onClose }) {
   return (
-    <article
-      id={`stage-${stage.id}`}
-      className="card card--flush flex scroll-mt-28 flex-col px-4 py-4"
+    <Drawer
+      title={step.title}
+      description={`Step ${step.number} of ${total} · Application flow`}
+      width={520}
+      onClose={onClose}
     >
-      <header className="flex flex-wrap items-center gap-2">
-        <span
-          aria-hidden="true"
-          className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-bold text-on-solid"
-        >
-          {number}
-        </span>
-        <h4 className="min-w-0 flex-1 text-[15px] leading-6 font-semibold text-ink">
-          {stage.label}
-        </h4>
-        {state === "attention" && (
-          <span className="tag shrink-0" data-tone="warning">Needs a decision</span>
-        )}
-        {state === "held" && (
-          <span className="tag shrink-0" data-tone="info">Part of it is held</span>
-        )}
-      </header>
-
-      <p className="mt-2 text-[13px] leading-5 text-ink-2">{stage.does}</p>
-
-      <dl className="m-0 mt-3 flex flex-col gap-2.5">
-        {[
-          ["Reads", stage.reads, "text-blue-800 bg-blue-50 border-blue-100"],
-          ["Writes", stage.writes, "text-success-700 bg-success-50 border-success-200"],
-        ].map(([label, refs, tone]) => (
-          <div key={label}>
-            <dt className="eyebrow">{label}</dt>
-            <dd className="m-0 mt-1 flex flex-wrap gap-1">
-              {refs.map((ref) => (
-                <FieldChip key={ref} field={ref} tone={tone} issue={issueOf(ref)} />
+      <dl className="m-0 flex flex-col gap-5">
+        <div>
+          <dt className="eyebrow">Who acts</dt>
+          <dd className="m-0 mt-1 text-[13px] leading-5 text-ink">{step.actor}</dd>
+        </div>
+        <div>
+          <dt className="eyebrow">Inputs</dt>
+          <dd className="m-0 mt-1 text-[13px] leading-5 text-ink-2">{step.input}</dd>
+        </div>
+        <div>
+          <dt className="eyebrow">What happens</dt>
+          <dd className="m-0 mt-1">
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {step.actions.map((action) => (
+                <li key={action} className="flex gap-2 text-[13px] leading-5 text-ink-2">
+                  <CheckCircleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ai-600" aria-hidden="true" {...ICON} />
+                  <span>{action}</span>
+                </li>
               ))}
-            </dd>
-          </div>
-        ))}
+            </ul>
+          </dd>
+        </div>
+        <div>
+          <dt className="eyebrow">Output</dt>
+          <dd className="m-0 mt-1 text-[13px] leading-5 text-ink-2">{step.output}</dd>
+        </div>
       </dl>
 
-      {issues.length > 0 && (
-        <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0">
-          {issues.map((issue) => (
-            <li
-              key={issue.ref}
-              className={`flex items-start gap-1.5 rounded-ctl border px-2.5 py-2 text-[12px] leading-[18px] ${
-                issue.kind === "held"
-                  ? "border-line bg-n-25 text-ink-2"
-                  : "border-warning-200 bg-warning-50 text-warning-700"
-              }`}
-            >
-              <ExclamationTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
-              <span>{issue.text}</span>
-            </li>
-          ))}
-        </ul>
+      {step.branch && (
+        <div className="mt-5 flex items-start gap-2 rounded-ctl border border-warning-200 bg-warning-50 px-3 py-2.5 text-[12px] leading-5 text-warning-700">
+          <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+          <span>{step.branch.text}</span>
+        </div>
       )}
-
-      {stage.rules?.length > 0 && (
-        <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0">
-          {stage.rules.map((rule) => (
-            <li key={rule} className="flex items-start gap-1.5 text-[12px] leading-5 text-ink-2">
-              <ShieldCheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
-              <span>{rule}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <dl className="m-0 mt-4 grid gap-2 border-t border-line pt-3 text-[12px] leading-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3 [&>dd]:m-0">
-        <dt className="eyebrow self-start pt-0.5">Owner</dt>
-        <dd className="text-ink">{stage.owner}</dd>
-        <dt className="eyebrow self-start pt-0.5">If it fails</dt>
-        <dd className="text-ink-2">{stage.ifFails}</dd>
-      </dl>
-    </article>
+    </Drawer>
   );
 }
 
-export default function DataFlow({
-  system,
-  onRequestChanges,
-  onContinueToModel,
-}) {
+export default function DataFlow({ system, onRequestChanges, onContinueToModel, flowDefinition = applicationFlow }) {
   const location = useLocation();
-  const navigate = useNavigate();
 
   const flowState = flowProgress.use(system.id);
   const mappingState = mappingProgress.use(system.id);
-  const approved = Boolean(flowState.approved);
-  const signoffs = flowState.signoffs ?? {};
-  const decisions = mappingState.decisions ?? {};
-  const resolved = mappingState.resolved ?? [];
+  const sourceState = sourcesProgress.use(system.id);
 
+  const approved = Boolean(flowState.approved);
+  const mappingApproved = Boolean(mappingState.approved);
   const [tracing, setTracing] = useState(
-    () =>
-      location.state?.startFlow === true && !tracedSystems.has(system.id),
+    () => location.state?.startFlow === true && !tracedSystems.has(system.id),
   );
   const [step, setStep] = useState(0);
-  const [fullScreen, setFullScreen] = useState(false);
-  const [tab, setTab] = useState("diagram");
+  const [activeStep, setActiveStep] = useState(null);
 
   useEffect(() => {
     if (!tracing) return undefined;
@@ -521,48 +478,55 @@ export default function DataFlow({
     };
   }, [tracing, system.id]);
 
-  useEffect(() => {
-    if (!fullScreen) return undefined;
-    const escape = (event) => event.key === "Escape" && setFullScreen(false);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", escape);
-    };
-  }, [fullScreen]);
+  const sources = useMemo(() => resolveSources(sourceState), [sourceState]);
+  const selectedIds = useMemo(() => sourceState.selected ?? sources.map((source) => source.id), [sourceState.selected, sources]);
+  const selectedSources = useMemo(() => sources.filter(
+    (source) => source.direction === "in" && selectedIds.includes(source.id),
+  ), [sources, selectedIds]);
+  const destination =
+    sources.find((source) => source.direction === "out" && selectedIds.includes(source.id)) ??
+    sources.find((source) => source.direction === "out");
+  const destinationLabel = destination
+    ? `${destination.name} (${destination.system})`
+    : "the advisor destination";
 
-  /* Each stage, checked against what Field mapping decided. */
-  const stages = dataFlow.stages.map((stage) => {
-    const issues = stageIssues(stage, decisions, resolved);
-    return { stage, issues, state: stageState(issues) };
-  });
-  const flags = Object.fromEntries(
-    stages.filter((entry) => entry.state !== "ready").map((entry) => [entry.stage.id, entry.state]),
+  useEffect(() => setActiveStep(null), [system.id, flowDefinition]);
+
+  const flow = useMemo(
+    () =>
+      buildApplicationFlow({
+        definition: flowDefinition,
+        japan: system.marketCode === "JP",
+        destination: destinationLabel,
+        sources: selectedSources.map((source) => source.name),
+      }),
+    [flowDefinition, system.marketCode, destinationLabel, selectedSources],
   );
-  const attention = stages.filter((entry) => entry.state === "attention");
-  const held = stages.filter((entry) => entry.state === "held");
-  const mappingApproved = Boolean(mappingState.approved);
 
-  /** One owner approves. When every owner has, the flow is approved and locked. */
+  const blockers = [
+    mappingApproved ? null : "Approve Field mapping before approving the data flow",
+  ].filter(Boolean);
+
   const sign = useCallback(
-    (roleId) =>
+    (roleId) => {
+      if (blockers.length > 0) return;
+
       flowProgress.write(system.id, (current) => {
         if (current.signoffs?.[roleId]) return current;
 
-        const next = {
+        const signoffs = {
           ...(current.signoffs ?? {}),
           [roleId]: { at: new Date().toISOString() },
         };
 
         return {
           ...current,
-          signoffs: next,
-          approved: flowGate.signers.every((signer) => next[signer.id]),
+          signoffs,
+          approved: flowGate.signers.every((signer) => signoffs[signer.id]),
         };
-      }),
-    [system.id],
+      });
+    },
+    [blockers.length, system.id],
   );
 
   if (tracing) {
@@ -582,230 +546,69 @@ export default function DataFlow({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
-      <article className="card overflow-hidden px-0 py-0">
-        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+    <div className="@container mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
+      <article className="card max-w-full min-w-0 overflow-hidden px-0 py-0">
+        <PageHeader
+          eyebrow="Data Design · Phase 3"
+          title="Data flow"
+          subtitle="The complete user and data journey, from login to the final outcome and sign-out."
+          approvalStatus={approved ? "approved" : "in-review"}
+          approvalLabel={approved ? "Approved" : "In review"}
+        />
+
+        <ApplicationFlow
+          flow={flow}
+          selectedSources={selectedSources}
+          onOpenStep={setActiveStep}
+        />
+
+        <footer
+          id="flow-signoff"
+          aria-label="Data flow approval"
+          className="flex flex-col gap-3 border-t border-line bg-n-25 px-3.5 py-4 [overflow-wrap:anywhere] @min-[661px]:px-6 @min-[661px]:flex-row @min-[661px]:items-center @min-[661px]:justify-between"
+        >
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-              AIAE Data Design · Phase 3
+            <p className="text-[13px] leading-5 font-semibold text-ink">
+              {approved ? "Data flow approved" : "Review data flow"}
             </p>
-            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              End-to-End Data Flow
-            </h2>
-            <p className="mt-1.5 max-w-[620px] text-[13px] leading-5 text-ink-2">
-              How a lead&rsquo;s data moves from capture to sales handoff: what each
-              stage reads, what it writes, who owns it and what happens when it
-              fails. It is built from the approved field mapping.
-            </p>
+            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">{NEXT_STAGE} is next</p>
+            {!approved && blockers.length > 0 && (
+              <p className="mt-1 max-w-[560px] text-[12px] leading-5 text-warning-700">
+                {blockers[0]}
+              </p>
+            )}
           </div>
 
-          <dl className="grid shrink-0 grid-cols-3 gap-2">
-            {[
-              { label: "Stages", value: dataFlow.stages.length },
-              { label: "Need a decision", value: attention.length },
-              { label: "Status", value: approved ? "Approved" : "In review" },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:min-w-[86px] sm:px-3"
-              >
-                <dt className="eyebrow">{stat.label}</dt>
-                <dd className="mt-1 text-[15px] leading-5 font-semibold text-ink tabular-nums">
-                  {stat.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </header>
-
-        {attention.length > 0 ? (
-          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-warning-200 bg-warning-50 px-5 py-3 sm:px-6">
-            <ExclamationTriangleIcon className="h-4 w-4 shrink-0 text-warning-600" aria-hidden="true" {...ICON} />
-            <p className="min-w-0 flex-[1_1_20rem] text-[13px] leading-5 text-warning-700">
-              <span className="font-semibold">
-                {attention.length} {attention.length === 1 ? "stage depends" : "stages depend"} on mapping decisions that are not made yet:
-              </span>{" "}
-              {attention.map((entry) => entry.stage.label).join(", ")}.
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate(`/systems/${system.id}/data/mapping`)}
-              className="btn btn--secondary btn--sm shrink-0"
-            >
-              Open Field mapping
-            </button>
-          </div>
-        ) : held.length > 0 ? (
-          <div role="status" className="flex items-start gap-3 border-b border-line bg-n-25 px-5 py-3 sm:px-6">
-            <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
-            <p className="text-[13px] leading-5 text-ink-2">
-              <span className="font-semibold text-ink">
-                {held.length}{" "}
-                {held.length === 1 ? "stage holds part of its data." : "stages hold part of their data."}
-              </span>{" "}
-              Field mapping left a field out or found no source for it, and the reason
-              is recorded: {held.map((entry) => entry.stage.label).join(", ")}. Those
-              fields are crossed out below.
-            </p>
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-6">
-          <div
-            role="tablist"
-            aria-label="Data flow view"
-            className="inline-flex gap-1 rounded-ctl border border-line-strong bg-n-25 p-1"
-          >
-            {[
-              ["diagram", "Diagram", MapIcon, 0],
-              ["stages", "Stage contracts", ListBulletIcon, attention.length],
-            ].map(([id, label, Icon, count]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                onClick={() => setTab(id)}
-                className={`inline-flex items-center gap-1.5 rounded-sm border border-transparent px-3 py-1.5 text-[13px] leading-5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600 ${
-                  tab === id
-                    ? "accent-chip font-semibold"
-                    : "font-medium text-ink-2 hover:border-line hover:bg-surface hover:text-ink"
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-                {label}
-                {count > 0 && (
-                  <span className="rounded-full bg-warning-50 px-1.5 text-[11px] leading-4 font-semibold text-warning-700 tabular-nums">
-                    {count}
-                  </span>
-                )}
+          <div className="flex w-full min-w-0 flex-col flex-wrap gap-2 @min-[661px]:w-auto @min-[661px]:flex-row [&_.btn]:h-auto [&_.btn]:min-h-11 [&_.btn]:max-w-full [&_.btn]:whitespace-normal [&_.btn]:py-2.5 [&_.btn]:text-center @max-[660px]:[&_.btn]:w-full">
+            {approved ? (
+              <button type="button" onClick={onContinueToModel} className="btn btn--primary">
+                Continue to {NEXT_STAGE}
+                <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               </button>
-            ))}
+            ) : (
+              <>
+                <button type="button" onClick={onRequestChanges} className="btn btn--secondary">
+                  <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                  Request changes
+                </button>
+                <button
+                  type="button"
+                  disabled={blockers.length > 0}
+                  title={blockers[0]}
+                  onClick={() => sign(flowGate.signers[0].id)}
+                  className={`btn btn--approve ${blockers.length > 0 ? "opacity-60" : ""}`}
+                >
+                  Approve
+                </button>
+              </>
+            )}
           </div>
-
-          <p className="min-w-0 flex-1 text-[13px] leading-5 text-ink-3 max-md:hidden">
-            {tab === "diagram"
-              ? "Sources on top, the lead nurturing system in the middle, destinations below."
-              : dataFlow.everyStep}
-          </p>
-
-          {tab === "diagram" && (
-            <button
-              type="button"
-              onClick={() => setFullScreen(true)}
-              className="btn btn--secondary btn--sm shrink-0"
-              aria-haspopup="dialog"
-            >
-              <ArrowsPointingOutIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Full screen
-            </button>
-          )}
-        </div>
-
-        {tab === "diagram" ? (
-          <Pipeline bare flags={flags} />
-        ) : (
-          <section aria-label="Stage contracts" className="bg-n-25 px-5 py-5 sm:px-6">
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {stages.map((entry, index) => (
-                <StageContract
-                  key={entry.stage.id}
-                  stage={entry.stage}
-                  number={index + 1}
-                  issues={entry.issues}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        <div className="border-t border-line bg-n-25 p-4 sm:p-6">
-          <SignoffGate
-            id="flow-signoff"
-            code={flowGate.code}
-            title="Approve the data flow"
-            approvedTitle="Data flow approved"
-            intro={`The Data Owner and the Technical Owner approve how data moves, together. Approving locks the flow and opens the ${flowGate.unlocks}.`}
-            approvedIntro={`The data flow is locked. The ${flowGate.unlocks} is next.`}
-            covers={[
-              `${dataFlow.stages.length} stages, each with what it reads, what it writes and its rules`,
-              "An owner for every stage, and what happens when it fails",
-              held.length > 0
-                ? `${held.length} ${held.length === 1 ? "stage holds part of its data" : "stages hold part of their data"}, with the reason recorded on Field mapping`
-                : "No stage depends on a field that is held or left out",
-            ]}
-            checks={[
-              {
-                met: mappingApproved,
-                label: mappingApproved
-                  ? "Field mapping approved"
-                  : "Field mapping is not approved yet",
-              },
-              {
-                met: attention.length === 0,
-                label:
-                  attention.length === 0
-                    ? "Every stage agrees with the mapping"
-                    : `${attention.length} ${attention.length === 1 ? "stage" : "stages"} wait on a mapping decision`,
-              },
-            ]}
-            signers={flowGate.signers}
-            signoffs={signoffs}
-            approved={approved}
-            onSign={sign}
-            onRequestChanges={onRequestChanges}
-            requestHint="Not right yet? Ask for changes. AIAE revises the flow and both owners approve it again."
-            onContinue={onContinueToModel}
-            continueLabel={`Continue to ${flowGate.unlocks}`}
-            confirmDescription="You are agreeing that the stages, their inputs and outputs, and their rules are right. After both owners approve, any change needs a new version."
-            confirmNote={`Approving locks the data flow and opens the ${flowGate.unlocks}.`}
-          />
-        </div>
+        </footer>
       </article>
 
-      {fullScreen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Data flow · Pipeline"
-          className="fixed inset-0 z-[80] flex flex-col bg-page"
-        >
-          <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
-            <button
-              type="button"
-              onClick={() => setFullScreen(false)}
-              className="btn btn--secondary btn--sm shrink-0"
-            >
-              <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Back
-            </button>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[14px] leading-5 font-semibold text-ink">
-                Data flow · Pipeline
-              </p>
-              <p className="truncate text-[12px] leading-4 text-ink-3">
-                Sources, the lead nurturing system and destinations, stage by stage.
-              </p>
-            </div>
-            <span className="tag hidden md:inline-flex">
-              {dataFlow.stages.length} stages
-            </span>
-            {attention.length > 0 ? (
-              <span className="tag hidden md:inline-flex" data-tone="warning">
-                {attention.length} need a decision
-              </span>
-            ) : (
-              <span className="tag hidden md:inline-flex" data-tone="success">
-                <CheckIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
-                {approved ? "Approved" : "Agrees with the mapping"}
-              </span>
-            )}
-          </header>
-
-          <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-surface">
-            <Pipeline bare flags={flags} />
-          </div>
+      {activeStep && (
+        <div className="fixed [&_.drawer-panel]:max-w-full top-0 right-0 bottom-0 z-[70] w-[520px] max-w-full">
+          <StepDetail step={activeStep} total={flow.total} onClose={() => setActiveStep(null)} />
         </div>
       )}
     </div>

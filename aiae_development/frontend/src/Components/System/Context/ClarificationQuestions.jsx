@@ -21,6 +21,7 @@ import InfoButton from "../../../util/InfoButton";
 import { asSource, isUsable, uniqueSources } from "../../../util/intake";
 import { intakeProgress } from "../Intake/intakeProgress";
 import FilePreview from "../FilePreview";
+import PageHeader from "../../Layout/PageHeader";
 import {
   OTHER_PREFIX,
   SURE_PREFIX,
@@ -254,7 +255,7 @@ function ClarificationQuestionsContent({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
       {reviewing && (
         <section className="card flex flex-wrap items-center gap-3 border-success-200 bg-success-50 px-5 py-4">
           <CheckCircleIcon
@@ -298,10 +299,16 @@ function ClarificationQuestionsContent({
       )}
 
       <section className="card">
-        <header className="border-b border-line px-5 py-5 sm:px-6">
-          <h1 className="text-[18px] leading-6 font-semibold text-ink">Confirm the starting details</h1>
-          <p className="mt-1 text-[13px] text-ink-3">Answer these {entries.length} questions about your current process. Use Skip for anything not known.</p>
-        </header>
+        <PageHeader
+          eyebrow="Context · Clarification"
+          title="Confirm the starting details"
+          subtitle={`Answer these ${entries.length} questions about your current process. Use Skip for anything not known.`}
+          stats={[
+            { label: "Questions", value: entries.length },
+            { label: "Answered", value: answeredCount },
+            { label: "Remaining", value: unanswered.length, tone: unanswered.length > 0 ? "warning" : "approved" },
+          ]}
+        />
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line bg-n-25 px-5 py-3 sm:px-6">
           <div className="min-w-0 flex-1 max-w-[360px]">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-3" aria-live="polite">
