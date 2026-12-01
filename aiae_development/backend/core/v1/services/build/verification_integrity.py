@@ -16,31 +16,30 @@ def baseline_case_links(sources: tuple[AISource, ...]) -> dict[str, set[str]]:
     """Read exact baseline ownership without interpreting execution responsibility."""
     expected: dict[str, set[str]] = {}
     for source in sources:
-        if source.category != "test_case_baseline":
-            continue
-        # Accept the rendered baseline and the compact fixture/import format.
-        blocks = re.split(r"(?m)^(?:#{1,6}\s+)?(TC-\d{3,})\b", source.content)
-        for index in range(1, len(blocks), 2):
-            key, block = blocks[index], blocks[index + 1]
-            line = re.search(r"(?m)^- \*\*Requirements:\*\*\s*(.*)$", block)
-            compact = re.match(r":\s*(REQ-\d{3,}(?:\s*,\s*REQ-\d{3,})*)\s*:", block)
-            ownership = line[1] if line else compact[1] if compact else ""
-            links = set(re.findall(r"\bREQ-\d{3,}\b", ownership))
-            if key in expected or not links:
-                raise ValueError(
-                    f"Missing or duplicate baseline requirement ownership: {key}"
-                )
-            expected[key] = links
-        referenced = set(
-            re.findall(r"(?m)^(?:#{1,6}\s+)?(TC-\d{3,})\b", source.content)
-        )
-        if not referenced <= expected.keys():
-            raise ValueError(
-                "Unparsed baseline cases: "
-                + ", ".join(sorted(referenced - expected.keys()))
-            )
+        if source.category == "test_case_baseline":
+            links = case_requirement_links(str(source.content))
+            if expected.keys() & links.keys():
+                raise ValueError("Duplicate cases across test-case baselines.")
+            expected.update(links)
     if not expected:
         raise ValueError("A parseable test-case baseline is required.")
+    return expected
+
+
+def case_requirement_links(baseline: str) -> dict[str, set[str]]:
+    """Parse ownership from rendered Markdown or the compact import format."""
+    expected = {}
+    blocks = re.split(r"(?m)^(?:#{1,6}\s+)?(TC-\d{3,})\b", baseline)
+    for key, block in zip(blocks[1::2], blocks[2::2], strict=True):
+        line = re.search(r"(?m)^- \*\*Requirements:\*\*\s*(.*)$", block)
+        compact = re.match(r":\s*(REQ-\d{3,}(?:\s*,\s*REQ-\d{3,})*)\s*:", block)
+        ownership = line[1] if line else compact[1] if compact else ""
+        links = set(re.findall(r"\bREQ-\d{3,}\b", ownership))
+        if key in expected or not links:
+            raise ValueError(
+                f"Missing or duplicate baseline requirement ownership: {key}"
+            )
+        expected[key] = links
     return expected
 
 

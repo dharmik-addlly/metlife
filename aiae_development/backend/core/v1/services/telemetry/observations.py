@@ -34,6 +34,7 @@ def canonical_stage(value: str) -> str:
         "model": "data_design",
         "data_mapping": "data_design",
         "data_flow": "data_design",
+        "data_model": "data_design",
         "entity_relationship": "data_design",
         "architecture": "solution_design",
         "prototype": "interactive_prototype",

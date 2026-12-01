@@ -48,7 +48,7 @@ async def saved_deliverable(
         # The lifecycle already reopened this stage after an upstream change.
         # Create fresh evidence and reviews; never reuse historical approvals.
         return None
-    if gate_key in {"prototype", "build"}:
+    if gate_key in {"architecture", "prototype", "build"}:
         # The reopening service already checks authority and approved input roles.
         # Only its exact artifact/conversation audit pair permits this new revision.
         correction_conversation = select(AuditEvent.correlation_id).where(

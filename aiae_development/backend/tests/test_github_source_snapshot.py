@@ -33,7 +33,7 @@ class SourceSnapshotTests(unittest.IsolatedAsyncioTestCase):
                     }
                 }
             if "/git/commits/" in endpoint:
-                return {"sha": base, "tree": {"sha": tree}}
+                return {"sha": base, "tree": {"sha": self.tree["sha"]}}
             if "/git/trees/" in endpoint:
                 return self.tree
             if "/git/blobs/" in endpoint:
@@ -106,3 +106,20 @@ class SourceSnapshotTests(unittest.IsolatedAsyncioTestCase):
             await source_snapshot(client, "owner/project", "evaluation-token", None), []
         )
         client.request.assert_not_awaited()
+
+    async def test_pinned_empty_tree_skips_only_the_tree_download(self):
+        client, base = self.client()
+        self.tree = {"sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "tree": []}
+        self.assertEqual(
+            await source_snapshot(client, "owner/project", "evaluation-token", base), []
+        )
+        self.assertEqual(self.branch_calls, 2)
+        self.assertFalse(
+            any(
+                "/git/trees/" in call.args[1] for call in client.request.await_args_list
+            )
+        )
+        self.after_base = "c" * 40
+        self.branch_calls = 0
+        with self.assertRaisesRegex(ConflictError, "Development changed"):
+            await source_snapshot(client, "owner/project", "evaluation-token", base)

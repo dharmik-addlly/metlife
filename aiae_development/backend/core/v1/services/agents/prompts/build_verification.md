@@ -44,6 +44,13 @@ Resolve third-party imports against the declared runtime dependencies before wri
 tests. A familiar package or a possible transitive dependency is not implicitly
 available; use a provisioned equivalent or the standard library.
 
+When the selected isolated runtime provisions a JWT test key, use
+AIAE_ACCEPTANCE_JWT_SECRET only inside frozen tests. The worker supplies a fresh
+key shared with the disposable application for that attempt. Use a legitimately
+issued token's subject and configured claims to construct a correctly signed
+expired test token. Verify the corresponding valid session first. Never print the
+key or require a production signing key, application clock endpoint or auth bypass.
+
 Read the acceptance argv before choosing file paths: a file selected by
 ${VERIFICATION}/some-file must be emitted at exactly that relative path in files.
 Do not put it in an additional tests/ directory unless the command selects that

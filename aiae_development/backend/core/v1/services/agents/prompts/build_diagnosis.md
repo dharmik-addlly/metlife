@@ -28,10 +28,14 @@ fixture defects by their exact protected file paths into one verification diagno
 so invalid locators, wrong fixture roots or malformed test URLs can be corrected in
 one independently reviewed revision. Keep genuine source failures visible; executable
 file metadata and README defects do not excuse a separate broken verification fixture.
-In configured native execution, AIAE_PROJECT_DIR is the candidate root. Verification
-__file__ parents, '/' and a PROJECT environment variable do not identify the
-candidate. Missing /README.md or /backend is a fixture-location defect, never a
-reason to make application startup copy files or create aliases at the filesystem root.
+In in-process native execution, AIAE_PROJECT_DIR is the candidate root. Verification
+__file__ parents, '/' and PROJECT do not identify the candidate. In isolated HTTP
+verification, application source and private storage are absent. A protected test
+opening the candidate's SQLite or any private datastore from the isolated HTTP
+verifier has a test-boundary defect, even if application code still needs fixes.
+For a case that explicitly requires a developer test, the checker provides its real
+JUnit evidence under AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR. Missing absolute
+candidate paths never justify adding filesystem aliases or inspection endpoints.
 
 Ownership follows the supplied file manifest, not the word "test". Developer tests
 inside Current source are application-owned deliverables and can be repaired with the

@@ -31,10 +31,15 @@ async def reopen_artifact_for_qa(
     comment: str,
     correlation_id: UUID,
     *,
-    artifact_kind: Literal["html_prototype", "build_candidate"],
+    artifact_kind: Literal["architecture_design", "html_prototype", "build_candidate"],
 ) -> dict:
     """Preserve old approvals and require a fresh candidate and fresh review gates."""
     expected, target, view = {
+        "architecture_design": (
+            LifecycleStage.TEST_CASES,
+            LifecycleStage.SOLUTION_DESIGN,
+            "architecture",
+        ),
         "html_prototype": (
             LifecycleStage.BUILD,
             LifecycleStage.INTERACTIVE_PROTOTYPE,
@@ -91,6 +96,21 @@ async def reopen_artifact_for_qa(
         raise ConflictError(
             "Stop or finish the active Build execution before reopening its inputs."
         )
+    if artifact_kind == "architecture_design":
+        downstream = await session.scalar(
+            select(Execution.id)
+            .where(
+                Execution.system_id == system_id,
+                Execution.system_version_id == version_id,
+                Execution.run_type == "test_case_baseline",
+                Execution.status.in_(("running", "succeeded")),
+            )
+            .limit(1)
+        )
+        if downstream is not None:
+            raise ConflictError(
+                "Architecture can be reopened before test-case generation starts."
+            )
     scope.system.current_stage = target
     await session.flush()
     conversation = await ConversationService.create(

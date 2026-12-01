@@ -259,10 +259,13 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
         "HOME": str(root),
         "AIAE_ACCEPTANCE_URL": "http://127.0.0.1:8000",
         "AIAE_VERIFICATION_DIR": "/verification",
+        "AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR": "/developer-reports",
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
         "CI": "true",
     }
+    if jwt_secret := profile.get("environment", {}).get("JWT_SECRET"):
+        environment["AIAE_ACCEPTANCE_JWT_SECRET"] = jwt_secret
     code = 0
     acceptance_report = str(reports / profile["acceptance_reports"][0])
     for command in profile["commands"]:

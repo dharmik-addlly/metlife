@@ -12,10 +12,11 @@ from core.v1.services.delivery_stages.schemas import (
     SyntheticDataset,
 )
 from core.v1.services.delivery_stages.upload import import_dataset
-from core.v1.services.lifecycle import ReviewedArtifactReader
+from core.v1.services.lifecycle import ReviewedArtifactReader, reopen_artifact_for_qa
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.requirements import ArtifactQAReopenRequest
 from utils.v1.connections import get_db
 from utils.v1.errors import ConflictError
 from utils.v1.request_context import get_request_correlation_id
@@ -65,6 +66,27 @@ async def architecture(
     """Read both architecture diagrams without exposing worker files."""
     return await ArchitectureReader.bundle(
         session, principal, system_id, artifact_id, storage
+    )
+
+
+@router.post("/{system_id}/architectures/{artifact_id}/reopen")
+async def reopen_architecture_for_qa(
+    system_id: UUID,
+    artifact_id: UUID,
+    payload: ArtifactQAReopenRequest,
+    principal: Principal,
+    session: Session,
+    request: Request,
+) -> dict:
+    """Return approved architecture to design review before test generation."""
+    return await reopen_artifact_for_qa(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        payload.comment,
+        get_request_correlation_id(request),
+        artifact_kind="architecture_design",
     )
 
 
