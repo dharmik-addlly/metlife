@@ -143,15 +143,15 @@
     if (step === 0) body = h`<div class="p-operations-setup__fields">
       ${ui().input({ name: 'url', label: 'Live application URL', value: config.url || '', type: 'url', required: true, placeholder: 'https://your-system.example.invalid', help: 'Use the deployed application address supplied by the Deployment Owner.' })}
       ${ui().select({ name: 'environment', label: 'Environment', value: config.environment, options: [{ value: 'production', label: 'Production' }, { value: 'uat', label: 'User testing' }] })}
-      ${ui().input({ name: 'region', label: 'Region', value: 'India', readonly: true })}
-      ${ui().input({ name: 'resourceGroup', label: 'Azure resource group', value: config.resourceGroup || '', required: true, placeholder: 'Resource group for this deployment' })}
-      ${ui().input({ name: 'identity', label: 'Monitoring identity or connection reference', value: config.identity || '', required: true, placeholder: 'Approved read-only identity', help: 'Your cloud administrator grants this identity access to the selected resources. Store credentials in the approved vault.' })}
+      ${ui().input({ name: 'region', label: 'Region', placeholder: 'India', value: 'India', readonly: true })}
+      ${ui().input({ name: 'resourceGroup', label: 'Azure resource group', value: config.resourceGroup || '', required: true, placeholder: 'rg-lead-management-prod' })}
+      ${ui().input({ name: 'identity', label: 'Monitoring identity or connection reference', value: config.identity || '', required: true, placeholder: 'lead-monitoring-readonly', help: 'Your cloud administrator grants this identity access to the selected resources. Store credentials in the approved vault.' })}
     </div>`;
     else if (step === 1) body = h`<div class="p-operations-setup__sources">${SOURCE_FIELDS.map(function (source) {
       return ui().input({ name: source.id, label: source.label, value: config[source.id] || '', required: !!source.required, optional: !source.required, placeholder: source.example, help: source.hint });
     })}</div>`;
     else body = h`<div class="p-operations-setup__review">
-      ${ui().dl([{ label: 'System', value: ctx.sys.name }, { label: 'Application', value: config.url || 'Not provided' }, { label: 'Environment', value: config.environment === 'uat' ? 'User testing' : 'Production' }, { label: 'Region', value: 'India' }, { label: 'Monitoring identity', value: config.identity || 'Not provided' }])}
+      ${ui().dl([{ label: 'System', value: ctx.sys.name }, { label: 'Application', value: config.url || 'Not provided' }, { label: 'Environment', value: config.environment === 'uat' ? 'User testing' : 'Production' }, { label: 'Region', placeholder: 'India', value: 'India' }, { label: 'Monitoring identity', value: config.identity || 'Not provided' }])}
       <ul class="p-operations-checks">${[
         ['Environment access', 'Confirm the monitoring service can reach the application and selected resources.'],
         ['Read-only access', 'Confirm the identity can read the approved views and logs without changing data.'],
@@ -369,11 +369,11 @@
 
   /* ---------------------------------------------------------------- monitoring list (no sys) */
   var WORKSPACE_SOURCES = [
-    { id: 'database', name: 'Application database', icon: 'database', provider: 'Azure SQL', placeholder: 'Database connection name' },
-    { id: 'logs', name: 'Application logs', icon: 'file-text', provider: 'Azure Monitor', placeholder: 'Log workspace name' },
-    { id: 'metrics', name: 'Metrics and traces', icon: 'activity', provider: 'Application Insights', placeholder: 'Application Insights resource' },
-    { id: 'langsmith', name: 'LangSmith AI traces', icon: 'sparkles', provider: 'LangSmith', placeholder: 'LangSmith workspace' },
-    { id: 'alerts', name: 'Alert destination', icon: 'bell', provider: 'Microsoft Teams', placeholder: 'Team or channel name' }
+    { id: 'database', name: 'Application database', icon: 'database', provider: 'Azure SQL', placeholder: 'lead-management-prod-db' },
+    { id: 'logs', name: 'Application logs', icon: 'file-text', provider: 'Azure Monitor', placeholder: 'lead-management-prod-logs' },
+    { id: 'metrics', name: 'Metrics and traces', icon: 'activity', provider: 'Application Insights', placeholder: 'lead-management-prod-insights' },
+    { id: 'langsmith', name: 'LangSmith AI traces', icon: 'sparkles', provider: 'LangSmith', placeholder: 'lead-management-prod-traces' },
+    { id: 'alerts', name: 'Alert destination', icon: 'bell', provider: 'Microsoft Teams', placeholder: 'Lead Management Operations' }
   ];
   var monitoringSystemId = null;
   function monitoringSystems(ctx) { return ctx.lifecycle.systemsInWorkspace(ctx.state, ctx.session.workspaceId); }
@@ -413,7 +413,7 @@
     ui().modal.open({
       title: (connected ? 'Edit ' : 'Connect ') + source.name,
       description: sys.name + ' · sample connection only', size: 'sm',
-      body: h`<div class="c-form-stack">${ui().input({ name: 'provider', label: 'Provider', value: current.provider || source.provider })}${ui().input({ name: 'endpoint', label: 'Connection reference', value: current.endpoint || '', required: true, placeholder: source.placeholder })}</div>`,
+      body: h`<div class="c-form-stack">${ui().input({ name: 'provider', label: 'Provider', placeholder: 'Azure Monitor', value: current.provider || source.provider })}${ui().input({ name: 'endpoint', label: 'Connection reference', value: current.endpoint || '', required: true, placeholder: source.placeholder })}</div>`,
       primary: { label: connected ? 'Save changes' : 'Save sample connection', icon: connected ? 'check' : 'plug' }, secondary: 'Cancel'
     }).then(function (v) {
       if (v !== 'primary') return;
@@ -515,7 +515,7 @@
       return { list: list, typing: false };
     },
     scrollTop: function (ctx) { return recReady(ctx) && !declining && AIAE.chat.stageMessages(ctx, 'monitor').length === 0; },
-    placeholder: function (ctx) { return !recReady(ctx) ? null : declining ? 'Why decline? Type a reason…' : 'Ask AIAE about this suggestion…'; },
+    placeholder: function (ctx) { return !recReady(ctx) ? null : declining ? 'The current journey already includes this reminder.' : 'How would this change reduce missed follow-ups?'; },
     send: function (ctx, text) { if (!recReady(ctx) || declining !== ctx.params.rec) return false; declineRec(ctx, ctx.params.rec, text); return true; }
   };
   function syncDrawer(ctx) {

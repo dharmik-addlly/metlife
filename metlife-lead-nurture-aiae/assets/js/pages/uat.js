@@ -263,7 +263,7 @@
 
               <div class="p-uat-feedback-form"${hasFeedback ? ' hidden' : ''}>
                 <label class="c-label" for="fb-${s.id}">Tester feedback &amp; observations</label>
-                <textarea id="fb-${s.id}" name="feedback" rows="2" class="c-input p-uat-feedback-ta" placeholder="Enter your feedback, edge case notes, or verification observations…">${s.feedback || ''}</textarea>
+                <textarea id="fb-${s.id}" name="feedback" rows="2" class="c-input p-uat-feedback-ta" placeholder="The consent message is cut off on mobile.">${s.feedback || ''}</textarea>
                 <div class="p-uat-feedback-chips">
                   <button type="button" class="p-uat-fb-chip" data-action="uat-insert-chip" data-text="Verified on mobile and desktop view">Verified on mobile and desktop</button>
                   <button type="button" class="p-uat-fb-chip" data-action="uat-insert-chip" data-text="Screen copy and branding match MetLife guidelines">Branding &amp; copy approved</button>
@@ -390,8 +390,8 @@
           <section><h4>Expected result</h4><p data-uat-expected>${testCase.expected}</p></section>
         </div>
         <div class="p-uat-manual-entry">
-          <label><span>Actual result</span><textarea class="c-textarea" name="actual" rows="3" data-uat-draft placeholder="Write what happened when you followed the steps">${record.actual || ''}</textarea></label>
-          <label><span>Comment or feedback${record.outcome === 'failed' || record.outcome === 'blocked' ? ' (required)' : ''}</span><textarea class="c-textarea" name="comment" rows="3" data-uat-draft placeholder="Add feedback, especially when the test fails">${record.comment || ''}</textarea></label>
+          <label><span>Actual result</span><textarea class="c-textarea" name="actual" rows="3" data-uat-draft placeholder="The lead was assigned to an advisor and appeared in their queue.">${record.actual || ''}</textarea></label>
+          <label><span>Comment or feedback${record.outcome === 'failed' || record.outcome === 'blocked' ? ' (required)' : ''}</span><textarea class="c-textarea" name="comment" rows="3" data-uat-draft placeholder="The confirmation message did not appear after saving the lead.">${record.comment || ''}</textarea></label>
         </div>
         <fieldset class="p-uat-manual-outcome"><legend>Result</legend>
           <label><input type="radio" name="${outcomeName}" value="passed"${record.outcome === 'passed' ? U.raw(' checked') : ''}><span>${icon('check', { size: 16 })} Pass</span></label>
@@ -499,12 +499,12 @@
         <form data-form="uat-return-results" class="p-uat-external__form">
           <label>Failed case ID <input name="caseIds" type="text" required placeholder="For example: UAT-01"></label>
           <label>Requirement ID <input name="requirementId" type="text" required placeholder="For example: REQ-01"></label>
-          <label>Candidate commit <input name="candidateCommit" type="text" required placeholder="Exact tested commit"></label>
+          <label>Candidate commit <input name="candidateCommit" type="text" required placeholder="9f3c2ab"></label>
           <label>MetLife environment <select name="environment" required><option value="">Select environment</option><option value="SIT">SIT</option><option value="QA">QA</option><option value="UAT">UAT</option></select></label>
           <label class="p-uat-external__summary">Expected result <textarea name="expected" rows="2" required></textarea></label>
           <label class="p-uat-external__summary">Actual result <textarea name="actual" rows="2" required></textarea></label>
           <label>Severity <select name="severity" required><option value="">Select severity</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
-          <label>MetLife owner <input name="owner" type="text" required placeholder="Name or team"></label>
+          <label>MetLife owner <input name="owner" type="text" required placeholder="Sales Operations"></label>
           <label class="p-uat-external__summary">Results evidence <input name="resultsFile" type="file" accept=".pdf,.csv,.xlsx,.xls,.json,.txt,.docx" required></label>
           ${ui().button({ label: 'Record POC correction', variant: 'primary', type: 'submit' })}
         </form>
@@ -601,7 +601,7 @@
       var screen = el.dataset.screen || '';
       ui().sheet.open({
         title: 'Report an issue', description: 'On ' + screenLabel(ctx, screen) + '. AIAE can fix it, then testers re-test.', width: 480,
-        body: h`<div class="c-form-stack">${ui().input({ name: 'title', label: 'What is wrong?', placeholder: 'For example: the consent text is cut off' })}${ui().select({ name: 'severity', label: 'Severity', value: 'Low', options: ['Low', 'Medium', 'High'] })}${ui().textarea({ name: 'detail', label: 'Details', optional: true, rows: 3 })}</div>`,
+        body: h`<div class="c-form-stack">${ui().input({ name: 'title', label: 'What is wrong?', placeholder: 'For example: the consent text is cut off' })}${ui().select({ name: 'severity', label: 'Severity', value: 'Low', options: ['Low', 'Medium', 'High'] })}${ui().textarea({ name: 'detail', label: 'Details', placeholder: 'On a 390 px screen, the last line of the consent message is hidden.', optional: true, rows: 3 })}</div>`,
         primary: { label: 'Report issue', icon: 'flag' }, secondary: 'Cancel',
         onPrimary: function (data, d) {
           var title = String(data.title || '').trim();
@@ -646,7 +646,7 @@
     'uat-request-changes': function (ctx) {
       var curV = versionNo(ctx);
       var topic = 'User Testing (UAT) · Version ' + curV;
-      var placeholder = 'Describe what needs to change from user testing…';
+      var placeholder = 'Show a confirmation message after a lead is assigned.';
       var initialMsg = 'What changes would you like to request from User Testing? Describe any issue, screen flow, wording, or validation adjustment below.';
       var chips = [
         'Fix date format on lead profile',

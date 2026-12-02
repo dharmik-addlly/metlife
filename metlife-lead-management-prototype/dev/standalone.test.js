@@ -1,0 +1,253 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
+
+function run(args) {
+  const result = spawnSync(process.execPath, ['dev/smoke.js', ...args], {
+    cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 120000, maxBuffer: 16e6
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+test('Direct sign-in keeps the demo guide closed, including with stale tour parameters', () => {
+  const expression = `(() => {
+    const guide = AIAE.tour;
+    const panel = () => document.querySelector('.s-tour__panel');
+    const form = document.querySelector('form[data-kind=login]');
+    const closedBeforeSignIn = !guide.isOpen() && !guide.activeStep() && !panel();
+    form.elements.email.value = 'advisor@example.test';
+    form.elements.password.value = 'Demo123!';
+    form.requestSubmit();
+    const p = AIAE.ctx().params;
+    return closedBeforeSignIn && p.jpScreen === 'dashboard' &&
+      !p.demo && !p.tourId && !guide.isOpen() && !panel() &&
+      document.querySelector('.s-tour__pill').checkVisibility();
+  })()`;
+  const reports = run(['--port', '9894', '--eval', expression, 'index.html', 'index.html?demo=1',
+    'index.html?tourId=JP-LEAD&tour=5&jpScreen=login&demo=1']);
+  assert.equal(reports.length, 3);
+  for (const report of reports) {
+    assert.equal(report.ok, true, JSON.stringify(report));
+    assert.equal(report.eval, true, JSON.stringify(report));
+  }
+});
+
+test('Workspace sign-in and assigned reviewer permissions protect decisions', () => {
+  const expression = `(() => {
+    const A = AIAE, J = A.japanPrototype, s = J.state(A.ctx());
+    const go = (screen, id) => J.go(A.ctx(), screen, id);
+    const reviewForms = () => document.querySelectorAll('form[data-kind=review], form[data-kind=campaign-approve], form[data-kind=allocate]');
+    const results = {};
+    if (A.ctx().params.demo === '1') {
+      results.guidedReadOnly = !s.signedIn && document.querySelector('main h1').textContent.includes('Human reviews') &&
+        reviewForms().length === 0 && document.body.textContent.includes('Assigned reviewer · Aiko Tanaka');
+      return results;
+    }
+    results.signedOutDirectRoute = !s.signedIn && !!document.querySelector('form[data-kind=login]') &&
+      !document.querySelector('.jp-sidebar') && reviewForms().length === 0;
+    const signIn = email => {
+      const form = document.querySelector('form[data-kind=login]');
+      form.elements.email.value = email;
+      form.elements.password.value = 'Demo123!';
+      form.requestSubmit();
+    };
+    const signOut = () => document.querySelector('.jp-topbar [data-command=signout]').click();
+    const lead = s.leads.find(row => row.id === 'JP-1001');
+    const decision = {lead:lead.id, decision:'approve', facts:true, message:'Reviewed sample content', note:'Access regression'};
+    signIn('advisor@example.test');
+    go('reviews', lead.id);
+    const validForm = [...document.querySelectorAll('form[data-kind=review]')].find(form => form.elements.lead.value === lead.id);
+    results.assignedFormVisible = !!validForm && document.body.textContent.includes('Assigned reviewer · Aiko Tanaka');
+    signOut();
+    J.submit(A.ctx(), validForm, decision);
+    results.signedOutDecisionDenied = lead.stage === 'Content review' && !lead.messages.at(-1).approved;
+    for (const [role, email] of [
+      ['Viewer', 'viewer@example.test'], ['UnassignedReviewer', 'reviewer@example.test'],
+      ['Manager', 'manager@example.test'], ['Admin', 'admin@example.test']
+    ]) {
+      signIn(email);
+      go('reviews', lead.id);
+      const reviewHidden = reviewForms().length === 0;
+      J.submit(A.ctx(), validForm, decision);
+      go('handoff', 'JP-1002');
+      results[role] = s.signedIn && reviewHidden && reviewForms().length === 0 &&
+        lead.stage === 'Content review' && !lead.messages.at(-1).approved;
+      signOut();
+    }
+    go('signup');
+    const signup = document.querySelector('form[data-kind=signup]');
+    signup.elements.name.value = 'Demo signup';
+    signup.elements.email.value = 'advisor@example.test';
+    signup.elements.password.value = 'Demo123!';
+    signup.elements.terms.checked = true;
+    signup.requestSubmit();
+    results.assignedAccountProtected = !s.signedIn && !!signup.querySelector('.jp-form-error').textContent;
+    signup.elements.email.value = 'signup-check@example.test';
+    signup.elements.password.value = 'Demo123!';
+    signup.requestSubmit();
+    go('reviews', lead.id);
+    results.signupReadOnly = s.signedIn && reviewForms().length === 0;
+    signOut();
+    signIn('advisor@example.test');
+    go('reviews', lead.id);
+    const approved = [...document.querySelectorAll('form[data-kind=review]')].find(form => form.elements.lead.value === lead.id);
+    approved.elements.facts.checked = true;
+    approved.elements.message.value = decision.message;
+    approved.elements.note.value = decision.note;
+    approved.requestSubmit();
+    results.approvalAttributed = lead.messages.at(-1).approved &&
+      lead.history.some(row => row.agent === 'G1' && row.actor?.email === 'advisor@example.test');
+    signOut();
+    go('reviews', lead.id);
+    results.signOutRevokesAccess = !s.signedIn && !!document.querySelector('form[data-kind=login]') && reviewForms().length === 0;
+    return results;
+  })()`;
+  const reports = run(['--port', '9896', '--eval', expression,
+    'index.html?jpScreen=reviews&u=1', 'index.html?jpScreen=reviews&tourId=JP-REVIEWS&demo=1']);
+  assert.equal(reports.length, 2);
+  for (const report of reports) {
+    assert.equal(report.ok, true, JSON.stringify(report));
+    assert.ok(Object.keys(report.eval).length);
+    for (const [key, value] of Object.entries(report.eval)) assert.equal(value, true, key + ': ' + JSON.stringify(report));
+  }
+});
+
+for (const width of [1440, 390]) {
+  test(`Japan-only entry and demo controls (${width}px)`, () => {
+    const expression = `(async () => {
+      const A = AIAE, J = A.japanPrototype, wait = () => new Promise(r => setTimeout(r, 120));
+      const result = {
+        japan: A.ctx().sys.market === 'JP' && A.ctx().params.v === '2',
+        memory: A.store.backend === 'memory',
+        noIndia: !document.body.textContent.includes('India') && !document.querySelector('.pp-page'),
+        local: performance.getEntriesByType('resource').every(r => !r.name.startsWith('file:') || r.name.startsWith(new URL('.', location.href).href)),
+        scripts: AIAE_LOAD.failed.length === 0 && AIAE_LOAD.loaded.length === AIAE_LOAD.files.length,
+        launcher: !!document.querySelector('.s-tour__pill')?.checkVisibility()
+      };
+      document.querySelector('.s-tour__pill').click();
+      await wait();
+      result.walkthroughChoice = !!document.querySelector('[data-tour-choices] [data-track=s1]');
+      document.querySelector('[data-action=tour-start][data-track=s1]').click();
+      await wait();
+      result.s1StartsFromChooser = A.tour.activeStep().id === 'JP-S1-origin' &&
+        J.state(A.ctx()).s1Replay?.id === 'origin' && !J.state(A.ctx()).signedIn;
+      A.tour.choose();
+      document.querySelector('[data-action=tour-start][data-track=full]').click();
+      await wait();
+      result.start = A.tour.activeStep().id === 'JP-LOGIN' && A.tour.isOpen() && !document.querySelector('[data-tour-choices]');
+      J.state(A.ctx()).leads[0].needs = 'Keep sample edits while navigating the demo';
+      document.querySelector('[data-action="tour-next"]').click();
+      await wait();
+      result.next = A.tour.activeStep().id === 'JP-SIGNUP' && A.ctx().params.jpScreen === 'signup';
+      document.querySelector('[data-action="tour-prev"]').click();
+      await wait();
+      result.back = A.tour.activeStep().id === 'JP-LOGIN';
+      const chapter = document.querySelector('[data-action="tour-chapter"]');
+      chapter.value = chapter.options[1].value;
+      chapter.dispatchEvent(new Event('change', {bubbles:true}));
+      await wait();
+      result.chapter = A.tour.activeStep().id === 'JP-CAPTURE';
+      document.querySelector('[data-action="tour-close"]').click();
+      result.hide = !A.tour.isOpen() && !A.ctx().params.demo;
+      document.querySelector('.s-tour__pill').click();
+      result.resume = A.tour.isOpen() && A.tour.activeStep().id === 'JP-CAPTURE' && A.ctx().params.demo === '1';
+      document.activeElement.blur();
+      document.dispatchEvent(new KeyboardEvent('keydown', {key:'PageDown',bubbles:true}));
+      await wait();
+      result.keyboard = A.tour.activeStep().id === 'JP-LEADS';
+      document.querySelector('[data-action="tour-menu"]').click();
+      document.querySelector('[data-action="tour-restart"]').click();
+      await wait();
+      result.restart = A.tour.activeStep().id === 'JP-LOGIN';
+      result.preserved = J.state(A.ctx()).leads[0].needs === 'Keep sample edits while navigating the demo';
+      result.target = A.tour.activeTarget().found && A.tour.activeTarget().onPage;
+      result.readable = !!document.querySelector('.s-tour__narration')?.checkVisibility();
+      return result;
+    })()`;
+    const reports = run(['--port', String(width === 1440 ? 9890 : 9891), '--width', String(width),
+      '--wait', '900', '--eval', expression, 'index.html', 'index.html?sys=in-lead-nurturing&screen=signup']);
+    for (const report of reports) {
+      assert.equal(report.ok, true, JSON.stringify(report));
+      for (const [key, value] of Object.entries(report.eval)) assert.equal(value, true, key + ': ' + JSON.stringify(report));
+    }
+  });
+
+  test(`all 24 Japan demo steps, highlights and Finish (${width}px)`, () => {
+    const reports = run(['--port', String(width === 1440 ? 9892 : 9893), '--width', String(width),
+      '--wait', '180', '--walk-tour', 'index.html?tourId=JP-LOGIN&tour=0&jpScreen=login&demo=1']);
+    assert.equal(reports.length, 24);
+    for (const report of reports) {
+      assert.equal(report.ok, true, JSON.stringify(report));
+      assert.match(report.walk.id, /^JP-/);
+      assert.notEqual(report.walk.id, 'JP-G5');
+      assert.equal(report.walk.sys, 'jp-newsletter');
+    }
+    assert.equal(reports.at(-1).walk.finished, true);
+  });
+
+  test(`S1 action-driven quote journey through G4 acceptance (${width}px)`, () => {
+    const expression = `(() => {
+      const c = AIAE.ctx(), J = AIAE.japanPrototype, workspace = J.state(c), lead = workspace.leads[0];
+      const regular = J.state(Object.assign({}, c, {params:{}}));
+      return {
+        id:workspace.s1Replay?.id, stage:lead?.stage, score:lead?.score, sent:lead?.sent,
+        count:workspace.leads.length, source:lead?.source, firstContact:lead?.firstContact,
+        actionAgents:workspace.s1Replay?.activity.map(entry => entry.agent),
+        quoteName:document.querySelector('input[name=name]')?.value,
+        quoteAge:document.querySelector('input[name=age]')?.value,
+        lastStatus:lead?.messages.at(-1)?.status, approved:lead?.messages.at(-1)?.approved,
+        drafts:lead?.messages.length, events:lead?.events.map(e=>e.type), advisor:lead?.advisor,
+        floatingGuide:!!document.querySelector('#s-tour .s-tour__foot button:last-child') && !!document.querySelector('#s-tour .s-tour__panel')?.getClientRects().length && !document.querySelector('main .jp-s1-journey'),
+        isolated:!document.querySelector('main form[data-form=jp-form]') &&
+          !regular.leads.some(row=>row.id===lead?.id)
+      };
+    })()`;
+    const reports = run(['--port', String(width === 1440 ? 9897 : 9899), '--width', String(width),
+      '--wait', '180', '--walk-tour', '--eval', expression,
+      'index.html?walkthrough=s1&tourId=JP-S1-origin&jpScreen=capture&s1Step=origin&demo=1']);
+    assert.equal(reports.length, 30);
+    for (const report of reports) assert.ok(report.ok && report.walk.scopedSpotlight && report.eval.floatingGuide && report.eval.isolated);
+    const steps = Object.fromEntries(reports.map(report => [report.eval.id, report.eval]));
+    assert.equal(steps.origin.count, 0);
+    assert.equal(steps.origin.quoteName, 'Maya Sato');
+    assert.equal(steps.origin.quoteAge, '28');
+    assert.ok(reports.slice(0,-1).every(report => report.walk.clickedLabel === 'Next'));
+    assert.equal(steps.capture.count, 1);
+    assert.equal(steps.capture.source, 'Quote form');
+    assert.deepEqual(steps.capture.actionAgents, ['A0']);
+    assert.deepEqual(steps.persona.actionAgents, ['A2','A8']);
+    assert.equal(steps.draft.stage, 'Content review');
+    assert.equal(steps.approval.stage, 'Scheduled');
+    assert.equal(steps.identity.stage, 'Identity review');
+    assert.equal(steps['score-missing'].score, null);
+    assert.equal(steps.changes.approved, false);
+    assert.equal(steps.rejected.approved, false);
+    assert.equal(steps.withdrawal.lastStatus, 'Stopped');
+    assert.equal(steps.quiet.lastStatus, 'Held');
+    assert.equal(steps.failure.sent, 0);
+    assert.deepEqual(steps.open.events, ['email_opened']);
+    assert.deepEqual(steps.click.events, ['email_clicked','email_opened']);
+    assert.equal(steps.open.score, steps.click.score);
+    assert.equal(steps.bounce.stage, 'Delivery hold');
+    assert.equal(steps['cadence-wait'].drafts, 1);
+    assert.equal(steps['cadence-due'].drafts, 2);
+    assert.equal(steps['cadence-due'].approved, false);
+    assert.equal(steps['email2-approved'].sent, 1);
+    assert.equal(steps['email2-sent'].sent, 2);
+    assert.equal(steps['email2-sent'].score, .45);
+    assert.equal(steps.below.stage, 'Contacted');
+    assert.equal(steps.cap.stage, 'Dormant');
+    assert.equal(steps.threshold.stage, 'Handoff review');
+    assert.equal(steps.above.stage, 'Handoff review');
+    assert.equal(steps['handoff-declined'].advisor, null);
+    assert.equal(steps.assigned.firstContact, undefined);
+    assert.equal(steps.accepted.firstContact, '2026-12-03T09:00:00+09:00');
+    assert.equal(steps.accepted.stage, 'Advisor assigned');
+    assert.equal(steps.accepted.advisor, 'advisor-tokyo');
+    assert.equal(steps.accepted.score, .80);
+    assert.equal(steps.accepted.sent, 2);
+    assert.equal(reports.at(-1).walk.finished, true);
+  });
+}

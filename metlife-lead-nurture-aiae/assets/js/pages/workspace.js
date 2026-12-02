@@ -196,7 +196,7 @@
         var ui = ctx.ui, w = ws(ctx);
         ui.modal.open({
           title: 'Edit workspace details', description: 'The ' + (AIAE.market(w.market) || {}).name + ' region and AIAE instance stay fixed.',
-          body: h`<div class="p-workspace-form">${ui.input({ name: 'department', label: 'Department', value: w.department })}${ui.textarea({ name: 'description', label: 'Description', rows: 3, value: w.description })}</div>`,
+          body: h`<div class="p-workspace-form">${ui.input({ name: 'department', label: 'Department', placeholder: 'Digital Marketing', value: w.department })}${ui.textarea({ name: 'description', label: 'Description', placeholder: 'Manage lead nurturing projects for the Japan market.', rows: 3, value: w.description })}</div>`,
           primary: { label: 'Save changes', icon: 'check' }, secondary: 'Cancel'
         }).then(function (v) {
           if (v !== 'primary') return;
@@ -214,7 +214,7 @@
         var ui = ctx.ui, w = ws(ctx), repo = w.repoDefaults || {};
         ui.modal.open({
           title: 'Edit repository defaults', description: 'New systems use these Azure Repos values. Existing systems keep their own repository.',
-          body: h`<div class="p-workspace-form">${ui.input({ name: 'org', label: 'Organisation', value: repo.org || '' })}${ui.input({ name: 'area', label: 'Azure DevOps area', value: repo.project || '' })}</div>`,
+          body: h`<div class="p-workspace-form">${ui.input({ name: 'org', label: 'Organisation', placeholder: 'metlife-digital', value: repo.org || '' })}${ui.input({ name: 'area', label: 'Azure DevOps area', placeholder: 'Digital Sales', value: repo.project || '' })}</div>`,
           primary: { label: 'Save defaults', icon: 'check' }, secondary: 'Cancel'
         }).then(function (v) {
           if (v !== 'primary') return;

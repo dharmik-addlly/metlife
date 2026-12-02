@@ -16,13 +16,12 @@ test('prototype review embeds the application without resuming a saved workspace
         tour:!!win.document.querySelector('.s-tour'), version:win.AIAE.ctx().params.v};
     }
     if (AIAE.ctx().pageKey === 'prototype') return inspect(window);
+    const handover = AIAE.ctx().pageKey === 'test';
     const frame = document.querySelector('.wf-prototype-frame');
     const before = JSON.stringify(AIAE.ctx().session.tour);
-    const inline = inspect(frame.contentWindow);
-    const reviewVersion = frame.closest('section').querySelector('h2').textContent.match(/v([0-9]+)/)[1];
-    const link = frame.closest('section').querySelector('a[target="_blank"]');
-    const sameLink = link.href === frame.src;
-    document.querySelector('[data-action="wf-prototype-expand"]').click();
+    const inline = frame && inspect(frame.contentWindow);
+    const control = handover ? '[data-action="delivery-artifact-preview"][data-kind="prototype"]' : '[data-action="wf-prototype-expand"]';
+    document.querySelector(control).click();
     let expanded;
     for (let i=0;i<50;i++) {
       expanded = document.querySelector('dialog iframe');
@@ -31,30 +30,39 @@ test('prototype review embeds the application without resuming a saved workspace
     }
     const popup = inspect(expanded.contentWindow);
     const w = expanded.contentWindow, picker = w.document.querySelector('[data-action="jp-pick"], #p-proto-screen-sel');
-    if (picker) {picker.selectedIndex=1;picker.dispatchEvent(new w.Event('change',{bubbles:true}));}
+    const screen = AIAE.ctx().sys.market === 'JP' ? 'campaigns' : 'campaign-dashboard';
+    const hasScreen = Array.from(picker.options).some(option => option.value === screen);
+    picker.value = screen;
+    picker.dispatchEvent(new w.Event('change',{bubbles:true}));
     await delay(150);
-    return {inline,popup,reviewVersion,sameLink,changedScreen:!!picker && (w.AIAE.ctx().params.jpScreen || w.AIAE.ctx().params.screen) === picker.value,
+    const link = handover ? expanded.closest('dialog').querySelector('a[target="_blank"]') : frame.closest('section').querySelector('a[target="_blank"]');
+    const sameLink = link.href === expanded.src && (!frame || frame.src === expanded.src);
+    const reviewVersion = frame ? frame.closest('section').querySelector('h2').textContent.match(/v([0-9]+)/)[1] : popup.version;
+    return {inline,popup,reviewVersion,sameLink,changedScreen:hasScreen && (w.AIAE.ctx().params.jpScreen || w.AIAE.ctx().params.screen) === screen,
       stillApplication:inspect(w).page === 'prototype', parentUnchanged:before===JSON.stringify(AIAE.ctx().session.tour)};
   })()`;
   const pages = ['systems.html?u=1'];
   for (const sys of ['jp-newsletter','in-lead-nurturing']) {
-    for (const track of ['full','business']) {
+    for (const track of ['full','business','qa']) {
       pages.push('interactive-prototype.html?sys='+sys+'&view=prototype&at=design.done&tourId=T40I&track='+track+'&demo=1&preview=1&freeze=1');
-      pages.push('prototype.html?sys='+sys+'&v=2&embed=1&at=design.done&track='+track+'&preview=1&freeze=1');
     }
   }
-  pages.push('prototype.html?sys=jp-newsletter&v=1&experience=japan&jpScreen=dashboard&at=design.done&track=full&tourId=JP-DASHBOARD&demo=1&preview=1&freeze=1');
+  for (const sys of ['jp-newsletter','in-lead-nurturing']) {
+    pages.push('test.html?sys='+sys+'&view=handover&at=test.evidence&delivery=handover&track=technical&tourId=T56H&demo=1&preview=1&freeze=1');
+    pages.push('prototype.html?sys='+sys+'&v=2&embed=1&at=design.done&track=qa&preview=1&freeze=1');
+  }
   const run = spawnSync(process.execPath, ['dev/smoke.js','--fresh','--port','9821','--wait','1000','--eval',expression,...pages],
     {cwd:path.resolve(__dirname,'..'),encoding:'utf8',maxBuffer:12*1024*1024,timeout:120000});
   assert.equal(run.status,0,run.stdout+run.stderr);
   for (const report of JSON.parse(run.stdout).slice(1)) {
     const r=report.eval;
     assert.ok(r,JSON.stringify(report));
-    for (const app of r.inline ? [r.inline,r.popup] : [r]) {
-      const guided = report.page.includes('tourId=JP-DASHBOARD');
-      assert.deepEqual(app,{page:'prototype',app:true,tour:guided,version:r.reviewVersion || (guided?'1':'2')},report.page);
+    const version = r.reviewVersion || '2';
+    assert.match(version,/^\d+$/);
+    for (const app of [r.inline,r.popup].filter(Boolean).concat(r.popup ? [] : [r])) {
+      assert.deepEqual(app,{page:'prototype',app:true,tour:false,version},report.page);
     }
-    if (r.inline) for (const key of ['sameLink','changedScreen','stillApplication','parentUnchanged']) assert.equal(r[key],true,key+': '+JSON.stringify(report));
+    if (r.popup) for (const key of ['sameLink','changedScreen','stillApplication','parentUnchanged']) assert.equal(r[key],true,key+': '+JSON.stringify(report));
   }
 });
 

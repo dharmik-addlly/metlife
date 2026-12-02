@@ -38,7 +38,7 @@
   function screenChoices(ctx) {
     var prototype = AIAE.content(ctx.sys, 'design').prototype || {};
     return HERO_SCREENS.concat(ctx.sys.market === 'IN' && (prototype.templates || []).length
-      ? [{ key: 'message-templates', label: 'WhatsApp & SMS templates', group: 'Sales' }] : []).filter(function(s){return AIAE.tour.allows('prototype',{screen:s.key},ctx);});
+      ? [{ key: 'message-templates', label: 'WhatsApp & SMS templates', group: 'Sales' }] : []);
   }
   function heroScreen(ctx) {
     var p = ctx.params.screen;
@@ -190,7 +190,7 @@
       </aside>
       <div class="la-main">
         <header class="la-top">
-          <label class="la-search">${icon('search', { size: 14 })}<span class="sr-only">Search leads</span><input type="search" placeholder="Search leads by name or ID" data-action="la-search" value="${s.ui.q}"></label>
+          <label class="la-search">${icon('search', { size: 14 })}<span class="sr-only">Search leads</span><input type="search" placeholder="e.g. LEAD-001" data-action="la-search" value="${s.ui.q}"></label>
           <span class="la-top__env">Version ${s.v}</span>
           <button type="button" class="la-iconbtn" data-action="la-go" data-screen="dashboard" aria-label="Alerts">${icon('bell')}<span class="la-dot" aria-hidden="true"></span></button>
           <span class="la-user"><span class="la-avatar" aria-hidden="true">${s.user.initials}</span><span class="la-user__txt">${s.user.name}<small>${s.user.role}</small></span></span>
@@ -510,6 +510,7 @@
               v: v,
               features: features,
               changedIn: changedIn,
+              contactReminder: AIAE.preview && ctx.params.sampleRevision === '1' ? AIAE.prototypeRevisionReminder : '',
               custom: (ver && ver.custom) || (ctx.sys.design && ctx.sys.design.pending && ctx.sys.design.pending.text) || null,
               customScreen: (ver && ver.changes && ver.changes[0] && ver.changes[0].screen) || null,
               state: s.state || {}
@@ -593,7 +594,7 @@
               </div>
             </label>
             <label class="c-field"><span class="c-field__label">Describe what should change on this screen</span>
-              <textarea class="c-textarea" name="screen_notes" id="p-proto-screen-notes" rows="4" placeholder="E.g., Modify fields, add disclaimer text, adjust action buttons..."></textarea>
+              <textarea class="c-textarea" name="screen_notes" id="p-proto-screen-notes" rows="4" placeholder="Show contact permission and the next follow-up date on the lead details screen."></textarea>
             </label>
           </div>`,
           primary: 'Generate v' + next + ' with this change',

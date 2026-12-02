@@ -5,6 +5,7 @@
 (function () {
   'use strict';
   var AIAE = window.AIAE;
+  AIAE.prototypeRevisionReminder = 'Check contact permission before reaching out to a lead.';
 
   var SCREENS = [
     { key: 'signup', group: 'Customer', label: 'Newsletter & quote sign-up', icon: 'smartphone' },

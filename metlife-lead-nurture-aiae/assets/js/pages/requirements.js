@@ -279,7 +279,7 @@
         <label>Requirement owner<select class="c-select" name="owner"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw(it.ownerId === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select></label>
         <fieldset><legend>Actual approved source records</legend>${sources.length ? sources.map(function (s) { return h`<label class="p-requirements-evidence__check"><input type="checkbox" name="source" value="${s.id}"${raw(refs.indexOf(s.id) !== -1 ? ' checked' : '')}><span>${s.name} · ${s.version || 'version not recorded'} · ${s.eligible ? 'permitted' : 'held or permission not recorded'}</span></label>`; }) : h`<p>No approved source records are available.</p>`}</fieldset>
         <label>Pending input owner<select class="c-select" name="pendingOwner"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw(pending.ownerId === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select></label>
-        ${ui().input({ name:'pendingAction', label:'Next action if source or owner is missing', value:pending.action || '' })}
+        ${ui().input({ name:'pendingAction', label:'Next action if source or owner is missing', placeholder: 'Ask Sales Operations to confirm the advisor assignment rule.', value:pending.action || '' })}
         ${ui().button({ label:'Save owner and evidence', variant:'secondary', size:'sm', type:'submit' })}
       </form>
     </details>`;
@@ -288,6 +288,7 @@
     var editing = ui$.editing && ui$.editing.id === it.id;
     var criteria = String(it.acceptance || '').split(/\n+/).map(function (line) { return line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim(); }).filter(Boolean);
     var body = editing ? editor(ctx, it) : h`
+      ${it.improvementOrigin ? h`<section class="req-story-section"><h4>Improvement source</h4><a href="${ctx.nav.href('improvements',{sys:ctx.sys.id,view:'recommendations',report:it.improvementOrigin.reportId,tour:null,tourId:null,demo:null})}">Log review and improvement recommendations · Version ${it.improvementOrigin.version}</a></section>` : ''}
       <section class="req-story-section"><h4>Description</h4><p class="p-requirements-req__statement">${it.statement}</p><p class="req-story-reason">${businessReason(ctx, it)}</p></section>
       <section class="req-story-section req-story-criteria"><h4>Acceptance criteria</h4><ol>${criteria.map(function (criterion) { return h`<li>${icon('check', { size:15 })}<span>${criterion}</span></li>`; })}</ol></section>
       ${(it.exclusions || []).length ? h`<section class="req-story-section"><h4>Out of scope</h4><ul>${it.exclusions.map(function (exclusion) { return h`<li>${exclusion}</li>`; })}</ul></section>` : ''}
@@ -305,9 +306,9 @@
     var before = it.revisedFrom && it.revisedBy !== 'ai' ? it.revisedFrom : RM.snapshot(it);
     return h`<form class="p-requirements-editor" data-form="req-save" data-req="${it.id}" novalidate>
       ${e.rewritten ? ui().banner({ tone: 'ai', title: 'Local rewrite preview', body: 'A reference wording or simple local rewrite is shown. Check the meaning before you save.' }) : ''}
-      ${ui().input({ name: 'title', label: 'Title', value: e.title, id: 'p-req-edit-title', data: { edit: 'title' } })}
-      ${ui().textarea({ name: 'statement', label: 'Description', value: e.statement, rows: 3, id: 'p-req-edit-statement', data: { edit: 'statement' } })}
-      ${ui().textarea({ name: 'acceptance', label: 'Acceptance criteria', value: e.acceptance, rows: 2, id: 'p-req-edit-acceptance', help: 'Write one testable outcome per line.', data: { edit: 'acceptance' } })}
+      ${ui().input({ name: 'title', label: 'Title', placeholder: 'Assign ready leads to an available advisor', value: e.title, id: 'p-req-edit-title', data: { edit: 'title' } })}
+      ${ui().textarea({ name: 'statement', label: 'Description', placeholder: 'Route consultation requests to an advisor with matching language and product skills.', value: e.statement, rows: 3, id: 'p-req-edit-statement', data: { edit: 'statement' } })}
+      ${ui().textarea({ name: 'acceptance', label: 'Acceptance criteria', placeholder: 'A lead with withdrawn consent receives no follow-up messages.', value: e.acceptance, rows: 2, id: 'p-req-edit-acceptance', help: 'Write one testable outcome per line.', data: { edit: 'acceptance' } })}
       <div class="p-requirements-editor__preview" aria-live="polite">
         <span class="p-requirements-editor__plabel">${icon('arrow-right-left', { size: 14 })}<span>Before and after</span></span>
         <div class="p-requirements-editor__diff" data-diff-for="${it.id}">${diffBlock(before, { title: e.title, statement: e.statement, acceptance: e.acceptance })}</div>
@@ -375,7 +376,7 @@
           })}</div>
           <form class="p-requirements-q__own" data-form="req-answer-text" data-q="${current.id}" novalidate>
             <label class="sr-only" for="p-req-own-${current.id}">Type your own answer</label>
-            <input class="c-input" id="p-req-own-${current.id}" name="answer" type="text" placeholder="Or type your own answer" autocomplete="off">
+            <input class="c-input" id="p-req-own-${current.id}" name="answer" type="text" placeholder="${qc.options && qc.options[0] ? 'e.g. ' + qc.options[0].label : ''}" autocomplete="off">
             <button type="submit" class="c-btn c-btn--secondary c-btn--icon c-btn--sm" aria-label="Send answer" title="Send answer">${icon('send')}</button>
           </form>
           <div class="p-requirements-q__foot">${ui().button({ label: 'Skip for now', variant: 'tertiary', size: 'sm', action: 'req-skip', data: { q: current.id } })}</div>`}
@@ -831,7 +832,7 @@
       if (!mutationReady(ctx)) return;
       var base=captureVersion(ctx);
       ui().sheet.open({title:'Decide later',description:'Record who will supply this required answer and the next action. Approval remains blocked.',width:480,
-        body:h`<div id="p-req-defer"><label>Pending owner<select class="c-select" name="owner"><option value="">Select owner</option>${ownerChoices(ctx).map(function(p){return h`<option value="${p.id}">${p.name}</option>`;})}</select></label>${ui().input({name:'action',label:'Next action',placeholder:'Confirm the rule with the owner'})}</div>`,primary:'Record pending decision',secondary:'Cancel',onPrimary:function(){var f=document.getElementById('p-req-defer');if(!f)return false;var owner=f.querySelector('[name=owner]').value,action=f.querySelector('[name=action]').value.trim();if(!owner||!action||ownerChoices(AIAE.ctx()).every(function(p){return p.id!==owner;}))return false;if(!saveChange(AIAE.ctx(),'Defer question','Defer '+q,function(sys){RM.skip(sys,q,Date.now(),ctx.user && ctx.user.id,owner,action);},base))return false;AIAE.a11y.announce('Required decision remains pending.');return true;}});
+        body:h`<div id="p-req-defer"><label>Pending owner<select class="c-select" name="owner"><option value="">Select owner</option>${ownerChoices(ctx).map(function(p){return h`<option value="${p.id}">${p.name}</option>`;})}</select></label>${ui().input({name:'action',label:'Next action',placeholder:'Confirm the advisor response deadline with Sales Operations.'})}</div>`,primary:'Record pending decision',secondary:'Cancel',onPrimary:function(){var f=document.getElementById('p-req-defer');if(!f)return false;var owner=f.querySelector('[name=owner]').value,action=f.querySelector('[name=action]').value.trim();if(!owner||!action||ownerChoices(AIAE.ctx()).every(function(p){return p.id!==owner;}))return false;if(!saveChange(AIAE.ctx(),'Defer question','Defer '+q,function(sys){RM.skip(sys,q,Date.now(),ctx.user && ctx.user.id,owner,action);},base))return false;AIAE.a11y.announce('Required decision remains pending.');return true;}});
     },
     'req-q-reopen': function (ctx, el) {
       var q = el.dataset.q;

@@ -105,7 +105,7 @@
       title: 'Defer or reject the POC', size: 'md', icon: 'flag',
       body: h`<p>Say what you decide and why. Nothing is accepted, no ticket is closed, and only the work that fixes the open defects is authorized.</p>
         ${R.radioGroup({ name: 'decision', label: 'Decision', value: 'defer', options: [{ value: 'defer', label: 'Defer', help: 'Come back after the defects are fixed' }, { value: 'reject', label: 'Reject', help: 'Revisit the requirements or the build' }] })}
-        ${R.textarea({ name: 'reason', label: 'Reason', rows: 3, placeholder: 'Why the POC is not accepted now' })}`,
+        ${R.textarea({ name: 'reason', label: 'Reason', rows: 3, placeholder: 'Advisor handoff still fails for leads without a phone number.' })}`,
       primary: { label: 'Record the decision' }, secondary: 'Cancel',
       onPrimary: function (data) { return String(data.reason || '').trim().length > 0; }
     }).then(function (v) {

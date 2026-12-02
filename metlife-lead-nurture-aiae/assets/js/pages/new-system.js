@@ -186,7 +186,7 @@
     var ui = AIAE.ui;
     var people = ownerPeople(ctx, w);
     return h`<div class="c-field"><label class="c-label" for="wz-system-owner">Project owner</label>
-      <span class="c-input-wrap c-input-wrap--icon p-new-system-owner">${ui.icon('user')}<input class="c-input" id="wz-system-owner" name="systemOwner" type="text" list="wz-system-owner-list" value="${ownerValue(ctx, w)}" autocomplete="off" data-action="wz-owner" aria-describedby="wz-system-owner-help"><button type="button" class="p-new-system-owner__open" data-action="wz-owner-open" aria-label="Choose project owner" aria-haspopup="menu" aria-expanded="false" title="Choose from workspace people">${ui.icon('chevron-down', { size: 16 })}</button></span>
+      <span class="c-input-wrap c-input-wrap--icon p-new-system-owner">${ui.icon('user')}<input class="c-input" id="wz-system-owner" name="systemOwner" type="text" placeholder="Aiko Tanaka" list="wz-system-owner-list" value="${ownerValue(ctx, w)}" autocomplete="off" data-action="wz-owner" aria-describedby="wz-system-owner-help"><button type="button" class="p-new-system-owner__open" data-action="wz-owner-open" aria-label="Choose project owner" aria-haspopup="menu" aria-expanded="false" title="Choose from workspace people">${ui.icon('chevron-down', { size: 16 })}</button></span>
       <datalist id="wz-system-owner-list">${people.map(function (p) { return h`<option value="${p.name}">${p.roleLabel || p.title || ''}</option>`; })}</datalist>
       <span class="c-help" id="wz-system-owner-help">Type a name or choose a person from this workspace.</span>
     </div>`;
@@ -379,10 +379,10 @@
     var name = nameOf(w, L);
     var basics = h`<section class="p-new-system-basics" data-tour="setup-page-intro" aria-label="Project details">
       <div class="p-new-system-row2">
-        ${ui.input({ name: 'name', label: 'Project name', value: name, action: 'wz-name', placeholder: 'Project name' })}
+        ${ui.input({ name: 'name', label: 'Project name', value: name, action: 'wz-name', placeholder: 'Japan Lead Management System' })}
         ${ownerField(ctx, w)}
       </div>
-      ${ui.input({ name: 'description', label: 'Description', optional: true, value: w.description || '', action: 'wz-desc', placeholder: 'Purpose of this project' })}
+      ${ui.input({ name: 'description', label: 'Description', optional: true, value: w.description || '', action: 'wz-desc', placeholder: 'Follow up on consultation enquiries and pass ready leads to advisors.' })}
     </section>`;
     var checklist = section({ id: 'wz-docs', tour: 'start-checklist', title: 'Documents', className: 'p-new-system-card--checklist',
       sub: 'Add what you have. AIAE will read your documents and ask about anything missing or unclear. You don\'t need a file for every category.',
@@ -407,7 +407,7 @@
   /* FEEDBACK_ROUND3 §7: every question also takes a free-text answer, alongside the chips and the document upload. */
   function freeText(w, key, placeholder) {
     var txt = (w.setup.text || {})[key] || '';
-    return AIAE.ui.textarea({ name: 'wz-text-' + key, label: 'Type your answer', optional: true, rows: 2, value: txt, action: 'wz-text', data: { key: key }, placeholder: placeholder || 'Add details in your own words', className: 'p-new-system-q__text' });
+    return AIAE.ui.textarea({ name: 'wz-text-' + key, label: 'Type your answer', optional: true, rows: 2, value: txt, action: 'wz-text', data: { key: key }, placeholder: placeholder, className: 'p-new-system-q__text' });
   }
   function question(o) {
     return h`<div class="p-new-system-q"${raw(o.tour ? ' data-tour="' + o.tour + '"' : '')}><div class="p-new-system-q__head"><span class="p-new-system-q__num">${o.n}</span><div><h3 class="p-new-system-q__title">${o.title}</h3><p class="p-new-system-q__help">${o.help}</p></div></div><div class="p-new-system-q__body">${o.body}${o.text || ''}</div><div class="p-new-system-q__foot">${o.notSure}${o.addDoc}</div></div>`;
@@ -420,11 +420,18 @@
     var ph = IN ? {
       sources: 'For example: the term-plan landing page form, Google and Meta campaign forms, and the call-back form',
       channels: 'For example: WhatsApp for reminders, email for longer explainers',
-      scenarios: 'Describe your workflow, or leave it for the context conversation',
+      scenarios: 'Capture an enquiry, confirm contact permission, send follow-ups, then assign an advisor.',
       products: 'For example: term life first, health later',
       handoff: 'For example: Salesforce for sales, call-centre queue for call-backs',
-      goal: 'For example: confirm a suitable call-back response target'
-    } : {};
+      goal: 'For example: contact 90% of callback requests within one working day'
+    } : {
+      sources: 'Newsletter sign-up forms, consultation requests and seminar registrations',
+      channels: 'Email follow-ups through Adobe Campaign',
+      scenarios: 'Capture an enquiry, check contact permission, send follow-ups, then assign an advisor.',
+      products: 'Life insurance consultation requests',
+      handoff: 'Salesforce advisor queue for consultation requests',
+      goal: 'Contact 90% of consultation requests within one working day'
+    };
     var ww = Object.assign({}, w, { setup: s });
     var chip = function (name, opts, val, multi, tour) { return ui.chipSelect({ name: name, label: name, hideLabel: true, options: opts, value: val, multiple: multi !== false, action: 'wz-setup', data: { key: name }, tour: tour }); };
     var selectedSources = S.sources.filter(function (x) { return s.sources.indexOf(x.id) !== -1 && x.id !== 'other'; });
@@ -494,16 +501,16 @@
     var owner = r.org || rd.org, repoName = r.repoName || rd.newRepo;
     var auth = authorized
       ? h`<div class="p-new-system-auth-ready">${ui.icon('check-circle', { size: 16 })}<span>Demo PAT connection ready</span>${ui.button({ label: 'Change', variant: 'tertiary', size: 'sm', action: 'wz-github-change' })}</div>`
-      : h`${ui.input({ name: 'pat', label: 'Personal access token (PAT)', type: 'password', autocomplete: 'off', required: true, placeholder: 'Enter a demo token', help: 'Use demo-github-pat. Tokens are never saved.' })}
+      : h`${ui.input({ name: 'pat', label: 'Personal access token (PAT)', type: 'password', autocomplete: 'off', required: true, placeholder: 'demo-github-pat', help: 'Use demo-github-pat. Tokens are never saved.' })}
           <p class="c-field-error" id="wz-pat-error" role="alert" hidden></p>
           <div class="p-new-system-pat-actions">${ui.button({ label: 'Use demo token', variant: 'tertiary', size: 'sm', action: 'wz-demo-pat' })}
           <button type="submit" class="c-btn c-btn--secondary"><span class="c-btn__label">Connect with PAT</span></button></div>`;
     var form = h`<form class="p-new-system-repoform" data-form="wz-github-pat">
       <div class="p-new-system-row2">
-        ${ui.input({ name: 'org', label: 'GitHub owner or organisation', value: owner, required: true, readonly: authorized, maxlength: 100 })}
-        ${ui.input({ name: 'repo', label: 'Repository', value: repoName, required: true, readonly: authorized, maxlength: 100 })}
+        ${ui.input({ name: 'org', label: 'GitHub owner or organisation', placeholder: 'metlife-digital', value: owner, required: true, readonly: authorized, maxlength: 100 })}
+        ${ui.input({ name: 'repo', label: 'Repository', placeholder: 'lead-management', value: repoName, required: true, readonly: authorized, maxlength: 100 })}
       </div>
-      ${ui.input({ name: 'branch', label: 'Default branch', value: r.branch || 'main', required: true, readonly: authorized })}
+      ${ui.input({ name: 'branch', label: 'Default branch', placeholder: 'main', value: r.branch || 'main', required: true, readonly: authorized })}
       ${auth}
     </form>
     <p class="p-new-system-branchnote">${ui.icon('git-branch', { size: 14 })}<span>Working branch: <span class="p-new-system-mono">aiae/${rd.slug}</span>. Changes go through pull-request review, with no direct writes to main.</span></p>`;

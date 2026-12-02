@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var A=window.AIAE,ALL=['business','technical','qa'],BT=['business','technical'],TQ=['technical','qa'],BQ=['business','qa'],steps=[];
-  A.tourTracks=[{key:'full',label:'Full demo tour',description:'The complete delivery lifecycle and application experience.'},{key:'business',label:'Business tour',description:'Scope, requirements, lead workflows, decisions and delivery outcomes.'},{key:'technical',label:'Technical tour',description:'Data, architecture, agents, implementation, code and delivery artifacts.'},{key:'qa',label:'QA tour',description:'Acceptance criteria, application scenarios, test data, results and UAT.'}];
+  A.tourTracks=[{key:'full',label:'Full demo tour',description:'The complete delivery lifecycle, with an interactive prototype you can explore.'},{key:'business',label:'Business tour',description:'Scope, requirements, lead workflows, decisions and delivery outcomes.'},{key:'technical',label:'Technical tour',description:'Data, architecture, agents, implementation, code and delivery artifacts.'},{key:'qa',label:'QA tour',description:'Acceptance criteria, application scenarios, test data, results and UAT.'}];
   function params(view,at,extra){return Object.assign({sys:'jp-newsletter',view:view,at:at},extra||{});}
   function add(id,chapter,page,p,highlight,title,narration,tracks,extra){steps.push(Object.assign({id:id,chapter:chapter,page:page,params:p,highlight:highlight,title:title,narration:narration,track:['full'].concat(tracks||[]),oldScreens:[],notes:[],feedback:[]},extra||{}));}
   add('T00I','Welcome','index',{view:'sign-in',firstrun:'1'},'index-page-intro','Explore the complete lead management experience','Choose Full demo, Business, Technical or QA. This walkthrough uses isolated sample states and leaves your saved project decisions unchanged.',ALL,{intro:true});
@@ -78,7 +78,7 @@
     ['handoff','Advisor handoff queue','Review ready leads and the advisor handoff summary. A handoff remains distinct from an actual application and sale.'],
     ['campaign-dashboard','Campaign reporting','Review sample campaign activity and outcomes. These are prototype metrics, not connected production reporting.']
   ].forEach(function(s,i){add('IN-APP-'+i,'India Application','prototype',params('app','design.done',{screen:s[0],v:'1'}),'prototype-app',s[1],s[2],ALL,{intro:true,markets:['IN']});});
-  add('T43C','Interactive Prototype','interactive-prototype',params('prototype','design.done'),'request-sheet','Request a prototype change with AIAE','Request changes opens this AIAE conversation with the prototype and version attached. Describe the screen and change you need, for example: "Show consent status beside each lead." Send a sample message to see the acknowledgement, then review the revised version before approval. Next returns to the walkthrough; saved project work is unchanged.',BQ,{open:'request-changes',openAction:'wf-prototype-change',explore:'[data-action="wf-prototype-change"]'});
+  add('T43C','Interactive Prototype','interactive-prototype',params('prototype','design.done'),'request-sheet','Request a prototype change with AIAE','Read how an advisor requests a change and clarifies where it should appear. Open the original and revised lead lists from AIAE’s reply to compare the two previews. Select Next to continue the tour.',BQ,{open:'request-changes',openAction:'wf-prototype-change',explore:'[data-action="wf-prototype-change"]'});
   add('T43E','Interactive Prototype','interactive-prototype',params('prototype','design.done'),'prototype-decision','Approve the application experience','After exploring the screens and workflows, request changes linked to the prototype version or approve it. Synthetic Test Data follows this decision.',ALL,{oldScreens:[14]});
   add('T52BI','Synthetic Test Data','synthetic-data',params('data','synthetic.review'),'synthetic-preview','Preview generated ER-based records','AIAE generates records for the approved ER tables. Inspect keys, relationships and every row; business tables generally have more records than small authentication or reference tables.',ALL,{intro:true});
   add('T52B','Synthetic Test Data','synthetic-data',params('data','synthetic.review',{source:'uploaded'}),'synthetic-upload','Upload and use an existing dataset','The alternative path accepts Excel, CSV and JSON. Uploaded rows use the same ER validation as generated rows, so missing keys, type mismatches and relationship failures remain visible.',TQ,{intro:true});
@@ -99,16 +99,11 @@
   // Each itinerary is a deliberate story. Optional screen references above are not additional tour stops.
   var itineraries = {
     full: ['T00I','T03I','T07I','T10I','T11I','T77I','T13','T22','T28','T31','T32','T34','T35I','T38II','T43BI','T30A','T40I',
-      'JP-LOGIN','JP-DASHBOARD','JP-CAPTURE','JP-IDENTITY','JP-LEAD','JP-CONSENT','JP-AGENTS','JP-SCOPE','JP-CAMPAIGNS','JP-HANDOFF','JP-APPLICATIONS','JP-REVIVAL','JP-CUSTOMERS','JP-ANALYTICS',
       'T43C','T43E','T52BI','T45','T48','T51','T53I','T55','T56EI','T56H'],
-    business: ['T00I','T07I','T77I','T22','T28','T40I','JP-LEAD','JP-SCOPE','JP-HANDOFF','JP-APPLICATIONS','JP-ANALYTICS','T43C','T43E','T56H'],
-    technical: ['T00I','T11I','T13','T28','T31','T32','T34','T35I','T38II','T43BI','JP-AGENTS','T52BI','T45','T48','T51','T53I','T56EI','T56H'],
-    qa: ['T00I','T77I','T28','T34','T35I','T30A','T40I','JP-CONSENT','JP-SCOPE','JP-APPLICATIONS','T43C','T52BI','T48T','T55','T56EI','T56H']
+    business: ['T00I','T07I','T77I','T22','T28','T40I','T43C','T43E','T56H'],
+    technical: ['T00I','T11I','T13','T28','T31','T32','T34','T35I','T38II','T43BI','T52BI','T45','T48','T51','T53I','T56EI','T56H'],
+    qa: ['T00I','T77I','T28','T34','T35I','T30A','T40I','T43C','T52BI','T48T','T55','T56EI','T56H']
   };
-  // The India sample has its own screens; never send its tour to the Japan application.
-  var indiaScreens = {'JP-LOGIN':'IN-APP-2','JP-DASHBOARD':'IN-APP-3','JP-CAPTURE':'IN-APP-0','JP-IDENTITY':'IN-APP-4','JP-LEAD':'IN-APP-4',
-    'JP-CONSENT':'IN-APP-1','JP-AGENTS':'IN-APP-5','JP-SCOPE':'IN-APP-5','JP-CAMPAIGNS':'IN-APP-7','JP-HANDOFF':'IN-APP-6','JP-APPLICATIONS':'IN-APP-6',
-    'JP-REVIVAL':'IN-APP-5','JP-CUSTOMERS':'IN-APP-1','JP-ANALYTICS':'IN-APP-7'};
   // Handoffs stay on an owned screen and explain the work between audience-specific stops.
   function handoff(track, id, before, anchor, title, narration, work) {
     var source = steps.find(function (s) { return s.id === anchor; });
@@ -129,8 +124,8 @@
   handoff('technical','TEAM-TECHNICAL-CONTEXT','T13','T11I','The Business team is clarifying the scope',
     'The Business team is working with AIAE to clarify the market process, channels and expected outcomes. You will review the resulting Understanding next.',
     [{label:'Business clarification',team:'Business team'}]);
-  handoff('technical','TEAM-TECHNICAL-REVIEW','JP-AGENTS','T43BI','Business and QA teams are reviewing the experience',
-    'The QA team is working with AIAE on requirement-linked test cases, while the Business team reviews the interactive prototype with AIAE. Next, you will inspect the application orchestration.',
+  handoff('technical','TEAM-TECHNICAL-REVIEW','T52BI','T43BI','Business and QA teams are reviewing the experience',
+    'The QA team is working with AIAE on requirement-linked test cases, while the Business team reviews the interactive prototype with AIAE. Next, you will review the synthetic test data.',
     [{label:'Test Cases',team:'QA team'},{label:'Interactive Prototype review',team:'Business team'}]);
   handoff('qa','TEAM-QA-SETUP','T77I','T00I','Business and Technical teams are setting up the project',
     'The Business team is bringing the requirements and source documents, and the Technical team is preparing the repository with AIAE. Next, you will inspect the clarification questions.',
@@ -161,10 +156,8 @@
   A.tourItineraries = itineraries;
   A.tourStepsFor = function (track, market) {
     track = A.tourTracks.some(function (t) { return t.key === track; }) ? track : 'full';
-    var ids = itineraries[track], seen = {};
-    return ids.map(function (id) { return market === 'IN' ? indiaScreens[id] || id : id; }).filter(function (id) {
-      if (seen[id]) return false; seen[id] = true; return true;
-    }).map(function (id) { return steps.find(function (s) { return s.id === id; }); }).filter(function (s) { return s && (!s.markets || s.markets.indexOf(market) !== -1); });
+    return itineraries[track].map(function (id) { return steps.find(function (s) { return s.id === id; }); })
+      .filter(function (s) { return s && (!s.markets || s.markets.indexOf(market) !== -1); });
   };
   steps.forEach(function (s) {
     s.audiences = s.track.slice(); // Keep ownership for optional references outside the itinerary.

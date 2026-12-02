@@ -530,8 +530,8 @@
       </div>
       <div class="d-ced__keepform" data-fid="${f.id}" hidden>
         <label class="c-label" for="ced-keep-${f.id}">Why is your version safe?</label>
-        <textarea class="c-textarea" id="ced-keep-${f.id}" rows="2" placeholder="This is recorded in the decision log and blocks approval until Compliance accepts it."></textarea>
-        <div class="d-ced__keepactions">
+        <textarea class="c-textarea" id="ced-keep-${f.id}" rows="2" aria-describedby="ced-keep-help-${f.id}" placeholder="The caller checks contact permission before this function runs."></textarea>
+        <p id="ced-keep-help-${f.id}" class="u-subtle">This is recorded in the decision log and blocks approval until Compliance accepts it.</p><div class="d-ced__keepactions">
           <button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-cedact="keepecancel" data-fid="${f.id}" data-handled>Cancel</button>
           <button type="button" class="c-btn c-btn--primary c-btn--sm" data-cedact="keepconfirm" data-fid="${f.id}" data-handled>Record my reason</button>
         </div>

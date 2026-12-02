@@ -1,0 +1,7 @@
+/* Standalone pages have no workspace mobile toolbar; retain the floating resume button. */
+.s-tour__pill {display:inline-flex;}
+.jp-pagination {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 0;color:var(--jp-muted);}
+.jp-pagination>div {display:flex;gap:8px;}
+.jp-summary-facts dd,.jp-register-contact strong {overflow-wrap:anywhere;}
+.jp-lead-selector {min-width:0;max-width:100%;}
+.jp-lead-selector select {max-width:100%;}

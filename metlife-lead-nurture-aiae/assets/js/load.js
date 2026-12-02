@@ -5,7 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261130-87';
+  var revision = '20261202-99';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   if (page === 'go-live') {
     var handoverRoute = new URL('test.html', window.location.href);
@@ -48,7 +48,8 @@
   };
   files = files.filter(function (file) { return !widgetPages[file] || widgetPages[file].indexOf(page) !== -1; });
   var PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'admin', 'boards', 'context',
-    'requirements', 'data', 'cases', 'interactive-prototype', 'synthetic-data', 'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype'];
+    'requirements', 'data', 'cases', 'interactive-prototype', 'synthetic-data', 'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype', 'improvements'];
+  if (page === 'improvements') files.push('data/improvements.js');
   if (page === 'data' || page === 'cases') files.push('pages/test-cases.js');
   if (page === 'test') files.push('widgets/handover.js');
   if (page === 'build' || page === 'test') files.push('../vendor/jszip/jszip.min.js', 'widgets/delivery-code.js', 'data/delivery-artifacts.js');

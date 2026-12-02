@@ -1,0 +1,40 @@
+﻿id,lead,scenario,initialStage,expected,derivedFrom,kind,entity,record,source
+CASE-JP-1001,JP-1001,S2,Content review,Human G1 approval required before dispatch.,Q-000001,generated-scenario,,,
+CASE-JP-1002,JP-1002,S5,Handoff review,Use the workflow action for this stage; retain source attribution and decision history.,Q-000008,generated-scenario,,,
+CASE-JP-1003,JP-1003,S1,Consent hold,No contact until evidenced permission and identity are resolved.,Q-000015,generated-scenario,,,
+CASE-JP-1004,JP-1004,S4,Dormant,Use the workflow action for this stage; retain source attribution and decision history.,Q-000022,generated-scenario,,,
+CASE-JP-1005,JP-1005,S6,Advisor assigned,Use the workflow action for this stage; retain source attribution and decision history.,C-000029,generated-scenario,,,
+CASE-JP-1006,JP-1006,S3,Persona review,Use the workflow action for this stage; retain source attribution and decision history.,Q-000036,generated-scenario,,,
+CASE-JP-1007,JP-1007,S7,Awaiting score,Use the workflow action for this stage; retain source attribution and decision history.,S-000513,generated-scenario,,,
+CASE-JP-1008,JP-1008,S2,Identity review,No contact until evidenced permission and identity are resolved.,Q-000050,generated-scenario,,,
+CASE-JP-1009,JP-1009,S3,Customer,Use the workflow action for this stage; retain source attribution and decision history.,Q-000057,generated-scenario,,,
+CASE-JP-1010,JP-1010,S1,Scheduled,Use the workflow action for this stage; retain source attribution and decision history.,Q-000064,generated-scenario,,,
+CASE-JP-1011,JP-1011,S2,Held,Hold during configured quiet hours; release requires current permission.,Q-000071,generated-scenario,,,
+CASE-JP-1012,JP-1012,S3,Delivery failed,Use the workflow action for this stage; retain source attribution and decision history.,Q-000078,generated-scenario,,,
+CASE-JP-1013,JP-1013,S5,Contacted,Continue permitted follow-up below the handoff threshold and retain the supplied score.,Q-000085,generated-scenario,,,
+CASE-JP-1014,JP-1014,S4,Revival review,Use the workflow action for this stage; retain source attribution and decision history.,Q-000092,generated-scenario,,,
+CASE-JP-1015,JP-1015,S7,Persona review,Use the workflow action for this stage; retain source attribution and decision history.,S-001509,generated-scenario,,,
+CASE-JP-1016,JP-1016,S5,Application,"Record completed identity, approved underwriting and a unique policy reference before Sale.",Q-000106,generated-scenario,,,
+CASE-JP-1017,JP-1017,S5,Application,"Record completed identity, approved underwriting and a unique policy reference before Sale.",Q-000113,generated-scenario,,,
+CASE-JP-1018,JP-1018,S3,Declined,Use the workflow action for this stage; retain source attribution and decision history.,Q-000120,generated-scenario,,,
+CASE-JP-1019,JP-1019,S2,Withdrawn,Use the workflow action for this stage; retain source attribution and decision history.,Q-000127,generated-scenario,,,
+CASE-JP-1020,JP-1020,S4,Not ready,Use the workflow action for this stage; retain source attribution and decision history.,Q-000134,generated-scenario,,,
+CASE-JP-1021,JP-1021,S3,Customer,Use the workflow action for this stage; retain source attribution and decision history.,Q-000141,generated-scenario,,,
+CASE-JP-1022,JP-1022,S2,Contacted,Continue permitted follow-up below the handoff threshold and retain the supplied score.,Q-000148,generated-scenario,,,
+CASE-JP-1023,JP-1023,S1,Consent hold,No contact until evidenced permission and identity are resolved.,Q-000155,generated-scenario,,,
+CASE-JP-1024,JP-1024,S6,Allocation hold,Use the workflow action for this stage; retain source attribution and decision history.,C-000562,generated-scenario,,,
+CASE-JP-1025,JP-1025,S4,Closed,Use the workflow action for this stage; retain source attribution and decision history.,Q-000169,generated-scenario,,,
+CASE-JP-1026,JP-1026,S7,Handoff review,Use the workflow action for this stage; retain source attribution and decision history.,C-000576,generated-scenario,,,
+CASE-SOURCE-AMBIGUOUS_LEAD_REFERENCE,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,analytics,AA-1090,"{""workbook"":""AdobeAnalytics.xlsx"",""sheet"":""sheet1"",""row"":1091,""sourceId"":""1090""}"
+CASE-SOURCE-ANALYTICS_BEFORE_INTAKE,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,Q-000005,"{""workbook"":""TYecQuoteMst.xlsx"",""sheet"":""sheet1"",""row"":6,""sourceId"":""5""}"
+CASE-SOURCE-ANALYTICS_BOUNCE,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,Q-000017,"{""workbook"":""TYecQuoteMst.xlsx"",""sheet"":""sheet1"",""row"":18,""sourceId"":""17""}"
+CASE-SOURCE-DUPLICATE_EMAIL,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,Q-000001,"{""workbook"":""TYecQuoteMst.xlsx"",""sheet"":""sheet1"",""row"":2,""sourceId"":""1""}"
+CASE-SOURCE-DUPLICATE_QUOTE_NUMBER,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,Q-000016,"{""workbook"":""TYecQuoteMst.xlsx"",""sheet"":""sheet1"",""row"":17,""sourceId"":""16""}"
+CASE-SOURCE-DUPLICATE_REQUEST_ID,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,C-003044,"{""workbook"":""TConsultReq.xlsx"",""sheet"":""sheet1"",""row"":445,""sourceId"":""3044""}"
+CASE-SOURCE-MAIL_ERROR_FLAG,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,Q-000001,"{""workbook"":""TYecQuoteMst.xlsx"",""sheet"":""sheet1"",""row"":2,""sourceId"":""1""}"
+CASE-SOURCE-MISSING_EMAIL,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,Q-003301,"{""workbook"":""TYecQuoteMst.xlsx"",""sheet"":""sheet1"",""row"":3302,""sourceId"":""3301""}"
+CASE-SOURCE-MISSING_INTAKE_TIMESTAMP,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,C-000001,"{""workbook"":""TConsultReq.xlsx"",""sheet"":""sheet1"",""row"":2,""sourceId"":""1""}"
+CASE-SOURCE-MISSING_MARKETING_PERMISSION,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,C-000001,"{""workbook"":""TConsultReq.xlsx"",""sheet"":""sheet1"",""row"":2,""sourceId"":""1""}"
+CASE-SOURCE-UNMAPPED_CONSULTATION_CODE,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,lead,C-000001,"{""workbook"":""TConsultReq.xlsx"",""sheet"":""sheet1"",""row"":2,""sourceId"":""1""}"
+CASE-SOURCE-UNMATCHED_LEAD_REFERENCE,,,Source quality check,"Retain the original row and quality issue; do not infer identity, permission, scores, code meanings or event links.",,source-derived,analytics,AA-1,"{""workbook"":""AdobeAnalytics.xlsx"",""sheet"":""sheet1"",""row"":2,""sourceId"":""1""}"
+CASE-EVENT-BEFORE-INTAKE,,,,Retain the source event and timestamp with beforeIntake=true; do not use it to infer current consent or score.,,source-derived,analytics,AA-16,
