@@ -714,7 +714,6 @@ class SourceContextBuilderTests(
         artifact = Artifact(
             system_id=self.system.id,
             introduced_in_version_id=version_id or self.system.working_version_id,
-            work_item_id=None,
             origin_message_id=None,
             source_category_id=self.category.id,
             created_by_id=self.principal.user_id,

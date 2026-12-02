@@ -5,35 +5,37 @@ renewable jobs until process shutdown leaves unfinished work available for recov
 """
 
 import asyncio
+import logging
 import os
 import socket
-from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from config.v1.agent_run_config import agent_run_config
-from config.v1.metiq_config import gemini_config
-from core.v1.integrations.gemini.provider import GeminiAIProvider
+from config.v1.build_config import BuildConfig
+from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import agent_graph
 from core.v1.services.agents.jobs import AgentRunWorker
-from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.build.checkpoint import expire_persisted_workspaces
 from core.v1.storage.dependencies import get_artifact_storage
 from utils.v1.connections import database
-from utils.v1.errors import ProviderUnavailableError
+
+_provider = asynccontextmanager(get_ai_provider)
+logger = logging.getLogger(__name__)
 
 
-@asynccontextmanager
-async def _provider() -> AsyncIterator[AIProvider]:
-    """Create and close one provider client for a claimed command."""
-    if not gemini_config.GEMINI_ENABLED:
-        raise ProviderUnavailableError("provider_disabled")
-    if not gemini_config.GOOGLE_CLOUD_PROJECT:
-        raise ProviderUnavailableError("provider_not_configured")
-    provider = GeminiAIProvider(gemini_config)
-    try:
-        yield provider
-    finally:
-        await provider.aclose()
+async def _sweep_build_scratch(settings: BuildConfig) -> None:
+    """Sweep eligible scratch at startup and hourly when retention is configured."""
+    days = settings.AIAE_BUILD_SCRATCH_RETENTION_DAYS
+    if days is None:
+        return
+    while True:
+        removed = await asyncio.to_thread(
+            expire_persisted_workspaces, settings.AIAE_BUILD_ROOT, days
+        )
+        if removed:
+            logger.info("Expired %d persisted Build workspaces.", removed)
+        await asyncio.sleep(3600)
 
 
 async def run() -> None:
@@ -42,9 +44,7 @@ async def run() -> None:
     try:
         await database.check_connection()
         await agent_graph.connect()
-        worker_id = (
-            f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
-        )
+        worker_id = f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
         worker = AgentRunWorker(
             database,
             agent_graph,
@@ -54,7 +54,9 @@ async def run() -> None:
             lease_seconds=agent_run_config.AIAE_AGENT_RUN_LEASE_SECONDS,
             poll_seconds=agent_run_config.AIAE_AGENT_RUN_POLL_SECONDS,
         )
-        await worker.run_forever()
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(_sweep_build_scratch(BuildConfig()))
+            await worker.run_forever()
     finally:
         await agent_graph.disconnect()
         await database.disconnect()

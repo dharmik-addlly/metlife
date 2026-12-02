@@ -70,9 +70,8 @@ async def _build(settings: BuildConfig, image: str, dockerfile: Path) -> str:
             raise ConflictError("Docker completed the build but the image is missing.")
 
 
-async def image_identity(settings: BuildConfig, image: str | None = None) -> str:
+async def image_identity(settings: BuildConfig, image: str) -> str:
     """Reuse installed images; build missing ones only from configured recipes."""
-    image = image or settings.AIAE_BUILD_IMAGE
     try:
         if identity := await _inspect(image):
             return identity

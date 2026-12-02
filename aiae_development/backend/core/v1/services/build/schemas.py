@@ -154,6 +154,7 @@ class BuildCheck(BuildModel):
     latency_ms: int = Field(ge=0)
     runtime_id: str = Field(min_length=1)
     runtime_sha256: str | None = None
+    acceptance_boundary: Literal["in_process", "isolated_http"] = "in_process"
     test_reports: dict[str, str] = Field(default_factory=dict)
     failed_test_names: list[str] = Field(default_factory=list)
     executor_sha256: str | None = None
@@ -169,6 +170,10 @@ class BuildCheck(BuildModel):
             and not self.timed_out
             and self.tests_run > 0
             and self.failures == self.errors == self.skipped == 0
+            and (
+                self.runtime_id not in {"python-browser", "react-fastapi"}
+                or self.acceptance_boundary == "isolated_http"
+            )
         )
 
 
@@ -304,6 +309,7 @@ class BuildBundle(BuildModel):
     status: Literal["checks_passed", "checks_failed"]
     project: BuildProject
     verification: VerificationSuite
+    verification_policy_sha256: str | None = None
     checks: list[BuildCheck] = Field(min_length=1)
     reviews: list[BuildReview] = Field(default_factory=list)
     model_calls: int

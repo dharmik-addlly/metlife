@@ -12,13 +12,13 @@ from config.v1.build_config import BuildConfig
 from core.v1.api.agents.build_api import router
 from core.v1.services.build.schemas import BuildBundle, BuildCheck
 from core.v1.services.build.validation import files_hash
-from core.v1.services.context.generated_artifact_service import (
+from core.v1.services.lifecycle.evidence_queries import required_roles
+from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
 )
 from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.prototype.schemas import PrototypeBundle
-from core.v1.services.requirements.evidence_queries import required_roles
 from model.database.v1 import AccessAssignment, Approval, ArtifactObject
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
@@ -146,7 +146,6 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
             self.settings = BuildConfig(
                 AIAE_BUILD_TASK_EXECUTION_ENABLED=False,
                 AIAE_BUILD_TASK_DELIVERY_REQUIRED=False,
-                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
                 AIAE_BUILD_ENABLED=True,
                 AIAE_BUILD_ROOT=Path(self.directory.name),
             )

@@ -115,7 +115,7 @@ async def diagnose_failure(
     return await generate_checked(
         provider,
         replace(
-            verification_context(request),
+            verification_context(request, include_visual_reference=combined),
             response_schema=DiagnosedRepair if combined else BuildDiagnosis,
             model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
             thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,

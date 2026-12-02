@@ -17,6 +17,7 @@ from core.v1.services.build.profile_runner import ProfileBuildRunner
 from core.v1.services.build.schemas import BuildCheck, BuildProject, VerificationSuite
 from core.v1.services.build.validation import executor_identity, files_hash
 from model.api.v1.build_runtime import BuildRuntimeProfile
+from utils.v1.errors import ConflictError
 
 
 class DockerBuildRunner:
@@ -27,11 +28,14 @@ class DockerBuildRunner:
         settings: BuildConfig,
         image_id: str,
         profile: BuildRuntimeProfile | None = None,
+        *,
+        visual_review: bool = False,
     ) -> None:
         """Pin the image once for all attempts in one build."""
         self.settings = settings
         self.image_id = image_id
         self.profile = profile
+        self.visual_review = visual_review
 
     async def check(
         self,
@@ -49,6 +53,7 @@ class DockerBuildRunner:
                 self.profile,
                 self.image_id,
                 self.settings.AIAE_BUILD_TIMEOUT_SECONDS,
+                visual_review=self.visual_review,
             ).check(
                 project,
                 verification,
@@ -57,6 +62,9 @@ class DockerBuildRunner:
                 negative_control=negative_control,
                 case_ids=case_ids,
             )
+        if project.runtime_id != "python-stdlib":
+            raise ConflictError("This build requires its saved runtime profile.")
+        # Saved stdlib builds can replay their pinned image for final verification.
         base = workspace / f"attempt-{attempt}"
         for folder, files in (
             ("project", project.files),

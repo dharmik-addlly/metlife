@@ -2,6 +2,7 @@
 
 Keep source paths and snapshot identities available for edit validation.
 """
+
 import hashlib
 from pathlib import Path
 

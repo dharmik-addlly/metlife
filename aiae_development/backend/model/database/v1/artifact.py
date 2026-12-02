@@ -28,7 +28,6 @@ class Artifact(Base):
         id: Unique identifier for this record.
         system_id: Identifier of the related system.
         introduced_in_version_id: System version that introduced the artifact.
-        work_item_id: Identifier of the related work item.
         origin_message_id: Identifier of the related origin message.
         source_category_id: Identifier of the related source category.
         created_by_id: User who created the record.
@@ -59,11 +58,6 @@ class Artifact(Base):
             name="fk_artifacts_introduced_version_id_system_versions",
         ),
         nullable=False,
-    )
-    work_item_id = Column(
-        GUID(),
-        ForeignKey("work_items.id", name="fk_artifacts_work_item_id_work_items"),
-        nullable=True,
     )
     origin_message_id = Column(
         GUID(),
@@ -104,11 +98,6 @@ class Artifact(Base):
             ["system_versions.id", "system_versions.system_id"],
             name="fk_artifacts_version_system",
         ),
-        ForeignKeyConstraint(
-            ["work_item_id", "introduced_in_version_id"],
-            ["work_items.id", "work_items.system_version_id"],
-            name="fk_artifacts_work_item_version",
-        ),
         Index(
             "ix_artifacts_system_version_kind",
             "system_id",
@@ -123,6 +112,5 @@ class Artifact(Base):
             "artifact_revision",
             "id",
         ),
-        Index("ix_artifacts_work_item_id", "work_item_id"),
         Index("ix_artifacts_origin_message_id", "origin_message_id"),
     )

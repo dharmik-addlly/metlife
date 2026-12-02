@@ -13,12 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.context_package_service import ContextPackageService
-from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.requirements.decision_records import add_feedback
+from core.v1.services.lifecycle.decision_records import add_feedback
+from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import (

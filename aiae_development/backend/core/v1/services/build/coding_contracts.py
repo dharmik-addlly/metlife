@@ -76,4 +76,6 @@ class CodingSession(BuildModel):
     """Keep compact task memory and a bounded resumable tool journal."""
 
     memory: str = ""
+    progress_epoch_sha256: str | None = None
+    progress_epoch_start: int = Field(default=0, ge=0)
     observations: list[CodingObservation] = Field(default_factory=list)

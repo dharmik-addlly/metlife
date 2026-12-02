@@ -81,3 +81,9 @@ Return concise `memory`: current objective, observed interfaces/conventions, exa
 remaining failures or unknowns, and the next useful action. Retain unresolved feedback
 and important discoveries when older tool output drops from the context window. Keep
 the implementation minimal and follow the attached development standards.
+
+The host measures progress from committed source changes and new executable-check
+outcomes. Changing read ranges, repeating rejected edits, or rerunning the same
+unchanged failing check does not renew a coding window. Observe turns_without_progress
+and stall_limit. If the diagnosis cannot be resolved using the gathered evidence,
+state the concrete blocker instead of cycling through the same inspections.

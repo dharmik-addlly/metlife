@@ -9,8 +9,8 @@ import json
 import re
 import shutil
 from pathlib import Path
+from time import time
 from typing import Literal
-from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -25,6 +25,25 @@ from core.v1.services.build.schemas import (
     VerificationRevision,
     VerificationSuite,
 )
+from utils.v1.atomic_files import write_text_atomic
+
+
+def _resume_keys(root: Path) -> set[str]:
+    """Collect active workspace IDs before deleting any completed scratch."""
+    keys = set()
+    for checkpoint in (root / "resume").glob("*.json"):
+        if checkpoint.is_symlink():
+            raise ValueError("Unexpected symlink in the resume directory.")
+        try:
+            state = json.loads(checkpoint.read_text())
+        except FileNotFoundError:
+            continue
+        if not isinstance(state, dict) or not isinstance(
+            state.get("workspace_key"), str
+        ):
+            raise ValueError("Unrecognized Build resume snapshot.")
+        keys.add(state["workspace_key"])
+    return keys
 
 
 def discard_completed_workspace(root: Path, bundle: BuildBundle) -> bool:
@@ -45,28 +64,77 @@ def discard_completed_workspace(root: Path, bundle: BuildBundle) -> bool:
             return False
         if BuildBundle.model_validate_json(saved.read_text()) != bundle:
             return False
-        for checkpoint in (root / "resume").glob("*.json"):
-            state = json.loads(checkpoint.read_text())
-            if (
-                not isinstance(state, dict)
-                or state.get("workspace_key") == bundle.workspace_key
-            ):
-                return False
+        if bundle.workspace_key in _resume_keys(root):
+            return False
         shutil.rmtree(workspace)
         return True
     except OSError, ValueError:
         return False
 
 
+def mark_persisted_workspace(root: Path, bundle: BuildBundle) -> None:
+    """Mark the exact snapshot after its matching immutable artifact commits."""
+    if not re.fullmatch(r"[0-9a-f]{32}", bundle.workspace_key):
+        return
+    workspace = root.resolve() / bundle.workspace_key
+    saved = workspace / "build.json"
+    if workspace.is_symlink() or saved.is_symlink():
+        return
+    try:
+        raw = saved.read_bytes()
+        if BuildBundle.model_validate_json(raw) == bundle:
+            write_text_atomic(workspace / ".persisted", hashlib.sha256(raw).hexdigest())
+    except OSError, ValueError:
+        return
+
+
+def retire_workspace(root: Path, bundle: BuildBundle) -> None:
+    """Dispose of reproducible scratch or mark retained attempts after commit."""
+    if not discard_completed_workspace(root, bundle):
+        mark_persisted_workspace(root, bundle)
+
+
+def expire_persisted_workspaces(
+    root: Path, days: int, *, now: float | None = None
+) -> int:
+    """Expire a bounded batch of explicitly persisted, nonresumable scratch."""
+    root = root.resolve()
+    cutoff = (time() if now is None else now) - days * 86400
+    removed = 0
+    try:
+        active = _resume_keys(root)
+        for marker in root.glob("*/.persisted"):
+            workspace = marker.parent
+            saved = workspace / "build.json"
+            if (
+                workspace.is_symlink()
+                or marker.is_symlink()
+                or saved.is_symlink()
+                or workspace.name in active
+                or not re.fullmatch(r"[0-9a-f]{32}", workspace.name)
+            ):
+                continue
+            try:
+                if marker.stat().st_mtime > cutoff:
+                    continue
+                with saved.open("rb") as snapshot:
+                    digest = hashlib.file_digest(snapshot, "sha256").hexdigest()
+                if digest != marker.read_text():
+                    continue
+                shutil.rmtree(workspace)
+                removed += 1
+                if removed == 16:
+                    break
+            except OSError, ValueError:
+                continue
+    except OSError, ValueError:
+        return removed
+    return removed
+
+
 def save_snapshot(path: Path, value: BaseModel) -> None:
     """Publish one complete JSON snapshot and remove temporary files on failure."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix("." + uuid4().hex + ".tmp")
-    try:
-        temporary.write_text(value.model_dump_json())
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_text_atomic(path, value.model_dump_json())
 
 
 class BuildCheckpoint(BaseModel):
@@ -123,7 +191,9 @@ def recover_checkpoint(
     if current.is_file():
         return BuildCheckpoint.model_validate_json(current.read_text())
     source_fallback = False
-    if previous_executor is None and source_reference is not None:
+    if source_reference is not None and (
+        previous_executor is None or not previous_executor.is_file()
+    ):
         try:
             if source_reference.is_symlink():
                 return None

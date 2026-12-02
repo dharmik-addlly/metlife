@@ -24,7 +24,7 @@ from core.fastapi_blueprint import connect_router as connect_router_v1
 from core.v1.services.agents.graph import agent_graph
 from utils.v1.auth import AuthenticationMiddleware
 from utils.v1.connections import database
-from utils.v1.errors import DomainError
+from utils.v1.errors import DomainError, LoginRateLimitError
 
 _LOG_CONF = Path(__file__).parent / "config" / "v1" / "logging.conf"
 fileConfig(_LOG_CONF, disable_existing_loggers=False)
@@ -34,13 +34,7 @@ logger = logging.getLogger(__name__)
 
 def _get_cors_origins() -> list[str]:
     """Return configured CORS origins without blank comma-separated entries."""
-    return [
-        origin
-        for origin in (
-            value.strip() for value in api_config.BACKEND_CORS_ORIGINS.split(",")
-        )
-        if origin
-    ]
+    return api_config.cors_origins
 
 
 @asynccontextmanager
@@ -127,6 +121,9 @@ async def domain_error_handler(
     """Convert a domain error into the standard API error response."""
     return JSONResponse(
         status_code=exception.status_code,
+        headers={"Retry-After": str(exception.retry_after)}
+        if isinstance(exception, LoginRateLimitError)
+        else None,
         content={
             "success": False,
             "message": exception.message,

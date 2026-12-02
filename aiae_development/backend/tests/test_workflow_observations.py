@@ -75,3 +75,4 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private prompt", str(journal.rows))
         self.assertNotIn("not persisted", str(journal.rows))
         self.assertEqual(canonical_stage("architecture_agent"), "solution_design")
+        self.assertEqual(canonical_stage("data_model_agent"), "data_design")

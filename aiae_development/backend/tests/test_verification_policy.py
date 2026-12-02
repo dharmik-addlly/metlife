@@ -1,0 +1,101 @@
+"""A tool/review upgrade must not silently trust inherited weaker native QA."""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+from config.v1.build_config import BuildConfig
+from core.v1.services.build.drafting import draft_build
+from core.v1.services.build.runtime_selection import initial_request
+from core.v1.services.build.schemas import BuildBundle
+from core.v1.services.build.validation import input_manifest
+from core.v1.services.build.verification_generation import verification_policy
+from tests.build_fixture import build_evidence
+from tests.build_runtime_fixture import build_test_profile, profiled_project
+from tests.test_build import verification
+from tests.test_build_resilience import check
+from utils.v1.errors import ConflictError
+
+
+class VerificationPolicyTests(unittest.IsolatedAsyncioTestCase):
+    def test_policy_changes_when_controller_rules_change(self):
+        request = initial_request(build_evidence())
+        suite = verification()
+        path = "core.v1.services.build.verification_generation."
+        with patch(path + "generation_policy_identity", return_value="old"):
+            old = verification_policy(request, suite, None)
+        with patch(path + "generation_policy_identity", return_value="new"):
+            self.assertNotEqual(old, verification_policy(request, suite, None))
+
+    def test_policy_binds_test_bytes_and_ignores_coding_only_messages(self):
+        from dataclasses import replace
+
+        from core.v1.services.agents.runtime.contracts import AIMessage
+
+        request = initial_request(build_evidence())
+        suite = verification()
+        old = verification_policy(request, suite, None)
+        suite.files[0].content += "\n# controlled QA correction\n"
+        self.assertNotEqual(old, verification_policy(request, suite, None))
+        self.assertEqual(
+            verification_policy(request, suite, None),
+            verification_policy(
+                replace(
+                    request,
+                    messages=(
+                        *request.messages,
+                        AIMessage(role="user", text="Implement next feature"),
+                    ),
+                ),
+                suite,
+                None,
+            ),
+        )
+
+    async def test_legacy_qa_is_requalified_before_any_application_execution(self):
+        evidence = build_evidence()
+        profile = build_test_profile()
+        previous = BuildBundle(
+            prompt_version="legacy",
+            inputs=input_manifest(evidence),
+            status="checks_failed",
+            project=profiled_project(),
+            runtime=profile,
+            verification=verification(),
+            checks=[check()],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key=uuid4().hex,
+        )
+        path = "core.v1.services.build.drafting."
+        with (
+            TemporaryDirectory() as directory,
+            patch(path + "previous_build", return_value=previous),
+            patch(path + "assess_readiness", new=AsyncMock(return_value=None)),
+            patch(
+                path + "image_identity", new=AsyncMock(return_value="sha256:fixture")
+            ),
+            patch(path + "runtime_seeds", new=AsyncMock(return_value=[])),
+            patch(
+                path + "check_verification",
+                new=AsyncMock(
+                    side_effect=ConflictError("QA review rejected inherited suite")
+                ),
+            ) as review,
+            patch(path + "DockerBuildRunner") as runner,
+        ):
+            with self.assertRaisesRegex(ConflictError, "QA review rejected"):
+                await draft_build(
+                    AsyncMock(),
+                    evidence,
+                    BuildConfig(
+                        _env_file=None,
+                        AIAE_BUILD_ENABLED=True,
+                        AIAE_BUILD_ROOT=Path(directory),
+                        AIAE_BUILD_PROFILES=[profile],
+                    ),
+                )
+            review.assert_awaited_once()
+            runner.assert_not_called()

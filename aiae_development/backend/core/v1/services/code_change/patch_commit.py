@@ -2,6 +2,7 @@
 
 Bind recorded delivery metadata to the actual source revision.
 """
+
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession

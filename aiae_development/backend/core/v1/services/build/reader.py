@@ -11,7 +11,7 @@ from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from core.v1.services.build.schemas import BuildBundle, ProjectFile
-from core.v1.services.requirements.artifact_reader import ReviewedArtifactReader
+from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
 
 
 class BuildReader(ReviewedArtifactReader[BuildBundle]):

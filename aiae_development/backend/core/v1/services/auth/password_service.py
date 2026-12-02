@@ -16,9 +16,9 @@ from pwdlib.exceptions import PwdlibError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.auth_config import PasswordAuthConfig
 from config.v1.foundation_config import foundation_config
-from core.v1.services.auth.auth_service import AuthService
+from config.v1.jwt_config import JWT_ALGORITHM, JWTConfig
+from core.v1.services.auth.principal_service import AuthService
 from model.api.v1.auth import CurrentPrincipal, LoginRequest, LoginResponse
 from model.database.v1 import AccessAssignment, User, Workspace
 from utils.v1.auth import (
@@ -31,10 +31,11 @@ from utils.v1.auth import (
     verify_session_token,
 )
 from utils.v1.enum import AssignmentStatus, UserStatus, WorkspaceStatus
-from utils.v1.errors import AuthenticationError, BadRequestError
+from utils.v1.errors import AuthenticationError, BadRequestError, LoginRateLimitError
 
 PASSWORDS = PasswordHash.recommended()
 DUMMY_HASH = PASSWORDS.hash("aiae-nonexistent-account-timing-control")
+_verification_slots = asyncio.BoundedSemaphore(4)
 
 
 async def hash_password(password: str) -> str:
@@ -50,8 +51,25 @@ async def hash_password(password: str) -> str:
     return await asyncio.to_thread(PASSWORDS.hash, password)
 
 
+async def _verify_password(password: str, encoded: str) -> bool:
+    """Keep admission occupied until the worker finishes, even after cancellation."""
+    if _verification_slots.locked():
+        raise LoginRateLimitError(retry_after=1)
+    await _verification_slots.acquire()
+    task = asyncio.create_task(asyncio.to_thread(PASSWORDS.verify, password, encoded))
+
+    def release(completed: asyncio.Task[bool]) -> None:
+        """Free the slot only after hashing ends and consume abandoned errors."""
+        _verification_slots.release()
+        if not completed.cancelled():
+            completed.exception()
+
+    task.add_done_callback(release)
+    return await asyncio.shield(task)
+
+
 async def login(
-    session: AsyncSession, payload: LoginRequest, settings: PasswordAuthConfig
+    session: AsyncSession, payload: LoginRequest, settings: JWTConfig
 ) -> LoginResponse:
     """Verify credentials without revealing whether an account exists or has access."""
     key = settings.signing_key
@@ -77,9 +95,7 @@ async def login(
     user = users[0] if len(users) == 1 else None
     encoded = user.password_hash if user and user.password_hash else DUMMY_HASH
     try:
-        valid = await asyncio.to_thread(
-            PASSWORDS.verify, payload.password.get_secret_value(), encoded
-        )
+        valid = await _verify_password(payload.password.get_secret_value(), encoded)
     except ValueError, PwdlibError:
         valid = False
     if not user or not user.password_hash or not valid:
@@ -102,7 +118,7 @@ async def login(
             "ver": user.password_version,
         },
         key,
-        algorithm="HS256",
+        algorithm=JWT_ALGORITHM,
     )
     user.last_login_at = datetime.now(UTC)
     await session.commit()
@@ -114,7 +130,7 @@ async def login(
 
 
 async def session_principal(
-    request: Request, session: AsyncSession, settings: PasswordAuthConfig
+    request: Request, session: AsyncSession, settings: JWTConfig
 ) -> CurrentPrincipal:
     """Verify exact token claims, password version and current workspace access."""
     claims = getattr(request.state, "aiae_jwt_claims", None)

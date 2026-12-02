@@ -19,6 +19,10 @@ from core.v1.services.data_design.schemas import (
 )
 from utils.v1.errors import ProviderUnavailableError
 
+_MERMAID_LABEL_ESCAPES = str.maketrans(
+    {character: f"#{ord(character)};" for character in '"%#\\`|<>'}
+)
+
 
 @dataclass(frozen=True, slots=True)
 class RenderedDataDesign:
@@ -387,6 +391,7 @@ class DataDesignRenderer:
     def flow(
         output: BaseModel,
         requirement_ids: set[str],
+        data_ids: set[str],
     ) -> RenderedDataDesign:
         """Render a connected flow and reject dangling or unreachable steps."""
         value = DataFlowDesign.model_validate(output)
@@ -396,7 +401,20 @@ class DataDesignRenderer:
             DataDesignRenderer._subset({value.start_step_id}, step_ids, "start step")
         elif value.start_step_id is not None:
             DataDesignRenderer._invalid("An empty flow must have start_step_id=null.")
+        lineage_ids = data_ids | step_ids
         for item in value.steps:
+            for direction, references in (
+                ("input", item.input_ids),
+                ("output", item.output_ids),
+            ):
+                unknown = sorted(set(references) - lineage_ids)
+                if unknown:
+                    DataDesignRenderer._invalid(
+                        f"{item.step_id} has unknown {direction} references: "
+                        + ", ".join(unknown)
+                        + ". Use approved source, mapping or entity IDs, "
+                        "or an existing flow step ID."
+                    )
             DataDesignRenderer._subset(
                 {edge.to_step_id for edge in item.transitions}, step_ids, "next step"
             )
@@ -431,11 +449,13 @@ class DataDesignRenderer:
             )
             for edge in item.transitions:
                 condition = DataDesignRenderer._escape(edge.condition)
-                lines.append(f"    {item.step_id} -->|{condition}| {edge.to_step_id}")
+                lines.append(f'    {item.step_id} -->|"{condition}"| {edge.to_step_id}')
         if value.steps:
             lines.extend(["```", ""])
         for item in value.steps:
             lines.extend([f"## {item.step_id}: {item.name}", "", item.description, ""])
+            DataDesignRenderer._list(lines, "Inputs", item.input_ids)
+            DataDesignRenderer._list(lines, "Outputs", item.output_ids)
             DataDesignRenderer._list(lines, "Rules", item.rules)
             DataDesignRenderer._list(lines, "Failure Handling", item.failure_handling)
         if value.non_data_requirements:
@@ -570,29 +590,32 @@ class DataDesignRenderer:
         if value.entities:
             lines.extend(["```mermaid", "erDiagram"])
         by_id = {
-            item.entity_id: DataDesignRenderer._name(item.name)
-            for item in value.entities
+            item.entity_id: item.entity_id.replace("-", "_") for item in value.entities
         }
-        symbols = {
-            "one_to_one": "||--||",
-            "one_to_many": "||--o{",
-            "many_to_many": "}o--o{",
-        }
-        for item in value.relationships:
-            lines.append(
-                f"    {by_id[item.from_entity_id]} {symbols[item.cardinality]} "
-                f'{by_id[item.to_entity_id]} : "{item.relationship_id} ({item.status})"'
-            )
         for entity in value.entities:
-            lines.append(f"    {by_id[entity.entity_id]} {{")
+            alias = DataDesignRenderer._escape(entity.name)
+            lines.append(f'    {by_id[entity.entity_id]}["{alias}"] {{')
             for field in entity.fields:
-                suffix = " PK" if field.primary_key else ""
+                suffix = " PK" if field.primary_key else " UK" if field.unique else ""
                 lines.append(
                     "        "
                     f"{DataDesignRenderer._name(field.data_type)} "
                     f"{DataDesignRenderer._name(field.name)}{suffix}"
                 )
             lines.append("    }")
+        for relation in value.relationships:
+            if relation.from_minimum is None or relation.to_minimum is None:
+                continue
+            left_max = "}" if relation.cardinality == "many_to_many" else "|"
+            right_max = "|" if relation.cardinality == "one_to_one" else "{"
+            left_min = "|" if relation.from_minimum else "o"
+            right_min = "|" if relation.to_minimum else "o"
+            lines.append(
+                f"    {by_id[relation.from_entity_id]} "
+                f"{left_max}{left_min}--{right_min}{right_max} "
+                f"{by_id[relation.to_entity_id]} : "
+                f'"{relation.relationship_id} ({relation.status})"'
+            )
         if value.entities:
             lines.extend(["```", ""])
         for entity in value.entities:
@@ -600,26 +623,49 @@ class DataDesignRenderer:
                 [
                     f"## {entity.entity_id}: {entity.name}",
                     "",
-                    "| Field | Evidence status | Rationale |",
-                    "|---|---|---|",
-                    *[
-                        f"| {field.name} | {field.evidence_status} | "
-                        f"{field.rationale} |"
-                        for field in entity.fields
-                    ],
+                    "| Field | Type | Required | Key | Mappings | "
+                    "Evidence status | Rationale |",
+                    "|---|---|---|---|---|---|---|",
+                ]
+            )
+            for field in entity.fields:
+                key = "PK" if field.primary_key else "UK" if field.unique else "—"
+                cells = (
+                    field.name,
+                    field.data_type,
+                    "Yes" if field.required else "No",
+                    key,
+                    ", ".join(field.mapping_ids) or "—",
+                    field.evidence_status,
+                    field.rationale,
+                )
+                row = " | ".join(DataDesignRenderer._table_cell(cell) for cell in cells)
+                lines.append(f"| {row} |")
+            lines.append("")
+        for relation in value.relationships:
+            left = f"{relation.from_entity_id}.{relation.from_field}"
+            right = f"{relation.to_entity_id}.{relation.to_field}"
+            from_max = "many" if relation.cardinality == "many_to_many" else "1"
+            to_max = "1" if relation.cardinality == "one_to_one" else "many"
+            from_min = (
+                "unknown" if relation.from_minimum is None else relation.from_minimum
+            )
+            to_min = "unknown" if relation.to_minimum is None else relation.to_minimum
+            lines.extend(
+                [
+                    f"### {relation.relationship_id} ({relation.status})",
+                    "",
+                    f"- {left} per {right}: {from_min} to {from_max}",
+                    f"- {right} per {left}: {to_min} to {to_max}",
                     "",
                 ]
             )
-        for relationship in value.relationships:
-            if relationship.rationale:
+            if relation.from_minimum is None or relation.to_minimum is None:
                 lines.extend(
-                    [
-                        f"### {relationship.relationship_id} ({relationship.status})",
-                        "",
-                        relationship.rationale,
-                        "",
-                    ]
+                    ["The diagram omits this connector while a minimum is unknown.", ""]
                 )
+            if relation.rationale:
+                lines.extend([relation.rationale, ""])
         DataDesignRenderer._list(lines, "Data Controls", value.data_controls)
         DataDesignRenderer._list(
             lines, "Questions to Resolve", value.unresolved_questions
@@ -679,13 +725,21 @@ class DataDesignRenderer:
 
     @staticmethod
     def _escape(value: str) -> str:
-        """Escape text used inside a Mermaid quoted node label."""
-        return value.replace('"', "'").replace("\n", " ")
+        """Escape text used in a quoted Mermaid node or edge label."""
+        return " ".join(value.splitlines()).translate(_MERMAID_LABEL_ESCAPES)
+
+    @staticmethod
+    def _table_cell(value: str) -> str:
+        """Keep review text inside a single Markdown table cell."""
+        return " ".join(value.splitlines()).replace("|", r"\|")
 
     @staticmethod
     def _name(value: str) -> str:
-        """Convert a logical name into a safe Mermaid identifier."""
-        return re.sub(r"[^A-Za-z0-9_]", "_", value).strip("_") or "field"
+        """Format a logical field name or type for a Mermaid attribute."""
+        name = re.sub(r"[^A-Za-z0-9_\u00C0-\uFFFF]", "_", value).strip("_") or "field"
+        if name[0].isdigit() or name in {"PK", "FK", "UK"}:
+            return f"_{name}"
+        return name
 
 
 __all__ = ["DataDesignRenderer", "DataDesignValidationError", "RenderedDataDesign"]

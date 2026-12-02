@@ -6,7 +6,7 @@ COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 RUN python -m pip download --dest /opt/wheels \
-    pytest==9.0.1 ruff==0.14.14 packaging==25.0
+    pytest==9.0.3 ruff==0.14.14 packaging==25.0
 RUN mkdir -p /opt/node-project \
     && cd /opt/node-project \
     && npm init -y \

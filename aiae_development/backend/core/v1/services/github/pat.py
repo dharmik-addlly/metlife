@@ -99,7 +99,14 @@ async def connect_pat(
 ) -> GitHubConnectionResponse:
     """Save ciphertext after checking project authority and live repository access."""
     encryption = cipher(client.settings)
-    await access(session, principal, system_id, lock=True)
+    await access(session, principal, system_id)
+    previous = (
+        await session.execute(
+            select(GitHubConnection.id, GitHubConnection.access_revision).where(
+                GitHubConnection.system_id == system_id
+            )
+        )
+    ).one_or_none()
     token = payload.token.get_secret_value()
     user = await client.request("GET", "/user", token)
     if type(user.get("id")) is not int or not 0 < user["id"] < 2**63:
@@ -107,11 +114,16 @@ async def connect_pat(
     item, sha = await verified_repository(
         client, payload.repository_full_name, token, allow_missing_development=True
     )
+    await access(session, principal, system_id, lock=True)
     value = await session.scalar(
         select(GitHubConnection)
         .where(GitHubConnection.system_id == system_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
+    current = (value.id, value.access_revision) if value is not None else None
+    if previous != current:
+        raise ConflictError("The GitHub connection changed. Retry the connection.")
     if value is None:
         value = GitHubConnection(
             id=uuid4(),

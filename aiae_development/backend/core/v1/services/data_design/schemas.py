@@ -205,7 +205,23 @@ class Relationship(StructuredOutput):
     to_entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
     to_field: str = Field(min_length=1, max_length=120)
     cardinality: Literal["one_to_one", "one_to_many", "many_to_many"]
-    required: bool
+    from_minimum: int | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        strict=True,
+        description="Minimum from-side records per to-side record.",
+    )
+    to_minimum: int | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        strict=True,
+        description="Minimum to-side records per from-side record.",
+    )
+    required: bool | None = Field(
+        default=None, description="Legacy relationship flag without endpoint detail."
+    )
 
 
 class EntityRelationshipDesign(StructuredOutput):

@@ -113,6 +113,7 @@ class BuildRuntimeProfile(ProjectEnvironmentPlan):
     allowed_executables: list[str] = Field(default_factory=list)
     acceptance_filter_args: list[str] = Field(default_factory=list, max_length=8)
     acceptance_filter_joiner: str = Field(default=" or ", min_length=1, max_length=20)
+    acceptance_server: list[str] = Field(default_factory=list, max_length=12)
     provisioning_sha256: str | None = None
     dependency_network: Literal["none", "bridge"] = "none"
     memory_mb: int = Field(default=1024, ge=256, le=8192)
@@ -123,6 +124,15 @@ class BuildRuntimeProfile(ProjectEnvironmentPlan):
     @model_validator(mode="after")
     def command_policy(self) -> BuildRuntimeProfile:
         """Constrain AI-selected tools to the operator-provisioned executable list."""
+        if self.acceptance_server and (
+            self.allow_project_commands
+            or any(
+                command.argv[:3] != ["/work/venv/bin/python", "-m", "pytest"]
+                for command in self.commands
+                if command.stage == "acceptance"
+            )
+        ):
+            raise ValueError("Isolated HTTP acceptance requires fixed pytest commands.")
         for source in [
             *self.managed_files.values(),
             *([self.formatter_entrypoint] if self.formatter_entrypoint else []),

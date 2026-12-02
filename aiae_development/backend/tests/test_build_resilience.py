@@ -13,7 +13,11 @@ from zipfile import ZipFile
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.build.checkpoint import discard_completed_workspace
+from core.v1.services.build.checkpoint import (
+    discard_completed_workspace,
+    expire_persisted_workspaces,
+    mark_persisted_workspace,
+)
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.editing import ProjectRepair, apply_repair
 from core.v1.services.build.model_generation import BuildProvider, review_candidate
@@ -35,14 +39,18 @@ from core.v1.services.build.verification_strength import (
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
-from tests.build_runtime_fixture import LegacyBuildProvider
+from tests.build_runtime_fixture import (
+    ProfiledBuildProvider,
+    build_test_profile,
+    profiled_project,
+)
 from tests.test_build import project, verification
 from utils.v1.errors import ProviderUnavailableError
 
 
 def check(*, passed=True, names=()):
     return BuildCheck(
-        runtime_id="python-stdlib",
+        runtime_id=build_test_profile().id,
         attempt=0,
         project_sha256="source",
         verification_sha256="qa",
@@ -174,7 +182,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             prompt_version="fixture",
             inputs=[],
             status="checks_passed",
-            project=project(),
+            runtime=build_test_profile(),
+            project=profiled_project(),
             verification=verification(),
             checks=[check()],
             model_calls=0,
@@ -195,13 +204,18 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(side_effect=RuntimeError("Requested repair reached")),
             ) as repair,
             patch(
+                "core.v1.services.build.drafting.check_verification",
+                new_callable=AsyncMock,
+            ),
+            patch(
                 "core.v1.services.build.drafting.DockerBuildRunner.check",
                 new_callable=AsyncMock,
             ) as execute,
         ):
             settings = BuildConfig(
                 _env_file=None,
-                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                AIAE_BUILD_PROFILES=[build_test_profile()],
+                AIAE_BUILD_AGENT_ENABLED=False,
                 AIAE_BUILD_ROOT=Path(tmp),
                 AIAE_BUILD_VERIFICATION_PROBES=0,
             )
@@ -274,7 +288,10 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         )
         result = await generate_checked(
             provider,
-            replace(initial_request(build_evidence()), response_schema=type(project())),
+            replace(
+                initial_request(build_evidence()),
+                response_schema=type(project()),
+            ),
             lambda value: None,
         )
         self.assertEqual(result, project())
@@ -321,10 +338,13 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self,
     ):
         evidence = build_evidence()
-        first = LegacyBuildProvider(
-            [_agent_result(verification(), "qa"), _agent_result(project(), "code")]
+        first = ProfiledBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(profiled_project(), "code"),
+            ]
         )
-        second = LegacyBuildProvider(
+        second = ProfiledBuildProvider(
             [
                 _agent_result(
                     CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
@@ -344,7 +364,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         ):
             settings = BuildConfig(
                 _env_file=None,
-                AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                AIAE_BUILD_PROFILES=[build_test_profile()],
+                AIAE_BUILD_AGENT_ENABLED=False,
                 AIAE_BUILD_ROOT=Path(tmp),
                 AIAE_BUILD_VERIFICATION_PROBES=0,
             )
@@ -416,14 +437,36 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(discard_completed_workspace(Path(tmp), result.output))
             saved.unlink()
             saved.write_bytes(original)
-            self.assertTrue(discard_completed_workspace(Path(tmp), result.output))
+            mark_persisted_workspace(Path(tmp), result.output)
+            marker = workspace / ".persisted"
+            self.assertTrue(marker.is_file())
+            published_at = marker.stat().st_mtime
+            self.assertEqual(
+                expire_persisted_workspaces(Path(tmp), 1, now=published_at), 0
+            )
+            pending.write_text(
+                json.dumps({"workspace_key": result.output.workspace_key})
+            )
+            cutoff = published_at + 2 * 86400
+            self.assertEqual(expire_persisted_workspaces(Path(tmp), 1, now=cutoff), 0)
+            pending.unlink()
+            saved.write_bytes(original + b" ")
+            self.assertEqual(expire_persisted_workspaces(Path(tmp), 1, now=cutoff), 0)
+            saved.write_bytes(original)
+            self.assertEqual(expire_persisted_workspaces(Path(tmp), 1, now=cutoff), 1)
             self.assertFalse(workspace.exists())
             self.assertTrue(target.exists())
+            workspace.mkdir()
+            saved.write_bytes(original)
+            self.assertTrue(discard_completed_workspace(Path(tmp), result.output))
 
     async def test_test_or_environment_failures_stop_without_editing_application(self):
         for kind in ("verification", "environment", "unknown"):
-            provider = LegacyBuildProvider(
-                [_agent_result(verification(), "qa"), _agent_result(project(), "code")]
+            provider = ProfiledBuildProvider(
+                [
+                    _agent_result(verification(), "qa"),
+                    _agent_result(profiled_project(), "code"),
+                ]
             )
             diagnosis = BuildDiagnosis(
                 category=kind,
@@ -454,7 +497,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                     build_evidence(),
                     BuildConfig(
                         _env_file=None,
-                        AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                        AIAE_BUILD_PROFILES=[build_test_profile()],
+                        AIAE_BUILD_AGENT_ENABLED=False,
                         AIAE_BUILD_ROOT=Path(tmp),
                         AIAE_BUILD_VERIFICATION_PROBES=0,
                     ),
@@ -466,10 +510,10 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_transient_retry_reuses_source_even_with_zero_source_repairs(self):
-        provider = LegacyBuildProvider(
+        provider = ProfiledBuildProvider(
             [
                 _agent_result(verification(), "qa"),
-                _agent_result(project(), "code"),
+                _agent_result(profiled_project(), "code"),
                 _agent_result(
                     CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
                 ),
@@ -501,7 +545,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 build_evidence(),
                 BuildConfig(
                     _env_file=None,
-                    AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
                     AIAE_BUILD_ROOT=Path(tmp),
                     AIAE_BUILD_REPAIRS=0,
                     AIAE_BUILD_VERIFICATION_PROBES=0,

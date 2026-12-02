@@ -86,7 +86,7 @@ class PromptApplicabilityTests(unittest.TestCase):
             unresolved_questions=[],
         )
         self.assertNotIn(
-            "```mermaid", DataDesignRenderer.flow(flow, {"REQ-001"}).markdown
+            "```mermaid", DataDesignRenderer.flow(flow, {"REQ-001"}, set()).markdown
         )
         model = EntityRelationshipDesign(
             entities=[],

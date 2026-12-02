@@ -5,9 +5,15 @@ that network; the same isolated project environment retains its installed packag
 """
 
 import asyncio
+import json
 from pathlib import Path
+from secrets import token_urlsafe
 from time import perf_counter
 from uuid import uuid4
+from xml.etree.ElementTree import ParseError
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 
 from core.v1.services.build.container_process import remove_container, run_container
 from core.v1.services.build.native_contract import (
@@ -26,10 +32,16 @@ class ProfileBuildRunner:
     """Run trusted profile commands without prescribing the application language."""
 
     def __init__(
-        self, profile: BuildRuntimeProfile, image_id: str, timeout: int
+        self,
+        profile: BuildRuntimeProfile,
+        image_id: str,
+        timeout: int,
+        *,
+        visual_review: bool = False,
     ) -> None:
         """Pin toolchain bytes, resource policy and the total attempt budget."""
         self.profile, self.image_id, self.timeout = profile, image_id, timeout
+        self.visual_review = visual_review
 
     async def check(
         self,
@@ -63,6 +75,10 @@ class ProfileBuildRunner:
             )
         base = workspace / f"attempt-{attempt}"
         base.mkdir(parents=True, exist_ok=False)
+        isolated = bool(self.profile.acceptance_server)
+        developer_reports = base / "developer-reports"
+        if isolated:
+            developer_reports.mkdir()
         for folder, files in (
             ("project", project.files),
             ("verification", verification.files),
@@ -73,7 +89,16 @@ class ProfileBuildRunner:
                 target.write_text(file.content)
                 target.chmod(0o755 if file.executable else 0o644)
         policy = base / "runtime.json"
-        policy.write_text(self.profile.model_dump_json())
+        runtime = self.profile
+        if runtime.acceptance_server and "JWT_SECRET" in runtime.environment:
+            # Only this disposable app and its verifier share this test key.
+            runtime = runtime.model_copy(
+                update={
+                    "environment": runtime.environment
+                    | {"JWT_SECRET": token_urlsafe(40)}
+                }
+            )
+        policy.write_text(runtime.model_dump_json())
         policy.chmod(0o644)
         harness = base / "profile_harness.py"
         harness.write_bytes(Path(__file__).with_name("profile_harness.py").read_bytes())
@@ -116,18 +141,111 @@ class ProfileBuildRunner:
                 ],
             )
         )
+        verifier_name = name + "-verify"
+        if isolated:
+            commands.extend(
+                [
+                    (
+                        "start candidate HTTP server",
+                        [
+                            "docker",
+                            "exec",
+                            "--detach",
+                            name,
+                            self.profile.controller,
+                            "-I",
+                            "/profile_harness.py",
+                            "serve",
+                        ],
+                    ),
+                    (
+                        "independent acceptance",
+                        self.verifier_command(
+                            base,
+                            name,
+                            verifier_name,
+                            [case.test_name for case in selected.cases]
+                            if negative_control or case_ids is not None
+                            else [],
+                        ),
+                    ),
+                ]
+            )
         try:
             for phase, command in commands:
                 remaining = self.timeout - (perf_counter() - started)
                 if remaining <= 0:
                     timed_out = True
                     break
+                verifying = phase == "independent acceptance"
                 exit_code, timed_out, output = await run_container(
-                    command, name, remaining, cleanup=False
+                    command,
+                    verifier_name if verifying else name,
+                    remaining,
+                    cleanup=verifying,
                 )
+                if isolated and not verifying:
+                    output = "\n".join(
+                        line
+                        for line in output.splitlines()
+                        if _candidate_log_line(line, phase)
+                    )
                 log += f"\nPhase: {phase}\n" + output
                 if timed_out or exit_code:
                     break
+                if isolated and phase == "checks":
+                    _write_developer_results(
+                        developer_reports, output, self.profile.developer_reports
+                    )
+            if (
+                exit_code == 0
+                and not timed_out
+                and not negative_control
+                and self.visual_review
+                and self.profile.id in {"react-fastapi", "python-browser"}
+                and (base / "project" / "prototype.html").is_file()
+            ):
+                remaining = self.timeout - (perf_counter() - started)
+                if remaining > 0:
+                    visual_name = name + "-visual" if isolated else name
+                    visual_command = (
+                        self.verifier_command(base, name, visual_name, [], visual=True)
+                        if isolated
+                        else [
+                            "docker",
+                            "exec",
+                            name,
+                            "/work/venv/bin/python",
+                            "-I",
+                            "/profile_harness.py",
+                            "visual",
+                        ]
+                    )
+                    visual_exit, visual_timeout, output = await run_container(
+                        visual_command,
+                        visual_name,
+                        min(20, remaining),
+                        cleanup=isolated,
+                    )
+                    if not visual_exit and not visual_timeout:
+                        try:
+                            pairs = json.loads(output)
+                        except ValueError:
+                            log += "\nVisual review output was unavailable.\n"
+                        else:
+                            (base / "visual-review.json").write_text(
+                                json.dumps(
+                                    {
+                                        "project_sha256": files_hash(project.files),
+                                        "pairs": pairs,
+                                    }
+                                )
+                            )
+                    else:
+                        log += (
+                            "\nVisual review capture was unavailable.\n"
+                            + output[-1600:]
+                        )
         finally:
             await asyncio.shield(remove_container(name))
         summary = dict(tests_run=0, failures=0, errors=1, skipped=0)
@@ -160,6 +278,7 @@ class ProfileBuildRunner:
             ),
             runtime_id=self.profile.id,
             runtime_sha256=profile_hash(self.profile),
+            acceptance_boundary="isolated_http" if isolated else "in_process",
             test_reports=reports,
             failed_test_names=failed_acceptance_names(reports),
             exit_code=exit_code,
@@ -194,16 +313,101 @@ class ProfileBuildRunner:
             f"size={profile.workspace_mb * 1024 * 1024}",
             "--entrypoint=" + profile.controller,
         ]
-        for source, destination in (
+        mounts = [
             (base / "profile_harness.py", "/profile_harness.py"),
             (base / "runtime.json", "/runtime.json"),
             (base / "project", "/project"),
-            (base / "verification", "/verification"),
-        ):
-            command.extend(
-                [
-                    "--mount",
-                    f"type=bind,source={source.resolve()},target={destination},readonly",
-                ]
-            )
+        ]
+        if not profile.acceptance_server:
+            mounts.append((base / "verification", "/verification"))
+        for source, destination in mounts:
+            command.extend(_read_only_mount(source, destination))
         return [*command, self.image_id, "-I", "/profile_harness.py", "idle"]
+
+    def verifier_command(
+        self,
+        base: Path,
+        candidate_name: str,
+        name: str,
+        selected: list[str],
+        *,
+        visual: bool = False,
+    ) -> list[str]:
+        """Start QA with a separate process and mount namespace and shared loopback."""
+        profile = self.profile
+        return [
+            "docker",
+            "run",
+            "--rm",
+            "--init",
+            "--name",
+            name,
+            "--network=container:" + candidate_name,
+            "--pull=never",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--user=65534:65534",
+            "--cpus=1",
+            f"--memory={profile.memory_mb}m",
+            f"--pids-limit={profile.pids}",
+            f"--tmpfs=/tmp:rw,nosuid,nodev,size={profile.tmp_mb * 1024 * 1024}",
+            "--entrypoint=" + profile.controller,
+            *_read_only_mount(base / "profile_harness.py", "/profile_harness.py"),
+            *_read_only_mount(base / "runtime.json", "/runtime.json"),
+            *(
+                _read_only_mount(base / "project" / "prototype.html", "/prototype.html")
+                if visual
+                else _read_only_mount(base / "verification", "/verification")
+                + _read_only_mount(base / "developer-reports", "/developer-reports")
+            ),
+            self.image_id,
+            "-I",
+            "/profile_harness.py",
+            "visual_verify" if visual else "verify",
+            *selected,
+        ]
+
+
+def _read_only_mount(source: Path, destination: str) -> list[str]:
+    """Bind a host-owned input to its fixed read-only container path."""
+    return [
+        "--mount",
+        f"type=bind,source={source.resolve()},target={destination},readonly",
+    ]
+
+
+def _write_developer_results(
+    directory: Path, output: str, filenames: list[str]
+) -> None:
+    """Give the verifier case outcomes without logs or private application files."""
+    try:
+        reports = native_reports(output)
+        results = [
+            {
+                "report": filename,
+                "name": node.get("name"),
+                "passed": all(
+                    node.find(tag) is None for tag in ("failure", "error", "skipped")
+                ),
+            }
+            for filename in filenames
+            for node in fromstring(reports[f"developer/{filename}"]).iter("testcase")
+        ]
+    except KeyError, ValueError, ParseError, DefusedXmlException:
+        # Final evidence parsing reports missing or invalid native records.
+        return
+    (directory / "results.json").write_text(json.dumps(results))
+
+
+def _candidate_log_line(line: str, phase: str) -> bool:
+    """Only the independent container can provide acceptance records."""
+    if not line.startswith("AIAE_NATIVE_REPORT="):
+        return True
+    if phase != "checks":
+        return False
+    try:
+        record = json.loads(line.partition("=")[2])
+    except ValueError:
+        return False
+    return isinstance(record, dict) and record.get("kind") == "developer"

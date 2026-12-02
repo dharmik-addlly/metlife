@@ -12,6 +12,7 @@ from core.v1.services.build.model_generation import check_feedback, generate_che
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildCheck
 from tests.build_fixture import build_evidence
+from tests.build_runtime_fixture import build_test_profile, profiled_project
 from tests.test_build import project
 from utils.v1.errors import ProviderUnavailableError
 
@@ -198,14 +199,14 @@ class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
             [
                 _agent_result(
                     BuildRuntimeSelection(
-                        profile_id="python-stdlib",
+                        profile_id=build_test_profile().id,
                         rationale="Compatible fixture",
                         blockers=[],
                     ),
                     "environment",
                 ),
                 _agent_result(original, "qa"),
-                _agent_result(project(), "source"),
+                _agent_result(profiled_project(), "source"),
                 _agent_result(
                     BuildDiagnosis(
                         category="verification",
@@ -224,7 +225,7 @@ class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
         def check(index):
             return BuildCheck(
                 attempt=index,
-                runtime_id="python-stdlib",
+                runtime_id=build_test_profile().id,
                 project_sha256="source",
                 verification_sha256="old" if index == 0 else "new",
                 image_id="sha256:fixed",
@@ -257,7 +258,9 @@ class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 build_evidence(),
                 BuildConfig(
-                    AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
                     AIAE_BUILD_QA_REPAIR_ENABLED=True,
                     AIAE_BUILD_VERIFICATION_PROBES=0,
                     AIAE_BUILD_REPAIRS=0,
@@ -283,15 +286,20 @@ class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
         from core.v1.services.build.schemas import BuildProject
         from model.api.v1.code_change import CodeReviewAssessment
         from tests.agent_stream_results import _agent_result
-        from tests.build_runtime_fixture import LegacyBuildProvider, project_repair
+        from tests.build_runtime_fixture import ProfiledBuildProvider, project_repair
         from tests.test_build import verification
 
-        provider = LegacyBuildProvider(
+        provider = ProfiledBuildProvider(
             [
                 _agent_result(verification(), "qa"),
-                _agent_result(project(500), "bad-1"),
-                _agent_result(project_repair(project(500), project(501)), "bad-2"),
-                _agent_result(project_repair(project(501), project()), "fixed"),
+                _agent_result(profiled_project(500), "bad-1"),
+                _agent_result(
+                    project_repair(profiled_project(500), profiled_project(501)),
+                    "bad-2",
+                ),
+                _agent_result(
+                    project_repair(profiled_project(501), profiled_project()), "fixed"
+                ),
                 _agent_result(
                     CodeReviewAssessment(summary="Reviewed", verdict="ready"), "r"
                 ),
@@ -300,7 +308,7 @@ class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
 
         def check(index):
             return BuildCheck(
-                runtime_id="python-stdlib",
+                runtime_id=build_test_profile().id,
                 attempt=index,
                 project_sha256=str(index),
                 verification_sha256="frozen",
@@ -330,7 +338,9 @@ class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 build_evidence(),
                 BuildConfig(
-                    AIAE_BUILD_BUILTIN_RUNTIME_ENABLED=True,
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
                     AIAE_BUILD_VERIFICATION_PROBES=0,
                     AIAE_BUILD_ROOT=Path(tmp),
                     AIAE_BUILD_REPAIRS=2,

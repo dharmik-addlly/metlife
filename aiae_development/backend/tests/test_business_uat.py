@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.build.business_uat import (
     UATCaseScope,
     UATScope,
@@ -113,6 +114,10 @@ class BusinessUATTests(unittest.IsolatedAsyncioTestCase):
         )
         provider.generate.assert_awaited_once()
         review.assert_awaited_once()
+        self.assertEqual(
+            review.call_args.args[1].max_output_tokens,
+            gemini_config.GEMINI_BUILD_MAX_OUTPUT_TOKENS,
+        )
         self.assertEqual(
             selected.cases[0].business_expected_result,
             "The order confirmation is displayed",

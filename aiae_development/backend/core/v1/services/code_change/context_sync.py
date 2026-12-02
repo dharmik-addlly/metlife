@@ -2,6 +2,7 @@
 
 Reject stale snapshots and preserve evidence for the actual selected revision.
 """
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,9 +13,8 @@ from core.v1.services.code_change.repository_context import (
     read_context_files,
     verify_context,
 )
-from core.v1.services.code_change.repository_search import (
-    search_repository,
-)
+from core.v1.services.code_change.repository_search import search_repository
+from core.v1.services.code_change.repository_syntax import rank_syntax_matches
 from core.v1.services.code_change.service_core import _hash_json
 from model.database.v1 import CodeFileChange, CodeRun, CodeRunEvent
 from utils.v1.errors import ConflictError
@@ -97,6 +97,6 @@ async def refresh_context(
         "base_sha": run.base_sha,
         "queries": manifest["queries"],
         "files": files,
-        "search": search,
+        "search": rank_syntax_matches(search, files, manifest["queries"]),
         "gaps": manifest["gaps"],
     }

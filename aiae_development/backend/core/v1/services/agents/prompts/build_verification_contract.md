@@ -25,7 +25,10 @@ which private startup phase initializes storage.
 
 Make required workflows executable before freezing the interface. Include the public
 operations needed to create prerequisite state, inspect outcomes and exercise roles,
-timers, worker execution and recovery. For time-dependent requirements define a
+timers, worker execution and recovery. Where an approved UI journey applies, use
+its entry condition, transitions and success signal to define public navigation
+and observable assertions for the original acceptance cases. Verify recovery through
+the live application when it is in scope. For time-dependent requirements define a
 public, test-owned business-clock fixture or another supported deterministic boundary;
 do not advance cryptographic/session time accidentally. Fixtures must obtain real
 credentials and sessions through public operations. State exact test-only seed

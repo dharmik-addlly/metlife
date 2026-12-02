@@ -4,15 +4,15 @@ import hashlib
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.lifecycle.evidence_service import (
+    ApprovedEvidence,
+    PriorEvidence,
+)
 from core.v1.services.planning.schemas import PlanningBundle, PlanningInput, TaskPlan
 from core.v1.services.prototype.schemas import (
     PrototypeApplication,
     PrototypeBundle,
     PrototypePlan,
-)
-from core.v1.services.requirements.evidence_service import (
-    ApprovedEvidence,
-    PriorEvidence,
 )
 from utils.v1.enum import ArtifactClassification
 
@@ -137,6 +137,17 @@ def build_evidence(
                     interactions=[],
                     states=["normal", "empty", "invalid", "success"],
                     open_decisions=[],
+                )
+            ]
+            if ui
+            else [],
+            journeys=[
+                dict(
+                    actor="user",
+                    goal="Complete the approved task",
+                    entry_condition="A user opens the task workspace.",
+                    screen_ids=["SCR-001"],
+                    success_signal="The workspace shows the completed result.",
                 )
             ]
             if ui

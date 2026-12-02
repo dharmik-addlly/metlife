@@ -24,7 +24,7 @@ from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.schemas import ReadinessAssessment
 from core.v1.services.build.validation import open_build_decisions, source_contract
 from core.v1.services.build.verification_generation import verification_context
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from utils.v1.errors import ConflictError
 
 

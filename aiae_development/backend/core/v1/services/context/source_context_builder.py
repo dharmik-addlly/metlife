@@ -8,6 +8,7 @@ classifications and deterministic fingerprints for traceability.
 import asyncio
 import hashlib
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import PurePath
 from uuid import UUID
 
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import GeminiConfig, gemini_config
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.context.input_fingerprint import update_fingerprint
 from core.v1.services.context.source_extractors import (
     SUPPORTED_SOURCE_EXTENSIONS,
     SourceExtractionError,
@@ -351,7 +353,7 @@ class SourceContextBuilder:
                     )
                 )
                 used.append(SourceUse(item.artifact_id, item.filename))
-                highest_classification = self._most_restrictive(
+                highest_classification = ArtifactClassification.most_restrictive(
                     highest_classification,
                     item.classification,
                 )
@@ -438,7 +440,7 @@ class SourceContextBuilder:
                 )
             )
             used.append(SourceUse(item.artifact_id, item.filename))
-            highest_classification = self._most_restrictive(
+            highest_classification = ArtifactClassification.most_restrictive(
                 highest_classification,
                 item.classification,
             )
@@ -516,11 +518,7 @@ class SourceContextBuilder:
         """Hash source metadata in stable order for stale-input detection."""
         digest = hashlib.sha256()
 
-        def add(value: object) -> None:
-            """Add one length-delimited value to the source-state digest."""
-            encoded = str(value).encode("utf-8")
-            digest.update(len(encoded).to_bytes(8, "big"))
-            digest.update(encoded)
+        add = partial(update_fingerprint, digest.update)
 
         add("aiae-source-state-v1")
         for item in metadata:
@@ -640,16 +638,3 @@ class SourceContextBuilder:
         if is_explicit:
             raise BadRequestError(reason)
         skipped.append(SourceUse(item.artifact_id, item.filename, reason))
-
-    @staticmethod
-    def _most_restrictive(
-        first: ArtifactClassification,
-        second: ArtifactClassification,
-    ) -> ArtifactClassification:
-        """Return the more restrictive of two artifact classifications."""
-        rank = {
-            ArtifactClassification.INTERNAL: 0,
-            ArtifactClassification.CONFIDENTIAL: 1,
-            ArtifactClassification.RESTRICTED: 2,
-        }
-        return first if rank[first] >= rank[second] else second

@@ -4,10 +4,15 @@ import unittest
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
-from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.context.prompt_budget import require_message_budget
 from core.v1.services.context.source_references import markdown_reference
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
 from utils.v1.errors import ProviderUnavailableError
 
 

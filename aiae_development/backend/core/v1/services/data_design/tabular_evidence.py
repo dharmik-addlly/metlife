@@ -21,9 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.agents.runtime.schemas import StructuredOutput
-from core.v1.services.context.source_cache import read_json, save_json
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from model.database.v1 import ArtifactObject
 from utils.v1.errors import ProviderUnavailableError
 

@@ -31,6 +31,9 @@ required viewports and real response/event barriers; persistence after restart a
 retrieval; permissions as actual permission state; cryptography through independently
 checked results; concurrency through overlapping operations. A waiting control already
 present is not asynchronous state-transition proof.
+For an approved responsive case, inspect assertions about actual rendered geometry,
+accessibility or operability at the specified widths. Setting a viewport or saving a
+screenshot alone leaves the responsive outcome unverified.
 
 Compare shared fixture assumptions across cases and approved requirements. If
 business time is explicitly independent of authentication time, reject any test
@@ -49,6 +52,22 @@ where the approved contract includes credentials or revocable sessions.
 Build malformed semantic inputs using valid transport bytes and prove the request or
 invocation executed. A fixture exception before application execution proves nothing.
 Assert rejected writes preserve state and valid input still succeeds.
+
+For resilience, recovery and cleanup cases, require evidence that the actual feature
+works before the fault and that its specified state/result is recovered afterward.
+For approved AI or infrastructure constraints, verify the assertion observes the
+application boundary and the resulting state or effect. For a latency target,
+check that samples use the approved workload and timing boundary. For an AI quality
+target, check the approved labeled cases and independently expected outcomes.
+An HTTP 200 response and arbitrary nonempty text cannot prove a streaming protocol.
+For SSE, require text/event-stream, complete valid event frames and a payload tied to
+a real business transition; assert post-overflow delivery and observable subscriber
+cleanup using a documented test seam. JSON null or a generic HTML fallback must fail.
+For crash recovery, normal lifespan shutdown/restart is not abrupt process death.
+Require an in-flight durable claim, abrupt termination, restart with the same state,
+and exactly-once eventual outcome. Manual dispatch cannot prove automatic processing.
+Require every original case to have a separate coverage entry citing its actual
+assertions in candidate_quote. Quote test code rather than metadata descriptions.
 
 Follow the actual test framework's fixture, process/thread and instrumentation rules.
 Do not invent caching or isolation behavior without source evidence. Required missing

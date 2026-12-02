@@ -113,7 +113,10 @@ class TaskBuildScope:
                             task for task in plan.plan.tasks if task.task_id in selected
                         ]
                     }
-                )
+                ),
+                "test_dependencies": [
+                    case for case in plan.test_dependencies if case.test_id in active
+                ],
             }
         )
         metadata = TaskBuildExecution(

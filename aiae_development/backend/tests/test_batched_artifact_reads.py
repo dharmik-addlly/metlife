@@ -10,8 +10,8 @@ from core.v1.services.auth import AuthService
 from core.v1.services.data_design.evidence import DataDesignEvidenceService
 from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.github.task_delivery import aggregate_task_receipts
-from core.v1.services.requirements.artifact_reader import ReviewedArtifactReader
-from core.v1.services.requirements.evidence_queries import required_roles
+from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
+from core.v1.services.lifecycle.evidence_queries import required_roles
 from core.v1.services.system import SystemService
 from model.api.v1.system import SystemCreateRequest
 from model.database.v1 import Artifact
@@ -57,7 +57,7 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
             system=SimpleNamespace(current_stage="build"),
         )
         with patch(
-            "core.v1.services.requirements.artifact_reader."
+            "core.v1.services.lifecycle.artifact_reader."
             "ConversationScopeService.load_visible",
             AsyncMock(return_value=scope),
         ):
@@ -81,7 +81,7 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
             scalars=AsyncMock(return_value=[]),
         )
         with patch(
-            "core.v1.services.requirements.artifact_reader."
+            "core.v1.services.lifecycle.artifact_reader."
             "ConversationScopeService.load_visible",
             AsyncMock(return_value=scope),
         ):
@@ -155,9 +155,7 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
             "requirement_baseline",
             "data_source_catalog",
         )
-        artifacts = {
-            kind: SimpleNamespace(id=uuid4(), kind=kind) for kind in kinds
-        }
+        artifacts = {kind: SimpleNamespace(id=uuid4(), kind=kind) for kind in kinds}
         rows = [(artifacts[kind], SimpleNamespace(id=uuid4())) for kind in kinds]
         approvals = [
             (artifacts[kind].id, role.value)

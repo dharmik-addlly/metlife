@@ -136,7 +136,7 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         self.assertEqual(denied.status_code, 404)
         self.assertEqual(self.provider.requests, [])
         # A newer unapproved input supersedes the approved revision.
-        from core.v1.services.context.generated_artifact_service import (
+        from core.v1.services.lifecycle.generated_artifact_service import (
             GeneratedArtifactMetadata,
             GeneratedArtifactService,
         )

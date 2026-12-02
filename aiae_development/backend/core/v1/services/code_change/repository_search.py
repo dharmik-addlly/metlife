@@ -2,6 +2,7 @@
 
 Bound results and retain file paths without adding a separate search dependency.
 """
+
 import re
 from pathlib import Path
 

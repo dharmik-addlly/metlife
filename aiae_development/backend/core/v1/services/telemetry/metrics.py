@@ -10,11 +10,14 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import BigInteger, Text, case, cast, func, literal, select, union_all
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement, Select
+from sqlalchemy.sql.selectable import CTE
 
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.requirements.evidence_queries import (
+from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
     required_roles,
 )
@@ -22,47 +25,28 @@ from core.v1.services.telemetry.observations import canonical_stage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import AgentRun, AgentRunEvent, Approval, Artifact, Execution
 
+DEFAULT_HISTORY_LIMIT = 100
+MAX_HISTORY_LIMIT = 500
+
 
 async def workflow_metrics(
     system_id: UUID,
     principal: CurrentPrincipal,
     session: AsyncSession,
+    *,
+    limit: int = DEFAULT_HISTORY_LIMIT,
+    offset: int = 0,
 ) -> dict:
     """Report observations without inferring unmeasured business accuracy."""
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
-    rows = list(
-        await session.scalars(
-            select(Execution)
-            .where(
-                Execution.system_id == system_id,
-                Execution.system_version_id == scope.system.working_version_id,
-            )
-            .order_by(Execution.started_at)
-        )
+    version_id = scope.system.working_version_id
+    execution_scope = (
+        Execution.system_id == system_id,
+        Execution.system_version_id == version_id,
     )
-    by_id = {}
-    for row in rows:
-        if row.run_type == "workflow_observation" and row.result_summary:
-            item = json.loads(row.result_summary)
-            by_id[item["id"]] = item
-    # Durable events survive worker loss even if the request journal could not flush.
-    events = await session.scalars(
-        select(AgentRunEvent)
-        .join(AgentRun, AgentRun.id == AgentRunEvent.run_id)
-        .where(
-            AgentRun.system_id == system_id,
-            AgentRun.system_version_id == scope.system.working_version_id,
-            AgentRunEvent.event_type == "workflow_observation",
-        )
-        .order_by(AgentRunEvent.created_at)
-    )
-    for event in events:
-        item = event.payload.get("observation")
-        if item and (
-            item["id"] not in by_id or by_id[item["id"]]["status"] == "running"
-        ):
-            by_id[item["id"]] = item
-    observations = sorted(by_id.values(), key=lambda item: item["started_at"])
+    observations = _resolved_observations(system_id, version_id)
+    payload = observations.c.payload
+    observation_scope = observations.c.priority == 1
     stages = defaultdict(
         lambda: {
             "model_requests": 0,
@@ -78,76 +62,146 @@ async def workflow_metrics(
             "accuracy_basis": "not_measured",
         }
     )
-    for item in observations:
-        item["stage"] = canonical_stage(item["stage"])
-        stage = stages[item["stage"]]
-        if item["kind"] == "model_request":
-            stage["model_requests"] += 1
-            stage["failed_requests"] += item["status"] == "failed"
-            stage["model_latency_ms"] += item.get("latency_ms", 0)
-            stage["review_items"] += item.get("review_items", 0)
-            stage["covered_items"] += item.get("covered_items", 0)
-            stage["material_findings"] += item.get("material_findings", 0)
+
+    def total(name: str) -> ColumnElement[int]:
+        """Sum an optional numeric observation field across a full stage."""
+        return func.sum(func.coalesce(cast(payload[name].astext, BigInteger), 0))
+
+    raw_stage = payload["stage"].astext
+    kind = payload["kind"].astext
+    model_totals = await session.execute(
+        select(
+            raw_stage,
+            kind,
+            func.count(),
+            func.sum(case((payload["status"].astext == "failed", 1), else_=0)),
+            total("latency_ms"),
+            total("review_items"),
+            total("covered_items"),
+            total("material_findings"),
+        )
+        .where(observation_scope)
+        .group_by(raw_stage, kind)
+    )
+    for raw, kind, count, failed, latency, items, covered, findings in model_totals:
+        stage = stages[canonical_stage(raw)]
+        if kind == "model_request":
+            stage["model_requests"] += count
+            stage["failed_requests"] += failed
+            stage["model_latency_ms"] += int(latency)
+            stage["review_items"] += int(items)
+            stage["covered_items"] += int(covered)
+            stage["material_findings"] += int(findings)
         else:
-            stage["step_latency_ms"] += item.get("latency_ms", 0)
-    artifact_kinds = await session.scalars(
-        select(Artifact.kind).where(
+            stage["step_latency_ms"] += int(latency)
+
+    artifact_counts = await session.execute(
+        select(Artifact.kind, func.count())
+        .where(
             Artifact.system_id == system_id,
-            Artifact.introduced_in_version_id == scope.system.working_version_id,
+            Artifact.introduced_in_version_id == version_id,
         )
+        .group_by(Artifact.kind)
     )
-    kinds = defaultdict(int)
-    for kind in artifact_kinds:
-        kinds[kind] += 1
-    for kind, count in kinds.items():
+    kinds = {}
+    for kind, count in artifact_counts:
         try:
             required_roles(kind)
-            stage = deliverable_stage(kind).value
+            kinds[kind] = deliverable_stage(kind).value
         except ValueError:
             continue
-        stages[stage]["artifact_revisions"] += max(0, count - 1)
-    decisions = list(
-        await session.execute(
-            select(Approval, Artifact.kind)
-            .join(Artifact, Artifact.id == Approval.subject_id)
-            .where(
-                Approval.system_id == system_id,
-                Approval.system_version_id == scope.system.working_version_id,
-            )
+        stages[kinds[kind]]["artifact_revisions"] += max(0, count - 1)
+
+    decision_query = (
+        select(Approval, Artifact.kind)
+        .join(Artifact, Artifact.id == Approval.subject_id)
+        .where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == version_id,
         )
     )
-    reviews = []
-    for decision, kind in decisions:
+    for kind in await session.scalars(
+        decision_query.with_only_columns(Artifact.kind).distinct()
+    ):
+        if kind in kinds:
+            continue
         try:
             required_roles(kind)
-            stage = deliverable_stage(kind).value
+            kinds[kind] = deliverable_stage(kind).value
         except ValueError:
             continue
-        if decision.status == "changes_requested":
-            stages[stage]["request_changes"] += 1
-        reviews.append(
-            {
-                "artifact_id": str(decision.subject_id),
-                "stage": stage,
-                "role": decision.required_role_key,
-                "status": decision.status,
-                "decided_at": decision.decided_at.isoformat()
-                if decision.decided_at
-                else None,
-            }
+    decision_query = decision_query.where(Artifact.kind.in_(kinds))
+    decision_counts = await session.execute(
+        decision_query.with_only_columns(Artifact.kind, func.count())
+        .where(Approval.status == "changes_requested")
+        .group_by(Artifact.kind)
+    )
+    for kind, count in decision_counts:
+        stages[kinds[kind]]["request_changes"] += count
+
+    final_reports = await session.stream_scalars(
+        select(Execution.result_summary)
+        .where(
+            *execution_scope,
+            Execution.run_type == "final_test_report",
+            Execution.status == "succeeded",
+            Execution.result_summary.is_not(None),
         )
-    for execution in rows:
-        if (
-            execution.run_type == "final_test_report"
-            and execution.status == "succeeded"
-            and execution.result_summary
-        ):
+        .order_by(Execution.started_at.desc(), Execution.id.desc())
+    )
+    try:
+        async for report in final_reports:
             try:
-                measured = json.loads(execution.result_summary)
+                measured = json.loads(report)
             except ValueError, TypeError:
                 continue
             if isinstance(measured, dict):
                 stages["test"]["executed_test_evidence"] = measured
+                break
+    finally:
+        await final_reports.close()
+
+    def page[RowT: tuple[object, ...]](statement: Select[RowT]) -> Select[RowT]:
+        """Read one extra history row to determine whether another page exists."""
+        return statement.offset(offset).limit(limit + 1)
+
+    items = list(
+        await session.scalars(
+            page(
+                select(payload)
+                .where(observation_scope)
+                .order_by(payload["started_at"].astext, payload["id"].astext)
+            )
+        )
+    )
+    for item in items:
+        item["stage"] = canonical_stage(item["stage"])
+    decisions = (
+        await session.execute(
+            page(decision_query.order_by(Approval.requested_at, Approval.id))
+        )
+    ).all()
+    reviews = [
+        {
+            "artifact_id": str(decision.subject_id),
+            "stage": kinds[kind],
+            "role": decision.required_role_key,
+            "status": decision.status,
+            "decided_at": decision.decided_at.isoformat()
+            if decision.decided_at
+            else None,
+        }
+        for decision, kind in decisions
+    ]
+    rows = list(
+        await session.scalars(
+            page(
+                select(Execution)
+                .where(*execution_scope, Execution.run_type != "workflow_observation")
+                .order_by(Execution.started_at, Execution.id)
+            )
+        )
+    )
     for stage in stages.values():
         stage["review_coverage_rate"] = (
             stage["covered_items"] / stage["review_items"]
@@ -171,15 +225,16 @@ async def workflow_metrics(
             "completed_at": row.completed_at.isoformat() if row.completed_at else None,
         }
         for row in rows
-        if row.run_type != "workflow_observation"
     ]
     jobs = await session.scalars(
-        select(AgentRun)
-        .where(
-            AgentRun.system_id == system_id,
-            AgentRun.system_version_id == scope.system.working_version_id,
+        page(
+            select(AgentRun)
+            .where(
+                AgentRun.system_id == system_id,
+                AgentRun.system_version_id == version_id,
+            )
+            .order_by(AgentRun.created_at, AgentRun.id)
         )
-        .order_by(AgentRun.created_at)
     )
     runs = [
         {
@@ -206,13 +261,75 @@ async def workflow_metrics(
         "system_id": str(system_id),
         "system_version_id": str(scope.system.working_version_id),
         "stages": dict(stages),
-        "observations": observations,
-        "reviews": reviews,
-        "executions": executions,
-        "runs": runs,
+        "observations": items[:limit],
+        "reviews": reviews[:limit],
+        "executions": executions[:limit],
+        "runs": runs[:limit],
+        "pagination": {
+            "limit": limit,
+            "offset": offset,
+            "next_offset": offset + limit
+            if any(
+                len(history) > limit for history in (items, reviews, executions, runs)
+            )
+            else None,
+        },
         "quality_note": (
             "Review coverage measures model-reviewed evidence coverage. "
             "Accuracy needs an independent labeled baseline. "
             "Summed call latency may overlap during parallel work."
         ),
     }
+
+
+def _resolved_observations(system_id: UUID, version_id: UUID) -> CTE:
+    """Prefer persisted completed evidence, then the first terminal durable event."""
+    journal = select(
+        cast(Execution.result_summary, JSONB).label("payload"),
+        Execution.started_at.label("recorded_at"),
+        cast(Execution.id, Text).label("record_id"),
+        literal(True).label("persisted"),
+    ).where(
+        Execution.system_id == system_id,
+        Execution.system_version_id == version_id,
+        Execution.run_type == "workflow_observation",
+        Execution.result_summary.is_not(None),
+    )
+    events = (
+        select(
+            cast(AgentRunEvent.payload["observation"], JSONB),
+            AgentRunEvent.created_at,
+            cast(AgentRunEvent.id, Text),
+            literal(False),
+        )
+        .join(AgentRun, AgentRun.id == AgentRunEvent.run_id)
+        .where(
+            AgentRun.system_id == system_id,
+            AgentRun.system_version_id == version_id,
+            AgentRunEvent.event_type == "workflow_observation",
+            AgentRunEvent.payload["observation"]["id"].as_string().is_not(None),
+        )
+    )
+    inputs = union_all(journal, events).subquery()
+    payload = inputs.c.payload
+    terminal = payload["status"].astext != "running"
+    priority = case(
+        (terminal & inputs.c.persisted, 0),
+        (terminal, 1),
+        (inputs.c.persisted, 3),
+        else_=2,
+    )
+    return select(
+        payload,
+        func.row_number()
+        .over(
+            partition_by=payload["id"].astext,
+            order_by=(
+                priority,
+                case((terminal, inputs.c.recorded_at)).asc(),
+                inputs.c.recorded_at.desc(),
+                inputs.c.record_id,
+            ),
+        )
+        .label("priority"),
+    ).cte("resolved_workflow_observations")

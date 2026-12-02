@@ -2,6 +2,7 @@
 
 Preserve rollback evidence and reject stale or unauthorized edits.
 """
+
 import hashlib
 import os
 import stat

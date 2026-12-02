@@ -4,8 +4,6 @@ FastAPI backend scaffold using PostgreSQL, SQLAlchemy's async engine, and the
 `asyncpg` driver. Dependencies are managed with `uv`; `uv.lock` records the
 resolved versions.
 
-For frontend developers, use the [backend setup and frontend integration guide](docs/frontend-integration-guide.md). It documents the current lifecycle order, registered APIs, command fields, event handling and known integration gaps; some historical sections below describe older workflow behavior.
-
 ## Run Locally
 
 Prerequisites:
@@ -48,6 +46,35 @@ Expected response:
 `X-Request-ID` UUID that is also available to handlers through
 `request.state.request_id` and included in request lifecycle logs.
 
+## Production images
+
+Run these commands from `aiae_development/backend` to build the images.
+
+```sh
+docker build --target api -t aiae-api .
+docker build --target worker -t aiae-worker .
+docker build --target operations -t aiae-operations .
+```
+
+Supply deployment settings and credentials at run time, including
+`AUTH_MODE=password`. Set `BACKEND_CORS_ORIGINS` to the deployed frontend origins
+for the API. The API starts on port
+8000. The worker runs `scripts.run_agent_worker`. Both use UID/GID 10001. Provide
+shared writable artifact storage for the API and worker. Docker-backed Build also
+needs a Docker endpoint and Build storage accessible at the same absolute paths
+to AIAE and the Docker daemon. To use the bundled React/FastAPI profile, set
+`AIAE_BUILD_PROFILES_FILE=/app/core/v1/services/build/runtime_profiles/react-fastapi.json`
+and enable Build.
+
+Run migrations with the operations image before starting the API and worker.
+Give the API and worker a database role that enforces row-level security. The
+database must contain one active workspace matching `AIAE_WORKSPACE_KEY`.
+The operations image defaults to `alembic upgrade head`. Override it with
+`python -m scripts.setup_checkpointer` to prepare the checkpoint schema and
+`python -m scripts.seed_source_categories` to provision source categories.
+`python -m scripts.set_password` is available for an authorized administrator
+to provision an existing account.
+
 ## Configuration
 
 Configuration is loaded from `.env`; use `.env.sample` as the template. The
@@ -79,37 +106,53 @@ uv run python -m unittest discover -s tests -v
 
 ## Prepare the Foundation
 
-Apply the schema and seed the fixed regional workspace before starting the API:
+Apply the schema and provision source categories before starting the API.
 
 ```bash
 uv run alembic -c alembic.ini upgrade head
-uv run python -m scripts.seed_foundation
 uv run python -m scripts.seed_source_categories
 ```
 
-The current schema has 37 application tables, plus the four LangGraph-managed
-checkpoint tables. Revision `20261111_17` consolidates tool invocations into
-`execution_operations`, per-execution budgets into `executions`, and each code
-run's single workspace into `code_runs`. It preserves workspace IDs, tool-call
-history, accounting totals, cleanup state, and timestamps. Stop API and worker
-processes before upgrading an existing installation, then restart them together.
-Conflicting workspace baselines or revised legacy approval decisions stop the
-migration for reconciliation rather than discarding evidence.
-
-`last_login_at` remains on `users`. Source categories no longer expose the unused
-`extraction_strategy` field, and immutable approval records no longer have a
-`decision_revision` counter. Code-check output lives in `code_check_results`;
-new progress events carry the result ID and a short status. Historical events
-remain unchanged. Review packages stay separate from delivery candidates because
-a candidate may have multiple review snapshots. Release, testing, retention,
-resource-governance, and future monitoring records remain available for the
-blueprint's remaining flow.
-
-Run the seeded upgrade/rollback checks in disposable databases with a PostgreSQL
-role that can create databases:
+For a fresh local database, use the existing foundation service to create the
+configured workspace and development administrator.
 
 ```bash
-AIAE_TEST_MIGRATIONS=1 uv run python -m unittest tests.test_schema_consolidation -v
+uv run python - <<'PY'
+import asyncio
+
+from config.v1.foundation_config import foundation_config
+from core.v1.services.foundation import FoundationSeedService
+from utils.v1.connections import database
+
+
+async def seed():
+    await database.connect()
+    try:
+        async with database.session() as session:
+            await FoundationSeedService.seed(session, foundation_config)
+    finally:
+        await database.disconnect()
+
+
+asyncio.run(seed())
+PY
+```
+
+The handover schema has 30 application tables plus the four LangGraph-managed
+checkpoint tables. It retains execution and model telemetry, code checks and
+their bounded output, artifact lineage, retention policies, and deletion
+approval evidence.
+
+Revision `20261130_01` is the baseline for an empty database. It creates the
+application tables, constraints, triggers, and workspace isolation policies.
+Databases on the previous revision chain need that chain for an in-place
+upgrade. Keep a verified backup before resetting any database.
+
+Run the baseline upgrade, rollback, and workspace-isolation checks in disposable
+databases with a PostgreSQL role that can create databases.
+
+```bash
+AIAE_TEST_MIGRATIONS=1 uv run python -m unittest tests.test_schema_baseline -v
 ```
 
 The seed is idempotent. It creates the configured India workspace, one local
@@ -117,10 +160,8 @@ development identity, and its active `workspace_admin` assignment. It stores
 identity references only; it does not create a default password. Provision one with
 `uv run python -m scripts.set_password --email <existing-account-email>`.
 
-HTTP login uses username-or-email/password and a short-lived JWT. Every request revalidates
-workspace access and never falls back to a development identity. See
-[password authentication](docs/password-authentication.md) for signing-secret,
-cookie and account setup. Development helpers remain for explicit seeding and tests.
+HTTP login uses username-or-email/password and a short-lived JWT. Every request
+revalidates workspace access. See [`.env.sample`](.env.sample) for signing settings.
 
 ## Current API Scope
 
@@ -146,18 +187,14 @@ The `/api/v1` foundation includes:
   and diff review through `agent-stream` and code-run read endpoints.
 
 The API has no public workspace creation, registration, OTP or refresh-token endpoint.
-GitHub PAT connection is separate under each system's `/github/pat` route; see
-[GitHub integration](docs/github-integration.md). The governed lifecycle currently
+GitHub PAT connection is available under each system's `/github/pat` route. The
+governed lifecycle currently
 includes data-source selection, mapping and feasibility, data flow, entity relationship
 design and detailed test cases, then implementation Planning in `planning`, HTML
 Prototype in `solution_design`, and Build. Planning approval advances to Prototype;
 prototype approval advances to `build`. Lead journeys, timers,
 dormant-lead workers, deployment, and production monitoring remain outside the
 current implementation.
-
-## Code Change Workflow
-
-See [code-change workflow](docs/code-change-workflow.md) for setup, workflow, and limits.
 
 ## Implementation Planning
 
@@ -193,12 +230,6 @@ approve the exact plan with `decide_planning`; request changes with feedback bef
 Prototype generation requires that approved plan and verifies its source manifest still
 matches current requirements/data design. Each planned screen cites task IDs as well as
 requirement IDs; a UI task may have several screens and related tasks may share a view.
-
-Exercise task planning and optional HTML generation on explicitly unapproved local
-fixtures with `uv run python -m scripts.preview_planned_prototype REQUIREMENTS.md
---test-cases TEST_CASES.md --output OUTPUT_DIR --prototype`. This smoke test records
-no approvals and does not advance any project stage.
-Use `--no-cache` for independent provider evaluations rather than cached draft repeats.
 
 ## HTML Prototype
 
@@ -242,21 +273,7 @@ The generated document's CSP
 still sets `form-action 'none'` and `connect-src 'none'`, so native form submissions
 and network calls stay blocked. Same-origin privileges remain disabled.
 
-For an explicitly unapproved local provider smoke test, use
-`uv run python -m scripts.preview_prototype REQUIREMENTS.md --support CONTEXT.md --output OUTPUT_DIR`.
-Add `--previous OUTPUT_DIR/prototype.json --feedback FEEDBACK.txt` to exercise revision.
-`generation-report.json` records the model, prompt version, token usage, elapsed
-generation seconds and progress milestones. These are measurements of that run,
-not a latency percentile or a business-accuracy score.
-Failed smoke tests write `generation-failure-report.json`; include failed attempts
-when assessing end-to-end latency rather than reporting only a cached retry.
-To check a saved local preview in real Chromium at desktop and mobile widths, run
-`docker run --rm --network none -v "$PWD/scripts:/scripts:ro" -v
-"$(realpath OUTPUT_DIR):/evidence:ro" aiae-python-browser:build python
-/scripts/prototype_browser_smoke.py /evidence/index.html`. The JSON result records
-JavaScript errors, page overflow and navigation outcomes. A guarded screen still
-needs a signed-in journey test; this smoke check does not prove business behavior.
-This tool does not record approvals or change project stages. Run browser checks on a
+Run browser checks on a
 connected export with `node ../../scripts/check_connected_prototype.cjs OUTPUT_DIR`
 using an existing Playwright installation (`PLAYWRIGHT_MODULE` may point to it) and
 Google Chrome. This checks view navigation, seven review states, draft preservation,
@@ -389,20 +406,19 @@ not required to run this scaffold.
 
 ## Application Build
 
-See [Application Build](docs/application-build.md) for the shared `build_*.md` prompts,
-`AIAE_BUILD_*` worker settings and runtime configuration. Build requires an explicitly
-configured environment and follows the requested deliverable without assuming a UI
-or an application language.
+Build uses the shared `build_*.md` prompts in
+[`core/v1/services/agents/prompts/`](core/v1/services/agents/prompts/) and the
+`AIAE_BUILD_*` worker settings in [`.env.sample`](.env.sample). It requires an
+explicitly configured runtime profile.
 
 ## Dockerfiles
 
-Container image definitions live in [`dockerfiles/`](dockerfiles/), alongside
-`core/` and `config/`. See the [Build runtime setup](docs/build-runtime-profiles.md)
-for the toolchain image build command and runtime configuration.
+Build toolchain recipes live in [`dockerfiles/`](dockerfiles/). The matching
+runtime profiles are in
+[`core/v1/services/build/runtime_profiles/`](core/v1/services/build/runtime_profiles/).
 
 ## GitHub connection
 
-The optional [GitHub App connection backend](docs/github-integration.md) verifies
+The optional GitHub App connection verifies
 installation/user access, lists granted repositories, binds `development`, and
-receives signed webhooks. It is disabled by default. The guide includes App setup,
-UI contracts, configuration and the remaining branch/PR/merge Build milestone.
+receives signed webhooks. It is disabled by default.

@@ -39,7 +39,7 @@ class GeminiConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             config.GEMINI_UNDERSTANDING_PROMPT_VERSION,
-            "understanding-v12",
+            "understanding-v13",
         )
         self.assertEqual(
             config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,

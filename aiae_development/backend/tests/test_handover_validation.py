@@ -66,9 +66,11 @@ class HandoverValidationTests(unittest.TestCase):
             ]
         )
         self.baseline = (
-            "## TC-001 · Product action\n\n- **Steps:**\n1. Use screen\n"
+            "## TC-001 · Product action\n\n- **Requirements:** REQ-001\n"
+            "- **Steps:**\n1. Use screen\n"
             "- **Expected result:** Expected outcome\n\n"
-            "## TC-002 · Handover\n\n- **Steps:**\n1. Export pack\n"
+            "## TC-002 · Handover\n\n- **Requirements:** REQ-001\n"
+            "- **Steps:**\n1. Export pack\n"
             "- **Expected result:** Verified pack\n"
         )
         self.delivery = dict(
@@ -118,8 +120,17 @@ class HandoverValidationTests(unittest.TestCase):
             summary = json.loads(archive.read("handover-summary.json"))
             self.assertEqual(summary["acceptance_pass_percentage"], 100)
             self.assertEqual(summary["handover_evidence"]["business_uat"], "not_run")
+            self.assertEqual(summary["handover_evidence"]["verified_case_links"], 2)
             self.assertNotIn("TC-002", archive.read("uat-sheet.csv").decode())
         self.assertEqual(self.delivery["case_results"], {})
+
+    def test_handover_rejects_a_changed_requirement_link(self):
+        suite = self.bundle.verification
+        suite.cases[0].requirement_ids = ["REQ-002"]
+        with self.assertRaisesRegex(ConflictError, "case links differ"):
+            qualify_handover_archive(
+                self.bundle, self.baseline, self.scope, self.delivery, self.archive()
+            )
 
     def test_source_mutation_and_fabricated_business_results_are_rejected(self):
         for options in ({"tampered": True}, {"uat_pass": True}):

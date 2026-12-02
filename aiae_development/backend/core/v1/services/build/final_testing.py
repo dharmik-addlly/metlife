@@ -6,8 +6,10 @@ Failed evidence remains readable and receives no approval records.
 
 import hashlib
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx
 from pydantic import Field
@@ -19,18 +21,21 @@ from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.runtime.contracts import AIResult
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.build.acceptance_reporting import acceptance_results
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.schemas import BuildBundle, BuildCheck, BuildModel
 from core.v1.services.build.validation import files_hash
-from core.v1.services.context.execution_service import ExecutionService
-from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.github.delivery import delivery_status
 from core.v1.services.github.source_snapshot import bound_source
-from core.v1.services.requirements.evidence_queries import deliverable_inputs
-from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
-from core.v1.services.requirements.persistence import RequirementsPersistence
-from core.v1.services.requirements.rendering import RenderedDeliverable
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable
+from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.execution_service import ExecutionService
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
+from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -86,7 +91,7 @@ class FinalTestingService:
             raise AuthorizationError(
                 "An assigned reviewer or administrator must start this operation."
             )
-        evidence = await RequirementsEvidenceService.load(
+        evidence = await ArtifactEvidenceService.load(
             session,
             principal,
             system_id,
@@ -156,12 +161,15 @@ class FinalTestingService:
             runner = DockerBuildRunner(
                 settings, bundle.checks[-1].image_id, bundle.runtime
             )
-            check = await runner.check(
-                bundle.project,
-                bundle.verification,
-                settings.AIAE_BUILD_ROOT / ("final-" + uuid4().hex),
-                0,
-            )
+            settings.AIAE_BUILD_ROOT.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(
+                prefix="final-",
+                dir=settings.AIAE_BUILD_ROOT,
+                ignore_cleanup_errors=True,
+            ) as scratch:
+                check = await runner.check(
+                    bundle.project, bundle.verification, Path(scratch), 0
+                )
             if check.project_sha256 != sha or check.verification_sha256 != files_hash(
                 bundle.verification.files
             ):
@@ -179,8 +187,6 @@ class FinalTestingService:
                     )
                 if bound.base_sha != merge_sha or files_hash(source) != sha:
                     raise ConflictError("Development changed during final regression.")
-            from core.v1.services.build.handover import acceptance_results
-
             cases = acceptance_results(
                 bundle.model_copy(update={"checks": [check]}), delivery
             )
@@ -219,7 +225,7 @@ class FinalTestingService:
             staged = await GeneratedArtifactService.stage_json(
                 storage, content, session=session, handle=handle
             )
-            return await RequirementsPersistence.persist(
+            return await ArtifactPersistence.persist(
                 session,
                 principal,
                 system_id,

@@ -2,6 +2,7 @@
 
 Reject paths, files and commands outside the authorized repository and task boundary.
 """
+
 from datetime import UTC, datetime
 
 from sqlalchemy import or_, select

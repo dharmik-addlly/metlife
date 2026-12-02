@@ -29,6 +29,45 @@ class LifecycleProvider:
         self.planned_result = None
 
     async def generate(self, request: AIRequest) -> AIResult:
+        from core.v1.services.planning.schemas import (
+            TestPrerequisite,
+            TestPrerequisites,
+        )
+        from core.v1.services.planning.test_dependencies import case_sections
+
+        if request.response_schema is TestPrerequisites:
+            self.requests.append(request)
+            outcomes = json.loads(
+                next(
+                    s.content
+                    for s in request.sources
+                    if s.category == "implementation_task_outcomes"
+                )
+            )
+            root = next(t["task_id"] for t in outcomes if not t["depends_on"])
+            cases = case_sections(
+                str(
+                    next(
+                        s.content
+                        for s in request.sources
+                        if s.category == "test_case_baseline"
+                    )
+                )
+            )
+            return _agent_result(
+                TestPrerequisites(
+                    cases=[
+                        TestPrerequisite(
+                            test_id=key,
+                            test_quote=body.splitlines()[0],
+                            required_task_ids=[root],
+                            reason="Fixture prerequisite",
+                        )
+                        for key, body in cases.items()
+                    ]
+                ),
+                "d",
+            )
         from core.v1.services.planning.schemas import PlanningObligations
 
         if request.response_schema is PlanningObligations:
@@ -46,19 +85,46 @@ class LifecycleProvider:
         from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
 
         if request.response_schema is ArtifactQualityReview:
+            candidate = json.loads(request.sources[-1].content)
+            quote = (
+                candidate["files"][0]["content"]
+                if isinstance(candidate, dict) and candidate.get("files")
+                else request.sources[-1].content
+            )
+            required = next(
+                (
+                    json.loads(m.text.split("Required coverage IDs: ", 1)[1])
+                    for m in reversed(request.messages)
+                    if "Required coverage IDs: " in m.text
+                ),
+                None,
+            )
+            subjects = next(
+                (
+                    json.loads(m.text.split("Coverage subjects: ", 1)[1])
+                    for m in request.messages
+                    if "Coverage subjects: " in m.text
+                ),
+                {},
+            )
             return _agent_result(
                 ArtifactQualityReview(
                     decision_checks=[],
                     coverage=[
                         dict(
                             evidence=evidence,
-                            candidate_location="fixture",
+                            candidate_location=subjects.get(
+                                evidence, ("fixture", quote)
+                            )[0],
                             status="covered",
-                            candidate_quote=request.sources[-1].content,
+                            candidate_quote=subjects.get(evidence, ("fixture", quote))[
+                                1
+                            ],
                             explanation="Fixture covers its evidence",
                         )
                         for evidence in (
-                            re.findall(
+                            required
+                            or re.findall(
                                 r"\bREQ-\d{3,}-SC-\d{2,}\b", request.messages[-1].text
                             )
                             or ["Fixture evidence"]

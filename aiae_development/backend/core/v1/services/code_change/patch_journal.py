@@ -2,6 +2,7 @@
 
 Distinguish completed operations from interrupted work before any replay.
 """
+
 import base64
 import json
 from pathlib import Path

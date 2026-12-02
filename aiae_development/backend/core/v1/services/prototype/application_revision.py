@@ -1,4 +1,8 @@
-"""Apply bounded, exact edits to a prototype without rewriting unrelated UI."""
+"""Repair an existing prototype through bounded edits to its HTML, CSS and script.
+
+Bind revisions to the current source hash and require exact anchors so a repair
+preserves the approved plan and unrelated interface behavior.
+"""
 
 import hashlib
 from dataclasses import replace

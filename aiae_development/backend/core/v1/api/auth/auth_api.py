@@ -15,6 +15,7 @@ from config.v1.foundation_config import foundation_config
 from core.v1.services.auth import (
     SESSION_COOKIE,
     AuthService,
+    admit_login,
     check_browser_origin,
     get_current_principal,
     login,
@@ -41,6 +42,7 @@ async def sign_in(
 ) -> APIResponse[LoginResponse]:
     """Verify account credentials and set a short-lived HttpOnly JWT cookie."""
     check_browser_origin(request)
+    admit_login(request, payload)
     data = await login(session, payload, settings)
     response.set_cookie(
         SESSION_COOKIE,

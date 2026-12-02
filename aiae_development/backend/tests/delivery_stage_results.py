@@ -71,14 +71,16 @@ def architecture():
                         label="Application API",
                         responsibility="Authorize requests",
                         technology="Approved API stack",
-                        evidence=["REQ-001"],
+                        status="approved",
+                        evidence=[dict(reference_id="REQ-001")],
                     ),
                     dict(
                         node_id="db",
                         label="Application store",
                         responsibility="Persist users and products",
                         technology="Approved SQL store",
-                        evidence=["REQ-001"],
+                        status="approved",
+                        evidence=[dict(reference_id="REQ-001")],
                     ),
                 ],
                 edges=[
@@ -87,6 +89,8 @@ def architecture():
                         target="db",
                         label="Owner-scoped CRUD",
                         protocol="SQL",
+                        status="approved",
+                        evidence=[dict(reference_id="REQ-001")],
                     )
                 ],
                 controls=["JWT verification"],
@@ -101,7 +105,8 @@ def architecture():
                         label="No runtime AI",
                         responsibility="Deterministic application business API",
                         technology="Not applicable",
-                        evidence=["REQ-001"],
+                        status="approved",
+                        evidence=[dict(reference_id="REQ-001")],
                     )
                 ],
                 edges=[],

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
@@ -95,12 +96,17 @@ async def runtime_seeds(
 
 
 def attach_runtime_seeds(
-    project: BuildProject, seeds: list[ProjectFile]
+    project: BuildProject,
+    seeds: list[ProjectFile],
+    *,
+    repository_files: Sequence[ProjectFile] = (),
 ) -> BuildProject:
-    """Reject model substitutions; attach trusted exact bytes to the tested source."""
+    """Attach image bytes, allowing only exact pinned repository files on import."""
     expected = {file.path: file for file in seeds}
+    repository = {file.path: file for file in repository_files}
     for file in project.files:
-        if file.path in expected and file != expected[file.path]:
+        seed = expected.get(file.path)
+        if seed is not None and file != seed and file != repository.get(file.path):
             raise ValueError(
                 "Do not rewrite image-owned manifests or lockfiles: " + file.path
             )

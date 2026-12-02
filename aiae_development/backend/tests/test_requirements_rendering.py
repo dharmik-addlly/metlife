@@ -12,7 +12,7 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseBaselineOutput,
     TestCaseOutput,
 )
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.requirements.rendering import RequirementsRenderer
 from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ProviderUnavailableError

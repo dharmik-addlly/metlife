@@ -15,7 +15,7 @@ from core.v1.services.build.checkpoint import (
     save_source_reference,
     source_reference_path,
 )
-from tests.test_build import project
+from tests.test_build import project, verification
 
 
 class BuildCheckpointRecoveryTests(unittest.TestCase):
@@ -81,3 +81,34 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
             self.assertEqual(
                 recover_checkpoint(root / "current.json", root / "old.json"), current
             )
+
+    def test_scoped_source_is_used_only_when_both_checkpoint_paths_are_missing(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            saved = root / "resume" / ("a" * 64 + ".json")
+            current = saved.with_name("b" * 64 + ".json")
+            previous_executor = saved.with_name("c" * 64 + ".json")
+            scoped = BuildCheckpoint(
+                workspace_key="a" * 32,
+                phase="assessment",
+                project=project(),
+                verification=verification(),
+            )
+            save_snapshot(saved, scoped)
+            reference = source_reference_path(root, {"task": "TASK-001"})
+            save_source_reference(reference, saved)
+
+            recovered = recover_checkpoint(current, previous_executor, reference)
+            self.assertIsNotNone(recovered)
+            self.assertEqual(recovered.workspace_key, scoped.workspace_key)
+            self.assertEqual(recovered.phase, "coding")
+            self.assertIsNone(recovered.verification)
+
+            previous = scoped.model_copy(
+                update={"workspace_key": "c" * 32, "phase": "checks"}
+            )
+            save_snapshot(previous_executor, previous)
+            recovered = recover_checkpoint(current, previous_executor, reference)
+            self.assertIsNotNone(recovered)
+            self.assertEqual(recovered.workspace_key, previous.workspace_key)
+            self.assertEqual(recovered.verification, previous.verification)

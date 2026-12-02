@@ -11,6 +11,16 @@ from pydantic import Field
 
 from core.v1.services.agents.runtime.schemas import StructuredOutput
 
+ArchitectureStatus = Literal["approved", "proposed", "unresolved"]
+MAX_DATASET_ROWS_PER_TABLE = 500
+
+
+class ArchitectureEvidence(StructuredOutput):
+    """Tie an architecture claim to an approved requirement or artifact."""
+
+    reference_id: str = Field(min_length=1, max_length=80)
+    quote: str | None = Field(default=None, min_length=1, max_length=500)
+
 
 class ArchitectureNode(StructuredOutput):
     """One evidence-derived component, agent, service or infrastructure resource."""
@@ -19,7 +29,8 @@ class ArchitectureNode(StructuredOutput):
     label: str
     responsibility: str
     technology: str
-    evidence: list[str] = Field(min_length=1)
+    status: ArchitectureStatus | None = None
+    evidence: list[str | ArchitectureEvidence] = Field(min_length=1)
 
 
 class ArchitectureEdge(StructuredOutput):
@@ -29,6 +40,8 @@ class ArchitectureEdge(StructuredOutput):
     target: str
     label: str
     protocol: str
+    status: ArchitectureStatus | None = None
+    evidence: list[ArchitectureEvidence] = Field(default_factory=list)
 
 
 class ArchitectureView(StructuredOutput):
@@ -65,7 +78,9 @@ class SyntheticTable(StructuredOutput):
 
     entity_id: str
     columns: list[str] = Field(min_length=1)
-    rows: list[list[str | int | float | bool | None]] = Field(max_length=500)
+    rows: list[list[str | int | float | bool | None]] = Field(
+        max_length=MAX_DATASET_ROWS_PER_TABLE
+    )
     record_count_rationale: str
 
 

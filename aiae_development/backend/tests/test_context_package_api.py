@@ -20,13 +20,13 @@ from core.v1.services.agents.runtime.schemas import (
 from core.v1.services.auth import AuthService
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.context_package_service import ContextPackageService
-from core.v1.services.context.generated_artifact_service import (
-    GeneratedArtifactService,
-)
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.foundation import FoundationSeedService
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )
@@ -507,6 +507,16 @@ class ContextPackageTests(
             )
         )
         await self.session.commit()
+
+        artifact = await self.session.get(Artifact, package.artifact_id)
+        understanding = await ContextApprovalService.require_fresh_evidence(
+            self.session,
+            self.system.id,
+            self.conversation,
+            artifact,
+            at_generation=True,
+        )
+        self.assertEqual(understanding.artifact.kind, "understanding")
 
         with self.assertRaises(ConflictError):
             await self._decide(package.artifact_id, ContextDecision.APPROVE)
@@ -1052,7 +1062,7 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             await session.execute(
                 update(System)
                 .where(System.id == self.system_id)
-                .values(working_version_id=None, live_version_id=None)
+                .values(working_version_id=None)
             )
             await session.execute(
                 delete(SystemVersion).where(SystemVersion.system_id == self.system_id)

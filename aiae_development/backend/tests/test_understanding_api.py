@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
 from core.v1.services.agents.runtime.schemas import (
@@ -438,7 +439,9 @@ class UnderstandingServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.UNDERSTANDING),
         )
-        self.assertEqual(request.prompt_version, "understanding-v12")
+        self.assertEqual(
+            request.prompt_version, gemini_config.GEMINI_UNDERSTANDING_PROMPT_VERSION
+        )
         self.assertIn(
             conversation_reference,
             "\n".join(message.text for message in request.messages),
@@ -457,13 +460,14 @@ class UnderstandingServiceTests(
         await self._add_current_batch(answer="Dormant revival")
         correlation_id = uuid4()
 
-        first = await self._generate(
-            InspectingProvider(self.session, self._result()),
-            correlation_id=correlation_id,
-        )
-        second = await self._generate(
-            InspectingProvider(self.session, self._result()),
-        )
+        with self.session.no_autoflush:
+            first = await self._generate(
+                InspectingProvider(self.session, self._result()),
+                correlation_id=correlation_id,
+            )
+            second = await self._generate(
+                InspectingProvider(self.session, self._result()),
+            )
 
         artifacts = list(
             (
@@ -545,7 +549,9 @@ class UnderstandingServiceTests(
         self.assertEqual(execution.run_type, "context_understanding")
         self.assertEqual(execution.agent_key, "understanding_agent")
         self.assertEqual(execution.step_key, "context.understanding")
-        self.assertEqual(execution.prompt_version, "understanding-v12")
+        self.assertEqual(
+            execution.prompt_version, gemini_config.GEMINI_UNDERSTANDING_PROMPT_VERSION
+        )
         self.assertEqual(len(operations), 2)
         self.assertEqual(
             [operation.status for operation in operations],

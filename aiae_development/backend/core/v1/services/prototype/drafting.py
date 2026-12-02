@@ -21,6 +21,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.schemas import (
@@ -36,7 +37,6 @@ from core.v1.services.prototype.validation import (
     validate_application,
     validate_plan,
 )
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 
@@ -69,7 +69,8 @@ async def draft_prototype(
         messages=(
             AIMessage(
                 role="user",
-                text="Design the complete screen inventory. "
+                text="Identify the user's goals and journeys from the approved "
+                "workflow, then design the complete screen inventory. "
                 "Account for every requirement.",
             ),
             *(
@@ -188,7 +189,12 @@ async def draft_prototype(
         check_inventory,
         "Review the complete UI inventory against every approved requirement. "
         "Reject missing user journeys, invented policy or UI requirements "
-        "incorrectly marked no_ui. Visual design choices may be proposed. "
+        "incorrectly marked no_ui. For planned screens, require design guidance "
+        "that describes the primary journey's hierarchy, responsive composition "
+        "and shared component states. Generic visual adjectives are insufficient. "
+        "Check each journey's actor, entry conditions, steps, visible outcome and "
+        "recovery against the product evidence. Flag invented navigation steps or "
+        "outcomes that confuse a pending action with a completed result. "
         "Check every acceptance criterion and named data attribute, not only IDs. "
         "Reject omitted required fields and invented schema references when "
         "approved mappings are unavailable. "
@@ -221,11 +227,23 @@ async def draft_prototype(
                 ),
             ),
             lambda value: validate_application(value, plan),
-            "Check every planned field, actual action and acceptance criterion. "
+            "Review the HTML against what can run in the preview sandbox. "
+            "Scope reload persistence, live backend/API behavior, and developer "
+            "tests to the later build even if the attached acceptance tests "
+            "require them. Their absence from HTML is not a missing coverage "
+            "item or a defect. Check session and draft continuity during "
+            "in-preview interactions and reject actual browser storage or "
+            "claims of operational persistence. Check every planned field, "
+            "actual action and applicable acceptance criterion. "
+            "Trace each approved journey from entry to its visible result, "
+            "including applicable recovery. "
             "Trace handlers for undefined variables and state loss. Check required "
             "action gates, cancellation, dialog hiding/focus, injection-safe user "
-            "text and mobile fit. Reject fake business results, invented scope "
-            "and metadata clutter. Reject controls that exist only to trigger a "
+            "text and mobile fit. Compare the actual structure and CSS with the "
+            "approved design guidance. Identify unreadable hierarchy, unstyled "
+            "primary controls, inconsistent state styling or material responsive "
+            "omissions with source evidence. Reject fake business results, "
+            "invented scope and metadata clutter. Reject controls that only trigger a "
             "simulated failure, and claims that the in-memory preview really uses "
             "backend hashing, tokens, APIs or storage. Inspection banners do not "
             "prove functionality.",

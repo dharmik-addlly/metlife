@@ -11,12 +11,15 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.context.context_package_service import ContextPackageService
-from core.v1.services.context.execution_service import ExecutionService
+from core.v1.services.context.context_package_service import (
+    ContextPackageService,
+    UnderstandingState,
+)
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -248,8 +251,10 @@ class ContextApprovalService:
         system_id: UUID,
         conversation: Conversation,
         package: Artifact,
-    ) -> None:
-        """Reject a package when its Understanding or source evidence changed."""
+        *,
+        at_generation: bool = False,
+    ) -> UnderstandingState:
+        """Validate current review inputs or the original inputs for export."""
         package_execution = await session.scalar(
             select(Execution).where(
                 Execution.system_id == system_id,
@@ -262,10 +267,13 @@ class ContextApprovalService:
         )
         if package_execution is None or package_execution.input_hash is None:
             raise ConflictError("Context Package evidence is incomplete.")
+        cutoff = package_execution.started_at if at_generation else None
         understanding = await ContextPackageService.load_latest_understanding(
-            session, conversation
+            session, conversation, before=cutoff
         )
-        grounding = await UnderstandingService.load_grounding(session, conversation.id)
+        grounding = await UnderstandingService.load_grounding(
+            session, conversation.id, before=cutoff
+        )
         builder = SourceContextBuilder()
         understanding_selection = ExecutionService.decode_source_selection(
             understanding.execution.source_selection_text
@@ -301,6 +309,7 @@ class ContextApprovalService:
         )
         if current_hash != package_execution.input_hash:
             raise ConflictError("The Context Package evidence has changed.")
+        return understanding
 
     @staticmethod
     def require_current_context(system: System, conversation: Conversation) -> None:

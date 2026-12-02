@@ -3,7 +3,7 @@
 import unittest
 
 from core.v1.services.prototype.preview import render_preview
-from core.v1.services.prototype.schemas import PrototypeBundle
+from core.v1.services.prototype.schemas import PrototypeBundle, PrototypePlan
 from core.v1.services.prototype.validation import (
     validate_application,
     validate_plan,
@@ -84,6 +84,39 @@ class PrototypeValidationTests(unittest.TestCase):
         validate_plan(plan, {"REQ-001"})
         validate_screen(screen_output(), plan)
         self.assertEqual(plan.screens[0].title, "Different project journey")
+
+    def test_journeys_must_connect_supported_actors_and_planned_screens(self):
+        for change, expected in (
+            ({"actor": "administrator"}, "actor listed on SCR-001"),
+            ({"screen_ids": ["SCR-001", "SCR-003"]}, "unknown screens"),
+            ({"screen_ids": ["SCR-002", "SCR-001"]}, "no planned transition"),
+            ({"screen_ids": ["SCR-001"]}, "Connect these planned screens"),
+        ):
+            with self.subTest(change=change):
+                plan = prototype_plan()
+                plan.journeys[0] = plan.journeys[0].model_copy(update=change)
+                with self.assertRaises(ProviderUnavailableError) as caught:
+                    validate_plan(plan, {"REQ-001"})
+                self.assertIn(expected, caught.exception.detail)
+        plan = prototype_plan()
+        plan.journeys.clear()
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_plan(plan, {"REQ-001"})
+        self.assertIn("Include user journeys", caught.exception.detail)
+
+    def test_preview_opens_on_primary_entry_and_old_plans_can_still_be_read(self):
+        plan = prototype_plan()
+        application = application_output()
+        validate_application(application, plan)
+        application.html = application.html.replace(
+            'data-screen-id="SCR-002" hidden', 'data-screen-id="SCR-002"'
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_application(application, plan)
+        self.assertIn("primary journey's entry screen SCR-001", caught.exception.detail)
+        legacy = PrototypePlan.model_validate(plan.model_dump(exclude={"journeys"}))
+        self.assertEqual(legacy.journeys, [])
+        validate_application(application_output(), legacy)
 
     def test_missing_requirement_and_inconsistent_screen_coverage_are_rejected(self):
         with self.assertRaises(ProviderUnavailableError):

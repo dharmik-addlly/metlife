@@ -8,7 +8,8 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from core.v1.api.agents.prototype_api import router as prototype_router
-from core.v1.services.context.generated_artifact_service import (
+from core.v1.services.lifecycle.evidence_queries import required_roles
+from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
 )
@@ -19,7 +20,6 @@ from core.v1.services.prototype.schemas import (
     PrototypeScreen,
 )
 from core.v1.services.prototype.validation import STATES
-from core.v1.services.requirements.evidence_queries import required_roles
 from model.database.v1 import AccessAssignment, Approval
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
@@ -77,6 +77,16 @@ def prototype_plan(title="Contact review") -> PrototypePlan:
                 states=sorted(STATES),
                 open_decisions=[],
             ),
+        ],
+        journeys=[
+            dict(
+                actor="advisor",
+                goal="Review contact permission",
+                entry_condition="The advisor has a contact draft to review.",
+                screen_ids=["SCR-001", "SCR-002"],
+                success_signal="Confirmation shows the reviewed draft.",
+                recovery="Return to edit while keeping the draft.",
+            )
         ],
         coverage=[
             dict(

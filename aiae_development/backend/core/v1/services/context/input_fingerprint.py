@@ -5,12 +5,23 @@ into a stable digest. Services use the digest to detect stale approvals and chan
 generation inputs.
 """
 
+from __future__ import annotations
+
 import hashlib
-from collections.abc import Iterable
-from typing import Protocol
+from collections.abc import Callable, Iterable
+from functools import partial
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
-from core.v1.services.context.source_context_builder import SourceContext
+if TYPE_CHECKING:
+    from core.v1.services.context.source_context_builder import SourceContext
+
+
+def update_fingerprint(update: Callable[[bytes], None], value: object) -> None:
+    """Append the existing length-prefixed UTF-8 fingerprint representation."""
+    encoded = str(value).encode("utf-8")
+    update(len(encoded).to_bytes(8, "big"))
+    update(encoded)
 
 
 class FingerprintMessage(Protocol):
@@ -47,11 +58,7 @@ class InputFingerprint:
         """Hash a version, source state, selection, and ordered messages."""
         digest = hashlib.sha256()
 
-        def add(value: object) -> None:
-            """Add one length-delimited value to the fingerprint digest."""
-            encoded = str(value).encode("utf-8")
-            digest.update(len(encoded).to_bytes(8, "big"))
-            digest.update(encoded)
+        add = partial(update_fingerprint, digest.update)
 
         add("aiae-input-fingerprint-v4")
         add(system_version_id)

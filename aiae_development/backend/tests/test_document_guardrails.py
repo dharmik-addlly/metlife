@@ -30,9 +30,12 @@ class DocumentGuardrailTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_empty_and_oversized_files(self) -> None:
         for data, message in ((b"", "empty"), (b"x" * (2 * 1024 * 1024 + 1), "limit")):
-            with self.subTest(message=message), self.assertRaisesRegex(
-                DocumentRejectedError,
-                message,
+            with (
+                self.subTest(message=message),
+                self.assertRaisesRegex(
+                    DocumentRejectedError,
+                    message,
+                ),
             ):
                 await self._inspect("requirements.txt", data)
 
@@ -45,9 +48,12 @@ class DocumentGuardrailTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         for data, message in unsafe:
-            with self.subTest(message=message), self.assertRaisesRegex(
-                DocumentRejectedError,
-                message,
+            with (
+                self.subTest(message=message),
+                self.assertRaisesRegex(
+                    DocumentRejectedError,
+                    message,
+                ),
             ):
                 await self._inspect("requirements.pdf", data)
 

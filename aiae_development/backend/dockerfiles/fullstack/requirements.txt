@@ -9,6 +9,6 @@ PyJWT==2.15.1
 pwdlib[argon2]==0.4.2
 email-validator==2.3.0
 ruff==0.16.10
-pytest==9.0.1
+pytest==9.0.3
 playwright==1.58.0
 mypy==1.19.0

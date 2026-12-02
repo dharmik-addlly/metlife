@@ -21,6 +21,9 @@ Understanding.
   does not replace configured execution and its failure/fallback paths.
 - Keep independently enforceable rules, journeys, exceptions, and intended outcomes as
   separate statements. Do not replace them with a general summary.
+- Keep approved numeric thresholds, boundary values, durations, currencies, units and
+  rounding rules explicit in their owning statements. A generic rule or a citation
+  alone does not carry those values into the requirements baseline.
 - Preserve account and administrative access, personal-data rules, regional boundaries,
   decision authority, failure and recovery, traceability, and journey end states only
   when evidence supports them. Do not add absent authentication features.

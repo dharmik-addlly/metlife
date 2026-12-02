@@ -9,9 +9,11 @@ import json
 from io import BytesIO, StringIO
 from zipfile import ZipFile
 
+from core.v1.services.build.acceptance_reporting import acceptance_results, case_csv
 from core.v1.services.build.business_uat import UATScope
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
+from core.v1.services.build.verification_integrity import case_requirement_links
 from utils.v1.errors import ConflictError
 
 
@@ -19,8 +21,6 @@ def qualify_handover_archive(
     bundle: BuildBundle, baseline: str, scope: UATScope, delivery: dict, data: bytes
 ) -> bytes:
     """Bind completed handover assertions to verified export and merge evidence."""
-    from core.v1.services.build.handover import acceptance_results, case_csv
-
     cases = [
         c
         for c in bundle.verification.platform_cases
@@ -59,8 +59,25 @@ def qualify_handover_archive(
             not bundle.checks[-1].passed
             or bundle.checks[-1].project_sha256 != sha
             or qa["checks"][-1]["project_sha256"] != sha
+            or qa["checks"][-1]["verification_sha256"]
+            != files_hash(bundle.verification.files)
         ):
             raise ConflictError("Handover QA is not bound to the tested source.")
+        expected_links = case_requirement_links(baseline)
+        cases_in_evidence = [
+            *qa["verification"]["cases"],
+            *qa["verification"]["platform_cases"],
+        ]
+        actual_links = {
+            row["test_id"]: set(row["requirement_ids"]) for row in cases_in_evidence
+        }
+        if (
+            len(actual_links) != len(cases_in_evidence)
+            or actual_links != expected_links
+        ):
+            raise ConflictError(
+                "Handover QA case links differ from the approved baseline."
+            )
         uat = list(csv.DictReader(StringIO(archive.read("uat-sheet.csv").decode())))
         expected = {c.test_id for c in scope.cases if c.audience == "business"}
         if (
@@ -96,6 +113,7 @@ def qualify_handover_archive(
                 "business_uat_cases": len(uat),
                 "business_uat": "not_run",
                 "case_ids": [c.test_id for c in cases],
+                "verified_case_links": len(actual_links),
             },
         )
         replacements = {

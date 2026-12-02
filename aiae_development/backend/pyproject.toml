@@ -26,6 +26,8 @@ dependencies = [
     "xlrd>=2,<3",
     "pyjwt>=2.10,<3",
     "pwdlib[argon2]>=0.3,<1",
+    "tree-sitter>=0.27,<0.28",
+    "tree-sitter-typescript>=0.23.2,<0.24",
 ]
 
 [dependency-groups]
@@ -34,6 +36,7 @@ dev = ["ruff>=0.14,<1"]
 [tool.ruff]
 line-length = 88
 target-version = "py314"
+extend-exclude = [".agents"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]

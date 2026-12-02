@@ -20,12 +20,39 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from core.v1.services.build.verification_integrity import reject_placeholder_assertions
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.prototype.preview import render_preview
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypeInput
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
+
+
+def generation_policy_identity() -> str:
+    """Invalidate saved approvals when their enforcing controller code changes."""
+    root = Path(__file__).parent
+    digest = hashlib.sha256()
+    for name in (
+        "validation.py",
+        "checkpoint.py",
+        "correction_review.py",
+        "drafting.py",
+        "editing.py",
+        "model_generation.py",
+        "prompt_context.py",
+        "runtime_selection.py",
+        "structured_generation.py",
+        "task_generation.py",
+        "verification_generation.py",
+        "verification_integrity.py",
+        "verification_revision.py",
+        "verification_strength.py",
+        "task_scope.py",
+        "../planning/test_dependencies.py",
+        "../agents/runtime/quality_review.py",
+    ):
+        digest.update(name.encode() + b"\0" + (root / name).read_bytes())
+    return digest.hexdigest()
 
 
 def open_build_decisions(evidence: ApprovedEvidence) -> set[str]:
@@ -56,7 +83,7 @@ def source_contract(
     actual = {
         (r.artifact_id, r.object_id, r.source.category, r.checksum_sha256) for r in rows
     }
-    from core.v1.services.requirements.evidence_queries import deliverable_inputs
+    from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
 
     for bundle, kind in ((plan, "implementation_plan"), (prototype, "html_prototype")):
         expected = {
@@ -75,6 +102,19 @@ def source_contract(
     cases = set(re.findall(r"\bTC-[0-9]{3,}\b", sources["test_case_baseline"]))
     if not cases:
         raise ConflictError("Build requires identifiable baseline test cases.")
+    if plan.test_dependencies:
+        from core.v1.services.planning.schemas import TestPrerequisites
+        from core.v1.services.planning.test_dependencies import (
+            validate_prerequisites,
+            validate_test_placement,
+        )
+
+        validate_prerequisites(
+            TestPrerequisites(cases=plan.test_dependencies),
+            plan.plan,
+            str(sources["test_case_baseline"]),
+        )
+        validate_test_placement(plan.plan, plan.test_dependencies)
     return plan, cases
 
 

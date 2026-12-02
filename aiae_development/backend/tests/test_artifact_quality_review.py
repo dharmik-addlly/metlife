@@ -29,6 +29,46 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_architecture_review_requires_one_verdict_and_binds_the_exact_claim(
+        self,
+    ):
+        candidate = GroundedChatOutput(
+            answer="Validate the business rule", evidence_basis="none"
+        )
+        request = AIRequest(
+            "Design", (), (), type(candidate), "test", "v1", None, "low"
+        )
+        subjects = {"ARCH-INFRASTRUCTURE-NODE-001": ("answer", candidate.answer)}
+        key = next(iter(subjects))
+        complete = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence=f"{key} approved source",
+                    candidate_location="answer",
+                    candidate_quote=candidate.answer,
+                    status="covered",
+                    explanation="Checks the named rule",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        duplicate = complete.model_copy(deep=True)
+        duplicate.coverage.append(duplicate.coverage[0].model_copy())
+        unbound = complete.model_copy(deep=True)
+        unbound.coverage[0].candidate_location = key
+        unbound.coverage[0].candidate_quote = None
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            AIResult(review, "fake", "test", 1, 1, 1, "a" * 64)
+            for review in (duplicate, unbound)
+        ]
+        result = await review_artifact(
+            provider, request, candidate, coverage_subjects=subjects
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(result.output, complete)
+
     def test_inventory_uses_explicit_need_tables_and_owning_context_statements(self):
         table = """| ID | Capability and outcome |
 |---|---|

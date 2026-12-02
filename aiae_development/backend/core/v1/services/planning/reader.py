@@ -4,8 +4,8 @@ The shared reader verifies scope and stored bytes. This specialization selects t
 planning kind/schema and exposes the same version and approval history as prototypes.
 """
 
+from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
 from core.v1.services.planning.schemas import PlanningBundle
-from core.v1.services.requirements.artifact_reader import ReviewedArtifactReader
 
 
 class PlanningReader(ReviewedArtifactReader[PlanningBundle]):

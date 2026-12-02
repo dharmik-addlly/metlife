@@ -9,7 +9,6 @@ import uuid
 from sqlalchemy import (
     Column,
     ForeignKey,
-    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -26,7 +25,6 @@ class WorkItem(Base):
     Attributes:
         id: Unique identifier for this record.
         system_version_id: Identifier of the related system version.
-        parent_id: Identifier of the related parent.
         item_revision: Revision number of the work item within its version.
         item_type: Whether the item is a requirement, design, task, or test.
         item_key: Stable business key for the work item.
@@ -47,11 +45,6 @@ class WorkItem(Base):
         ),
         nullable=False,
     )
-    parent_id = Column(
-        GUID(),
-        ForeignKey("work_items.id", name="fk_work_items_parent_id_work_items"),
-        nullable=True,
-    )
     item_revision = Column(Integer, nullable=False)
     item_type = Column(String(40), nullable=False)
     item_key = Column(String(100), nullable=False)
@@ -61,11 +54,6 @@ class WorkItem(Base):
     status = Column(String(24), nullable=False)
 
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["parent_id", "system_version_id"],
-            ["work_items.id", "work_items.system_version_id"],
-            name="fk_work_items_parent_version",
-        ),
         UniqueConstraint(
             "system_version_id",
             "item_type",
@@ -80,5 +68,4 @@ class WorkItem(Base):
             "item_type",
             "status",
         ),
-        Index("ix_work_items_parent_id", "parent_id"),
     )

@@ -22,10 +22,10 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
-from core.v1.services.context.source_cache import read_json, save_json
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.data_design.schemas import DataSourceInventoryDraft
 from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import ProviderUnavailableError
 
 _DOCUMENT_PROMPT = """Inventory data evidence in this ONE document. Preserve every

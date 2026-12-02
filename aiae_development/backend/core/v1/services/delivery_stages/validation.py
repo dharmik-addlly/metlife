@@ -7,6 +7,7 @@ successful checks.
 
 import json
 import re
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
@@ -14,17 +15,22 @@ from uuid import UUID
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
+    ArchitectureEvidence,
     SyntheticDataset,
+    SyntheticTable,
 )
 from core.v1.services.prototype.validation import invalid
 
 
 def validate_architecture(
-    output: ArchitectureDesign, requirement_ids: set[str]
+    output: ArchitectureDesign,
+    requirement_ids: set[str],
+    artifacts: Mapping[str, str] | None = None,
 ) -> None:
-    """Reject missing views, orphan edges, duplicate nodes and invented
-    requirements.
-    """
+    """Validate generated graphs and their references to approved inputs."""
+    artifact_text = {
+        identity: " ".join(text.split()) for identity, text in (artifacts or {}).items()
+    }
     if {v.kind for v in output.views} != {"infrastructure", "ai"}:
         invalid("Supply infrastructure and AI views exactly once.")
     all_ids = set()
@@ -45,6 +51,13 @@ def validate_architecture(
             )
         ):
             invalid("Architecture nodes need meaningful IDs and descriptions.")
+        for node in view.nodes:
+            label = f"Architecture node {node.node_id}"
+            _validate_architecture_evidence(
+                label, node.evidence, requirement_ids, artifact_text
+            )
+            if node.status is None:
+                invalid(f"{label} needs an approved, proposed or unresolved status.")
         edge_keys = [
             (edge.source, edge.target, edge.label, edge.protocol) for edge in view.edges
         ]
@@ -55,6 +68,12 @@ def validate_architecture(
                 invalid("Architecture connections must reference existing nodes.")
             if not edge.label.strip() or not edge.protocol.strip():
                 invalid("Architecture connections need a label and protocol.")
+            label = f"Architecture connection {edge.source} to {edge.target}"
+            _validate_architecture_evidence(
+                label, edge.evidence, requirement_ids, artifact_text
+            )
+            if edge.status is None:
+                invalid(f"{label} needs an approved, proposed or unresolved status.")
         connected = set()
         pending = [next(iter(ids))]
         while pending:
@@ -75,6 +94,32 @@ def validate_architecture(
         invalid("Account for every approved requirement exactly once.")
     if any(not r.node_ids or not set(r.node_ids) <= all_ids for r in output.coverage):
         invalid("Requirement coverage must reference real architecture nodes.")
+
+
+def _validate_architecture_evidence(
+    label: str,
+    evidence: Sequence[str | ArchitectureEvidence],
+    requirement_ids: set[str],
+    artifacts: Mapping[str, str],
+) -> None:
+    """Check exact IDs and artifact quotes before semantic review."""
+    if not evidence:
+        invalid(f"{label} needs at least one approved evidence reference.")
+    for item in evidence:
+        reference_id = item if isinstance(item, str) else item.reference_id
+        if reference_id in requirement_ids:
+            if isinstance(item, ArchitectureEvidence) and item.quote is not None:
+                invalid(f"{label} must omit the quote when citing {reference_id}.")
+            continue
+        if reference_id not in artifacts:
+            invalid(f"{label} cites unapproved evidence {reference_id!r}.")
+        quote = (
+            " ".join(item.quote.split())
+            if isinstance(item, ArchitectureEvidence) and item.quote
+            else ""
+        )
+        if not quote or quote not in artifacts[reference_id]:
+            invalid(f"{label} needs an exact quote from artifact {reference_id}.")
 
 
 def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) -> dict:
@@ -164,6 +209,27 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
                     errors.append(
                         {"table": key, "row": index, "field": name, "message": problem}
                     )
+    checks += _validate_relationships(model, tables, values, errors)
+    return {
+        "ok": not errors,
+        "checks": checks,
+        "errors": errors,
+        "tables": len(tables),
+        "records": sum(len(t.rows) for t in output.tables),
+        "constraint_pass_rate": max(0, checks - len(errors)) / checks
+        if checks
+        else None,
+    }
+
+
+def _validate_relationships(
+    model: EntityRelationshipDesign,
+    tables: Mapping[str, SyntheticTable],
+    values: Mapping[tuple[str, str], set[str]],
+    errors: list[dict],
+) -> int:
+    """Enforce the known participation requirements in each direction."""
+    checks = 0
     for relation in model.relationships:
         if relation.cardinality == "many_to_many":
             checks += 1
@@ -179,6 +245,11 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
             )
             continue
         child = tables.get(relation.to_entity_id)
+        parent_required = (
+            relation.from_minimum == 1
+            if relation.from_minimum is not None
+            else relation.required is True
+        )
         seen_references = set()
         if child and relation.to_field in child.columns:
             position = child.columns.index(relation.to_field)
@@ -190,7 +261,7 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
                 token = json.dumps(value, sort_keys=True)
                 if (
                     value is None
-                    and relation.required
+                    and parent_required
                     or (
                         value is not None
                         and relation.cardinality == "one_to_one"
@@ -212,7 +283,7 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
         source = values.get((relation.to_entity_id, relation.to_field), set())
         target = values.get((relation.from_entity_id, relation.from_field), set())
         checks += len(source)
-        for missing in source - target:
+        for missing in sorted(source - target):
             errors.append(
                 {
                     "table": relation.to_entity_id,
@@ -221,16 +292,19 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
                     "message": "Foreign key has no referenced parent value: " + missing,
                 }
             )
-    return {
-        "ok": not errors,
-        "checks": checks,
-        "errors": errors,
-        "tables": len(tables),
-        "records": sum(len(t.rows) for t in output.tables),
-        "constraint_pass_rate": max(0, checks - len(errors)) / checks
-        if checks
-        else None,
-    }
+
+        if relation.to_minimum == 1:
+            checks += len(target)
+            for missing in sorted(target - source):
+                errors.append(
+                    {
+                        "table": relation.from_entity_id,
+                        "row": None,
+                        "field": relation.from_field,
+                        "message": "Parent value requires a related record: " + missing,
+                    }
+                )
+    return checks
 
 
 def valid_type(value: object, declaration: str) -> bool:

@@ -10,18 +10,21 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIResult
-from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
-from core.v1.services.context.generated_artifact_service import (
-    GeneratedArtifactMetadata,
-    GeneratedArtifactService,
-    StagedGeneratedArtifact,
-)
 from core.v1.services.data_design.evidence import (
     DataDesignEvidence,
     DataDesignEvidenceService,
 )
 from core.v1.services.data_design.rendering import RenderedDataDesign
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactMetadata,
+    GeneratedArtifactService,
+    StagedGeneratedArtifact,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal

@@ -9,6 +9,7 @@ import asyncio
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -31,12 +32,6 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageStatementOutput,
 )
-from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
-from core.v1.services.context.generated_artifact_service import (
-    GeneratedArtifactMetadata,
-    GeneratedArtifactService,
-    StagedGeneratedArtifact,
-)
 from core.v1.services.context.input_fingerprint import (
     FingerprintMessage,
     InputFingerprint,
@@ -51,6 +46,15 @@ from core.v1.services.context.source_context_builder import (
 from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactMetadata,
+    GeneratedArtifactService,
+    StagedGeneratedArtifact,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -91,7 +95,10 @@ _FOCUSED_COVERAGE_REVIEW = (
     "access, permitted use and retention, no-recipient handling, human review, "
     "journey end states, and unresolved verification gaps when the sources mention "
     "them. For each material fact or decision, locate its candidate statement or "
-    "report the omission. Preserve every clause of numbered capability inventories, "
+    "report the omission. Require approved numeric limits, boundary values, durations, "
+    "currencies, units and rounding rules in the candidate text. A generic statement "
+    "or a citation without the value is partial coverage. "
+    "Preserve every clause of numbered capability inventories, "
     "including administration, editable/persisted runtime configuration, configured "
     "integration execution and errors, automatic work and restart recovery. A label "
     "or configuration screen does not cover those operations. Quote actual candidate "
@@ -148,7 +155,7 @@ class ContextPackageService:
         understanding = await ContextPackageService.load_latest_understanding(
             session, conversation
         )
-        from core.v1.services.requirements.evidence_queries import approved_input
+        from core.v1.services.lifecycle.evidence_queries import approved_input
 
         await approved_input(
             session, system_id, conversation.system_version_id, "understanding"
@@ -343,7 +350,7 @@ class ContextPackageService:
                     "Context Package inputs changed during generation. "
                     "Please try again."
                 )
-            classification = ContextPackageService._most_restrictive(
+            classification = ArtifactClassification.most_restrictive(
                 package_sources.classification,
                 ArtifactClassification(understanding.artifact.classification),
             )
@@ -472,7 +479,10 @@ class ContextPackageService:
 
     @staticmethod
     async def load_latest_understanding(
-        session: AsyncSession, conversation: Conversation
+        session: AsyncSession,
+        conversation: Conversation,
+        *,
+        before: datetime | None = None,
     ) -> UnderstandingState:
         """Load the latest immutable Understanding and its successful execution."""
         row = (
@@ -482,6 +492,7 @@ class ContextPackageService:
                 .join(Artifact, Artifact.id == Execution.output_artifact_id)
                 .where(
                     Message.conversation_id == conversation.id,
+                    Message.created_at <= before if before is not None else True,
                     Message.message_kind == MessageKind.UNDERSTANDING,
                     Execution.system_id == conversation.system_id,
                     Execution.system_version_id == conversation.system_version_id,
@@ -802,8 +813,7 @@ class ContextPackageService:
         if not citations:
             raise ProviderUnavailableError("provider_invalid_response")
         label = statement.classification.replace("_", " ").capitalize()
-        suffix = f" {' '.join(citations)}" if citations else ""
-        return f"- **{label}:** {statement.text.strip()}{suffix}"
+        return f"- **{label}:** {statement.text.strip()} {' '.join(citations)}"
 
     @staticmethod
     def _canonical_references(
@@ -873,18 +883,6 @@ class ContextPackageService:
             raise ConflictError("Context Package is available only in Context.")
         if ConversationStatus(conversation.status) is not ConversationStatus.OPEN:
             raise ConflictError("Context Package requires an open conversation.")
-
-    @staticmethod
-    def _most_restrictive(
-        first: ArtifactClassification, second: ArtifactClassification
-    ) -> ArtifactClassification:
-        """Return the more restrictive of two artifact classifications."""
-        order = {
-            ArtifactClassification.INTERNAL: 0,
-            ArtifactClassification.CONFIDENTIAL: 1,
-            ArtifactClassification.RESTRICTED: 2,
-        }
-        return first if order[first] >= order[second] else second
 
     @staticmethod
     async def _fail_provider(

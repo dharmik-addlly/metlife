@@ -105,6 +105,20 @@ class TaskScopeTests(unittest.TestCase):
         self.assertIn("sha256", message)
         self.assertEqual(original.files[-1], seed)
 
+    def test_pinned_manifest_is_replaced_with_the_current_image_version(self):
+        seed = ProjectFile(path="backend/requirements.txt", content="pytest==9.0.3\n")
+        pinned = seed.model_copy(update={"content": "pytest==9.0.1\n"})
+        original = project()
+        imported = original.model_copy(update={"files": [*original.files, pinned]})
+        with self.assertRaises(ValueError):
+            attach_runtime_seeds(imported, [seed])
+        normalized = attach_runtime_seeds(imported, [seed], repository_files=[pinned])
+        self.assertEqual(normalized.files, [*original.files, seed])
+        changed = seed.model_copy(update={"content": "pytest==9.0.2\n"})
+        tampered = original.model_copy(update={"files": [*original.files, changed]})
+        with self.assertRaises(ValueError):
+            attach_runtime_seeds(tampered, [seed], repository_files=[pinned])
+
     def test_branch_and_commit_names_are_human_readable_and_traceable(self):
         _, meta = TaskBuildScope(self.first, ()).constrain(
             self.plan, {"TC-001", "TC-002"}

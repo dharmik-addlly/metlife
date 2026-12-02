@@ -37,6 +37,8 @@ class AgentRunService:
         request: DurableAgentRequest,
         correlation_id: UUID,
         idempotency_key: str | None = None,
+        *,
+        commit: bool = True,
     ) -> AgentRunSubmissionResponse:
         """Queue one command or return its idempotent predecessor."""
         conversation_id = request.conversation_id
@@ -84,6 +86,8 @@ class AgentRunService:
         try:
             await session.flush()
         except IntegrityError:
+            if not commit:
+                raise
             await session.rollback()
             if key_hash is None:
                 raise
@@ -112,7 +116,8 @@ class AgentRunService:
                 "message": "Your request is queued",
             },
         )
-        await session.commit()
+        if commit:
+            await session.commit()
         return AgentRunService._submission(run, reused=False)
 
     @staticmethod

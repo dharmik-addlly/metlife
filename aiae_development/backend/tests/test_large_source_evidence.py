@@ -19,7 +19,7 @@ from core.v1.services.context.large_source_evidence import (
     EvidenceFacts,
     LargeSourceEvidence,
 )
-from core.v1.services.context.pdf_evidence import OcrPageOutput, _page_batch
+from core.v1.services.context.pdf_evidence import OcrPageOutput, _selected_page_batch
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
@@ -691,11 +691,16 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         writer.write(output)
         reader = PdfReader(BytesIO(output.getvalue()))
 
-        first = _page_batch(reader, 0, 2)
-        final = _page_batch(reader, 4, 2)
+        first = _selected_page_batch(reader, [0, 1])
+        final = _selected_page_batch(reader, [4])
+        sparse = _selected_page_batch(reader, [1, 4])
 
         self.assertEqual([page_no for page_no, _ in first], [1, 2])
         self.assertEqual([page_no for page_no, _ in final], [5])
+        self.assertEqual([page_no for page_no, _ in sparse], [2, 5])
+        self.assertTrue(
+            all(len(PdfReader(BytesIO(data)).pages) == 1 for _, data in sparse)
+        )
 
     async def test_task_focus_builds_a_new_view_and_reuses_full_ledger(self) -> None:
         provider = EvidenceProvider()

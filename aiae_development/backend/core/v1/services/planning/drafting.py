@@ -19,18 +19,22 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import (
     PlanningBundle,
     PlanningInput,
     PlanningObligations,
     TaskPlan,
 )
+from core.v1.services.planning.test_dependencies import (
+    audit_test_dependencies,
+    validate_test_placement,
+)
 from core.v1.services.planning.validation import (
     validate_obligations,
     validate_task_plan,
 )
 from core.v1.services.prototype.draft_cache import reviewed_draft
-from core.v1.services.requirements.evidence_service import ApprovedEvidence
 from core.v1.storage.artifact_storage import ArtifactStorage
 
 
@@ -123,16 +127,28 @@ async def draft_implementation_plan(
         step="tasks",
         message="Deriving requirement-linked implementation tasks",
     )
-    plan = await reviewed_draft(
-        provider,
-        request,
-        lambda value: validate_task_plan(
+    test_dependencies = []
+
+    async def validate_plan(value: TaskPlan) -> None:
+        """Check executable prerequisites before accepting candidate test links."""
+        nonlocal test_dependencies
+        validate_task_plan(
             value,
             requirement_ids,
             test_ids,
             requirement_text=str(evidence.source.content),
             obligations=obligations.criteria,
-        ),
+        )
+        audited = await audit_test_dependencies(
+            provider, request, value, usage, storage
+        )
+        validate_test_placement(value, audited.cases)
+        test_dependencies = audited.cases
+
+    plan = await reviewed_draft(
+        provider,
+        request,
+        validate_plan,
         load_agent_prompt(AgentPromptName.IMPLEMENTATION_PLAN_REVIEW),
         usage,
         progress,
@@ -161,6 +177,7 @@ async def draft_implementation_plan(
         ],
         plan=plan,
         obligations=obligations.criteria,
+        test_dependencies=test_dependencies,
     )
     return AIResult(
         output=bundle,

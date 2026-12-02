@@ -39,3 +39,9 @@ Before returning, audit goal and measures, journeys, sources and fields, channel
 rules, authority and approval gates, data boundaries, permissions, failure and recovery,
 traceability, handoff, assumptions, conflicts, and gaps. Keep each fact in one best-fit
 section. Label prototype behavior as an observation and its unresolved policy as a gap.
+
+When people use the product directly, explain what triggers their work, who owns the
+next decision, which information they need at that moment and how they know the
+task succeeded. Capture the important handoffs, exceptions and what work must be
+preserved on recovery. Cite the underlying product evidence and leave decisions
+about the interface to Prototype.

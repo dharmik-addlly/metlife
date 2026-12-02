@@ -21,12 +21,12 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.schemas import StructuredOutput
-from core.v1.services.context.source_cache import read_json, save_json
 from core.v1.services.context.source_extractors import (
     SourceExtractionError,
     extract_pdf_pages,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.errors import ProviderUnavailableError
 
@@ -193,18 +193,6 @@ async def _cached_ocr(
         },
     )
     return text
-
-
-def _page_batch(
-    reader: PdfReader,
-    start: int,
-    width: int,
-) -> list[tuple[int, bytes]]:
-    """Materialize only the current OCR batch as single-page PDFs."""
-    return _selected_page_batch(
-        reader,
-        list(range(start, min(start + width, len(reader.pages)))),
-    )
 
 
 def _selected_page_batch(

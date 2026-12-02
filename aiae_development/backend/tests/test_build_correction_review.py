@@ -2,10 +2,12 @@
 
 import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.correction_review import (
@@ -19,6 +21,8 @@ from core.v1.services.build.correction_review import (
 )
 from core.v1.services.build.model_generation import review_candidate
 from core.v1.services.build.runtime_selection import initial_request
+from core.v1.services.build.schemas import TaskBuildExecution
+from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.test_build import project, verification
@@ -26,6 +30,66 @@ from tests.test_build_resilience import check
 
 
 class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_launch_comment_cannot_promote_pending_tests_to_corrections(self):
+        request = initial_request(build_evidence())
+        baseline = next(
+            s for s in request.sources if s.category == "test_case_baseline"
+        )
+        metadata = TaskBuildExecution(
+            task_id="TASK-001",
+            title="First task",
+            requirement_ids=["REQ-001"],
+            completed_task_ids=[],
+            active_test_ids=["TC-001"],
+            pending_test_ids=["TC-002"],
+        )
+        request = replace(
+            request,
+            sources=tuple(
+                replace(s, content=s.content + "\n## TC-002\nPending workflow.")
+                if s is baseline
+                else s
+                for s in request.sources
+            )
+            + (
+                replace(
+                    baseline,
+                    artifact_id=uuid4(),
+                    category="build_task_scope",
+                    content=metadata.model_dump_json(),
+                ),
+            ),
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                return_value=_agent_result(
+                    CodeReviewAssessment(
+                        summary="Reviewed", verdict="ready", findings=[]
+                    ),
+                    "scope-review",
+                )
+            )
+        )
+        with patch(
+            "core.v1.services.build.correction_review.correction_criteria", AsyncMock()
+        ) as corrections:
+            _, ready = await review_candidate(
+                provider,
+                request,
+                project(),
+                check(),
+                verification(),
+                review_messages=(AIMessage(role="user", text="Build all features."),),
+            )
+        corrections.assert_not_awaited()
+        self.assertTrue(ready)
+        sent = provider.generate.call_args.args[0]
+        self.assertIn("Build all features.", [m.text for m in sent.messages])
+        self.assertNotIn(
+            "Pending workflow.",
+            next(s.content for s in sent.sources if s.category == "test_case_baseline"),
+        )
+
     def test_display_indentation_anchors_to_actual_consecutive_source_lines(self):
         candidate = project()
         criteria = CorrectionCriteria(

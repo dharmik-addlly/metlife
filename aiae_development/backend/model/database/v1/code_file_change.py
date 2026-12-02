@@ -1,4 +1,4 @@
-"""Hash-bound file changes and their approved requirement links.
+"""Hash-bound file changes recorded during code runs.
 
 This module defines persistent database records and relationships for one regional
 AIAE deployment.
@@ -33,7 +33,6 @@ class CodeFileChange(Base):
         expected_hash: File hash expected before applying the change.
         before_hash: File hash immediately before modification.
         after_hash: File hash after modification.
-        patch_artifact_id: Identifier of the related patch artifact.
         status: Current lifecycle state of the record.
         created_at: Timestamp when the record was created.
     """
@@ -47,7 +46,6 @@ class CodeFileChange(Base):
     expected_hash = Column(CHAR(64), nullable=False)
     before_hash = Column(CHAR(64), nullable=False)
     after_hash = Column(CHAR(64), nullable=False)
-    patch_artifact_id = Column(GUID(), ForeignKey("artifacts.id"), nullable=True)
     status = Column(String(24), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
@@ -64,19 +62,3 @@ class CodeFileChange(Base):
         ),
         CheckConstraint("length(path) > 0", name="ck_code_file_changes_path"),
     )
-
-
-class CodeFileChangeRequirement(Base):
-    """Link a changed file to a requirement it implements.
-
-    Attributes:
-        file_change_id: Identifier of the related file change.
-        work_item_id: Identifier of the related work item.
-    """
-
-    __tablename__ = "code_file_change_requirements"
-
-    file_change_id = Column(
-        GUID(), ForeignKey("code_file_changes.id"), primary_key=True
-    )
-    work_item_id = Column(GUID(), ForeignKey("work_items.id"), primary_key=True)

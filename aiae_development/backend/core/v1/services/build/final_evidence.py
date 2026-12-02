@@ -10,13 +10,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# final_testing imports handover CSV helpers only at run time.
 from core.v1.services.build.final_testing import FinalTestReport
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
-from core.v1.services.requirements.artifact_reader import ReviewedArtifactReader
-from core.v1.services.requirements.decision_records import require_fresh
-from core.v1.services.requirements.evidence_queries import approved_input
+from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
+from core.v1.services.lifecycle.decision_records import require_fresh
+from core.v1.services.lifecycle.evidence_queries import approved_input
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import Approval, Execution

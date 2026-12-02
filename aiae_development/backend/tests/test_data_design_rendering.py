@@ -21,6 +21,8 @@ from tests.test_data_design_lifecycle import (
 )
 from utils.v1.errors import ProviderUnavailableError
 
+_FLOW_DATA_IDS = {"SRC-001", "MAP-001", "ENT-001"}
+
 
 class DataDesignRenderingTests(unittest.TestCase):
     """Reject structurally valid provider results that break approved references."""
@@ -46,12 +48,14 @@ class DataDesignRenderingTests(unittest.TestCase):
             )
         ]
 
-        rendered = DataDesignRenderer.flow(output, {"REQ-001", "REQ-002"})
+        rendered = DataDesignRenderer.flow(
+            output, {"REQ-001", "REQ-002"}, _FLOW_DATA_IDS
+        )
 
         self.assertIn("REQ-002", rendered.markdown)
         output.steps[0].requirement_ids.append("REQ-002")
         with self.assertRaises(ProviderUnavailableError):
-            DataDesignRenderer.flow(output, {"REQ-001", "REQ-002"})
+            DataDesignRenderer.flow(output, {"REQ-001", "REQ-002"}, _FLOW_DATA_IDS)
 
     def test_unresolved_entity_field_cannot_assert_unique_key(self) -> None:
         output = model_result().output.model_copy(deep=True)
@@ -219,12 +223,59 @@ class DataDesignRenderingTests(unittest.TestCase):
         )
 
         with self.assertRaises(ProviderUnavailableError):
-            DataDesignRenderer.flow(output, {"REQ-001"})
+            DataDesignRenderer.flow(output, {"REQ-001"}, _FLOW_DATA_IDS)
 
     def test_flow_renders_labeled_transition(self) -> None:
         output = flow_result().output
-        markdown = DataDesignRenderer.flow(output, {"REQ-001"}).markdown
-        self.assertIn("STEP-001 -->|Permission data is available| STEP-002", markdown)
+        output.steps[0].input_ids.append("SRC-001")
+        output.steps[1].input_ids.append("STEP-001")
+        markdown = DataDesignRenderer.flow(output, {"REQ-001"}, _FLOW_DATA_IDS).markdown
+        self.assertIn('STEP-001 -->|"Permission data is available"| STEP-002', markdown)
+        self.assertIn("### Inputs\n\n- MAP-001\n- SRC-001", markdown)
+        self.assertIn("### Outputs\n\n- ENT-001", markdown)
+        self.assertIn("- STEP-001", markdown)
+
+    def test_flow_rejects_unknown_input_and_output_references(self) -> None:
+        for direction in ("input", "output"):
+            for reference in ("SRC-999", "MAP-999", "ENT-999", "STEP-999", "REQ-001"):
+                with self.subTest(direction=direction, reference=reference):
+                    output = flow_result().output
+                    getattr(output.steps[0], f"{direction}_ids").append(reference)
+                    with self.assertRaises(ProviderUnavailableError) as failure:
+                        DataDesignRenderer.flow(output, {"REQ-001"}, _FLOW_DATA_IDS)
+                    self.assertIn(
+                        f"STEP-001 has unknown {direction} references: {reference}",
+                        failure.exception.detail,
+                    )
+
+    def test_model_renders_multilingual_names_and_endpoint_participation(self) -> None:
+        output = self._related_model()
+        output.entities[0].name = "見込み客"
+        output.entities[1].name = "連絡履歴"
+        relation = output.relationships[0]
+        relation.from_minimum = 1
+        for to_minimum, connector in ((0, "||--o{"), (1, "||--|{")):
+            with self.subTest(to_minimum=to_minimum):
+                relation.to_minimum = to_minimum
+                markdown = DataDesignRenderer.model(
+                    output, {"ENT-001", "ENT-002"}, {"MAP-001"}
+                ).markdown
+                self.assertIn('ENT_001["見込み客"] {', markdown)
+                self.assertIn('ENT_002["連絡履歴"] {', markdown)
+                self.assertIn(f"ENT_001 {connector} ENT_002", markdown)
+                self.assertIn("| lead_id | string | Yes | PK | MAP-001 |", markdown)
+
+    def test_legacy_relationship_keeps_unknown_participation_in_details(self) -> None:
+        output = self._related_model()
+        payload = output.model_dump()
+        relation = payload["relationships"][0]
+        del relation["from_minimum"], relation["to_minimum"]
+        restored = type(output).model_validate(payload)
+        markdown = DataDesignRenderer.model(
+            restored, {"ENT-001", "ENT-002"}, {"MAP-001"}
+        ).markdown
+        self.assertIn("ENT-002.lead_id per ENT-001.lead_id: unknown to many", markdown)
+        self.assertNotIn('ENT_002 : "REL-001', markdown)
 
     def test_model_rejects_unknown_mapping_references(self) -> None:
         """Do not publish entity fields linked to nonexistent approved mappings."""

@@ -46,6 +46,10 @@ was executed or passed.
   source availability, transformations, relationships, and constraints. Cover partial
   and infeasible features as explicit blocked or prerequisite-dependent cases. Never
   promote a proposed or unresolved data detail into an implemented fact.
+- Use the approved architecture to define the boundary and observable proof for
+  architecture constraints already authorized by an acceptance scenario. Include
+  applicable cases for dependency failure, authorization, recovery and AI output
+  handling. A proposed target or mitigation alone adds no acceptance obligation.
 - For `decision_required` scenarios, name the future approved fixture or decision as a
   prerequisite and keep its value unknown. Test evidenced handling of the unresolved
   state separately. Such a case is planned but cannot claim executable readiness until

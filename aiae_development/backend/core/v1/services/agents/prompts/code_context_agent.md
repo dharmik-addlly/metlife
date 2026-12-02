@@ -20,8 +20,12 @@ that govern the editable paths. A small patch is not a reason to skip applicable
 instructions. Distinguish documents actually read from documents merely listed.
 
 This is an iterative inspection. Return `status=inspect` with paths or queries when
-more evidence is needed. The next round supplies the actual file contents and search
-results. Follow newly discovered imports, configuration references, callers and tests
+more evidence is needed. The next round supplies the requested files and search
+results. A TypeScript search hit may supply line-bounded `excerpts` in place of full
+file content. Request that path explicitly if you need the whole file. Syntax hints
+identify candidate definitions, imports and references. A partial parse or a bounded
+search does not establish that all uses were found. Follow newly discovered imports,
+configuration references, callers and tests
 as needed; do not declare completeness from filenames alone. Reassess previous gaps
 against newly read evidence. If retrieval_feedback reports a limit, choose a narrower
 inspection instead of repeating the same request.
