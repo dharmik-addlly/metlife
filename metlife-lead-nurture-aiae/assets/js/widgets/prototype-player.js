@@ -97,6 +97,7 @@
       var byScore = has(o, 'queueByScore');
       return h`${advisorTop(P, o, 'lead-queue')}<div class="pp-page">${marker(o, 'lead-queue')}
         <div class="pp-headrow"><div><h1 class="pp-h1">My leads</h1><p class="pp-lead">${byScore ? 'Sorted by priority score (rule-based), highest first.' : 'Sorted by sign-up date, newest first.'}</p></div><span class="pp-pill">${list.length} leads · sample data</span></div>
+        ${o.contactReminder ? h`<p class="pp-card" data-sample-revision>${o.contactReminder}</p>` : ''}
         <div class="pp-list" role="list">${list.map(function (l) {
           return h`<button type="button" class="pp-leadrow" role="listitem" data-action="pp-lead" data-lead="${l.id}">
             <span class="pp-avatar" aria-hidden="true">${l.name.charAt(0)}</span>

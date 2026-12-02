@@ -94,13 +94,32 @@ for(const width of [1440,390])test('prototype change-request tour reuses AIAE ch
  const initial={version:document.querySelector('.wf-card-head h2').textContent.match(/v(\\d+)/)[1],id:A.tour.activeStep().id,mode:A.shell.isRequestChanges(),title:link.textContent,sys:linked.searchParams.get('sys'),page:linked.pathname.split('/').pop(),target:A.tour.activeTarget().found};
  const controls=[host.querySelector('[name="message"]'),document.querySelector('.s-tour__foot [data-action="tour-next"]')];
  initial.interactive=controls.every(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));});
+ const demoMessages=[...host.querySelectorAll('[data-msg^="prototype-"]')].map(el=>el.dataset.msg);
+ const comparisons=[];
+ for(const title of ['Original lead list','Revised lead list · Sample']){
+  const button=[...document.querySelectorAll('#s-ask [data-action="wf-prototype-expand"]')].find(el=>el.dataset.title===title);
+  button.scrollIntoView({block:'center'});
+  button.click();
+  const dialog=[...document.querySelectorAll('dialog[open]')].find(el=>el.querySelector('.c-overlay__title')?.textContent===title);
+  const frame=dialog.querySelector('iframe');
+  for(let i=0;i<100&&!frame.contentDocument?.querySelector('.jp-lead-card,.pp-leadrow');i++)await delay(50);
+  const doc=frame.contentDocument;
+  const lead=doc.querySelector('.jp-lead-card,.pp-leadrow'),reminder=doc.querySelector('[data-sample-revision]');
+  comparisons.push({lead:!!lead,reminder:reminder?.textContent,above:!!(reminder&&lead&&reminder.compareDocumentPosition(lead)&4),noTour:!doc.querySelector('.s-tour')});
+  dialog.querySelector('[data-action="close-overlay"]').click();
+  for(let i=0;i<30&&dialog.isConnected;i++)await delay(30);
+ }
  const message='Show consent status beside each lead.';
- const input=host.querySelector('[name="message"]');input.value=message;input.dispatchEvent(new Event('input',{bubbles:true}));input.closest('form').requestSubmit();await delay(150);
+ const input=document.querySelector('#s-ask [name="message"]');input.value=message;input.dispatchEvent(new Event('input',{bubbles:true}));input.closest('form').requestSubmit();await delay(150);
  const sent=document.querySelector('[data-tour="request-sheet"]').textContent;
  document.querySelector('[data-action="shell-close-ask"]').click();A.tour.close();A.tour.open();await delay(150);
  const reopened=!!document.querySelector('[data-tour="request-sheet"]'),calls=[];A.nav.go=(page,params)=>calls.push({page,params});A.tour.next();
- return {initial,reopened,sent,call:calls[0],next,unchanged:before===localStorage.getItem(A.store.key)&&gates===JSON.stringify(c.sys.gates)&&threads===JSON.stringify(c.sys.threads)};
+ return {initial,reopened,sent,call:calls[0],next,demoMessages,comparisons,unchanged:before===localStorage.getItem(A.store.key)&&gates===JSON.stringify(c.sys.gates)&&threads===JSON.stringify(c.sys.threads)};
  `,{port:width===1440?9850:9851,width});
  rows.forEach((r,i)=>{assert.equal(r.initial.id,'T43C');assert.equal(r.initial.mode,true);assert.equal(r.initial.target,true);assert.ok(r.initial.title.includes('Interactive prototype'));assert.ok(r.initial.title.includes('Version '+r.initial.version));assert.equal(r.initial.interactive,true);assert.equal(r.initial.page,'interactive-prototype.html');assert.equal(r.initial.sys,cases[i].market==='JP'?'jp-newsletter':'in-lead-nurturing');assert.ok(r.sent.includes('Show consent status beside each lead.'));assert.ok(r.sent.includes('Your change request is recorded'));assert.equal(r.reopened,true);assert.equal(r.unchanged,true);assert.equal(r.call.params.tourId,r.next);assert.equal(r.next,cases[i].track==='qa'?'T52BI':'T43E');});
+ for (const row of rows) {
+  assert.deepEqual(row.demoMessages,['prototype-request','prototype-question','prototype-feedback','prototype-revision']);
+  assert.deepEqual(row.comparisons,[{lead:true,above:false,noTour:true},{lead:true,reminder:'Check contact permission before reaching out to a lead.',above:true,noTour:true}]);
+ }
  assert.equal(A.tourStepsFor('technical','JP').some(s=>s.id==='T43C'),false);
 });

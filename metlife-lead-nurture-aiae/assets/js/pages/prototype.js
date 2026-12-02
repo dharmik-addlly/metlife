@@ -510,6 +510,7 @@
               v: v,
               features: features,
               changedIn: changedIn,
+              contactReminder: AIAE.preview && ctx.params.sampleRevision === '1' ? AIAE.prototypeRevisionReminder : '',
               custom: (ver && ver.custom) || (ctx.sys.design && ctx.sys.design.pending && ctx.sys.design.pending.text) || null,
               customScreen: (ver && ver.changes && ver.changes[0] && ver.changes[0].screen) || null,
               state: s.state || {}

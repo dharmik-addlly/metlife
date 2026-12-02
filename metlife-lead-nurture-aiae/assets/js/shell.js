@@ -767,7 +767,9 @@
     var prov = askProvider(stage), pm = prov && prov.messages(ctx);
     if (pm) return pm.list;
     var messages=AIAE.chat ? AIAE.chat.stageMessages(ctx, stage) : [];
-    return AIAE.preview?messages.concat((S.askPreviewMessages||{})[askKey(ctx,stage)]||[]):messages;
+    if (!AIAE.preview) return messages;
+    var sample = S.askOpts && S.askOpts.previewMessages;
+    return (sample || messages).concat((S.askPreviewMessages||{})[askKey(ctx,stage)]||[]);
   }
   function askKey(ctx, stage) { return ((ctx.sys && ctx.sys.id) || 'system') + '|' + (stage || 'system'); }
   function askDraftKey(ctx, stage) {
@@ -1153,7 +1155,8 @@
       if (n !== S.askCount) {
         S.askCount = n;
         var body = document.querySelector('.s-ask__body');
-        if (body) body.scrollTop = pr && pr.scrollTop && pr.scrollTop(ctx) ? 0 : body.scrollHeight;
+        var openingSample = S.askOpts && S.askOpts.previewMessages && !(S.askPreviewMessages || {})[askKey(ctx, askStage(ctx))];
+        if (body) body.scrollTop = openingSample || pr && pr.scrollTop && pr.scrollTop(ctx) ? 0 : body.scrollHeight;
       }
     }
   }
