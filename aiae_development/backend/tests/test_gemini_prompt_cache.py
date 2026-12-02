@@ -124,3 +124,29 @@ class GeminiPromptCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(call.config.system_instruction for call in models.calls))
         await provider.aclose()
         client.aio.caches.delete.assert_awaited_once_with(name="cache/owned")
+
+    async def test_source_only_request_keeps_user_task_outside_cache(self):
+        models = fixtures.FakeModels(
+            response=fixtures.FakeResponse(
+                parsed=GroundedChatOutput(
+                    answer="Documented", evidence_basis="documents"
+                )
+            )
+        )
+        client = fixtures.FakeClient(models)
+        client.aio.caches = caches()
+        provider = GeminiAIProvider(
+            GeminiConfig(_env_file=None),
+            client_factory=fixtures.FakeClientFactory(client),
+        )
+        request = replace(fixtures.GeminiProviderTests.request(), messages=())
+        try:
+            await provider.generate(request)
+            await provider.generate(request)
+            call = models.calls[-1]
+            self.assertEqual(call.config.cached_content, "cache/owned")
+            self.assertEqual(len(call.contents), 1)
+            self.assertEqual(call.contents[0].role, "user")
+            self.assertTrue(call.contents[0].parts[0].text)
+        finally:
+            await provider.aclose()

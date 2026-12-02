@@ -31,11 +31,22 @@ class DurableAgentRunTests(AgentLifecycleCase):
 
     async def test_submit_worker_execution_and_event_replay(self) -> None:
         """Run queued Clarification to its human gate with replayable progress."""
+        await self._submit_worker_execution_and_event_replay()
+
+    async def test_existing_conversation_keeps_source_preparation_session_clean(self) -> None:
+        """Reuse a conversation with autoflush disabled, as in the real worker."""
+        self.session.autoflush = False
+        await self._submit_worker_execution_and_event_replay(self.conversation.id)
+
+    async def _submit_worker_execution_and_event_replay(self, conversation_id=None) -> None:
+        request = StartContextAction(
+            action="start_context", conversation_id=conversation_id
+        )
         submitted = await AgentRunService.submit(
             self.session,
             self.principal,
             self.system.id,
-            StartContextAction(action="start_context"),
+            request,
             uuid4(),
             "clarification-1",
         )
@@ -45,7 +56,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
             self.session,
             self.principal,
             self.system.id,
-            StartContextAction(action="start_context"),
+            request,
             uuid4(),
             "clarification-1",
         )

@@ -186,6 +186,28 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             thinking_level="low",
         )
 
+    async def test_request_without_history_has_a_user_task_after_sources(self):
+        for sources in ((), self.request().sources):
+            with self.subTest(source_count=len(sources)):
+                models = FakeModels(
+                    response=FakeResponse(
+                        parsed=GroundedChatOutput(
+                            answer="Need details", evidence_basis="documents"
+                        )
+                    )
+                )
+                provider = GeminiAIProvider(
+                    self.config, client_factory=FakeClientFactory(FakeClient(models))
+                )
+                await provider.generate(
+                    replace(self.request(), sources=sources, messages=())
+                )
+                contents = models.calls[0].contents
+                self.assertEqual(len(contents), len(sources) + 1)
+                self.assertEqual(contents[-1].role, "user")
+                self.assertTrue(contents[-1].parts[0].text)
+                await provider.aclose()
+
     async def test_deadline_cancels_request_instead_of_waiting_on_sdk_retries(self):
         provider = GeminiAIProvider(self.config)
         cancelled = asyncio.Event()

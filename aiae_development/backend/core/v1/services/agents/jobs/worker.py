@@ -101,6 +101,11 @@ class AgentRunWorker(AgentRunWorkerState):
         except AgentRunCancellationRequested:
             await self._cancel(run.id)
         except BaseException as error:
+            logger.exception(
+                "Agent run failed: run_id=%s correlation_id=%s",
+                run.id,
+                run.correlation_id,
+            )
             await self._fail(run.id, error)
         return True
 
@@ -157,7 +162,8 @@ class AgentRunWorker(AgentRunWorkerState):
             """Bind conversation creation to the workflow transaction."""
             if run.conversation_id not in {None, conversation_id}:
                 raise RuntimeError("Agent run conversation identity changed.")
-            run.conversation_id = conversation_id
+            if run.conversation_id is None:
+                run.conversation_id = conversation_id
 
         request = _REQUEST_ADAPTER.validate_python(run.request_payload)
         if run.conversation_id is not None and request.conversation_id is None:

@@ -290,6 +290,18 @@ class GeminiAIProvider:
             )
             for message in request.messages
         )
+        if not request.messages:
+            contents.append(
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part.from_text(
+                            text="Complete the requested task using the instructions "
+                            "and available sources. Do not invent missing information."
+                        )
+                    ],
+                )
+            )
         return contents
 
     @staticmethod
