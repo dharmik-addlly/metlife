@@ -73,7 +73,6 @@
   body[data-page="design"] .p-design-artbar__top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
   body[data-page="design"] .p-design-artbar__title, body[data-page="design"] .p-design-artbar__tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
   body[data-page="design"] .p-design-region { display: inline-flex; align-items: center; gap: var(--sp-1-5); height: 28px; padding: 0 var(--sp-2); border-radius: var(--r-sm); background: var(--blue-50); color: var(--blue-800); font-size: var(--fs-12); font-weight: var(--fw-semibold); }
-  body[data-page="design"] .p-design-archtabs .c-tab { font-size: var(--fs-14); font-weight: var(--fw-medium); }
   body[data-page="design"] .p-design-arch-kind { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); padding: 18px 36px; border-bottom: 1px solid var(--border); background: var(--bg-surface); }
   body[data-page="design"] .p-design-arch-kind__card { display: flex; flex-direction: column; justify-content: space-between; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); transition: border-color var(--t-fast), box-shadow var(--t-fast); overflow: hidden; }
   body[data-page="design"] .p-design-arch-kind__card:hover { border-color: var(--blue-300); background: var(--blue-25); }
@@ -1601,14 +1600,11 @@ dialog.c-sheet.p-design-coverage-sheet:not(.is-maximized) { width: min(520px, ca
 }
 
 /* Connected architecture diagrams with one version-level review action. */
+body[data-page="design"] .s-content:has(.architecture-modern-workspace) > :is(.s-subhead, [data-region="pagehead"]) { display: none; }
 body[data-page="design"] .architecture-modern { display: grid; gap: 20px; min-width: 0; }
-body[data-page="design"] .architecture-modern-tabs { display: flex; gap: 6px; padding: 6px; width: fit-content; max-width: 100%; background: #e9eef6; border: 1px solid #dce3ef; border-radius: 12px; }
-body[data-page="design"] .architecture-modern-tabs button { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 11px 18px; border-radius: 8px; color: #596b85; font-size: 14px; font-weight: 600; }
-body[data-page="design"] .architecture-modern-tabs button[aria-pressed="true"] { color: #1559b0; background: white; box-shadow: 0 2px 5px rgb(20 45 80 / 8%); }
-body[data-page="design"] .architecture-modern-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 body[data-page="design"] .architecture-modern-workspace { overflow: hidden; min-width: 0; border: 1px solid #d5deec; border-radius: 16px; background: white; box-shadow: 0 4px 20px rgb(20 45 80 / 4%); }
 body[data-page="design"] .architecture-modern-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 23px 26px; }
-body[data-page="design"] .architecture-modern-heading h2 { margin: 0 0 6px; font-size: 21px; line-height: 1.3; letter-spacing: -.4px; }
+body[data-page="design"] .architecture-modern-heading h1 { margin: 0 0 6px; font-size: 21px; line-height: 1.3; letter-spacing: -.4px; }
 body[data-page="design"] .architecture-modern-heading p { margin: 0; font-size: 13px; color: var(--text-2); }
 body[data-page="design"] .architecture-modern-tools { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
 body[data-page="design"] .architecture-modern-version { color: var(--text-2); font-size: 12px; }
@@ -1627,18 +1623,24 @@ body[data-page="design"] .architecture-modern .p-arch-node__foot:empty { display
 body[data-page="design"] .architecture-modern .d-edge__line { stroke: #7391b7; stroke-width: 1.7; }
 body[data-page="design"] .architecture-modern .d-edge__badge rect { fill: #f9fbfe; stroke: none; }
 body[data-page="design"] .architecture-modern .d-edge__badge text { font-size: 12px; fill: #526d91; }
-body[data-page="design"] .architecture-modern-approval { display: flex; justify-content: flex-end; gap: 12px; padding: 0 0 16px; }
+body[data-page="design"] .architecture-modern-approval {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-8);
+  border-top: 1px solid var(--border);
+}
 .architecture-component-detail section { padding: 18px 0; border-bottom: 1px solid var(--border); }
 .architecture-component-detail h3 { margin: 0 0 9px; font-size: 13px; color: var(--text-2); }
 .architecture-component-detail p, .architecture-component-detail ul { margin: 0; font-size: 14px; line-height: 1.8; }
 .architecture-component-detail ul { padding-left: 20px; }
 .architecture-component-detail li > span { display: block; color: var(--text-2); }
 @media (max-width: 800px) {
- body[data-page="design"] .architecture-modern-tabs { width: 100%; gap: 4px; }
- body[data-page="design"] .architecture-modern-tabs button { flex: 1; padding: 10px 6px; font-size: 12px; }
- body[data-page="design"] .architecture-modern-tabs button > .c-icon { display: none; }
  body[data-page="design"] .architecture-modern-heading { flex-direction: column; align-items: flex-start; padding: 18px; gap: 12px; }
  body[data-page="design"] .architecture-modern-tools { width: 100%; justify-content: space-between; }
+ body[data-page="design"] .architecture-modern-approval { padding-inline: var(--sp-5); gap: var(--sp-2); }
  body[data-page="design"] .architecture-modern .p-design-canvas { --canvas-h: 690px; }
 }
 

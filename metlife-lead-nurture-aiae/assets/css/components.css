@@ -521,7 +521,7 @@
   .c-stepper__dots span[data-status="error"] { background: var(--danger-600); }
 
   /* ============================================================ tabs */
-  .c-tabs { position: relative; display: flex; align-items: stretch; min-width: 0; border-bottom: 1px solid var(--border); }
+  .c-tabs { background: var(--bg-surface); position: relative; display: flex; align-items: stretch; min-width: 0; border-bottom: 1px solid var(--border); }
   .c-tabs__list { display: flex; align-items: stretch; min-width: 0; flex: 0 1 auto; overflow: hidden; }
   .c-tab {
     position: relative; display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; height: var(--tabs-h); padding: 0 var(--sp-5);
@@ -537,7 +537,7 @@
   }
   .c-tab:hover { color: var(--text); text-decoration: none; }
   .c-tab:hover::after { background: var(--n-300); transform: scaleX(1); opacity: 1; }
-  .c-tab[aria-selected="true"], .c-tab.is-active { color: var(--text); font-weight: var(--fw-semibold); }
+  .c-tab[aria-selected="true"], .c-tab.is-active { color: var(--blue-800); font-weight: var(--fw-semibold); }
   .c-tab[aria-selected="true"]::after, .c-tab.is-active::after { background: var(--primary); transform: scaleX(1); opacity: 1; }
   .c-tab:focus-visible { outline-offset: -2px; border-radius: var(--r-sm); }
   .c-tab[aria-disabled="true"] { color: var(--text-disabled); cursor: not-allowed; }
@@ -549,8 +549,6 @@
   .c-tabs__more { display: flex; flex: none; }
   .c-tabs__more .c-tab { padding-right: var(--sp-3); }
   .c-tabs__more .c-tab[aria-expanded="true"] { color: var(--text); }
-  .c-tabs--panel .c-tab { height: 36px; padding: 0 var(--sp-3); font-size: var(--fs-13); }
-  .c-tabs--panel .c-tab::after { left: var(--sp-2); right: var(--sp-2); }
   .c-tabs--flush { border-bottom: 0; }
   .c-tabs__desc { padding: var(--sp-2) 0 0; font-size: var(--fs-13); color: var(--text-2); }
 
@@ -609,8 +607,11 @@
   .c-table { width: 100%; font-size: var(--fs-13); line-height: var(--lh-13); color: var(--n-800); }
   .c-table caption { caption-side: top; padding: var(--sp-4) var(--sp-5); text-align: left; font-size: var(--fs-14); font-weight: var(--fw-semibold); color: var(--text); border-bottom: 1px solid var(--border); }
   /* Header row: quiet slate, wide-tracked uppercase label, hairline under it. */
+  .c-table > thead > tr > th {
+    position: sticky; top: var(--table-sticky-top, 0); z-index: var(--z-raised);
+  }
   .c-table th {
-    position: sticky; top: var(--table-sticky-top, 0); z-index: var(--z-raised); height: 40px; padding: 0 var(--sp-4);
+    height: 40px; padding: 0 var(--sp-4);
     background: var(--n-50); border-bottom: 1px solid var(--border); color: var(--text-2);
     font-size: var(--fs-12); line-height: var(--lh-12); font-weight: var(--fw-semibold); letter-spacing: var(--track-wide); text-transform: uppercase;
     white-space: nowrap; vertical-align: middle;
@@ -1399,3 +1400,39 @@
 .c-msg__document .c-icon { margin-left: 4px; vertical-align: middle; }
 .c-msg__document:hover strong { text-decoration: underline; }
 .c-msg__document:focus-visible { outline: 2px solid var(--ai-600); outline-offset: 2px; }
+
+/* Give lifecycle review actions the same inset, including while the footer is pinned. */
+main :is(footer:has(.c-btn--approve), .u-document-decision) {
+  padding-block: var(--sp-4);
+}
+main :is(footer:has(.c-btn--approve), .u-document-decision):not(.c-signoff__foot) {
+  padding-inline: var(--s-pad);
+}
+main footer:has(> .c-btn--approve),
+main footer div:has(> .c-btn--approve),
+main .u-document-decision > div {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  & > .c-context-help { margin: 0; }
+  @media (max-width: 800px) {
+    gap: var(--sp-2);
+    & > .c-btn { width: auto; padding-inline: var(--sp-2); }
+  }
+}
+/* Keep the decision for the current document in reach while its content scrolls. */
+main :is(footer:not(.c-signoff__foot), .c-signoff, .req-workspace-approval, .c-gatebar, .p-design-final-review, .p-reqcases-decision):has(.c-btn--approve) {
+  position: sticky;
+  bottom: var(--review-bottom, 0px);
+  z-index: var(--z-decision);
+  background-color: var(--bg-surface);
+  box-shadow: var(--sh-up);
+}
+@media (min-width: 768px) {
+  body:has(.s-tour[data-dock^="b"]) { --review-bottom: calc(var(--sp-4) + 36px + var(--sp-2)); }
+}
+main :is(.p-reqcases-document, .p-context-package-doc, .c-signoff):has(> :is(footer, .p-reqcases-decision) .c-btn--approve) {
+  overflow: clip;
+}

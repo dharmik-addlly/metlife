@@ -4,16 +4,15 @@
   var A = window.AIAE, U = A.util;
   function reviewerIds(sys, stage, role) { return [].concat(sys.stageApprovers && (stage === 'golive' && sys.stageApprovers.test || sys.stageApprovers[stage]) || sys.approvers && sys.approvers[role] || []).filter(Boolean); }
   function editor(sys){var p=A.person(A.store.get().session.userId),roles=p&&p.roles&&p.roles[sys.workspaceId]||[];return !!(p && (A.prototypeApprovalsOpen || roles.some(function(r){return r!=='viewer';})));}
-  function prototypeHolds(sys){return !A.prototypeApprovalsOpen && !!(sys.design&&sys.design.pending||(sys.design&&sys.design.comments||[]).some(function(c){return c.targetType==='prototype'&&!c.resolved;}));}
   function prototypeReady(sys) { return !!(A.design.currentSignoff(sys) && A.requirementsModel.currentCasesApproval(sys)); }
   function prototypeBasis(sys) {
     return JSON.stringify({ design: A.design.current(sys), signoff: sys.design && sys.design.signoff, cases: A.requirementsModel.latestCaseVersion(sys), prototype: A.design.version(sys, A.design.latest(sys)), comments:(sys.design&&sys.design.comments||[]).filter(function(c){return c.targetType==='prototype';}),pending:sys.design&&sys.design.pending||null,reviewers: reviewerIds(sys, 'prototype', 'businessOwner') });
   }
   function preparePrototype(sys) {
-    if (A.preview || !editor(sys) || !prototypeReady(sys) || prototypeHolds(sys)) return { ok: false, reason: 'Approve Solution Design and the current Test Cases first.' };
+    if (A.preview || !editor(sys) || !prototypeReady(sys)) return { ok: false, reason: 'Approve Solution Design and the current Test Cases first.' };
     var old = sys.interactivePrototype, now = prototypeBasis(sys);
     if (old && old.basis === now) return { ok: true, version: old.version };
-    var content = A.content(sys, 'design'), seed = U.clone(A.design.version(sys, A.design.latest(sys)) || (content.prototype.versions || [])[0]);
+    var content = A.content(sys, 'design'), seed = U.clone((content.prototype.versions || [])[0]);
     if (!seed) return { ok: false, reason: 'No interactive screen specification is available.' };
     delete seed.inputBasis; delete seed.designVersion; seed.v = (A.design.latest(sys) || 0) + 1; seed.title = 'Interactive prototype from reviewed architecture and cases';
     A.design.addVersion(sys, content, seed, Date.now());
@@ -26,12 +25,11 @@
   function currentPrototypeApproval(sys) {
     var p = sys.interactivePrototype, a = p && p.approval;
     if (A.prototypeApprovalsOpen && a && a.policy === 'prototype') return !!(A.person(a.by) && a.version === p.version && a.snapshot === JSON.stringify(A.design.version(sys,p.version)) && sys.gates.preview.status === 'approved');
-    return !!(prototypeReady(sys) && !prototypeHolds(sys) && a && a.version === p.version && p.basis === prototypeBasis(sys) && a.basis === p.basis && (A.prototypeApprovalsOpen && A.person(a.by) || reviewerIds(sys, 'prototype', 'businessOwner').indexOf(a.by) >= 0) && sys.gates.preview.status === 'approved');
+    return !!(prototypeReady(sys) && a && a.version === p.version && p.basis === prototypeBasis(sys) && a.basis === p.basis && (A.prototypeApprovalsOpen && A.person(a.by) || reviewerIds(sys, 'prototype', 'businessOwner').indexOf(a.by) >= 0) && sys.gates.preview.status === 'approved');
   }
   function approvePrototype(sys, by) {
     var p = sys.interactivePrototype;
     if (A.preview || !editor(sys) || by !== A.store.get().session.userId || (!A.prototypeApprovalsOpen && reviewerIds(sys, 'prototype', 'businessOwner').indexOf(by) < 0)) return { ok: false, reason: 'Only the assigned Interactive Prototype reviewer can approve.' };
-    if (prototypeHolds(sys))return {ok:false,reason:'Finish the requested prototype changes and resolve open prototype comments before approval.'};
     if (!p || !A.prototypeApprovalsOpen && (!prototypeReady(sys) || p.basis !== prototypeBasis(sys))) return { ok: false, reason: 'Prepare and review the current interactive prototype first.' };
     if (currentPrototypeApproval(sys)) return { ok: false, reason: 'This prototype version is already approved.' };
     p.approval = { version: p.version, basis: p.basis, by: by, at: Date.now() };

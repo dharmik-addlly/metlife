@@ -98,14 +98,6 @@
   .s-sysheader { border-bottom: 0; padding-top: var(--sp-3); padding-bottom: var(--sp-2); }
   .s-sysheader__name { font-size: 18px; line-height: 24px; font-weight: var(--fw-semibold); letter-spacing: -.022em; color: var(--n-900); }
   .s-viewtabs { border-bottom: 1px solid var(--border); background: var(--bg-surface); }
-  .s-viewtabs .c-tab { font-weight: var(--fw-medium); color: var(--text-2); }
-  /* Underline only. No filled pill behind the active tab. */
-  .s-viewtabs .c-tab::before { display: none; }
-  .s-viewtabs .c-tab:hover { color: var(--text); }
-  .s-viewtabs .c-tab[aria-selected="true"], .s-viewtabs .c-tab.is-active { color: var(--blue-800); font-weight: var(--fw-semibold); }
-  .s-viewtabs .c-tab::after { left: var(--sp-4); right: var(--sp-4); height: 2px; bottom: -1px; border-radius: 2px 2px 0 0; }
-  .s-viewtabs .c-tab:hover::after { background: var(--n-300); }
-  .s-viewtabs .c-tab[aria-selected="true"]::after, .s-viewtabs .c-tab.is-active::after { background: var(--primary); }
 
   .s-subhead { background: var(--bg-surface); padding-top: var(--sp-3); padding-bottom: var(--sp-3); box-shadow: 0 1px 0 var(--border); border-bottom: 0; }
   /* Stage label and its one-line summary share a row: a compact context strip instead of a second header block. */

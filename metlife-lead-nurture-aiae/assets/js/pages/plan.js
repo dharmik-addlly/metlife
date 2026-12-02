@@ -28,7 +28,10 @@
   function openTask(ctx,id){
     var t=tasks(ctx).find(function(row){return row.id===id;});if(!t)return;
     var p=phases(ctx).find(function(p){return String(p.n)===String(t.phase);}),contract=t.contract||{},d=t.implementation||A.planModel.taskDetails(ctx.sys,t);
-    ctx.ui.modal.open({title:t.title,description:t.id+' · '+(p?p.label:'Implementation task'),size:'lg',className:'p-plan-task-modal',body:h`<div class="p-plan-task-detail">
+    var version=(A.preview?A.planModel.preview(ctx.sys):A.planModel.current(ctx.sys))||{};
+    var topic=t.id+' · '+t.title;
+    var details=h`<div class="p-plan-task-detail">
+      <header><h3>${t.title}</h3><p>${t.id} · ${p?p.label:'Implementation task'}</p></header>
       <dl class="p-plan-task-meta"><div><dt>Estimate</dt><dd>${estimate(t)}</dd></div><div><dt>Dependencies</dt><dd>${(t.deps||[]).join(', ')||'No dependencies'}</dd></div></dl>
       <section data-task-section="scope"><h3>What to develop</h3><p>${d.scope}</p>${t.description&&t.description!=='Complete this task for the approved system.'&&t.description!==d.scope?h`<p class="p-plan-recorded-description">${t.description}</p>`:''}</section>
       <section data-task-section="steps"><h3>How to implement</h3>${bullets(d.steps,true)}</section>
@@ -39,7 +42,13 @@
       <section data-task-section="outputs"><h3>Expected deliverables</h3>${bullets(d.outputs)}${contract.outputs?h`<p class="p-plan-recorded-description">Recorded output: ${contract.outputs}</p>`:''}</section>
       <section data-task-section="acceptance"><h3>Acceptance criteria</h3>${bullets(d.acceptance)}</section>
       <section data-task-section="requirements"><h3>Requirements</h3><div class="p-plan-task-requirements">${(t.reqs||[]).map(function(id){return ctx.ui.reqChip(id,{href:ctx.nav.href('requirements',{sys:ctx.sys.id,view:'review',req:id})});})}</div>${(d.requirements||[]).map(function(r){return h`<div class="p-plan-requirement-context"><strong>${r.id} · ${r.title}</strong>${r.statement?h`<p>${r.statement}</p>`:''}${r.acceptance?h`<p><span>Requirement acceptance:</span> ${r.acceptance}</p>`:''}</div>`;})}</section>
-    </div>`});
+    </div>`;
+    ctx.ui.requestChangesSheet(ctx,'plan',{
+      topic:topic,targetId:t.id,version:version.id||1,
+      href:ctx.nav.href('plan',{sys:ctx.sys.id,view:'plan',task:t.id}),
+      taskDetails:details,placeholder:'Describe the change to this task.',
+      initialMessage:'What would you like to change about '+topic+'?'
+    });
   }
   function mount(ctx){
     reset(ctx);

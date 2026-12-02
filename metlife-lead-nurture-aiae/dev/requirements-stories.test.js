@@ -7,14 +7,14 @@ function browser(expression,pages,port,width=1440){
 }
 const approveContext=`const A=AIAE,K=A.contextKit;A.preview=false;A.jobs.stopTimers();const s=A.ctx().sys;A.nav.go=()=>{};s.context.clarifications.forEach(q=>{q.status='skipped';q.answer=q.answerLabel=null;});K.approveUnderstanding(s,A.content(s,'context'),A.ctx().user.id);A.registry.jobDefs['context.package'].complete(s,A.content(s,'context'));A.rerender();document.querySelector('[data-action=ctx-pkg-approve]').click();await new Promise(r=>setTimeout(r,100));A.jobs.stopTimers();`;
 const waitForRequirements=`for(let i=0;i<100;i++){if(document.querySelector('.req-story-list'))break;await new Promise(r=>setTimeout(r,50));}A.jobs.stopTimers();`;
-test('Context approval automatically generates requirement tiles without a repository baseline',()=>{
+test('Context approval automatically generates requirement rows without a repository baseline',()=>{
  const rows=browser(`(async()=>{if(AIAE.ctx().pageKey==='context'){${approveContext}return {approved:s.gates.context.status==='approved',baseline:A.ui.baselineVerified(s)};}const A=AIAE,s=A.ctx().sys;${waitForRequirements}const R=A.requirementsModel,v=R.latestVersion(s);const before=JSON.stringify(R.inputBasis(s));s.repo.baselineVersions=[{number:42,details:{baseRef:'another-base'}}];return {generated:s.jobs['requirements.generate'].status==='done',legacy:v.legacy,basis:JSON.stringify(v.basis)===JSON.stringify(R.inputBasis(s)),noBaselineDependency:before===JSON.stringify(R.inputBasis(s)),stage:A.lifecycle.stage(s,'requirements').status,progress:A.lifecycle.stage(s,'requirements').pct,stories:document.querySelectorAll('.req-story-list [data-action=req-select]').length,detail:document.querySelectorAll('.req-story').length,sections:[...document.querySelectorAll('.req-story-section h4')].map(x=>x.textContent),linked:R.active(s).every(it=>it.ownerId&&(it.sourceRefs.length||it.scopeDecision)&&!it.pending),noOldGate:!document.querySelector('main').textContent.includes('Review repository baseline'),baselineOptional:!A.buildModel.executionReasons(s).includes('Verify the current repository baseline first.')};})()`,[context,requirements],9510);
  assert.deepEqual(rows[0],{approved:true,baseline:false});const r=rows[1];for(const key of ['generated','basis','noBaselineDependency','linked','noOldGate','baselineOptional'])assert.equal(r[key],true,key);assert.equal(r.legacy,false);assert.notEqual(r.stage,'locked');assert.ok(r.progress>=20);assert.equal(r.stories,14);assert.equal(r.detail,0);
 });
 test('story edits and linked requests persist, and unanswered questions do not block prototype approval',()=>{
  const rows=browser(`(async()=>{if(AIAE.ctx().pageKey==='context'){${approveContext}return true;}const A=AIAE,s=A.ctx().sys;${waitForRequirements}
  document.querySelector('[data-action=req-select][data-req=REQ-02]').click();const selected=document.querySelector('.req-story').dataset.req;
- document.querySelector('[data-action=req-edit]').click();await new Promise(r=>setTimeout(r,100));const form=document.querySelector('[data-form=req-save]');form.querySelector('[name=acceptance]').value='A permitted lead can be contacted.\\nA withdrawn consent prevents a message.';form.requestSubmit();await new Promise(r=>setTimeout(r,100));const criteria=document.querySelectorAll('.req-story-criteria li').length;
+ document.querySelector('dialog[open] [data-action=req-edit]').click();await new Promise(r=>setTimeout(r,100));const form=document.querySelector('[data-form=req-save]');form.querySelector('[name=acceptance]').value='A permitted lead can be contacted.\\nA withdrawn consent prevents a message.';form.requestSubmit();await new Promise(r=>setTimeout(r,100));const criteria=document.querySelectorAll('.req-story-criteria li').length;
  document.querySelector('[data-action=req-correction]').click();const conversation=!!document.querySelector('.s-ask__document')&&document.querySelector('#s-ask').textContent.includes('REQ-02');A.shell.openAsk(false);
  A.store.commit('Unanswered decision fixture',state=>{const project=state.systems[s.id];project.requirements.questions.push({id:'fixture-decision',status:'open',answerLabel:null});A.requirementsModel.saveVersion(project,A.ctx().user.id,'Draft with unanswered decision',{refresh:true});});A.rerender();
  const questionsBefore=JSON.stringify(s.requirements.questions),unanswered=s.requirements.questions.every(q=>q.status==='open'&&!q.answerLabel);
@@ -26,6 +26,48 @@ test('story edits and linked requests persist, and unanswered questions do not b
 test('requirement details focus on the requirement and acceptance criteria, with tasks kept in planning',()=>{
  const [r]=browser(`(async()=>{const A=AIAE,s=A.ctx().sys;const absentBefore=!document.querySelector('.req-story-tasks');s.plan.versions=[{id:1,tasks:[{id:'TASK-01',title:'Implement sign-in',reqs:['REQ-02']}]}];s.plan.currentId=1;document.querySelector('[data-action=req-select][data-req=REQ-02]').click();const detail=document.querySelector('.req-story');const detailResult={absentBefore,noTasks:!detail.textContent.includes('Implementation tasks')&&!detail.textContent.includes('Tasks will be created')&&!detail.textContent.includes('Implement sign-in'),selected:detail.dataset.req,description:detail.querySelector('.p-requirements-req__statement').textContent.trim().length>0,criteria:detail.querySelectorAll('.req-story-criteria li').length>0,planPreserved:A.planModel.current(s).tasks[0].id==='TASK-01',removed:!document.querySelector('.req-workspace-decisions,.req-workspace-support'),noDecisionPanel:!detail.querySelector('.p-requirements-req__ambiguity'),gridBehindModal:!!document.querySelector('dialog[open] .req-story')&&!document.querySelector('.req-story-list').hidden,overflow:document.documentElement.scrollWidth>innerWidth};document.querySelector('dialog[open] .c-overlay__close').click();await new Promise(r=>setTimeout(r,350));detailResult.backToGrid=!document.querySelector('.req-story')&&!document.querySelector('.req-story-list').hidden;detailResult.focus=document.activeElement.dataset.req==='REQ-02';return detailResult;})()`,['requirements.html?sys=jp-newsletter&view=review&at=requirements.review&u=1&coach=0'],9512,390);
  for(const key of ['absentBefore','noTasks','description','criteria','planPreserved','removed','noDecisionPanel','gridBehindModal','backToGrid','focus'])assert.equal(r[key],true,key);assert.equal(r.selected,'REQ-02');assert.equal(r.overflow,false);
+});
+test('table Edit opens the chosen requirement and sample edits are isolated',()=>{
+ const [result]=browser(`(async()=>{
+   const A=AIAE, id='REQ-03', sys=A.ctx().sys;
+   const original=A.requirementsModel.findItem(sys,id).title;
+   const row=()=>document.querySelector('.req-story-list table tr[data-key="'+id+'"]');
+   row().querySelector('[data-action=req-edit]').click();
+   await new Promise(resolve=>setTimeout(resolve,100));
+   const form=document.querySelector('dialog[open] [data-form=req-save]');
+   const correct=form.dataset.req===id && form.elements.title.value===original;
+   form.elements.title.value='Check the advisor assignment';
+   form.requestSubmit();
+   const popup=document.querySelector('dialog[open]');
+   const updated=popup.querySelector('.req-story-head h2').textContent===form.elements.title.value;
+   popup.querySelector('.c-overlay__close').click();
+   await new Promise(resolve=>setTimeout(resolve,400));
+   return {correct,updated,table:row().querySelector('.req-row-title').textContent,
+     focused:document.activeElement===row().querySelector('[data-action=req-edit]'),
+     isolated:A.requirementsModel.findItem(sys,id).title===original};
+ })()`,['requirements.html?sys=jp-newsletter&view=review&at=requirements.review&u=1&coach=0'],9791);
+ assert.deepEqual(result,{correct:true,updated:true,table:'Check the advisor assignment',focused:true,isolated:true});
+});
+test('requirements scroll above a full-width footer with reachable review and tour controls',()=>{
+ const page='requirements.html?sys=jp-newsletter&view=review&at=requirements.review&u=1&coach=0';
+ for(const [width,port] of [[1366,9796],[390,9797]]){
+   const [result]=browser(`(async()=>{
+     AIAE.preview=false; AIAE.rerender();
+     const scroll=document.querySelector('.req-review-content'), footer=document.querySelector('.req-workspace-approval');
+     const main=document.querySelector('main').getBoundingClientRect(), before=footer.getBoundingClientRect();
+     scroll.scrollTop=scroll.scrollHeight;
+     await new Promise(requestAnimationFrame);
+     const after=footer.getBoundingClientRect(), last=scroll.querySelector('tbody tr:last-child').getBoundingClientRect();
+     const pill=document.querySelector('.s-tour__pill'), launcher=pill.getBoundingClientRect();
+     const controls=[...footer.querySelectorAll('button'),pill].filter(el=>el.offsetWidth);
+     return {fullWidth:Math.abs(main.left-after.left)<1&&Math.abs(main.right-after.right)<1,
+       atBottom:Math.abs(after.bottom-innerHeight)<1&&before.top===after.top,
+       tourAbove:!pill.offsetWidth||(launcher.bottom<after.top&&launcher.top>=scroll.getBoundingClientRect().bottom),
+       lastRowVisible:scroll.scrollTop>0&&last.top>=scroll.getBoundingClientRect().top&&last.bottom<=after.top,
+       reachable:controls.every(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})};
+   })()`,[page],port,width);
+   assert.deepEqual(result,{fullWidth:true,atBottom:true,tourAbove:true,lastRowVisible:true,reachable:true});
+ }
 });
 test('old stale prefills recover into a new draft while preserving edits and historical versions',()=>{
  const rows=browser(`(async()=>{if(AIAE.ctx().pageKey==='context'){${approveContext}A.store.commit('Fixture old requirements draft',state=>{const sys=state.systems[s.id];sys.requirements.items[0].statement='Keep the existing reviewer correction to lead capture.';A.requirementsModel.ensureVersion(sys);sys.requirementsGenerationHold={reasons:['Verify the repository baseline first.']};sys.jobs['requirements.generate']={status:'done',steps:[],progress:100};});return {old:A.requirementsModel.latestVersion(s).number};}const A=AIAE,s=A.ctx().sys;${waitForRequirements}const R=A.requirementsModel,v=R.latestVersion(s);const result={number:v.number,history:s.requirements.versions.length,old:s.requirements.versions[0].items[0].statement,current:v.items[0].statement,hold:s.requirementsGenerationHold,generated:s.jobs['requirements.generate'].status==='done',basis:JSON.stringify(v.basis)===JSON.stringify(R.inputBasis(s))};s.context.facts['changed-input']={value:'A new rule after drafting'};result.changedBlocked=R.approvalState(s,A.ctx().user.id,null).reasons.some(x=>/context|Context|Understanding|inputs/.test(x));return result;})()`,[context,requirements],9513);const r=rows[1];assert.equal(r.number,2);assert.equal(r.history,2);assert.equal(r.old,r.current);assert.match(r.current,/existing reviewer correction/);assert.equal(r.hold,null);assert.equal(r.generated,true);assert.equal(r.basis,true);assert.equal(r.changedBlocked,false);

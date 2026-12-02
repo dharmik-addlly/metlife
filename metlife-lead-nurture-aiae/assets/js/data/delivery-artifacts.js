@@ -21,11 +21,41 @@
   json('evidence/task-checks.json',run);json('evidence/final-regression.json',sys.deliveryFinal||null);json('evidence/coverage.json',{scope:'browser-prototype',executedSourceFiles:run?Object.keys(run.files):[],referenceSourceExecuted:false,productionCI:'not-run',externalIntegrations:'not-run',securityScans:'not-run',approvedBusinessCases:pack.businessUat.map(function(r){return {id:r.testCase,status:'not-run'};}),businessUat:'not-run'});
   var repo=sys.repo||{};json('repository.json',{url:repo.url||repo.repositoryUrl||repo.remoteUrl||null,name:repo.name||null,targetBranch:'development',remoteCommit:null,sourceBundleRevision:catalog.revision,scope:'Local export; no remote repository was written.'});
   var snapshot=safe(sys),store=A.store.get(),seed={schema:store.schema,seedVersion:store.seedVersion,seededAt:Date.now(),updatedAt:Date.now(),session:{signedIn:true,userId:A.store.get().session.userId,workspaceId:sys.workspaceId,activeSystem:sys.id},systems:{},notifications:[]};snapshot.syntheticData=A.util.clone(sys.syntheticData);delete snapshot.build;delete snapshot.deliveryFinal;seed.systems[sys.id]=snapshot;
-  out['prototype/project-state.js']={encoding:'utf8',content:'/* Exported sample project state; no credentials. */\nlocalStorage.setItem('+JSON.stringify(A.store.key)+','+JSON.stringify(JSON.stringify(seed))+');\nif(!location.search)location.replace("index.html?sys="+encodeURIComponent('+JSON.stringify(sys.id)+')+"&experience=japan&embed=1");\n'};
+  out['prototype/project-state.js']={encoding:'utf8',content:'/* Exported sample project state; no credentials. */\nlocalStorage.setItem('+JSON.stringify(A.store.key)+','+JSON.stringify(JSON.stringify(seed))+');\nif(!location.search)location.replace("index.html?sys="+encodeURIComponent('+JSON.stringify(sys.id)+')+"&experience=template&embed=1");\n'};
   if(out['prototype/index.html'])out['prototype/index.html'].content=out['prototype/index.html'].content.replace('<script src="assets/js/load.js','<script src="project-state.js"></script>\n<script src="assets/js/load.js');
   return out;
  }
- async function zip(sys){if(A.preview)throw Error('Sample tour artifacts cannot be exported as saved execution evidence.');var projectId=sys.id,stamp=JSON.stringify({run:A.deliveryBuild.current(sys),final:sys.deliveryFinal,approval:sys.gates.uatRelease});function assertCurrent(){var live=A.store.sys(projectId);if((A.prototypeApprovalsOpen?!A.workflow.handoverReady(live):!A.deliveryBuild.finalPassed(live)||live.gates.uatRelease.status!=='approved')||JSON.stringify({run:A.deliveryBuild.current(live),final:live.deliveryFinal,approval:live.gates.uatRelease})!==stamp)throw Error('Source, inputs or evidence changed while packaging. Review the current evidence before exporting.');}if(A.prototypeApprovalsOpen?!A.workflow.handoverReady(sys):!A.deliveryBuild.finalPassed(sys)||sys.gates.uatRelease.status!=='approved')throw Error('Prepare the current final test evidence first.');var catalog=await A.deliveryCode.sources(),items=files(sys,catalog),archive=new window.JSZip(),manifest=[];for(var path of Object.keys(items)){var item=items[path];archive.file(path,item.content,{base64:item.encoding==='base64'});manifest.push({path:path,hash:await A.deliveryBuild.hash(item.content),encoding:item.encoding});}archive.file('manifest.json',JSON.stringify({project:sys.id,generatedAt:Date.now(),sourceHash:A.deliveryBuild.current(sys).sourceHash,scope:'browser-prototype',hashEncoding:'SHA-256 of stored UTF-8 or base64 content, as indicated per file',files:manifest},null,2));assertCurrent();var blob=await archive.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:4}});assertCurrent();return blob;}
+ function handoverAvailable(sys){
+  if(A.preview)return A.deliveryBuild.finalPassed(sys);
+  return A.prototypeApprovalsOpen?A.workflow.handoverReady(sys):A.deliveryBuild.finalPassed(sys)&&sys.gates.uatRelease.status==='approved';
+ }
+ async function zip(sys,kind){
+  if(kind&&kind!=='prototype'&&kind!=='code')throw Error('Unknown source archive.');
+  var sample=A.preview;
+  if(sample&&!kind)throw Error('Sample tour artifacts cannot be exported as saved execution evidence.');
+  if(!handoverAvailable(sys))throw Error('Prepare the current final test evidence first.');
+  var projectId=sys.id;
+  function basis(project){return JSON.stringify({run:A.deliveryBuild.current(project),final:project.deliveryFinal,approval:project.gates.uatRelease});}
+  var stamp=sample?null:basis(sys);
+  function assertCurrent(){
+   if(sample)return;
+   var live=A.store.sys(projectId);
+   if(!live||!handoverAvailable(live)||basis(live)!==stamp)throw Error('Source, inputs or evidence changed while packaging. Review the current evidence before exporting.');
+  }
+  var catalog=await A.deliveryCode.sources(),items=files(sys,catalog),archive=new window.JSZip(),manifest=[];
+  for(var path of Object.keys(items)){
+   if(kind==='prototype'&&!path.startsWith('prototype/'))continue;
+   if(kind==='code'&&!/^(prototype\/|prototype-runtime\/|reference-application\/|source-status\.json$)/.test(path))continue;
+   var item=items[path];
+   archive.file(path,item.content,{base64:item.encoding==='base64'});
+   manifest.push({path:path,hash:await A.deliveryBuild.hash(item.content),encoding:item.encoding});
+  }
+  archive.file('manifest.json',JSON.stringify({project:sys.id,generatedAt:Date.now(),sourceHash:A.deliveryBuild.current(sys).sourceHash,scope:sample?'tour-sample':'browser-prototype',hashEncoding:'SHA-256 of stored UTF-8 or base64 content, as indicated per file',files:manifest},null,2));
+  assertCurrent();
+  var blob=await archive.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:4}});
+  assertCurrent();
+  return blob;
+ }
  function download(name,value,type){var url=URL.createObjectURL(value instanceof Blob?value:new Blob([value],{type:type||'application/json'})),link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(function(){URL.revokeObjectURL(url);},1000);}
- A.deliveryArtifacts={safe:safe,files:files,zip:zip,download:download,uatCSV:uatCSV};
+ A.deliveryArtifacts={safe:safe,files:files,handoverAvailable:handoverAvailable,zip:zip,download:download,uatCSV:uatCSV};
 })();

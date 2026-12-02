@@ -1310,18 +1310,8 @@ body[data-page="context"] .p-context-gap {
 }
 
 /* A clarification needs only a written answer or an explicit skip. */
-.p-context-clarification__mode { display: flex; gap: 8px; margin: 2px 0; }
-.p-context-clarification__mode label { position: relative; cursor: pointer; }
-.p-context-clarification__mode input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.p-context-clarification__mode span { display: inline-flex; align-items: center; min-height: 34px; padding: 6px 16px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); font-size: 13px; }
-.p-context-clarification__mode input:checked + span { border-color: var(--primary); background: var(--blue-50); color: var(--blue-800); font-weight: 600; }
-.p-context-clarification__mode input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 3px; }
-.p-context-clarification__mode input:disabled + span { cursor: default; }
 .p-context-clarification__answer { max-width: 800px; }
 .p-context-clarification__answer textarea { min-height: 100px; resize: vertical; }
-.p-context-clarification__skip-note { display: none; }
-.p-context-clarification__body:has(.p-context-clarification__mode input[value="skip"]:checked) > .p-context-clarification__answer { display: none; }
-.p-context-clarification__body:has(.p-context-clarification__mode input[value="skip"]:checked) > .p-context-clarification__skip-note { display: block; }
 
 /* Understanding is one reading document, with a table of contents and a final decision. */
 .p-context-understanding.u-document { max-width: 1180px; }
@@ -1437,5 +1427,16 @@ body[data-page="context"] .ctx-pkg-clean .p-context-package-doc__review>div:firs
     .u-document-toc a { display:block; padding:6px 0; }
     .u-document-layout { gap:20px; }
   }
-  @media(max-width:600px) { .p-context-clarification__mode span { min-height:44px; } }
 }
+
+body[data-page="context"] .u-document > .u-document-decision,
+body[data-page="context"] .ctx-pkg-clean .p-context-package-doc__review {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-decision);
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -4px 12px #132b470a;
+}
+body[data-page="context"] .ctx-pkg-clean .p-context-package-doc:has(> .u-pkg-footer) { overflow: clip; }
+body[data-page="context"] .ctx-pkg-document-actions { flex-wrap: wrap; }

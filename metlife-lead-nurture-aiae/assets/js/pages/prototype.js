@@ -62,10 +62,9 @@
     }
     return { key: key, label: key, group: 'Screen' };
   }
-  function sendPrototypeChange(ctx, text, targetScreen) {
-    return AIAE.design.requestPrototypeChange(ctx,text,targetScreen);
+  function usesSharedTemplate(ctx) {
+    return !ctx.params.screen || ctx.params.experience === 'template' || ctx.params.experience === 'japan';
   }
-
   function ui() { return AIAE.ui; }
   function icon(n, o) { return ui().icon(n, o || { size: 16 }); }
   function toast(text) { ui().toast({ tone: 'success', text: text }); }
@@ -140,7 +139,6 @@
     if(ctx.params.embed==='1'||window.self!==window.top)return h`<header class="p-proto-banner"><div class="p-proto-banner__start"><span class="p-proto-ver">v${v}</span><label for="p-proto-screen-sel">Screen</label><select id="p-proto-screen-sel" class="p-proto-screen-select" data-action="proto-switch-screen">${screenChoices(ctx).map(function(screen){return h`<option value="${screen.key}"${sel(screen.key===sc)}>${screen.label}</option>`;})}</select></div><span class="p-proto-uat">Interactive preview</span></header>`;
     var g = (ctx.sys.gates && ctx.sys.gates.design) || {};
     var isApproved = AIAE.workflow.currentPrototypeApproval(ctx.sys);
-    var isRevising = ctx.jobs && ctx.jobs.isRunning(ctx.sys, 'design.prototype-revise');
 
     return h`<header class="p-proto-banner" data-tour="prototype-banner">
       <div class="p-proto-banner__start">
@@ -161,13 +159,9 @@
             })}
           </select>
         </div>
-        ${isRevising ? h`<span class="p-proto-revising">${raw('<span class="c-spinner c-spinner--sm" aria-hidden="true"></span>')} Making changes…</span>` : ''}
         ${uat ? h`<span class="p-proto-uat">${icon('users', { size: 12 })}User testing</span>` : ''}
       </div>
       <div class="p-proto-banner__end">
-        <button type="button" class="p-proto-btn p-proto-btn--edit" data-action="proto-open-change" data-screen="${sc}"${raw(AIAE.preview ? ' disabled title="Return to saved work to request changes"' : '')}>
-          ${icon('edit', { size: 14 })}<span>Request change on this screen</span>
-        </button>
         ${AIAE.preview ? h`<a class="p-proto-btn p-proto-btn--approve" href="${ctx.nav.href('interactive-prototype', { sys: sys.id, view: 'prototype' })}">Review prototype</a>` : isApproved ? h`<span class="p-proto-approved">${icon('check-circle', { size: 14 })}<span>Prototype approved</span></span><a class="p-proto-btn p-proto-btn--plan" href="${ctx.nav.stageHref(sys, 'synthetic')}"><span>Test Data</span>${icon('arrow-right', { size: 12 })}</a>` : h`<button type="button" class="p-proto-btn p-proto-btn--approve" data-action="proto-approve-btn">
           ${icon('check', { size: 14 })}<span>Review prototype</span>
         </button>`}
@@ -490,7 +484,7 @@
           if (ctx.sim === 'loading') return h`<div class="p-proto-empty">${ui().skeleton({ kind: 'card', count: 2 })}</div>`;
           if (ctx.sim === 'error') return h`<div class="p-proto-empty">${ui().errorState({ title: "The prototype didn't load", body: 'Something went wrong while opening the prototype. Try again.', retryAction: 'proto-retry' })}</div>`;
           if (ctx.sim === 'empty' || !curV(ctx)) return empty(ctx);
-          if(ctx.sys.market==='JP'&&AIAE.japanPrototype&&(ctx.params.experience==='japan'||!ctx.params.screen))return AIAE.japanPrototype.render(ctx,curV(ctx));
+          if(usesSharedTemplate(ctx))return AIAE.japanPrototype.render(ctx,curV(ctx));
           title(ctx);
           var scParam = ctx.params.screen;
           var sc = heroScreen(ctx);
@@ -510,7 +504,6 @@
               v: v,
               features: features,
               changedIn: changedIn,
-              contactReminder: AIAE.preview && ctx.params.sampleRevision === '1' ? AIAE.prototypeRevisionReminder : '',
               custom: (ver && ver.custom) || (ctx.sys.design && ctx.sys.design.pending && ctx.sys.design.pending.text) || null,
               customScreen: (ver && ver.changes && ver.changes[0] && ver.changes[0].screen) || null,
               state: s.state || {}
@@ -528,7 +521,7 @@
           var body = scParam === 'signin' ? R.signin(ctx) : shell(ctx, scParam === 'lead' ? 'leads' : scParam === 'workflow' ? 'workflows' : scParam, R[scParam] ? R[scParam](ctx) : R.dashboard(ctx));
           return h`<div class="p-proto" data-tour="prototype-app">${banner(ctx)}<h1 class="sr-only">Prototype v${curV(ctx)} of ${ctx.sys.name}</h1>${body}</div>`;
         },
-        mount: function (ctx) { if(ctx.sys.market==='JP'&&AIAE.japanPrototype&&(ctx.params.experience==='japan'||!ctx.params.screen)){AIAE.japanPrototype.mount(ctx);return;}if (curV(ctx)) title(ctx); }
+        mount: function (ctx) { if(usesSharedTemplate(ctx)){AIAE.japanPrototype.mount(ctx);return;}if (curV(ctx)) title(ctx); }
       }
     },
     defaultView: function () { return 'app'; },
@@ -556,70 +549,6 @@
         s.state.handedOff = el.dataset.lead;
         toast('Sample handoff shown. No external request was sent.');
         ctx.rerender();
-      },
-      'proto-sheet-fill': function (ctx, el) {
-        var ta = document.querySelector('#p-proto-screen-notes');
-        if (ta) {
-          ta.value = el.dataset.text;
-          ta.focus();
-        }
-      },
-      'proto-open-change': function (ctx, el) {
-        var v = curV(ctx);
-        var key = el.dataset.screen || heroScreen(ctx);
-        var scInfo = screenInfo(key, ctx);
-        var next = (AIAE.design ? AIAE.design.latest(ctx.sys) : v) + 1;
-        var suggestions = {
-          'signup': ['Shorter 1-line consent', 'Add phone number field', 'Remove life event question', 'Add instant quote preview'],
-          'preferences': [ctx.sys.market==='JP'?'Clarify email consent wording':'Add WhatsApp opt-in toggle', 'Set default quiet hours 21:00-08:00', 'Add channel frequency slider'],
-          'thanks': [ctx.sys.market==='JP'?'Add Japanese thank-you message':'Add Hindi thank-you message', 'Add policy brochure download link', 'Show advisor contact card'],
-          'advisor-signin': ['Improve email and password sign in', 'Remember device toggle', 'Role switcher demo'],
-          'lead-queue': ['Show priority score & reason on card', 'Add filter by product interest', 'Sort by SLA deadline'],
-          'lead-profile': ['Highlight recent life events', 'Add income bracket tier', 'Show consultation notes history'],
-          'nurture-timeline': ['Highlight clicked email events', ctx.sys.market==='JP'?'Show email delivery status':'Show WhatsApp delivery status', 'Filter by channel'],
-          'handoff': ['Add warm-transfer summary notes', 'Include preferred appointment time', 'Auto-assign top advisor'],
-          'campaign-dashboard': ['Add channel conversion chart', 'Show weekly drop-off funnel', 'Export CSV summary']
-        }[key] || ['Update layout styling', 'Revise field copy', 'Add action button'];
-
-        ui().sheet.open({
-          title: 'Update ' + scInfo.label + ' · v' + v,
-          description: 'Describe changes for this specific screen. AIAE will apply them and produce prototype version v' + next + '.',
-          width: 520,
-          body: h`<div class="c-form-stack">
-            <label class="c-field"><span class="c-field__label">Quick suggestion chips</span>
-              <div class="p-proto-suggest-row">
-                ${suggestions.map(function (s) {
-                  return h`<button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="proto-sheet-fill" data-text="${s}"><span>${s}</span></button>`;
-                })}
-              </div>
-            </label>
-            <label class="c-field"><span class="c-field__label">Describe what should change on this screen</span>
-              <textarea class="c-textarea" name="screen_notes" id="p-proto-screen-notes" rows="4" placeholder="Show contact permission and the next follow-up date on the lead details screen."></textarea>
-            </label>
-          </div>`,
-          primary: 'Generate v' + next + ' with this change',
-          secondary: 'Cancel',
-          onOpen: function (d) {
-            var ta = d.querySelector('#p-proto-screen-notes');
-            d.addEventListener('click', function (ev) {
-              var b = ev.target.closest('[data-action="proto-sheet-fill"]');
-              if (b && ta) {
-                ta.value = b.dataset.text;
-                ta.focus();
-              }
-            });
-          },
-          onPrimary: function (data, dialog) {
-            var ta = dialog.querySelector('#p-proto-screen-notes');
-            var val = ta ? ta.value.trim() : '';
-            if (!val) {
-              ui().toast({ tone: 'warning', text: 'Please describe the change first.' });
-              return false;
-            }
-            sendPrototypeChange(ctx, val, key);
-            return true;
-          }
-        });
       },
       'proto-approve-btn': function (ctx) {
         window.location.href=ctx.nav.href('interactive-prototype',{sys:ctx.sys.id,view:'prototype'});

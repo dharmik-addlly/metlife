@@ -1780,7 +1780,7 @@
     var topic=opts.topic||def.label||stageLabel(ctx,stage),g=gateState(ctx,gateKey);
     var document={title:topic,stage:stage,targetId:opts.targetId||null,version:opts.version||g.version||ctx.sys.revision&&ctx.sys.revision.working||1,href:opts.href||location.pathname.split('/').pop()+location.search+location.hash};
     if(ui.sheet)ui.sheet.close();
-    if(AIAE.shell&&AIAE.shell.openAsk){AIAE.shell.openAsk(true,{mode:'request-changes',gate:gateKey,stage:stage,title:opts.title||'Request changes',topic:topic,document:document,placeholder:opts.placeholder||'Add a clear owner and next action for unresolved items.',initialMessage:opts.initialMessage||'Describe the changes you would like in '+topic+'. Your request stays linked to this document.',chips:opts.chips||[],previewMessages:opts.previewMessages,onRequest:opts.onRequest,onRecorded:opts.onRecorded});return {close:function(){AIAE.shell.openAsk(false);}};}
+    if(AIAE.shell&&AIAE.shell.openAsk){AIAE.shell.openAsk(true,{mode:'request-changes',gate:gateKey,stage:stage,title:opts.title||'Request changes',topic:topic,document:document,placeholder:opts.placeholder||'Add a clear owner and next action for unresolved items.',initialMessage:opts.initialMessage||'Describe the changes you would like in '+topic+'. Your request stays linked to this document.',chips:opts.chips||[],previewMessages:opts.previewMessages,taskDetails:opts.taskDetails,onRequest:opts.onRequest,onRecorded:opts.onRecorded});return {close:function(){AIAE.shell.openAsk(false);}};}
   };
 
   /* Repository baseline: local evidence, numbered project versions and exact named decisions. */

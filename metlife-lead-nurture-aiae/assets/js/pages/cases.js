@@ -1,13 +1,16 @@
 (function () {
   'use strict';
   var A=window.AIAE, shared=A.testCasesView, R=A.requirementsModel, h=A.util.html;
-  var view={project:null,search:'',requirement:'',type:'',page:1,version:null,routeReq:null}, pageSize=12;
+  var view = {}, expanded = new Set(), sampleDraft = null;
   function icon(name,size) { return A.ui.icon(name,{size:size||16}); }
   function selected(ctx) {
     var cases=ctx.sys.requirements&&ctx.sys.requirements.cases||{},versions=cases.versions||[],latest=R.latestCaseVersion(ctx.sys);
     var version=versions.find(function(v){return v.number===view.version;})||latest;
     if(!version&&A.preview)version={number:1,groups:R.draftCaseGroups(ctx.sys),reference:true};
     var approval=version&&cases.approvals&&cases.approvals[version.number];
+    if(A.preview && sampleDraft && version && sampleDraft.version === version.number && sampleDraft.latest === (latest && latest.number)) {
+      return {version:version,latest:latest,versions:versions,groups:sampleDraft.groups,approval:null};
+    }
     return {version:version,latest:latest,versions:versions,groups:approval?approval.groups:version&&version.groups||[],approval:approval};
   }
   function rowsOf(data) {
@@ -19,19 +22,50 @@
     var query=view.search.trim().toLowerCase();
     return rows.filter(function(item){return (!view.requirement||item.reqId===view.requirement)&&(!view.type||item.caseType===view.type)&&(!query||[item.testId,item.title,item.reqId,item.reqTitle,item.scenarioTitle,item.inputs,item.expected].join(' ').toLowerCase().includes(query));});
   }
+  function row(ctx, item, editable) {
+    var id = item.testId, open = expanded.has(id);
+    return h`<div class="cases-entry"><div class="cases-entry-head">
+      <button type="button" class="cases-row" data-action="cases-open-view" data-case="${id}" aria-expanded="${String(open)}" aria-controls="case-panel-${id}">
+        <span class="cases-row-main"><span class="cases-row-id">${id}</span><strong>${item.scenarioTitle}</strong><span class="cases-row-scenario">${item.title}</span></span>
+        <span class="cases-row-requirement" title="${item.reqTitle}">${item.reqId}</span><span class="cases-type" data-type="${item.caseType}">${item.caseLabel||item.caseType}</span>${icon('chevron-right',16)}
+      </button>
+      <div class="cases-row-actions">${['Edit','Delete'].map(function(label) {
+        return A.ui.button({label:label, action:'cases-'+label.toLowerCase()+'-open', data:{case:id}, title:label+' '+id,
+          variant:'tertiary', size:'sm', disabled:!editable, disabledReason:'Select the current version to change this case.'});
+      })}</div></div>
+      <div id="case-panel-${id}" class="cases-panel"${A.util.raw(open?'':' inert')}><div class="cases-panel-inner">${open?caseDetails(ctx,item):''}</div></div></div>`;
+  }
   function results(ctx) {
-    var items=filtered(rowsOf(selected(ctx))),pages=Math.max(1,Math.ceil(items.length/pageSize));
-    view.page=Math.max(1,Math.min(view.page,pages));
-    var start=(view.page-1)*pageSize,visible=items.slice(start,start+pageSize);
+    var data=selected(ctx), items=filtered(rowsOf(data)), editable=!data.latest||data.version.number===data.latest.number;
+    var all=items.length>0 && items.every(function(item){return expanded.has(item.testId);});
     return h`<div class="cases-list" data-tour="cases-list" aria-label="Test cases">
-      <div class="cases-list-heading" aria-hidden="true"><span>Test case</span><span>Requirement</span><span>Type</span><span></span></div>
-      ${visible.map(function(item){return h`<button type="button" class="cases-row" data-action="cases-open-view" data-case="${item.testId}" aria-label="${item.testId}: ${item.scenarioTitle} — ${item.title}"><span class="cases-row-main"><span class="cases-row-id">${item.testId}</span><strong>${item.scenarioTitle}</strong><span class="cases-row-scenario">${item.title}</span></span><span class="cases-row-requirement" title="${item.reqTitle}">${item.reqId}</span><span class="cases-type" data-type="${item.caseType}">${item.caseLabel||item.caseType}</span>${icon('chevron-right',16)}</button>`;})}
-      ${!visible.length?h`<div class="cases-empty">${icon('search',26)}<h3>No matching test cases</h3><p>Try another search or clear your filters.</p>${A.ui.button({label:'Clear filters',action:'cases-clear-filter',variant:'secondary',size:'sm'})}</div>`:''}
-    </div><footer class="cases-pagination"><span role="status" aria-live="polite">${items.length?start+1:0}–${Math.min(start+pageSize,items.length)} of ${items.length} cases</span><div>${A.ui.button({label:'Previous',action:'cases-page-view',data:{page:view.page-1},variant:'tertiary',size:'sm',disabled:view.page===1,disabledReason:'First page'})}<span>Page ${view.page} of ${pages}</span>${A.ui.button({label:'Next',action:'cases-page-view',data:{page:view.page+1},variant:'tertiary',size:'sm',disabled:view.page===pages,disabledReason:'Last page'})}</div></footer>`;
+      <div class="cases-expand-bar"><span role="status">${items.length} ${items.length===1?'case':'cases'}</span>
+        ${items.length?A.ui.button({label:all?'Collapse all':'Expand all',action:'cases-toggle-all',variant:'secondary',size:'sm'}):''}</div>
+      <div class="cases-entry-head cases-columns" aria-hidden="true"><div class="cases-list-heading"><span>Test case</span><span>Requirement</span><span>Type</span><span></span></div><span>Actions</span></div>
+      ${items.map(function(item){return row(ctx,item,editable);})}
+      ${!items.length?h`<div class="cases-empty">${icon('search',26)}<h3>No matching test cases</h3><p>Try another search or clear your filters.</p>${A.ui.button({label:'Clear filters',action:'cases-clear-filter',variant:'secondary',size:'sm'})}</div>`:''}
+    </div>`;
   }
   function updateResults(ctx) {
     var host=document.querySelector('[data-cases-results]');
-    if(host)host.innerHTML=String(results(ctx));
+    if(!host)return;
+    host.innerHTML=String(results(ctx));
+  }
+  function setExpanded(ctx,item,open) {
+    var panel=document.getElementById('case-panel-'+item.testId);
+    if(!panel || expanded.has(item.testId)===open)return;
+    var body=panel.firstElementChild;
+    if(open){
+      expanded.add(item.testId);
+      if(!body.firstElementChild)body.innerHTML=String(caseDetails(ctx,item));
+    }else expanded.delete(item.testId);
+    panel.closest('.cases-entry').querySelector('.cases-row').setAttribute('aria-expanded',String(open));
+    panel.inert=!open;
+  }
+  function updateExpandAll() {
+    var host=document.querySelector('[data-cases-results]');
+    var label=host.querySelector('[data-action=cases-toggle-all] .c-btn__label');
+    if(label)label.textContent=host.querySelector('.cases-row[aria-expanded="false"]')?'Expand all':'Collapse all';
   }
   function loading(ctx) {
     var job=A.jobs.get(ctx.sys,'requirements.testdesign'),blocked=R.readiness(ctx.sys);
@@ -40,8 +74,8 @@
     return h`<section class="cases-loading" role="status" aria-live="polite" aria-busy="true"><span class="c-spinner c-spinner--ai" aria-hidden="true"></span><div><h2>Preparing test cases</h2><p>${(job.steps&&job.steps[job.stepIndex]||{}).label||'Reading approved requirements and architecture.'}</p><progress max="100" value="${percent}" aria-label="Test case generation">${percent}%</progress></div></section>`;
   }
   function render(ctx) {
-    if(view.project!==ctx.sys.id){view={project:ctx.sys.id,search:'',requirement:'',type:'',page:1,version:Number(ctx.params.caseSet)||null,routeReq:null};}
-    if(view.routeReq!==(ctx.params.req||null)){view.routeReq=ctx.params.req||null;view.requirement=view.routeReq||'';view.page=1;}
+    if(view.project!==ctx.sys.id){expanded.clear();sampleDraft=null;view={project:ctx.sys.id,search:'',requirement:'',type:'',version:Number(ctx.params.caseSet)||null,routeReq:null};}
+    if(view.routeReq!==(ctx.params.req||null)){view.routeReq=ctx.params.req||null;view.requirement=view.routeReq||'';}
     if(!A.preview&&!A.design.currentSignoff(ctx.sys))return A.ui.emptyState({boxed:true,illustration:'documents',title:'Approve Solution Design first',body:'Test Cases follow the approved Infrastructure and AI architecture.',actions:[{label:'Review Solution Design',href:ctx.nav.href('design',{sys:ctx.sys.id,view:'architecture'}),variant:'primary'}]});
     if(ctx.sim==='loading')return A.ui.skeleton({kind:'card',count:2});
     if(ctx.sim==='empty')return A.ui.emptyState({boxed:true,illustration:'documents',title:'No test cases yet',body:'Test cases are prepared from the approved requirements and architecture.'});
@@ -56,9 +90,61 @@
       ${!approved||historical?h`<footer class="cases-approval" data-tour="cases-decision">${A.ui.button({label:'Request changes',action:'cases-request-changes',variant:'secondary'})}${A.ui.button({label:'Approve',action:'cases-approve-version',variant:'approve',data:{version:data.version.number},disabled:!ctx.user||!!historical||!state.ok,disabledReason:!ctx.user?'Sign in to approve.':historical?'Select the current version to approve.':state.reasons[0]})}</footer>`:''}
     </section>`;
   }
-  function openCase(ctx,id) {
-    var data=selected(ctx),item=rowsOf(data).find(function(row){return row.testId===id;});if(!item)return;
-    A.ui.sheet.open({title:item.scenarioTitle+' — '+item.title,description:item.testId+' · Version '+data.version.number,width:760,primary:'Close',body:h`<article class="test-case-detail"><div class="test-case-detail-meta"><a href="${ctx.nav.href('requirements',{sys:ctx.sys.id,view:'review',req:item.reqId})}">${item.reqId} · ${item.reqTitle}</a><span class="cases-type" data-type="${item.caseType}">${item.caseLabel||item.caseType}</span></div><section><h3>Preconditions</h3><p>${item.preconditions||'Not specified in this version.'}</p></section><section><h3>Inputs</h3><p>${item.inputs||'Not specified in this version.'}</p></section><section><h3>Test steps</h3>${item.steps&&item.steps.length?h`<ol>${item.steps.map(function(step){return h`<li>${step}</li>`;})}</ol>`:h`<p>No action steps recorded for this version.</p>`}</section><section class="test-case-expected"><h3>${icon('check-circle',17)} Expected result</h3><p>${item.expected||'Not specified in this version.'}</p></section>${(item.sourceRefs||[]).length||(item.testDataRefs||[]).length||(item.uatRefs||[]).length?h`<details class="test-case-references"><summary>References</summary><dl>${(item.sourceRefs||[]).length?h`<div><dt>Sources</dt><dd>${item.sourceRefs.join(', ')}</dd></div>`:''}${(item.testDataRefs||[]).length?h`<div><dt>Test data</dt><dd>${item.testDataRefs.join(', ')}</dd></div>`:''}${(item.uatRefs||[]).length?h`<div><dt>UAT references</dt><dd>${item.uatRefs.join(', ')}</dd></div>`:''}</dl></details>`:''}</article>`});
+  function caseDetails(ctx,item) {
+    return h`<article class="test-case-detail"><div class="test-case-detail-meta"><a href="${ctx.nav.href('requirements',{sys:ctx.sys.id,view:'review',req:item.reqId})}">${item.reqId} · ${item.reqTitle}</a><span class="cases-type" data-type="${item.caseType}">${item.caseLabel||item.caseType}</span></div><section><h3>Preconditions</h3><p>${item.preconditions||'Not specified in this version.'}</p></section><section><h3>Inputs</h3><p>${item.inputs||'Not specified in this version.'}</p></section><section><h3>Test steps</h3>${item.steps&&item.steps.length?h`<ol>${item.steps.map(function(step){return h`<li>${step}</li>`;})}</ol>`:h`<p>No action steps recorded for this version.</p>`}</section><section class="test-case-expected"><h3>${icon('check-circle',17)} Expected result</h3><p>${item.expected||'Not specified in this version.'}</p></section>${(item.sourceRefs||[]).length||(item.testDataRefs||[]).length||(item.uatRefs||[]).length?h`<section class="test-case-references"><h3>References</h3><dl>${(item.sourceRefs||[]).length?h`<div><dt>Sources</dt><dd>${item.sourceRefs.join(', ')}</dd></div>`:''}${(item.testDataRefs||[]).length?h`<div><dt>Test data</dt><dd>${item.testDataRefs.join(', ')}</dd></div>`:''}${(item.uatRefs||[]).length?h`<div><dt>UAT references</dt><dd>${item.uatRefs.join(', ')}</dd></div>`:''}</dl></section>`:''}</article>`;
+  }
+  function changeCase(ctx,id,deleting) {
+    var data=selected(ctx), version=data.version, item=rowsOf(data).find(function(row){return row.testId===id;});
+    if(!item || (data.latest && version.number!==data.latest.number))return;
+    var baseBasis=R.caseBasis(ctx.sys), preview=A.preview, priorSample=sampleDraft;
+    function save(patch) {
+      var current=A.ctx(), latest=current.sys && R.latestCaseVersion(current.sys);
+      if(current.pageKey!=='cases'||!current.sys||current.sys.id!==ctx.sys.id||A.preview!==preview||
+          (latest && latest.number)!==(data.latest && data.latest.number)||sampleDraft!==priorSample||
+          !!selected(current).approval!==!!data.approval) {
+        A.ui.toast({tone:'warning',text:'The case set changed. Reopen the case to continue.'});return false;
+      }
+      var groups=A.util.clone(data.groups);
+      var group=groups.find(function(g){return g.reqId===item.reqId;});
+      var scenario=group.scenarios.find(function(sc){return sc.cases.some(function(c){return c.testId===id;});});
+      var index=scenario.cases.findIndex(function(c){return c.testId===id;});
+      if(deleting)scenario.cases.splice(index,1);else Object.assign(scenario.cases[index],patch);
+      if(preview){
+        sampleDraft={latest:latest && latest.number,version:version.number,groups:groups};
+      }else{
+        var result=current.store.commit((deleting?'Delete ':'Edit ')+id,function(st){
+          return R.saveCaseVersion(st.systems[current.sys.id],groups,current.user&&current.user.id,version.number,baseBasis,
+            {newDraft:!!data.approval,reason:(deleting?'Deleted ':'Edited ')+id});
+        });
+        if(!result.ok){A.ui.toast({tone:'warning',text:result.reason});return false;}
+        view.version=null;
+      }
+      if(deleting)expanded.delete(id);else expanded.add(id);
+      current.rerender();
+      A.ui.toast({tone:'success',text:id+(deleting?' deleted.':' saved.')});
+      return true;
+    }
+    if(deleting){
+      return A.ui.confirm({title:'Delete '+id+'?',body:'Delete "'+item.scenarioTitle+' — '+item.title+'" from the current case set?',
+        confirmLabel:'Delete case',cancelLabel:'Cancel',tone:'danger',onConfirm:function(){return save();}});
+    }
+    var types=R.CASE_TYPES.map(function(type){return {value:type.key,label:type.label};});
+    return A.ui.sheet.open({title:'Edit '+id,description:item.scenarioTitle+' · Version '+version.number,width:760,
+      primary:'Save changes',secondary:'Cancel',body:h`<div class="test-case-detail">
+        <p>${item.reqId} · ${item.reqTitle}</p>
+        ${A.ui.input({name:'title',label:'Case title',value:item.title,required:true,placeholder:'Repeated event is processed once'})}
+        ${A.ui.select({name:'caseType',label:'Type',value:item.caseType,options:types})}
+        ${A.ui.textarea({name:'preconditions',label:'Preconditions',value:item.preconditions,placeholder:'A lead already exists for event E-001.'})}
+        ${A.ui.textarea({name:'inputs',label:'Inputs',value:item.inputs,placeholder:'A second copy of event E-001'})}
+        ${A.ui.textarea({name:'steps',label:'Test steps',help:'Enter one step per line.',value:(item.steps||[]).join('\n'),placeholder:'Submit the event again.'})}
+        ${A.ui.textarea({name:'expected',label:'Expected result',value:item.expected,placeholder:'Only one lead is recorded.'})}
+      </div>`,onPrimary:function(values,dialog){
+        var title=dialog.querySelector('[name=title]');
+        if(!values.title.trim()){title.value='';title.reportValidity();return false;}
+        var type=types.find(function(t){return t.value===values.caseType;});
+        return save({title:values.title.trim(),caseType:type.value,caseLabel:type.label,preconditions:values.preconditions.trim(),
+          inputs:values.inputs.trim(),steps:values.steps.split(/\r?\n/).map(function(step){return step.trim();}).filter(Boolean),expected:values.expected.trim()});
+      }});
   }
   function mount(ctx,el) {
     var hadVersion=!!R.latestCaseVersion(ctx.sys);
@@ -66,14 +152,24 @@
     // An instant job can finish during boot, while store-driven redraws are suppressed.
     if(!hadVersion&&R.latestCaseVersion(ctx.sys))setTimeout(function(){if(A.ctx().pageKey==='cases'&&A.ctx().sys.id===ctx.sys.id)A.rerender();},0);
     var search=el.querySelector('[data-cases-search]');
-    if(search)search.oninput=function(){view.search=search.value;view.page=1;updateResults(A.ctx());};
+    if(search)search.oninput=function(){view.search=search.value;updateResults(A.ctx());};
   }
   var actions=Object.assign({},shared.actions,{
-    'cases-open-view':function(ctx,el){openCase(ctx,el.dataset.case);},
-    'cases-filter-view':function(ctx,el){view[el.dataset.filter]=el.value;view.page=1;updateResults(ctx);},
-    'cases-page-view':function(ctx,el){view.page=Number(el.dataset.page);updateResults(ctx);},
-    'cases-clear-filter':function(ctx){view.search='';view.requirement='';view.type='';view.page=1;ctx.rerender();},
-    'cases-version-view':function(ctx,el){view.version=Number(el.value);view.page=1;ctx.rerender();},
+    'cases-open-view':function(ctx,el){
+      var item=rowsOf(selected(ctx)).find(function(row){return row.testId===el.dataset.case;});
+      if(item)setExpanded(ctx,item,!expanded.has(item.testId));
+      updateExpandAll();
+    },
+    'cases-toggle-all':function(ctx){
+      var items=filtered(rowsOf(selected(ctx))), open=items.some(function(item){return !expanded.has(item.testId);});
+      items.forEach(function(item){setExpanded(ctx,item,open);});
+      updateExpandAll();
+    },
+    'cases-edit-open':function(ctx,el){changeCase(ctx,el.dataset.case,false);},
+    'cases-delete-open':function(ctx,el){changeCase(ctx,el.dataset.case,true);},
+    'cases-filter-view':function(ctx,el){view[el.dataset.filter]=el.value;updateResults(ctx);},
+    'cases-clear-filter':function(ctx){view.search='';view.requirement='';view.type='';ctx.rerender();},
+    'cases-version-view':function(ctx,el){view.version=Number(el.value);expanded.clear();ctx.rerender();},
     'cases-request-changes':function(ctx){var data=selected(ctx);A.ui.requestChangesSheet(ctx,'testCases',{topic:'Test cases',version:data.version&&data.version.number,href:ctx.nav.href('cases',{sys:ctx.sys.id,view:'cases',caseSet:data.version&&data.version.number})});},
     'cases-approve-version':function(ctx,el){var data=selected(ctx);if(A.preview){A.ui.advanceAfterApproval(ctx,'cases');return;}if(data.latest&&data.version.number===data.latest.number&&Number(el.dataset.version)===data.latest.number)return A.ui.approveVersion(ctx,'testCases',data.latest.number);}
   });

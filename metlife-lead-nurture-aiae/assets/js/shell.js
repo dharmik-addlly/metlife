@@ -73,7 +73,7 @@
   var S = {
     mounted: false, kind: null, cache: {}, regions: {},
     sbOverlay: false, sbCollapsed: false, explorer: false, ask: false, askTyping: false, askCount: -1,
-    askAttachments: {}, askDrafts: {},
+    askAttachments: {}, askDrafts: {}, dismissedAskItem: null,
     coachKey: null, coachTimer: null, viewKey: null, lastCtx: null, mq: []
   };
   shell.state = function () { return { explorer: S.explorer, ask: S.ask, sidebarOverlay: S.sbOverlay, sidebarCollapsed: S.sbCollapsed, kind: S.kind }; };
@@ -98,7 +98,7 @@
     var base = registryViews(ctx.pageKey);
     if(ctx.pageKey==='design'||ctx.pageKey==='data')return base.filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
     if (def.views && Object.keys(def.views).length) {
-      return Object.keys(def.views).map(function (k) {
+      return Object.keys(def.views).filter(function (k) { return def.views[k].tab !== false; }).map(function (k) {
         var known = base.filter(function (b) { return b.key === k; })[0];
         return { key: k, label: (def.views[k] && def.views[k].label) || (known && known.label) || k };
       }).filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
@@ -341,16 +341,18 @@
   }
   function pageViewHref(ctx, page, view) {
     var entry = AIAE.preview && page === 'design' && AIAE.tour && AIAE.tour.viewPreviewHref ? AIAE.tour.viewPreviewHref(ctx, page, view) : null;
+    if (page === 'context' && view === 'analysis') return href(page, {sys:ctx.sys && ctx.sys.id,view:view,tour:null,tourId:null,at:AIAE.preview && ctx.view === 'conversation' ? 'context.ready' : ctx.params.at});
     return entry || href(page, {sys:ctx.sys && ctx.sys.id, view:view});
   }
+  function activeTab(ctx) { return (viewDef(ctx) || {}).tabParent || ctx.view; }
   function stageSubs(ctx, st, info) {
     if (pageStage(ctx) !== st.key) return '';
     var views = stageViewList(ctx, st);
-    var activeIdx = views.findIndex(function (view) { return view.key === ctx.view; });
+    var activeIdx = views.findIndex(function (view) { return view.key === activeTab(ctx); });
     if (activeIdx < 0) activeIdx = 0;
     return h`<ol class="s-rail__subs" aria-label="${stageLabel(st.key, ctx.sys)} steps">${views.map(function (view, idx) {
       var state = viewStatus(ctx, st.key, view.key, idx, info, activeIdx);
-      var active = view.key === ctx.view;
+      var active = view.key === activeTab(ctx);
       var marker = state.status === 'done' ? icon('check', { size: 12 }) : state.status === 'locked' ? icon('lock', { size: 12 }) : h`<span class="s-rail__dot"></span>`;
       return h`<li><a class="s-rail__sub" data-status="${state.status}" href="${pageViewHref(ctx, st.page, view.key)}"${raw(active ? ' aria-current="page"' : '')}><span class="s-rail__subicon" aria-hidden="true">${marker}</span><span class="s-rail__sublabel">${view.label}</span></a></li>`;
     })}</ol>`;
@@ -492,14 +494,16 @@
     if (def.tabs === true) return true;
     return !!(AIAE.stageByPage(ctx.pageKey) || ctx.pageKey === 'system' || ctx.pageKey === 'change');
   }
-  /* The tab bar only renders when the page has 2+ views (see renderTabs). That is the exact
-     condition under which the tab already names the view, so it is also when the big h1 is
-     redundant. Pages with a single view keep their full heading. Pages can force either way
-     with compactHead: true / false. */
-  function hasTabs(ctx) { return wantsTabs(ctx) && pageViews(ctx).length >= 2; }
+  function headerTabBar(options) {
+    return h`<div class="s-viewtabs__inner">${ui().tabs(Object.assign({id: 's-viewtabs', flush: true}, options))}</div>`;
+  }
   function renderTabs(ctx) {
     if (!wantsTabs(ctx)) return '';
-    var views = pageViews(ctx);
+    var views = pageViews(ctx), view = viewDef(ctx);
+    if (view && view.headerTabs && views.some(function (v) { return v.key === ctx.view; }) && !stageLock(ctx)) {
+      var options = view.headerTabs(ctx);
+      if (options) return headerTabBar(options);
+    }
     if (views.length < 2) return '';
     var st = AIAE.stageByPage(ctx.pageKey);
     var info = st && ctx.sys ? safeStage(ctx.sys, st.key) : null;
@@ -523,7 +527,7 @@
       };
     });
     var label = st ? stageLabel(st.key, ctx.sys) + ' steps' : (AIAE.PAGES[ctx.pageKey] || {}).title || 'Views';
-    return h`<div class="s-viewtabs__inner">${ui().tabs ? ui().tabs({ id: 's-viewtabs', items: items, active: ctx.view, label: label, flush: true }) : ''}</div>`;
+    return headerTabBar({items: items, active: activeTab(ctx), label: label});
   }
 
   /* ------------------------------------------------------------------ page header + view */
@@ -531,6 +535,7 @@
     var def = ctx.page || {};
     var key = pageStage(ctx);
     if (def.stageLock === false || !ctx.sys || !key || ctx.sim || (AIAE.preview && ctx.pageKey === 'plan')) return null;
+    if (AIAE.preview && ctx.pageKey === 'test' && AIAE.deliveryBuild.sample(ctx.sys)) return null;
     var info = safeStage(ctx.sys, key);
     if (!info || info.status !== 'locked') return null;
     var prog = safeProgress(ctx.sys);
@@ -555,15 +560,15 @@
     if (eyebrow === null && key && ctx.sys) {
       var st = AIAE.stage(key);
       var idx = AIAE.stages.indexOf(st);
-      eyebrow = ctx.pageKey === 'requirements' && ctx.view === 'review' ? '' : ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : ctx.pageKey === 'context' && ctx.view === 'analysis' ? 'Context · Understanding' : ctx.pageKey === 'context' && ctx.view === 'package' ? 'Context · Context package' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + AIAE.aiaeStages().length + ' · ' + stageLabel(key, ctx.sys);
+      eyebrow = ctx.pageKey === 'requirements' && ctx.view === 'review' ? '' : ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : ctx.pageKey === 'context' && ctx.view === 'analysis' ? 'Context · Review' : ctx.pageKey === 'context' && ctx.view === 'package' ? 'Context · Context package' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + AIAE.aiaeStages().length + ' · ' + stageLabel(key, ctx.sys);
     }
     /* Compact head: when the tab bar is visible it already names the view, so the big h1 is
        dropped and only the stage + "what happens next" line is shown, in the subhead slot
        (sibling of the tabs) so it spans the full column and can be sticky. The h1 stays for
        screen readers because <main> is labelled by it. Without tabs the h1 is the only label. */
     var compact = v && v.compactHead !== undefined ? !!call(v.compactHead, [ctx], v.compactHead)
-      : def.compactHead !== undefined ? !!def.compactHead : hasTabs(ctx);
-    return { title: title, sub: sub, actions: actions, eyebrow: eyebrow, compact: compact, tabs: hasTabs(ctx) };
+      : def.compactHead !== undefined ? !!def.compactHead : !!S.cache.tabs;
+    return { title: title, sub: sub, actions: actions, eyebrow: eyebrow, compact: compact, tabs: !!S.cache.tabs };
   }
   function renderSubHead(ctx) {
     var p = pageHeadParts(ctx);
@@ -767,9 +772,13 @@
     var prov = askProvider(stage), pm = prov && prov.messages(ctx);
     if (pm) return pm.list;
     var messages=AIAE.chat ? AIAE.chat.stageMessages(ctx, stage) : [];
-    if (!AIAE.preview) return messages;
-    var sample = S.askOpts && S.askOpts.previewMessages;
-    return (sample || messages).concat((S.askPreviewMessages||{})[askKey(ctx,stage)]||[]);
+    var opts=S.askOpts;
+    if(AIAE.preview)messages=(opts&&opts.previewMessages||messages).concat((S.askPreviewMessages||{})[askKey(ctx,stage)]||[]);
+    if(opts&&opts.taskDetails){
+      var doc=opts.document;
+      return messages.filter(function(m){return m.document&&m.document.targetId===doc.targetId&&m.document.version===doc.version;});
+    }
+    return messages;
   }
   function askKey(ctx, stage) { return ((ctx.sys && ctx.sys.id) || 'system') + '|' + (stage || 'system'); }
   function askDraftKey(ctx, stage) {
@@ -785,12 +794,26 @@
     var definition = arr(AIAE.content(ctx.sys, 'requirements').questions).filter(function (q) { return q.id === qid; })[0];
     return record && definition ? { record: record, definition: definition } : null;
   }
+  function conversationItem(ctx, stage) {
+    var href=location.pathname.split('/').pop()+location.search+location.hash;
+    if(!S.ask||S.dismissedAskItem===href||S.askOpts&&S.askOpts.mode==='request-changes')return null;
+    var dataset=ctx.pageKey==='synthetic-data';
+    var title=dataset?stageLabel('synthetic',ctx.sys):AIAE.routeTitle(ctx.pageKey,ctx.view,ctx.sys);
+    var version=dataset&&ctx.sys.syntheticData&&ctx.sys.syntheticData.currentId;
+    return {title:title,stage:stage,version:version||null,href:href};
+  }
   function renderAsk(ctx) {
     var sys = ctx.sys;
     if (!sys || !S.ask) return '';
     var chat = AIAE.chat || {};
     var stage = askStage(ctx);
     var reg = (AIAE.registry.assistant || {})[stage] || {};
+    var taskDetails=S.askOpts&&S.askOpts.taskDetails;
+    if(taskDetails&&!S.taskConversation)return h`<div class="s-ask" id="s-ask">
+      <div class="s-ask__head"><div class="s-ask__headtext"><h2 class="s-ask__title" id="ask-task-heading" tabindex="-1">Task details</h2><p class="s-ask__sub">Implementation Plan · Version ${S.askOpts.document.version}</p></div><button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close task details">${icon('x',{size:18})}</button></div>
+      <div class="s-ask__body" data-preserve-scroll="task-${S.askOpts.document.targetId}">${taskDetails}</div>
+      <div class="s-ask__foot">${ui().button({label:'Request changes',icon:'chat',variant:'secondary',action:'shell-task-conversation'})}</div>
+    </div>`;
     var msgs = askMessages(ctx, stage);
     var prov = askProvider(stage), provMsgs = prov && prov.messages(ctx);
     var ambiguity = S.askOpts && S.askOpts.mode === 'request-changes' ? null : requirementAmbiguity(ctx, stage);
@@ -819,10 +842,11 @@
       thread = h`${banner}${chat.thread(ctx, { stageKey: stage, messages: msgs, chipAction: provMsgs && prov.chipAction || 'shell-ask-chip', typing: !!(provMsgs && provMsgs.typing), tour: provMsgs && prov.tour || null })}`;
     }
     var isReqChangeMode = S.askOpts && S.askOpts.mode === 'request-changes';
+    var item=conversationItem(ctx,stage);
     return h`<div class="s-ask" id="s-ask"${raw(isReqChangeMode ? ' data-tour="request-sheet"' : '')}>
       <div class="s-ask__head">
-        ${ui().avatar ? ui().avatar('ai', { size: 28 }) : ''}
-        <div class="s-ask__headtext"><h2 class="s-ask__title">${title}</h2><p class="s-ask__sub">${S.askOpts && S.askOpts.document ? stageLabel(stage, sys) : about}</p></div>
+        ${taskDetails?h`<button type="button" class="s-iconbtn" data-action="shell-task-details" aria-label="Back to task details" title="Back to task details">${icon('arrow-left',{size:18})}</button>`:ui().avatar ? ui().avatar('ai', { size: 28 }) : ''}
+        <div class="s-ask__headtext"><h2 class="s-ask__title">${title}</h2>${isReqChangeMode?h`<p class="s-ask__sub">${stageLabel(stage,sys)}</p>`:''}</div>
         <button type="button" class="s-iconbtn" data-action="history-new-conversation" aria-label="New conversation" title="New conversation">${icon('plus', { size: 18 })}</button>
         <button type="button" class="s-iconbtn" data-action="conversation-history" aria-label="Search conversation history" title="Search conversation history">${icon('history', { size: 18 })}</button>
         <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close conversation" title="Close (Esc)">${icon('x', { size: 18 })}</button>
@@ -830,6 +854,7 @@
       <div class="s-ask__body" data-preserve-scroll="ask">${thread}</div>
       <div class="s-ask__foot">
         ${isReqChangeMode && S.askOpts.document ? h`<a class="s-ask__document" href="${S.askOpts.document.href}">${icon('file-text',{size:18})}<span><small>Requesting changes to</small><strong>${S.askOpts.document.title}</strong><small>${chat.documentMeta(ctx,S.askOpts.document)} · View item</small></span>${icon('arrow-up-right',{size:16})}</a>` : ''}
+        ${item?h`<div class="s-ask__document">${icon('file-text',{size:18})}<span><small>Discussing</small><strong>${item.title}</strong><small>${chat.documentMeta(ctx,item)||sys.name}</small></span><button type="button" class="s-iconbtn" data-action="shell-remove-ask-item" aria-label="Remove item from conversation" title="Remove item from conversation">${icon('x',{size:16})}</button></div>`:''}
         ${!isReqChangeMode && prov && prov.toolbar ? prov.toolbar(ctx) : ''}
         ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: placeholder, hint: false, label: isReqChangeMode ? 'Changes requested for ' + about : 'Message AIAE', value: askDraft(ctx, stage), attach: 'shell-chat-attach', fileInput: true, multiple: true, attachments: askAttachments(ctx, stage), removeAttachment: 'shell-chat-remove-file', allowEmpty: true }) : ''}
         <p class="s-ask__note">${icon(isReqChangeMode ? 'link' : 'info', { size: 12 })}<span>${isReqChangeMode ? (AIAE.preview ? 'Try a sample change request. Saved project work is unchanged.' : 'Your message will be saved as a change request for this item.') : "AIAE answers from this system's documents and decisions. It never approves anything."}</span></p>
@@ -847,7 +872,7 @@
       var requestOpts=S.askOpts,documentRef=U.clone(requestOpts.document||{title:requestOpts.topic,href:location.pathname+location.search}),actor=ctx.user&&ctx.user.id;
       if(!actor)return;
       var at=U.now(),message={id:U.uid('m'),role:'user',by:actor,at:at,text:t,attachments:attachments,kind:'change-request',document:documentRef,links:[{label:documentRef.title+' · '+AIAE.chat.documentMeta(ctx,documentRef),href:documentRef.href}]};
-      var reply={id:U.uid('m'),role:'assistant',at:at,text:'Your change request is recorded for '+documentRef.title+'. Review the revised version before approving.',links:message.links};
+      var reply={id:U.uid('m'),role:'assistant',at:at,document:documentRef,text:'Your change request is recorded for '+documentRef.title+'. Review the revised version before approving.',links:message.links};
       if(AIAE.preview){S.askPreviewMessages=S.askPreviewMessages||{};var previewKey=askKey(ctx,key);S.askPreviewMessages[previewKey]=(S.askPreviewMessages[previewKey]||[]).concat([message,reply]);}
       else ctx.store.commit('Request document changes',function(state){
         var sys=state.systems[sysId];if(!sys)return;
@@ -935,6 +960,9 @@
       };
     }
 
+    if (!reply && isReqChange && key === 'prototype') {
+      reply = AIAE.chat.reply(ctx, key, 'Review the shared template');
+    }
     if (!reply && isReqChange) {
       var topic = (S.askOpts && S.askOpts.topic) || stageLabel(key, ctx.sys);
       var followChips = [];
@@ -1036,6 +1064,7 @@
     }
     S.askAttachments[askDraftKey(ctx, key)] = [];
     S.askDrafts[askDraftKey(ctx, key)] = '';
+    var item=conversationItem(ctx,stage);
     ctx.store.commit(attachments.length ? 'Share conversation documents' : 'Ask AIAE', function (st) {
       var sys = st.systems[sysId];
       if (!sys) return;
@@ -1056,7 +1085,11 @@
         AIAE.requirementsModel.answer(sys, AIAE.content(sys, 'requirements'), ambiguity.record.id, ambiguityOption && ambiguityOption.value, ambiguityOption ? null : t);
         sys.requirements.activeAmbiguity = null;
         list = sys.threads[key] || list;
-      } else list.push({ id: U.uid('m'), at: U.now(), role: 'user', text: t, attachments: attachments });
+      } else {
+        var message={ id: U.uid('m'), at: U.now(), role: 'user', text: t, attachments: attachments };
+        if(item){message.kind='conversation-item';message.document=item;}
+        list.push(message);
+      }
       bump(sys, list.length);
     });
     S.askTyping = true;
@@ -1149,7 +1182,7 @@
     AIAE.a11y.prepareScrollRegions(document);
     fitTags();
     watchTags();
-    if (S.ask && ctx.sys) {
+    if (S.ask && ctx.sys && !(S.askOpts && S.askOpts.taskDetails && !S.taskConversation)) {
       var pr = askProvider(askStage(ctx)), pm = pr && pr.messages(ctx);
       var n = askMessages(ctx, askStage(ctx)).length + (S.askTyping || (pm && pm.typing) ? 1 : 0);
       if (n !== S.askCount) {
@@ -1203,6 +1236,9 @@
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
     S.ask = on === undefined ? true : !!on;
+    var previousTask=S.askOpts&&S.askOpts.taskDetails&&S.askOpts.document.targetId;
+    S.taskConversation=false;
+    S.dismissedAskItem = null;
     if (S.ask) {
       S.explorer = false;
       S.askCount = -1;
@@ -1221,7 +1257,8 @@
     savePrefs();
     rerenderNow();
     AIAE.bus.emit('shell:drawer', { name: 'ask', open: S.ask, opts: S.askOpts });
-    if (S.ask) focusLater('#s-ask-input');
+    if (S.ask) focusLater(opts&&opts.taskDetails?'#ask-task-heading':'#s-ask-input');
+    else if(previousTask)focusLater('[data-action="plan-task-open"][data-task="'+CSS.escape(previousTask)+'"]');
     else focusLater('.s-sysheader [data-action="shell-toggle-ask"]');
   };
   shell.toggleAsk = function () { shell.openAsk(!S.ask); };
@@ -1610,7 +1647,7 @@
       </div>`,
       secondary: 'Close',
       primary: {
-        label: 'View in Understanding',
+        label: 'View in Review',
         icon: 'arrow-right',
         href: href('context', { sys: sys.id, view: 'analysis' })
       }
@@ -1686,6 +1723,19 @@
   SA['shell-toggle-explorer'] = function () { if (S.sbOverlay) S.sbOverlay = false; shell.toggleExplorer(); };
   SA['shell-close-explorer'] = function () { shell.openExplorer(false); };
   SA['shell-toggle-ask'] = function () { shell.toggleAsk(); };
+  SA['shell-task-conversation'] = function () {
+    S.taskConversation=true;S.askCount=-1;rerenderNow();focusLater('#s-ask-input');
+  };
+  SA['shell-task-details'] = function () {
+    S.taskConversation=false;rerenderNow();focusLater('#ask-task-heading');
+  };
+  SA['shell-remove-ask-item'] = function (ctx) {
+    var item=conversationItem(ctx,askStage(ctx));
+    if(!item)return;
+    S.dismissedAskItem=item.href;
+    rerenderNow();
+    focusLater('#s-ask-input');
+  };
   SA['shell-close-ask'] = function () { shell.openAsk(false); };
   SA['shell-ask-chip'] = function (ctx, el) { askSend(ctx, el.getAttribute('data-stage') || askStage(ctx), el.getAttribute('data-value')); };
   SA['shell-chat-attach'] = function (ctx, el) {

@@ -2,9 +2,46 @@ const test=require('node:test'),assert=require('node:assert/strict'),{spawnSync}
 const root=path.resolve(__dirname,'..');
 function browser(expression,pages,port,width=1440){const run=spawnSync(process.execPath,['dev/smoke.js','--fresh','--port',String(port),'--width',String(width),'--height','900','--wait','650','--shots','/tmp/metlife-context-package-verified','--eval',expression,...pages],{cwd:root,encoding:'utf8',maxBuffer:16e6});assert.equal(run.status,0,run.stdout+run.stderr);return JSON.parse(run.stdout).map(r=>{assert.equal(r.eval.evalError,undefined,JSON.stringify(r.eval));assert.equal(r.overflowX,false);return r.eval;});}
 const packagePage=sys=>'context.html?sys='+sys+'&view=package&at=context.documents&u=1&coach=0';
+test('Review opens and exports the package, with both decision bars visible before scrolling',()=>{
+ const expression=`(async()=>{
+  const tabs=[...document.querySelectorAll('.s-viewtabs [role=tab]')].map(el=>el.textContent.trim());
+  const active=document.querySelector('.s-viewtabs [aria-selected=true]')?.textContent.trim();
+  const footer=document.querySelector('.u-document-decision, .p-context-package-doc__review');
+  const approve=footer.querySelector('[data-action$="-approve"]');
+  const bounds=()=>{const r=approve.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.top>=0&&r.bottom<=innerHeight&&approve.contains(hit) || {top:r.top,bottom:r.bottom,hit:hit?.outerHTML.slice(0,120),position:getComputedStyle(footer).position};};
+  const initiallyVisible=bounds();
+  window.scrollBy(0,400);await new Promise(resolve=>requestAnimationFrame(resolve));
+  const staysVisible=bounds();
+  if(AIAE.ctx().view==='package') return {tabs,active,initiallyVisible,staysVisible,back:new URL([...document.querySelectorAll('.ctx-pkg-document-actions a')].find(el=>el.textContent.includes('Back to Review')).href).searchParams.get('view')};
+  const actions=document.querySelector('[aria-label="Context package actions"]');
+  const link=new URL(actions.querySelector('a').href);
+  const exportButton=actions.querySelector('[data-action="ctx-pkg-export"]');
+  let exportBlob,download;
+  const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
+  URL.createObjectURL=blob=>{exportBlob=blob;return create(blob);};
+  HTMLAnchorElement.prototype.click=function(){download=this.download;};
+  try{exportButton.click();}finally{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}
+  const pack=JSON.parse(await exportBlob.text());
+  return {tabs,active,initiallyVisible,staysVisible,packageView:link.searchParams.get('view'),download,project:pack.package.projectId,schema:pack.schema};
+ })()`;
+ for(const [width,port] of [[1440,9762],[390,9763]]) {
+  const pack=packagePage('jp-newsletter'),[review,opened]=browser(expression,[pack.replace('view=package','view=analysis'),pack],port,width);
+  for(const result of [review,opened]) {
+   assert.deepEqual(result.tabs,['Clarification questions','Review']);
+   assert.equal(result.active,'Review');
+   assert.equal(result.initiallyVisible,true,JSON.stringify(result));
+   assert.equal(result.staysVisible,true,JSON.stringify(result));
+  }
+  assert.equal(review.packageView,'package');
+  assert.match(review.download,/^aiae-context-jp-newsletter-v.+\.json$/);
+  assert.equal(review.project,'jp-newsletter');
+  assert.equal(review.schema,'aiae.context.package.v1');
+  assert.equal(opened.back,'analysis');
+ }
+});
 test('Context Package is a document with TOC and final decisions, without question forms, input review, counters or repository review',()=>{
  for(const [width,port]of [[1440,9742],[390,9743]]){
-  const rs=browser(`(()=>{const main=document.querySelector('main'),doc=main.querySelector('.ctx-pkg-clean');return {document:!!doc,links:[...doc.querySelectorAll('.p-context-package-toc a')].every(a=>!!doc.querySelector(a.getAttribute('href'))),noQuestions:!main.querySelector('textarea,.p-context-package-pending,.p-context-package-input-review,.ctx-reference-stats,#p-context-baseline'),noOpenCounts:!main.textContent.includes('Open items'),title:doc.querySelector('#ctx-package-title').textContent,actions:[...doc.querySelectorAll('.u-pkg-actions button')].map(b=>b.textContent.trim()),brand:document.title.includes('AIAE Lead Management')};})()`,['jp-newsletter','in-lead-nurturing'].map(packagePage),port,width);
+  const rs=browser(`(()=>{const main=document.querySelector('main'),doc=main.querySelector('.ctx-pkg-clean');return {document:!!doc,links:[...doc.querySelectorAll('.p-context-package-toc a')].every(a=>!!doc.querySelector(a.getAttribute('href'))),noQuestions:!main.querySelector('textarea,.p-context-package-pending,.p-context-package-input-review,.ctx-reference-stats,#p-context-baseline'),noOpenCounts:!main.textContent.includes('Open items'),title:doc.querySelector('#ctx-package-title').textContent,actions:[...doc.querySelectorAll('.u-pkg-actions button')].map(b=>b.textContent.trim()).filter(Boolean),brand:document.title.includes('AIAE Lead Management')};})()`,['jp-newsletter','in-lead-nurturing'].map(packagePage),port,width);
   rs.forEach(r=>{for(const key of ['document','links','noQuestions','noOpenCounts','brand'])assert.equal(r[key],true,key);assert.equal(r.title,'Context package');assert.deepEqual(r.actions,['Request changes','Approve']);});
  }
 });

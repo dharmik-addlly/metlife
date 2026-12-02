@@ -9,6 +9,21 @@ function browser(pages, expression, port) {
   return rs.map(r => r.eval);
 }
 const MARKETS = [['jp-newsletter', 'ws-jp-digital-sales'], ['in-lead-nurturing', 'ws-in-digital-marketing']];
+test('a manually placed tour launcher keeps its position across project pages', () => {
+  const pages = ['requirements.html?view=review&at=requirements.review', 'context.html?view=analysis&at=context.ready']
+    .map(page => page + '&sys=jp-newsletter&u=1&coach=0');
+  const [first, second] = browser(pages, `(() => {
+    const pill = document.querySelector('.s-tour__pill');
+    if (AIAE.ctx().pageKey === 'requirements') {
+      pill.focus();
+      pill.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowLeft', altKey:true, bubbles:true}));
+    }
+    const rect = pill.getBoundingClientRect();
+    return {x:rect.left, y:rect.top, dock:pill.parentElement.dataset.dock};
+  })()`, 9775);
+  assert.equal(first.dock, 'free');
+  assert.deepEqual(second, first);
+});
 const click = (sel) => `(async()=>{const until=Date.now()+3500;while(Date.now()<until&&!document.querySelector('.s-tour ${sel}'))await new Promise(r=>setTimeout(r,40));const out={from:AIAE.tour.activeStep().id,ws:AIAE.ctx().ws&&AIAE.ctx().ws.id,sys:AIAE.ctx().sys&&AIAE.ctx().sys.id};let seen=null;AIAE.nav.go=(page,params)=>{seen={page,params};};const b=document.querySelector('.s-tour ${sel}');if(b&&!b.disabled)b.click();out.go=seen&&{page:seen.page,sys:seen.params.sys,ws:seen.params.ws,tsys:seen.params.tsys,tourId:seen.params.tourId};return out;})()`;
 
 test('leaving the approvals inbox (a page with no project) opens the next step in the same market', () => {

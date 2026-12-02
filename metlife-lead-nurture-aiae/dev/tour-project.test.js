@@ -20,8 +20,8 @@ for (const market of ['JP','IN']) test('Next and Back skip guided application sc
   h.state.session.tour.track=track;
   h.A.tour.goto(h.index('T40I'));
   h.A.tour.next();
-  assert.equal(h.route().page,'interactive-prototype');
-  assert.equal(h.route().params.tourId,'T43C');
+  assert.equal(h.route().page,track==='qa'?'synthetic-data':'interactive-prototype');
+  assert.equal(h.route().params.tourId,track==='qa'?'T52BI':'T43E');
   h.A.tour.prev();
   assert.equal(h.route().params.tourId,'T40I');
  }

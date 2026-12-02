@@ -154,7 +154,7 @@
   /* ---------------------------------------------------------------- 4. stage & route registry */
   AIAE.stages = [
     { key: 'context', label: 'Context', page: 'context', gate: 'context', group: 'Discover',
-      views: [{ key: 'conversation', label: 'Clarification questions' }, { key: 'analysis', label: 'Understanding' }, { key: 'package', label: 'Context package' }] },
+      views: [{ key: 'conversation', label: 'Clarification questions' }, { key: 'analysis', label: 'Review' }] },
     { key: 'requirements', label: 'Requirements', page: 'requirements', gate: 'requirements', group: 'Discover',
       views: [{ key: 'review', label: 'Review & approve' }] },
     { key: 'data', label: 'Data Design', page: 'data', gate: 'data', group: 'Discover',
@@ -169,7 +169,7 @@
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
       views: [{ key: 'build', label: 'Tasks' }] },
     { key: 'test', label: 'Application Testing & Handover', page: 'test', gate: 'uatRelease', group: 'Build & test',
-      views: [{ key: 'final', label: 'Final testing' }, { key: 'evidence', label: 'Test evidence' }, { key: 'handover', label: 'Handover' }] },
+      views: [{ key: 'final', label: 'Application testing' }, { key: 'handover', label: 'Handover' }] },
     { key: 'golive', label: 'Handover', page: 'go-live', gate: 'golive', group: 'Release',
       views: [{ key: 'readiness', label: 'Handover' }] },
     { key: 'enterprise', label: 'MetLife delivery', page: 'enterprise', gate: 'enterprise', group: 'Release',
@@ -274,7 +274,7 @@
     if (pageKey === 'new-system' && viewKey === 'people') return 'Reviewers and contacts';
     if (pageKey === 'new-system' && viewKey === 'repository') return 'Repository';
     if (pageKey === 'context' && viewKey === 'conversation') return 'Clarification questions';
-    if (pageKey === 'context' && viewKey === 'analysis') return 'Understanding';
+    if (pageKey === 'context' && viewKey === 'analysis') return 'Review';
     if (pageKey === 'context' && viewKey === 'package') return 'Context package';
     var st = AIAE.stageByPage(pageKey);
     var views = st ? st.views : ((AIAE.PAGES[pageKey] || {}).views || (AIAE.PAGES[pageKey] || {}).steps || []);
@@ -699,7 +699,7 @@
     if (pageKey === 'context' && (q.view === 'clarify' || q.view === 'questions')) q.view = 'conversation';
     if (AIAE.tour && AIAE.tour.audience() !== 'full' &&
         (pageKey === 'system' && (!q.view || q.view === 'overview') ||
-         !('tourId' in q) && AIAE.tour.allows(pageKey, q) && AIAE.stageByPage(pageKey))) {
+         !('tourId' in q) && !(pageKey === 'context' && q.view === 'analysis') && AIAE.tour.allows(pageKey, q) && AIAE.stageByPage(pageKey))) {
       var target = AIAE.ctx();
       if (q.sys && store.sys(q.sys)) target = Object.assign({}, target, {sys:store.sys(q.sys)});
       var entry = AIAE.tour.entry(pageKey, q, target);
@@ -834,15 +834,15 @@
   /* Run an action by name. el may be a real element or a plain object such as { dataset: { gate: 'context' } }
    * (the tour uses this to run page actions). */
   function runAction(name, el, ev) {
-    var sampleInteraction = ['signoff-approve','ctx-pkg-approve','ctx-pkg-request-changes','data-request-changes','cases-request-changes','sd-request-changes','wf-prototype-change','wf-handover-changes','plan-request-changes','req-correction','test-request-changes'].indexOf(name)!==-1 || (currentPageKey==='prototype'&&['pp-go','pp-lead','pp-handoff','proto-switch-screen'].indexOf(name)!==-1)
+    var sampleInteraction = ['signoff-approve','ctx-pkg-approve','ctx-pkg-request-changes','data-request-changes','cases-request-changes','sd-request-changes','wf-handover-changes','plan-request-changes','req-correction','test-request-changes'].indexOf(name)!==-1 || (currentPageKey==='prototype'&&['pp-go','pp-lead','pp-handoff','proto-switch-screen'].indexOf(name)!==-1)
       || (currentPageKey==='design'&&['design-request-changes','design-gate-approve','review-resolve'].indexOf(name)!==-1)
       || (currentPageKey==='data'&&['data-demo-review-confirm','data-approve-sources','data-approve-mapping','data-approve-flow','data-approve-model'].indexOf(name)!==-1)
       || (currentPageKey==='cases'&&name==='cases-approve-version')
       || (currentPageKey==='prototype'&&['jp-go','jp-action','jp-pick','jp-search'].indexOf(name)!==-1)
       || (currentPageKey==='interactive-prototype'&&name==='wf-prototype-approve')
-      || (currentPageKey==='synthetic-data'&&name==='sd-approve')
-      || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen'].indexOf(name)!==-1)
-      || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-understanding-request','ctx-understanding-approve'].indexOf(name)!==-1);
+      || (currentPageKey==='synthetic-data'&&['sd-approve','sd-source','sd-use-sample','sd-table','sd-page','sd-page-size'].includes(name))
+      || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen','req-edit','req-cancel','req-rewrite'].indexOf(name)!==-1)
+      || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-understanding-request','ctx-understanding-approve','ctx-pkg-export'].indexOf(name)!==-1);
     var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'delivery-result-detail', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
     if (AIAE.preview && !sampleInteraction && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
       if (AIAE.ui) AIAE.ui.toast({ tone: 'info', text: 'Use Next to follow this workflow, or select a page from the lifecycle.' });
@@ -899,7 +899,7 @@
     var name = form.getAttribute('data-form');
     var sampleForm = (name==='shell-ask-send'&&AIAE.shell&&AIAE.shell.isRequestChanges()) || (currentPageKey==='prototype'&&['pp-signup','pp-prefs','pp-signin','la-email-signin','jp-form'].indexOf(name)!==-1)
       || (currentPageKey==='design'&&['design-add-comment','design-ai-limits'].indexOf(name)!==-1)
-      || (currentPageKey==='requirements'&&name==='req-answer-text')
+      || (currentPageKey==='requirements'&&['req-answer-text','req-save'].indexOf(name)!==-1)
       || (currentPageKey==='context'&&name==='ctx-clarifications');
     if (AIAE.preview && !sampleForm) return;
     var h = resolveHandler('form', name);

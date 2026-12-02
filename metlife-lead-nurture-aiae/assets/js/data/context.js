@@ -958,7 +958,7 @@
   AIAE.defineStageView('context', function (sys) {
     if (!sys || !sys.context) return null;
     var c = sys.context;
-    if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'package';
+    if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'analysis';
     if ((c.clarifications || []).some(function (q) { return q.status === 'pending'; }) || c.conversation) return 'conversation';
     return 'analysis';
   });

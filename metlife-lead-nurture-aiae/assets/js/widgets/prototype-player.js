@@ -29,7 +29,9 @@
   function advisorTop(P, o, active) {
     var items = [['lead-queue', 'Lead queue'], ['nurture-timeline', 'Lead Management timeline'], ['campaign-dashboard', 'Dashboard']];
     return h`<header class="pp-top pp-top--advisor"><span class="pp-logo" aria-hidden="true"><svg viewBox="0 0 34 36"><path fill="#0090DA" d="M3 2c10 0 17 12 17 23v9H3z"/><path fill="#A4CE4E" d="M31 2c-10 0-17 12-17 23v9h17z"/></svg></span><span class="pp-top__name">${o.market === 'IN' ? 'Sales workspace' : 'Advisor workspace'}</span>
-      <nav class="pp-tabs" aria-label="App sections">${items.map(function (it) { return h`<button type="button" class="${'pp-tab' + (it[0] === active ? ' is-active' : '')}" data-action="pp-go" data-screen="${it[0]}">${it[1]}</button>`; })}</nav>
+      ${AIAE.ui.tabs({className: 'pp-tabs', label: 'App sections', active: active, action: 'pp-go', items: items.map(function (it) {
+        return {key: it[0], label: it[1], data: {screen: it[0]}};
+      })})}
       <span class="pp-user">${o.market === 'IN' ? 'Sales · Mumbai' : 'Advisor · Tokyo'}</span></header>`;
   }
   function choice(name, label, opts) {
@@ -97,7 +99,6 @@
       var byScore = has(o, 'queueByScore');
       return h`${advisorTop(P, o, 'lead-queue')}<div class="pp-page">${marker(o, 'lead-queue')}
         <div class="pp-headrow"><div><h1 class="pp-h1">My leads</h1><p class="pp-lead">${byScore ? 'Sorted by priority score (rule-based), highest first.' : 'Sorted by sign-up date, newest first.'}</p></div><span class="pp-pill">${list.length} leads · sample data</span></div>
-        ${o.contactReminder ? h`<p class="pp-card" data-sample-revision>${o.contactReminder}</p>` : ''}
         <div class="pp-list" role="list">${list.map(function (l) {
           return h`<button type="button" class="pp-leadrow" role="listitem" data-action="pp-lead" data-lead="${l.id}">
             <span class="pp-avatar" aria-hidden="true">${l.name.charAt(0)}</span>

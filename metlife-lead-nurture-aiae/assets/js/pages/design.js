@@ -206,14 +206,13 @@
     return AIAE.widgets.diagram.inspector({ id: 'p-design-insp', title: p.title, subtitle: p.sub, body: body, closeAction: 'arch-close', tour: 'node-inspector' });
   }
   /* ================================================================ 04b AI limits */
+  var architectureLabels = {infrastructure: 'Infrastructure architecture', ai: 'AI architecture'};
   function modernArchitecture(ctx) {
     var kind = archKind(ctx), v = AIAE.design.current(ctx.sys), signed = approved(ctx), holds = AIAE.preview ? [] : AIAE.design.reasons(ctx.sys);
-    var labels = {infrastructure:'Infrastructure architecture', ai:'AI architecture'};
-    var descriptions = {infrastructure:'Proposed Azure hosting, private data services, integrations and monitoring.', ai:'Japan lead-management agents, MetIQ model calls, contact controls and human review gates.'};
+    var descriptions = {infrastructure:'Proposed Azure hosting, private data services, integrations and monitoring for you to setup.', ai:'Lead management agents, MetIQ model calls, contact controls and human review gates.'};
     var graph = AIAE.widgets.architecture.layout(archTab(ctx), C(ctx), ctx.sys, true);
     return h`<section class="architecture-modern" data-kind="${kind}" aria-label="Solution architecture">
-      <nav class="architecture-modern-tabs" aria-label="Architecture type" data-tour="arch-tabs">${Object.keys(labels).map(function (key) { return h`<button type="button" data-action="arch-kind-view" data-kind="${key}" aria-pressed="${String(kind === key)}">${icon(key === 'system' ? 'systems' : key === 'infrastructure' ? 'cloud' : 'sparkles', {size:18})}<span>${labels[key]}</span></button>`; })}</nav>
-      <div class="architecture-modern-workspace"><header class="architecture-modern-heading" data-tour="design-page-intro"><div><h2>${labels[kind]}</h2><p>${descriptions[kind]}</p></div><div class="architecture-modern-tools">${v ? h`<span class="architecture-modern-version">Version ${v.id}</span>` : ''}</div></header>
+      <div class="architecture-modern-workspace" id="architecture-panel" role="tabpanel" aria-labelledby="s-viewtabs-${kind}"><header class="architecture-modern-heading" data-tour="design-page-intro"><div><h1>${architectureLabels[kind]}</h1><p>${descriptions[kind]}</p></div><div class="architecture-modern-tools">${v ? h`<span class="architecture-modern-version">Version ${v.id}</span>` : ''}</div></header>
         <div class="p-design-canvas" data-p-canvas="${archTab(ctx)}" data-tour="arch-canvas"></div>
         <ul class="sr-only" aria-label="Component connections">${graph.edges.map(function (edge) { return h`<li>${graph.nodes.find(function (n) { return n.id === edge.source; }).title} → ${graph.nodes.find(function (n) { return n.id === edge.target; }).title}: ${edge.label}</li>`; })}</ul>
       </div>
@@ -228,14 +227,19 @@
   }
   var archView = {
     layout: 'canvas',
-    title: function (ctx) {
-      var k = archKind(ctx);
-      return k === 'infrastructure' ? 'Infrastructure architecture' : k === 'ai' ? 'AI architecture' : 'System architecture';
+    headerTabs: function (ctx) {
+      if (!ctx.sys || ['empty', 'loading', 'error'].includes(ctx.sim) ||
+          (!AIAE.preview && (!requirementsApproved(ctx) || preparationPending(ctx, 'design.architecture')))) return null;
+      return {label: 'Architecture type', tour: 'arch-tabs', active: archKind(ctx),
+        action: 'arch-kind-view', panel: 'architecture-panel', items: Object.keys(architectureLabels).map(function (key) {
+          return {key: key, label: architectureLabels[key], icon: key === 'infrastructure' ? 'cloud' : 'sparkles', data: {kind: key}};
+        })};
     },
+    title: function (ctx) { return architectureLabels[archKind(ctx)]; },
     subtitle: function (ctx) {
       var k = archKind(ctx);
       if (k === 'infrastructure') return 'Hosting, environments, deployment, security, and monitoring for this system.';
-      if (k === 'ai') return 'Japan lead-management agents, LangGraph orchestration, MetIQ model calls, human review gates and audit history.';
+      if (k === 'ai') return 'Lead management agents, LangGraph orchestration, MetIQ model calls, human review gates and audit history.';
       return 'Components, data and controls from lead capture to ' + (mk(ctx) === 'IN' ? 'sales' : 'advisor') + ' handoff.';
     },
     status: function (ctx) { return archApprovals(ctx).both ? 'done' : 'current'; },
@@ -850,6 +854,8 @@ ${versionBasis(curV)}</div><div class="p-proto-version-tools__actions">${!AIAE.p
         var kind = el.dataset.kind;
         if (kind !== 'ai') kind = 'infrastructure';
         ctx.nav.setView('architecture', { kind: kind, tab: null, node: null });
+        var selected = document.getElementById('s-viewtabs-' + kind);
+        if (selected) selected.focus({preventScroll: true});
       },
       'arch-tab': function (ctx, el) { ctx.nav.setView('architecture', { tab: el.dataset.key === 'journey' ? null : el.dataset.key, node: null }); },
       'arch-node': function (ctx, el) {
@@ -862,7 +868,7 @@ ${versionBasis(curV)}</div><div class="p-proto-version-tools__actions">${!AIAE.p
       'arch-fullscreen': function (ctx) {
         var tab = archTab(ctx);
         var title = tab === 'infrastructure' ? 'Infrastructure Architecture' : tab === 'ai' ? 'AI Architecture' : 'System Architecture';
-        var desc = tab === 'infrastructure' ? 'Azure hosting, VNet private subnets, and observability' : tab === 'ai' ? 'Japan lead-management agents, LangGraph orchestration and human review gates' : 'Channel intake, core business logic, and enterprise integrations';
+        var desc = tab === 'infrastructure' ? 'Azure hosting, VNet private subnets, and observability' : tab === 'ai' ? 'Lead management agents, LangGraph orchestration and human review gates' : 'Channel intake, core business logic, and enterprise integrations';
         ui().modal.open({ title: 'Architecture · ' + title, description: desc, size: 'lg', className: 'p-design-fullmodal', body: h`<div class="architecture-modern" data-kind="${archKind(ctx)}"><div class="p-design-fullcanvas"></div></div>`, secondary: 'Close',
           onOpen: function (d) { var el = d.querySelector('.p-design-fullcanvas'); setTimeout(function () { AIAE.widgets.architecture.render(el, tab, { content: C(ctx), sys: ctx.sys, modern:true, id: 'archfs-' + tab, nodeAction: 'arch-node-fs', markerId: 'archfs' }); }, 50); } });
       },

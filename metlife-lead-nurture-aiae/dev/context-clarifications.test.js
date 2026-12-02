@@ -16,16 +16,18 @@ function browser(expression, page, port, width = 1440) {
 const initial = 'context.html?sys=jp-newsletter&view=conversation&at=setup.created&u=1&coach=0';
 const answered = 'context.html?sys=jp-newsletter&view=conversation&at=context.answered&u=1&coach=0';
 
-test('each clarification offers only Answer, Skip and a text box', () => {
+test('important clarifications are marked and every question has one text box', () => {
   const r = browser(`(() => {
     const form = document.querySelector('[data-form="ctx-clarifications"]'), rows = [...form.querySelectorAll('[data-clarification]')];
     return { count: rows.length, total: document.querySelectorAll('[data-clarification]').length,
-      questions: rows.map(row => row.querySelector('h3').textContent), descriptions: rows.map(row => row.querySelector('fieldset > p').textContent),
-      labels: [...rows[0].querySelectorAll('.p-context-clarification__mode span')].map(el => el.textContent),
+      questions: rows.map(row => row.querySelector('h3').firstChild.textContent.trim()), descriptions: rows.map(row => row.querySelector('fieldset > p').textContent),
+      ids: rows.map(row => row.dataset.clarification),
+      marked: rows.filter(row => row.querySelector('h3 .c-label__required')).map(row => row.dataset.clarification),
+      required: rows.filter(row => row.querySelector('textarea').required).map(row => row.dataset.clarification),
       oneTextBox: rows.every(row => row.querySelectorAll('textarea').length === 1),
       examples: rows.map(row => row.querySelector('textarea').placeholder),
       blankAnswers: rows.every(row => row.querySelector('textarea').value === ''),
-      noExtraControls: !form.querySelector('.c-chipopt, select, input[type="checkbox"]'),
+      noExtraControls: !form.querySelector('.c-chipopt, select, input[type="checkbox"], input[type="radio"]'),
       textVisible: rows.every(row => row.querySelector('textarea').getBoundingClientRect().height > 0),
       status: form.querySelector('[data-clarification-save-status]').textContent,
       submit: form.querySelector('button[type="submit"]').textContent.trim() };
@@ -35,13 +37,16 @@ test('each clarification offers only Answer, Skip and a text box', () => {
   assert.equal(r.blankAnswers, true);
   assert.equal(new Set(r.examples).size, 12);
   assert.ok(r.examples.every(text => text.startsWith('e.g. ') && !/type your|enter your/i.test(text)));
-  assert.match(r.examples[0], /Paid search/);
-  assert.match(r.examples[9], /email and phone number/);
+  assert.match(r.examples[r.ids.indexOf('brd-entry')], /Paid search/);
+  assert.match(r.examples[r.ids.indexOf('brd-duplicates')], /email and phone number/);
   assert.equal(r.questions.length, 12);
-  assert.equal(r.questions[0], 'Which digital channels do you use to acquire leads today?');
+  assert.equal(r.questions[r.ids.indexOf('brd-entry')], 'Which digital channels do you use to acquire leads today?');
   assert.ok(r.questions.some(text => text.includes('automation')));
   assert.ok(r.descriptions.every(text => !/JP_.*\.(pptx|docx|pdf|xlsx)/.test(text)));
-  assert.deepEqual(r.labels, ['Answer', 'Skip']);
+  assert.deepEqual(new Set(r.marked), new Set(['brd-entry','brd-customer','brd-permission','brd-data','brd-gates','brd-measures','brd-readiness','brd-allocation']));
+  const flags = r.ids.map(id => r.required.includes(id));
+  assert.ok(flags.filter((required, i) => i > 0 && required !== flags[i - 1]).length >= 3);
+  assert.deepEqual(r.required, r.marked);
   assert.equal(r.oneTextBox, true);
   assert.equal(r.noExtraControls, true);
   assert.equal(r.textVisible, true);
@@ -49,23 +54,21 @@ test('each clarification offers only Answer, Skip and a text box', () => {
   assert.match(r.submit, /Save and continue/);
 });
 
-test('blank answers fail validation; written answers and skips save with history', () => {
+test('blank required answers fail validation and optional blanks save as unresolved', () => {
   const r = browser(`(async () => {
     const A = AIAE; A.preview = false;
     const form = () => document.querySelector('[data-form="ctx-clarifications"]');
     form().requestSubmit();
-    const rejected = form().querySelectorAll('[data-error="1"]').length === 12 && A.ctx().sys.context.clarifications.every(q => q.status === 'pending');
+    const rejected = form().querySelectorAll('[data-error="1"]').length === 8 && A.ctx().sys.context.clarifications.every(q => q.status === 'pending');
     const previousScope = JSON.stringify({channels:A.ctx().sys.channels,journeys:A.ctx().sys.journeys,handoff:A.ctx().sys.handoff});
     const rows = [...form().querySelectorAll('[data-clarification]')];
-    rows.forEach((row, i) => { const t = row.querySelector('textarea'); t.value = i === 2 ? 'Renewal | request for more cover' : 'Written answer ' + (i + 1); t.dispatchEvent(new Event('input', { bubbles: true })); });
-    rows[0].querySelector('input[value="skip"]').click();
-    const skipHidesText = getComputedStyle(rows[0].querySelector('.p-context-clarification__answer')).display === 'none';
+    rows.forEach(row => { const t = row.querySelector('textarea'), id = row.dataset.clarification; t.value = id === 'brd-permission' ? 'Renewal | request for more cover' : id === 'brd-data' ? 'Not sure' : t.required ? 'Written answer for ' + id : ''; t.dispatchEvent(new Event('input', { bubbles: true })); });
     const dirty = form().querySelector('[data-clarification-save-status]').textContent;
     A.rerender();
-    const draftKept = form().querySelector('[data-clarification] textarea').value === 'Written answer 1';
+    const draftKept = form().querySelector('[data-clarification="brd-entry"] textarea').value === 'Written answer for brd-entry';
     const progress = form().querySelector('[data-clarification-progress]').textContent;
     form().requestSubmit(); await new Promise(r => setTimeout(r, 200)); A.jobs.stopTimers();
-    const c = A.ctx().sys.context, skipped = c.clarifications[0], q = c.clarifications[2];
+    const c = A.ctx().sys.context, skipped = c.clarifications[8], q = c.clarifications[2];
     const records = c.clarifications.every(q => !!q.answeredBy && !!q.at);
     const exactText = q.answer === 'Renewal | request for more cover' && q.answerLabel === 'Renewal | request for more cover';
     const scopePreserved = previousScope === JSON.stringify({channels:A.ctx().sys.channels,journeys:A.ctx().sys.journeys,handoff:A.ctx().sys.handoff});
@@ -75,14 +78,15 @@ test('blank answers fail validation; written answers and skips save with history
     const chat = A.chat.history(A.ctx()).some(m => m.text.includes('Renewal | request for more cover'));
     const understanding = A.ctx().view === 'analysis';
     A.nav.setView('conversation'); await new Promise(r => setTimeout(r, 100));
-    return { rejected, skipHidesText, dirty, draftKept, progress, records, exactText, scopePreserved, answerIncluded, version, chat, understanding,
-      skipped: skipped.status === 'skipped' && skipped.skippedByChoice && skipped.answer === null,
+    const reviewIds = [...document.querySelectorAll('[data-clarification]')].map(row => row.dataset.clarification);
+    return { rejected, stableOrder: JSON.stringify(reviewIds) === JSON.stringify(rows.map(row => row.dataset.clarification)), unknown: !A.contextKit.hasClearAnswer(c.clarifications[3]), dirty, draftKept, progress, records, exactText, scopePreserved, answerIncluded, version, chat, understanding,
+      skipped: skipped.status === 'skipped' && !skipped.skippedByChoice && skipped.answer === null,
       saved: document.querySelector('[data-clarification-save-status]').textContent,
       review: [...document.querySelectorAll('[data-form="ctx-clarification-review"] [data-clarification] > fieldset')].every(el => el.disabled) };
   })()`, initial, 9344);
-  for (const key of ['rejected', 'skipHidesText', 'draftKept', 'records', 'exactText', 'scopePreserved', 'answerIncluded', 'chat', 'understanding', 'skipped', 'review']) assert.equal(r[key], true, key);
+  for (const key of ['rejected', 'stableOrder', 'unknown', 'draftKept', 'records', 'exactText', 'scopePreserved', 'answerIncluded', 'chat', 'understanding', 'skipped', 'review']) assert.equal(r[key], true, key);
   assert.equal(r.dirty, 'Unsaved changes');
-  assert.equal(r.progress, '12 of 12 responses');
+  assert.equal(r.progress, '8 of 12 responses');
   assert.equal(r.version, 1);
   assert.equal(r.saved, 'Saved');
 });
@@ -98,7 +102,6 @@ test('saved answers can be edited or cancelled without losing older revisions', 
     document.querySelector('[data-action="ctx-cancel-clarification-edit"]').click();
     const cancelled = document.querySelector('[data-clarification] textarea').value === before;
     document.querySelector('[data-action="ctx-edit-clarifications"]').click();
-    document.querySelector('[data-clarification] input[value="answer"]').click();
     t = document.querySelector('[data-clarification] textarea');
     t.value = 'Use the approved business brief'; t.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('[data-form="ctx-clarifications"]').requestSubmit();

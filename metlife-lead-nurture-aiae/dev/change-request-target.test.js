@@ -44,7 +44,7 @@ for (const width of [1440, 390]) test(`linked request target stays beside the co
     result.recorded=request.document.title===item.id+' · '+item.title&&request.document.targetId===item.id&&request.document.version===version&&request.document.stage==='requirements'&&request.by===A.ctx().user.id&&!!request.at;
     result.shown=!!recorded&&recorded.getAttribute('href')===request.document.href&&recorded.textContent.includes(item.title)&&recorded.textContent.includes('Version '+version);
     result.persisted=JSON.parse(localStorage.getItem(A.store.key)).systems[s.id].threads.requirements.some(m=>m.id===request.id&&m.document.targetId==='REQ-02');
-    A.shell.openAsk(true);result.normalMode=!A.shell.isRequestChanges()&&!document.querySelector('.s-ask__document')&&document.querySelector('#s-ask-input').value==='';
+    A.shell.openAsk(true);result.normalMode=!A.shell.isRequestChanges()&&!!document.querySelector('.s-ask__document [data-action=shell-remove-ask-item]')&&document.querySelector('#s-ask-input').value==='';
     // Leave the resulting request visible for screenshot inspection.
     open('REQ-02');await new Promise(r=>setTimeout(r,100));return result;
   })()`, width === 1440 ? 9563 : 9564, width);
@@ -71,4 +71,28 @@ test('document links survive reload and remain attached to requests in conversat
   })()`, 9565, 1440, [context, page, 'requirements.html?sys=jp-newsletter&view=review&restore=1&coach=0']);
   assert.equal(rows[0].approved, true);assert.equal(rows[1].saved, true);
   for (const [key, value] of Object.entries(rows[2])) assert.equal(value, true, key);
+});
+
+for(const width of [1440,390])test('Conversation item can be removed without closing the drawer ('+width+'px)',()=>{
+  const [r]=browser(`(async()=>{
+    const A=AIAE;A.preview=false;const s=A.ctx().sys;
+    const click=selector=>{const el=document.querySelector(selector);if(!el)throw Error('Missing '+selector+' on '+location.pathname+' / '+A.ctx().view);el.click();};
+    s.syntheticData={versions:[],currentId:2};
+    click('[data-action=shell-toggle-ask]');
+    const card=document.querySelector('.s-ask__foot .s-ask__document');
+    const label=card.textContent,remove=card.querySelector('button');
+    const input=document.querySelector('#s-ask-input');input.value='Which records need review?';input.dispatchEvent(new Event('input',{bubbles:true}));
+    remove.click();A.rerender();
+    const stayedOpen=A.shell.isAskOpen()&&!document.querySelector('.s-ask__document')&&document.querySelector('#s-ask-input').value===input.value;
+    document.querySelector('[data-form=shell-ask-send]').requestSubmit();
+    const unlinked=!s.threads.synthetic.at(-1).document;
+    A.shell.openAsk(false);A.shell.openAsk(true);
+    A.shell.askSend(A.ctx(),'synthetic','What comes next?');
+    const linked=s.threads.synthetic.at(-1).document;
+    A.shell.openAsk(false);A.runAction('sd-request-changes');
+    const requestLink=!!document.querySelector('a.s-ask__document[href]')&&!document.querySelector('[data-action=shell-remove-ask-item]');
+    return {label,stayedOpen,unlinked,linked:linked?.version===2&&linked?.stage==='synthetic',requestLink};
+  })()`,width===1440?9596:9597,width,['synthetic-data.html?sys=jp-newsletter&view=data&at=synthetic.review&u=1&coach=0']);
+  assert.match(r.label,/Synthetic Test Data/);assert.match(r.label,/Version 2/);
+  for(const k of ['stayedOpen','unlinked','linked','requestLink'])assert.equal(r[k],true,k);
 });

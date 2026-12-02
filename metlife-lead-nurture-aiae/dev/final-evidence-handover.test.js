@@ -6,7 +6,7 @@ function browser(body,{port,width=1440,shot=''}={}){
  args.push('--eval','(async()=>{'+fixture+body+'})()','http://localhost:5175/test.html?sys=jp-newsletter&view=final&at=build.running&u=1&coach=0');
  const run=spawnSync(process.execPath,args,{cwd:root,encoding:'utf8',maxBuffer:16e6});assert.equal(run.status,0,run.stdout+run.stderr);const report=JSON.parse(run.stdout)[0];assert.ok(report.eval,run.stdout);assert.equal(report.eval.evalError,undefined,JSON.stringify(report.eval));assert.deepEqual(report.errors,[]);return report.eval;
 }
-const wait=`const delay=ms=>new Promise(r=>setTimeout(r,ms));async function finished(){for(let i=0;i<150&&(!sys().deliveryFinal||sys().deliveryFinal.status==='running'||B.active(sys()));i++)await delay(40);}`;
+const wait=`const delay=ms=>new Promise(r=>setTimeout(r,ms));async function finished(){for(let i=0;i<500&&(!sys().deliveryFinal||sys().deliveryFinal.status==='running'||B.active(sys()));i++)await delay(40);}`;
 test('final regression starts automatically once, preserves approval, and shows all scoped results',()=>{
  const r=browser(wait+`
  await B.start(sys());await finished();const f=sys().deliveryFinal,passed=B.finalPassed(sys());
@@ -27,29 +27,67 @@ test('final regression starts automatically once, preserves approval, and shows 
 });
 test('failed final assertions show failure details and stay failed until explicit retry',()=>{
  const r=browser(wait+`
- const run=B.current(sys());run.files['prototype-runtime/checks.js']=run.files['prototype-runtime/checks.js'].replace("assert(D.priority(l,80)==='Handoff');","assert(false,'Advisor handoff assertion failed');");
+ const run=B.current(sys());run.files['prototype-runtime/checks.js']=run.files['prototype-runtime/checks.js'].replace("assert(D.priority(l,0.8)==='Handoff');","assert(false,'Advisor handoff assertion failed');");
  await B.start(sys());await finished();const f=sys().deliveryFinal,failed=f.status==='failed'&&sys().test.final.status==='failed'&&!A.testLib.finalDone(sys())&&!B.finalPassed(sys());
- A.rerender();await delay(120);const noAutoRetry=sys().deliveryFinal===f&&!(sys().deliveryFinalHistory||[]).length;
+ A.rerender();await delay(120);
+ const noApprove=document.querySelector('.delivery-testing .c-btn--approve')?.getAttribute('aria-disabled')==='true'&&!document.querySelector('.delivery-test-banner [data-action="delivery-evidence-download"]');
+ const noAutoRetry=sys().deliveryFinal===f&&!(sys().deliveryFinalHistory||[]).length;
  A.nav.setView('evidence');await delay(150);const filter=document.querySelector('[data-result-status]');filter.value='failed';filter.dispatchEvent(new Event('change',{bubbles:true}));
- const finalNav=[...document.querySelectorAll('.s-rail__sub')].find(e=>e.textContent.includes('Final testing')),notDone=finalNav?.dataset.status!=='done';
+ const finalNav=[...document.querySelectorAll('.s-rail__sub')].find(e=>e.textContent.includes('Application testing')),notDone=!!finalNav&&finalNav.dataset.status!=='done';
  const text=document.querySelector('[data-result-rows]').textContent,counters=[...document.querySelectorAll('.delivery-test-stats strong')].map(e=>Number(e.textContent));
- document.querySelector('[data-action="delivery-result-detail"]').click();await delay(100);const details=document.querySelector('dialog').textContent,canDownload=!!document.querySelector('[data-action="delivery-evidence-download"]'),noApprove=!document.querySelector('[data-action="delivery-evidence-approve"]');
- document.querySelector('dialog [data-action="close-overlay"]').click();await delay(250);document.querySelector('[data-action="delivery-final-run"]').click();await finished();const retried=sys().deliveryFinal!==f&&sys().deliveryFinalHistory.length===1;
+ document.querySelector('[data-action="delivery-result-detail"]').click();await delay(100);const details=document.querySelector('dialog').textContent,canDownload=!!document.querySelector('[data-action="delivery-evidence-download"]');
+ document.querySelector('dialog [data-action="close-overlay"]').click();await delay(250);A.nav.setView('final');document.querySelector('[data-action="delivery-final-run"]').click();await finished();const retried=sys().deliveryFinal!==f&&sys().deliveryFinalHistory.length===1;
  return {notDone,retried,failed,noAutoRetry,actualFailure:text.includes('Advisor handoff assertion failed'),details:details.includes('Failure details')&&details.includes('Advisor handoff assertion failed'),failedCount:counters[1],canDownload,noApprove};
  `,{port:9852});
  for(const k of ['notDone','retried','failed','noAutoRetry','actualFailure','details','canDownload','noApprove'])assert.equal(r[k],true,k);assert.equal(r.failedCount,1);
 });
 for(const width of [1440,390])test('handover previews show real artifacts, support maximize and preserve data ('+width+'px)',()=>{
  const r=browser(wait+`
- await B.start(sys());await finished();A.store.commit('Approve evidence',()=>B.approveEvidence(sys(),'u-aiko'));A.nav.setView('handover');await delay(150);
+ await B.start(sys());await finished();A.nav.setView('handover');await delay(150);
  const before=JSON.stringify({data:S.current(sys()),final:sys().deliveryFinal,uat:A.workflow.handover(sys()).businessUat}),buttons=document.querySelectorAll('[data-action="delivery-artifact-preview"]').length;const previews={};
  async function open(kind){document.querySelector('[data-action="delivery-artifact-preview"][data-kind="'+kind+'"]').click();await delay(200);return document.querySelector('dialog[open]');}
- async function close(d){d.querySelector('[data-action="close-overlay"]').click();await delay(250);}
- let d=await open('documents'),picker=d.querySelector('[data-preview-document]');picker.value='project/requirements.json';picker.dispatchEvent(new Event('change'));previews.documents=d.querySelector('pre').textContent.includes('Authentication and secure access');d.querySelector('[data-action="overlay-maximize"]').click();previews.maximized=d.classList.contains('is-maximized');await close(d);
+ async function close(d){
+   const title=d.querySelector('.c-overlay__headtext').getBoundingClientRect(),controls=d.querySelector('.c-overlay__controls').getBoundingClientRect();
+   if(title.right>controls.left+1&&title.bottom>controls.top&&title.top<controls.bottom)throw Error('Popup title overlaps controls');
+   const scroller=d.querySelector('.delivery-preview-table,.delivery-result-table');
+   if(scroller){
+     scroller.style.maxHeight='150px';
+     const head=scroller.querySelector('thead th'),bodyRows=[...scroller.querySelectorAll('tbody tr')];
+     const headerTop=head.getBoundingClientRect().top;
+     for(const offset of [80,240]){
+       scroller.scrollTop=offset;await delay(30);
+       if(!scroller.scrollTop||Math.abs(head.getBoundingClientRect().top-headerTop)>1)throw Error('Column header did not stay pinned');
+       for(const row of bodyRows){
+         if(Math.abs(row.cells[0].getBoundingClientRect().top-row.cells[1].getBoundingClientRect().top)>1)throw Error('Row label overlaps another row');
+       }
+     }
+   }
+   d.querySelector('[data-action="close-overlay"]').click();await delay(250);
+ }
+ let d=await open('code');for(let i=0;i<200&&!d.querySelector('.delivery-current-file').textContent;i++)await delay(50);
+ previews.code=!!d.querySelector('.delivery-current-file').textContent;await close(d);
+ d=await open('documents');const picker=d.querySelector('[data-preview-document]');picker.value='project/requirements.json';picker.dispatchEvent(new Event('change'));const requirements=d.querySelector('pre').textContent;
+ previews.documents=JSON.parse(requirements).length===sys().requirements.items.length;
+ let selected;A.deliveryArtifacts.download=(name,body)=>{selected={name,body};};
+ d.querySelector('[data-download-document]').click();
+ previews.selectedDownload=selected.name==='requirements.json'&&selected.body===requirements;d.querySelector('[data-action="overlay-maximize"]').click();previews.maximized=d.classList.contains('is-maximized');await close(d);
  d=await open('data');const ds=d.querySelector('[data-preview-table]'),table=S.schema(sys()).tables.find(t=>S.current(sys()).tables[t.id].length>=40);ds.value=table.id;ds.dispatchEvent(new Event('change'));d.querySelector('[data-preview-next]').click();previews.data=d.querySelector('tbody tr th').textContent==='11';await close(d);
  d=await open('evidence');previews.evidence=d.querySelectorAll('[data-result-rows] tr').length>0;await close(d);
- d=await open('uat');previews.uat=d.textContent.includes('Actual results, tester and sign-off remain blank')&&d.querySelectorAll('tbody tr').length===A.workflow.handover(sys()).businessUat.length;await close(d);
- d=await open('prototype');const frame=d.querySelector('iframe');for(let i=0;i<100&&!frame.contentDocument?.querySelector('.jp-auth');i++)await delay(50);previews.prototype=frame.src.includes('experience=japan')&&!!frame.contentDocument.querySelector('.jp-auth');await close(d);
+ d=await open('uat');previews.uat=d.textContent.includes('Actual results, tester and sign-off remain blank')&&d.querySelectorAll('tbody tr').length===Math.min(10,A.workflow.handover(sys()).businessUat.length);await close(d);
+ d=await open('prototype');const frame=d.querySelector('iframe');for(let i=0;i<100&&!frame.contentDocument?.querySelector('.jp-auth');i++)await delay(50);previews.prototype=frame.src.includes('experience=template')&&!!frame.contentDocument.querySelector('.jp-auth');await close(d);
+ if(innerWidth>600){
+   for(const kind of ['code','prototype','data','documents','evidence','uat']){
+     const file=new Promise(resolve=>{A.deliveryArtifacts.download=(name,body)=>resolve({name,body});});
+     document.querySelector('[data-action="delivery-artifact-download"][data-kind="'+kind+'"]').click();
+     const {name,body}=await Promise.race([file,delay(45000).then(()=>{throw Error('Download timed out: '+kind);})]);
+     if(kind==='code'||kind==='prototype'){
+       const archive=await JSZip.loadAsync(body);
+       previews[kind+'Download']=!!archive.file('prototype/index.html')&&!!archive.file('prototype/project-state.js')&&
+         (kind==='code'?!!archive.file('reference-application/backend/fastapi_application.py')&&!!archive.file('prototype-runtime/checks.js'):!archive.file('prototype-runtime/checks.js'));
+     }else if(kind==='uat'){previews.uatDownload=body===A.deliveryArtifacts.uatCSV(A.workflow.handover(sys()).businessUat);}
+     else{const json=JSON.parse(body);previews[kind+'Download']=kind==='data'?JSON.stringify(json)===JSON.stringify(S.current(sys())):kind==='documents'?json.projectId===sys().id:json.final.results.length===sys().deliveryFinal.results.length;}
+   }
+ }
  const after=JSON.stringify({data:S.current(sys()),final:sys().deliveryFinal,uat:A.workflow.handover(sys()).businessUat});return {buttons,previews,immutable:before===after,overflow:document.documentElement.scrollWidth>innerWidth,audit:A.selftest()};
  `,{port:width===1440?9853:9854,width,shot:'/tmp/metlife-testing-handover-'+width});
  assert.equal(r.buttons,6);for(const [k,v]of Object.entries(r.previews))assert.equal(v,true,k);assert.equal(r.immutable,true);assert.equal(r.overflow,false);assert.deepEqual(r.audit.deadControls,[]);

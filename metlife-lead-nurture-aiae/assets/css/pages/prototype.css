@@ -346,33 +346,10 @@
     color: var(--n-600);
     margin-left: 6px;
   }
-  body[data-page="prototype"] .pp-tabs {
-    display: flex;
-    gap: 4px;
-    margin-left: 20px;
-  }
-  body[data-page="prototype"] .pp-tab {
-    display: inline-flex;
-    align-items: center;
-    height: 32px;
-    padding: 0 12px;
-    border-radius: var(--r-sm);
-    border: 0;
-    background: transparent;
-    font-size: var(--fs-13);
-    font-weight: var(--fw-medium);
-    color: var(--n-600);
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-  body[data-page="prototype"] .pp-tab:hover {
-    background: var(--n-100);
-    color: var(--n-900);
-  }
-  body[data-page="prototype"] .pp-tab.is-active {
-    background: var(--blue-50);
-    color: var(--blue-700);
-    font-weight: var(--fw-semibold);
+  body[data-page="prototype"] .pp-tabs { margin-left: 20px; }
+  @media (max-width: 860px) {
+    body[data-page="prototype"] .pp-top--advisor { flex-wrap: wrap; padding: 12px 12px 0; }
+    body[data-page="prototype"] .pp-tabs { order: 1; flex-basis: 100%; margin-left: 0; }
   }
   body[data-page="prototype"] .pp-user {
     margin-left: auto;
