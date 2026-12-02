@@ -421,6 +421,12 @@
         <ol class="s-rail__list">${rows}</ol>
       </nav>
 
+      <nav class="s-nav__section s-improvements-nav" aria-label="Improvements">
+        <h2 class="s-nav__heading">Improvements</h2>
+        <ul class="s-nav__list">${navItem({href:href('improvements',{sys:sys.id,view:'technical',tour:null,tourId:null,demo:null}), icon:'sparkles',
+          label:'Logs & recommendations',active:ctx.pageKey==='improvements'})}</ul>
+      </nav>
+
       <div class="s-sidebar__foot">
         <ul class="s-nav__list">
           ${navItem({ href: nav().systemHref(sys, { view: 'settings' }), icon: 'settings', label: 'Settings', active: onSettings })}
@@ -685,6 +691,7 @@
       ${setup.length ? h`<p class="s-exsec__label">Lead management setup</p><ul class="s-exlist">${setup}</ul>` : ''}`;
     /* Created by AIAE */
     var arts = arr(sys.artifacts).filter(function (a) {
+      if (a.kind === 'improvement-report') return true;
       var plan = ARTIFACT_PLAN.find(function (p) { return p.kind === a.kind; });
       var stage = AIAE.stage(a.stage || (plan && plan.stage));
       return stage ? AIAE.tour.allows(stage.page, {}, ctx) : AIAE.tour.audience(ctx) === 'full';
@@ -794,7 +801,7 @@
     var title = (S.askOpts && S.askOpts.title) || (S.askOpts && S.askOpts.mode === 'request-changes' ? 'Request changes' : 'Conversation');
     var greeting = (S.askOpts && S.askOpts.initialMessage) || (chat.greeting ? chat.greeting(ctx, stage) : 'Ask me about this stage.');
     var chips = S.askOpts && Array.isArray(S.askOpts.chips) ? S.askOpts.chips : arr(reg.chips).slice(0, 4);
-    var placeholder = (S.askOpts && S.askOpts.placeholder) || (prov && prov.placeholder && prov.placeholder(ctx)) || ('Ask about ' + about.toLowerCase() + '…');
+    var placeholder = (S.askOpts && S.askOpts.placeholder) || (prov && prov.placeholder && prov.placeholder(ctx)) || ('What needs review in ' + about.toLowerCase() + '?');
     var thread = '';
     var greetMsg = { id: 's-greet', role: 'assistant', text: greeting, chips: chips };
     var banner = '';
@@ -1318,7 +1325,7 @@
     if (!anchor) return;
     var ws = AIAE.workspace(ctx.session.workspaceId) || {};
     var content = h`<div class="s-searchpop">
-      <div class="s-searchpop__field">${icon('search', { size: 16 })}<label class="sr-only" for="s-search-input">Search ${ws.name || 'this workspace'}</label><input id="s-search-input" class="s-searchpop__input" type="search" autocomplete="off" spellcheck="false" placeholder="Search ${ws.name || 'this workspace'}"><kbd>Esc</kbd></div>
+      <div class="s-searchpop__field">${icon('search', { size: 16 })}<label class="sr-only" for="s-search-input">Search ${ws.name || 'this workspace'}</label><input id="s-search-input" class="s-searchpop__input" type="search" autocomplete="off" spellcheck="false" placeholder="e.g. advisor handoff"><kbd>Esc</kbd></div>
       <div class="s-searchpop__results" aria-live="polite">${searchResults(ctx, '')}</div>
       <p class="s-searchpop__foot">Search is limited to the selected workspace.</p>
     </div>`;
@@ -1373,7 +1380,7 @@
     var groups = [];
     items.forEach(function (g) { if (groups.indexOf(g.group || 'Other') === -1) groups.push(g.group || 'Other'); });
     var body = h`<div class="s-gloss">
-      <div class="s-gloss__search">${icon('search', { size: 16 })}<label class="sr-only" for="s-gloss-q">Filter the glossary</label><input id="s-gloss-q" type="search" class="s-gloss__input" placeholder="Filter terms" autocomplete="off"></div>
+      <div class="s-gloss__search">${icon('search', { size: 16 })}<label class="sr-only" for="s-gloss-q">Filter the glossary</label><input id="s-gloss-q" type="search" class="s-gloss__input" placeholder="e.g. consent" autocomplete="off"></div>
       ${groups.map(function (gr) {
         return h`<section class="s-gloss__group" data-group><h3 class="s-gloss__h">${gr}</h3><dl class="s-gloss__list">${items.filter(function (g) { return (g.group || 'Other') === gr; }).map(function (g) {
           return h`<div class="s-gloss__item" data-term="${(g.term + ' ' + g.plain).toLowerCase()}"><dt>${g.term}</dt><dd>${g.plain}</dd></div>`;
@@ -1543,6 +1550,10 @@
     var sys = (ctx && ctx.sys) || (AIAE.ctx && AIAE.ctx().sys);
     var artId = el.getAttribute('data-id');
     var artKind = el.getAttribute('data-kind');
+    if (artKind === 'improvement-report') {
+      ctx.nav.go('improvements', {sys:sys.id,view:'recommendations',report:artId,tour:null,tourId:null,demo:null});
+      return;
+    }
     var artTitle = el.getAttribute('data-title');
     var stage = el.getAttribute('data-stage') || 'context';
     var art = sys && sys.artifacts ? sys.artifacts.filter(function (a) { return a.id === artId || a.kind === artKind || a.title === artTitle; })[0] : null;

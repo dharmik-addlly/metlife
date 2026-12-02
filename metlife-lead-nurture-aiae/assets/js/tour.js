@@ -104,7 +104,7 @@
   }
   tour.allows = function (page, p, c) {
     c = c || ctx(); p = p || {};
-    if (tour.audience(c) === 'full' || page === 'index' || page === 'systems') return true;
+    if (tour.audience(c) === 'full' || page === 'index' || page === 'systems' || page === 'improvements' || page === 'prototype') return true;
     return audienceSteps(c).some(function (s) { return screenMatches(s, page, p); });
   };
   tour.allowsHref = function (href, c) {
@@ -149,12 +149,6 @@
     }
     document.querySelectorAll('a[href]').forEach(function (el) {
       if (!tour.allowsHref(el.href, c)) hide(el);
-    });
-    document.querySelectorAll('[data-action="jp-go"], [data-action="pp-go"], [data-action="la-go"]').forEach(function (el) {
-      if (!tour.allows('prototype', el.dataset.action === 'jp-go' ? {jpScreen:el.dataset.screen} : {screen:el.dataset.screen}, c)) hide(el);
-    });
-    document.querySelectorAll('[data-action="jp-pick"] option, [data-action="proto-switch-screen"] option').forEach(function (el) {
-      if (!tour.allows('prototype', el.parentElement.dataset.action === 'jp-pick' ? {jpScreen:el.value} : {screen:el.value}, c)) el.remove();
     });
   };
   /* The tour stays in the project the viewer chose: the project on screen, else the one carried in the tour link (pages such as the
@@ -702,11 +696,14 @@
       Object.assign(t, { active:false, open:false, index:0, stepId:null, track:'full' });
     }
     if(AIAE.tourTracks.some(function(item){return item.key===p.track;}))t.track=p.track;
-    var arrived = false;
+    var arrived = false, legacyPreview = false;
     if (hasTourPosition) {
       var i = p.tourId ? indexForId(p.tourId) : -1;
       if (i === -1) i = parseInt(p.tour, 10);
-      if (!isNaN(i) && steps()[i] && !routeMatches(steps()[i], c)) {
+      if (steps()[i] && steps()[i].page === 'prototype') {
+        legacyPreview = true;
+        i = indexForId(t.track === 'technical' ? 'T52BI' : 'T40I');
+      } else if (!isNaN(i) && steps()[i] && !routeMatches(steps()[i], c)) {
         var candidates = steps().map(function (s, n) { return routeMatches(s, c) ? n : -1; }).filter(function (n) { return n !== -1; });
         if (candidates.length) i = candidates.sort(function (a, b) { return Math.abs(a - i) - Math.abs(b - i); })[0];
       }
@@ -721,7 +718,7 @@
       t.stepId = steps()[t.index].id;
     }
     // Old long-tour bookmarks resume at a current stop, with matching page and progress parameters.
-    if (t.active && p.tourId && p.tourId !== t.stepId) {
+    if (t.active && (legacyPreview || p.tourId && p.tourId !== t.stepId)) {
       save();
       var resumedStep = steps()[t.index];
       var resumedParams = Object.assign({}, stepParams(resumedStep, c), { tour:t.index, tourId:t.stepId, track:t.track, demo:'1', preview:'1', freeze:'1' });

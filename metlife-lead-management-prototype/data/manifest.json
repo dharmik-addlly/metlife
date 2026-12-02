@@ -1,0 +1,116 @@
+{
+  "version": "japan-lead-management-2026-12-01-v1",
+  "asOf": "2026-12-01T10:00:00+09:00",
+  "sources": [
+    {
+      "file": "TYecQuoteMst.xlsx",
+      "sheet": "sheet1",
+      "rows": 3600,
+      "columns": [
+        "id",
+        "QUOTE_NO",
+        "MAIL_ID",
+        "POWN_KLNM",
+        "POWN_KFNM",
+        "POWN_SEX",
+        "POWN_DOB",
+        "ANS3",
+        "ANS4",
+        "ANS5",
+        "OPT_IN",
+        "COMMIT_TIME",
+        "BANNER_CODE",
+        "PRODUCT_CODE",
+        "PLAN_CODE",
+        "MOBILE_SITE",
+        "ACCEPT_MAIL_ERROR",
+        "SESSION_ID"
+      ],
+      "sha256": "9e63707ce43edb0f146eb398792015e34eb8485c9b16a4e7f49b8414d08256db"
+    },
+    {
+      "file": "TConsultReq.xlsx",
+      "sheet": "sheet1",
+      "rows": 600,
+      "columns": [
+        "id",
+        "REQUEST_ID",
+        "DOB",
+        "GENDER",
+        "EMAIL_ADDRESS",
+        "PHONE_NUMBER",
+        "PREFECTURE",
+        "ZIP_CODE",
+        "MEMO",
+        "CAMPAIGN_CODE",
+        "CONTRACT_STATUS",
+        "FACE_TO_FACE",
+        "LAST_NAME_KANJI",
+        "FIRST_NAME_KANJI"
+      ],
+      "sha256": "e14deef6d56a2483e7c87ad9293c49b39cbb440420330979e6356a5f343aaf44"
+    },
+    {
+      "file": "TSeminarConsultReq.xlsx",
+      "sheet": "sheet1",
+      "rows": 210,
+      "columns": [
+        "id",
+        "EMAIL",
+        "USER_LAST_NAME_KANJI",
+        "USER_FIRST_NAME_KANJI",
+        "MEMO"
+      ],
+      "sha256": "b40108c563a87a4cfe1fd47f9e0ee97e82e6b6f44c95951e49508df969e0ebe9"
+    },
+    {
+      "file": "AdobeAnalytics.xlsx",
+      "sheet": "sheet1",
+      "rows": 30100,
+      "columns": [
+        "id",
+        "lead_id",
+        "event_type",
+        "event_timestamp",
+        "click_url",
+        "campaign_id",
+        "cta_branch",
+        "LAST_EVENT_DATE",
+        "bounce_flag"
+      ],
+      "sha256": "6996fdca4f65222e87b161b67cbf7f78f2cc9025a9ae40c76b5a5a8bf76db705"
+    }
+  ],
+  "counts": {
+    "sourceLeads": 4410,
+    "generatedLeads": 26,
+    "leads": 4436,
+    "analytics": 30100,
+    "analyticsLinkage": {
+      "unmatched": 29016,
+      "matched": 1073,
+      "ambiguous": 11
+    },
+    "analyticsTypes": {
+      "click": 7446,
+      "bounce": 7485,
+      "open": 7575,
+      "send": 7594
+    },
+    "eventsBeforeIntake": 965,
+    "identityGroups": 662,
+    "applications": 7,
+    "journeys": 2
+  },
+  "assumptions": [
+    "Source timestamps without a zone are interpreted as JST; original values remain in sourceData/workbooks.",
+    "English testing uses display aliases and translated enquiry notes. Repeated memo sentences are shown once; original names and text remain in sourceData.",
+    "No source score exists. Source-derived scores remain null. Generated scenario scores are explicitly synthetic.",
+    "OPT_IN=1 is treated as source email marketing permission for the test dataset; no permission is copied across records.",
+    "FACE_TO_FACE and product/plan codes have no supplied dictionary. Codes are preserved without invented mappings.",
+    "Consultation and seminar rows have no intake timestamp or marketing opt-in. Import history uses the fixed dataset date; contact remains held.",
+    "Name/email collisions and duplicate business keys are review candidates, never automatic merges.",
+    "Analytics link only on an unambiguous exact QUOTE_NO. Unmatched and ambiguous events are retained without inferred links.",
+    "Generated scenarios are separate identities with .example.test addresses and source lineage; permission, scores, decisions and outcomes are fabricated test evidence."
+  ]
+}

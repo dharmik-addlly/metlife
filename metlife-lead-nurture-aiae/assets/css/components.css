@@ -886,6 +886,7 @@
   .c-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .c-label { font-size: var(--fs-13); line-height: var(--lh-13); font-weight: var(--fw-medium); color: var(--text); }
   .c-label__opt { font-weight: var(--fw-regular); color: var(--text-2); }
+  .c-label__required { color: var(--danger-700); font-weight: var(--fw-semibold); }
   .c-help { font-size: var(--fs-12); line-height: var(--lh-12); color: var(--text-2); }
   .c-field-error { display: flex; align-items: flex-start; gap: var(--sp-1); font-size: var(--fs-12); line-height: var(--lh-12); color: var(--danger-700); }
   .c-field-error .c-icon { width: 14px; height: 14px; margin-top: 1px; }

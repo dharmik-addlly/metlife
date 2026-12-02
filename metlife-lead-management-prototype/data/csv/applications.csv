@@ -1,0 +1,8 @@
+﻿id,lead,outcome,identity,underwriting,at,updatedAt,note,reference,provenance
+APP-1001,JP-1009,Sale,Complete,Approved,2026-11-26T10:00:00+09:00,2026-11-27T10:00:00+09:00,Generated application and outcome evidence for development/testing.,TEST-POL-JP-1009,generated-scenario
+APP-1002,JP-1016,Pending,Pending,Pending,2026-11-26T10:00:00+09:00,2026-11-27T10:00:00+09:00,Generated application and outcome evidence for development/testing.,,generated-scenario
+APP-1003,JP-1017,Pending,Pending,Pending,2026-11-26T10:00:00+09:00,2026-11-27T10:00:00+09:00,Generated application and outcome evidence for development/testing.,,generated-scenario
+APP-1004,JP-1018,Declined,Complete,Declined,2026-11-26T10:00:00+09:00,2026-11-27T10:00:00+09:00,Generated application and outcome evidence for development/testing.,TEST-OUT-JP-1018,generated-scenario
+APP-1005,JP-1019,Withdrawn,Complete,Pending,2026-11-26T10:00:00+09:00,2026-11-27T10:00:00+09:00,Generated application and outcome evidence for development/testing.,TEST-OUT-JP-1019,generated-scenario
+APP-1006,JP-1020,Not ready,Complete,Pending,2026-11-26T10:00:00+09:00,2026-11-27T10:00:00+09:00,Generated application and outcome evidence for development/testing.,TEST-OUT-JP-1020,generated-scenario
+APP-1007,JP-1021,Sale,Complete,Approved,2026-11-26T10:00:00+09:00,2026-11-27T10:00:00+09:00,Generated application and outcome evidence for development/testing.,TEST-POL-JP-1021,generated-scenario

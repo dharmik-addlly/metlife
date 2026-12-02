@@ -53,7 +53,7 @@
       : sim === 'not-provisioned' ? h`<p role="status">Demo entry is held in this sample access state.</p>`
       : h`<form class="p-index-login" data-form="p-index-login" data-tour="login-form">
           ${ui.input({ name: 'email', label: 'Email address', type: 'email', autocomplete: 'username', required: true, placeholder: 'you@example.com' })}
-          ${ui.input({ name: 'password', label: 'Password', type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Enter your password' })}
+          ${ui.input({ name: 'password', label: 'Password', type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Demo123!' })}
           <p class="c-field-error" id="p-index-login-error" role="alert" hidden></p>
           <button type="submit" class="c-btn c-btn--primary c-btn--lg c-btn--block"><span class="c-btn__label">Sign in</span>${ui.icon('arrow-right', { size: 16 })}</button>
         </form>

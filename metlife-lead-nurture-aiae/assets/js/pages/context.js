@@ -46,12 +46,12 @@
   function sourceDetailsEditor(ctx, src) {
     var ui = ctx.ui, people = clarificationPeople(ctx), pending = src.metadataPending || {}, draft = page.sourceDraft && page.sourceEditing === src.id ? page.sourceDraft : {};
     return h`<tr class="p-context-srcdetails__edit"><td colspan="5"><form data-form="ctx-source-save" class="p-context-detail-form"><input type="hidden" name="sourceId" value="${src.id}">
-      ${ui.input({ name: 'version', label: 'Recorded version', value: draft.version !== undefined ? draft.version : src.version || '', placeholder: 'Enter supplied version' })}
+      ${ui.input({ name: 'version', label: 'Recorded version', value: draft.version !== undefined ? draft.version : src.version || '', placeholder: 'v1.2' })}
       <label class="c-label" for="ctx-source-owner">Accountable owner</label><select class="c-select" id="ctx-source-owner" name="ownerId"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw((draft.ownerId !== undefined ? draft.ownerId : src.ownerId) === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>
-      ${ui.input({ name: 'permittedUse', label: 'Permitted use', value: draft.permittedUse !== undefined ? draft.permittedUse : src.permittedUse || '', placeholder: 'Enter recorded permitted use' })}
+      ${ui.input({ name: 'permittedUse', label: 'Permitted use', value: draft.permittedUse !== undefined ? draft.permittedUse : src.permittedUse || '', placeholder: 'Synthetic data for testing only' })}
       <p class="u-subtle">If details remain missing, record who will provide them and the next action.</p>
       <label class="c-label" for="ctx-source-pending-owner">Pending input owner</label><select class="c-select" id="ctx-source-pending-owner" name="pendingOwnerId"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw((draft.pendingOwnerId !== undefined ? draft.pendingOwnerId : pending.ownerId) === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>
-      ${ui.input({ name: 'pendingAction', label: 'Next action', value: draft.pendingAction !== undefined ? draft.pendingAction : pending.action || '', placeholder: 'How will the missing detail be confirmed?' })}
+      ${ui.input({ name: 'pendingAction', label: 'Next action', value: draft.pendingAction !== undefined ? draft.pendingAction : pending.action || '', placeholder: 'Ask the Data Owner to confirm the source fields.' })}
       ${page.sourceError ? h`<p class="p-context-detail-error" role="alert">${page.sourceError}</p>` : ''}<div class="u-row">${ui.button({ label: 'Save source details', variant: 'primary', size: 'sm', type: 'submit' })}${ui.button({ label: 'Cancel', variant: 'tertiary', size: 'sm', action: 'ctx-source-cancel' })}</div>
     </form></td></tr>`;
   }
@@ -306,6 +306,31 @@
       text: draft && draft[name + '-text'] !== undefined ? draft[name + '-text'] : text
     };
   }
+  var clarificationExamples = {
+    'brd-entry': 'Paid search, newsletter sign-up forms and seminar registrations.',
+    'brd-customer': 'Existing customers go to their assigned advisor; new prospects enter the consultation journey.',
+    'brd-permission': 'Email only with recorded consent; stop on opt-out; no more than two messages per week.',
+    'brd-data': 'Salesforce holds lead records; the policy system sends policy outcomes to Salesforce each day.',
+    'brd-gates': 'Lead routing is automated. Marketing and Compliance approve new customer messages.',
+    'brd-measures': 'First-contact time: working hours from lead creation to the first advisor contact.',
+    'brd-readiness': 'A lead requests a consultation, provides contact details and agrees to advisor contact.',
+    'brd-allocation': 'Assign by language and product; the sales team reassigns leads when an advisor is unavailable.',
+    'brd-follow-up': 'Send two reminders three days apart, then pause until the lead responds.',
+    'brd-duplicates': 'Match by email and phone number; Data Operations reviews conflicting details.',
+    'brd-outcome-reporting': 'Advisors record outcomes in Salesforce using the original enquiry ID.',
+    'brd-process-gaps': 'Sales Operations manually assigns enquiries each morning, delaying advisor follow-up.',
+    'clarify-readiness': 'The customer requests a consultation and confirms permission for an advisor to call.',
+    'clarify-followups': 'Send a reminder after three days; stop on reply, opt-out or advisor handoff.',
+    'clarify-customer-triggers': 'A renewal due in 30 days triggers a follow-up with the assigned advisor.',
+    'clarify-message-approval': 'The Marketing Owner and Compliance reviewer approve each new message template.',
+    'clarify-goal': 'Contact 90% of consultation requests within one working day.',
+    'clarify-consent-source': 'The CRM consent record is checked before each message is sent.'
+  };
+  function clarificationExample(q) {
+    var option=(q.options || []).filter(function (o) {return o.value!=='unknown' && o.value!=='later';})[0];
+    var example=clarificationExamples[q.id] || q.placeholder || (option && option.label);
+    return example ? 'e.g. ' + example : '';
+  }
   function clarificationField(ctx, q, index, readOnly) {
     var ui = ctx.ui, name = 'clarify-' + q.id, err = !readOnly && (q.additional?page.additionalErrors||{}:page.clarifyErrors)[q.id], response = clarificationResponse(q, readOnly);
     return h`<li class="p-context-clarification" data-clarification="${q.id}"${raw(err ? ' data-error="1"' : '')}>
@@ -317,7 +342,7 @@
         <div class="p-context-clarification__mode" role="radiogroup" aria-label="Response to question ${index + 1}">${['answer', 'skip'].map(function (mode) {
           return h`<label><input type="radio" name="${name}-mode" value="${mode}"${raw(response.mode === mode ? ' checked' : '')}><span>${mode === 'answer' ? 'Answer' : 'Skip'}</span></label>`;
         })}</div>
-        <div class="p-context-clarification__answer">${ui.textarea({ name: name + '-text', label: 'Your answer', value: response.text, rows: 3, maxlength: 8000, placeholder: 'Type your answer here…', help: q.hint })}</div>
+        <div class="p-context-clarification__answer">${ui.textarea({ name: name + '-text', label: 'Your answer', value: response.text, rows: 3, maxlength: 8000, placeholder: clarificationExample(q), help: q.hint })}</div>
         <p class="p-context-clarification__skip-note">Skipped · you can answer this later.</p>
         ${err ? h`<p class="p-context-clarification__error" role="alert">${ui.icon('alert-circle', { size: 14 })}${err}</p>` : ''}
         ${readOnly ? h`<p class="p-context-clarification__meta">Recorded by: ${q.answeredBy && AIAE.person(q.answeredBy) ? AIAE.person(q.answeredBy).name : 'Not recorded'}${q.at ? ' · ' + U.fmtDate(q.at, ctx.sys.market) : ''}</p>` : ''}
@@ -491,11 +516,11 @@
         return h`<li data-gap-id="${f.id}"><strong>${item.topic.title} · ${f.gap ? 'Gap' : 'Decision'}</strong><span>${f.text}</span><span>Source: ${src ? src.name : f.cite && f.cite.docId ? 'Document unavailable' : 'Assumption'}</span>
           <span>Impact: ${rec.impact || 'Not recorded'} · Priority: ${rec.priority || 'Not recorded'}</span><span>Owner: ${understandingOwner(rec.ownerId)} · Treatment: ${rec.treatment || 'Not recorded'} · Next action: ${rec.action || 'Not recorded'}</span>
           ${ui.button({ label: 'Edit pending input', variant: 'tertiary', size: 'sm', action: 'ctx-gap-edit', data: { gap: f.id } })}
-          ${page.gapEditing === f.id ? h`<form class="p-context-detail-form" data-form="ctx-gap-save"><input type="hidden" name="gapId" value="${f.id}">${ui.input({ name: 'impact', label: 'Impact', value: rec.impact || '', placeholder: 'What work is affected?' })}
+          ${page.gapEditing === f.id ? h`<form class="p-context-detail-form" data-form="ctx-gap-save"><input type="hidden" name="gapId" value="${f.id}">${ui.input({ name: 'impact', label: 'Impact', value: rec.impact || '', placeholder: 'Advisor assignment cannot proceed without a confirmed routing rule.' })}
             <label class="c-label" for="ctx-gap-priority">Priority</label><select class="c-select" id="ctx-gap-priority" name="priority"><option value="">Not recorded</option>${['High', 'Medium', 'Low'].map(function (v) { return h`<option value="${v}"${raw(rec.priority === v ? ' selected' : '')}>${v}</option>`; })}</select>
             <label class="c-label" for="ctx-gap-owner">Accountable person</label><select class="c-select" id="ctx-gap-owner" name="ownerId"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw(rec.ownerId === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>
             <label class="c-label" for="ctx-gap-treatment">Treatment</label><select class="c-select" id="ctx-gap-treatment" name="treatment"><option value="">Not recorded</option>${['Follow up', 'Hold'].map(function (v) { return h`<option value="${v}"${raw(rec.treatment === v ? ' selected' : '')}>${v}</option>`; })}</select>
-            ${ui.input({ name: 'action', label: 'Next action', value: rec.action || '', placeholder: 'How will this be resolved?' })}${page.gapError ? h`<p class="p-context-detail-error" role="alert">${page.gapError}</p>` : ''}<div class="u-row">${ui.button({ label: 'Save pending input', variant: 'primary', size: 'sm', type: 'submit' })}${ui.button({ label: 'Cancel', variant: 'tertiary', size: 'sm', action: 'ctx-gap-cancel' })}</div></form>` : ''}
+            ${ui.input({ name: 'action', label: 'Next action', value: rec.action || '', placeholder: 'Confirm the routing rule with the Sales Operations team.' })}${page.gapError ? h`<p class="p-context-detail-error" role="alert">${page.gapError}</p>` : ''}<div class="u-row">${ui.button({ label: 'Save pending input', variant: 'primary', size: 'sm', type: 'submit' })}${ui.button({ label: 'Cancel', variant: 'tertiary', size: 'sm', action: 'ctx-gap-cancel' })}</div></form>` : ''}
         </li>`;
       })}</ul>` : h`<p>No topic gaps or decisions are currently listed.</p>`}</div>
     </section>`;
@@ -618,7 +643,7 @@
   function packageEditor(ctx, version) {
     var ui = ctx.ui, draft = page.packageDraft, people = clarificationPeople(ctx), eligible = (ctxSlice(ctx).sources || []).filter(function (s) { return !sourceHeld(s); });
     return h`<form class="p-context-package-editor" data-form="ctx-pkg-preview" data-tour="package-editor"><h3>Create draft from Version ${version.number || 'previous'}</h3><p>Changes are previewed before a new package version is saved. The selected version remains unchanged.</p><input type="hidden" name="projectId" value="${ctx.sys.id}"><input type="hidden" name="baseNumber" value="${page.packageBase && page.packageBase.number || 0}">
-      ${draft.areas.map(function (area) { return h`<fieldset data-area="${area.key}"><legend>${area.title}</legend>${ui.textarea({ name: 'text-' + area.key, label: 'Content', rows: 4, value: area.text || '' })}<div class="p-context-package-editor__sources"><span class="c-label">Source links</span>${ui.chipSelect({ name: 'links-' + area.key, label: 'Source links for ' + area.title, hideLabel: true, options: eligible.map(function (s) { return { value: s.id, label: s.name }; }), value: area.sourceIds || [], multiple: true })}</div><label class="c-label" for="pkg-owner-${area.key}">Pending input owner</label><select class="c-select" id="pkg-owner-${area.key}" name="owner-${area.key}"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw(area.pending && area.pending.ownerId === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>${ui.input({ name: 'action-' + area.key, label: 'Next action if content is pending', value: area.pending && area.pending.action || '' })}</fieldset>`; })}
+      ${draft.areas.map(function (area) { return h`<fieldset data-area="${area.key}"><legend>${area.title}</legend>${ui.textarea({ name: 'text-' + area.key, label: 'Content', placeholder: 'Consultation enquiries pass to an advisor after contact permission is checked.', rows: 4, value: area.text || '' })}<div class="p-context-package-editor__sources"><span class="c-label">Source links</span>${ui.chipSelect({ name: 'links-' + area.key, label: 'Source links for ' + area.title, hideLabel: true, options: eligible.map(function (s) { return { value: s.id, label: s.name }; }), value: area.sourceIds || [], multiple: true })}</div><label class="c-label" for="pkg-owner-${area.key}">Pending input owner</label><select class="c-select" id="pkg-owner-${area.key}" name="owner-${area.key}"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw(area.pending && area.pending.ownerId === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>${ui.input({ name: 'action-' + area.key, label: 'Next action if content is pending', placeholder: 'Confirm the advisor handoff process with Sales Operations.', value: area.pending && area.pending.action || '' })}</fieldset>`; })}
       <div class="u-row">${ui.button({ label: 'Preview changes', variant: 'primary', type: 'submit' })}${ui.button({ label: 'Cancel', variant: 'tertiary', action: 'ctx-pkg-cancel' })}</div></form>`;
   }
   function packagePreview(ctx) {
@@ -818,7 +843,7 @@
       var def = defs.filter(function (d) { return d.id === cur.id; })[0];
       var idx = defs.indexOf(def) + 1;
       var qid = 'ctx-qfile-' + def.id;
-      items.push(h`<div class="p-context-qwrap">${ui.questionCard({ q: { id: def.id, topic: def.topic, text: def.text, why: def.why, required: def.required, options: def.options, type: def.type, conflict: def.conflict, cites: def.cites, allowOther: true, otherLabel: 'Type your own…' }, index: idx, total: total, answerAction: 'ctx-answer', skipAction: 'ctx-skip', uploadAction: 'ctx-q-upload', tour: 'question-card', expanded: true })}${fileInput(qid, 'data-qid="' + def.id + '"')}</div>`);
+      items.push(h`<div class="p-context-qwrap">${ui.questionCard({ q: { id: def.id, topic: def.topic, text: def.text, why: def.why, required: def.required, options: def.options, type: def.type, conflict: def.conflict, cites: def.cites, placeholder: clarificationExample(def), allowOther: true, otherLabel: 'Type your own…' }, index: idx, total: total, answerAction: 'ctx-answer', skipAction: 'ctx-skip', uploadAction: 'ctx-q-upload', tour: 'question-card', expanded: true })}${fileInput(qid, 'data-qid="' + def.id + '"')}</div>`);
     } else {
       var pj = job(ctx, 'context.package');
       if (pj && pj.status === 'running') {
@@ -833,7 +858,7 @@
     }
     AIAE.chat.stageMessages(ctx, 'context').forEach(function (m) { items.push(AIAE.chat.message(ctx, m)); });
     var mode = cur ? ui.segmented({ name: 'ctx-compose-mode', label: 'Composer mode', size: 'sm', active: page.composeMode, action: 'ctx-compose-mode', items: [{ key: 'answer', label: 'Answer' }, { key: 'ask', label: 'Ask AIAE' }] }) : '';
-    var placeholder = cur && page.composeMode === 'answer' ? 'Type your answer…' : 'Ask AIAE about the context…';
+    var placeholder = cur && page.composeMode === 'answer' ? clarificationExample(defs.filter(function (d) {return d.id===cur.id;})[0] || cur) : 'Which details are still missing from the context package?';
     return h`<div class="p-context-chat" role="log" aria-label="Conversation with AIAE">${items}</div>
       ${AIAE.shell && AIAE.shell.isAskOpen() ? '' : h`<div class="p-context-composer">${mode}${AIAE.chat.composer({ action: 'ctx-compose', stageKey: 'context', placeholder: placeholder, attach: cur && page.composeMode === 'answer' ? 'ctx-q-upload-current' : null, hint: false })}</div>`}`;
   }
@@ -1152,7 +1177,7 @@
         var st = K().factRecord(ctx.sys, f);
         ctx.ui.sheet.open({
           title: 'Correct this fact', description: 'AIAE keeps the original statement and source. Your correction is a draft input, not an approval.', width: 480,
-          body: h`<div class="c-form-stack">${ctx.ui.citation(f.cite && f.cite.docId ? f.cite : { label: 'Assumption' })}${ctx.ui.textarea({ name: 'value', label: 'What it should say', value: st.value || f.text, rows: 3 })}</div>`,
+          body: h`<div class="c-form-stack">${ctx.ui.citation(f.cite && f.cite.docId ? f.cite : { label: 'Assumption' })}${ctx.ui.textarea({ name: 'value', label: 'What it should say', placeholder: 'Follow-up stops when a customer withdraws contact permission.', value: st.value || f.text, rows: 3 })}</div>`,
           primary: { label: 'Save correction', icon: 'check' }, secondary: 'Cancel',
           onPrimary: function (data) {
             var v = String(data.value || '').trim();

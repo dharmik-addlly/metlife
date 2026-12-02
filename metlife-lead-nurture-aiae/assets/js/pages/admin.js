@@ -94,7 +94,7 @@
     var stages = uniq(convs, 'stage').map(function (c) { return { value: c.stage, label: stageName(c.stage, (sysOf(ctx, c.sys) || {}).market) }; });
     var active = f.person || f.sys || f.stage || f.q;
     return h`<div class="p-admin-tools" role="search" aria-label="Filter conversations">
-      <label class="p-admin-search">${ui().icon('search', { size: 16 })}<span class="sr-only">Search conversations</span><input type="search" class="c-input" name="q" value="${f.q}" placeholder="Search people, tasks or words" data-action="p-admin-filter" data-filter="q"></label>
+      <label class="p-admin-search">${ui().icon('search', { size: 16 })}<span class="sr-only">Search conversations</span><input type="search" class="c-input" name="q" value="${f.q}" placeholder="e.g. advisor handoff" data-action="p-admin-filter" data-filter="q"></label>
       <label class="p-admin-sel"><span class="sr-only">Person</span><select class="c-select" data-action="p-admin-filter" data-filter="who">${options(people, f.person, 'All people')}</select></label>
       <label class="p-admin-sel"><span class="sr-only">System</span><select class="c-select" data-action="p-admin-filter" data-filter="sysf">${options(systems, f.sys, 'All systems')}</select></label>
       <label class="p-admin-sel"><span class="sr-only">Stage</span><select class="c-select" data-action="p-admin-filter" data-filter="stagef">${options(stages, f.stage, 'All stages')}</select></label>

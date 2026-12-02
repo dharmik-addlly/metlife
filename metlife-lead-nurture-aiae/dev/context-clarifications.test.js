@@ -23,6 +23,8 @@ test('each clarification offers only Answer, Skip and a text box', () => {
       questions: rows.map(row => row.querySelector('h3').textContent), descriptions: rows.map(row => row.querySelector('fieldset > p').textContent),
       labels: [...rows[0].querySelectorAll('.p-context-clarification__mode span')].map(el => el.textContent),
       oneTextBox: rows.every(row => row.querySelectorAll('textarea').length === 1),
+      examples: rows.map(row => row.querySelector('textarea').placeholder),
+      blankAnswers: rows.every(row => row.querySelector('textarea').value === ''),
       noExtraControls: !form.querySelector('.c-chipopt, select, input[type="checkbox"]'),
       textVisible: rows.every(row => row.querySelector('textarea').getBoundingClientRect().height > 0),
       status: form.querySelector('[data-clarification-save-status]').textContent,
@@ -30,6 +32,11 @@ test('each clarification offers only Answer, Skip and a text box', () => {
   })()`, initial, 9373);
   assert.equal(r.count, 12);
   assert.equal(r.total, 12);
+  assert.equal(r.blankAnswers, true);
+  assert.equal(new Set(r.examples).size, 12);
+  assert.ok(r.examples.every(text => text.startsWith('e.g. ') && !/type your|enter your/i.test(text)));
+  assert.match(r.examples[0], /Paid search/);
+  assert.match(r.examples[9], /email and phone number/);
   assert.equal(r.questions.length, 12);
   assert.equal(r.questions[0], 'Which digital channels do you use to acquire leads today?');
   assert.ok(r.questions.some(text => text.includes('automation')));

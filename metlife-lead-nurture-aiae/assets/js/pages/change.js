@@ -344,7 +344,8 @@
     placeholder: function (ctx) {
       if (!onChangePage(ctx)) return null;
       var c = chg(ctx), d = D(ctx, c), all = CK().answeredCount(d, c) === d.questions.length;
-      return all ? 'Ask AIAE about this change…' : 'Type your answer…';
+      var question=d.questions.filter(function (q) {return !c.answers[q.id];})[0];
+      return all ? 'Which tests will confirm this change works?' : question && question.options && question.options[0] ? 'e.g. ' + (question.options[0].label || question.options[0]) : '';
     },
     send: function (ctx, text) { return onChangePage(ctx) ? sendMessage(ctx, text) : false; }
   };

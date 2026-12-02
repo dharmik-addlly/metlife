@@ -764,8 +764,8 @@
         return h`<label class="c-choice"><input type="${multi ? 'checkbox' : 'radio'}" name="${name}" value="${op.value}"${attrs({ checked: selected.indexOf(op.value) !== -1 })}><span class="c-choice__ui">${icon('check', { size: 14 })}<span>${op.label}</span>${op.hint ? h`<span class="c-choice__hint">${op.hint}</span>` : ''}</span></label>`;
       })}${q.allowOther === false ? '' : h`<label class="c-choice"><input type="${multi ? 'checkbox' : 'radio'}" name="${name}" value="__other"><span class="c-choice__ui">${icon('check', { size: 14 })}<span>${q.otherLabel || 'Other…'}</span></span></label>`}</div>`;
     }
-    var other = q.allowOther === false || type === 'text' ? '' : h`<div class="c-question__other" hidden><label class="sr-only" for="${qid}-other">Your answer</label><input class="c-input" id="${qid}-other" name="${name}-other" type="text" placeholder="${q.placeholder || 'Type your answer'}"></div>`;
-    var textArea = type === 'text' ? h`<div><label class="sr-only" for="${qid}-free">Your answer</label><textarea class="c-textarea" id="${qid}-free" name="${name}" rows="3" placeholder="${q.placeholder || 'Type your answer'}"></textarea></div>` : '';
+    var other = q.allowOther === false || type === 'text' ? '' : h`<div class="c-question__other" hidden><label class="sr-only" for="${qid}-other">Your answer</label><input class="c-input" id="${qid}-other" name="${name}-other" type="text" placeholder="${q.placeholder || (options[0] && options[0].label ? 'e.g. ' + options[0].label : '')}"></div>`;
+    var textArea = type === 'text' ? h`<div><label class="sr-only" for="${qid}-free">Your answer</label><textarea class="c-textarea" id="${qid}-free" name="${name}" rows="3" placeholder="${q.placeholder || (options[0] && options[0].label ? 'e.g. ' + options[0].label : '')}"></textarea></div>` : '';
     var conflict = type === 'conflict' && q.conflict ? h`<div class="c-conflict">${ui.citation(q.conflict.a || {}, { meta: q.conflict.a && q.conflict.a.meta })}${ui.citation(q.conflict.b || {}, { meta: q.conflict.b && q.conflict.b.meta })}</div>` : '';
     var has = selected.length > 0;
     var confirm = ui.button({ label: o.confirmLabel || 'Confirm answer', variant: 'primary', icon: 'check', action: o.answerAction, disabled: !has, disabledReason: 'Choose an answer first', data: { qid: qid, value: has ? selected.join('|') : null, confirm: '1', realAction: o.answerAction } });
@@ -816,11 +816,13 @@
 
   /* ============================================================ form controls */
   function fieldIds(o) { var id = o.id || (o.name ? 'f-' + String(o.name).replace(/[^a-z0-9_-]/gi, '-') + '-' + (hash(o.label || '') % 997) : uid('f')); return { id: id, help: id + '-help', err: id + '-err' }; }
+  function requiredMark(o) { return o.required ? h` <span class="c-label__required" aria-hidden="true">*</span><span class="sr-only"> (required)</span>` : ''; }
+  function textPlaceholder(o) { return o.placeholder !== undefined ? o.placeholder : ''; }
   function labelHtml(o, ids, tag) {
     if (!o.label) return '';
     var opt = o.optional || (o.required === false && o.markOptional) ? h` <span class="c-label__opt">(optional)</span>` : '';
-    if (tag === 'legend') return h`<legend class="${cx('c-label', o.hideLabel && 'sr-only')}">${o.label}${opt}</legend>`;
-    return h`<label class="${cx('c-label', o.hideLabel && 'sr-only')}" for="${ids.id}">${o.label}${opt}</label>`;
+    if (tag === 'legend') return h`<legend class="${cx('c-label', o.hideLabel && 'sr-only')}">${o.label}${requiredMark(o)}${opt}</legend>`;
+    return h`<label class="${cx('c-label', o.hideLabel && 'sr-only')}" for="${ids.id}">${o.label}${requiredMark(o)}${opt}</label>`;
   }
   function helpErr(o, ids) {
     return h`${o.help ? h`<span class="c-help" id="${ids.help}">${o.help}</span>` : ''}${o.warning ? h`<span class="c-field-warn">${icon('alert-triangle', { size: 14 })}<span>${o.warning}</span></span>` : ''}${o.error ? h`<span class="c-field-error" id="${ids.err}">${icon('alert-circle', { size: 14 })}<span>${o.error}</span></span>` : ''}`;
@@ -836,7 +838,7 @@
   ui.input = function (o) {
     o = o || {};
     var ids = fieldIds(o);
-    var a = merge(common(o, ids), { class: cx('c-input', o.size === 'lg' && 'c-input--lg', o.mono && 'c-input--mono'), type: o.type || 'text', value: o.value, placeholder: o.placeholder, min: o.min, max: o.max, step: o.step, maxlength: o.maxlength, inputmode: o.inputmode, lang: o.lang, pattern: o.pattern });
+    var a = merge(common(o, ids), { class: cx('c-input', o.size === 'lg' && 'c-input--lg', o.mono && 'c-input--mono'), type: o.type || 'text', value: o.value, placeholder: !o.type || ['text','email','password','search','tel','url','number'].indexOf(o.type)!==-1 ? textPlaceholder(o) : o.placeholder, min: o.min, max: o.max, step: o.step, maxlength: o.maxlength, inputmode: o.inputmode, lang: o.lang, pattern: o.pattern });
     var control = h`<input${attrs(a)}>`;
     if (o.icon || o.suffix) control = h`<span class="${cx('c-input-wrap', o.icon && 'c-input-wrap--icon', o.suffix && 'c-input-wrap--suffix')}">${o.icon ? icon(o.icon) : ''}${control}${o.suffix ? h`<span class="c-input-wrap__suffix">${o.suffix}</span>` : ''}</span>`;
     return h`<div class="${cx('c-field', o.className)}">${labelHtml(o, ids)}${control}${helpErr(o, ids)}</div>`;
@@ -851,20 +853,20 @@
   ui.textarea = function (o) {
     o = o || {};
     var ids = fieldIds(o);
-    var a = merge(common(o, ids), { class: 'c-textarea', rows: o.rows || 3, placeholder: o.placeholder, maxlength: o.maxlength, lang: o.lang });
+    var a = merge(common(o, ids), { class: 'c-textarea', rows: o.rows || 3, placeholder: textPlaceholder(o), maxlength: o.maxlength, lang: o.lang });
     return h`<div class="${cx('c-field', o.className)}">${labelHtml(o, ids)}<textarea${attrs(a)}>${o.value || ''}</textarea>${helpErr(o, ids)}</div>`;
   };
   ui.toggle = function (o) {
     o = o || {};
     var ids = fieldIds(o);
     var a = merge(common(o, ids), { type: 'checkbox', role: 'switch', checked: !!o.checked, value: o.value });
-    return h`<label class="${cx('c-switch', o.disabled && 'is-disabled', o.className)}" title="${o.disabled && o.disabledReason ? o.disabledReason : ''}"><input${attrs(a)}><span class="c-switch__text"><span>${o.label}</span>${o.help ? h`<span class="c-check__help" id="${ids.help}">${o.help}</span>` : ''}</span></label>`;
+    return h`<label class="${cx('c-switch', o.disabled && 'is-disabled', o.className)}" title="${o.disabled && o.disabledReason ? o.disabledReason : ''}"><input${attrs(a)}><span class="c-switch__text"><span>${o.label}${requiredMark(o)}</span>${o.help ? h`<span class="c-check__help" id="${ids.help}">${o.help}</span>` : ''}</span></label>`;
   };
   ui.checkbox = function (o) {
     o = o || {};
     var ids = fieldIds(o);
     var a = merge(common(o, ids), { type: 'checkbox', class: 'c-checkbox', checked: !!o.checked, value: o.value, 'data-indeterminate': o.indeterminate ? true : null });
-    return h`<label class="${cx('c-check', o.disabled && 'is-disabled', o.className)}"${attrs({ title: o.disabled && o.disabledReason ? o.disabledReason : null })}><input${attrs(a)}><span class="c-check__text"><span>${o.label}</span>${o.help ? h`<span class="c-check__help" id="${ids.help}">${o.help}</span>` : ''}${o.error ? h`<span class="c-field-error" id="${ids.err}">${icon('alert-circle', { size: 14 })}<span>${o.error}</span></span>` : ''}</span></label>`;
+    return h`<label class="${cx('c-check', o.disabled && 'is-disabled', o.className)}"${attrs({ title: o.disabled && o.disabledReason ? o.disabledReason : null })}><input${attrs(a)}><span class="c-check__text"><span>${o.label}${requiredMark(o)}</span>${o.help ? h`<span class="c-check__help" id="${ids.help}">${o.help}</span>` : ''}${o.error ? h`<span class="c-field-error" id="${ids.err}">${icon('alert-circle', { size: 14 })}<span>${o.error}</span></span>` : ''}</span></label>`;
   };
   ui.radioGroup = function (o) {
     o = o || {};
@@ -892,7 +894,7 @@
     var ids = fieldIds(o);
     var tz = o.tz || (o.market ? U.tzLabel(o.market) : 'JST');
     var base = o.name || 'time';
-    return h`<fieldset${attrs({ class: cx('c-field', o.className), 'data-tour': o.tour, 'aria-describedby': describedBy(o, ids) })}>${labelHtml(o, ids, 'legend')}<div class="c-timerange"><label class="sr-only" for="${ids.id}-from">From</label><input class="c-input" type="text" inputmode="numeric" pattern="[0-2][0-9]:[0-5][0-9]" maxlength="5" placeholder="HH:MM" id="${ids.id}-from" name="${base}From" value="${o.from || ''}"${attrs({ disabled: !!o.disabled, 'data-bind': o.bindFrom })}><span class="c-timerange__sep">to</span><label class="sr-only" for="${ids.id}-to">To</label><input class="c-input" type="text" inputmode="numeric" pattern="[0-2][0-9]:[0-5][0-9]" maxlength="5" placeholder="HH:MM" id="${ids.id}-to" name="${base}To" value="${o.to || ''}"${attrs({ disabled: !!o.disabled, 'data-bind': o.bindTo })}><span class="c-timerange__tz">${tz}</span>${o.status === 'proposed' ? ui.tag({ label: 'Proposed', tone: 'warning' }) : (o.status === 'confirmed' ? ui.tag({ label: 'Confirmed', tone: 'success', icon: 'check' }) : '')}</div>${helpErr(o, ids)}</fieldset>`;
+    return h`<fieldset${attrs({ class: cx('c-field', o.className), 'data-tour': o.tour, 'aria-describedby': describedBy(o, ids) })}>${labelHtml(o, ids, 'legend')}<div class="c-timerange"><label class="sr-only" for="${ids.id}-from">From</label><input class="c-input" type="text" inputmode="numeric" pattern="[0-2][0-9]:[0-5][0-9]" maxlength="5" placeholder="09:00" id="${ids.id}-from" name="${base}From" value="${o.from || ''}"${attrs({ disabled: !!o.disabled, 'data-bind': o.bindFrom })}><span class="c-timerange__sep">to</span><label class="sr-only" for="${ids.id}-to">To</label><input class="c-input" type="text" inputmode="numeric" pattern="[0-2][0-9]:[0-5][0-9]" maxlength="5" placeholder="18:00" id="${ids.id}-to" name="${base}To" value="${o.to || ''}"${attrs({ disabled: !!o.disabled, 'data-bind': o.bindTo })}><span class="c-timerange__tz">${tz}</span>${o.status === 'proposed' ? ui.tag({ label: 'Proposed', tone: 'warning' }) : (o.status === 'confirmed' ? ui.tag({ label: 'Confirmed', tone: 'success', icon: 'check' }) : '')}</div>${helpErr(o, ids)}</fieldset>`;
   };
   ui.numberStepper = function (o) {
     o = o || {};
@@ -1778,7 +1780,7 @@
     var topic=opts.topic||def.label||stageLabel(ctx,stage),g=gateState(ctx,gateKey);
     var document={title:topic,stage:stage,targetId:opts.targetId||null,version:opts.version||g.version||ctx.sys.revision&&ctx.sys.revision.working||1,href:opts.href||location.pathname.split('/').pop()+location.search+location.hash};
     if(ui.sheet)ui.sheet.close();
-    if(AIAE.shell&&AIAE.shell.openAsk){AIAE.shell.openAsk(true,{mode:'request-changes',gate:gateKey,stage:stage,title:opts.title||'Request changes',topic:topic,document:document,placeholder:opts.placeholder||'Describe what needs to change…',initialMessage:opts.initialMessage||'Describe the changes you would like in '+topic+'. Your request stays linked to this document.',chips:opts.chips||[],onRequest:opts.onRequest,onRecorded:opts.onRecorded});return {close:function(){AIAE.shell.openAsk(false);}};}
+    if(AIAE.shell&&AIAE.shell.openAsk){AIAE.shell.openAsk(true,{mode:'request-changes',gate:gateKey,stage:stage,title:opts.title||'Request changes',topic:topic,document:document,placeholder:opts.placeholder||'Add a clear owner and next action for unresolved items.',initialMessage:opts.initialMessage||'Describe the changes you would like in '+topic+'. Your request stays linked to this document.',chips:opts.chips||[],onRequest:opts.onRequest,onRecorded:opts.onRecorded});return {close:function(){AIAE.shell.openAsk(false);}};}
   };
 
   /* Repository baseline: local evidence, numbered project versions and exact named decisions. */

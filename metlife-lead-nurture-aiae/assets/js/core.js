@@ -193,10 +193,11 @@
     admin: { title: 'Conversations' },
     boards: { title: 'Work tracking retired', views: [{ key: 'board', label: 'Retired' }, { key: 'work-items', label: 'Retired' }] },
     change: { title: 'Change', views: [{ key: 'scope', label: 'Scope' }, { key: 'build-test', label: 'Build and test' }, { key: 'user-check', label: 'User check' }, { key: 'release', label: 'Release' }] },
-    prototype: { title: 'Prototype', shell: false }
+    prototype: { title: 'Prototype', shell: false },
+    improvements: { title: 'Logs & recommendations', views: [{key:'technical',label:'Technical logs'}, {key:'business',label:'Business logs'}] }
   };
   AIAE.PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'admin', 'boards', 'context', 'requirements', 'data', 'cases', 'interactive-prototype', 'synthetic-data',
-    'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype'];
+    'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype', 'improvements'];
   AIAE.STAGE_WEIGHTS = { context: 10, requirements: 8, data: 12, design: 12, cases: 8, prototype: 8, synthetic: 8, plan: 8, build: 12, test: 14, golive: 4, enterprise: 6, uat: 10, acceptance: 6 };
   AIAE.MILESTONES = {
     context: [['requiredCovered', 30, 'Required documents covered'], ['analysisDone', 10, 'Analysis finished'], ['questionsResolved', 30, 'Questions answered'], ['documentsChecked', 20, 'AI documents checked']],
@@ -698,7 +699,7 @@
     if (pageKey === 'context' && (q.view === 'clarify' || q.view === 'questions')) q.view = 'conversation';
     if (AIAE.tour && AIAE.tour.audience() !== 'full' &&
         (pageKey === 'system' && (!q.view || q.view === 'overview') ||
-         !q.tourId && AIAE.tour.allows(pageKey, q) && AIAE.stageByPage(pageKey))) {
+         !('tourId' in q) && AIAE.tour.allows(pageKey, q) && AIAE.stageByPage(pageKey))) {
       var target = AIAE.ctx();
       if (q.sys && store.sys(q.sys)) target = Object.assign({}, target, {sys:store.sys(q.sys)});
       var entry = AIAE.tour.entry(pageKey, q, target);

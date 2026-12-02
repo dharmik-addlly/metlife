@@ -1,0 +1,5 @@
+﻿id,name,objective,product,audience,response,status,disclosure,provenance
+CMP-1,Family milestones - Japan,Consultation requests,Savings,Newsletter,Request a consultation,Draft,"Product terms, eligibility and exclusions apply. No guaranteed result.",generated-scenario
+CMP-2,Quote follow-up,Consultation requests,Life,Quote form,Request a consultation,Approved,"Product terms, eligibility and exclusions apply. No guaranteed result.",generated-scenario
+CMP-3,Consultation needs discovery,Consultation requests,Life,Consultation form,Request a consultation,Draft,"Product terms, eligibility and exclusions apply. No guaranteed result.",generated-scenario
+CMP-4,Dormant customer review,Consultation requests,Savings,All permitted sources,Request a consultation,Draft,"Product terms, eligibility and exclusions apply. No guaranteed result.",generated-scenario

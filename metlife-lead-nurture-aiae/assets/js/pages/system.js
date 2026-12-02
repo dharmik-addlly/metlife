@@ -544,10 +544,10 @@
       <section class="p-system-set" id="p-set-general" aria-labelledby="p-set-general-t">
         <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-general-t">General</h2><p class="p-system-set__sub">The name and purpose everyone sees for this system.</p></header>
         <form data-form="p-system-general" class="p-system-form">
-          ${ui.input({ name: 'name', label: 'System name', value: sys.name, required: true, help: 'Describe the market, journey and outcome.' })}
-          ${ui.input({ name: 'shortName', label: 'Short name', value: sys.shortName })}
-          ${ui.textarea({ name: 'description', label: 'Description', value: sys.description, rows: 3 })}
-          ${ui.input({ name: 'goal', label: 'Main goal', value: sys.goal })}
+          ${ui.input({ name: 'name', label: 'System name', placeholder: 'Japan Lead Management System', value: sys.name, required: true, help: 'Describe the market, journey and outcome.' })}
+          ${ui.input({ name: 'shortName', label: 'Short name', placeholder: 'Japan Leads', value: sys.shortName })}
+          ${ui.textarea({ name: 'description', label: 'Description', placeholder: 'Follow up on consultation enquiries and pass ready leads to advisors.', value: sys.description, rows: 3 })}
+          ${ui.input({ name: 'goal', label: 'Main goal', placeholder: 'Contact 90% of new enquiries within one working day.', value: sys.goal })}
           <div class="p-system-form__foot"><button type="submit" class="c-btn c-btn--primary"><span class="c-btn__label">Save changes</span></button></div>
         </form>
       </section>
@@ -603,7 +603,7 @@
         var ui = ctx.ui, sys = ctx.sys, repo = sys.repo || {};
         ui.modal.open({
           title: 'Change repository', description: 'AIAE moves its working branch to the new repository.',
-          body: h`<div class="p-system-form">${ui.input({ name: 'org', label: 'Organisation', value: repo.org })}${repo.provider === 'github' ? '' : ui.input({ name: 'area', label: 'Azure area', value: repo.project })}${ui.input({ name: 'name', label: 'Repository', value: repo.name })}${ui.input({ name: 'defaultBranch', label: 'Main branch', value: repo.defaultBranch })}</div>`,
+          body: h`<div class="p-system-form">${ui.input({ name: 'org', label: 'Organisation', placeholder: 'metlife-digital', value: repo.org })}${repo.provider === 'github' ? '' : ui.input({ name: 'area', label: 'Azure area', placeholder: 'Digital Sales', value: repo.project })}${ui.input({ name: 'name', label: 'Repository', placeholder: 'lead-management', value: repo.name })}${ui.input({ name: 'defaultBranch', label: 'Main branch', placeholder: 'main', value: repo.defaultBranch })}</div>`,
           primary: 'Continue', secondary: 'Cancel'
         }).then(function (v) {
           if (v !== 'primary') return;

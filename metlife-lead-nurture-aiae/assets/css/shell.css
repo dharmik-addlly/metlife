@@ -157,7 +157,9 @@
     padding: var(--sp-3) var(--sp-2) 0; overflow: hidden auto; overscroll-behavior: contain;
     background: var(--bg-sidebar); border-right: 1px solid var(--border);
     scrollbar-width: thin;
+    scroll-padding-bottom: 64px;
   }
+  .s-sidebar > * { flex-shrink: 0; }
   /* Collapse control lives outside .s-sidebar so it is not trapped in that stacking context. */
   .s-frame [data-region="sbcollapse"] { display: contents; }
   .s-sidebar__toggle {
@@ -194,6 +196,7 @@
   /* Section labels are quiet all-caps so the items below them carry the eye. */
   .s-nav__heading { padding: 0 calc(var(--sp-2) + var(--sp-0-5)); margin: 0 0 var(--sp-1); font-size: var(--fs-12); line-height: var(--lh-12); font-weight: var(--fw-semibold); color: var(--text-3); letter-spacing: var(--track-wide); text-transform: uppercase; }
   .s-nav__section { display: flex; flex-direction: column; }
+  .s-improvements-nav { border-top:1px solid var(--border); padding:var(--sp-3) 0; }
 
   .s-recent {
     display: flex; align-items: center; gap: var(--sp-2); height: 34px; padding: 0 calc(var(--sp-2) + var(--sp-0-5)); border-radius: var(--r-md);
@@ -207,7 +210,7 @@
 
   .s-sidebar__foot {
     margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2) 0 var(--sp-3);
-    border-top: 1px solid var(--border); position: sticky; bottom: 0; background: var(--bg-sidebar);
+    border-top: 1px solid var(--border); position: sticky; bottom: 0; z-index: 2; background: var(--bg-sidebar);
   }
   /* ================================================================ sidebar: system mode */
   .s-back {
@@ -263,7 +266,9 @@
   .s-rail__item[data-status="locked"] .c-ring { color: var(--n-400); }
   .s-rail__item[data-status="locked"] .c-ring__value { color: var(--n-400); }
   .s-rail__item[data-status="available"] .c-ring__track, .s-rail__item[data-status="current"] .c-ring__track { stroke: var(--n-300); }
-  .s-rail__label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .s-rail__row { flex-wrap: wrap; }
+  .s-rail__label { flex: 1; min-width: min-content; overflow-wrap: normal; }
+  .s-shell:not([data-sb="rail"]) .s-rail__row > span:last-of-type:not(.sr-only) { margin-left: auto; }
   .s-rail__pct { font-size: var(--fs-12); color: var(--text-2); font-variant-numeric: tabular-nums; }
   .s-rail__pct.is-ai { color: var(--ai-700); font-weight: var(--fw-semibold); }
   .s-pill {

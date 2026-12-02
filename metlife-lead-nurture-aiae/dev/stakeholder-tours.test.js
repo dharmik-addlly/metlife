@@ -6,16 +6,20 @@ const catalog=A.registry.tourSteps,tracks=['full','business','technical','qa'];
 function url(id,track='full',market='JP'){const s=catalog.find(s=>s.id===id),sys=market==='JP'?'jp-newsletter':'in-lead-nurturing',ws=market==='JP'?'ws-jp-digital-sales':'ws-in-digital-marketing';return s.page+'.html?'+new URLSearchParams({...s.params,sys,tsys:sys,ws,tourId:s.id,tour:String(catalog.indexOf(s)),track,demo:'1',preview:'1',freeze:'1',u:'1',coach:'0'});}
 function browser(pages,body,{port,width=1440}={}){const run=spawnSync(process.execPath,['dev/smoke.js','--fresh','--port',String(port),'--width',String(width),'--height','1000','--wait','700','--eval','(async()=>{const delay=ms=>new Promise(r=>setTimeout(r,ms));const ready=()=>window.AIAE?.booted&&new URL(location.href).searchParams.get("tourId")===window.AIAE.tour?.activeStep()?.id;for(let i=0;i<200&&!ready();i++)await delay(50);if(!ready())throw new Error("Tour did not finish loading its canonical route");const A=AIAE,c=A.ctx();'+body+'})()',...pages],{cwd:root,encoding:'utf8',maxBuffer:40e6,timeout:150000});assert.equal(run.status,0,run.stdout.slice(-6000)+run.stderr);return JSON.parse(run.stdout).map(r=>{assert.deepEqual(r.errors,[]);assert.equal(r.eval?.evalError,undefined,JSON.stringify({page:r.page,eval:r.eval}));return r.eval;});}
 
-test('exactly four distinct stakeholder tracks cover the current lifecycle and Japan application',()=>{
+test('four stakeholder tracks cover the lifecycle and Full demo uses an interactive preview',()=>{
  assert.deepEqual(Array.from(A.tourTracks,t=>t.key),tracks);
- const targets={full:41,business:17,technical:20,qa:19};
- for(const market of ['JP','IN'])for(const track of tracks){const steps=A.tourStepsFor(track,market);assert.equal(steps[0].id,'T00I');assert.equal(steps.at(-1).id,'T56H');assert.ok(steps.every(s=>s.track.includes(track)&&(!s.markets||s.markets.includes(market))));assert.equal(new Set(steps.map(s=>s.title)).size,steps.length);assert.equal(new Set(steps.map(s=>s.id)).size,steps.length);for(const s of steps)assert.ok(s.narration.length>=60,s.id);for(const page of ['requirements','prototype','test'])assert.ok(steps.some(s=>s.page===page),track+' '+page);if(track!=='full')assert.ok(steps.length<A.tourStepsFor('full',market).length);if(market==='JP')assert.equal(steps.length,targets[track],track);}
- const jp=A.tourStepsFor('full','JP');for(const screen of ['login','dashboard','scope','capture','lead','identity','consent','campaigns','agents','handoff','applications','revival','customers','analytics'])assert.ok(jp.some(s=>s.params.jpScreen===screen),screen);for(const gate of ['G1','G2','G3','G4','G5'])assert.ok(jp.find(s=>s.id==='JP-SCOPE').narration.includes(gate),gate);
- const required={business:['T07I','T77I','T22','T28','T40I','JP-LEAD','JP-SCOPE','JP-HANDOFF','JP-APPLICATIONS','JP-ANALYTICS','T56H'],technical:['T11I','T13','T28','T31','T32','T34','T35I','T38II','T43BI','JP-AGENTS','T52BI','T45','T48','T51','T53I','T56EI','T56H'],qa:['T77I','T28','T34','T35I','T30A','T40I','JP-CONSENT','JP-SCOPE','JP-APPLICATIONS','T52BI','T48T','T55','T56EI','T56H']};
+ const targets={full:27,business:12,technical:19,qa:16};
+ for(const market of ['JP','IN'])for(const track of tracks){const steps=A.tourStepsFor(track,market);assert.equal(steps[0].id,'T00I');assert.equal(steps.at(-1).id,'T56H');assert.ok(steps.every(s=>s.track.includes(track)&&(!s.markets||s.markets.includes(market))));assert.equal(new Set(steps.map(s=>s.title)).size,steps.length);assert.equal(new Set(steps.map(s=>s.id)).size,steps.length);for(const s of steps)assert.ok(s.narration.length>=60,s.id);assert.ok(steps.every(s=>s.page!=='prototype'),track+' has a guided application screen');for(const page of ['requirements','test'])assert.ok(steps.some(s=>s.page===page),track+' '+page);if(track!=='full')assert.ok(steps.length<A.tourStepsFor('full',market).length);assert.equal(steps.length,targets[track],track+' '+market);}
+ const jp=A.tourStepsFor('full','JP');
+ for(const market of ['JP','IN']) {
+  const full=A.tourStepsFor('full',market);
+  assert.equal(full.length,27);
+  assert.deepEqual(Array.from(full.slice(16,20),s=>s.id),['T40I','T43C','T43E','T52BI']);
+ }
+ const required={business:['T07I','T77I','T22','T28','T40I','T43C','T43E','T56H'],technical:['T11I','T13','T28','T31','T32','T34','T35I','T38II','T43BI','TEAM-TECHNICAL-REVIEW','T52BI','T45','T48','T51','T53I','T56EI','T56H'],qa:['T77I','T28','T34','T35I','T30A','T40I','T43C','T52BI','T48T','T55','T56EI','T56H']};
  for(const [track,ids] of Object.entries(required)){const actual=A.tourStepsFor(track,'JP');for(const id of ids)assert.ok(actual.some(s=>s.id===id),track+' '+id);}
  assert.ok(!A.tourStepsFor('business','JP').some(s=>['data','design','plan','build'].includes(s.page)));
  assert.ok(!A.tourStepsFor('qa','JP').some(s=>s.id==='T11I'||s.id==='T51'));
- assert.ok(jp.findIndex(s=>s.id==='JP-IDENTITY')<jp.findIndex(s=>s.id==='JP-LEAD'));
  assert.deepEqual(A.tourStepsFor('__proto__','JP').map(s=>s.id),jp.map(s=>s.id));
  assert.ok(catalog.some(s=>s.referenceOnly&&s.id==='JP-G1')); // Individual gates remain available as optional screen references.
  assert.ok(catalog.filter(s=>s.page==='design').every(s=>['infra','ai'].includes(s.params.kind)));assert.ok(!catalog.some(s=>['mapping-buildability','mapping-inspector','mapping-list','data-flow-contracts','protection','it-ticket-content'].includes(s.highlight)));
@@ -23,7 +27,7 @@ test('exactly four distinct stakeholder tracks cover the current lifecycle and J
 });
 
 for(const width of [1440,390])test('audience selection, chapter jumps, Back and restart preserve track and project ('+width+'px)',()=>{
- const results=browser([url('T38II','technical'),url('JP-CONSENT','qa'),url('T00I','business')],`
+ const results=browser([url('T38II','technical'),url('T40I','qa'),url('T00I','business')],`
  const noDropdown=!document.querySelector('#s-tour-track'),track=A.store.get().session.tour.track,list=A.tour.trackSteps(),index=list.findIndex(s=>s.id===A.tour.activeStep()?.id),chapters=[...document.querySelectorAll('#s-tour-chapter option')].map(e=>e.textContent),shown=document.querySelector('.s-tour__ptext').textContent;
  const original={...A.store.get().session.tour};const calls=[];A.nav.go=(page,params)=>calls.push({page,params});
  document.querySelector('[data-action="tour-next"]').click();const next=calls.at(-1);
@@ -69,15 +73,15 @@ test('full tour keeps every optional handover preview without adding tour stops'
  }
  return {previews,count:A.tour.trackSteps().length,active:A.tour.activeStep().id,readOnly:before===localStorage.getItem(A.store.key)};
  `,{port:9884});
- assert.equal(r.count,41);assert.equal(r.active,'T56H');assert.equal(r.readOnly,true);for(const p of r.previews)assert.equal(p.content,true,p.kind);
+ assert.equal(r.count,27);assert.equal(r.active,'T56H');assert.equal(r.readOnly,true);for(const p of r.previews)assert.equal(p.content,true,p.kind);
 });
 
 test('old long-tour links resume in the shortened itinerary with a canonical URL',()=>{
- const results=browser([url('JP-G1','business'),url('T56HP','business'),url('T12I','technical')],`
+ const results=browser([url('JP-G1','business'),url('T56HP','business'),url('T12I','technical'),url('JP-DASHBOARD','full'),url('IN-APP-4','qa','IN'),url('JP-AGENTS','technical')],`
  const active=A.tour.activeStep(),list=A.tour.trackSteps();return {active:active.id,inTrack:list.some(s=>s.id===active.id),count:list.length,url:new URL(location.href).searchParams.get('tourId'),shown:document.querySelector('.s-tour__ptext').textContent};
  `,{port:9885});
- assert.deepEqual(results.map(r=>r.active),['JP-SCOPE','T56H','T13']);
- assert.deepEqual(results.map(r=>r.count),[17,17,20]);
+ assert.deepEqual(results.map(r=>r.active),['T40I','T56H','T13','T40I','T40I','T52BI']);
+ assert.deepEqual(results.map(r=>r.count),[12,12,19,27,16,19]);
  for(const r of results){assert.equal(r.inTrack,true);assert.equal(r.url,r.active);assert.match(r.shown,new RegExp('of '+r.count+'$'));}
 });
 

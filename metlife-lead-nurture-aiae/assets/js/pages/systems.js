@@ -28,6 +28,15 @@
     { key: 'package', band: 'Review', title: 'Handover', body: 'Package the application and check evidence for MetLife.', gate: 'Named handover review' }
   ];
   var PREPARE = {
+    deployment: [
+      { label: 'Hosting and deployment', detail: 'Ask IT to arrange approved hosting with enough capacity to run the full Lead Management system. Name a MetLife owner to coordinate deployment and launch.' },
+      { label: 'Deployment team access', detail: 'Make sure the delivery team can access the code repository, approved software and deployment tools, with permission to install and release the system.' },
+      { label: 'Database and file storage', detail: 'Ask IT to set up a secure database for lead information and storage for files, with backups and permission for the system to save and update records.' },
+      { label: 'Secure access for users and connected systems', detail: 'Arrange a secure web address and staff sign-in. Ask IT to connect the services the system uses and keep passwords and access details safe.' },
+      { label: 'AI service access (MetIQ)', detail: 'Ask IT to connect the Lead Management system to MetIQ, the AI service. Confirm access is approved and the usage allowance supports the expected workload.' },
+      { label: 'Lead source and advisor integrations', detail: 'Arrange connections to the tools that supply leads and receive advisor assignments. Use approved test records to check that leads reach advisors and their updates come back.' },
+      { label: 'Messaging service accounts', detail: 'For each channel you plan to use, arrange an approved messaging account and sender. Make sure the system can send test messages to approved recipients and check delivery status.' }
+    ],
     must: [
       { label: 'Business requirements and workflows', detail: 'Goals, scope, journeys and expected results.' },
       { label: 'Permitted sources and field mappings', detail: 'Approved test data, source fields and their meanings.' },
@@ -111,7 +120,11 @@
       return h`<li class="p-systems-prep__item"><span class="p-systems-prep__icon" data-must="${must ? '1' : '0'}" aria-hidden="true">${ui.icon(must ? 'check-circle' : 'circle-dashed', { size: 16 })}</span><span><span class="p-systems-prep__label">${it.label}</span>${it.detail ? h`<span class="p-systems-prep__detail">${it.detail}</span>` : ''}</span></li>`;
     };
     return h`<section class="p-systems-panel p-systems-prep">
-      <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('list-check', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-prep-t">Prepare before you start</h2><p class="p-systems-panel__sub">Start with the inputs you have. AIAE asks for what is missing; unresolved required information holds the affected work.</p></div></div>
+      <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('list-check', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-prep-t">Prepare before you start</h2><p class="p-systems-panel__sub">Work with your IT team to have these basics ready to launch the Lead Management system.</p></div></div>
+      <section aria-labelledby="p-systems-deployment-t">
+        <h3 class="p-systems-prep__h" id="p-systems-deployment-t">What you need to get the system running</h3>
+        <div class="p-systems-prep__cols">${[PREPARE.deployment.slice(0,4),PREPARE.deployment.slice(4)].map(function (items) {return h`<ul class="p-systems-prep__list">${items.map(function (x) {return item(x,true);})}</ul>`;})}</div>
+      </section>
       <div class="p-systems-prep__cols">
         <div><h3 class="p-systems-prep__h">Most useful</h3><ul class="p-systems-prep__list">${PREPARE.must.map(function (x) { return item(x, true); })}</ul></div>
         <div><h3 class="p-systems-prep__h">Helpful</h3><ul class="p-systems-prep__list">${PREPARE.helpful.map(function (x) { return item(x, false); })}</ul></div>
@@ -135,7 +148,7 @@
         <div class="p-systems-guide__body">${journey(ctx, { compact: true, tour: false })}</div>
       </details>
       <details class="p-systems-guide" data-tour="prepare-checklist"${raw(open ? ' open' : '')}>
-        <summary>${ctx.ui.icon('list-check', { size: 18 })}<span>Prepare before you start</span><span class="p-systems-guide__hint">Requirements, sources and business rules</span>${ctx.ui.icon('chevron-down', { size: 16 })}</summary>
+        <summary>${ctx.ui.icon('list-check', { size: 18 })}<span>Prepare before you start</span><span class="p-systems-guide__hint">What to arrange and what to bring</span>${ctx.ui.icon('chevron-down', { size: 16 })}</summary>
         <div class="p-systems-guide__body">${prepareCard(ctx)}</div>
       </details>
     </section>`;
@@ -167,7 +180,7 @@
   function filters(ctx, list) {
     var ui = ctx.ui;
     return h`<div class="p-systems-filters" role="search" aria-label="Filter projects">
-      ${ui.input({ name: 'p-q', label: 'Search projects', hideLabel: true, icon: 'search', placeholder: 'Search projects', value: F.q, data: { pfilter: 'q' }, className: 'p-systems-filters__q' })}
+      ${ui.input({ name: 'p-q', label: 'Search projects', hideLabel: true, icon: 'search', placeholder: 'e.g. Japan Lead Management', value: F.q, data: { pfilter: 'q' }, className: 'p-systems-filters__q' })}
       ${ui.select({ name: 'p-stage', label: 'Stage', hideLabel: true, value: F.stage, options: stageOptions(ctx, list), data: { pfilter: 'stage' } })}
       ${ui.select({ name: 'p-journey', label: 'Journey', hideLabel: true, value: F.journey, options: distinct(list, function (s) { return arr(s.journeys).map(function (j) { return { value: j, label: j }; }); }, 'All journeys'), data: { pfilter: 'journey' } })}
       ${ui.select({ name: 'p-channel', label: 'Channel', hideLabel: true, value: F.channel, options: distinct(list, function (s) { return arr(s.channels).filter(function (c) { return c.tier !== 'future'; }).map(function (c) { return { value: c.label, label: c.label }; }); }, 'All channels'), data: { pfilter: 'channel' } })}
@@ -304,11 +317,13 @@
   }
   function downloadChecklist(ctx) {
     var ws = wsOf(ctx);
-    var lines = ['AIAE Lead Management — Prepare before you start', 'Workspace: ' + (ws.name || ''), '', 'MOST USEFUL'];
+    var lines = ['AIAE Lead Management — Prepare before you start', 'Workspace: ' + (ws.name || ''), '', 'WHAT YOU NEED TO GET THE SYSTEM RUNNING'];
+    PREPARE.deployment.forEach(function (x) { lines.push('[ ] ' + x.label + ' — ' + x.detail); });
+    lines.push('', 'MOST USEFUL');
     PREPARE.must.forEach(function (x) { lines.push('[ ] ' + x.label + (x.detail ? ' — ' + x.detail : '')); });
     lines.push('', 'HELPFUL');
     PREPARE.helpful.forEach(function (x) { lines.push('[ ] ' + x.label); });
-    lines.push('', 'Start with available inputs. AIAE asks about gaps; unresolved required information holds affected work.', 'Sample data only.');
+    lines.push('', 'Work with your IT team to have these basics ready to launch the Lead Management system.');
     try {
       var blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' });
       var url = URL.createObjectURL(blob);

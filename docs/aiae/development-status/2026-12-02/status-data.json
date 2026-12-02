@@ -1,0 +1,175 @@
+{
+  "as_of": "2026-12-02",
+  "workstreams": [
+    {
+      "name": "BRD review + scope",
+      "status": "Signed off",
+      "eta": "27 Nov 2026",
+      "completed": "BRD sign-off received on 27 November 2026.",
+      "remaining": "No further sign-off pending for the current BRD.",
+      "document": "Sign-off",
+      "link": "https://metlifeeur-my.sharepoint.com/:u:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Blueprint/Master_blueprint_v4/AIAE_Master_Sign_Off.html?d=wbf726165502d40f1b8eb8155113b64d6&csf=1&web=1&e=95gyGR",
+      "pic": "Agnisha"
+    },
+    {
+      "name": "PRD review + sign-off",
+      "status": "Signed off",
+      "eta": "23 Nov 2026",
+      "completed": "PRD signed off by Priscilla.",
+      "remaining": "No further sign-off pending for the current PRD.",
+      "document": "Sign-off",
+      "link": "https://metlifeeur-my.sharepoint.com/:u:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Blueprint/Master_blueprint_v4/AIAE_Master_Sign_Off.html?d=wbf726165502d40f1b8eb8155113b64d6&csf=1&web=1&e=95gyGR",
+      "pic": "Priscilla"
+    },
+    {
+      "name": "AIAE platform prototype",
+      "status": "Completed",
+      "eta": "25 Nov 2026",
+      "completed": "Prototype completed as of 25 November 2026, including application screens, navigation, editors and stage views.",
+      "remaining": "None for the completed prototype.",
+      "document": "Prototype",
+      "link": "https://metlife-aiae.addlly.ai/metlife-lead-nurture-aiae/index.html",
+      "pic": "Addlly"
+    },
+    {
+      "name": "Market discovery questionnaire preparation",
+      "status": "Completed",
+      "eta": "24 Nov 2026",
+      "completed": "Market discovery questionnaire completed on 24 November 2026.",
+      "remaining": "",
+      "document": "Questionnaire",
+      "link": "https://metlifeeur-my.sharepoint.com/:f:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Market%20Discovery/market_discovery_questionnaire_v2.1?d=wd66cd2644f6f41979571545543bbc834&csf=1&web=1&e=vFdv7J",
+      "pic": "Addlly"
+    },
+    {
+      "name": "Technical dependency list creation",
+      "status": "In progress",
+      "eta": "To confirm",
+      "pic": "Addlly",
+      "completed": "Initial inventory of SSO, repository, Azure, libraries and CLI requirements compiled.",
+      "remaining": "Finalize the dependency list with required access, owners, delivery dates and blockers; confirm with Bhagath / Pritesh / Yash.",
+      "document": "Add link",
+      "link": "https://example.com/documents/technical-dependencies"
+    },
+    {
+      "name": "MetLife services + access",
+      "status": "Pending",
+      "eta": "04 Dec 2026",
+      "completed": "VDI setup completed; development environment ready. ARB sessions have been cancelled; approval depends on sessions resuming.",
+      "remaining": "CAF cloud infrastructure, MetIQ project API access and database/resource access depend on ARB approval. Remaining technical readiness needs confirmation.",
+      "document": "",
+      "link": "",
+      "pic": "Calvin / Bhagath / Pritesh / Yash"
+    },
+    {
+      "name": "AIAE platform foundation",
+      "status": "In progress",
+      "eta": "04 Dec 2026",
+      "completed": "Development database and backend setup completed. Authentication, project/version APIs, storage and durable workflow execution implemented.",
+      "remaining": "Continue UI integration for sign-in, project creation and intake; validate persistence, restart behaviour and hosted setup.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly"
+    },
+    {
+      "name": "Requirements-to-code workflow",
+      "status": "In progress",
+      "eta": "11 Dec 2026",
+      "completed": "Backend requirements-to-code stages implemented; Data Solution Design and Interactive Prototype UI updated. Context Management Agent and LangGraph nodes, transitions and state management refined.",
+      "remaining": "Continue UI creation and backend integration; connect remaining sample/session-based screens and validate the complete requirements-to-code workflow.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly"
+    },
+    {
+      "name": "Generated POC build",
+      "status": "In progress",
+      "eta": "25 Dec 2026",
+      "completed": "Backend code generation, container execution, protected checks, repair and build-download APIs implemented.",
+      "remaining": "Connect Build screens to real candidates, execution and results; generate and validate the agreed POC.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly"
+    },
+    {
+      "name": "Guardrails + evaluators",
+      "status": "In progress",
+      "eta": "25 Dec 2026",
+      "completed": "Backend input/version checks, protected test artifacts, restricted execution and verification controls implemented.",
+      "remaining": "Run integrated security, access, invalid-input, failure and recovery checks.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly"
+    },
+    {
+      "name": "Configured reviews + returned results",
+      "status": "In progress",
+      "eta": "25 Dec 2026",
+      "completed": "Backend version-bound decisions, reviewer checks and stage gates implemented; review screens exist.",
+      "remaining": "Replace session-only review state with persisted decisions and verify stale or unauthorised actions are blocked.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly"
+    },
+    {
+      "name": "UAT checklist + test cases",
+      "status": "Planned",
+      "eta": "15 Dec 2026",
+      "completed": "Addlly owns UAT test design.",
+      "remaining": "Create the UAT checklist as a reusable Excel template to guide future market UATs. Include test cases for platform features and the end-to-end Japan-reference lead-management workflow using synthetic data.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly"
+    },
+    {
+      "name": "Development checks + Japan-reference validation",
+      "status": "In progress",
+      "eta": "25 Dec 2026",
+      "completed": "Test Cases UI updated. Iterative workflow testing, bug fixes and re-testing completed to improve execution stability. Backend checks and result APIs implemented.",
+      "remaining": "Connect real execution history and results; complete platform and Japan-reference end-to-end validation with synthetic data and capture evidence.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly"
+    },
+    {
+      "name": "Controlled change + corrections",
+      "status": "In progress",
+      "eta": "01 Jan 2027",
+      "completed": "Backend code-change pilot supports plan review, file checks, bounded edits and diff review.",
+      "remaining": "Connect the UI to real change runs; integrate the pilot with the governed workflow and verify preservation of human edits.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly"
+    },
+    {
+      "name": "Regression + KT + handover pack",
+      "status": "In progress",
+      "eta": "01 Jan 2027",
+      "completed": "Setup guidance and backend handover archive/preview APIs implemented, including test evidence and draft business UAT sheets.",
+      "remaining": "Complete end-to-end regression, receiving-team setup, knowledge transfer and final platform/POC handover packages.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly"
+    },
+    {
+      "name": "AIAE handover",
+      "status": "Planned",
+      "eta": "01 Jan 2027",
+      "completed": "Handover target and required deliverables defined.",
+      "remaining": "Confirm readiness and receipt of verified packages, results and outstanding items.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly + MetLife"
+    },
+    {
+      "name": "Bangladesh localized simulation",
+      "status": "Conditional",
+      "eta": "08 Jan 2027 (provisional)",
+      "completed": "Optional AIAE stress test.",
+      "remaining": "If Bangladesh supplies usable local inputs in the agreed format, AIAE can generate a localized lead-management simulation. Regional development and Japan-reference validation proceed either way.",
+      "document": "",
+      "link": "",
+      "pic": "Addlly + Bangladesh business stakeholders"
+    }
+  ]
+}

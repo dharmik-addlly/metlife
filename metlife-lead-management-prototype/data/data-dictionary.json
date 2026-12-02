@@ -1,0 +1,769 @@
+{
+  "version": "japan-lead-management-2026-12-01-v1",
+  "encoding": "UTF-8",
+  "dateConvention": "ISO 8601; timestamps interpreted as Asia/Tokyo",
+  "csvConvention": "UTF-8 BOM; nested values are JSON strings; empty cells represent null or empty string, so use dataset.json when that distinction matters. Leading formula characters in string cells are escaped with an apostrophe.",
+  "tables": {
+    "leads": {
+      "description": "One row per source intake record, plus separate generated workflow scenarios. Nested sourceData preserves all workbook columns.",
+      "rows": 4436,
+      "relationships": {
+        "advisor": "advisors.id (nullable)",
+        "provenance.derivedFrom": "leads.id (generated scenarios only)"
+      },
+      "fields": {
+        "id": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "name": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "latin": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "email": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "phone": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "dob": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "location": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "language": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "product": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "source": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "referral": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "owner": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "relationship": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "identity": {
+          "types": [
+            "bool"
+          ],
+          "presentInAllRows": true
+        },
+        "consultationConsent": {
+          "types": [
+            "bool"
+          ],
+          "presentInAllRows": true
+        },
+        "consent": {
+          "types": [
+            "bool"
+          ],
+          "presentInAllRows": true
+        },
+        "purposes": {
+          "types": [
+            "list"
+          ],
+          "presentInAllRows": true
+        },
+        "consentAt": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "consentSource": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "suppressed": {
+          "types": [
+            "bool"
+          ],
+          "presentInAllRows": true
+        },
+        "scenario": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "personaConfidence": {
+          "types": [
+            "NoneType",
+            "float"
+          ],
+          "presentInAllRows": true
+        },
+        "personaReviewed": {
+          "types": [
+            "bool"
+          ],
+          "presentInAllRows": true
+        },
+        "score": {
+          "types": [
+            "NoneType",
+            "float"
+          ],
+          "presentInAllRows": true
+        },
+        "scoreSource": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "scoreDate": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "stage": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "needs": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "enquiryType": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "survey": {
+          "types": [
+            "dict"
+          ],
+          "presentInAllRows": true
+        },
+        "sent": {
+          "types": [
+            "int"
+          ],
+          "presentInAllRows": true
+        },
+        "messages": {
+          "types": [
+            "list"
+          ],
+          "presentInAllRows": true
+        },
+        "events": {
+          "types": [
+            "list"
+          ],
+          "presentInAllRows": true
+        },
+        "history": {
+          "types": [
+            "list"
+          ],
+          "presentInAllRows": true
+        },
+        "advisor": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "firstContact": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "deadline": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "reason": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "reviewNote": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "provenance": {
+          "types": [
+            "dict"
+          ],
+          "presentInAllRows": true
+        },
+        "sourceData": {
+          "types": [
+            "dict"
+          ],
+          "presentInAllRows": true
+        },
+        "qualityIssues": {
+          "types": [
+            "list"
+          ],
+          "presentInAllRows": true
+        },
+        "sourceKey": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "identityGroups": {
+          "types": [
+            "NoneType",
+            "list"
+          ],
+          "presentInAllRows": false
+        }
+      }
+    },
+    "analytics": {
+      "description": "All Adobe rows. lead is null for unmatched or ambiguous QUOTE_NO references; chronology issues remain flagged.",
+      "rows": 30100,
+      "relationships": {
+        "lead": "leads.id (nullable; see linkage)"
+      },
+      "fields": {
+        "id": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "lead": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "sourceLeadId": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "type": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "at": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "campaign": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "clickUrl": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "ctaBranch": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "lastEventDate": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "bounced": {
+          "types": [
+            "bool"
+          ],
+          "presentInAllRows": true
+        },
+        "linkage": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "beforeIntake": {
+          "types": [
+            "bool"
+          ],
+          "presentInAllRows": true
+        },
+        "source": {
+          "types": [
+            "dict"
+          ],
+          "presentInAllRows": true
+        }
+      }
+    },
+    "identityGroups": {
+      "description": "Candidate matches, including conflicting names. No automated merging or permission inheritance.",
+      "rows": 662,
+      "relationships": {
+        "leads[]": "leads.id"
+      },
+      "fields": {
+        "id": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "keyType": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "value": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "leads": {
+          "types": [
+            "list"
+          ],
+          "presentInAllRows": true
+        },
+        "status": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "conflictingNames": {
+          "types": [
+            "bool"
+          ],
+          "presentInAllRows": true
+        }
+      }
+    },
+    "qualityIssues": {
+      "description": "Source anomaly register. Source row numbers include the workbook header.",
+      "rows": 35682,
+      "relationships": {},
+      "fields": {
+        "entity": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "id": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "issue": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "source": {
+          "types": [
+            "dict"
+          ],
+          "presentInAllRows": true
+        }
+      }
+    },
+    "advisors": {
+      "description": "Generated operational users with skill, region, language and capacity for scenario allocation.",
+      "rows": 2,
+      "relationships": {},
+      "fields": {
+        "id": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "name": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "location": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "language": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "skills": {
+          "types": [
+            "list"
+          ],
+          "presentInAllRows": true
+        },
+        "capacity": {
+          "types": [
+            "int"
+          ],
+          "presentInAllRows": true
+        }
+      }
+    },
+    "campaigns": {
+      "description": "Generated operational briefs. These IDs are independent of analytics campaign codes.",
+      "rows": 4,
+      "relationships": {},
+      "fields": {
+        "id": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "name": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "objective": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "product": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "audience": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "response": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "status": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "disclosure": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "provenance": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        }
+      }
+    },
+    "applications": {
+      "description": "Generated application records. Sale requires completed identity, approved underwriting and a test policy reference.",
+      "rows": 7,
+      "relationships": {
+        "lead": "leads.id"
+      },
+      "fields": {
+        "id": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "lead": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "outcome": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "identity": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "underwriting": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "at": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "updatedAt": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "note": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "reference": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "provenance": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        }
+      }
+    },
+    "journeys": {
+      "description": "Generated post-sale servicing journeys with purpose and ownership.",
+      "rows": 2,
+      "relationships": {
+        "lead": "leads.id"
+      },
+      "fields": {
+        "id": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "lead": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "kind": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "purpose": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "note": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "outcome": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "at": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "owner": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "provenance": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        }
+      }
+    },
+    "testCases": {
+      "description": "Reusable workflow scenarios and representative source-quality cases with expected behavior.",
+      "rows": 39,
+      "relationships": {
+        "lead": "leads.id (workflow scenarios)",
+        "record": "leads.id or analytics.id (source cases)"
+      },
+      "fields": {
+        "id": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "lead": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": false
+        },
+        "scenario": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": false
+        },
+        "initialStage": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": false
+        },
+        "expected": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "derivedFrom": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": false
+        },
+        "kind": {
+          "types": [
+            "str"
+          ],
+          "presentInAllRows": true
+        },
+        "entity": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": false
+        },
+        "record": {
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "presentInAllRows": false
+        },
+        "source": {
+          "types": [
+            "NoneType",
+            "dict"
+          ],
+          "presentInAllRows": false
+        }
+      }
+    }
+  }
+}
