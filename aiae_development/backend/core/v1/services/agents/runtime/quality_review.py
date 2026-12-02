@@ -182,8 +182,9 @@ async def review_artifact(
                     text="For each subject, independently judge whether its citations "
                     "support its status, responsibility or connection. Return exactly "
                     "one coverage entry with the subject ID followed by a space in "
-                    "evidence. Use the supplied location and copy the exact claim "
-                    "into candidate_quote for covered entries. Coverage subjects: "
+                    "evidence. Use the subject ID as candidate_location and focus the "
+                    "explanation on the citations and claim. Leave candidate_quote "
+                    "null for these subjects. Coverage subjects: "
                     + json.dumps(coverage_subjects, ensure_ascii=False),
                 ),
             ),
@@ -215,10 +216,33 @@ async def review_artifact(
             if candidate_quote_values is not None
             else [candidate, *_text_values(output.model_dump())]
         )
-        invalid = [
+        bound_checks = set()
+        invalid = []
+        if coverage_subjects:
+            by_subject = {}
+            for index, check in enumerate(review.coverage):
+                key = (
+                    check.evidence.split(maxsplit=1)[0].rstrip(":").strip("*`")
+                    if check.evidence
+                    else ""
+                )
+                if key in coverage_subjects:
+                    by_subject.setdefault(key, []).append(index)
+            for key, (location, claim) in coverage_subjects.items():
+                entries = by_subject.get(key, [])
+                if len(entries) != 1:
+                    invalid.append(key)
+                    continue
+                index = entries[0]
+                bound_checks.add(index)
+                entry = review.coverage[index]
+                entry.candidate_location = location
+                entry.candidate_quote = claim if entry.status == "covered" else None
+        invalid.extend(
             check.evidence
-            for check in review.coverage
+            for index, check in enumerate(review.coverage)
             if require_candidate_quotes
+            and index not in bound_checks
             and check.status == "covered"
             and (
                 not check.candidate_quote
@@ -227,28 +251,7 @@ async def review_artifact(
                     for text in candidate_text
                 )
             )
-        ]
-        if coverage_subjects:
-            by_subject = {}
-            for check in review.coverage:
-                key = (
-                    check.evidence.split(maxsplit=1)[0].rstrip(":")
-                    if check.evidence
-                    else ""
-                )
-                if key in coverage_subjects:
-                    by_subject.setdefault(key, []).append(check)
-            for key, (location, claim) in coverage_subjects.items():
-                entries = by_subject.get(key, [])
-                if (
-                    len(entries) != 1
-                    or entries[0].candidate_location != location
-                    or (
-                        entries[0].status == "covered"
-                        and entries[0].candidate_quote != claim
-                    )
-                ):
-                    invalid.append(key)
+        )
         evidence_text = "\n".join(check.evidence for check in review.coverage)
         reviewed_ids = {
             identifier
@@ -271,7 +274,8 @@ async def review_artifact(
                     role="user",
                     text="Correct the REVIEW, not the candidate. "
                     + (
-                        "Every covered item needs candidate_quote copied verbatim "
+                        "Every covered item outside the listed coverage subjects "
+                        "needs candidate_quote copied verbatim "
                         "from candidate field text. "
                         if require_candidate_quotes
                         else ""
@@ -358,6 +362,7 @@ async def review_artifact(
         raise error
     return replace(
         result,
+        output=review,
         input_token_count=sum(item.input_token_count or 0 for item in review_results),
         output_token_count=sum(item.output_token_count or 0 for item in review_results),
         cached_input_token_count=sum(

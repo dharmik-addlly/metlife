@@ -207,6 +207,35 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(len(first["observations"]), 1)
         self.assertNotEqual(first["observations"], later["observations"])
 
+        architecture_id = second
+        comment = "Use the provisioned offline password hashing library."
+        reopened = await self.client.post(
+            f"/systems/{self.system.id}/architectures/{architecture_id}/reopen",
+            json={"comment": comment},
+        )
+        self.assertEqual(reopened.status_code, 200, reopened.text)
+        correction = reopened.json()
+        self.assertTrue(correction["fresh_approvals_required"])
+        self.assertEqual(correction["current_stage"], LifecycleStage.SOLUTION_DESIGN)
+        self.provider = LifecycleProvider([_agent_result(revised, "c")])
+        response = await self._stream(
+            {
+                "action": "start_architecture",
+                "conversation_id": correction["conversation_id"],
+            }
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        replacement = self._event_data(response, "architecture_completed")
+        self.assertNotEqual(replacement["architecture_artifact_id"], architecture_id)
+        self.assertEqual(len(replacement["approval_ids"]), 2)
+        self.assertTrue(
+            any(
+                comment in message.text
+                for req in self.provider.requests
+                for message in req.messages
+            )
+        )
+
     async def test_generated_and_uploaded_auth_crud_data_are_validated_and_approved(
         self,
     ):

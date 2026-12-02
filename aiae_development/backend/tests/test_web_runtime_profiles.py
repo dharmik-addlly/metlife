@@ -73,6 +73,7 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
         )
         profile = settings.AIAE_BUILD_PROFILES[0]
         profile.image = os.environ.get("AIAE_BROWSER_TEST_IMAGE", profile.image)
+        profile.environment["JWT_SECRET"] = "provision-jwt-fixture"
         files = {
             "app.py": (
                 "from wsgiref.simple_server import make_server\n"
@@ -105,12 +106,19 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
             limitations=[],
         )
         tests = (
-            "import os\nfrom pathlib import Path\n"
+            "import json\nimport os\nfrom pathlib import Path\n"
             "from urllib.request import urlopen\n"
             "from playwright.sync_api import sync_playwright\n\n"
             "def test_http():\n"
             "    assert not Path('/project').exists()\n"
             "    assert not Path('/work/project').exists()\n"
+            "    assert not Path('/work/data').exists()\n"
+            "    reports = Path(os.environ['AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR'])\n"
+            "    cases = json.loads((reports / 'results.json').read_text())\n"
+            "    assert cases == [{'report': 'developer.xml', "
+            "'name': 'test_developer', 'passed': True}]\n"
+            "    assert len(os.environ['AIAE_ACCEPTANCE_JWT_SECRET']) >= 40\n"
+            "    assert 'JWT_SECRET' not in os.environ\n"
             "    url = os.environ['AIAE_ACCEPTANCE_URL']\n"
             "    with urlopen(url, timeout=5) as response:\n"
             "        assert response.read() == b'<h1>ready</h1>'\n\n"

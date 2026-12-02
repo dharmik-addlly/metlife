@@ -15,6 +15,8 @@ from core.v1.services.build.validation import validate_files
 from model.database.v1.github import GitHubConnection
 from utils.v1.errors import ConflictError, DomainError
 
+_EMPTY_TREE_SHA = hashlib.sha1(b"tree 0\0").hexdigest()
+
 
 async def bound_source(
     client: GitHubClient, bound: GitHubConnection, *, require_current: bool = False
@@ -76,6 +78,10 @@ async def source_snapshot(
     tree_sha = (commit.get("tree") or {}).get("sha", "")
     if commit.get("sha") != base_sha or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
         raise ConflictError("Repository commit identity is invalid.")
+    if tree_sha == _EMPTY_TREE_SHA:
+        # GitHub can omit the canonical empty tree from the tree API.
+        await require_base()
+        return []
     tree = await client.request(
         "GET", path + "/git/trees/" + tree_sha, token, params={"recursive": "1"}
     )

@@ -55,6 +55,13 @@ Close resources and recover safely from partial failures. Include real developer
 for valid behavior, boundaries, errors and repaired defects. Reuse established stack
 libraries and conventions rather than inventing security or framework mechanisms.
 
+When an active acceptance case separately requires a developer test to inspect
+private application storage or other internal state, implement that test using the
+real feature and datastore. Match the original acceptance function name or use
+test_tc_<digits>_<outcome> with the original TC digits. Exercise the actual operation
+and assert its persisted result. The ordinary developer test command collects it.
+Do not expose private data or internal testing tools through the application's API.
+
 ## Evidence
 
 The independent verification contract is frozen. Do not weaken assertions, skip cases,

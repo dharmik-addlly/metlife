@@ -29,7 +29,7 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
-    async def test_architecture_review_requires_a_distinct_exact_claim_per_subject(
+    async def test_architecture_review_requires_one_verdict_and_binds_the_exact_claim(
         self,
     ):
         candidate = GroundedChatOutput(
@@ -55,17 +55,18 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         duplicate = complete.model_copy(deep=True)
         duplicate.coverage.append(duplicate.coverage[0].model_copy())
-        wrong_claim = complete.model_copy(deep=True)
-        wrong_claim.coverage[0].candidate_quote = "the business rule"
+        unbound = complete.model_copy(deep=True)
+        unbound.coverage[0].candidate_location = key
+        unbound.coverage[0].candidate_quote = None
         provider = AsyncMock()
         provider.generate.side_effect = [
             AIResult(review, "fake", "test", 1, 1, 1, "a" * 64)
-            for review in (duplicate, wrong_claim, complete)
+            for review in (duplicate, unbound)
         ]
         result = await review_artifact(
             provider, request, candidate, coverage_subjects=subjects
         )
-        self.assertEqual(provider.generate.await_count, 3)
+        self.assertEqual(provider.generate.await_count, 2)
         self.assertEqual(result.output, complete)
 
     def test_inventory_uses_explicit_need_tables_and_owning_context_statements(self):

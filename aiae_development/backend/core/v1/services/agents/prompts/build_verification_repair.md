@@ -18,12 +18,19 @@ the held request. A blocking Event.wait in a synchronous browser callback can ca
 the response to complete before the test reaches its pending-state assertions.
 Treat the model diagnosis as a hypothesis: reconcile it with actual source and native
 execution evidence before selecting the correction.
-Use the runtime's project-root environment variable to locate the candidate. Protected
-test __file__ paths identify verification storage, not the application root.
-For the configured native runner, os.environ["AIAE_PROJECT_DIR"] is the exact candidate
-root and AIAE_VERIFICATION_DIR is the separate protected test root. Do not use a
-fallback such as '/' or guess parent-directory counts. A hypothetical PROJECT
-environment variable is not provided by this runner.
+In in-process execution, AIAE_PROJECT_DIR is the exact candidate root and
+AIAE_VERIFICATION_DIR identifies the protected test root. In isolated HTTP
+verification, use AIAE_ACCEPTANCE_URL for application requests. The verifier has
+no candidate source, database or AIAE_PROJECT_DIR. Where the original case requires
+a developer storage or internal integration check, retain the real HTTP assertions
+and read results.json in AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR. It contains the
+controller's projection of native JUnit results as an array of records with report,
+name and passed. Require exactly one passing developer test with the original
+acceptance function name or test_tc_<digits>_<outcome> with the original TC digits.
+Use the actual JUnit evidence to identify an existing matching test. A missing
+report or mapped test fails the case. That test must exercise the real operation and
+verify the original internal outcome under the developer runner. Never claim an
+HTTP status verifies storage.
 Copy candidate files to disposable writable storage for quality-negative experiments;
 never mutate protected tests or the original source. Use the exact frozen public URLs
 and supported locator APIs: a CSS selector list cannot contain a text-selector branch.

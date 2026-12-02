@@ -12,8 +12,11 @@ each table explain which scenarios or references justify its count. Reuse a row
 when it satisfies multiple scenarios without hiding their distinguishing conditions.
 Include additional volume only for an approved workload or scale case.
 Represent booleans and numbers as native JSON values, null as JSON null, and dates
-as ISO strings. Password values must be clearly synthetic nonproduction hashes or
-fixtures consistent with the approved contract, never actual credentials.
+as ISO strings. Never invent a password hash, token, signature or other cryptographic
+fixture. When an actual fixture requires a runtime credential or signature, keep its
+exact table envelope and columns, leave those rows and dependent rows empty, and
+describe how the authorized test setup creates them through the real application.
+Keep synthetic noncredential rows and their approved boundaries in the dataset.
 Cells are scalar values. Encode ER json/jsonb/object/array values as valid JSON
 strings; object must decode to an object and array to an array. Do not substitute
 null or an empty string for a required structured field.

@@ -639,6 +639,10 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(observations), 12)
         self.assertEqual(len(provider.requests), 12)
         self.assertEqual(workspace.execute.await_count, 0)
+        self.assertIn("reads", json.loads(observations[5]["observations_json"]))
+        rejected = json.loads(observations[6]["observations_json"])
+        self.assertTrue(rejected["inspection_rejected"])
+        self.assertNotIn("reads", rejected)
 
     async def test_repeated_failed_checks_stop_despite_changing_log_timestamps(self):
         count = 0

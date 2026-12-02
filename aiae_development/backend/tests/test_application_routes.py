@@ -16,6 +16,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
         expected = {
             ("/api/v1/systems/{system_id}/architectures", "GET"),
             ("/api/v1/systems/{system_id}/architectures/{artifact_id}", "GET"),
+            ("/api/v1/systems/{system_id}/architectures/{artifact_id}/reopen", "POST"),
             ("/api/v1/systems/{system_id}/synthetic-data", "GET"),
             ("/api/v1/systems/{system_id}/synthetic-data/{artifact_id}", "GET"),
             ("/api/v1/systems/{system_id}/synthetic-data/import", "POST"),

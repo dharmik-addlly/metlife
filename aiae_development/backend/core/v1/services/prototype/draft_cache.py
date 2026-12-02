@@ -56,7 +56,7 @@ async def reviewed_draft(
             "version": request.prompt_version,
             "model": request.model,
             "focus": focus,
-            **({"subject_review": True} if coverage_subjects is not None else {}),
+            **({"subject_review": "bound-claims-v2"} if coverage_subjects else {}),
             "review_model": gemini_config.GEMINI_REVIEW_MODEL,
             "review_prompt": load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW),
             "review_thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,

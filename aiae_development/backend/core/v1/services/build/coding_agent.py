@@ -222,6 +222,7 @@ async def code_with_tools(
     }
     deadline = perf_counter() + settings.AIAE_BUILD_AGENT_SECONDS
     executor_sha = executor_identity()
+    inspection_limit = max(2, min(6, settings.AIAE_BUILD_AGENT_STALL_TURNS // 2))
     turn_end = min(
         len(session.observations) + settings.AIAE_BUILD_AGENT_TURNS,
         settings.AIAE_BUILD_AGENT_TURNS * settings.AIAE_BUILD_AGENT_WINDOWS,
@@ -261,12 +262,12 @@ async def code_with_tools(
                 "turns_without_progress": stalled,
                 "stall_limit": settings.AIAE_BUILD_AGENT_STALL_TURNS,
             }
-            if streak >= 6:
+            if streak >= inspection_limit:
                 context["inspection_guidance"] = (
-                    f"{streak} consecutive inspections of unchanged source. "
-                    "Use the evidence already gathered to patch or run a targeted "
-                    "check. Pure inspection is limited to 12 consecutive turns; "
-                    "batch any essential remaining reads now."
+                    f"Read-only inspection is exhausted after {streak} turns "
+                    "on unchanged source. Use the gathered evidence to edit, run "
+                    "a targeted check, or give a concrete blocker. Include any "
+                    "essential remaining source reads with an edit or check."
                 )
             current = replace(
                 request,
@@ -283,7 +284,7 @@ async def code_with_tools(
             observed: dict = {}
             try:
                 if (
-                    streak >= 12
+                    streak >= inspection_limit
                     and (turn.reads or turn.searches)
                     and not (
                         turn.draft or turn.patch or turn.commands or turn.diagnostics

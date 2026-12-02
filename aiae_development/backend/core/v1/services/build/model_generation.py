@@ -343,9 +343,22 @@ async def check_verification(
             + "\nEarlier findings are a checklist, not proof of current failure. "
             "Recheck every prior finding against the current test bodies; retain "
             "unfixed clauses even when a different clause has been repaired."
+            + (
+                "\nFor each platform case, review exactly one deferred controller "
+                "mapping against the original case. Evidence of execution comes "
+                "from the controller later. Do not require or quote native test "
+                "code for a valid deferred case. The host binds the capability "
+                "to the review. Only native cases require executable quotations."
+                if suite.platform_cases
+                else ""
+            )
         ),
         require_candidate_quotes=True,
         required_coverage_ids=cases,
         enforce_source_inventory=False,
         candidate_quote_values=[file.content for file in suite.files],
+        coverage_subjects={
+            case.test_id: (f"platform_cases.{case.test_id}", case.capability)
+            for case in suite.platform_cases
+        },
     )

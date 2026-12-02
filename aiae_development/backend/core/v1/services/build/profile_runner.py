@@ -7,8 +7,13 @@ that network; the same isolated project environment retains its installed packag
 import asyncio
 import json
 from pathlib import Path
+from secrets import token_urlsafe
 from time import perf_counter
 from uuid import uuid4
+from xml.etree.ElementTree import ParseError
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 
 from core.v1.services.build.container_process import remove_container, run_container
 from core.v1.services.build.native_contract import (
@@ -70,6 +75,10 @@ class ProfileBuildRunner:
             )
         base = workspace / f"attempt-{attempt}"
         base.mkdir(parents=True, exist_ok=False)
+        isolated = bool(self.profile.acceptance_server)
+        developer_reports = base / "developer-reports"
+        if isolated:
+            developer_reports.mkdir()
         for folder, files in (
             ("project", project.files),
             ("verification", verification.files),
@@ -80,7 +89,16 @@ class ProfileBuildRunner:
                 target.write_text(file.content)
                 target.chmod(0o755 if file.executable else 0o644)
         policy = base / "runtime.json"
-        policy.write_text(self.profile.model_dump_json())
+        runtime = self.profile
+        if runtime.acceptance_server and "JWT_SECRET" in runtime.environment:
+            # Only this disposable app and its verifier share this test key.
+            runtime = runtime.model_copy(
+                update={
+                    "environment": runtime.environment
+                    | {"JWT_SECRET": token_urlsafe(40)}
+                }
+            )
+        policy.write_text(runtime.model_dump_json())
         policy.chmod(0o644)
         harness = base / "profile_harness.py"
         harness.write_bytes(Path(__file__).with_name("profile_harness.py").read_bytes())
@@ -123,7 +141,6 @@ class ProfileBuildRunner:
                 ],
             )
         )
-        isolated = bool(self.profile.acceptance_server)
         verifier_name = name + "-verify"
         if isolated:
             commands.extend(
@@ -176,6 +193,10 @@ class ProfileBuildRunner:
                 log += f"\nPhase: {phase}\n" + output
                 if timed_out or exit_code:
                     break
+                if isolated and phase == "checks":
+                    _write_developer_results(
+                        developer_reports, output, self.profile.developer_reports
+                    )
             if (
                 exit_code == 0
                 and not timed_out
@@ -221,7 +242,10 @@ class ProfileBuildRunner:
                                 )
                             )
                     else:
-                        log += "\nVisual review capture was unavailable.\n"
+                        log += (
+                            "\nVisual review capture was unavailable.\n"
+                            + output[-1600:]
+                        )
         finally:
             await asyncio.shield(remove_container(name))
         summary = dict(tests_run=0, failures=0, errors=1, skipped=0)
@@ -335,6 +359,7 @@ class ProfileBuildRunner:
                 _read_only_mount(base / "project" / "prototype.html", "/prototype.html")
                 if visual
                 else _read_only_mount(base / "verification", "/verification")
+                + _read_only_mount(base / "developer-reports", "/developer-reports")
             ),
             self.image_id,
             "-I",
@@ -350,6 +375,29 @@ def _read_only_mount(source: Path, destination: str) -> list[str]:
         "--mount",
         f"type=bind,source={source.resolve()},target={destination},readonly",
     ]
+
+
+def _write_developer_results(
+    directory: Path, output: str, filenames: list[str]
+) -> None:
+    """Give the verifier case outcomes without logs or private application files."""
+    try:
+        reports = native_reports(output)
+        results = [
+            {
+                "report": filename,
+                "name": node.get("name"),
+                "passed": all(
+                    node.find(tag) is None for tag in ("failure", "error", "skipped")
+                ),
+            }
+            for filename in filenames
+            for node in fromstring(reports[f"developer/{filename}"]).iter("testcase")
+        ]
+    except KeyError, ValueError, ParseError, DefusedXmlException:
+        # Final evidence parsing reports missing or invalid native records.
+        return
+    (directory / "results.json").write_text(json.dumps(results))
 
 
 def _candidate_log_line(line: str, phase: str) -> bool:
