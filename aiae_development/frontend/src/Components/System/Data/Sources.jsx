@@ -1,3 +1,11 @@
+/**
+ * Data-design source inventory.
+ *
+ * This page is still lifecycle mock data: it describes upstream systems,
+ * owners and field mappings that the backend does not model yet. Section 4
+ * document upload lives in `FilesPanel.jsx` and project creation, which post
+ * to `/systems/{id}/artifacts`.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRightOnRectangleIcon,

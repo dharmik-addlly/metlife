@@ -29,6 +29,13 @@ import {
   updateIntakeSource,
 } from "./Intake/intakeProgress";
 import { IntakeStatus, SourceIntakeDrawer } from "./Intake/SourceIntake";
+import {
+  useGetSourceCategoriesQuery,
+  useUploadArtifactMutation,
+} from "../../features/systems/systemsApi";
+import { inferSourceCategory } from "../../features/systems/sourceCategories";
+import { unwrapApi } from "../../features/auth/authUtils";
+import { useToast } from "../ToastNotifications";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -62,6 +69,10 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
   const intake = intakeProgress.use(system.id);
   const [detailsId, setDetailsId] = useState(null);
   const pickerRef = useRef(null);
+  const [uploadArtifact] = useUploadArtifactMutation();
+  const { data: categoryData } = useGetSourceCategoriesQuery();
+  const categories = unwrapApi(categoryData) ?? [];
+  const { notify } = useToast();
   const returned = intake.returned || [];
   const allFiles = uniqueSources([
     ...files,
@@ -79,17 +90,48 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
     setOpen((current) => ({ ...current, [key]: !current[key] }));
 
   /* Guardrails run before a file enters the project: screen it, record the
-     intake source, then open the Source details drawer with its status. */
-  const addDocuments = (event) => {
+     intake source, then open the Source details drawer with its status. The
+     bytes are uploaded to the governed artifact store at the same time. */
+  const addDocuments = async (event) => {
     const picked = [...event.target.files];
-    if (!picked.length) {
-      event.target.value = "";
-      return;
-    }
+    event.target.value = "";
+    if (!picked.length) return;
 
     const added = addIntakeSources(system.id, picked, "dir-001");
     setDetailsId(added[0]?.id ?? null);
-    event.target.value = "";
+
+    const results = await Promise.allSettled(
+      picked.map((file) => {
+        const category = inferSourceCategory(file.name, categories);
+        if (!category) {
+          return Promise.reject(
+            new Error(`No source category accepts ${file.name}.`),
+          );
+        }
+        return uploadArtifact({
+          systemId: system.id,
+          file,
+          sourceCategoryKey: category,
+        }).unwrap();
+      }),
+    );
+
+    const failed = results.filter((result) => result.status === "rejected");
+    if (failed.length) {
+      notify({
+        level: "warning",
+        category: "Context",
+        title: "Some documents were not uploaded",
+        detail: `${failed.length} of ${picked.length} could not be stored. Check the file type, then add them again.`,
+      });
+    } else {
+      notify({
+        level: "success",
+        category: "Context",
+        title: "Documents uploaded",
+        detail: `${picked.length} ${picked.length === 1 ? "document is" : "documents are"} now part of this project.`,
+      });
+    }
   };
 
   const updateFile = (id, patch) =>

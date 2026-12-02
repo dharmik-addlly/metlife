@@ -24,14 +24,17 @@ import {
 import metlifeLogo from "../../assets/metlife-logo.svg";
 import { useExit } from "../../util/useExit";
 import {
-  currentUser,
   gettingStarted,
   glossarySections,
   keyboardShortcuts,
   shortcutsNote,
-  systems,
-  workspace,
 } from "../../data/mockData";
+import { useSystems, useWorkspaceInfo } from "../../features/systems/useSystems";
+import { useDispatch, useSelector } from "react-redux";
+import { selectAuthUser, clearAuth } from "../../features/auth/authSlice";
+import { useLogoutMutation } from "../../features/auth/authApi";
+import { baseApi } from "../../app/api/baseApi";
+import { getCurrentUserInitials, getCurrentUserLabel } from "../../features/auth/authUtils";
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import Dropdown from "../../util/Dropdown";
 import GlobalSearch from "../../util/GlobalSearch";
@@ -351,6 +354,11 @@ const panelTitle = {
 
 export default function TopNav({ navOpen = false, onMenuClick }) {
   const navigate = useNavigate();
+  const dispatch = useDispatch();
+  const authUser = useSelector(selectAuthUser);
+  const [logout] = useLogoutMutation();
+  const { systems } = useSystems();
+  const workspace = useWorkspaceInfo();
   const { pathname } = useLocation();
   const { systemId } = useParams();
   const [workspaceTheme, setWorkspaceTheme] = useWorkspaceTheme();
@@ -397,6 +405,21 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
   const accountRef = useRef(null);
   const helpRef = useRef(null);
   const bellRef = useRef(null);
+
+  const userLabel = getCurrentUserLabel(authUser);
+  const userInitials = getCurrentUserInitials(authUser);
+  const userRole = authUser?.email || authUser?.username || "Authenticated user";
+
+  const handleSignOut = async () => {
+    try {
+      await logout().unwrap();
+    } catch {
+      // Local session state is still cleared below.
+    }
+    dispatch(clearAuth());
+    dispatch(baseApi.util.resetApiState());
+    navigate("/", { replace: true });
+  };
 
   // What is waiting on this person, counted per system.
   const waiting = systems.filter((item) => item.pendingApprovals > 0);
@@ -750,7 +773,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
               className="grid h-9 w-9 shrink-0 place-items-center rounded-full"
             >
               <span className="avatar shadow-[0_0_0_2px_var(--chrome-ring)]">
-                {currentUser.initials}
+                {userInitials}
               </span>
             </button>
 
@@ -762,17 +785,14 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
               >
                 <div className="flex items-start gap-3 px-4 py-3.5">
                   <span className="avatar h-10 w-10 shrink-0">
-                    {currentUser.initials}
+                    {userInitials}
                   </span>
                   <div className="min-w-0">
                     <p className="text-sm leading-5 font-semibold text-ink">
-                      {currentUser.name}
+                      {userLabel}
                     </p>
                     <p className="mt-0.5 text-xs leading-4 text-ink-2">
-                      {currentUser.role}
-                    </p>
-                    <p className="mt-1 text-xs leading-4 text-ink-3">
-                      {currentUser.department}
+                      {userRole}
                     </p>
                   </div>
                 </div>
@@ -793,6 +813,10 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                             return;
                           }
                           setAccountOpen(false);
+                          if (item.id === "sign-out") {
+                            handleSignOut();
+                            return;
+                          }
                           if (to) navigate(to);
                         }}
                         className="flex h-10 w-full items-center gap-3 px-4 text-sm text-ink-2 transition-colors duration-150 hover:bg-n-100 hover:text-ink"

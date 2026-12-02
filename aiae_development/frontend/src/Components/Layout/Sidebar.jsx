@@ -9,7 +9,7 @@ import {
   ViewColumnsIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { systems } from "../../data/mockData";
+import { useSystems } from "../../features/systems/useSystems";
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
 
 const ICON = { strokeWidth: 1.75 };
@@ -110,6 +110,7 @@ function NavItem({ icon, label, to, active, onClick, rail }) {
 
 export default function Sidebar({ open = false, collapsed = false, onClose }) {
   const rail = collapsed;
+  const { systems } = useSystems();
 
   return (
     <>

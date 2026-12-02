@@ -5,7 +5,10 @@ const TERMINAL = new Set(["waiting_human", "completed", "failed", "cancelled"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function request(path, options = {}) {
-  const response = await fetch(`${API}${path}`, options);
+  const response = await fetch(`${API}${path}`, {
+    ...options,
+    credentials: "include",
+  });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(typeof body.message === "string" ? body.message : `Request failed (${response.status})`);

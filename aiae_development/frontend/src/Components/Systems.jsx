@@ -14,14 +14,12 @@ import {
   Squares2X2Icon,
   TableCellsIcon,
 } from "@heroicons/react/24/outline";
+import { useSystems, useWorkspaceInfo } from "../features/systems/useSystems";
 import {
-  summaryStats,
-  systemFilters,
-  systems,
-  workspace,
-} from "../data/mockData";
+  ROLE_LABELS,
+  STAGE_LABELS,
+} from "../features/systems/systemMappers";
 import EmptyState from "../util/EmptyState";
-import { trendDirection } from "../util/trend";
 import FilterBar from "../util/FilterBar";
 
 const ICON = { strokeWidth: 1.75 };
@@ -56,46 +54,32 @@ const prepareHelpful = [
   "Existing test cases and expected outcomes",
 ];
 
-/** Green when handoffs are climbing, red when they are falling, blue when level. */
-const TREND_COLOR = {
-  up: "text-success-600",
-  down: "text-danger-600",
-  flat: "text-blue-600",
-};
-
-function Sparkline({ points, className }) {
-  const w = 108;
-  const h = 34;
-  const pad = 3;
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const span = max - min || 1;
-
-  const path = points
-    .map((v, i) => {
-      const x = pad + (i * (w - pad * 2)) / (points.length - 1);
-      const y = h - pad - ((v - min) / span) * (h - pad * 2);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-
-  return (
-    <svg
-      viewBox={`0 0 ${w} ${h}`}
-      aria-hidden="true"
-      focusable="false"
-      className={className}
-    >
-      <polyline
-        points={path}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+/** Headline tiles for projects that exist in the backend today. */
+function registryStats(systems) {
+  return [
+    {
+      label: "In progress",
+      value: systems.filter(
+        (system) => system.status === "active" && !["live", "monitoring"].includes(system.currentStage),
+      ).length,
+      foot: "Active work",
+    },
+    {
+      label: "Live",
+      value: systems.filter((system) => ["live", "monitoring"].includes(system.currentStage)).length,
+      foot: "In production",
+    },
+    {
+      label: "Paused",
+      value: systems.filter((system) => system.status === "paused").length,
+      foot: "Not being worked on",
+    },
+    {
+      label: "Archived",
+      value: systems.filter((system) => system.status === "archived").length,
+      foot: "Read-only history",
+    },
+  ];
 }
 
 function SystemCard({ system }) {
@@ -131,16 +115,13 @@ function SystemCard({ system }) {
       <div className="mt-5 flex items-end justify-between gap-4">
         <div>
           <p className="text-[30px] leading-9 font-semibold tracking-[-0.02em] text-ink">
-            {system.handoffs.toLocaleString("en-IN")}
+            {system.workingVersionNo ?? 1}
           </p>
-          <p className="text-[13px] text-ink-3">
-            handoffs · {system.handoffWindow}
-          </p>
+          <p className="text-[13px] text-ink-3">working version</p>
         </div>
-        <Sparkline
-          points={system.trend}
-          className={`h-[34px] w-[108px] shrink-0 ${TREND_COLOR[trendDirection(system.trend)]}`}
-        />
+        <p className="max-w-[140px] text-right text-[13px] leading-5 text-ink-3">
+          {system.note}
+        </p>
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3.5">
@@ -151,7 +132,7 @@ function SystemCard({ system }) {
         >
           Open project
         </Link>
-        <span className="text-[13px] text-ink-3">{system.note}</span>
+        <span className="text-[13px] text-ink-3">{system.owner}</span>
       </div>
     </article>
   );
@@ -165,38 +146,41 @@ const filterFields = [
     placeholder: "Search projects",
     defaultValue: "",
   },
-  ...[
-    ["stage", "Stage"],
-    ["journey", "Journey"],
-    ["channel", "Channel"],
-    ["owner", "Owner"],
-  ].map(([key, label], i) => ({
-    key,
+  {
+    key: "stage",
     type: "select",
-    label,
-    options: systemFilters[i].options,
-    defaultValue: systemFilters[i].options[0],
-  })),
+    label: "Stage",
+    options: ["All stages", ...Object.values(STAGE_LABELS)],
+    defaultValue: "All stages",
+  },
+  {
+    key: "health",
+    type: "select",
+    label: "Health",
+    options: ["All health", "Healthy", "Paused", "Archived"],
+    defaultValue: "All health",
+  },
+  {
+    key: "owner",
+    type: "select",
+    label: "Your role",
+    options: ["All roles", ...Object.values(ROLE_LABELS)],
+    defaultValue: "All roles",
+  },
 ];
 
 const matchField = (system, key, value) => {
-  const field = filterFields.find((f) => f.key === key);
-  if (!field) return true;
-
-  const fallback =
-    field.defaultValue ?? (field.type === "select" ? field.options?.[0] : "");
-  if (value === fallback) return true;
-
-  if (key === "stage") return value === "In progress" ? !["POC", "Live"].includes(system.stage) : system.stage === value;
-  if (key === "journey") return system.journeys.includes(value);
-  if (key === "channel") return system.channels.includes(value);
-  if (key === "owner") return system.owner === value;
+  if (key === "stage") return value === "All stages" || system.stage === value;
+  if (key === "health") return value === "All health" || system.health === value;
+  if (key === "owner") {
+    return value === "All roles" || system.ownerRoles.includes(value);
+  }
 
   return true; // free-text queries are matched by the caller
 };
 
 function SystemsTable({ rows }) {
-  const head = ["Project", "Stage", "Health", "Handoffs", ""];
+  const head = ["Project", "Stage", "Health", "Version", ""];
 
   return (
     <div className="card mt-4 overflow-hidden">
@@ -248,15 +232,9 @@ function SystemsTable({ rows }) {
                 <td className="px-4 py-3 whitespace-nowrap">
                   <span className="flex items-center gap-3">
                     <span className="text-sm font-semibold tabular-nums text-ink">
-                      {system.handoffs.toLocaleString("en-IN")}
+                      {system.workingVersionNo ?? 1}
                     </span>
-                    <Sparkline
-                      points={system.trend}
-                      className={`h-6 w-16 ${TREND_COLOR[trendDirection(system.trend)]}`}
-                    />
-                    <span className="text-xs text-ink-3">
-                      {system.handoffWindow}
-                    </span>
+                    <span className="text-xs text-ink-3">working</span>
                   </span>
                 </td>
 
@@ -273,6 +251,8 @@ function SystemsTable({ rows }) {
 }
 
 function SystemsRegistry() {
+  const { systems, isLoading, isError, refetch } = useSystems();
+  const workspace = useWorkspaceInfo();
   const [view, setView] = useState("cards");
   const [filters, setFilters] = useState(() =>
     Object.fromEntries(filterFields.map((f) => [f.key, f.defaultValue])),
@@ -289,8 +269,8 @@ function SystemsRegistry() {
         system.name,
         system.summary,
         system.stage,
-        ...system.journeys,
-        ...system.channels,
+        system.health,
+        ...system.ownerRoles,
       ]
         .join(" ")
         .toLowerCase()
@@ -301,6 +281,45 @@ function SystemsRegistry() {
       filterFields.every((f) => matchField(system, f.key, filters[f.key]))
     );
   });
+
+  if (isLoading) {
+    return (
+      <section aria-labelledby="systems-registry">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 id="systems-registry" className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink sm:text-[30px] sm:leading-10">
+              Your projects
+            </h1>
+            <p className="mt-1 text-[13px] leading-5 text-ink-3">
+              Loading your workspace…
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2].map((key) => (
+            <div key={key} className="card h-[196px] animate-pulse bg-n-50" />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (isError) {
+    return (
+      <section aria-labelledby="systems-registry">
+        <h1 id="systems-registry" className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink sm:text-[30px] sm:leading-10">
+          Your projects
+        </h1>
+        <EmptyState
+          className="mt-4"
+          icon={MagnifyingGlassIcon}
+          title="Projects could not be loaded"
+          description="Check that the backend is running, then try again."
+          action={{ label: "Try again", onClick: () => refetch() }}
+        />
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="systems-registry">
@@ -320,7 +339,7 @@ function SystemsRegistry() {
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {summaryStats(systems).map((item) => (
+        {registryStats(systems).map((item) => (
           <div key={item.label} className="card px-5 py-4">
             <p className="text-[13px] leading-5 text-ink-2">{item.label}</p>
             <p className="mt-1.5 text-[30px] leading-9 font-semibold tracking-[-0.02em] text-ink">
@@ -377,7 +396,7 @@ function SystemsRegistry() {
           className="mt-4"
           icon={MagnifyingGlassIcon}
           title={systems.length ? "No projects match these filters" : "No projects yet"}
-          description={systems.length ? "Clear the search or pick a different stage, journey, channel or owner." : "Create your first project to get started."}
+          description={systems.length ? "Clear the search or pick a different stage, health or role." : "Create your first project to get started."}
           action={!systems.length ? { label: "New project", onClick: () => navigate("/systems/new") } : {
             label: "Clear filters",
             onClick: () =>

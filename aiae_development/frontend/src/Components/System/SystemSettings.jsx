@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArchiveBoxIcon,
   CheckIcon,
+  ClockIcon,
   PencilSquareIcon,
   ShareIcon,
   UserGroupIcon,
@@ -11,7 +12,13 @@ import {
   connectRepository,
   repositoryProgress,
 } from "./Requirement/repositoryProgress";
-import PersonPicker from "../../util/PersonPicker";
+import ProjectVersions from "./ProjectVersions";
+import ProjectPeople from "./ProjectPeople";
+import Dialog from "../../util/Dialog";
+import { useUpdateSystemMutation } from "../../features/systems/systemsApi";
+import { useGetSystemMembersQuery } from "../../features/systems/systemsApi";
+import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
+import { useToast } from "../ToastNotifications";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -26,13 +33,31 @@ export default function SystemSettings({ system }) {
     mainGoal: systemSettings.general.mainGoal,
   });
 
-  const [approvers, setApprovers] = useState(
-    Object.fromEntries(
-      systemSettings.people.approvers.map((role) => [role.id, role.personId]),
-    ),
-  );
-
   const [active, setActive] = useState(systemSettings.sections[0].id);
+  const [updateSystem, updateState] = useUpdateSystemMutation();
+  const { data: memberData } = useGetSystemMembersQuery(system.id);
+  const projectPeople = unwrapApi(memberData)?.length ?? 0;
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
+  const { notify } = useToast();
+
+  const archiveSystem = async () => {
+    setArchiveError("");
+    try {
+      await updateSystem({ systemId: system.id, status: "archived" }).unwrap();
+      notify({
+        level: "warning",
+        category: "System",
+        title: "System archived",
+        detail: `${system.name} is now archived for this workspace.`,
+      });
+      setArchiveOpen(false);
+    } catch (error) {
+      setArchiveError(
+        getErrorMessage(error, "The system could not be archived."),
+      );
+    }
+  };
 
   useEffect(() => {
     const targets = systemSettings.sections
@@ -87,8 +112,8 @@ export default function SystemSettings({ system }) {
           <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
             <Stat label="Sections" value={systemSettings.sections.length} />
             <Stat
-              label="Approvers"
-              value={systemSettings.people.approvers.length}
+              label="Project people"
+              value={projectPeople}
             />
             <Stat
               label="Repository"
@@ -206,29 +231,18 @@ export default function SystemSettings({ system }) {
             id="people"
             icon={UserGroupIcon}
             title="People and approvals"
-            description={systemSettings.people.blurb}
+            description="Who holds each project role, and who approves its stages."
           >
-            <div className="grid grid-cols-1 gap-x-5 gap-y-4 px-5 py-5 sm:grid-cols-2">
-              {systemSettings.people.approvers.map((role) => (
-                <Field key={role.id} label={role.role}>
-                  <PersonPicker
-                    personId={approvers[role.id]}
-                    labelledBy={role.role}
-                    onChange={(personId) =>
-                      setApprovers((current) => ({
-                        ...current,
-                        [role.id]: personId,
-                      }))
-                    }
-                  />
-                </Field>
-              ))}
-            </div>
+            <ProjectPeople system={system} />
+          </Card>
 
-            <SaveBar
-              label="Save approvers"
-              onSave={() => setApprovers(approvers)}
-            />
+          <Card
+            id="versions"
+            icon={ClockIcon}
+            title="Versions"
+            description="Every version of this system, and which one the team is working on."
+          >
+            <ProjectVersions system={system} />
           </Card>
 
           <Card
@@ -322,20 +336,71 @@ export default function SystemSettings({ system }) {
               <button
                 type="button"
                 className="btn btn--secondary"
-                disabled
-                title="Ask your workspace settings administrator to archive this system"
+                disabled={system.status === "archived"}
+                onClick={() => setArchiveOpen(true)}
               >
                 <ArchiveBoxIcon
                   className="h-4 w-4 shrink-0"
                   aria-hidden="true"
                   {...ICON}
                 />
-                Archive this system
+                {system.status === "archived"
+                  ? "System archived"
+                  : "Archive this system"}
               </button>
+              <p className="hint mt-2">
+                Archiving keeps every version and source, but removes the system
+                from active work in this workspace.
+              </p>
             </div>
           </Card>
         </div>
       </div>
+
+      {archiveOpen && (
+        <Dialog
+          title="Archive this system"
+          description={`${system.name} will leave active work for everyone in the workspace.`}
+          onClose={() => setArchiveOpen(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setArchiveOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={updateState.isLoading}
+                onClick={archiveSystem}
+              >
+                <ArchiveBoxIcon
+                  className="h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+                {updateState.isLoading ? "Archiving…" : "Archive system"}
+              </button>
+            </>
+          }
+        >
+          {archiveError && (
+            <p
+              role="alert"
+              className="rounded-ctl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] leading-5 text-danger-700"
+            >
+              {archiveError}
+            </p>
+          )}
+          <p className="text-[13px] leading-5 text-ink-2">
+            You can still read its history. To continue work later, ask a
+            workspace admin to reactivate it.
+          </p>
+        </Dialog>
+      )}
     </div>
   );
 }

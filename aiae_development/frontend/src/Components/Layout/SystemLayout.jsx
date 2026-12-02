@@ -28,7 +28,7 @@ import ConversationHistory from "../System/ConversationHistory";
 
 import PageLoader from "../../util/PageLoader";
 import { contextProgress } from "../System/Context/contextProgress";
-import { contextInputs, understandingApprovalFor, packageApprovalFor, recordContextAnswer, refreshContextCurrentness, approveUnderstanding, approvePackage } from "../System/Context/contextSnapshots";
+import { approveUnderstanding, approvePackage } from "../System/Context/contextSnapshots";
 import { useDevMode } from "../../hooks/useDevMode";
 import BuildPlan, {
   planProgress,
@@ -56,9 +56,9 @@ import {
   documentGroups,
   referenceDocuments,
   repositoryBaseline,
-  systems,
   testCasesScreen,
 } from "../../data/mockData";
+import { useSystem } from "../../features/systems/useSystems";
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import { countedLifecycleModules, lifecycleModules } from "../../util/Common";
 import { asSource, uniqueSources } from "../../util/intake";
@@ -100,6 +100,7 @@ const readCollapsed = () => {
 
 export default function SystemLayout() {
   const { systemId, moduleId, viewId } = useParams();
+  const { system: apiSystem, isLoading: systemLoading } = useSystem(systemId);
   const referenceInputFiles = documentGroups.flatMap((group) =>
     (referenceDocuments[group.id] ?? []).map((file) => ({
       ...asSource(file),
@@ -143,15 +144,11 @@ export default function SystemLayout() {
     (linkedNeed === "build" && !baseline.confirmed);
   const linkedLabel = linkedNeed === "build" ? "Build" : "Testing";
 
-  const contextState = contextProgress.use(systemId);
-  const contextSystem = systems.find((item) => item.id === systemId);
-  const contextSources = contextInputs(systemId);
-  const understandingApproval = contextSystem && understandingApprovalFor(contextSystem, contextState, contextSources);
-  const contextApproval = contextSystem && packageApprovalFor(contextSystem, contextState, contextSources);
-  const contextApproved = Boolean(contextApproval);
-  const clarificationAnswers = contextState.answers;
-  const finishedViews = contextState.finished.filter((id) => id === "understanding" ? understandingApproval : id === "package" ? contextApproved : true);
-  useEffect(() => { refreshContextCurrentness(systemId); }, [systemId, contextState, intakeState]);
+  const {
+    finished: finishedViews,
+    approved: contextApproved,
+    answers: clarificationAnswers,
+  } = contextProgress.use(systemId);
   const closeNav = useCallback(() => setNavOpen(false), []);
 
   const openNav = () => {
@@ -160,7 +157,11 @@ export default function SystemLayout() {
   };
 
   const answerQuestion = useCallback(
-    (questionKey, option) => recordContextAnswer(systemId, questionKey, option),
+    (questionKey, option) =>
+      contextProgress.write(systemId, (current) => ({
+        ...current,
+        answers: { ...current.answers, [questionKey]: option },
+      })),
     [systemId],
   );
 
@@ -235,7 +236,8 @@ export default function SystemLayout() {
     notifyScenario("context_approved", { detail: "Preparing requirements from the approved package…" });
   }, [systemId, notifyScenario]);
 
-  const system = systems.find((item) => item.id === systemId);
+  const system = apiSystem;
+  if (systemLoading) return <PageLoader fullscreen />;
   if (!system) return <Navigate to="/systems" replace />;
   const onSettings = moduleId === "settings";
   const module = onSettings
@@ -654,6 +656,19 @@ export default function SystemLayout() {
               state: { startMapping: true },
             });
           }}
+          onContinueToModel={() => {
+            if (viewId === "mapping") {
+              finishView("mapping");
+              navigate(`/systems/${system.id}/data/flow`, {
+                state: { startFlow: true },
+              });
+              return;
+            }
+            finishView("flow");
+            navigate(`/systems/${system.id}/data/model`, {
+              state: { startErd: true },
+            });
+          }}
           approved={viewId === "flow" ? flowApproved : model.approved}
 
           requirements={requirements}
@@ -685,12 +700,6 @@ export default function SystemLayout() {
             setTimeout(() => setToast(null), 6000);
             navigate(`/systems/${system.id}/design/architecture`, {
               state: { startArchitecture: true },
-            });
-          }}
-          onContinueToModel={() => {
-            finishView("flow");
-            navigate(`/systems/${system.id}/data/model`, {
-              state: { startErd: true },
             });
           }}
           onContinueToDesign={() => {

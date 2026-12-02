@@ -390,7 +390,7 @@ const systems = [
 ];
 
 /** Stages treated as live for the "In progress" tile. */
-const liveStages = ["POC", "Live"];
+const liveStages = ["POC", "Live", "Monitoring"];
 
 /**
  * The four headline tiles, derived from the list so the numbers can never
@@ -1784,6 +1784,7 @@ const systemSettings = {
   sections: [
     { id: "general", label: "General" },
     { id: "people", label: "People" },
+    { id: "versions", label: "Versions" },
     { id: "repository", label: "Repository" },
     { id: "archive", label: "Archive" },
   ],

@@ -1,5 +1,6 @@
 import axios from "axios";
 import axiosClient from "./axiosClient";
+import { clearAuth } from "../../features/auth/authSlice";
 
 export const axiosBaseQuery = async (
   {
@@ -26,9 +27,13 @@ export const axiosBaseQuery = async (
     };
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      const status = error.response?.status ?? "NETWORK_ERROR";
+      if (status === 401) {
+        api.dispatch(clearAuth());
+      }
       return {
         error: {
-          status: error.response?.status ?? "NETWORK_ERROR",
+          status,
           data: error.response?.data ?? {
             message: error.message,
           },

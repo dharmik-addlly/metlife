@@ -1,6 +1,11 @@
+import { useEffect, useState } from "react";
 import { ArrowRightIcon } from "@heroicons/react/24/outline";
-import { useNavigate } from "react-router-dom";
+import { useDispatch, useSelector } from "react-redux";
+import { useLocation, useNavigate } from "react-router-dom";
 import metlifeLogo from "../assets/metlife-logo.svg";
+import { useLoginMutation } from "../features/auth/authApi";
+import { selectAuthStatus, setUser } from "../features/auth/authSlice";
+import { getErrorMessage, unwrapApi } from "../features/auth/authUtils";
 
 const steps = [
   { title: "Describe what you need", body: "Bring your requirements and workflows." },
@@ -23,12 +28,33 @@ function BrandHeader() {
 
 function SignIn() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const dispatch = useDispatch();
+  const authStatus = useSelector(selectAuthStatus);
+  const [login, { isLoading }] = useLoginMutation();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
 
-  const handleSignIn = (event) => {
+  useEffect(() => {
+    if (authStatus === "authenticated") {
+      navigate(location.state?.from?.pathname || "/systems", { replace: true });
+    }
+  }, [authStatus, location.state, navigate]);
+
+  const handleSignIn = async (event) => {
     event.preventDefault();
-    // Demo navigation retained from the original component.
-    // Replace with the real authentication flow before production use.
-    navigate("/systems");
+    setError("");
+    try {
+      const payload = await login({ email: email.trim(), password }).unwrap();
+      const data = unwrapApi(payload);
+      if (data?.principal) {
+        dispatch(setUser(data.principal));
+      }
+      navigate(location.state?.from?.pathname || "/systems", { replace: true });
+    } catch (err) {
+      setError(getErrorMessage(err, "Unable to sign in."));
+    }
   };
 
   return (
@@ -85,14 +111,15 @@ function SignIn() {
           <form onSubmit={handleSignIn} className="mt-9 flex flex-col gap-6">
             <div className="flex flex-col gap-3.5">
               <label htmlFor="signin-email" className="text-[13px] font-medium text-[#101f35]">Email address</label>
-              <input id="signin-email" value={"testuser1@gmail.com"} name="email" type="email" autoComplete="username" required placeholder="you@example.com" className="h-[50px] w-full rounded-lg border border-[#c6d1e0] bg-[#f6f8fa] px-3.5 text-sm text-[#101f35] placeholder:text-[#526783] focus:border-[#2352a6] focus:outline-none focus:ring-2 focus:ring-[#2352a6]/20" />
+              <input id="signin-email" name="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="h-[50px] w-full rounded-lg border border-[#c6d1e0] bg-[#f6f8fa] px-3.5 text-sm text-[#101f35] placeholder:text-[#526783] focus:border-[#2352a6] focus:outline-none focus:ring-2 focus:ring-[#2352a6]/20" />
             </div>
             <div className="flex flex-col gap-3.5">
               <label htmlFor="signin-password" className="text-[13px] font-medium text-[#101f35]">Password</label>
-              <input id="signin-password" value={"test@123"} name="password" type="password" autoComplete="current-password" required placeholder="Enter your password" className="h-[50px] w-full rounded-lg border border-[#c6d1e0] bg-[#f6f8fa] px-3.5 text-sm text-[#101f35] placeholder:text-[#526783] focus:border-[#2352a6] focus:outline-none focus:ring-2 focus:ring-[#2352a6]/20" />
+              <input id="signin-password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" className="h-[50px] w-full rounded-lg border border-[#c6d1e0] bg-[#f6f8fa] px-3.5 text-sm text-[#101f35] placeholder:text-[#526783] focus:border-[#2352a6] focus:outline-none focus:ring-2 focus:ring-[#2352a6]/20" />
             </div>
-            <button type="submit" className="relative flex h-[50px] w-full cursor-pointer items-center justify-center rounded-lg bg-[#2352a6] px-12 text-sm font-semibold text-white transition-colors hover:bg-[#1b438c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2352a6]">
-              Sign in
+            {error ? <p role="alert" className="text-[13px] leading-5 text-[#b42318]">{error}</p> : null}
+            <button type="submit" disabled={isLoading} className="relative flex h-[50px] w-full cursor-pointer items-center justify-center rounded-lg bg-[#2352a6] px-12 text-sm font-semibold text-white transition-colors hover:bg-[#1b438c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2352a6] disabled:cursor-not-allowed disabled:opacity-70">
+              {isLoading ? "Signing in..." : "Sign in"}
               <ArrowRightIcon aria-hidden="true" className="absolute right-5 h-5 w-5" />
             </button>
           </form>

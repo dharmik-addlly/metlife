@@ -465,7 +465,7 @@ export default function Inputs({
       ...prev,
       [groupId]: [
         ...(prev[groupId] ?? []),
-        ...picked.map((f) => sourceFromUpload(f, owner)),
+        ...picked.map((f) => ({ ...sourceFromUpload(f, owner), _file: f })),
       ],
     }));
 

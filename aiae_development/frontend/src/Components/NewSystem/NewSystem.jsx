@@ -14,8 +14,16 @@ import { isUsable } from "../../util/intake";
 import {
   currentUser,
   newSystemRepository,
-  systems,
 } from "../../data/mockData";
+import {
+  useCreateSystemMutation,
+  useGetSourceCategoriesQuery,
+  useUploadArtifactMutation,
+} from "../../features/systems/systemsApi";
+import { sourceCategoryFor } from "../../features/systems/sourceCategories";
+import { useWorkspaceInfo } from "../../features/systems/useSystems";
+import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
+import { useToast } from "../ToastNotifications";
 import {
   connectRepository,
   skipRepository,
@@ -102,8 +110,26 @@ function Stepper({ current }) {
   );
 }
 
+function slugifySystemKey(value) {
+  const slug = String(value ?? "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+
+  return slug.length >= 2 ? slug : `project-${Date.now().toString(36)}`;
+}
+
 export default function NewSystem() {
   const navigate = useNavigate();
+  const { regionCode } = useWorkspaceInfo();
+  const [createSystem, { isLoading: creating }] = useCreateSystemMutation();
+  const [uploadArtifact] = useUploadArtifactMutation();
+  const { data: categoryData } = useGetSourceCategoriesQuery();
+  const categories = unwrapApi(categoryData) ?? [];
+  const { notify } = useToast();
+  const [error, setError] = useState("");
   const [step, setStep] = useState(0);
 
   const [name, setName] = useState("");
@@ -134,21 +160,80 @@ export default function NewSystem() {
 
   const last = step === steps.length - 1;
 
-  /* The prototype creates the system here. This one has a single mock system,
-     so the repository choice is recorded against it: "Connect later" leaves it
-     not connected until the build starts. The code baseline is always Not
-     applicable because every system is generated new. */
-  const finish = (later) => {
-    const systemId = systems[0].id;
+  /* Create the governed project first, then attach the documents the person
+     selected. The repository choice is recorded locally for the existing
+     repository screens; GitHub itself is a later integration section. */
+  const finish = async (later) => {
+    if (creating) return;
+    setError("");
 
-    if (later) skipRepository(systemId);
-    else connectRepository(systemId);
-    saveIntake(systemId, Object.values(files).flat());
-    navigate(`/systems/${systemId}/context/clarification?creating=1`);
+    try {
+      const created = await createSystem({
+        system_key: slugifySystemKey(name),
+        market_code: regionCode || "IN",
+        lifecycle_template_key: "lead-nurturing",
+        owners: [],
+      }).unwrap();
+
+      const systemId = unwrapApi(created).id;
+
+      if (later) skipRepository(systemId);
+      else connectRepository(systemId);
+
+      const entries = Object.entries(files).flatMap(([groupId, list]) =>
+        (list ?? []).map((source) => ({ groupId, source })),
+      );
+
+      const uploads = [];
+      let skipped = 0;
+
+      for (const { groupId, source } of entries) {
+        const category = source._file
+          ? sourceCategoryFor(groupId, source.name, categories)
+          : null;
+        if (!source._file || !category) {
+          skipped += 1;
+          continue;
+        }
+        uploads.push(
+          uploadArtifact({
+            systemId,
+            file: source._file,
+            sourceCategoryKey: category,
+          }).unwrap(),
+        );
+      }
+
+      const results = await Promise.allSettled(uploads);
+      const failed =
+        skipped + results.filter((result) => result.status === "rejected").length;
+
+      saveIntake(
+        systemId,
+        entries.map(({ source }) => {
+          const rest = { ...source };
+          delete rest._file;
+          return rest;
+        }),
+      );
+
+      if (failed) {
+        notify({
+          level: "warning",
+          category: "Context",
+          title: "Project created",
+          detail: `${failed} of ${entries.length} document${entries.length === 1 ? "" : "s"} could not be uploaded. You can add them again from the project.`,
+        });
+      }
+
+      navigate(`/systems/${systemId}/context/clarification?creating=1`);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, "Could not create the project."));
+    }
   };
 
   const canContinue = last
-    ? connected
+    ? connected && !creating
     : step === 0
       ? name.trim().length > 0 && Boolean(owner)
       : true;
@@ -159,6 +244,7 @@ export default function NewSystem() {
         <button
           type="button"
           className="btn btn--secondary"
+          disabled={creating}
           onClick={() => finish(true)}
         >
           Connect later
@@ -169,6 +255,7 @@ export default function NewSystem() {
         <button
           type="button"
           className="btn btn--secondary"
+          disabled={creating}
           onClick={() => setStep((s) => s - 1)}
         >
           <ArrowLeftIcon
@@ -186,7 +273,9 @@ export default function NewSystem() {
         disabled={!canContinue}
         onClick={() => (last ? finish(false) : setStep((s) => s + 1))}
       >
-        {last ? (
+        {creating ? (
+          <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+        ) : last ? (
           <CheckCircleIcon
             className="h-4 w-4 shrink-0"
             aria-hidden="true"
@@ -199,7 +288,7 @@ export default function NewSystem() {
             {...ICON}
           />
         )}
-        Continue
+        {creating ? "Creating…" : "Continue"}
       </button>
     </>
   );
@@ -240,6 +329,15 @@ export default function NewSystem() {
           </div>
         </header>
       </article>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-ctl border border-danger-200 bg-danger-50 px-4 py-3 text-[13px] leading-5 text-danger-700"
+        >
+          {error}
+        </div>
+      )}
 
       {step === 0 && (
         <div className="card px-6 py-6 sm:px-7">

@@ -7,7 +7,16 @@ export const baseApi = createApi({
   baseQuery: axiosBaseQuery,
 
   tagTypes: [
+    "Me",
+    "Workspace",
+    "WorkspaceMember",
     "System",
+    "SystemMember",
+    "Version",
+    "SourceCategory",
+    "Artifact",
+    "AgentRun",
+    "Conversation",
     "Context",
     "Requirements",
     "Data",

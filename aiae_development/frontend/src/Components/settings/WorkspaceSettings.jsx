@@ -7,19 +7,20 @@ import {
   outOfScope,
   regionDetails,
   repositoryConnection,
-  workspace,
   workspacePeople,
 } from "../../data/mockData";
 import AboutRegion from "./AboutRegion";
 import ApproversSubstitutes from "./ApproversSubstitutes";
-import PeopleAccess from "./PeopleAccess";
+import WorkspacePeople from "./WorkspacePeople";
+import { useGetWorkspaceMembersQuery } from "../../features/systems/systemsApi";
+import { useWorkspaceInfo } from "../../features/systems/useSystems";
 import Repositories from "./Repositories";
 import ThemePanel from "./ThemePanel";
 
 const ICON = { strokeWidth: 1.75 };
 
 const tabs = [
-  { id: "people", label: "People & access", Panel: PeopleAccess },
+  { id: "people", label: "People & access", Panel: WorkspacePeople },
   {
     id: "approvers",
     label: "Approvers & substitutes",
@@ -41,6 +42,7 @@ const tabs = [
 export default function WorkspaceSettings() {
   const [tab, setTab] = useState(tabs[0].id);
   const tabList = useRef(null);
+  const workspace = useWorkspaceInfo();
 
   // The tabs scroll sideways on a phone, so keep the chosen one in view.
   useEffect(() => {
@@ -49,8 +51,10 @@ export default function WorkspaceSettings() {
       ?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [tab]);
 
-  const [people, setPeople] = useState(() => workspacePeople ?? []);
+  const [people] = useState(() => workspacePeople ?? []);
   const [decisions] = useState(() => approverDecisions ?? []);
+  const { data: memberData } = useGetWorkspaceMembersQuery();
+  const memberCount = memberData?.items?.length ?? people.length;
   const [connection, setConnection] = useState(() => repositoryConnection);
   const [details, setDetails] = useState(() => regionDetails);
 
@@ -88,7 +92,7 @@ export default function WorkspaceSettings() {
           </div>
 
           <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
-            <Stat label="People" value={people.length} />
+            <Stat label="People" value={memberCount} />
             <Stat label="Approver roles" value={decisions.length} />
             <Stat
               label="Repositories"
@@ -136,7 +140,7 @@ export default function WorkspaceSettings() {
             className="mt-4"
           >
             {tab === "people" && (
-              <PeopleAccess people={people} onPeopleChange={setPeople} />
+              <WorkspacePeople />
             )}
             {tab === "approvers" && (
               <ApproversSubstitutes decisions={decisions} people={people} />
