@@ -495,18 +495,19 @@
       </section>
       <section class="p-uat-external__card" data-tour="uat-results">
         <h2>Return results for a POC fix</h2>
-        <p>MetLife records an applicable POC correction here. Environment, integration and access issues stay with MetLife. This local prototype saves the correction details and file name in this browser; it does not transfer the file.</p>
+        <p>All fields are required. Record a failed case and the correction it needs. Environment, integration and access issues stay with MetLife.</p>
         <form data-form="uat-return-results" class="p-uat-external__form">
-          <label>Failed case ID <input name="caseIds" type="text" required placeholder="For example: UAT-01"></label>
-          <label>Requirement ID <input name="requirementId" type="text" required placeholder="For example: REQ-01"></label>
-          <label>Candidate commit <input name="candidateCommit" type="text" required placeholder="9f3c2ab"></label>
-          <label>MetLife environment <select name="environment" required><option value="">Select environment</option><option value="SIT">SIT</option><option value="QA">QA</option><option value="UAT">UAT</option></select></label>
-          <label class="p-uat-external__summary">Expected result <textarea name="expected" rows="2" required></textarea></label>
-          <label class="p-uat-external__summary">Actual result <textarea name="actual" rows="2" required></textarea></label>
-          <label>Severity <select name="severity" required><option value="">Select severity</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
-          <label>MetLife owner <input name="owner" type="text" required placeholder="Sales Operations"></label>
-          <label class="p-uat-external__summary">Results evidence <input name="resultsFile" type="file" accept=".pdf,.csv,.xlsx,.xls,.json,.txt,.docx" required></label>
-          ${ui().button({ label: 'Record POC correction', variant: 'primary', type: 'submit' })}
+          <label>Failed case ID <input class="c-input" name="caseIds" type="text" required placeholder="For example: UAT-01"></label>
+          <label>Requirement ID <input class="c-input" name="requirementId" type="text" required placeholder="For example: REQ-01"></label>
+          <label>Candidate commit <input class="c-input c-input--mono" name="candidateCommit" type="text" required placeholder="9f3c2ab"></label>
+          <label>MetLife environment <select class="c-select" name="environment" required><option value="">Select environment</option><option value="SIT">SIT</option><option value="QA">QA</option><option value="UAT">UAT</option></select></label>
+          <label class="p-uat-external__summary">Expected result <textarea class="c-textarea" name="expected" rows="2" required></textarea></label>
+          <label class="p-uat-external__summary">Actual result <textarea class="c-textarea" name="actual" rows="2" required></textarea></label>
+          <label>Severity <select class="c-select" name="severity" required><option value="">Select severity</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label>MetLife owner <input class="c-input" name="owner" type="text" required placeholder="Sales Operations"></label>
+          <label class="p-uat-external__summary">Results evidence <input name="resultsFile" type="file" aria-describedby="uat-evidence-help" accept=".pdf,.csv,.xlsx,.xls,.json,.txt,.docx" required></label>
+          <p class="p-uat-external__summary c-help" id="uat-evidence-help">This browser stores the correction details and evidence filename. The file stays on your device.</p>
+          ${ui().button({ label: 'Record POC correction', variant: 'primary', type: 'submit', disabled: AIAE.preview, disabledReason: 'Open saved work to record a correction.' })}
         </form>
         ${returns.length ? h`<h3>POC corrections recorded by MetLife</h3><ul class="p-uat-external__returns">${returns.map(function (item) { return h`<li><strong>${item.caseIds} · ${item.requirementId || 'Requirement pending'}</strong><span>${item.environment || 'Environment pending'} · ${item.candidateCommit || 'Commit pending'} · ${item.severity || 'Severity pending'} · Owner: ${item.owner || 'Pending'}</span><span>Expected: ${item.expected || 'Not recorded'} · Actual: ${item.actual || item.summary || 'Not recorded'}</span><span>Evidence reference: ${item.fileName}</span></li>`; })}</ul>` : ''}
       </section>

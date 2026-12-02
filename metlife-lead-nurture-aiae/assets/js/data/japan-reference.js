@@ -155,7 +155,7 @@
       var fact = { id: 'answer-' + q.id, text: q.answerLabel || q.answer, clarificationId: q.id }, value = H.factRecord(sys, fact).value || fact.text;
       return H.isUnclearAnswer(value) ? '' : value;
     }
-    function decisions(ids) { return ids.map(function (id) { var q = questions.find(function (x) { return x.id === id; }), value = response(id); return value ? { title: q.topic + ' · Japan response', text: value } : null; }).filter(Boolean); }
+    function decisions(ids) { return ids.map(function (id) { var q = questions.find(function (x) { return x.id === id; }), value = response(id); return value ? { title: q.topic + ' · Clarification answer', text: value } : null; }).filter(Boolean); }
     var overview = hasReference ? 'Develop a Japan Digital Hybrid lead-management application that connects digital enquiries with customer identification, qualification, advisor engagement, application and policy outcomes. The regional draft also covers dormant leads and existing-customer opportunities. Market-validation answers below describe current Japan practice and inform the application scope for review.' : 'The Japan scope must be established from this system’s uploaded inputs and recorded answers. No regional or POC document is treated as supplied evidence unless it is attached.';
     if (response('brd-entry')) overview += '\n\nCurrent lead channels: ' + response('brd-entry');
     if (response('brd-measures')) overview += '\n\nRecorded measures: ' + response('brd-measures');

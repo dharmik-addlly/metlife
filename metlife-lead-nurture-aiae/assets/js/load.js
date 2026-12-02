@@ -5,7 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261202-135';
+  var revision = '20261202-143';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   if (page === 'go-live') {
     var handoverRoute = new URL('test.html', window.location.href);
@@ -54,7 +54,7 @@
   if (page === 'test') files.push('widgets/handover.js');
   if (page === 'build' || page === 'test') files.push('../vendor/jszip/jszip.min.js', 'widgets/delivery-code.js', 'data/delivery-artifacts.js');
   if (page === 'prototype') files.push('widgets/japan-prototype.js');
-  if (page === 'synthetic-data') files.push('../vendor/sheetjs/xlsx.full.min.js');
+  if (page === 'synthetic-data' || page === 'test') files.push('../vendor/sheetjs/xlsx.full.min.js');
   if (page === 'new-system') files.push('../vendor/jszip/jszip.min.js');
   if (PAGE_KEYS.indexOf(page) !== -1) files.push('pages/' + page + '.js');
   files.push('boot.js');

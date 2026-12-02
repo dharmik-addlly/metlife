@@ -66,11 +66,11 @@ for(const width of [1440,390])test('handover previews show real artifacts, suppo
  }
  let d=await open('code');for(let i=0;i<200&&!d.querySelector('.delivery-current-file').textContent;i++)await delay(50);
  previews.code=!!d.querySelector('.delivery-current-file').textContent;await close(d);
- d=await open('documents');const picker=d.querySelector('[data-preview-document]');picker.value='project/requirements.json';picker.dispatchEvent(new Event('change'));const requirements=d.querySelector('pre').textContent;
- previews.documents=JSON.parse(requirements).length===sys().requirements.items.length;
+ d=await open('documents');const picker=d.querySelector('[data-preview-document]');picker.value='documents/requirements.md';picker.dispatchEvent(new Event('change'));const requirements=d.querySelector('pre').textContent;
+ previews.documents=requirements.startsWith('# Requirements')&&sys().requirements.items.every(r=>requirements.includes('## '+r.id+' · '));
  let selected;A.deliveryArtifacts.download=(name,body)=>{selected={name,body};};
  d.querySelector('[data-download-document]').click();
- previews.selectedDownload=selected.name==='requirements.json'&&selected.body===requirements;d.querySelector('[data-action="overlay-maximize"]').click();previews.maximized=d.classList.contains('is-maximized');await close(d);
+ previews.selectedDownload=selected.name==='requirements.md'&&selected.body===requirements;d.querySelector('[data-action="overlay-maximize"]').click();previews.maximized=d.classList.contains('is-maximized');await close(d);
  d=await open('data');const ds=d.querySelector('[data-preview-table]'),table=S.schema(sys()).tables.find(t=>S.current(sys()).tables[t.id].length>=40);ds.value=table.id;ds.dispatchEvent(new Event('change'));d.querySelector('[data-preview-next]').click();previews.data=d.querySelector('tbody tr th').textContent==='11';await close(d);
  d=await open('evidence');previews.evidence=d.querySelectorAll('[data-result-rows] tr').length>0;await close(d);
  d=await open('uat');previews.uat=d.textContent.includes('Actual results, tester and sign-off remain blank')&&d.querySelectorAll('tbody tr').length===Math.min(10,A.workflow.handover(sys()).businessUat.length);await close(d);
@@ -85,7 +85,27 @@ for(const width of [1440,390])test('handover previews show real artifacts, suppo
        previews[kind+'Download']=!!archive.file('prototype/index.html')&&!!archive.file('prototype/project-state.js')&&
          (kind==='code'?!!archive.file('reference-application/backend/fastapi_application.py')&&!!archive.file('prototype-runtime/checks.js'):!archive.file('prototype-runtime/checks.js'));
      }else if(kind==='uat'){previews.uatDownload=body===A.deliveryArtifacts.uatCSV(A.workflow.handover(sys()).businessUat);}
-     else{const json=JSON.parse(body);previews[kind+'Download']=kind==='data'?JSON.stringify(json)===JSON.stringify(S.current(sys())):kind==='documents'?json.projectId===sys().id:json.final.results.length===sys().deliveryFinal.results.length;}
+     else if(kind==='documents'){
+       const archive=await JSZip.loadAsync(body);
+       previews.documentsDownload=name.endsWith('.zip')&&!!archive.file('documents/requirements.md')&&!!archive.file('documents/ai-architecture.svg')&&!archive.file(/\.json$/).length;
+     }else{
+       const book=XLSX.read(body,{type:'array'});
+       const records=XLSX.utils.sheet_to_json;
+       if(kind==='data'){
+         const tables=S.current(sys()).tables;
+         previews.dataDownload=name.endsWith('.xlsx')&&Object.keys(tables).every(t=>book.Sheets[t]&&records(book.Sheets[t]).length===tables[t].length);
+       }else{
+         previews.evidenceDownload=name.endsWith('.xlsx')&&records(book.Sheets['Final regression']).length===sys().deliveryFinal.results.length&&!!book.Sheets['Execution summary'];
+       }
+     }
+   }
+   const complete=await JSZip.loadAsync(await A.deliveryArtifacts.zip(sys()));
+   const manifest=JSON.parse(await complete.file('manifest.json').async('string'));
+   previews.completeZip=true;
+   for(const path of ['data/test-data.xlsx','evidence/test-evidence.xlsx']){
+     const bytes=await complete.file(path).async('uint8array');
+     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(b=>b.toString(16).padStart(2,'0')).join('');
+     previews.completeZip&&=digest===manifest.files.find(f=>f.path===path).hash;
    }
  }
  const after=JSON.stringify({data:S.current(sys()),final:sys().deliveryFinal,uat:A.workflow.handover(sys()).businessUat});return {buttons,previews,immutable:before===after,overflow:document.documentElement.scrollWidth>innerWidth,audit:A.selftest()};

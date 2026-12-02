@@ -132,7 +132,9 @@
     });
   }
   function diffBlock(before, after) {
-    var rows = [['Title', 'title'], ['Requirement', 'statement'], ['Acceptance check', 'acceptance']].filter(function (r) { return String(before[r[1]] || '') !== String(after[r[1]] || ''); });
+    var rows = [['Title', 'title'], ['Priority', 'priority'], ['Requirement', 'statement'], ['Acceptance check', 'acceptance']].filter(function (r) {
+      return (r[1] !== 'priority' || before.priority) && String(before[r[1]] || '') !== String(after[r[1]] || '');
+    });
     if (!rows.length) return h`<p class="p-requirements-diff__none">${icon('check', { size: 14 })}<span>No changes yet.</span></p>`;
     return h`<dl class="p-requirements-diff">${rows.map(function (r) { return h`<dt>${r[0]}</dt><dd>${diffHtml(before[r[1]], after[r[1]])}</dd>`; })}</dl>`;
   }
@@ -295,14 +297,18 @@
   function acceptanceCriteria(it) {
     return String(it.acceptance || '').split(/\n+/).map(function (line) { return line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim(); }).filter(Boolean);
   }
+  function priorityTag(it) {
+    var label = RM.priorityLabel(it.priority);
+    return ui().tag({ label: label, tone: { Critical: 'danger', High: 'warning', Medium: 'info', Low: 'outline' }[label] });
+  }
   function requirementsTable(ctx, items, canEdit) {
     return ui().table({
-      className:'req-story-list', tour:'requirements-list', caption:'Requirements', captionHidden:true,
+      className:'req-story-list', tour:'requirements-list', caption:'Requirements', captionHidden:true, rowHeader:true,
       rows:items.map(function (it) { return displayedItem(ctx, it); }), selectedKey:ctx.params.req,
       columns:[
         {label:'Requirement', render:function (it) { return h`<span class="p-requirements-req__id">${it.id}</span><strong class="req-row-title">${it.title}</strong>`; }},
-        {label:'Type', render:function (it) { return it.type || 'Functional'; }},
-        {label:'Priority', render:function (it) { return it.priority || 'Must'; }},
+        {label:'Type', render:function (it) { return h`<span class="req-row-label" aria-hidden="true" data-label="Type"></span>${it.type || 'Functional'}`; }},
+        {label:'Priority', render:function (it) { return h`<span class="req-row-label" aria-hidden="true" data-label="Priority"></span>${priorityTag(it)}`; }},
         {label:'Acceptance criteria', align:'center', render:function (it) { return U.plural(acceptanceCriteria(it).length, 'check'); }},
         {label:'Actions', render:function (it) { return h`<div class="req-row-actions">${ui().button({label:'View details', ariaLabel:'View details for ' + it.id, size:'sm', variant:'secondary', action:'req-select', data:{req:it.id}})}${canEdit ? editButton(it) : ''}</div>`; }}
       ]
@@ -321,25 +327,26 @@
       ${(it.notes || []).length ? h`<section class="req-story-section"><h4>Confirmed details</h4>${it.notes.map(function (note) { return h`<p>${note.text}</p>`; })}</section>` : ''}
       <details class="req-story-evidence"><summary>${it.scopeDecision?'Confirmed application scope':'Sources and ownership'}</summary><div class="p-requirements-req__meta">${cites(it.cites)}</div>${it.scopeDecision?h`<p>${it.scopeDecision.text}</p>`:evidenceEditor(ctx,it,opts.readOnly || opts.approved)}</details>`;
     return h`<article class="p-requirements-req req-story${editing ? ' is-editing' : ''}" id="p-req-${it.id}" data-req="${it.id}" data-status="${dotState(it)}" data-tour="req-card" aria-labelledby="p-req-${it.id}-t">
-      <header class="req-story-head"><div class="req-story-meta"><span class="p-requirements-req__id">${it.id}</span>${ui().tag({label:it.type || 'Functional'})}${ui().tag({label:it.priority || 'Must',tone:'outline'})}${statusChip(it)}</div><h2 id="p-req-${it.id}-t">${it.title}</h2>
-        ${!editing && !opts.readOnly && !opts.approved ? h`<div class="req-story-actions">${editButton(it)}${!AIAE.prototypeApprovalsOpen ? ui().button({label:demoReviewed(ctx,it)?'Reviewed':'Mark reviewed',icon:'check',size:'sm',variant:'tertiary',action:'req-review',data:{req:it.id}}) : ''}${it.revisedFrom ? ui().button({label:'Compare changes',size:'sm',variant:'tertiary',action:'req-compare',data:{req:it.id}}) : ''}</div>` : ''}
+      <header class="req-story-head"><div class="req-story-meta"><span class="p-requirements-req__id">${it.id}</span>${ui().tag({label:it.type || 'Functional'})}${priorityTag(it)}${statusChip(it)}</div><h2 id="p-req-${it.id}-t">${it.title}</h2>
+        ${!editing && !opts.readOnly ? h`<div class="req-story-actions">${editButton(it)}${!opts.approved && !AIAE.prototypeApprovalsOpen ? ui().button({label:demoReviewed(ctx,it)?'Reviewed':'Mark reviewed',icon:'check',size:'sm',variant:'tertiary',action:'req-review',data:{req:it.id}}) : ''}${!opts.approved && it.revisedFrom ? ui().button({label:'Compare changes',size:'sm',variant:'tertiary',action:'req-compare',data:{req:it.id}}) : ''}</div>` : ''}
       </header>${body}</article>`;
+  }
+  function editorBaseline(it) {
+    var before = RM.snapshot(it);
+    return it.revisedFrom && it.revisedBy !== 'ai' ? Object.assign(before, it.revisedFrom) : before;
   }
   function editor(ctx, it) {
     var e = ui$.editing;
-    var before = it.revisedFrom && it.revisedBy !== 'ai' ? it.revisedFrom : RM.snapshot(it);
     return h`<form class="p-requirements-editor" data-form="req-save" data-req="${it.id}" novalidate>
-      ${e.rewritten ? ui().banner({ tone: 'ai', title: 'Local rewrite preview', body: 'A reference wording or simple local rewrite is shown. Check the meaning before you save.' }) : ''}
       ${ui().input({ name: 'title', label: 'Title', placeholder: 'Assign ready leads to an available advisor', value: e.title, id: 'p-req-edit-title', data: { edit: 'title' } })}
+      ${ui().select({ name: 'priority', label: 'Priority', value: e.priority, options: RM.PRIORITIES, className: 'p-requirements-editor__priority', data: { edit: 'priority' } })}
       ${ui().textarea({ name: 'statement', label: 'Description', placeholder: 'Route consultation requests to an advisor with matching language and product skills.', value: e.statement, rows: 3, id: 'p-req-edit-statement', data: { edit: 'statement' } })}
       ${ui().textarea({ name: 'acceptance', label: 'Acceptance criteria', placeholder: 'A lead with withdrawn consent receives no follow-up messages.', value: e.acceptance, rows: 2, id: 'p-req-edit-acceptance', help: 'Write one testable outcome per line.', data: { edit: 'acceptance' } })}
       <div class="p-requirements-editor__preview" aria-live="polite">
         <span class="p-requirements-editor__plabel">${icon('arrow-right-left', { size: 14 })}<span>Before and after</span></span>
-        <div class="p-requirements-editor__diff" data-diff-for="${it.id}">${diffBlock(before, { title: e.title, statement: e.statement, acceptance: e.acceptance })}</div>
+        <div class="p-requirements-editor__diff" data-diff-for="${it.id}">${diffBlock(editorBaseline(it), e)}</div>
       </div>
       <div class="p-requirements-editor__actions">
-        ${ui().button({ label: 'Ask AIAE to rewrite', icon: 'sparkles', variant: 'secondary', size: 'sm', action: 'req-rewrite', data: { req: it.id }, className: 'p-requirements-btn-ai' })}
-        <span class="p-requirements-editor__spacer"></span>
         ${ui().button({ label: 'Cancel', variant: 'tertiary', size: 'sm', action: 'req-cancel' })}
         ${ui().button({ label: 'Save change', icon: 'check', variant: 'primary', size: 'sm', type: 'submit' })}
       </div>
@@ -415,24 +422,26 @@
     })}</ul>` : '';
     return h`<section class="p-requirements-qpanel" data-tour="open-questions" aria-label="Open questions">${head}${body}${list}</section>`;
   }
+  function approvedFooter(ctx) {
+    var g = gate(ctx);
+    var signoffs = Object.keys(g.signoffs || {}).map(function (role) {
+      return AIAE.model.roleLabel(role) + ': ' + AIAE.model.personName(g.signoffs[role].by);
+    });
+    var approvers = signoffs.join(' · ') || (g.approvedBy ? AIAE.model.personName(g.approvedBy) : '');
+    var title = [approvers ? 'Approved by ' + approvers : 'Requirements approved',
+      'Version ' + (g.version || 1), U.fmtDate(g.approvedAt, ctx.sys.market)].filter(Boolean).join(' · ');
+    return h`<footer id="p-req-signoff" data-tour="decision-bar">${ui().banner({
+      tone: 'success', className: 'p-requirements-banner',
+      title: title,
+      actions: [ui().button({ label: 'Continue to data sources', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('data', { sys: ctx.sys.id, view: 'sources' }) })]
+    })}</footer>`;
+  }
   function banners(ctx) {
     var g = gate(ctx);
     var r = slice(ctx);
     var job = reviseJob(ctx);
     var out = [];
     if (ctx.sys.requirementsRevisionHold) out.push(ui().banner({ tone:'warning', title:'Revision is held', body:(ctx.sys.requirementsRevisionHold.reasons || []).join(' ') || 'Approved inputs changed. Review the current basis before revising.' }));
-    if (approvalCurrent(ctx)) {
-      var signoffs = Object.keys(g.signoffs || {}).map(function (role) {
-        var s = g.signoffs[role];
-        return AIAE.model.roleLabel(role) + ': ' + AIAE.model.personName(s.by);
-      });
-      out.push(ui().banner({
-        tone: 'success', className: 'p-requirements-banner',
-        title: 'Approved by ' + (signoffs.join(' · ') || AIAE.model.personName(g.approvedBy)) + ' · Version ' + (g.version || 1) + ' · ' + U.fmtDate(g.approvedAt, ctx.sys.market),
-        body: 'These exact requirements were approved. Confirm the data sources next.',
-        actions: [ui().button({ label: 'Continue to data sources', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('data', { sys: ctx.sys.id, view: 'sources' }) })]
-      }));
-    }
     if (job.status === 'running') {
       out.push(h`<div class="p-requirements-revising">${ui().agentCard({ job: job, jobKey: 'requirements.revise', agent: 'discovery', title: 'AIAE is revising your requirements', description: 'From your change request. Your other requirements stay as they are.', cancelAction: 'cancel-job' })}</div>`);
     } else if (job.status === 'failed' && g.status === 'changes-requested') {
@@ -566,8 +575,7 @@
     if (!hasDraft(ctx)) return generationView(ctx);
     var history = selectedVersion(ctx);
     var items = olderVersion(ctx) && history ? history.items.filter(function (it) { return !it.removed; }) : RM.active(ctx.sys);
-    var ro = olderVersion(ctx) ? 'Select the current version to make changes.' : readOnlyReason(ctx);
-    var approved = approvalCurrent(ctx);
+    var canEdit = !olderVersion(ctx) && !readOnlyReason(ctx);
     var selectedId = ctx.params.req;
     var selected = items.find(function (it) { return it.id === selectedId; });
     var blockers = RM.readiness(ctx.sys);
@@ -577,10 +585,10 @@
         ${olderVersion(ctx) ? '' : banners(ctx)}
         <div class="req-workspace-toolbar" data-tour="requirements-page-intro"><div><strong>${items.length} requirements</strong><span>Review each requirement’s description, business rules and acceptance criteria.</span></div>${versionBar(ctx)}</div>
         <div class="req-story-layout">
-          ${items.length ? requirementsTable(ctx, items, !ro && !approved) : ui().emptyState({title:'No requirements in this version',body:'Request changes to add the capabilities you need.'})}
+          ${items.length ? requirementsTable(ctx, items, canEdit) : ui().emptyState({title:'No requirements in this version',body:'Request changes to add the capabilities you need.'})}
         </div>
       </div>
-      ${olderVersion(ctx) ? '' : gateBar(ctx,true,selected)}
+      ${olderVersion(ctx) ? '' : approvalCurrent(ctx) ? approvedFooter(ctx) : gateBar(ctx,true,selected)}
     </div>`;
   }
   var requirementDialog = null, requirementDialogKey = null;
@@ -648,11 +656,11 @@
       var t = ev.target;
       if (!t || !t.getAttribute || !t.getAttribute('data-edit') || !ui$.editing) return;
       ui$.editing[t.getAttribute('data-edit')] = t.value;
-      var it = RM.findItem(AIAE.ctx().sys, ui$.editing.id);
+      var current = AIAE.ctx();
+      var it = RM.findItem(current.sys, ui$.editing.id);
       var box = document.querySelector('[data-diff-for="' + CSS.escape(ui$.editing.id) + '"]');
       if (it && box) {
-        var before = it.revisedFrom && it.revisedBy !== 'ai' ? it.revisedFrom : RM.snapshot(it);
-        box.innerHTML = String(diffBlock(before, { title: ui$.editing.title, statement: ui$.editing.statement, acceptance: ui$.editing.acceptance }));
+        box.innerHTML = String(diffBlock(editorBaseline(displayedItem(current, it)), ui$.editing));
       }
     }); }
     var target = null;
@@ -687,14 +695,14 @@
     });
   }
   function guardEdit(ctx, what) {
-    if (!isApproved(ctx)) return Promise.resolve(true);
+    if (AIAE.preview || !isApproved(ctx)) return Promise.resolve(true);
     return ui().editGuard(ctx, GATE, { what: what, reason: 'Edited ' + what });
   }
   function openEditor(ctx, id) {
     var it = RM.findItem(ctx.sys, id);
     if (!it) return;
     it = displayedItem(ctx, it);
-    selectRequirement(ctx, id, { id:id, title:it.title, statement:it.statement, acceptance:it.acceptance, rewritten:false, base:captureVersion(ctx) });
+    selectRequirement(ctx, id, Object.assign(RM.snapshot(it), { id:id, base:captureVersion(ctx) }));
     setTimeout(function () { var f = document.getElementById('p-req-edit-statement'); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } } }, 30);
   }
   var actions = {
@@ -761,23 +769,10 @@
     },
     'req-edit': function (ctx, el) {
       var id = el.dataset.req;
-      if (olderVersion(ctx) || readOnlyReason(ctx) || approvalCurrent(ctx)) return;
+      if (olderVersion(ctx) || readOnlyReason(ctx)) return;
       return guardEdit(ctx, id).then(function (ok) { if (ok) openEditor(AIAE.ctx(), id); });
     },
     'req-cancel': function (ctx) { ui$.editing = null; ctx.rerender(); },
-    'req-rewrite': function (ctx, el) {
-      var id = el.dataset.req;
-      var src = (content(ctx).items || []).filter(function (x) { return x.id === id; })[0];
-      var it = RM.findItem(ctx.sys, id);
-      if (!ui$.editing || !it) return;
-      var rw = (src && src.rewrite) || null;
-      ui$.editing.statement = rw && rw.statement ? rw.statement : RM.sentence(String(ui$.editing.statement).replace(/\s+/g, ' '));
-      ui$.editing.acceptance = rw && rw.acceptance ? rw.acceptance : RM.sentence(ui$.editing.acceptance);
-      if (rw && rw.title) ui$.editing.title = rw.title;
-      ui$.editing.rewritten = true;
-      ctx.rerender();
-      AIAE.a11y.announce('Local rewrite preview for ' + id + '. Check the wording before you save.');
-    },
     'req-goto-view': function (ctx, el) { return actions['req-goto'](ctx, el); },
     'req-goto': function (ctx, el) { selectRequirement(ctx,el.dataset.req); },
     'req-resolve-ambiguity': function (ctx, el) {
@@ -891,26 +886,28 @@
     'req-save': function (ctx, form, data) {
       var id = form.getAttribute('data-req');
       var title = String(data.title || '').trim(), statement = String(data.statement || '').trim(), acceptance = String(data.acceptance || '').trim();
+      var priority = data.priority;
       if (!title || !statement || !acceptance) {
         ui().toast({ tone: 'warning', title: 'Fill in every part', text: 'A requirement needs a title, the requirement and an acceptance check.' });
         return;
       }
-      if (!ui$.editing || ui$.editing.id !== id || olderVersion(ctx) || readOnlyReason(ctx) || approvalCurrent(ctx)) return;
+      if (RM.PRIORITIES.indexOf(priority) === -1) { ui().toast({ tone: 'warning', text: 'Select a requirement priority.' }); return; }
+      if (!ui$.editing || ui$.editing.id !== id || olderVersion(ctx) || readOnlyReason(ctx)) return;
       if (AIAE.preview) {
         var key = demoKey(ctx);
         if (!demoRequirementEdits[key]) demoRequirementEdits[key] = Object.create(null);
-        demoRequirementEdits[key][id] = {title:title, statement:statement, acceptance:acceptance};
+        demoRequirementEdits[key][id] = {title:title, statement:statement, acceptance:acceptance, priority:priority};
         ui$.editing = null;
         ctx.rerender();
         ui().toast({tone:'success', text:'Updated ' + id + ' for this walkthrough.'});
         return;
       }
-      var old=RM.findItem(ctx.sys,id), changed=!!(old && (old.title!==title || old.statement!==statement || old.acceptance!==acceptance));
+      var old=RM.findItem(ctx.sys,id), changed=!!(old && (old.title!==title || old.statement!==statement || old.acceptance!==acceptance || RM.priorityLabel(old.priority)!==priority));
       if (changed && !saveChange(ctx, 'Edit ' + id, 'Edit '+id, function (sys) {
         var it = RM.findItem(sys, id);
         if (!it) return;
-        if (!it.revisedFrom || it.revisedBy === 'ai') it.revisedFrom = RM.snapshot(it);
-        it.title = title; it.statement = statement; it.acceptance = acceptance;
+        it.revisedFrom = editorBaseline(it);
+        it.title = title; it.statement = statement; it.acceptance = acceptance; it.priority = priority;
         it.status = 'changed'; it.pendingReview = false; it.revisedBy = 'user'; it.revisionNote = null;
         delete it._base_statement; delete it._base_acceptance;
       }, ui$.editing && ui$.editing.base)) return;

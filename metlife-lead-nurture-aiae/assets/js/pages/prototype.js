@@ -190,7 +190,7 @@
           <span class="la-user"><span class="la-avatar" aria-hidden="true">${s.user.initials}</span><span class="la-user__txt">${s.user.name}<small>${s.user.role}</small></span></span>
           <button type="button" class="la-iconbtn" data-action="la-signout" aria-label="Sign out">${icon('logout')}</button>
         </header>
-        <main class="la-content" id="main">${draftBar(s)}${body}</main>
+        <div class="la-content">${draftBar(s)}${body}</div>
       </div>
     </div>`;
   }
@@ -202,7 +202,7 @@
     return h`<div class="la-signin"><div class="la-signin__card">
       <span class="la-signin__logo">${logo()}</span>
       <h1 class="la-h1">${s.product}</h1>
-      <form data-form="la-email-signin" class="la-email-signin"><label class="la-field">Email address<input type="email" name="email" autocomplete="username" required placeholder="advisor@example.test"></label><label class="la-field">Password<input type="password" name="password" autocomplete="current-password" required></label><button type="submit" class="la-btn la-btn--primary la-btn--block">Sign in</button><details><summary>Demo credentials</summary><p>advisor@example.test · Demo123!</p></details></form>
+      <form data-form="la-email-signin" class="la-email-signin"><label class="la-field">Email address<input type="email" name="email" autocomplete="username" required placeholder="advisor@example.test"></label><label class="la-field">Password<input type="password" name="password" autocomplete="current-password" required></label><p class="c-field-error" id="la-email-signin-error" role="alert"></p><button type="submit" class="la-btn la-btn--primary la-btn--block">Sign in</button><details><summary>Demo credentials</summary><p>advisor@example.test · Demo123!</p></details></form>
     </div></div>`;
   };
 
@@ -470,6 +470,16 @@
       })}</ol>`;
   };
 
+  function signIn(ctx, form, data) {
+    var valid = data.email === 'advisor@example.test' && data.password === 'Demo123!';
+    form.elements.password.value = '';
+    if (!valid) {
+      AIAE.a11y.fieldError(form, form.elements.password, 'Use the email and password listed under Demo credentials.');
+      return;
+    }
+    if (form.dataset.form === 'pp-signin') ctx.nav.setView('app', {screen:'lead-queue'});
+    else go(ctx, 'dashboard');
+  }
   function empty(ctx) {
     return h`<div class="p-proto-empty">${ui().emptyState({ illustration: 'documents', boxed: true, headingLevel: 1, title: 'This prototype has not been created yet', body: 'The working app appears after AIAE designs the system. Start design in AIAE, then open it from Prototype & versions.', actions: [{ label: 'Back to AIAE', variant: 'primary', href: ctx.nav.href('design', { sys: ctx.sys.id, view: 'architecture' }), icon: 'arrow-left' }] })}</div>`;
   }
@@ -512,14 +522,14 @@
             var screenHtml = AIAE.widgets.prototype.screen(protoData, sc, opts);
             return h`<div class="p-proto" data-tour="prototype-app">
               ${banner(ctx)}
-              <main id="main" class="p-proto-screen-canvas" aria-label="${screenInfo(sc, ctx).label}">
+              <section class="p-proto-screen-canvas" aria-label="${screenInfo(sc, ctx).label}">
                 ${screenHtml}
-              </main>
+              </section>
             </div>`;
           }
 
           var body = scParam === 'signin' ? R.signin(ctx) : shell(ctx, scParam === 'lead' ? 'leads' : scParam === 'workflow' ? 'workflows' : scParam, R[scParam] ? R[scParam](ctx) : R.dashboard(ctx));
-          return h`<div class="p-proto" data-tour="prototype-app">${banner(ctx)}<h1 class="sr-only">Prototype v${curV(ctx)} of ${ctx.sys.name}</h1>${body}</div>`;
+          return h`<div class="p-proto" data-tour="prototype-app">${banner(ctx)}${body}</div>`;
         },
         mount: function (ctx) { if(usesSharedTemplate(ctx)){AIAE.japanPrototype.mount(ctx);return;}if (curV(ctx)) title(ctx); }
       }
@@ -609,10 +619,12 @@
     },
     forms: {
       'jp-form':function(ctx,form,data){return AIAE.japanPrototype.submit(ctx,form,data);},
-      'pp-signin':function(ctx,form,data){var ok=data.email==='advisor@example.test'&&data.password==='Demo123!';form.elements.password.value='';if(!ok){toast('Use the sample credentials shown under Demo credentials.');return;}ctx.nav.setView('app',{screen:'lead-queue'});},
-      'la-email-signin':function(ctx,form,data){var ok=data.email==='advisor@example.test'&&data.password==='Demo123!';form.elements.password.value='';if(!ok){toast('Use the sample credentials shown under Demo credentials.');return;}go(ctx,'dashboard');},
+      'pp-signin': signIn,
+      'la-email-signin': signIn,
       'pp-signup': function (ctx, form, d) {
-        if(!String(d.name||'').trim()||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.email||''))||d.consent!=='1'){ui().toast({tone:'warning',text:'Enter a name and valid email, and confirm consent before continuing.'});return;}
+        if (!form.reportValidity()) return;
+        if (!String(d.name || '').trim()) return AIAE.a11y.fieldError(form, form.elements.name, 'Enter your name.');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.email || ''))) return AIAE.a11y.fieldError(form, form.elements.email, 'Enter a valid email address.');
         var s = S(ctx);
         s.state = s.state || {};
         s.state.submitted = true;

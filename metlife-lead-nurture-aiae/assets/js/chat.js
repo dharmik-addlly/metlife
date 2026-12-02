@@ -319,7 +319,8 @@
   chat.defineCard('status', function (ctx, ref) { return ref && typeof ref === 'object' ? ui.banner(ref) : ''; });
 
   chat.documentMeta = function (ctx, doc) {
-    return [doc.stage ? stageLabel(ctx, doc.stage) : '', doc.version ? 'Version ' + doc.version : ''].filter(Boolean).join(' · ');
+    var version = doc.stage === 'plan' && doc.version === 'sample' ? 1 : doc.version;
+    return [doc.stage ? stageLabel(ctx, doc.stage) : '', version ? 'Version ' + version : ''].filter(Boolean).join(' · ');
   };
 
   chat.message = function (ctx, msg, o) {

@@ -122,6 +122,7 @@ for (const width of [1440, 390]) {
         japan: A.ctx().sys.market === 'JP' && A.ctx().params.v === '2',
         memory: A.store.backend === 'memory',
         noIndia: !document.body.textContent.includes('India') && !document.querySelector('.pp-page'),
+        neutralBrand: !/\\bJapan\\b/i.test(document.title + ' ' + document.body.innerText),
         local: performance.getEntriesByType('resource').every(r => !r.name.startsWith('file:') || r.name.startsWith(new URL('.', location.href).href)),
         scripts: AIAE_LOAD.failed.length === 0 && AIAE_LOAD.loaded.length === AIAE_LOAD.files.length,
         launcher: !!document.querySelector('.s-tour__pill')?.checkVisibility()

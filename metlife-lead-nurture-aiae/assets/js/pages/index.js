@@ -52,8 +52,8 @@
       ? h`<div class="p-index-redirect" role="status" aria-live="polite"><span class="c-spinner p-index-redirect__spin" aria-hidden="true"></span><p class="p-index-redirect__title">Opening the sample workspace…</p><p class="p-index-redirect__sub">Opening your demo account. No MetLife connection is made.</p></div>`
       : sim === 'not-provisioned' ? h`<p role="status">Demo entry is held in this sample access state.</p>`
       : h`<form class="p-index-login" data-form="p-index-login" data-tour="login-form">
-          ${ui.input({ name: 'email', label: 'Email address', type: 'email', autocomplete: 'username', required: true, placeholder: 'you@example.com' })}
-          ${ui.input({ name: 'password', label: 'Password', type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Demo123!' })}
+          ${ui.input({ name: 'email', label: 'Email address', type: 'email', size: 'lg', autocomplete: 'username', required: true, placeholder: 'you@example.com' })}
+          ${ui.input({ name: 'password', label: 'Password', type: 'password', size: 'lg', autocomplete: 'current-password', required: true })}
           <p class="c-field-error" id="p-index-login-error" role="alert" hidden></p>
           <button type="submit" class="c-btn c-btn--primary c-btn--lg c-btn--block"><span class="c-btn__label">Sign in</span>${ui.icon('arrow-right', { size: 16 })}</button>
         </form>
@@ -96,14 +96,8 @@
         var email = String(data.email || '').trim().toLowerCase();
         var account = ACCOUNTS.filter(function (a) { return a.email === email; })[0];
         if (!account || data.password !== DEMO_PASSWORD) {
-          var error = form.querySelector('#p-index-login-error');
-          error.textContent = 'Invalid email or password. Try a demo account.';
-          error.hidden = false;
-          var password = form.elements.password;
-          password.value = '';
-          password.setAttribute('aria-invalid', 'true');
-          password.setAttribute('aria-describedby', error.id);
-          password.focus();
+          form.elements.password.value = '';
+          AIAE.a11y.fieldError(form, form.elements.password, 'Invalid email or password. Try a demo account.');
           return;
         }
         pendingUser = account.id;

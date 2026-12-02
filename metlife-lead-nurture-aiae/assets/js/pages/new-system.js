@@ -158,13 +158,14 @@
   function hasInput(w) { return documentIds(w).some(function (id) { return ['ready', 'described'].indexOf(w.docs[id].status) !== -1; }); }
   function typeDef(id) { return TYPES.filter(function (t) { return t.id === id; })[0] || null; }
   function suggestName(w, L) {
-    var m = w.market === 'IN' ? 'India' : 'Japan';
+    var m = w.market === 'IN' ? 'India ' : '';
     var t = typeDef(w.type);
     if (!t) return '';
+    if (w.market === 'JP' && t.id === 'subscriber') return 'Lead Management';
     var dest = (L.setup.handoff.filter(function (x) { return x.id === w.setup.handoff; })[0] || {}).id;
     var names = {
-      capture: m + ' New Lead Capture & Lead Management', dormant: m + ' Dormant Lead Revival', fasttrack: m + ' Consultation Request Fast-Track',
-      seminar: m + ' Seminar & Event Follow-up', subscriber: w.market === 'JP' ? 'Japan Lead Management System' : m + ' Newsletter Subscriber Lead Management'
+      capture: m + 'New Lead Capture & Lead Management', dormant: m + 'Dormant Lead Revival', fasttrack: m + 'Consultation Request Fast-Track',
+      seminar: m + 'Seminar & Event Follow-up', subscriber: m + 'Newsletter Subscriber Lead Management'
     };
     var base = names[t.id];
     if (t.id !== 'fasttrack' && dest) base += w.market === 'IN' ? ' with Sales Handoff' : ' with Consultation Handoff';
@@ -379,7 +380,7 @@
     var name = nameOf(w, L);
     var basics = h`<section class="p-new-system-basics" data-tour="setup-page-intro" aria-label="Project details">
       <div class="p-new-system-row2">
-        ${ui.input({ name: 'name', label: 'Project name', value: name, action: 'wz-name', placeholder: 'Japan Lead Management System' })}
+        ${ui.input({ name: 'name', label: 'Project name', required: true, error: w.tried.start && !name.trim() ? 'Enter a project name.' : '', value: name, action: 'wz-name', placeholder: 'Lead Management' })}
         ${ownerField(ctx, w)}
       </div>
       ${ui.input({ name: 'description', label: 'Description', optional: true, value: w.description || '', action: 'wz-desc', placeholder: 'Follow up on consultation enquiries and pass ready leads to advisors.' })}
@@ -466,7 +467,8 @@
     function picker(name, label, value, data) {
       return ui.select({ name: name, label: label, hideLabel: name !== 'singleApprover', value: empty ? '' : value, placeholder: 'Choose an approver',
         options: people.map(function (person) { return { value: person.id, label: person.name }; }),
-        action: 'wz-stage-approver', data: data, disabled: empty, required: true });
+        action: 'wz-stage-approver', data: data, disabled: empty, required: true,
+        error: !empty && w.tried.people && !value ? 'Choose an approver.' : '' });
     }
     var single = w.approvalMode === 'single';
     var choices = single
@@ -503,8 +505,8 @@
       ? h`<div class="p-new-system-auth-ready">${ui.icon('check-circle', { size: 16 })}<span>Demo PAT connection ready</span>${ui.button({ label: 'Change', variant: 'tertiary', size: 'sm', action: 'wz-github-change' })}</div>`
       : h`${ui.input({ name: 'pat', label: 'Personal access token (PAT)', type: 'password', autocomplete: 'off', required: true, placeholder: 'demo-github-pat', help: 'Use demo-github-pat. Tokens are never saved.' })}
           <p class="c-field-error" id="wz-pat-error" role="alert" hidden></p>
-          <div class="p-new-system-pat-actions">${ui.button({ label: 'Use demo token', variant: 'tertiary', size: 'sm', action: 'wz-demo-pat' })}
-          <button type="submit" class="c-btn c-btn--secondary"><span class="c-btn__label">Connect with PAT</span></button></div>`;
+          <div class="p-new-system-pat-actions">${ui.button({ label: 'Use demo token', variant: 'primary', size: 'sm', action: 'wz-demo-pat' })}
+          ${ui.button({ label: 'Connect with PAT', variant: 'secondary', type: 'submit' })}</div>`;
     var form = h`<form class="p-new-system-repoform" data-form="wz-github-pat">
       <div class="p-new-system-row2">
         ${ui.input({ name: 'org', label: 'GitHub owner or organisation', placeholder: 'metlife-digital', value: owner, required: true, readonly: authorized, maxlength: 100 })}
@@ -619,6 +621,11 @@
         var step = el.dataset.step;
         if (!validate(w, step)) {
           mutate('Check step', function (x) { x.tried[step] = true; });
+          requestAnimationFrame(function () {
+            var issue = document.querySelector('.p-new-system [aria-invalid="true"]');
+            if (!issue && step === 'start' && !hasInput(w)) issue = document.querySelector('[data-action="wz-samples"]');
+            if (issue) issue.focus();
+          });
           AIAE.ui.toast({ tone: 'info', text: step === 'people' ? 'Choose an approver for every stage.' : !String(nameOf(w, lib(w.market))).trim() ? (step === 'start' ? 'Enter a project name.' : 'Enter a system name.') : pendingFiles(w) ? 'Wait for your files to finish loading.' : 'Upload a document to continue.' });
           return;
         }
@@ -694,7 +701,7 @@
         if (ctx.sim === 'empty') return;
         mutate('Reset approvers', function (w) { w.stageApprovers = defaultStageApprovers(wsOf(ctx)); w.approvalMode = 'stages'; w.singleApprover = ctx.session.userId; });
       },
-      'wz-demo-pat': function () { var input = document.querySelector('input[name="pat"]'); if (input) { input.value = 'demo-github-pat'; input.focus(); } },
+      'wz-demo-pat': function () { var input = document.querySelector('input[name="pat"]'); if (input) { input.value = 'demo-github-pat'; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); } },
       'wz-github-change': function () { mutate('Change GitHub connection', function (w) { w.repo.authorized = false; w.repo.status = 'idle'; }); },
       'wz-finish': function (ctx, el) {
         var w = wiz(ctx); if (!w) return;
@@ -712,12 +719,17 @@
         var w = wiz(ctx);
         if (!w || ctx.sim === 'error' || w.repo.authorized || !form.reportValidity()) return;
         var org = String(data.org || '').trim(), name = String(data.repo || '').trim(), branch = String(data.branch || '').trim();
-        var error = form.querySelector('#wz-pat-error');
-        if (!/^[A-Za-z0-9-]+$/.test(org) || !/^[A-Za-z0-9_.-]+$/.test(name) || name === '.' || name === '..' || !branch || /[\s~^:?*\[\]\\]/.test(branch) || branch.indexOf('..') !== -1) {
-          error.textContent = 'Enter a valid GitHub owner, repository name and branch.'; error.hidden = false; return;
+        var fields = form.elements, a11y = AIAE.a11y;
+        if (!/^[A-Za-z0-9-]+$/.test(org)) return a11y.fieldError(form, fields.org, 'Enter a valid GitHub owner or organisation.');
+        if (!/^[A-Za-z0-9_.-]+$/.test(name) || name === '.' || name === '..') {
+          return a11y.fieldError(form, fields.repo, 'Enter a valid repository name.');
+        }
+        if (!branch || /[\s~^:?*\[\]\\]/.test(branch) || branch.indexOf('..') !== -1) {
+          return a11y.fieldError(form, fields.branch, 'Enter a valid GitHub branch name.');
         }
         if (data.pat !== 'demo-github-pat') {
-          error.textContent = 'Use demo-github-pat for this prototype. Live tokens are not checked.'; error.hidden = false; form.elements.pat.value = ''; return;
+          fields.pat.value = '';
+          return a11y.fieldError(form, fields.pat, 'Use demo-github-pat for this prototype. Live tokens are not checked.');
         }
         form.elements.pat.value = '';
         mutate('Configure demo GitHub PAT connection', function (draft) { draft.repo = { provider: 'github', authMethod: 'pat', org: org, repoName: name, branch: branch, status: 'idle', authorized: true }; });

@@ -30,7 +30,7 @@
         <span class="cases-row-requirement" title="${item.reqTitle}">${item.reqId}</span><span class="cases-type" data-type="${item.caseType}">${item.caseLabel||item.caseType}</span>${icon('chevron-right',16)}
       </button>
       <div class="cases-row-actions">${['Edit','Delete'].map(function(label) {
-        return A.ui.button({label:label, action:'cases-'+label.toLowerCase()+'-open', data:{case:id}, title:label+' '+id,
+        return A.ui.button({label:label, action:'cases-'+label.toLowerCase()+'-open', data:{case:id}, title:label+' '+id, ariaLabel:label+' '+id,
           variant:'tertiary', size:'sm', disabled:!editable, disabledReason:'Select the current version to change this case.'});
       })}</div></div>
       <div id="case-panel-${id}" class="cases-panel"${A.util.raw(open?'':' inert')}><div class="cases-panel-inner">${open?caseDetails(ctx,item):''}</div></div></div>`;
@@ -168,7 +168,13 @@
     'cases-edit-open':function(ctx,el){changeCase(ctx,el.dataset.case,false);},
     'cases-delete-open':function(ctx,el){changeCase(ctx,el.dataset.case,true);},
     'cases-filter-view':function(ctx,el){view[el.dataset.filter]=el.value;updateResults(ctx);},
-    'cases-clear-filter':function(ctx){view.search='';view.requirement='';view.type='';ctx.rerender();},
+    'cases-clear-filter':function(ctx){
+      view.search='';view.requirement='';view.type='';
+      var search=document.querySelector('[data-cases-search]');
+      search.value='';
+      document.querySelectorAll('[data-action="cases-filter-view"]').forEach(function(select){select.value='';});
+      updateResults(ctx);search.focus();
+    },
     'cases-version-view':function(ctx,el){view.version=Number(el.value);expanded.clear();ctx.rerender();},
     'cases-request-changes':function(ctx){var data=selected(ctx);A.ui.requestChangesSheet(ctx,'testCases',{topic:'Test cases',version:data.version&&data.version.number,href:ctx.nav.href('cases',{sys:ctx.sys.id,view:'cases',caseSet:data.version&&data.version.number})});},
     'cases-approve-version':function(ctx,el){var data=selected(ctx);if(A.preview){A.ui.advanceAfterApproval(ctx,'cases');return;}if(data.latest&&data.version.number===data.latest.number&&Number(el.dataset.version)===data.latest.number)return A.ui.approveVersion(ctx,'testCases',data.latest.number);}

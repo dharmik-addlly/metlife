@@ -16,7 +16,7 @@
     return [];
   }
   function files(){var R=A.deliveryRuntime;return {'prototype-runtime/domain.js':'/* Browser-prototype domain. Reference application and production CI are not executed here. */\nvar createDomain = '+R.domain.toString()+';\n','prototype-runtime/checks.js':'/* Executed local assertions; not production CI evidence. */\nvar createChecks = '+R.checks.toString()+';\n'};}
-  async function hash(value){var bytes=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');}
+  async function hash(value){var bytes=await window.crypto.subtle.digest('SHA-256',typeof value==='string'?new TextEncoder().encode(value):value);return Array.from(new Uint8Array(bytes)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');}
   function sourceKey(run){return JSON.stringify(run.files);}
   function current(sys){var demo=sample(sys);if(demo)return demo.run;var r=state(sys);return r&&r.basis===basis(sys)&&(!r.checkedSource||r.checkedSource===sourceKey(r))?r:null;}
   function passed(task,run){return !!(run&&run.checkedSource===sourceKey(run)&&task&&task.status==='completed'&&task.sourceHash===run.sourceHash&&task.checks.length&&task.checks.every(function(c){return c.status==='passed';}));}
@@ -129,13 +129,13 @@
     A.store.commit('Start final prototype regression',function(store){var s=store.systems[sys.id];if(s.deliveryFinal)(s.deliveryFinalHistory||(s.deliveryFinalHistory=[])).push(U.clone(s.deliveryFinal));invalidate(s,['uatRelease','golive']);s.deliveryFinal=record;s.test.final={status:'running'};s.test.evidence={status:'not-started'};['scenariosRun','scenariosPassed','issuesResolved','finalChecks'].forEach(function(k){A.lifecycle.setMilestone(s,'test',k,0);});});
     try{
       var results=await execute(r,input(sys,r,'FINAL'),controller,function(rows){
-        if(controller.cancelled||A.store.sys(sys.id).deliveryFinal!==record)return;
+        if(controller.cancelled||(A.store.sys(sys.id)||{}).deliveryFinal!==record)return;
         record.results=rows;
         A.bus.emit('delivery:test-progress',sys.id);
       });
       A.store.commit('Record final regression evidence',function(store){var s=store.systems[sys.id],run=current(s);if(controller.cancelled||!run||run.id!==buildId||sourceKey(run)!==source||s.deliveryFinal!==record)return;record.results=results;record.finishedAt=Date.now();record.status=results.length&&results.every(function(c){return c.status==='passed';})?'passed':'failed';s.test.final={status:record.status,at:record.finishedAt,scope:record.scope,sourceHash:key};if(record.status==='passed'){['scenariosRun','scenariosPassed','issuesResolved','finalChecks'].forEach(function(k){A.lifecycle.setMilestone(s,'test',k,1);});s.test.evidence={status:'ready',at:record.finishedAt,scope:record.scope,sourceHash:key,productionChecks:'not-run'};}});
       return {ok:true};
-    }catch(error){A.store.commit('Record regression execution failure',function(store){var s=store.systems[sys.id];if(s.deliveryFinal===record){record.status='failed';record.error=error.message;record.finishedAt=Date.now();s.test.final={status:'failed',at:record.finishedAt,scope:record.scope,sourceHash:key};}});return {ok:false,reason:error.message};}
+    }catch(error){A.store.commit('Record regression execution failure',function(store){var s=store.systems[sys.id];if(s&&s.deliveryFinal===record){record.status='failed';record.error=error.message;record.finishedAt=Date.now();s.test.final={status:'failed',at:record.finishedAt,scope:record.scope,sourceHash:key};}});return {ok:false,reason:error.message};}
     finally{if(active[sys.id]===controller)delete active[sys.id];A.rerender();}
   }
   function approveEvidence(sys,by){

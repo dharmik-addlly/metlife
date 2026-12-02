@@ -1,4 +1,4 @@
-/* Standalone Japan product, using the original preview's screens and interactions. */
+/* Standalone Lead Management product, using the original preview's screens and interactions. */
 (function () {
   'use strict';
   var A = window.AIAE;
@@ -6,7 +6,7 @@
     shell: false, requiresSystem: true, tabs: false, coach: false,
     views: {
       app: {
-        label: 'Japan Lead Management',
+        label: 'Lead Management',
         render: function (ctx) { return A.japanPrototype.render(ctx); },
         mount: function (ctx) { A.japanPrototype.mount(ctx); }
       }

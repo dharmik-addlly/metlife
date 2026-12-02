@@ -52,7 +52,7 @@
   };
   var FALLBACK_TEMPLATES = {
     JP: [
-      { id: 'jp-newsletter', name: 'Japan Lead Management System', description: 'Email journeys for newsletter and quote sign-ups; engaged leads go to advisors.', journeys: ['Newsletter subscriber', 'Consultation request'], icon: 'mail' },
+      { id: 'jp-newsletter', name: 'Lead Management', description: 'Email journeys for newsletter and quote sign-ups; engaged leads go to advisors.', journeys: ['Newsletter subscriber', 'Consultation request'], icon: 'mail' },
       { id: 'jp-brochure-seminar', name: 'Brochure and seminar applicant follow-up', description: 'Helpful follow-up emails for brochure requesters and seminar applicants.', journeys: ['Brochure requester', 'Seminar applicant'], icon: 'calendar' },
       { id: 'jp-consultation', name: 'Consultation request fast-track', description: 'Moves consultation and web-to-call requests to advisors with a full summary.', journeys: ['Face-to-face consultation', 'Web-to-call'], icon: 'hand-off' }
     ],
@@ -68,7 +68,7 @@
   function arr(x) { return Array.isArray(x) ? x : []; }
   function wsOf(ctx) { return AIAE.workspace(ctx.session.workspaceId) || ctx.ws || {}; }
   function marketOf(ctx) { return wsOf(ctx).market || 'JP'; }
-  function systemsHere(ctx) { try { return L(ctx).systemsInWorkspace(ctx.state, ctx.session.workspaceId); } catch (e) { return []; } }
+  function systemsHere(ctx) { try { return L(ctx).systemsInWorkspace(ctx.state, ctx.marketScope.id); } catch (e) { return []; } }
   function ownerId(sys) { return sys.ownerId || sys.ownerName || sys.createdBy || sys.requesterId || (sys.approvers && sys.approvers.businessOwner) || null; }
   function personName(id) { var p = AIAE.person(id); return p ? p.name : (id || 'Unassigned'); }
   function firstTime(ctx) { return !(ctx.session.firstRun && ctx.session.firstRun.welcome === false); }
@@ -93,8 +93,8 @@
     return out;
   }
   function pendingHere(ctx) {
-    var ws = ctx.session.workspaceId;
-    try { return L(ctx).pendingApprovals(ctx.state, ctx.user).filter(function (x) { return x.workspaceId === ws; }); } catch (e) { return []; }
+    var scope = ctx.marketScope.id;
+    try { return L(ctx).pendingApprovals(ctx.state, ctx.user).filter(function (x) { return AIAE.workspaceInScope(scope, x.workspaceId); }); } catch (e) { return []; }
   }
 
   /* ---------------------------------------------------------------- start here */
@@ -134,8 +134,8 @@
   function pageHeader(ctx, list) {
     return h`<header class="s-pagehead p-systems-head" data-tour="welcome-cards">
       <div class="s-pagehead__text" data-tour="systems-page-intro"><h1 class="s-pagehead__title" id="s-page-title">Your projects</h1>
-        <p class="s-pagehead__sub">${wsOf(ctx).name || 'Your workspace'} <span aria-hidden="true">·</span> ${U.plural(list.length, 'project')}</p></div>
-      ${list.length ? h`<div class="s-pagehead__actions">${ctx.ui.button({ label: 'New project', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</div>` : ''}
+        <p class="s-pagehead__sub">${ctx.marketScope.name} <span aria-hidden="true">·</span> ${U.plural(list.length, 'project')}</p></div>
+      ${list.length && ctx.marketScope.id === ctx.session.workspaceId ? h`<div class="s-pagehead__actions">${ctx.ui.button({ label: 'New project', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</div>` : ''}
     </header>`;
   }
   function guidance(ctx) {
@@ -180,7 +180,7 @@
   function filters(ctx, list) {
     var ui = ctx.ui;
     return h`<div class="p-systems-filters" role="search" aria-label="Filter projects">
-      ${ui.input({ name: 'p-q', label: 'Search projects', hideLabel: true, icon: 'search', placeholder: 'e.g. Japan Lead Management', value: F.q, data: { pfilter: 'q' }, className: 'p-systems-filters__q' })}
+      ${ui.input({ name: 'p-q', label: 'Search projects', hideLabel: true, icon: 'search', type: 'search', placeholder: 'Search projects', value: F.q, data: { pfilter: 'q' }, className: 'p-systems-filters__q' })}
       ${ui.select({ name: 'p-stage', label: 'Stage', hideLabel: true, value: F.stage, options: stageOptions(ctx, list), data: { pfilter: 'stage' } })}
       ${ui.select({ name: 'p-journey', label: 'Journey', hideLabel: true, value: F.journey, options: distinct(list, function (s) { return arr(s.journeys).map(function (j) { return { value: j, label: j }; }); }, 'All journeys'), data: { pfilter: 'journey' } })}
       ${ui.select({ name: 'p-channel', label: 'Channel', hideLabel: true, value: F.channel, options: distinct(list, function (s) { return arr(s.channels).filter(function (c) { return c.tier !== 'future'; }).map(function (c) { return { value: c.label, label: c.label }; }); }, 'All channels'), data: { pfilter: 'channel' } })}
@@ -276,8 +276,9 @@
       ${returning ? continueRow(ctx, list) : ''}
       ${kpis(ctx, list)}
       ${filters(ctx, list)}
+      <p class="p-systems-filter-count" role="status"></p>
       ${layout === 'table' ? tableView(ctx, list) : h`<ul class="p-systems-grid" aria-label="Projects">${list.map(function (s, i) { return card(ctx, s, i); })}</ul>`}
-      <div class="p-systems-noresults" hidden>${ui.emptyState({ illustration: 'search', title: 'No projects match these filters', body: 'Try a different search or clear the filters to see every project in this workspace.', actions: [ui.button({ label: 'Clear filters', variant: 'secondary', action: 'p-systems-clear' })], boxed: true })}</div>`;
+      <div class="p-systems-noresults" hidden>${ui.emptyState({ illustration: 'search', title: 'No projects match these filters', body: 'Try a different search or clear the filters.', actions: [ui.button({ label: 'Clear filters', variant: 'secondary', action: 'p-systems-clear' })], boxed: true })}</div>`;
   }
 
   function render(ctx) {
@@ -290,11 +291,11 @@
     }
     var list = ctx.sim === 'empty' ? [] : systemsHere(ctx);
     return h`${pageHeader(ctx, list)}
-      ${list.length ? portfolio(ctx, list) : h`<div class="p-systems-empty">${ui.emptyState({
+      ${list.length ? portfolio(ctx, list) : h`<div class="p-systems-empty">${ui.emptyState(ctx.marketScope.id === ctx.session.workspaceId ? {
         illustration: 'folder', title: 'Start your first project',
         body: 'Bring your requirements. AIAE helps you turn them into a reviewable application.',
         actions: [ui.button({ label: 'Create a project', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })], boxed: true
-      })}</div>`}
+      } : { illustration: 'folder', title: 'No projects in ' + ctx.marketScope.name, boxed: true })}</div>`}
       ${guidance(ctx)}`;
   }
 
@@ -312,6 +313,12 @@
     });
     var none = U.qs('.p-systems-noresults', el);
     var grid = U.qs('.p-systems-grid, .p-systems-table', el);
+    var count = U.qs('.p-systems-filter-count', el);
+    if (count) {
+      var filtering = Object.keys(F).some(function (key) { return F[key]; });
+      var message = filtering ? n + ' of ' + U.plural(cells.length, 'project') + ' shown' : '';
+      if (count.textContent !== message) count.textContent = message;
+    }
     if (none) none.hidden = n > 0 || !cells.length;
     if (grid) grid.hidden = n === 0 && cells.length > 0;
   }
@@ -377,7 +384,11 @@
         F = { q: '', stage: '', journey: '', channel: '', owner: '' };
         U.qsa('[data-pfilter]').forEach(function (i) { i.value = ''; });
         var el = U.qs('[data-region="view"]');
-        if (el) applyFilters(el);
+        if (el) {
+          applyFilters(el);
+          var search = el.querySelector('[data-pfilter="q"]');
+          if (search) search.focus();
+        }
       },
       'p-systems-retry': function () { AIAE.nav.setView(null, { sim: '' }); }
     }

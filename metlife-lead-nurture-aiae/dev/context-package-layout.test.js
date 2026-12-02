@@ -45,6 +45,43 @@ test('Context Package is a document with TOC and final decisions, without questi
   rs.forEach(r=>{for(const key of ['document','links','noQuestions','noOpenCounts','brand'])assert.equal(r[key],true,key);assert.equal(r.title,'Context package');assert.deepEqual(r.actions,['Request changes','Approve']);});
  }
 });
+test('Context Package formats clarification answers from new and saved versions consistently', () => {
+  const [result] = browser(`(() => {
+    const A = AIAE, ctx = A.ctx(), sys = ctx.sys;
+    const question = sys.context.clarifications.find(item => item.id === 'brd-data');
+    const answer = 'Salesforce holds lead records.\\n\\nPolicy outcomes are synced daily.';
+    Object.assign(question, { status: 'answered', answer, answerLabel: answer });
+    const content = ctx.content('context');
+    const version = A.contextKit.packageDraft(sys, content);
+    const documentSnapshot = A.contextKit.understandingDocument(sys, content);
+    version.understanding = { document: documentSnapshot };
+    sys.context.packageVersions = [version];
+    const readAnswer = () => {
+      const card = document.querySelector('[data-outline-area="integrations"] .ctx-recorded-answer');
+      return [card.querySelector('strong').textContent, card.querySelector('span').textContent, card.querySelector('p').textContent];
+    };
+    A.rerender();
+    const created = readAnswer();
+    const integration = version.areas.find(area => area.key === 'integrations');
+    integration.text = integration.text.replace('· Clarification answer:', '· Japan response:');
+    documentSnapshot.sections.find(section => section.id === 'data').items[0].title = 'Systems and connections · Japan response';
+    const saved = JSON.stringify(version);
+    A.rerender();
+    const nav = [...document.querySelectorAll('.p-context-package-toc a')];
+    return {
+      created, legacy: readAnswer(), savedPreserved: JSON.stringify(version) === saved,
+      numbersMatch: nav.every(link => link.querySelector('.p-context-package-toc__num').textContent ===
+        document.querySelector(link.hash + ' .p-context-package-section__num').textContent),
+      subtitle: document.querySelector('.u-pkg-cover__sub').textContent
+    };
+  })()`, [packagePage('jp-newsletter')], 9626);
+  const expected = ['Systems and connections', 'Clarification answer', 'Salesforce holds lead records.\n\nPolicy outcomes are synced daily.'];
+  assert.deepEqual(result.created, expected);
+  assert.deepEqual(result.legacy, expected);
+  assert.equal(result.savedPreserved, true);
+  assert.equal(result.numbersMatch, true);
+  assert.equal(result.subtitle, 'Scope, lead workflows, business rules, and decisions to confirm.');
+});
 test('package change requests open Conversation, record document links and preserve the saved package',()=>{
  const [r]=browser(`(async()=>{const A=AIAE,K=A.contextKit;A.preview=false;const actor=A.ctx().user.id,s=A.ctx().sys;
   s.context.clarifications.forEach(q=>{q.status='skipped';q.answer=q.answerLabel=null;});K.approveUnderstanding(s,A.content(s,'context'),actor);A.registry.jobDefs['context.package'].complete(s,A.content(s,'context'));A.rerender();

@@ -1,6 +1,7 @@
 /* Self-contained Prototype V2 runtime, copied from the AIAE preview. */
 (function () {
   'use strict';
+  var revision = new URL(document.currentScript.src).search;
   var base = document.currentScript.src.replace(/load\.js(\?.*)?$/, '');
   var files = [
   "core.js",
@@ -64,7 +65,7 @@
   window.AIAE_LOAD = {base:base, page:'prototype', files:files, loaded:[], failed:[]};
   files.forEach(function (file) {
     var script=document.createElement('script');
-    script.src=base+file; script.async=false;
+    script.src=base+file+revision; script.async=false;
     script.onload=function(){window.AIAE_LOAD.loaded.push(file);};
     script.onerror=function(){window.AIAE_LOAD.failed.push(file);console.error('Failed to load '+file);};
     document.body.appendChild(script);

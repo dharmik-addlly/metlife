@@ -331,7 +331,17 @@
   };
   tour.isOpen = function () { var t = tstate(); return !!t.open; };
   tour.open = function () { var t = tstate(); if (!t.active) { tour.choose(); return; } t.open = true; save(); render(); if (step() && step().openAction) applyStepDrawers(ctx()); locate(true); showHandoff(); focusPanel(); };
-  tour.close = function () { stopHandoff(); var t = tstate(); t.open = false; T.choosing = false; save(); render(); placeSpot(); var pill = T.root && T.root.querySelector('.s-tour__pill'); if (pill) pill.focus(); };
+  tour.close = function () {
+    stopHandoff();
+    tstate().open = false;
+    T.choosing = false;
+    save();
+    render();
+    placeSpot();
+    var launchers = document.querySelectorAll('.s-tour-mobile, .s-tour__pill');
+    var visible = Array.from(launchers).find(function (button) { return button.getClientRects().length > 0; });
+    if (visible) visible.focus({ preventScroll: true });
+  };
   tour.toggle = function () { if (tour.isOpen()) tour.close(); else tour.open(); };
   function focusPanel() { setTimeout(function () { var el = T.root && T.root.querySelector('#s-tour-title'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } } }, 30); }
   function resetDemo() { tour.restart(); }

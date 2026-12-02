@@ -7,9 +7,9 @@
 
   AIAE.defineWorkspaces([
     {
-      id: 'ws-jp-digital-sales', name: 'Japan · Digital Sales', shortName: 'Digital Sales', department: 'Digital Sales',
-      market: 'JP', region: 'Japan', instance: 'Japan AIAE instance',
-      description: 'Lead management systems for MetLife Japan digital sales. Proof of concept on sample data.',
+      id: 'ws-jp-digital-sales', name: 'Japan', shortName: 'Digital Sales', department: 'Digital Sales',
+      market: 'JP', region: 'Japan', instance: 'Digital Sales AIAE instance',
+      description: 'Lead management systems for MetLife Digital Sales. Proof of concept on sample data.',
       members: [
         { userId: 'u-aiko', roles: ['requester', 'businessOwner', 'designReviewer', 'prReviewer'], ssoGroup: 'AIAE-JP-DigitalSales-Owners' },
         { userId: 'p-priya', roles: ['viewer'], ssoGroup: 'AIAE-JP-DigitalSales-Viewers' },
@@ -40,7 +40,7 @@
       },
       substitutes: { dataOwner: 'p-haruto', deploymentOwner: 'p-sora' },
       repoDefaults: { provider: 'azure-repos', org: 'metlife-jp-aiae', project: 'Lead Management' },
-      platformOwnerLabel: 'Platform Owner · Japan (MetLife)'
+      platformOwnerLabel: 'Platform Owner · Digital Sales (MetLife)'
     },
     {
       id: 'ws-in-digital-marketing', name: 'India · Lead Management', shortName: 'Lead Management', department: 'Lead Management',
@@ -76,4 +76,12 @@
       platformOwnerLabel: 'Platform Owner · India (PNB MetLife)'
     }
   ]);
+
+  AIAE.marketOptions = [
+    AIAE.workspace('ws-in-digital-marketing'),
+    AIAE.workspace('ws-jp-digital-sales'),
+    { id: 'BD', market: 'BD', region: 'Bangladesh', name: 'Bangladesh' },
+    { id: 'KR', market: 'KR', region: 'Korea', name: 'Korea' },
+    { id: 'all', market: 'All', region: 'All', name: 'All markets' }
+  ];
 })();

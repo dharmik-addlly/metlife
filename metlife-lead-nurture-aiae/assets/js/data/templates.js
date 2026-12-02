@@ -22,8 +22,8 @@
   /* ---------------------------------------------------------------- Japan */
   AIAE.defineTemplate({
     id: 'jp-newsletter', market: 'JP', workspaceId: 'ws-jp-digital-sales', hero: true,
-    title: 'Japan Lead Management System', summary: 'Route newsletter and quote sign-ups into email journeys and hand engaged leads to advisors.',
-    systemType: 'subscriber', name: 'Japan Lead Management System', shortName: 'Japan Lead Management System',
+    title: 'Lead Management', summary: 'Route newsletter and quote sign-ups into email journeys and hand engaged leads to advisors.',
+    systemType: 'subscriber', name: 'Lead Management', shortName: 'Lead Management',
     sourceIds: ['quote', 'consult', 'seminar', 'campaign', 'analytics', 'salesforce'], channelIds: ['email'],
     scenarios: ['Email newsletter subscriber', 'Brochure requester', 'OLB applicant', 'Seminar applicant'],
     products: ['Medical insurance', 'Savings / asset formation'], handoffId: 'salesforce',

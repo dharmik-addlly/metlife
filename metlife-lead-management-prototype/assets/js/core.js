@@ -18,6 +18,13 @@
     var text = String(value);
     // Structured approval bases and action options must round-trip without display edits.
     if (/^[{\[]/.test(text.trim())) { try { JSON.parse(text); return text; } catch (e) { /* Display text, not JSON. */ } }
+    // Remove the market name from standalone display copy while preserving internal identifiers.
+    text = text.replace(/\bJapan-(approved|specific|only)\b/gi, 'local-$1')
+      .replace(/\s+[·–—-]\s+Japan\b(?![\w/._-])/gi, '')
+      .replace(/(?<![\w/._-])Japan\s+POC\b/gi, 'prototype')
+      .replace(/(?<![\w/._-])Japan\b(?![\w/_-]|\.[a-z]{2,4}\b)\s*/gi, function (word) {
+        return word.trim().length === text.trim().length ? 'Lead Management' : '';
+      });
     // Keep route IDs, source filenames and stored record keys unchanged.
     if (!/\s/.test(text) && text === text.toLowerCase()) return text;
     return text.replace(/(?<![a-z0-9_\/-])(?:lead[ \t-]+)?nurtur(?:ing|es|ed|e)(?![a-z0-9_\/-])/gi, function(word, offset) {
@@ -282,7 +289,7 @@
     return title;
   };
   AIAE.documentTitle = function (pageKey, viewKey, sys) {
-    if (pageKey === 'prototype') return 'MetLife Lead Management - ' + (sys && sys.market === 'IN' ? 'India' : 'Japan') + ' - Prototype V2';
+    if (pageKey === 'prototype') return 'MetLife Lead Management · Prototype v2';
     var parts = [AIAE.routeTitle(pageKey, viewKey, sys)];
     if (sys && sys.shortName) parts.push(sys.shortName);
     parts.push(pageKey === 'index' || pageKey === 'systems' || pageKey === 'new-system' || (pageKey === 'context' && (viewKey === 'conversation' || viewKey === 'analysis' || viewKey === 'package')) ? 'AIAE Lead Management' : 'AIAE Lead Management');

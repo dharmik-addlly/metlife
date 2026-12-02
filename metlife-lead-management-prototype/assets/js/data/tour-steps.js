@@ -233,8 +233,8 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Trace orchestration, agents and decision history",
-    "narration": "Follow the connected LangGraph flow and the selected lead state. Inspect agent inputs, outputs, retries and human-return paths; use Activity for the decision history. These local samples do not call external model or delivery services.",
+    "title": "Review agents and human gates",
+    "narration": "Read what each agent does and which decisions require human review.",
     "track": [
       "full"
     ],

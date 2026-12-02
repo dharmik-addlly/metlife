@@ -619,7 +619,7 @@
       var body;
       if (!s) {
         body = h`<div class="s-tour__body">
-          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">Explore Japan Lead Management</h2>
+          <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">Explore Lead Management</h2>
           <p class="s-tour__narration">Learn the application step by step, from the first enquiry to customer follow-up.</p>
           <div class="s-tour__choices" data-tour-choices>${AIAE.tourTracks.map(function (item) {
             return h`<button type="button" class="s-tour__choice" data-action="tour-start" data-track="${item.key}" aria-labelledby="${'tour-choice-title-'+item.key}" aria-describedby="${'tour-choice-desc-'+item.key}"><strong id="${'tour-choice-title-'+item.key}">${item.label}</strong><span id="${'tour-choice-desc-'+item.key}">${item.description}</span>${icon('arrow-right',{size:16})}</button>`;

@@ -8,7 +8,9 @@
     scrollbar-color: var(--n-300) transparent;
     scrollbar-width: thin;
   }
-  html:focus-within { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: no-preference) {
+    html:focus-within { scroll-behavior: smooth; }
+  }
   /* Typography roles (global) — every text context takes its family from a role token in tokens.css:
    * h1–h6                    → --font-role-heading (weight 600, tracking on h1)
    * body, p, lists, small    → --font-role-body    (weight 400; small keeps its own size token)
@@ -84,7 +86,7 @@
   /* Focus: visible ring everywhere (2px blue-600 with a white gap via offset). */
   :focus { outline: none; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-xs); }
-  [tabindex="-1"]:focus-visible { outline: none; }
+  main[tabindex="-1"]:focus-visible { outline: none; }
 
   ::selection { background: var(--blue-100); color: var(--n-900); }
 

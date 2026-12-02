@@ -222,7 +222,7 @@
     });
     root.querySelectorAll('label[for],legend.c-label').forEach(function(label){
       if(label.classList.contains('sr-only')||!safeTarget(label)||label.closest('.c-context-help-label')||label.querySelector('.c-context-help'))return;
-      var title=titleText(label),k=key(title),control=label.control;
+      var title=titleText(label).replace(/(?:\s*\*|\s*\((?:required|optional)\))+$/i,''),k=key(title),control=label.control;
       var info=fields[k];
       if(!info&&/ approver$/.test(k))info=guide('The reviewer assigned to this delivery stage.','Choose the person who should review this stage’s deliverable.','The decision is recorded when the deliverable is reviewed.');
       var help=control&&control.getAttribute('aria-describedby');

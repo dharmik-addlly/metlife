@@ -106,7 +106,7 @@
       return h`<tr><th scope="row"><span class="p-workspace-rolename">${roleLabel(r)}</span><span class="p-workspace-sub">${DECIDES[r]}</span></th>
         <td>${ui.personChip(approverOf(ctx, r), null, { title: true, ctx: ctx })}</td>
         <td>${sub ? ui.personChip(sub, null, { title: true }) : h`<span class="u-subtle">No substitute</span>`}</td>
-        <td class="is-num">${ui.button({ label: 'Change', variant: 'tertiary', size: 'sm', action: 'p-workspace-edit-role', data: { role: r } })}</td></tr>`;
+        <td class="is-num">${ui.button({ label: 'Change', ariaLabel: 'Change approver and substitute for ' + roleLabel(r), variant: 'tertiary', size: 'sm', action: 'p-workspace-edit-role', data: { role: r } })}</td></tr>`;
     });
     return h`<section class="p-workspace-card" aria-labelledby="p-ws-appr">
       <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-appr">Approvers and substitutes</h2><p class="p-workspace-card__sub">New lead management systems start with these approvers. A substitute can approve while the approver is away. Each system can change its own approvers in its settings.</p></div></header>
@@ -137,7 +137,7 @@
         <p class="p-workspace-text">${w.description}</p>
       </section>
       <section class="p-workspace-card"><h2 class="p-workspace-card__title">Data stays in the region</h2>
-        <p class="p-workspace-text">Lead data, documents, decisions and approvals for ${w.name} stay in the ${w.instance}. Japan and India never share data, rules or approvers.</p>
+        <p class="p-workspace-text">Lead data, documents, decisions and approvals for ${w.name} stay in the ${w.instance}. Each workspace has its own data, rules and approvers.</p>
         <ul class="p-workspace-regs">${(m.regs || []).map(function (r) { return h`<li>${ui.icon('shield', { size: 14 })}<span>${r.label}</span><span class="u-subtle">${r.note}</span></li>`; })}</ul>
       </section>
       <section class="p-workspace-card"><h2 class="p-workspace-card__title">Key dates</h2>${ui.dl(dates)}</section>
@@ -196,7 +196,7 @@
         var ui = ctx.ui, w = ws(ctx);
         ui.modal.open({
           title: 'Edit workspace details', description: 'The ' + (AIAE.market(w.market) || {}).name + ' region and AIAE instance stay fixed.',
-          body: h`<div class="p-workspace-form">${ui.input({ name: 'department', label: 'Department', placeholder: 'Digital Marketing', value: w.department })}${ui.textarea({ name: 'description', label: 'Description', placeholder: 'Manage lead nurturing projects for the Japan market.', rows: 3, value: w.description })}</div>`,
+          body: h`<div class="p-workspace-form">${ui.input({ name: 'department', label: 'Department', placeholder: 'Digital Marketing', value: w.department })}${ui.textarea({ name: 'description', label: 'Description', placeholder: 'Describe how your team uses this workspace.', rows: 3, value: w.description })}</div>`,
           primary: { label: 'Save changes', icon: 'check' }, secondary: 'Cancel'
         }).then(function (v) {
           if (v !== 'primary') return;

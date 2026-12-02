@@ -37,8 +37,10 @@
     var out = '';
     Object.keys(o || {}).forEach(function (k) {
       var v = o[k];
-      if (v === undefined || v === null || v === false || v === '') return;
-      out += v === true ? ' ' + k : ' ' + k + '="' + esc(v) + '"';
+      if (k === 'value' && v != null) v = String(v);
+      if (v === undefined || v === null || v === false || (v === '' && k !== 'value')) return;
+      var format = k === 'title' || k === 'placeholder' || k === 'aria-label' ? esc : U.escapeLiteral;
+      out += v === true ? ' ' + k : ' ' + k + '="' + format(v) + '"';
     });
     return raw(out);
   }
@@ -160,7 +162,7 @@
       'aria-current': o.current
     }, dataAttrs(o.data));
     var leading = o.loading ? raw('<span class="c-spinner" aria-hidden="true"></span>') : (o.icon ? icon(o.icon) : '');
-    var inner = h`${leading}${o.label ? h`<span class="c-btn__label">${o.loading && o.loadingLabel ? o.loadingLabel : o.label}</span>` : ''}${o.iconRight ? icon(o.iconRight) : ''}${reasonId ? h`<span class="sr-only" id="${reasonId}">${reason}</span>` : ''}`;
+    var inner = h`${leading}${o.label ? h`<span class="c-btn__label">${o.loading && o.loadingLabel ? o.loadingLabel : o.label}</span>` : ''}${o.iconRight ? icon(o.iconRight) : ''}${reasonId ? h`<span hidden id="${reasonId}">${reason}</span>` : ''}`;
     if (o.href && !disabled) {
       a.href = o.href;
       if (o.target) { a.target = o.target; a.rel = 'noopener'; }
@@ -169,10 +171,14 @@
     a.type = o.type || 'button';
     if (disabled) {
       a['aria-disabled'] = 'true';
-      if (o.loading) a['aria-busy'] = 'true';
-      a['aria-describedby'] = reasonId;
-      a['data-action'] = 'disabled-reason';
-      a['data-reason'] = reason || 'Working on it';
+      if (o.loading) {
+        a.disabled = true;
+        a['aria-busy'] = 'true';
+      } else {
+        a['aria-describedby'] = reasonId;
+        a['data-action'] = 'disabled-reason';
+        a['data-reason'] = reason;
+      }
       a.type = 'button';
     } else if (o.action) {
       a['data-action'] = o.action;
@@ -502,7 +508,7 @@
       if (count) count.className = 'c-menu__meta';
       menu.appendChild(item);
     });
-    var pop = ui.popover(btn, menu, { pad: false, role: 'presentation', placement: 'bottom-end' });
+    var pop = ui.popover(btn, menu, { pad: false, role: 'presentation', placement: 'bottom-end', focus: false });
     if (pop && AIAE.a11y) {
       AIAE.a11y.rovingTabindex(menu, '.c-menu__item', { orientation: 'vertical' });
       var first = menu.querySelector('.c-menu__item');
@@ -815,7 +821,7 @@
   };
 
   /* ============================================================ form controls */
-  function fieldIds(o) { var id = o.id || (o.name ? 'f-' + String(o.name).replace(/[^a-z0-9_-]/gi, '-') + '-' + (hash(o.label || '') % 997) : uid('f')); return { id: id, help: id + '-help', err: id + '-err' }; }
+  function fieldIds(o) { var id = o.id || (o.name ? 'f-' + String(o.name).replace(/[^a-z0-9_-]/gi, '-') + '-' + (hash(o.label || '') % 997) : uid('f')); return { id: id, help: id + '-help', err: id + '-err', warn: id + '-warning' }; }
   function requiredMark(o) { return o.required ? h` <span class="c-label__required" aria-hidden="true">*</span><span class="sr-only"> (required)</span>` : ''; }
   function textPlaceholder(o) { return o.placeholder !== undefined ? o.placeholder : ''; }
   function labelHtml(o, ids, tag) {
@@ -825,13 +831,13 @@
     return h`<label class="${cx('c-label', o.hideLabel && 'sr-only')}" for="${ids.id}">${o.label}${requiredMark(o)}${opt}</label>`;
   }
   function helpErr(o, ids) {
-    return h`${o.help ? h`<span class="c-help" id="${ids.help}">${o.help}</span>` : ''}${o.warning ? h`<span class="c-field-warn">${icon('alert-triangle', { size: 14 })}<span>${o.warning}</span></span>` : ''}${o.error ? h`<span class="c-field-error" id="${ids.err}">${icon('alert-circle', { size: 14 })}<span>${o.error}</span></span>` : ''}`;
+    return h`${o.help ? h`<span class="c-help" id="${ids.help}">${o.help}</span>` : ''}${o.warning ? h`<span class="c-field-warn" id="${ids.warn}">${icon('alert-triangle', { size: 14 })}<span>${o.warning}</span></span>` : ''}${o.error ? h`<span class="c-field-error" id="${ids.err}">${icon('alert-circle', { size: 14 })}<span>${o.error}</span></span>` : ''}`;
   }
-  function describedBy(o, ids) { var a = []; if (o.help) a.push(ids.help); if (o.error) a.push(ids.err); return a.join(' ') || null; }
+  function describedBy(o, ids) { var a = []; if (o.help) a.push(ids.help); if (o.warning) a.push(ids.warn); if (o.error) a.push(ids.err); return a.join(' ') || null; }
   function common(o, ids) {
     return merge({
       id: ids.id, name: o.name, required: !!o.required, disabled: !!o.disabled, readonly: !!o.readonly,
-      'aria-invalid': o.error ? 'true' : null, 'aria-describedby': describedBy(o, ids), 'data-tour': o.tour,
+      'aria-label': o.ariaLabel, 'aria-invalid': o.error ? 'true' : null, 'aria-describedby': describedBy(o, ids), 'data-tour': o.tour,
       'data-bind': o.bind, 'data-type': o.bindType, autocomplete: o.autocomplete, 'data-action': o.action
     }, dataAttrs(o.data));
   }
@@ -848,32 +854,32 @@
     var ids = fieldIds(o);
     var opts = toArr(o.options).map(function (op) { return typeof op === 'object' ? op : { value: op, label: op }; });
     var a = merge(common(o, ids), { class: cx('c-select', o.size === 'lg' && 'c-select--lg') });
-    return h`<div class="${cx('c-field', o.className)}">${labelHtml(o, ids)}<select${attrs(a)}>${o.placeholder ? h`<option value="" disabled${attrs({ selected: o.value === undefined || o.value === null || o.value === '' })}>${o.placeholder}</option>` : ''}${opts.map(function (op) { return h`<option value="${op.value}"${attrs({ selected: String(op.value) === String(o.value), disabled: !!op.disabled })}>${op.label}</option>`; })}</select>${helpErr(o, ids)}</div>`;
+    return h`<div class="${cx('c-field', o.className)}">${labelHtml(o, ids)}<select${attrs(a)}>${o.placeholder ? h`<option value="" disabled${attrs({ selected: o.value === undefined || o.value === null || o.value === '' })}>${o.placeholder}</option>` : ''}${opts.map(function (op) { return h`<option${attrs({ value: op.value, selected: String(op.value) === String(o.value), disabled: !!op.disabled })}>${op.label}</option>`; })}</select>${helpErr(o, ids)}</div>`;
   };
   ui.textarea = function (o) {
     o = o || {};
     var ids = fieldIds(o);
     var a = merge(common(o, ids), { class: 'c-textarea', rows: o.rows || 3, placeholder: textPlaceholder(o), maxlength: o.maxlength, lang: o.lang });
-    return h`<div class="${cx('c-field', o.className)}">${labelHtml(o, ids)}<textarea${attrs(a)}>${o.value || ''}</textarea>${helpErr(o, ids)}</div>`;
+    return h`<div class="${cx('c-field', o.className)}">${labelHtml(o, ids)}<textarea${attrs(a)}>${raw('\n' + U.escapeLiteral(o.value))}</textarea>${helpErr(o, ids)}</div>`;
   };
   ui.toggle = function (o) {
     o = o || {};
     var ids = fieldIds(o);
     var a = merge(common(o, ids), { type: 'checkbox', role: 'switch', checked: !!o.checked, value: o.value });
-    return h`<label class="${cx('c-switch', o.disabled && 'is-disabled', o.className)}" title="${o.disabled && o.disabledReason ? o.disabledReason : ''}"><input${attrs(a)}><span class="c-switch__text"><span>${o.label}${requiredMark(o)}</span>${o.help ? h`<span class="c-check__help" id="${ids.help}">${o.help}</span>` : ''}</span></label>`;
+    return h`<label class="${cx('c-switch', o.disabled && 'is-disabled', o.className)}" title="${o.disabled && o.disabledReason ? o.disabledReason : ''}"><input${attrs(a)}><span class="c-switch__text"><span>${o.label}${requiredMark(o)}</span>${helpErr(o, ids)}</span></label>`;
   };
   ui.checkbox = function (o) {
     o = o || {};
     var ids = fieldIds(o);
     var a = merge(common(o, ids), { type: 'checkbox', class: 'c-checkbox', checked: !!o.checked, value: o.value, 'data-indeterminate': o.indeterminate ? true : null });
-    return h`<label class="${cx('c-check', o.disabled && 'is-disabled', o.className)}"${attrs({ title: o.disabled && o.disabledReason ? o.disabledReason : null })}><input${attrs(a)}><span class="c-check__text"><span>${o.label}${requiredMark(o)}</span>${o.help ? h`<span class="c-check__help" id="${ids.help}">${o.help}</span>` : ''}${o.error ? h`<span class="c-field-error" id="${ids.err}">${icon('alert-circle', { size: 14 })}<span>${o.error}</span></span>` : ''}</span></label>`;
+    return h`<label class="${cx('c-check', o.disabled && 'is-disabled', o.className)}"${attrs({ title: o.disabled && o.disabledReason ? o.disabledReason : null })}><input${attrs(a)}><span class="c-check__text"><span>${o.label}${requiredMark(o)}</span>${helpErr(o, ids)}</span></label>`;
   };
   ui.radioGroup = function (o) {
     o = o || {};
     var ids = fieldIds(o);
     var opts = toArr(o.options).map(function (op) { return typeof op === 'object' ? op : { value: op, label: op }; });
     return h`<fieldset${attrs({ class: cx('c-field', o.className), 'data-tour': o.tour, 'aria-describedby': describedBy(o, ids) })}>${labelHtml(o, ids, 'legend')}<div class="${cx('c-radio-group', o.inline && 'c-radio-group--inline')}">${opts.map(function (op, i) {
-      return h`<label class="${cx('c-check', (o.disabled || op.disabled) && 'is-disabled')}"><input type="radio" class="c-radio" name="${o.name}" value="${op.value}"${attrs(merge({ id: ids.id + '-' + i, checked: String(op.value) === String(o.value), disabled: !!(o.disabled || op.disabled), required: !!o.required, 'aria-invalid': o.error ? 'true' : null, 'data-action': o.action, 'data-bind': o.bind }, dataAttrs(o.data)))}><span class="c-check__text"><span>${op.label}</span>${op.help ? h`<span class="c-check__help">${op.help}</span>` : ''}</span></label>`;
+      return h`<label class="${cx('c-check', (o.disabled || op.disabled) && 'is-disabled')}"><input type="radio" class="c-radio" name="${o.name}"${attrs(merge({ value: op.value, id: ids.id + '-' + i, checked: String(op.value) === String(o.value), disabled: !!(o.disabled || op.disabled), required: !!o.required, 'aria-invalid': o.error ? 'true' : null, 'data-action': o.action, 'data-bind': o.bind }, dataAttrs(o.data)))}><span class="c-check__text"><span>${op.label}</span>${op.help ? h`<span class="c-check__help">${op.help}</span>` : ''}</span></label>`;
     })}</div>${helpErr(o, ids)}</fieldset>`;
   };
   ui.chipSelect = function (o) {
@@ -886,7 +892,7 @@
       var future = op.tier === 'future';
       var dis = !!(o.disabled || op.disabled || future);
       var reason = op.reason || op.disabledReason || (future ? (op.label + ' is planned for later. Not available in this version.') : null);
-      return h`<label class="c-chipopt"${attrs({ title: dis ? reason : op.title })}><input type="${multi ? 'checkbox' : 'radio'}" name="${o.name}" value="${op.value}"${attrs(merge({ checked: value.indexOf(op.value) !== -1 && !future, disabled: dis, 'data-action': o.action, 'data-bind': o.bind }, dataAttrs(o.data)))}><span class="c-chipopt__ui">${icon('check', { size: 14, className: 'c-chipopt__check' })}${op.icon ? icon(op.icon, { size: 14 }) : ''}<span>${op.label}</span>${future ? h`<span class="c-chipopt__future">· Future</span>` : ''}</span></label>`;
+      return h`<label class="c-chipopt"${attrs({ title: dis ? reason : op.title })}><input type="${multi ? 'checkbox' : 'radio'}" name="${o.name}"${attrs(merge({ value: op.value, checked: value.indexOf(op.value) !== -1 && !future, disabled: dis, 'data-action': o.action, 'data-bind': o.bind }, dataAttrs(o.data)))}><span class="c-chipopt__ui">${icon('check', { size: 14, className: 'c-chipopt__check' })}${op.icon ? icon(op.icon, { size: 14 }) : ''}<span>${op.label}</span>${future ? h`<span class="c-chipopt__future">· Future</span>` : ''}</span></label>`;
     })}</div>${helpErr(o, ids)}</fieldset>`;
   };
   ui.timeRange = function (o) {
@@ -901,7 +907,7 @@
     var ids = fieldIds(o);
     var v = o.value !== undefined ? Number(o.value) : (o.min || 0);
     var warn = o.warnAbove !== undefined && v > o.warnAbove ? (o.policyNote || 'Above the recommended limit of ' + o.warnAbove) : null;
-    var a = merge(common(o, ids), { class: 'c-numstep__input', type: 'number', value: v, min: o.min, max: o.max, step: o.step || 1, inputmode: 'numeric', 'data-warn-above': o.warnAbove, 'data-policy-note': o.policyNote });
+    var a = merge(common(o, ids), { class: 'c-numstep__input', type: 'number', value: v, 'aria-describedby': describedBy(merge(o, { warning: null }), ids), min: o.min, max: o.max, step: o.step || 1, inputmode: 'numeric', 'data-warn-above': o.warnAbove, 'data-policy-note': o.policyNote });
     var atMin = o.min !== undefined && v <= o.min, atMax = o.max !== undefined && v >= o.max;
     return h`<div class="${cx('c-field', o.className)}">${labelHtml(o, ids)}<div class="c-numstep-row"><span class="c-numstep"><button type="button" class="c-numstep__btn" data-action="stepper-dec" aria-label="Decrease ${o.label || ''}"${attrs({ 'aria-disabled': atMin ? 'true' : null })}>${icon('minus')}</button><input${attrs(a)}><button type="button" class="c-numstep__btn" data-action="stepper-inc" aria-label="Increase ${o.label || ''}"${attrs({ 'aria-disabled': atMax ? 'true' : null })}>${icon('plus')}</button></span>${o.unit ? h`<span class="c-numstep__unit">${o.unit}</span>` : ''}</div><span class="c-field-warn" data-numstep-warn${attrs({ hidden: !warn })}>${icon('alert-triangle', { size: 14 })}<span>${warn || ''}</span></span>${helpErr(merge(o, { warning: null }), ids)}</div>`;
   };
@@ -942,7 +948,7 @@
     var id = o.id || uid('dz');
     var title = o.label || 'Drop files here';
     return h`<div${attrs({ class: cx('c-dropzone', o.compact && 'c-dropzone--compact', o.className), 'data-dropzone': id, 'data-tour': o.tour })}>
-      <input type="file" id="${id}-input"${attrs({ accept: o.accept, multiple: o.multiple !== false })} aria-describedby="${id}-help">
+      <input type="file" id="${id}-input"${attrs({ accept: o.accept, multiple: o.multiple !== false })} aria-describedby="${id}-help" aria-label="${o.inputLabel || (o.multiple === false ? 'Choose file' : 'Choose files')}">
       <span class="c-dropzone__icon" aria-hidden="true">${icon('upload', { size: 20 })}</span>
       <span class="c-dropzone__text"><span class="c-dropzone__title">${title} or <label class="c-dropzone__choose" for="${id}-input">choose files</label></span>
       <span class="c-dropzone__help" id="${id}-help">${o.help || 'PDF, Word, Excel, CSV or text · sample data only'}</span></span>
@@ -1015,10 +1021,10 @@
     var promise = new Promise(function (res) { resolveFn = res; });
     var d = document.createElement('dialog');
     var titleId = uid('dlg'), descId = opts.description ? titleId + '-d' : null;
-    var w = opts.width || (kind === 'sheet' ? 760 : null);
+    var w = opts.width;
     var size = opts.size || 'md';
     d.className = kind === 'sheet'
-      ? cx('c-sheet', w >= 600 && 'c-sheet--lg', opts.side === 'left' && 'c-sheet--left', opts.className)
+      ? cx('c-sheet', (!w || w >= 600) && 'c-sheet--lg', opts.side === 'left' && 'c-sheet--left', opts.className)
       : cx('c-modal', size !== 'md' && 'c-modal--' + size, opts.plain && 'c-modal--plain', opts.className);
     if (Number(w) > 0) d.style.setProperty('--overlay-width', Number(w) + 'px');
     d.setAttribute('aria-labelledby', titleId);
@@ -1029,8 +1035,13 @@
     var maximizable = opts.maximizable !== false;
     var prim = opts.primary ? (typeof opts.primary === 'string' ? { label: opts.primary } : opts.primary) : null;
     var sec = opts.secondary ? (typeof opts.secondary === 'string' ? { label: opts.secondary } : opts.secondary) : null;
-    var foot = (prim || sec || opts.footer) ? h`<div class="c-overlay__foot">${opts.footNote ? h`<span class="c-overlay__foot-note">${opts.footNote}</span>` : ''}${opts.footer || ''}${sec ? ui.button({ label: sec.label, variant: sec.variant || 'secondary', icon: sec.icon, action: 'overlay-resolve', data: { value: 'secondary' } }) : ''}${prim ? h`<button type="submit"${attrs({ class: cx('c-btn', 'c-btn--' + (prim.variant || (opts.tone === 'danger' ? 'danger' : 'primary'))), 'data-value': 'primary' })}>${prim.icon ? icon(prim.icon) : ''}<span class="c-btn__label">${prim.label}</span></button>` : ''}</div>` : '';
-    d.innerHTML = String(h`<div class="c-overlay__head">${opts.icon ? h`<span class="c-overlay__icon" data-tone="${opts.tone || 'info'}" aria-hidden="true">${icon(opts.icon)}</span>` : ''}<div class="c-overlay__headtext"><h2 class="c-overlay__title" id="${titleId}">${opts.title || ''}</h2>${opts.description ? h`<p class="c-overlay__desc" id="${descId}">${opts.description}</p>` : ''}</div><div class="c-overlay__controls">${maximizable ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon" data-action="overlay-maximize" data-handled="true" aria-label="Maximize" aria-pressed="false" title="Maximize">${icon('maximize', { size: 18 })}</button>` : ''}${dismissible ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon c-overlay__close" data-action="close-overlay" aria-label="Close" title="Close (Esc)">${icon('x', { size: 20 })}</button>` : ''}</div></div>${raw('<'+formTag+' class="c-overlay__form"'+(opts.form===false?'':' method="dialog" novalidate')+'>')}<div class="c-overlay__body">${opts.body || ''}</div>${foot}${raw('</'+formTag+'>')}`);
+    var primaryButton = prim ? ui.button({
+      label: prim.label, variant: prim.variant || (opts.tone === 'danger' ? 'danger' : 'primary'),
+      icon: prim.icon, href: prim.href, target: prim.target, type: opts.form === false ? 'button' : 'submit',
+      action: opts.form === false ? 'overlay-resolve' : null, data: { value: 'primary' }
+    }) : '';
+    var foot = (prim || sec || opts.footer) ? h`<div class="c-overlay__foot">${opts.footNote ? h`<span class="c-overlay__foot-note">${opts.footNote}</span>` : ''}${opts.footer || ''}${sec ? ui.button({ label: sec.label, variant: sec.variant || 'secondary', icon: sec.icon, action: 'overlay-resolve', data: { value: 'secondary' } }) : ''}${primaryButton}</div>` : '';
+    d.innerHTML = String(h`<div class="c-overlay__head">${opts.icon ? h`<span class="c-overlay__icon" data-tone="${opts.tone || 'info'}" aria-hidden="true">${icon(opts.icon)}</span>` : ''}<div class="c-overlay__headtext"><h2 class="c-overlay__title" id="${titleId}">${opts.title || ''}</h2>${opts.description ? h`<p class="c-overlay__desc" id="${descId}">${opts.description}</p>` : ''}</div><div class="c-overlay__controls">${maximizable ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon" data-action="overlay-maximize" data-handled="true" aria-label="Maximize" aria-pressed="false" title="Maximize">${icon('maximize', { size: 18 })}</button>` : ''}${dismissible ? h`<button type="button" class="c-btn c-btn--tertiary c-btn--icon c-overlay__close" data-action="close-overlay" aria-label="Close" title="Close (Esc)">${icon('x', { size: 20 })}</button>` : ''}</div></div>${raw('<'+formTag+' class="c-overlay__form"'+(opts.form===false?'':' method="dialog"')+'>')}<div class="c-overlay__body">${opts.body || ''}</div>${foot}${raw('</'+formTag+'>')}`);
     var form = d.querySelector('.c-overlay__form');
     var entry = { el: d, kind: kind, opts: opts, closed: false, restore: AIAE.a11y ? AIAE.a11y.rememberFocus() : document.activeElement };
     function finish(value) {
@@ -1043,25 +1054,68 @@
       setTimeout(function () {
         try { if (d.open) d.close(); } catch (e) { /* ignore */ }
         d.remove();
-        if (AIAE.a11y) AIAE.a11y.restoreFocus(entry.restore);
+        var current = topOverlay();
+        if (AIAE.a11y && (!current || current.el.contains(entry.restore))) AIAE.a11y.restoreFocus(entry.restore);
       }, delay);
       resolveFn(value);
     }
     entry.close = finish;
+    function showActionError() {
+      if (entry.closed) return;
+      var body = d.querySelector('.c-overlay__body');
+      var error = body.querySelector('[data-overlay-error]');
+      if (!error) {
+        error = document.createElement('p');
+        error.className = 'c-field-error';
+        error.setAttribute('data-overlay-error', '');
+        error.setAttribute('role', 'alert');
+        body.appendChild(error);
+      }
+      error.textContent = 'The action could not be completed. Review your entries and try again.';
+      error.scrollIntoView({ block: 'nearest' });
+    }
     function tryResolve(value) {
+      if (entry.closed || entry.pending) return;
+      d.querySelector('[data-overlay-error]')?.remove();
       var data = opts.form === false ? {} : formData(form);
       ui.modal.lastData = data;
       var cb = value === 'primary' ? opts.onPrimary : (value === 'secondary' ? opts.onSecondary : null);
-      if (typeof cb === 'function') {
-        var r;
-        try { r = cb(data, d); } catch (e) { console.error(e); r = false; }
-        if (r && typeof r.then === 'function') { r.then(function (ok) { if (ok !== false) finish(opts.resolveData ? data : value); }); return; }
-        if (r === false) return;
-      }
-      finish(opts.resolveData && value === 'primary' ? data : value);
+      var result;
+      try { if (typeof cb === 'function') result = cb(data, d); }
+      catch (err) { showActionError(); return; }
+      var answer = opts.resolveData && value === 'primary' ? data : value;
+      if (result && typeof result.then === 'function') {
+        entry.pending = true;
+        var locked = Array.from(d.querySelectorAll('.c-overlay__foot > [data-value]')).filter(function (control) {
+          return control.getAttribute('aria-disabled') !== 'true';
+        });
+        locked.forEach(function (control) { control.setAttribute('aria-disabled', 'true'); });
+        var action = d.querySelector('.c-overlay__foot [data-value="' + value + '"]');
+        var spinner = document.createElement('span');
+        spinner.className = 'c-spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        if (action) {
+          action.prepend(spinner);
+          action.setAttribute('aria-busy', 'true');
+        }
+        Promise.resolve(result).then(function (ok) {
+          if (ok !== false) finish(answer);
+        }, showActionError).finally(function () {
+          entry.pending = false;
+          spinner.remove();
+          locked.forEach(function (control) { control.removeAttribute('aria-disabled'); });
+          if (action) action.removeAttribute('aria-busy');
+        });
+      } else if (result !== false) finish(answer);
     }
     if (opts.form !== false) form.addEventListener('submit', function (ev) { ev.preventDefault(); ev.stopPropagation(); tryResolve('primary'); });
     d.addEventListener('click', function (ev) {
+      var link = ev.target.closest('.c-overlay__foot > a[data-value="primary"]');
+      if (link) {
+        if (entry.pending) ev.preventDefault();
+        else if (!ev.defaultPrevented && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey) finish('primary');
+        return;
+      }
       var t = ev.target.closest('[data-action]');
       if (t && d.contains(t)) {
         var act = t.getAttribute('data-action');
@@ -1083,7 +1137,11 @@
     try { d.showModal(); } catch (e) { d.setAttribute('open', ''); }
     stack.push(entry);
     if (AIAE.a11y) AIAE.a11y.prepareScrollRegions(d);
-    if (AIAE.a11y) entry.release = AIAE.a11y.trapFocus(d, { initial: initialFocus(d, opts) });
+    if (AIAE.a11y) {
+      var initial = initialFocus(d, opts);
+      AIAE.a11y.restoreFocus(initial);
+      entry.release = AIAE.a11y.trapFocus(d, { initial: initial });
+    }
     requestAnimationFrame(function () { requestAnimationFrame(function () { d.classList.add('is-open'); }); });
     if (typeof opts.onOpen === 'function') { try { opts.onOpen(d); } catch (e) { console.error(e); } }
     if(AIAE.contextHelp)AIAE.contextHelp.enhance(d);
@@ -1242,6 +1300,7 @@
       setTimeout(function () { close(true); }, 0);
     });
     setTimeout(function () {
+      if (pop.closed) return;
       document.addEventListener('mousedown', onDown, true);
       document.addEventListener('keydown', onKey, true);
       window.addEventListener('resize', onMove);
@@ -1251,6 +1310,7 @@
     if (o.focus !== false) {
       setTimeout(function () {
         if (pop.closed) return;
+        if (el.contains(document.activeElement)) return;
         var f = AIAE.a11y ? AIAE.a11y.focusables(el)[0] : null;
         try { (f && o.focusFirst ? f : el).focus({ preventScroll: true }); } catch (e) { el.focus(); }
       }, 0);
@@ -1266,7 +1326,7 @@
       var a = merge({ class: cx('c-menu__item', it.active && 'is-active'), role: 'menuitem', tabindex: '-1' }, dataAttrs(it.data));
       var inner = h`${it.icon ? icon(it.icon) : ''}<span>${it.label}</span>${it.meta ? h`<span class="c-menu__meta">${it.meta}</span>` : ''}${it.active ? icon('check') : ''}`;
       if (it.disabled) return h`<span${attrs(merge(a, { 'aria-disabled': 'true', title: it.disabledReason }))}>${inner}</span>`;
-      if (it.href) return h`<a${attrs(merge(a, { href: it.href }))}>${inner}</a>`;
+      if (it.href) return h`<a${attrs(merge(a, { href: it.href, 'aria-current': it.active ? 'true' : null }))}>${inner}</a>`;
       return h`<button type="button"${attrs(merge(a, { 'data-action': it.action }))}>${inner}</button>`;
     })}</div>`;
   };
@@ -1992,6 +2052,7 @@
     });
   }
   ui.mount = enhance;
+  var enhancementSelector = '[data-c-tabs]:not([data-c-ready]), [data-c-seg]:not([data-c-ready]), input[data-indeterminate]';
   var enhanceQueued = false;
   function queueEnhance() {
     if (enhanceQueued) return;
@@ -2000,7 +2061,15 @@
   }
   if (window.MutationObserver) {
     var mo = new MutationObserver(function (muts) {
-      for (var i = 0; i < muts.length; i++) if (muts[i].addedNodes && muts[i].addedNodes.length) { queueEnhance(); return; }
+      if (enhanceQueued) return;
+      for (var mutation of muts) {
+        for (var node of mutation.addedNodes) {
+          if (node.nodeType === 1 && (node.matches(enhancementSelector) || node.querySelector(enhancementSelector))) {
+            queueEnhance();
+            return;
+          }
+        }
+      }
     });
     mo.observe(document.documentElement, { childList: true, subtree: true });
   }

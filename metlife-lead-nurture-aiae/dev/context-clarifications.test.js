@@ -5,31 +5,42 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 
 function browser(expression, page, port, width = 1440) {
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--fresh', '--port', String(port), '--width', String(width), '--height', '900', '--wait', '600', '--eval', expression, page],
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--fresh', '--port', String(port), '--width', String(width), '--height', '900', '--wait', '600', '--eval', expression, ...[].concat(page)],
     { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  const report = JSON.parse(run.stdout)[0];
-  assert.deepEqual(report.warnings, []);
-  assert.equal(report.eval.evalError, undefined, JSON.stringify(report.eval));
-  return report.eval;
+  const results = JSON.parse(run.stdout).map(report => {
+    assert.deepEqual(report.warnings, []);
+    assert.equal(report.eval.evalError, undefined, JSON.stringify(report.eval));
+    return report.eval;
+  });
+  return Array.isArray(page) ? results : results[0];
 }
 const initial = 'context.html?sys=jp-newsletter&view=conversation&at=setup.created&u=1&coach=0';
 const answered = 'context.html?sys=jp-newsletter&view=conversation&at=context.answered&u=1&coach=0';
 
 test('important clarifications are marked and every question has one text box', () => {
   const r = browser(`(() => {
+    AIAE.preview = false; AIAE.rerender();
     const form = document.querySelector('[data-form="ctx-clarifications"]'), rows = [...form.querySelectorAll('[data-clarification]')];
     return { count: rows.length, total: document.querySelectorAll('[data-clarification]').length,
-      questions: rows.map(row => row.querySelector('h3').firstChild.textContent.trim()), descriptions: rows.map(row => row.querySelector('fieldset > p').textContent),
+      questions: rows.map(row => row.querySelector('h3').firstChild.textContent.trim()),
       ids: rows.map(row => row.dataset.clarification),
       marked: rows.filter(row => row.querySelector('h3 .c-label__required')).map(row => row.dataset.clarification),
       required: rows.filter(row => row.querySelector('textarea').required).map(row => row.dataset.clarification),
       oneTextBox: rows.every(row => row.querySelectorAll('textarea').length === 1),
-      examples: rows.map(row => row.querySelector('textarea').placeholder),
+      examples: rows.map(row => row.querySelector('.c-help').textContent),
+      guidanceAbove: rows.every(row => {
+        const hint = row.querySelector('.c-help'), field = row.querySelector('textarea');
+        return row.querySelectorAll('.c-help').length === 1 && field.placeholder === '' &&
+          field.getAttribute('aria-describedby') === hint.id && hint.getBoundingClientRect().bottom <= field.getBoundingClientRect().top;
+      }),
       blankAnswers: rows.every(row => row.querySelector('textarea').value === ''),
       noExtraControls: !form.querySelector('.c-chipopt, select, input[type="checkbox"], input[type="radio"]'),
       textVisible: rows.every(row => row.querySelector('textarea').getBoundingClientRect().height > 0),
       status: form.querySelector('[data-clarification-save-status]').textContent,
+      progress: form.querySelector('[data-clarification-progress]').textContent,
+      stage: document.querySelector('.s-subhead__stage')?.textContent,
+      repeatSubtitle: !!document.querySelector('.s-subhead__sub'),
       submit: form.querySelector('button[type="submit"]').textContent.trim() };
   })()`, initial, 9373);
   assert.equal(r.count, 12);
@@ -42,7 +53,7 @@ test('important clarifications are marked and every question has one text box', 
   assert.equal(r.questions.length, 12);
   assert.equal(r.questions[r.ids.indexOf('brd-entry')], 'Which digital channels do you use to acquire leads today?');
   assert.ok(r.questions.some(text => text.includes('automation')));
-  assert.ok(r.descriptions.every(text => !/JP_.*\.(pptx|docx|pdf|xlsx)/.test(text)));
+  assert.equal(r.guidanceAbove, true);
   assert.deepEqual(new Set(r.marked), new Set(['brd-entry','brd-customer','brd-permission','brd-data','brd-gates','brd-measures','brd-readiness','brd-allocation']));
   const flags = r.ids.map(id => r.required.includes(id));
   assert.ok(flags.filter((required, i) => i > 0 && required !== flags[i - 1]).length >= 3);
@@ -51,10 +62,13 @@ test('important clarifications are marked and every question has one text box', 
   assert.equal(r.noExtraControls, true);
   assert.equal(r.textVisible, true);
   assert.equal(r.status, 'Not saved yet');
-  assert.match(r.submit, /Save and continue/);
+  assert.equal(r.progress, '0 of 8 required answered');
+  assert.equal(r.stage, 'Context · Clarification questions');
+  assert.equal(r.repeatSubtitle, false);
+  assert.equal(r.submit, 'Save and go to Review');
 });
 
-test('blank required answers fail validation and optional blanks save as unresolved', () => {
+test('required answers are validated and skipped questions are distinct from unknown answers', () => {
   const r = browser(`(async () => {
     const A = AIAE; A.preview = false;
     const form = () => document.querySelector('[data-form="ctx-clarifications"]');
@@ -68,7 +82,7 @@ test('blank required answers fail validation and optional blanks save as unresol
     const draftKept = form().querySelector('[data-clarification="brd-entry"] textarea').value === 'Written answer for brd-entry';
     const progress = form().querySelector('[data-clarification-progress]').textContent;
     form().requestSubmit(); await new Promise(r => setTimeout(r, 200)); A.jobs.stopTimers();
-    const c = A.ctx().sys.context, skipped = c.clarifications[8], q = c.clarifications[2];
+    const c = A.ctx().sys.context, skipped = c.clarifications[8], unknown = c.clarifications[3], q = c.clarifications[2];
     const records = c.clarifications.every(q => !!q.answeredBy && !!q.at);
     const exactText = q.answer === 'Renewal | request for more cover' && q.answerLabel === 'Renewal | request for more cover';
     const scopePreserved = previousScope === JSON.stringify({channels:A.ctx().sys.channels,journeys:A.ctx().sys.journeys,handoff:A.ctx().sys.handoff});
@@ -79,30 +93,64 @@ test('blank required answers fail validation and optional blanks save as unresol
     const understanding = A.ctx().view === 'analysis';
     A.nav.setView('conversation'); await new Promise(r => setTimeout(r, 100));
     const reviewIds = [...document.querySelectorAll('[data-clarification]')].map(row => row.dataset.clarification);
-    return { rejected, stableOrder: JSON.stringify(reviewIds) === JSON.stringify(rows.map(row => row.dataset.clarification)), unknown: !A.contextKit.hasClearAnswer(c.clarifications[3]), dirty, draftKept, progress, records, exactText, scopePreserved, answerIncluded, version, chat, understanding,
-      skipped: skipped.status === 'skipped' && !skipped.skippedByChoice && skipped.answer === null,
+    return { rejected, stableOrder: JSON.stringify(reviewIds) === JSON.stringify(rows.map(row => row.dataset.clarification)), dirty, draftKept, progress, records, exactText, scopePreserved, answerIncluded, version, chat, understanding,
+      unknown: unknown.answerLabel === 'Unknown' && !unknown.skippedByChoice && !A.contextKit.hasClearAnswer(unknown),
+      skipped: skipped.status === 'skipped' && skipped.skippedByChoice && skipped.answerLabel === 'Skipped' && skipped.answer === null,
+      summary: document.querySelector('.p-context-clarifyreview__head h2').textContent,
       saved: document.querySelector('[data-clarification-save-status]').textContent,
       review: [...document.querySelectorAll('[data-form="ctx-clarification-review"] [data-clarification] > fieldset')].every(el => el.disabled) };
   })()`, initial, 9344);
   for (const key of ['rejected', 'stableOrder', 'unknown', 'draftKept', 'records', 'exactText', 'scopePreserved', 'answerIncluded', 'chat', 'understanding', 'skipped', 'review']) assert.equal(r[key], true, key);
-  assert.equal(r.dirty, 'Unsaved changes');
-  assert.equal(r.progress, '8 of 12 responses');
+  assert.equal(r.dirty, 'Draft saved');
+  assert.equal(r.progress, '8 of 8 required answered');
+  assert.equal(r.summary, 'Answered 7 · Unknown 1 · Skipped 4');
   assert.equal(r.version, 1);
   assert.equal(r.saved, 'Saved');
+});
+
+test('partial clarification drafts survive reload and clear after submission', () => {
+  const live = 'context.html?sys=jp-newsletter&view=conversation&coach=0';
+  const [before, resumed, after] = browser(`(() => {
+    const A = AIAE;
+    const form = document.querySelector('[data-form="ctx-clarifications"]');
+    const text = id => form.querySelector('[data-clarification="' + id + '"] textarea');
+    const enter = (field, value) => { field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })); };
+    if (A.ctx().params.draftTest === 'start') {
+      A.preview = false;
+      enter(text('brd-entry'), 'Newsletter sign-ups');
+      enter(text('brd-follow-up'), 'Follow up after three days');
+      form.requestSubmit();
+      return { progress: document.querySelector('[data-clarification-progress]').textContent, versions: (A.ctx().sys.context.clarificationVersions || []).length };
+    }
+    if (A.ctx().params.draftTest === 'resume') {
+      const result = { required: text('brd-entry').value, optional: text('brd-follow-up').value,
+        status: form.querySelector('[data-clarification-save-status]').textContent };
+      form.querySelectorAll('textarea[required]').forEach(field => { if (!field.value) enter(field, 'Not sure'); });
+      form.requestSubmit();
+      A.jobs.stopTimers();
+      return { ...result, view: A.ctx().view, versions: A.ctx().sys.context.clarificationVersions.length };
+    }
+    return { saved: document.querySelector('[data-form="ctx-clarification-review"] [data-clarification="brd-entry"] textarea').value,
+      drafts: Object.keys(A.ctx().session.clarificationDrafts || {}).length };
+  })()`, [initial + '&draftTest=start', live + '&draftTest=resume', live], 9615);
+  assert.deepEqual(before, { progress: '1 of 8 required answered', versions: 0 });
+  assert.deepEqual(resumed, { required: 'Newsletter sign-ups', optional: 'Follow up after three days', status: 'Draft saved', view: 'analysis', versions: 1 });
+  assert.deepEqual(after, { saved: 'Newsletter sign-ups', drafts: 0 });
 });
 
 test('saved answers can be edited or cancelled without losing older revisions', () => {
   const r = browser(`(async () => {
     const A = AIAE; A.preview = false;
     const original = A.ctx().sys.context.clarifications[0].answerLabel;
+    const row = () => document.querySelector('[data-clarification="brd-entry"]');
+    const before = row().textContent;
     document.querySelector('[data-action="ctx-edit-clarifications"]').click();
-    let t = document.querySelector('[data-clarification] textarea');
-    const before = t.value;
+    let t = row().querySelector('textarea');
     t.value = 'Discard this edit'; t.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('[data-action="ctx-cancel-clarification-edit"]').click();
-    const cancelled = document.querySelector('[data-clarification] textarea').value === before;
+    const cancelled = row().textContent === before && !Object.keys(A.ctx().session.clarificationDrafts || {}).length;
     document.querySelector('[data-action="ctx-edit-clarifications"]').click();
-    t = document.querySelector('[data-clarification] textarea');
+    t = row().querySelector('textarea');
     t.value = 'Use the approved business brief'; t.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('[data-form="ctx-clarifications"]').requestSubmit();
     await new Promise(r => setTimeout(r, 150)); A.jobs.stopTimers();
@@ -170,15 +218,18 @@ test('Understanding uses a table of contents for its detailed sections', () => {
   assert.equal(r.extraTabs, 0);
 });
 
-test('clarification save stays visible while scrolling on desktop and mobile', () => {
+test('clarification save stays pinned at the bottom on desktop and mobile', () => {
   for (const [width, port] of [[1440, 9696], [390, 9697]]) {
     const r = browser(`(async () => {
+      const bar = document.querySelector('.p-context-clarifyform__toolbar');
+      const atBottom = () => Math.abs(bar.getBoundingClientRect().bottom - innerHeight) < 2;
+      const initial = atBottom();
       window.scrollTo(0, 1000); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const bar = document.querySelector('.p-context-clarifyform__toolbar'), rect = bar.querySelector('button[type="submit"]').getBoundingClientRect();
+      const rect = bar.querySelector('button[type="submit"]').getBoundingClientRect();
       return { overflow: document.documentElement.scrollWidth > innerWidth, sticky: getComputedStyle(bar).position,
-        visible: rect.top >= 0 && rect.bottom <= innerHeight };
+        initial, scrolled: atBottom(), visible: rect.top >= 0 && rect.bottom <= innerHeight };
     })()`, initial, port, width);
-    assert.deepEqual(r, {overflow:false, sticky:'sticky', visible:true});
+    assert.deepEqual(r, {overflow:false, sticky:'sticky', initial:true, scrolled:true, visible:true});
   }
 });
 
