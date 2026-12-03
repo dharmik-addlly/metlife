@@ -394,7 +394,7 @@
       railExpanded[st.key] = true;
       saveRailExpanded();
     }
-    var expandable = stageViewList(ctx, st).length > 0;
+    var expandable = stageViewList(ctx, st).length > 1;
     var expanded = expandable && railExpanded[st.key] === true;
     var subs = expanded ? stageSubs(ctx, st, info) : '';
     var srStatus = status === 'done' ? 'done' : status === 'locked' ? 'locked' : status === 'invalidated' ? 'needs redo' : (needs ? 'needs you, ' : '') + (st.key === 'monitor' ? '' : (info.pct || 0) + '%');
@@ -515,7 +515,6 @@
       var options = view.headerTabs(ctx);
       if (options) return headerTabBar(options);
     }
-    if (views.length < 2) return '';
     var st = AIAE.stageByPage(ctx.pageKey);
     var info = st && ctx.sys ? safeStage(ctx.sys, st.key) : null;
     var best = st && ctx.sys ? nav().bestView(ctx.sys, st.key) : null;

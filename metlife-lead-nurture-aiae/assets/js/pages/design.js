@@ -209,7 +209,7 @@
   var architectureLabels = {infrastructure: 'Infrastructure architecture', ai: 'AI architecture'};
   function modernArchitecture(ctx) {
     var kind = archKind(ctx), v = AIAE.design.current(ctx.sys), signed = approved(ctx), holds = AIAE.preview ? [] : AIAE.design.reasons(ctx.sys);
-    var descriptions = {infrastructure:'Review the proposed Azure hosting, private data services, integrations and monitoring.', ai:'Lead management agents, MetIQ model calls, contact controls and human review gates.'};
+    var descriptions = {infrastructure:'Proposed Azure hosting, private data services, integrations and monitoring for you to setup.', ai:'Lead management agents, MetIQ model calls, contact controls and human review gates.'};
     var graph = AIAE.widgets.architecture.layout(archTab(ctx), C(ctx), ctx.sys, true);
     return h`<section class="architecture-modern" data-kind="${kind}" aria-label="Solution architecture">
       <div class="architecture-modern-workspace" id="architecture-panel" role="tabpanel" aria-labelledby="s-viewtabs-${kind}"><header class="architecture-modern-heading" data-tour="design-page-intro"><div><h1 id="s-page-title">${architectureLabels[kind]}</h1><p>${descriptions[kind]}</p></div><div class="architecture-modern-tools">${v ? h`<span class="architecture-modern-version">Version ${v.id}</span>` : ''}</div></header>
