@@ -760,6 +760,7 @@
   /* ------------------------------------------------------------------ init & selftest hooks */
   tour.init = function (c) {
     c = c || ctx();
+    if (c.params.surface === 'lead-gen') return;
     // This standalone product owns its Japan demo guide, including when embedded for sharing.
     if (T.inited) return;
     T.inited = true;

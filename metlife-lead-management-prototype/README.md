@@ -26,7 +26,7 @@ See [data/README.md](data/README.md) for the canonical JSON, CSV tables, source 
 **Demo Tour** offers two walkthroughs.
 
 - **Demo Tour** is the 24-step workspace overview.
-- **S1 Young Professional** starts with Maya Sato’s sample quote form. Follow the highlighted workspace controls and select Next in the floating guide to move the sample lead through intake, consent, G2 persona review, G1 content and revisions, two email sends, engagement, cadence, supplied-score thresholds, and G4 acceptance and first contact. The workspace shows the agent activity and lead status after each action. Alternate cases return to the main path afterward. The tour uses mock external events and scores and leaves the workspace data intact.
+- **Lead Journey** starts with Maya Sato’s sample quote form. Follow the highlighted workspace controls and select Next in the floating guide to move the sample lead through intake, consent, G2 persona review, G1 content and revisions, two email sends, engagement, cadence, supplied-score thresholds, and G4 acceptance and first contact. The workspace shows the agent activity and lead status after each action. Alternate cases return to the main path afterward. The tour uses mock external events and scores and leaves the workspace data intact.
 
 - **Back / Next** moves between screens with a spotlight and progress indicator. Workspace edits stay intact as you move through the guide and reload the app.
 - The **chapter selector** jumps to a topic. **Tour options** offers restart and spotlight controls.

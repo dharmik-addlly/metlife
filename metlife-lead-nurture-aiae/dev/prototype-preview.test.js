@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
-test('prototype review embeds the application without resuming a saved workspace tour', () => {
+test('handover previews stay independent of the workspace tour', () => {
   const expression = `(async () => {
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     if (AIAE.ctx().pageKey === 'systems') {
@@ -17,13 +17,8 @@ test('prototype review embeds the application without resuming a saved workspace
         tour:!!win.document.querySelector('.s-tour__panel')?.checkVisibility(), version:win.AIAE.ctx().params.v};
     }
     if (AIAE.ctx().pageKey === 'prototype') return inspect(window);
-    const handover = AIAE.ctx().pageKey === 'test';
-    const frame = document.querySelector('.wf-prototype-frame');
     const before = JSON.stringify(AIAE.ctx().session.tour);
-    if (frame) for (let i=0;i<50&&!frame.contentDocument?.querySelector(application);i++) await delay(100);
-    const inline = frame && inspect(frame.contentWindow);
-    const control = handover ? '[data-action="delivery-artifact-preview"][data-kind="prototype"]' : '[data-action="wf-prototype-expand"]';
-    document.querySelector(control).click();
+    document.querySelector('[data-action="delivery-artifact-preview"][data-kind="prototype"]').click();
     let expanded;
     for (let i=0;i<50;i++) {
       expanded = document.querySelector('dialog iframe');
@@ -32,34 +27,17 @@ test('prototype review embeds the application without resuming a saved workspace
     }
     const popup = inspect(expanded.contentWindow);
     const w = expanded.contentWindow;
-    const standalone = !handover && new URL(w.location.href).pathname.endsWith('/metlife-lead-management-prototype/index.html');
-    let hasScreen = false;
-    let screen;
-    if (standalone) {
-      const signUp = w.document.querySelector('[data-screen="signup"]');
-      screen = 'signup';
-      hasScreen = !!signUp;
-      if (signUp) signUp.click();
-    } else {
-      const picker = w.document.querySelector('[data-action="jp-pick"], #p-proto-screen-sel');
-      screen = picker.id === 'p-proto-screen-sel' ? 'campaign-dashboard' : 'campaigns';
-      hasScreen = Array.from(picker.options).some(option => option.value === screen);
-      picker.value = screen;
-      picker.dispatchEvent(new w.Event('change',{bubbles:true}));
-    }
+    const picker = w.document.querySelector('[data-action="jp-pick"], #p-proto-screen-sel');
+    const screen = picker.id === 'p-proto-screen-sel' ? 'campaign-dashboard' : 'campaigns';
+    const hasScreen = Array.from(picker.options).some(option => option.value === screen);
+    picker.value = screen;
+    picker.dispatchEvent(new w.Event('change',{bubbles:true}));
     await delay(150);
-    const link = handover ? expanded.closest('dialog').querySelector('a[target="_blank"]') : frame.closest('section').querySelector('a[target="_blank"]');
-    const sameLink = link.href === expanded.src && (!frame || frame.src === expanded.src);
-    const reviewVersion = frame ? frame.closest('section').querySelector('h2').textContent.match(/v([0-9]+)/)[1] : popup.version;
-    return {inline,popup,reviewVersion,sameLink,standalonePreview:!frame||standalone&&!!frame.contentDocument.querySelector('.jp-auth'),changedScreen:hasScreen && (w.AIAE.ctx().params.jpScreen || w.AIAE.ctx().params.screen) === screen,
+    const link = expanded.closest('dialog').querySelector('a[target="_blank"]');
+    return {popup,reviewVersion:popup.version,sameLink:link.href===expanded.src,changedScreen:hasScreen && (w.AIAE.ctx().params.jpScreen || w.AIAE.ctx().params.screen) === screen,
       stillApplication:inspect(w).page === 'prototype', parentUnchanged:before===JSON.stringify(AIAE.ctx().session.tour)};
   })()`;
   const pages = ['systems.html?u=1'];
-  for (const sys of ['jp-newsletter','in-lead-nurturing']) {
-    for (const track of ['full','business','qa']) {
-      pages.push('interactive-prototype.html?sys='+sys+'&view=prototype&at=design.done&tourId=T40I&track='+track+'&demo=1&preview=1&freeze=1');
-    }
-  }
   for (const sys of ['jp-newsletter','in-lead-nurturing']) {
     pages.push('test.html?sys='+sys+'&view=handover&at=test.evidence&delivery=handover&track=technical&tourId=T56H&demo=1&preview=1&freeze=1');
     pages.push('prototype.html?sys='+sys+'&v=2&embed=1&at=design.done&track=qa&preview=1&freeze=1');
@@ -72,11 +50,57 @@ test('prototype review embeds the application without resuming a saved workspace
     assert.ok(r,JSON.stringify(report));
     const version = r.reviewVersion || '2';
     assert.match(version,/^\d+$/);
-    for (const app of [r.inline,r.popup].filter(Boolean).concat(r.popup ? [] : [r])) {
+    for (const app of [r.popup || r]) {
       assert.deepEqual(app,{page:'prototype',app:true,tour:false,version},report.page);
     }
-    if (r.popup) for (const key of ['sameLink','standalonePreview','changedScreen','stillApplication','parentUnchanged']) assert.equal(r[key],true,key+': '+JSON.stringify(report));
+    if (r.popup) for (const key of ['sameLink','changedScreen','stillApplication','parentUnchanged']) assert.equal(r[key],true,key+': '+JSON.stringify(report));
   }
+});
+
+test('both launches return to the prototype change request and the lead form accepts an enquiry', () => {
+  const expression = `(async () => {
+    const waitFor = async check => {
+      for (let i=0;i<120;i++) {
+        const value=check();
+        if(value) return value;
+        await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      throw Error('Timed out waiting for '+check);
+    };
+    const results=[];
+    for (const link of document.querySelectorAll('.prototype-launch-actions a[target="_blank"]')) {
+      const frame=document.createElement('iframe');
+      frame.src=link.href;
+      document.body.append(frame);
+      const preview=frame.contentWindow;
+      try {
+        await waitFor(()=>preview.document.querySelector('.jp-prototype-review a'));
+        function click(selector) {
+          const control=preview.document.querySelector(selector);
+          if (!control) throw Error('Missing '+selector+' at '+preview.location.href+' '+preview.document.body.innerText.slice(0,300));
+          control.click();
+        }
+        const form=preview.document.querySelector('form[data-kind="capture"]');
+        if(form){
+          Object.entries({name:'Sample Lead',email:'sample@example.test',phone:'0300000000',needs:'Test enquiry'}).forEach(([key,value])=>form.elements[key].value=value);
+          form.requestSubmit();
+          await waitFor(()=>preview.document.querySelector('h1')?.textContent==='Enquiry submitted');
+        } else {
+          click('[data-screen="signup"]');
+          await waitFor(()=>preview.document.querySelector('form[data-kind="signup"]'));
+        }
+        click('.jp-prototype-review a');
+        const item=await waitFor(()=>preview.document.querySelector('#s-ask .s-ask__document strong'));
+        results.push({form:!!form,project:preview.AIAE.ctx().sys.id,item:item.textContent,composer:!!preview.document.querySelector('#s-ask-input'),requestMode:preview.AIAE.shell.isRequestChanges()});
+      } finally {frame.remove();}
+    }
+    return results;
+  })()`;
+  const run=spawnSync(process.execPath,['dev/smoke.js','--port','14846','--fresh','--wait','800','--eval',expression,
+    'interactive-prototype.html?sys=in-lead-nurturing&view=prototype&at=design.done&preview=1&freeze=1&coach=0'],
+    {cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:45000});
+  assert.equal(run.status,0,run.stdout+run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout)[0].eval,[false,true].map(form=>({form,project:'in-lead-nurturing',item:'Interactive Prototype',composer:true,requestMode:true})));
 });
 
 test('a completed prototype opens every screen for a newly created system', () => {
@@ -93,7 +117,7 @@ test('a completed prototype opens every screen for a newly created system', () =
     return {
       screen: AIAE.ctx().params.screen,
       title: document.querySelector('h1')?.textContent.trim(),
-      changeAction: document.querySelectorAll('[data-action="proto-open-change"]').length,
+      changeAction: document.querySelectorAll('a[href*="requestChanges=1"]').length,
       error: /This view didn't load/.test(document.body.textContent)
     };
   })()`;
@@ -115,7 +139,7 @@ test('a completed prototype opens every screen for a newly created system', () =
 test('market-specific prototype links render populated content and a matching picker', () => {
   const run = spawnSync(process.execPath, [
     'dev/smoke.js', '--port', '9491', '--fresh', '--wait', '700', '--eval',
-    `({market:AIAE.ctx().sys.market,picker:document.querySelector('#p-proto-screen-sel')?.value,fields:document.querySelectorAll('.pp-input').length,cards:document.querySelectorAll('.pp-tpl').length,approval:!!document.querySelector('[data-action="proto-approve-btn"]'),changeDisabled:document.querySelector('[data-action="proto-open-change"]')?.disabled})`,
+    `({market:AIAE.ctx().sys.market,picker:document.querySelector('#p-proto-screen-sel')?.value,fields:document.querySelectorAll('.pp-input').length,cards:document.querySelectorAll('.pp-tpl').length,approval:!!document.querySelector('[data-action="proto-approve-btn"]'),changeLink:!!document.querySelector('a[href*="requestChanges=1"]')})`,
     ...['jp-consult', 'in-lead-nurturing'].map(sys => 'prototype.html?sys=' + sys + '&v=3&screen=message-templates&at=design.done&preview=1&freeze=1')
   ], { cwd:path.resolve(__dirname, '..'), encoding:'utf8', maxBuffer:12 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -127,6 +151,6 @@ test('market-specific prototype links render populated content and a matching pi
   assert.ok(india.cards > 0);
   for (const result of [jp, india]) {
     assert.equal(result.approval, false);
-    assert.equal(result.changeDisabled, true);
+    assert.equal(result.changeLink, true);
   }
 });

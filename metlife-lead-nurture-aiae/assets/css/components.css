@@ -1381,13 +1381,34 @@ main .u-document-decision > div {
 /* Keep the decision for the current document in reach while its content scrolls. */
 main :is(footer:not(.c-signoff__foot), .c-signoff, .req-workspace-approval, .c-gatebar, .p-design-final-review, .p-reqcases-decision):has(.c-btn--approve) {
   position: sticky;
-  bottom: var(--review-bottom, 0px);
+  bottom: 0;
+  anchor-name: --lifecycle-review;
   z-index: var(--z-decision);
   background-color: var(--bg-surface);
   box-shadow: var(--sh-up);
 }
-@media (min-width: 768px) {
-  body:has(.s-tour[data-dock^="b"]) { --review-bottom: calc(var(--sp-4) + 36px + var(--sp-2)); }
+/* Dock the launcher above the actions. Dragging it leaves the document layout alone. */
+body:has(main .c-btn--approve) .s-tour[data-dock^="b"] {
+  bottom: calc(var(--decision-h) + var(--sp-2));
+  bottom: calc(anchor-size(--lifecycle-review height, var(--decision-h)) + var(--sp-2));
+}
+/* A page-level review ends at the viewport edge, including on short pages and at the end of a scroll. */
+.s-main:has(.s-view > * > footer:last-child .c-btn--approve) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+  & > .s-content, & .s-view, & .s-view > :has(> footer:last-child .c-btn--approve) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  & .s-view > :has(> footer:last-child .c-btn--approve) {
+    width: 100%;
+    margin-block: 0;
+    padding-bottom: 0;
+  }
+  & .s-view > * > footer:last-child:has(.c-btn--approve) { margin-top: auto; }
 }
 main :is(.p-reqcases-document, .p-context-package-doc, .c-signoff):has(> :is(footer, .p-reqcases-decision) .c-btn--approve) {
   overflow: clip;

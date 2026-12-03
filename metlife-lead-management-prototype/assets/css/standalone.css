@@ -5,3 +5,6 @@
 .jp-summary-facts dd,.jp-register-contact strong {overflow-wrap:anywhere;}
 .jp-lead-selector {min-width:0;max-width:100%;}
 .jp-lead-selector select {max-width:100%;}
+.jp-prototype-review {justify-content:flex-end;background:var(--bg-surface);}
+body:has(.jp-prototype-review) .s-tour[data-dock^="b"] {bottom:calc(var(--decision-h) + var(--sp-3));}
+.jp-content.jp-lead-gen {max-width:800px;}

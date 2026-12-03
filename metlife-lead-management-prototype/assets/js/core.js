@@ -694,7 +694,7 @@
     if (AIAE.preview) {
       out.preview = '1'; out.freeze = '1';
       var current = params();
-      ['at', 'atsys', 'ws', 'u', 'tour', 'track', 'phase'].forEach(function (key) {
+      ['at', 'atsys', 'ws', 'u', 'tour', 'track', 'phase', 'aiaeReview'].forEach(function (key) {
         if (!(key in p) && current[key] !== undefined) out[key] = current[key];
       });
     }
