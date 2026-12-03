@@ -13,6 +13,7 @@ from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.checkpoint import BuildCheckpoint, save_snapshot
+from core.v1.services.build.coding_agent import CodingBudgetExhausted, CodingStalled
 from core.v1.services.build.diagnosis import (
     DiagnosedRepair,
     _browser_launch_failure,
@@ -240,12 +241,14 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         evidence = build_evidence()
         request = initial_request(evidence)
         suite = verification()
+        suite.files[0].path = "part-000/test_http.py"
         previous = BuildBundle(
             prompt_version="fixture",
             inputs=input_manifest(evidence),
             status="checks_passed",
             project=project(),
             verification=suite,
+            verification_policy_sha256="old-policy",
             checks=[check()],
             model_calls=0,
             latency_ms=0,
@@ -282,7 +285,9 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         path = "core.v1.services.build.drafting."
         with (
             TemporaryDirectory() as directory,
-            patch(path + "check_verification", AsyncMock(side_effect=rejection)),
+            patch(
+                path + "check_verification", AsyncMock(side_effect=rejection)
+            ) as review,
             patch(
                 path + "revise_verification",
                 AsyncMock(return_value=(repaired, revision)),
@@ -292,7 +297,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             result, revisions = await _prepare_verification(
                 SimpleNamespace(),
                 request,
-                None,
+                build_test_profile(),
                 previous,
                 BuildConfig(
                     AIAE_BUILD_ROOT=Path(directory),
@@ -305,11 +310,14 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 lambda *_: None,
                 "prior-artifact",
                 task_id="TASK-009",
+                task_test_ids={"TC-001"},
             )
         self.assertIs(result, repaired)
         self.assertEqual(revisions[:-1], earlier_repairs)
         self.assertEqual(revisions[-1].previous_artifact_id, "prior-artifact")
         self.assertEqual(revisions[-1].task_id, "TASK-009")
+        self.assertEqual(review.await_args.kwargs["review_case_ids"], {"TC-001"})
+        self.assertTrue(review.await_args.kwargs["partitions_reviewed"])
         self.assertEqual(
             repair.await_args.args[2].diagnoses[-1].affected_paths,
             [f"verification/{file}"],
@@ -556,3 +564,84 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         schemas = [r.response_schema for r in provider.requests]
         self.assertIn(DiagnosedRepair, schemas)
         self.assertNotIn(ProjectRepair, schemas)
+
+    async def test_saved_candidate_runs_build_checks_when_coding_window_ends(self):
+        candidate = profiled_project()
+        provider = ProfiledBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(
+                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "q"
+                ),
+            ]
+        )
+
+        async def save_and_stop(*args, **_kwargs):
+            retain_source = args[-1]
+            retain_source(candidate, None)
+            raise CodingBudgetExhausted("The coding window ended.")
+
+        drafting = "core.v1.services.build.drafting."
+        with (
+            TemporaryDirectory() as directory,
+            patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
+            patch(drafting + "code_with_tools", AsyncMock(side_effect=save_and_stop)),
+            patch(
+                drafting + "DockerBuildRunner.check", AsyncMock(return_value=check())
+            ) as runner,
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=True,
+                    AIAE_BUILD_ROOT=Path(directory),
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+        runner.assert_awaited_once()
+        self.assertEqual(runner.await_args.args[0].files[0], candidate.files[0])
+        self.assertEqual(result.output.status, "checks_passed")
+
+    async def test_stalled_repair_falls_back_to_anchored_edit_and_real_checks(self):
+        before, after = profiled_project(500), profiled_project()
+        provider = ProfiledBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(project_repair(before, after), "repair"),
+                _agent_result(
+                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "q"
+                ),
+            ]
+        )
+        drafting = "core.v1.services.build.drafting."
+        with (
+            TemporaryDirectory() as directory,
+            patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
+            patch(
+                drafting + "code_with_tools",
+                AsyncMock(side_effect=[before, CodingStalled("Inspections stalled.")]),
+            ),
+            patch(
+                drafting + "DockerBuildRunner.check",
+                AsyncMock(side_effect=[check(passed=False), check()]),
+            ) as runner,
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=True,
+                    AIAE_BUILD_ROOT=Path(directory),
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+        self.assertEqual(result.output.status, "checks_passed")
+        self.assertEqual(
+            [call.args[0].files[0] for call in runner.await_args_list],
+            [before.files[0], after.files[0]],
+        )

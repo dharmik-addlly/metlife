@@ -46,6 +46,10 @@ class CodingBudgetExhausted(ConflictError):
     """A resumable coding window ended before the agent finished."""
 
 
+class CodingStalled(ConflictError):
+    """The tool loop stopped making source or check progress."""
+
+
 def coding_progress(session: CodingSession) -> list[bool]:
     """Count committed source changes and new check outcomes, never read requests."""
     sources, checks, progress = set(), set(), []
@@ -233,7 +237,7 @@ async def code_with_tools(
             started = perf_counter()
             stalled = stalled_turns(session)
             if stalled >= settings.AIAE_BUILD_AGENT_STALL_TURNS:
-                raise ConflictError(
+                raise CodingStalled(
                     f"Coding agent stalled for {stalled} turns without progress: "
                     "no committed source change or new check outcome. "
                     "Source and observations retained; revise the diagnosis or task."
@@ -468,7 +472,7 @@ async def code_with_tools(
                 )
                 == 1
             ):
-                raise ConflictError(
+                raise CodingStalled(
                     "Coding agent repeated an unchanged action without progress."
                 )
     raise CodingBudgetExhausted(

@@ -326,6 +326,7 @@ async def check_verification(
     profile: BuildRuntimeProfile | None = None,
     *,
     partitions_reviewed: bool = False,
+    review_case_ids: set[str] | None = None,
 ) -> None:
     """Check semantics before freezing independently generated acceptance tests."""
     from core.v1.services.agents.runtime.quality_review import review_artifact
@@ -335,11 +336,11 @@ async def check_verification(
     validate_case_links(suite, request.sources)
     focus = (
         "The native cases have passed independent review in their partitions. "
-        "Review the assembled suite for cross-partition problems only. Check the "
+        "Review the assembled suite for cross-partition problems. Check the "
         "shared setup, routes, fixture contract, and test isolation for conflicts "
         "or missing prerequisites. Report material findings with the affected "
         "test ID and file path. Use a brief summary for passing checks. "
-        "Do not repeat coverage entries for each native case."
+        "Report individual coverage only for cases explicitly requested below."
         if partitions_reviewed
         else "Review only these selected original cases: "
         + ", ".join(sorted(cases))
@@ -349,6 +350,12 @@ async def check_verification(
         "Recheck every prior finding against the current test bodies; retain "
         "unfixed clauses even when a different clause has been repaired."
     )
+    if partitions_reviewed and review_case_ids:
+        focus += (
+            "\nAlso audit complete coverage for the current task's original cases: "
+            + ", ".join(sorted(review_case_ids))
+            + ". Recheck every expected result in those cases against the tests."
+        )
     if profile and profile.acceptance_server:
         focus += (
             "\nThe isolated HTTP verifier can call the app and read runner-produced "
@@ -374,7 +381,7 @@ async def check_verification(
         suite,
         focus=focus,
         require_candidate_quotes=True,
-        required_coverage_ids=None if partitions_reviewed else cases,
+        required_coverage_ids=review_case_ids if partitions_reviewed else cases,
         enforce_source_inventory=False,
         candidate_quote_values=[file.content for file in suite.files],
         coverage_subjects={

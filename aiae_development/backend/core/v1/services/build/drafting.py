@@ -34,7 +34,14 @@ from core.v1.services.build.checkpoint import (
     save_source_reference,
     source_reference_path,
 )
-from core.v1.services.build.coding_agent import code_with_tools, continue_coding
+from core.v1.services.build.coding_agent import (
+    CodingBudgetExhausted,
+    CodingStalled,
+    code_with_tools,
+    continue_coding,
+    stalled_turns,
+)
+from core.v1.services.build.coding_contracts import CodingSession
 from core.v1.services.build.coding_workspace import CodingWorkspace
 from core.v1.services.build.diagnosis import diagnose_failure, source_gate_failure
 from core.v1.services.build.editing import ProjectRepair, apply_repair, repair_project
@@ -294,6 +301,7 @@ async def _prepare_verification(
     prior_artifact_id: str | None,
     *,
     task_id: str | None = None,
+    task_test_ids: set[str] | None = None,
 ) -> tuple[VerificationSuite, list[VerificationRevision]]:
     """Freeze or recheck the approved native suite before application changes."""
     report("verification", "Preparing independent acceptance tests")
@@ -321,9 +329,24 @@ async def _prepare_verification(
                 "verification_review",
                 "Rechecking inherited QA against current review policy",
             )
+            reviewed_partitions = (
+                bool(task_test_ids and previous.verification_policy_sha256)
+                and all(file.path.startswith("part-") for file in verification.files)
+                and not any(
+                    source.category == "build_decision_answers"
+                    for source in request.sources
+                )
+            )
             try:
                 await check_verification(
-                    provider, request, verification, case_ids, requirements, profile
+                    provider,
+                    request,
+                    verification,
+                    case_ids,
+                    requirements,
+                    profile,
+                    partitions_reviewed=reviewed_partitions,
+                    review_case_ids=task_test_ids if reviewed_partitions else None,
                 )
             except QualityReviewError as error:
                 if isinstance(provider, BuildProvider):
@@ -728,6 +751,7 @@ async def _draft_build(
             report,
             str(evidence.prior.artifact_id) if evidence.prior else None,
             task_id=task_id,
+            task_test_ids=set(task_scope.task.test_ids) if task_scope else None,
         )
     validate_case_links(verification, request.sources)
     active_case_ids = (
@@ -1026,15 +1050,65 @@ async def _draft_build(
                             protected_paths=protected_paths | {"prototype.html"},
                         )
 
-                    state.project = await continue_coding(
-                        coding_window,
-                        journal,
-                        settings,
-                        lambda used, total_turns=total_turns: report(
-                            "coding_tools",
-                            f"Resuming saved code ({used}/{total_turns} turns)",
-                        ),
-                    )
+                    try:
+                        if (
+                            state.checks
+                            and journal.is_file()
+                            and stalled_turns(
+                                CodingSession.model_validate_json(journal.read_text())
+                            )
+                            >= settings.AIAE_BUILD_AGENT_STALL_TURNS
+                        ):
+                            raise CodingStalled("The saved tool loop stalled.")
+                        state.project = await continue_coding(
+                            coding_window,
+                            journal,
+                            settings,
+                            lambda used, total_turns=total_turns: report(
+                                "coding_tools",
+                                f"Resuming saved code ({used}/{total_turns} turns)",
+                            ),
+                        )
+                    except (CodingBudgetExhausted, CodingStalled) as error:
+                        if state.project is None:
+                            raise
+                        if isinstance(error, CodingStalled) and state.checks:
+                            report(
+                                "repair",
+                                "Applying a targeted repair from failed checks",
+                            )
+                            state.project = await repair_project(
+                                provider,
+                                replace(
+                                    current,
+                                    messages=(
+                                        *base_messages,
+                                        AIMessage(
+                                            role="assistant",
+                                            text=prompt_project(state.project),
+                                        ),
+                                        AIMessage(
+                                            role="user",
+                                            text="Apply the smallest repair based on "
+                                            "the saved checks and diagnosis.\n"
+                                            + state.feedback,
+                                        ),
+                                    ),
+                                ),
+                                state.project,
+                                validate,
+                                allowed_tasks=allowed_tasks if task_scope else None,
+                                protected_paths=protected_paths | {"prototype.html"},
+                                repair_checkpoint=workspace
+                                / f"source-draft-{state.attempt}.json",
+                            )
+                        try:
+                            validate_project(state.project, plan, profile)
+                        except ValueError:
+                            raise error from None
+                        report(
+                            "checks", "Checking the saved code after the coding window"
+                        )
                 else:
                     state.project = (
                         BuildProject.model_validate(
