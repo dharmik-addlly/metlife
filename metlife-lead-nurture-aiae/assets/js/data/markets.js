@@ -8,7 +8,7 @@
   AIAE.defineMarket('JP', {
     name: 'Japan', label: 'Japan', adjective: 'Japanese',
     phase: 'POC', phaseLabel: 'Proof of concept', phaseNote: 'Proof of concept on sample data. No live customers.',
-    instance: 'Japan AIAE instance',
+    instance: 'Digital Sales AIAE instance',
     tz: 'Asia/Tokyo', tzLabel: 'JST', locale: 'ja-JP', phonePrefix: '+81',
     languages: [{ id: 'ja', label: 'Japanese' }, { id: 'en', label: 'English' }],
     defaultLanguages: ['Japanese'],

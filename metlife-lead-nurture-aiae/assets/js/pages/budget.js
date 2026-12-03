@@ -1,4 +1,20 @@
-/* Retired route: preserve old bookmarks without offering the removed workflow. */
-(function(){'use strict';var A=window.AIAE,h=A.util.html;
-A.page('budget',{requiresSystem:true,coach:false,layout:'reading',views:{budget:{title:function(){return 'Time & budget removed';},render:function(ctx){return h`<section class="c-card"><h2>Continue from Plan to Build</h2><p>Budget approvals, schedules and time records are managed in MetLife’s own processes. This section is no longer part of the AIAE lifecycle.</p><p>Existing historical records are retained. No budget approval is required or created here.</p><a class="c-btn c-btn--secondary" href="${ctx.nav.stageHref(ctx.sys,'plan')}">Review Plan</a> <a class="c-btn c-btn--primary" href="${ctx.nav.stageHref(ctx.sys,'build')}">Open Build readiness</a></section>`;}}},defaultView:function(){return 'budget';}});
+/* Existing bookmarks point reviewers to the current delivery workflow. */
+(function () {
+  'use strict';
+  var A = window.AIAE;
+  function render(ctx) {
+    return ctx.ui.emptyState({
+      boxed: true, icon: 'calendar', title: 'Continue from Plan to Build',
+      body: 'MetLife manages budgets and schedules separately. Historical records are retained, and the plan can proceed directly to Build.',
+      actions: [
+        { label: 'Open Build', variant: 'primary', href: ctx.nav.stageHref(ctx.sys, 'build') },
+        { label: 'Review Plan', variant: 'secondary', href: ctx.nav.stageHref(ctx.sys, 'plan') }
+      ]
+    });
+  }
+  A.page('budget', {
+    requiresSystem:true, coach:false, layout:'reading',
+    views:{budget:{title:function(){return 'Time & budget removed';}, render:render}},
+    defaultView:function(){return 'budget';}
+  });
 })();

@@ -52,8 +52,6 @@
     });
   }
 
-  function ticketsCard(ctx) { return ''; }
-
   function conditionsCard(ctx) {
     var R = ui(), a = D().acceptance(ctx.sys);
     return R.card({
@@ -96,7 +94,7 @@
     if (simulated) return simulated;
     var R = ui();
     var review = (reviewed(ctx) || locked(ctx)) ? '' : h`<div class="p-acceptance-review">${R.button({ label: 'I have reviewed the evidence and results', variant: 'secondary', icon: 'check', action: 'acceptance-review' })}</div>`;
-    return h`<div class="p-acceptance-stack">${decisionBanner(ctx)}${tiles(ctx)}${defectsCard(ctx)}${ticketsCard(ctx)}${conditionsCard(ctx)}${review}</div>${approvalBar(ctx)}`;
+    return h`<div class="p-acceptance-stack">${decisionBanner(ctx)}${tiles(ctx)}${defectsCard(ctx)}${conditionsCard(ctx)}${review}</div>${approvalBar(ctx)}`;
   }
 
   function openDecision(ctx) {
@@ -118,8 +116,10 @@
 
   function renderExternal(ctx) {
     return h`<div class="p-acceptance-stack" data-tour="acceptance-tiles">
-      ${ui().banner({ tone: 'info', title: 'MetLife makes the POC acceptance decision', body: 'After AIAE handover, MetLife runs SIT, QA and UAT in its own environments. MetLife records test outcomes and decides whether to accept, defer or reject the POC outside AIAE. Send results back only when AIAE needs to correct the handed-over POC.' })}
-      ${ui().card({ title: 'AIAE handover boundary', icon: 'package', body: h`<p>The candidate, generated test cases, release documents and evidence are handed over. AIAE has no SIT or UAT environment access and cannot approve MetLife testing or close MetLife tickets.</p>${ui().button({ label: 'View returned results', variant: 'secondary', href: ctx.nav.stageHref(ctx.sys, 'uat') })}` })}
+      ${ui().card({ title: 'MetLife makes the POC acceptance decision', icon: 'package',
+        body: h`<div class="p-acceptance-handoff"><p>At handover, MetLife receives the application, test cases, release documents and evidence. Its team runs SIT, QA and UAT in its own environments and records the decision to accept, defer or reject the POC.</p>
+          <p>Return test results to AIAE when a change to the handed-over application is needed.</p>
+          ${ui().button({ label: 'View returned results', variant: 'secondary', href: ctx.nav.stageHref(ctx.sys, 'uat') })}</div>` })}
     </div>`;
   }
 

@@ -425,10 +425,17 @@
     AIAE.lifecycle.setMilestone(sys, 'requirements', 'reviewed', c.total ? c.reviewed / c.total : 0);
     AIAE.lifecycle.setMilestone(sys, 'requirements', 'questionsResolved', c.questions ? c.resolved / c.questions : 1);
   }
+  var PRIORITIES = ['Critical', 'High', 'Medium', 'Low'];
+  function priorityLabel(value) {
+    var label = String(value || '').trim().toLowerCase();
+    if (/^should(?: have)?$/.test(label)) return 'Medium';
+    if (/^could(?: have)?$/.test(label)) return 'Low';
+    return PRIORITIES.find(function (priority) { return priority.toLowerCase() === label; }) || 'High';
+  }
   function freshItem(src) {
     return {
       id: src.id, title: src.title, statement: src.statement, acceptance: src.acceptance, flowStage: src.flowStage,
-      type: src.type || 'Functional', priority: src.priority || 'Must', exclusions: U.clone(src.exclusions || []),
+      type: src.type || 'Functional', priority: priorityLabel(src.priority), exclusions: U.clone(src.exclusions || []),
       dependencies: U.clone(src.dependencies || []),
       businessReason: src.businessReason || null, dependencyNote: src.dependencyNote || null,
       markets: src.markets || null, cites: U.clone(src.cites || []), status: 'drafted', pendingReview: false,
@@ -668,7 +675,7 @@
     (r ? r.items : []).forEach(function (x) { var n = Number(String(x.id).replace(/\D/g, '')); if (n > max) max = n; });
     return 'REQ-' + String(max + 1).padStart(2, '0');
   }
-  function snapshot(it) { return { title: it.title, statement: it.statement, acceptance: it.acceptance }; }
+  function snapshot(it) { return { title: it.title, statement: it.statement, acceptance: it.acceptance, priority: priorityLabel(it.priority) }; }
   function href(sys) { return 'requirements.html?sys=' + encodeURIComponent(sys.id) + '&view=review'; }
   function artifact(sys, patch) {
     var r = slice(sys) || {};
@@ -929,6 +936,7 @@
   }
 
   AIAE.requirementsModel = {
+    PRIORITIES: PRIORITIES, priorityLabel: priorityLabel,
     flowKind: flowKind, flowFor: flowFor, KIND_LABEL: KIND_LABEL,
     active: active, isReviewed: isReviewed, counts: counts, sync: sync, ensure: ensure, build: build, findItem: findItem,
     inputBasis: inputBasis, sourceChoices: sourceChoices, readiness: readiness, latestVersion: latestVersion,

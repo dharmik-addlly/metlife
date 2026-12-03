@@ -16,7 +16,7 @@
     return [];
   }
   function files(){var R=A.deliveryRuntime;return {'prototype-runtime/domain.js':'/* Browser-prototype domain. Reference application and production CI are not executed here. */\nvar createDomain = '+R.domain.toString()+';\n','prototype-runtime/checks.js':'/* Executed local assertions; not production CI evidence. */\nvar createChecks = '+R.checks.toString()+';\n'};}
-  async function hash(value){var bytes=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');}
+  async function hash(value){var bytes=await window.crypto.subtle.digest('SHA-256',typeof value==='string'?new TextEncoder().encode(value):value);return Array.from(new Uint8Array(bytes)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');}
   function sourceKey(run){return JSON.stringify(run.files);}
   function current(sys){var demo=sample(sys);if(demo)return demo.run;var r=state(sys);return r&&r.basis===basis(sys)&&(!r.checkedSource||r.checkedSource===sourceKey(r))?r:null;}
   function passed(task,run){return !!(run&&run.checkedSource===sourceKey(run)&&task&&task.status==='completed'&&task.sourceHash===run.sourceHash&&task.checks.length&&task.checks.every(function(c){return c.status==='passed';}));}
@@ -34,7 +34,19 @@
     if(phase==='building')run.tasks.forEach(function(t,i){if(i>0){t.status=i===1?'in-progress':'not-started';t.checks=[];t.finishedAt=null;}});
     if(phase==='running'){final.status='running';final.results=[];delete final.finishedAt;}
     if(phase==='failed'){final.status='failed';var failed=final.results.find(function(c){return c.taskId==='FINAL';});if(failed){failed.status='failed';failed.message='Illustrative failure: the expected advisor handoff was not recorded. This is a sample failure state.';}}
-    return samples[key]={phase:phase,run:run,final:final,plan:plan,dataset:dataset};
+    var snapshot=samples[key]={phase:phase,run:run,final:final,plan:plan,dataset:dataset};
+    if(phase==='running'){
+      A.deliveryRuntime.runChecks(definitions,input.tasks.map(function(t){return t.id;}).concat('FINAL'),function(rows){
+        final.results=rows;
+        A.bus.emit('delivery:test-progress',sys.id);
+      }).then(function(rows){
+        final.results=rows;final.finishedAt=Date.now();
+        final.status=rows.length&&rows.every(function(c){return c.status==='passed';})?'passed':'failed';
+        var ctx=A.ctx();
+        if(ctx.pageKey==='test'&&ctx.sys&&ctx.sys.id===sys.id&&A.nav.params().delivery===phase)A.rerender();
+      });
+    }
+    return snapshot;
   }
   function invalidate(sys,keys){keys.forEach(function(k){var g=sys.gates[k];if(g){if(g.status==='approved')(g.history||(g.history=[])).push({status:'invalidated',at:Date.now(),version:g.version,note:'Prototype source, inputs or evidence changed.'});g.status='ready';g.signoffs={};g.approvedBy=null;g.approvedAt=null;}});if(sys.handover)delete sys.handover.approval;}
   function prepare(sys){
@@ -50,14 +62,14 @@
     return {ok:true};
   }
   function input(sys,run,task){var schema=A.syntheticData.schema(sys),v=A.syntheticData.current(sys);return {tasks:run.tasks.map(function(t){return {id:t.id,checkSuites:t.checkSuites||checkSuites(sys,t)};}),task:task,selectedTasks:run.tasks.map(function(t){return t.id;}),scope:'browser-prototype',productionChecks:'not-run',market:sys.market,planVersion:A.planModel.current(sys).id,datasetVersion:v.id,dataset:v.tables,schema:schema,validation:A.syntheticData.validateRows(schema,v.tables,v.config),sourceHash:run.sourceHash,uat:A.workflow.handover(sys).businessUat,targetBranch:'development'};}
-  function execute(run,data,controller){
+  function execute(run,data,controller,onProgress){
     return new Promise(function(resolve,reject){
       var domain=run.files['prototype-runtime/domain.js'].replace(/^[\s\S]*?var createDomain = /,'').replace(/;\s*$/,''),checks=run.files['prototype-runtime/checks.js'].replace(/^[\s\S]*?var createChecks = /,'').replace(/;\s*$/,''),url=URL.createObjectURL(new Blob([A.deliveryRuntime.workerSource(domain,checks)],{type:'text/javascript'})),worker=new Worker(url),settled=false;
       var timer=setTimeout(function(){finish(Error('The local check timed out.'));},20000);
       function finish(error,results){if(settled)return;settled=true;clearTimeout(timer);worker.terminate();URL.revokeObjectURL(url);controller.cancels.delete(cancel);error?reject(error):resolve(results);}
       function cancel(){finish(Error('Interrupted. Retry the task checks.'));}
       controller.cancels.add(cancel);
-      worker.onmessage=function(e){finish(null,e.data.results);};
+      worker.onmessage=function(e){if(e.data.progress){if(onProgress&&!settled)onProgress(e.data.progress);return;}finish(null,e.data.results);};
       worker.onerror=function(e){e.preventDefault();finish(Error(e.message||'The local check could not run.'));};
       worker.postMessage(data);
     });
@@ -116,10 +128,14 @@
     active[sys.id]=controller;
     A.store.commit('Start final prototype regression',function(store){var s=store.systems[sys.id];if(s.deliveryFinal)(s.deliveryFinalHistory||(s.deliveryFinalHistory=[])).push(U.clone(s.deliveryFinal));invalidate(s,['uatRelease','golive']);s.deliveryFinal=record;s.test.final={status:'running'};s.test.evidence={status:'not-started'};['scenariosRun','scenariosPassed','issuesResolved','finalChecks'].forEach(function(k){A.lifecycle.setMilestone(s,'test',k,0);});});
     try{
-      var results=await execute(r,input(sys,r,'FINAL'),controller);
+      var results=await execute(r,input(sys,r,'FINAL'),controller,function(rows){
+        if(controller.cancelled||(A.store.sys(sys.id)||{}).deliveryFinal!==record)return;
+        record.results=rows;
+        A.bus.emit('delivery:test-progress',sys.id);
+      });
       A.store.commit('Record final regression evidence',function(store){var s=store.systems[sys.id],run=current(s);if(controller.cancelled||!run||run.id!==buildId||sourceKey(run)!==source||s.deliveryFinal!==record)return;record.results=results;record.finishedAt=Date.now();record.status=results.length&&results.every(function(c){return c.status==='passed';})?'passed':'failed';s.test.final={status:record.status,at:record.finishedAt,scope:record.scope,sourceHash:key};if(record.status==='passed'){['scenariosRun','scenariosPassed','issuesResolved','finalChecks'].forEach(function(k){A.lifecycle.setMilestone(s,'test',k,1);});s.test.evidence={status:'ready',at:record.finishedAt,scope:record.scope,sourceHash:key,productionChecks:'not-run'};}});
       return {ok:true};
-    }catch(error){A.store.commit('Record regression execution failure',function(store){var s=store.systems[sys.id];if(s.deliveryFinal===record){record.status='failed';record.error=error.message;record.finishedAt=Date.now();s.test.final={status:'failed',at:record.finishedAt,scope:record.scope,sourceHash:key};}});return {ok:false,reason:error.message};}
+    }catch(error){A.store.commit('Record regression execution failure',function(store){var s=store.systems[sys.id];if(s&&s.deliveryFinal===record){record.status='failed';record.error=error.message;record.finishedAt=Date.now();s.test.final={status:'failed',at:record.finishedAt,scope:record.scope,sourceHash:key};}});return {ok:false,reason:error.message};}
     finally{if(active[sys.id]===controller)delete active[sys.id];A.rerender();}
   }
   function approveEvidence(sys,by){
@@ -129,5 +145,5 @@
     g.status='approved';g.approvedBy=by;g.approvedAt=Date.now();g.version=state(sys).id;g.scope='browser-prototype';g.signoffs={qaLead:{by:by,at:g.approvedAt,scope:g.scope}};(g.history||(g.history=[])).push({status:'approved',by:by,at:g.approvedAt,sourceHash:state(sys).sourceHash,scope:g.scope});sys.deliveryFinal.approval={by:by,at:g.approvedAt,sourceHash:state(sys).sourceHash};return {ok:true};
   }
   var legacyRelease=A.buildModel.canRelease;A.buildModel.canRelease=function(sys){return state(sys)?complete(sys):legacyRelease(sys);};
-  A.deliveryBuild={sample:sample,prepare:prepare,state:state,current:current,basis:basis,ready:ready,files:files,checkSuites:checkSuites,hash:hash,start:start,stop:stop,active:function(sys){var demo=sample(sys);return demo?demo.phase==='building'||demo.phase==='running':!!active[sys.id];},passed:passed,complete:complete,final:final,finalPassed:finalPassed,approveEvidence:approveEvidence,input:input};
+  A.deliveryBuild={sample:sample,prepare:prepare,state:state,current:current,basis:basis,ready:ready,files:files,checkSuites:checkSuites,hash:hash,start:start,stop:stop,active:function(sys){var demo=sample(sys);return demo?demo.phase==='building'||demo.final.status==='running':!!active[sys.id];},passed:passed,complete:complete,final:final,finalPassed:finalPassed,approveEvidence:approveEvidence,input:input};
 })();

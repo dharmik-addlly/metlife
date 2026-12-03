@@ -6,7 +6,7 @@
   'use strict';
   var AIAE = window.AIAE;
   var U = AIAE.util, h = U.html;
-  var T0 = Date.now();
+  var T0 = Date.now(), lastReadId = null;
 
   function ui() { return AIAE.ui; }
   function isAdmin(ctx) { return !!(ctx.user && ctx.user.admin); }
@@ -94,7 +94,7 @@
     var stages = uniq(convs, 'stage').map(function (c) { return { value: c.stage, label: stageName(c.stage, (sysOf(ctx, c.sys) || {}).market) }; });
     var active = f.person || f.sys || f.stage || f.q;
     return h`<div class="p-admin-tools" role="search" aria-label="Filter conversations">
-      <label class="p-admin-search">${ui().icon('search', { size: 16 })}<span class="sr-only">Search conversations</span><input type="search" class="c-input" name="q" value="${f.q}" placeholder="e.g. advisor handoff" data-action="p-admin-filter" data-filter="q"></label>
+      <label class="p-admin-search">${ui().icon('search', { size: 16 })}<span class="sr-only">Search conversations</span><input type="search" class="c-input" name="q" value="${f.q}" placeholder="Search conversations" data-action="p-admin-filter" data-filter="q"></label>
       <label class="p-admin-sel"><span class="sr-only">Person</span><select class="c-select" data-action="p-admin-filter" data-filter="who">${options(people, f.person, 'All people')}</select></label>
       <label class="p-admin-sel"><span class="sr-only">System</span><select class="c-select" data-action="p-admin-filter" data-filter="sysf">${options(systems, f.sys, 'All systems')}</select></label>
       <label class="p-admin-sel"><span class="sr-only">Stage</span><select class="c-select" data-action="p-admin-filter" data-filter="stagef">${options(stages, f.stage, 'All stages')}</select></label>
@@ -110,7 +110,7 @@
     return h`<div class="p-admin-stats">${tile(convs.length, 'Conversations')}${tile(people, 'People')}${tile(msgs, 'Questions asked')}${tile(systems, 'Systems')}</div>`;
   }
 
-  function row(ctx, c, selected, f) {
+  function row(ctx, c, selected) {
     var p = personOf(c.person);
     var sys = sysOf(ctx, c.sys);
     return h`<li><a class="p-admin-item" href="${href(ctx, { c: c.id })}"${U.raw(selected ? ' aria-current="true"' : '')}>
@@ -145,7 +145,6 @@
     var saved = !!ctx.state.systems[c.sys];   /* only link to pages that exist in this browser's saved work */
     var st = stageInfo(c.stage);
     var stageHref = st && saved ? ctx.nav.href(st.page, { sys: c.sys }) : null;
-    var boardHref = saved ? ctx.nav.href('build', { sys: c.sys, view: 'boards' }) : null;
     return h`<header class="p-admin-read__head">
         <div class="p-admin-read__who">${ui().avatar(p, { size: 44, decorative: true })}<div><h2>${p.name}</h2><p>${p.title || p.roleLabel || ''}</p></div></div>
         <span class="p-admin-ro" title="Administrators can read conversations but cannot reply or change anything.">${ui().icon('eye', { size: 14 })}Read-only</span>
@@ -153,7 +152,7 @@
       <dl class="p-admin-read__facts">
         <div><dt>System</dt><dd>${saved ? h`<a href="${ctx.nav.href('system', { sys: c.sys })}">${sysName(sys)}</a>` : sysName(sys)}</dd></div>
         <div><dt>Stage</dt><dd>${stageHref ? h`<a href="${stageHref}">${stageName(c.stage, sys && sys.market)}</a>` : stageName(c.stage, sys && sys.market)}</dd></div>
-        ${c.task ? h`<div><dt>About the task</dt><dd>${boardHref ? h`<a class="p-admin-task" href="${boardHref}">${ui().icon('azure', { size: 14 })}<span>${c.task}</span></a>` : h`<span class="p-admin-task">${ui().icon('azure', { size: 14 })}<span>${c.task}</span></span>`}</dd></div>` : ''}
+        ${c.task ? h`<div><dt>About the task</dt><dd>${stageHref ? h`<a href="${stageHref}">${c.task}</a>` : c.task}</dd></div>` : ''}
         <div><dt>Messages</dt><dd>${c.messages.length}</dd></div>
       </dl>
       <div role="log" aria-label="Conversation with ${p.name}"><ol class="p-admin-thread">${c.messages.map(function (m) { return bubble(ctx, m, p); })}</ol></div>`;
@@ -171,9 +170,10 @@
       ${ui().banner({ tone: 'info', title: 'Administrator view · read-only', body: 'You can read what people asked AIAE and what AIAE answered, across every system in this workspace. Nothing here can be changed, and approvals never happen in chat. The people and conversations shown are samples for this walkthrough.' })}
       ${stats(ctx, convs)}
       ${toolbar(ctx, convs, f)}
+      <p class="p-admin-count" role="status">${U.plural(shown.length,'matching conversation')}</p>
       <div class="p-admin-split">
-        <ul class="p-admin-list" data-tour="admin-list" aria-label="Conversations">${shown.length ? shown.map(function (c) { return row(ctx, c, sel && sel.id === c.id, f); }) : h`<li class="p-admin-none">No conversations match these filters.</li>`}</ul>
-        <section class="p-admin-read" data-tour="admin-transcript" aria-label="Selected conversation">${reader(ctx, sel)}</section>
+        <ul class="p-admin-list" data-tour="admin-list" aria-label="Conversations">${shown.length ? shown.map(function (c) { return row(ctx, c, sel && sel.id === c.id); }) : h`<li class="p-admin-none">No conversations match these filters.</li>`}</ul>
+        <section class="p-admin-read" data-tour="admin-transcript" tabindex="-1" aria-label="Selected conversation">${reader(ctx, sel)}</section>
       </div>
     </div>`;
   }
@@ -184,6 +184,13 @@
     title: function () { return 'Conversations'; },
     subtitle: function () { return 'Read what people asked AIAE, across every system in this workspace.'; },
     render: render,
+    mount: function (ctx, root) {
+      if (ctx.params.c && ctx.params.c !== lastReadId && window.matchMedia('(max-width: 1023px)').matches) {
+        var selected = root.querySelector('.p-admin-item[aria-current="true"]');
+        var transcript = root.querySelector('[data-tour="admin-transcript"]');
+        if (selected && transcript) { lastReadId = ctx.params.c; transcript.focus(); }
+      }
+    },
     actions: {
       'p-admin-filter': function (ctx, el) {
         var key = el.getAttribute('data-filter');

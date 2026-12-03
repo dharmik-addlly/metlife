@@ -5,7 +5,6 @@
 (function () {
   'use strict';
   var AIAE = window.AIAE;
-  AIAE.prototypeRevisionReminder = 'Check contact permission before reaching out to a lead.';
 
   var SCREENS = [
     { key: 'signup', group: 'Customer', label: 'Newsletter & quote sign-up', icon: 'smartphone' },
@@ -246,7 +245,7 @@
   };
 
   var JP = {
-    product: 'Japan Lead Management System', short: 'Japan Lead Management System', org: 'MetLife Japan', tz: 'JST',
+    product: 'Lead Management', short: 'Lead Management', org: 'MetLife Japan', tz: 'JST',
     url: 'newsletter.metlife-japan.example', channels: ['Email'],
     langs: [{ key: 'ja', label: 'Japanese' }, { key: 'en', label: 'English' }],
     user: { name: 'Haruka Tanaka', role: 'Marketing operations', initials: 'HT' },

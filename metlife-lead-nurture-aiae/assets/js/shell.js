@@ -53,10 +53,17 @@
   function marketName(code) { var m = AIAE.market(code); return (m && m.name) || (code === 'IN' ? 'India' : 'Japan'); }
   function safeStage(sys, key) { var lc = L(); try { return lc ? lc.stage(sys, key) : null; } catch (e) { return null; } }
   function safeProgress(sys) { var lc = L(); try { return lc ? lc.progress(sys) : null; } catch (e) { return null; } }
-  function pending(ctx) { var lc = L(); try { return lc ? lc.pendingApprovals(ctx.state, ctx.user) : []; } catch (e) { return []; } }
+  function pending(ctx) {
+    var lc = L();
+    try {
+      return lc ? lc.pendingApprovals(ctx.state, ctx.user).filter(function (item) {
+        return AIAE.workspaceInScope(ctx.marketScope.id, item.workspaceId);
+      }) : [];
+    } catch (e) { return []; }
+  }
   function systemsHere(ctx) {
-    var lc = L(), ws = ctx.session && ctx.session.workspaceId;
-    try { return lc ? lc.systemsInWorkspace(ctx.state, ws) : []; } catch (e) { return []; }
+    var lc = L();
+    try { return lc ? lc.systemsInWorkspace(ctx.state, ctx.marketScope.id) : []; } catch (e) { return []; }
   }
   function runningStages(sys) {
     var out = {};
@@ -73,9 +80,14 @@
   var S = {
     mounted: false, kind: null, cache: {}, regions: {},
     sbOverlay: false, sbCollapsed: false, explorer: false, ask: false, askTyping: false, askCount: -1,
-    askAttachments: {}, askDrafts: {},
+    askAttachments: {}, askDrafts: {}, dismissedAskItem: null,
     coachKey: null, coachTimer: null, viewKey: null, lastCtx: null, mq: []
   };
+  var railExpanded = {};
+  try { railExpanded = JSON.parse(localStorage.getItem('aiae.v2.railExpanded')) || {}; } catch (e) { /* storage unavailable */ }
+  function saveRailExpanded() {
+    try { localStorage.setItem('aiae.v2.railExpanded', JSON.stringify(railExpanded)); } catch (e) { /* keep choices for this page */ }
+  }
   shell.state = function () { return { explorer: S.explorer, ask: S.ask, sidebarOverlay: S.sbOverlay, sidebarCollapsed: S.sbCollapsed, kind: S.kind }; };
 
   /* ------------------------------------------------------------------ page context helpers */
@@ -98,7 +110,7 @@
     var base = registryViews(ctx.pageKey);
     if(ctx.pageKey==='design'||ctx.pageKey==='data')return base.filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
     if (def.views && Object.keys(def.views).length) {
-      return Object.keys(def.views).map(function (k) {
+      return Object.keys(def.views).filter(function (k) { return def.views[k].tab !== false; }).map(function (k) {
         var known = base.filter(function (b) { return b.key === k; })[0];
         return { key: k, label: (def.views[k] && def.views[k].label) || (known && known.label) || k };
       }).filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
@@ -135,17 +147,18 @@
       app.innerHTML = '<div class="s-shell">' +
         '<header class="s-appbar" data-region="appbar"></header>' +
         '<div class="s-frame">' +
-          '<aside class="s-sidebar" data-region="sidebar" aria-label="Navigation"></aside>' +
+          '<aside id="s-sidebar" class="s-sidebar" data-region="sidebar" aria-label="Navigation"></aside>' +
+          '<button type="button" class="s-nav-backdrop" data-action="shell-dismiss-navigation" aria-label="Close navigation" tabindex="-1"></button>' +
           '<div data-region="sbcollapse"></div>' +
           '<aside id="s-explorer" class="s-explorer" data-region="explorer" aria-label="Files" hidden></aside>' +
           '<div class="s-col">' +
             '<div class="s-sysheader" data-region="sysheader" hidden></div>' +
             '<div class="s-viewtabs" data-region="tabs" hidden></div>' +
-            '<main id="main" class="s-main" tabindex="-1" aria-labelledby="s-page-title">' +
+            '<main id="main" class="s-main" tabindex="-1">' +
               '<div class="s-content"><div class="s-subhead" data-region="subhead" hidden></div><div data-region="pagehead"></div><div class="s-view" data-region="view"></div></div>' +
             '</main>' +
           '</div>' +
-          '<aside class="s-drawer" data-region="drawer" aria-label="Ask AIAE" hidden></aside>' +
+          '<aside id="s-conversation-drawer" class="s-drawer" data-region="drawer" aria-label="Conversation" hidden></aside>' +
         '</div></div>';
     }
     S.regions = {};
@@ -188,13 +201,10 @@
     var sb = sidebarMode(ctx);
     var w = width();
     var hasSys = isSystemMode(ctx);
-    var sub = S.regions.subhead;
-    var subOn = false; // Stage guidance scrolls with the content; only navigation stays sticky.
-    /* The sub head is sticky, so --s-top must include its measured height or content hides under it. */
-    if (subOn) { root.setAttribute('data-subhead', '1'); root.style.setProperty('--subhead-h', sub.offsetHeight + 'px'); }
-    else { root.setAttribute('data-subhead', ''); root.style.removeProperty('--subhead-h'); }
     root.setAttribute('data-sb', sb.mode);
     root.setAttribute('data-sbcol', sb.col);
+    var navTrigger = root.querySelector('[data-action="shell-toggle-sidebar"]');
+    if (navTrigger) navTrigger.setAttribute('aria-expanded', String(sb.mode === 'overlay'));
     root.setAttribute('data-explorer', hasSys && S.explorer ? (w >= 1280 ? 'push' : 'overlay') : '');
     root.setAttribute('data-drawer', hasSys && S.ask ? (w >= 1440 ? 'push' : 'overlay') : '');
     root.setAttribute('data-layout', layoutOf(ctx));
@@ -227,8 +237,8 @@
   }
   function renderSystemContext(ctx) {
     var sys = isSystemMode(ctx) ? ctx.sys : null;
-    return h`<button type="button" class="s-system-context" data-action="shell-system-menu" data-system-id="${sys ? sys.id : ''}" aria-haspopup="menu" aria-expanded="false" title="${sys ? sys.name : 'All projects'}">
-      <span class="s-system-context__prefix">Project:</span>
+    return h`<button type="button" class="s-system-context" data-action="shell-system-menu" data-system-id="${sys ? sys.id : ''}" aria-label="Choose project. Selected ${sys ? sys.name : 'All projects'}" aria-haspopup="menu" aria-expanded="false" title="${sys ? sys.name : 'All projects'}">
+      <span class="s-system-context__prefix">Project</span>
       <span class="s-system-context__name">${sys ? sys.shortName || sys.name : 'All projects'}</span>
       ${icon('chevron-down', { size: 14 })}
     </button>`;
@@ -242,7 +252,7 @@
         ${currentId === sys.id ? icon('check', { size: 16 }) : ''}
       </a>`;
     });
-    pop(anchor, h`<div class="s-system-menu" role="menu" aria-label="Choose project">
+    menuPopover(anchor, h`<div class="s-system-menu" role="menu" aria-label="Choose project">
       <a class="s-system-option" role="menuitem" data-system-option="all" href="${systemContextHref(ctx, null)}"${raw(!currentId ? ' aria-current="page"' : '')}>
         <span class="s-system-option__mark" aria-hidden="true">${icon('systems', { size: 16 })}</span>
         <span class="s-system-option__body"><strong>All projects</strong><span>Workspace overview</span></span>
@@ -252,22 +262,23 @@
     </div>`, { pad: false, label: 'Choose project', placement: 'bottom-start', className: 's-pop s-pop--systems' });
   }
   function renderAppbar(ctx) {
-    var ws = AIAE.workspace(ctx.session.workspaceId) || ctx.ws || {};
+    var ws = ctx.marketScope || {};
     var count = pending(ctx).length;
     var user = ctx.user || {};
     var narrow = width() < 1280;
     return h`<div class="s-appbar__start">
-        ${narrow ? h`<button type="button" class="s-iconbtn" data-action="shell-toggle-sidebar" aria-label="Open navigation" aria-expanded="${S.sbOverlay ? 'true' : 'false'}" title="Open navigation">${icon('menu', { size: 20 })}</button>` : ''}
+        ${narrow ? h`<button type="button" class="s-iconbtn" data-action="shell-toggle-sidebar" aria-label="Navigation" aria-controls="s-sidebar" aria-expanded="false" title="Navigation">${icon('menu', { size: 20 })}</button>` : ''}
         <a class="s-brand" href="${href('systems')}" aria-label="AIAE Lead Management, all projects">${raw(MARK)}<span class="s-brand__metlife">MetLife</span><span class="s-brand__divider" aria-hidden="true"></span><span class="s-brand__product">AIAE Lead Management</span></a>
-        <div class="s-ws" data-tour="region-indicator" title="Selected workspace">
+        <button type="button" class="s-ws" data-action="shell-market-menu" data-tour="region-indicator" aria-label="Choose market. Selected ${ws.name || 'workspace'}" aria-haspopup="menu" aria-expanded="false">
           <span class="s-ws__tile" data-market="${ws.market || 'JP'}" aria-hidden="true">${ws.market || 'JP'}</span>
-          <span class="s-ws__name"><span class="sr-only">Selected workspace: </span>${ws.name || 'Workspace'}</span>
-          <span class="s-ws__short" aria-hidden="true">${ws.shortName || ws.name || ''}</span>
-        </div>
+          <span class="s-ws__name">${ws.name || 'Workspace'}</span>
+          <span class="s-ws__short" aria-hidden="true">${ws.region || ''}</span>
+          ${icon('chevron-down', { size: 14 })}
+        </button>
         ${renderSystemContext(ctx)}
       </div>
       <div class="s-appbar__center">
-        <button type="button" class="s-search" data-action="shell-search" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+K" title="Search (Ctrl K)">
+        <button type="button" class="s-search" data-action="shell-search" aria-label="Search projects, documents and requirements" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K" title="Search projects, documents and requirements">
           ${icon('search', { size: 16 })}<span class="s-search__ph">Search projects, documents, requirements</span><kbd class="s-search__kbd">Ctrl K</kbd>
         </button>
       </div>
@@ -341,18 +352,19 @@
   }
   function pageViewHref(ctx, page, view) {
     var entry = AIAE.preview && page === 'design' && AIAE.tour && AIAE.tour.viewPreviewHref ? AIAE.tour.viewPreviewHref(ctx, page, view) : null;
+    if (page === 'context' && view === 'analysis') return href(page, {sys:ctx.sys && ctx.sys.id,view:view,tour:null,tourId:null,at:AIAE.preview && ctx.view === 'conversation' ? 'context.ready' : ctx.params.at});
     return entry || href(page, {sys:ctx.sys && ctx.sys.id, view:view});
   }
+  function activeTab(ctx) { return (viewDef(ctx) || {}).tabParent || ctx.view; }
   function stageSubs(ctx, st, info) {
-    if (pageStage(ctx) !== st.key) return '';
     var views = stageViewList(ctx, st);
-    var activeIdx = views.findIndex(function (view) { return view.key === ctx.view; });
+    var activeIdx = views.findIndex(function (view) { return view.key === activeTab(ctx); });
     if (activeIdx < 0) activeIdx = 0;
-    return h`<ol class="s-rail__subs" aria-label="${stageLabel(st.key, ctx.sys)} steps">${views.map(function (view, idx) {
+    return h`<ol id="s-rail-subs-${st.key}" class="s-rail__subs" aria-label="${stageLabel(st.key, ctx.sys)} steps">${views.map(function (view, idx) {
       var state = viewStatus(ctx, st.key, view.key, idx, info, activeIdx);
-      var active = view.key === ctx.view;
+      var active = pageStage(ctx) === st.key && view.key === activeTab(ctx);
       var marker = state.status === 'done' ? icon('check', { size: 12 }) : state.status === 'locked' ? icon('lock', { size: 12 }) : h`<span class="s-rail__dot"></span>`;
-      return h`<li><a class="s-rail__sub" data-status="${state.status}" href="${pageViewHref(ctx, st.page, view.key)}"${raw(active ? ' aria-current="page"' : '')}><span class="s-rail__subicon" aria-hidden="true">${marker}</span><span class="s-rail__sublabel">${view.label}</span></a></li>`;
+      return h`<li><a class="s-rail__sub" data-status="${state.status}" title="${state.reason || view.label}" href="${pageViewHref(ctx, st.page, view.key)}"${raw(active ? ' aria-current="page"' : '')}><span class="s-rail__subicon" aria-hidden="true">${marker}</span><span class="s-rail__sublabel">${view.label}</span></a></li>`;
     })}</ol>`;
   }
   function railRow(ctx, st, info, prog, running) {
@@ -378,7 +390,13 @@
       : status === 'locked' ? label + ': ' + reason
       : st.key === 'monitor' ? label + (L() ? ' · ' + L().stageStatusText(sys, 'monitor', ctx.user) : '')
       : label + ' · ' + (status === 'done' ? 'Done' : status === 'invalidated' ? 'Needs redo' : (isRunning ? 'AIAE is working · ' : '') + (info.pct || 0) + '%');
-    var subs = stageSubs(ctx, st, info);
+    if (onStage && railExpanded[st.key] === undefined) {
+      railExpanded[st.key] = true;
+      saveRailExpanded();
+    }
+    var expandable = stageViewList(ctx, st).length > 1;
+    var expanded = expandable && railExpanded[st.key] === true;
+    var subs = expanded ? stageSubs(ctx, st, info) : '';
     var srStatus = status === 'done' ? 'done' : status === 'locked' ? 'locked' : status === 'invalidated' ? 'needs redo' : (needs ? 'needs you, ' : '') + (st.key === 'monitor' ? '' : (info.pct || 0) + '%');
     return h`<li class="s-rail__item" data-stage="${st.key}" data-status="${isRunning ? 'running' : status}"${raw(onStage ? ' data-active="1"' : '')}${raw(subs ? ' data-expanded="1"' : '')}>
       <a class="s-rail__row" href="${previewHref || nav().stageHref(sys, st.key)}" title="${title}" aria-label="${previewHref ? title : label + ', ' + (info.gateStatus === 'awaiting' ? 'in review' : srStatus)}"${raw(onStage ? ' aria-current="step"' : '')}${raw(status === 'locked' && !previewHref ? ' aria-describedby="' + reasonId + '"' : '')}>
@@ -386,7 +404,7 @@
         <span class="s-rail__label">${label}</span>
         <span aria-hidden="true">${meta}</span>
         ${reason ? h`<span class="sr-only" id="${reasonId}">${reason}</span>` : ''}
-      </a>${subs}</li>`;
+      </a>${expandable ? h`<button type="button" class="s-rail__toggle" data-action="shell-toggle-stage" data-stage="${st.key}" aria-label="${expanded ? 'Collapse ' : 'Expand '}${label}" aria-expanded="${expanded ? 'true' : 'false'}"${raw(expanded ? ' aria-controls="s-rail-subs-' + st.key + '"' : '')}>${icon(expanded ? 'chevron-down' : 'chevron-right', { size: 14 })}</button>` : ''}${subs}</li>`;
   }
   function filesCount(sys) {
     var c = sys.context || {};
@@ -437,18 +455,13 @@
     if (width() < 1280) return '';
     var collapsed = S.sbCollapsed;
     var label = collapsed ? 'Expand navigation' : 'Collapse navigation';
-    return h`<button type="button" class="s-sidebar__toggle" data-action="shell-toggle-sidebar-collapse" aria-label="${label}" title="${label}">${icon(collapsed ? 'chevron-right' : 'chevron-left', { size: 16 })}</button>`;
+    return h`<button type="button" class="s-sidebar__toggle" data-action="shell-toggle-sidebar-collapse" aria-controls="s-sidebar" aria-expanded="${!collapsed}" aria-label="${label}" title="${label}">${icon(collapsed ? 'chevron-right' : 'chevron-left', { size: 16 })}</button>`;
   }
-  function renderSidebar(ctx) { return isSystemMode(ctx) ? renderSystemNav(ctx) : renderWorkspaceNav(ctx); }
+  function renderSidebar(ctx) {
+    return h`<div class="s-sidebar__overlay-head"><strong>Navigation</strong><button type="button" class="s-iconbtn" data-action="shell-dismiss-navigation" aria-label="Close navigation">${icon('x', { size: 18 })}</button></div>${isSystemMode(ctx) ? renderSystemNav(ctx) : renderWorkspaceNav(ctx)}`;
+  }
 
   /* ------------------------------------------------------------------ system header */
-  function sysTags(sys) {
-    var tags = [];
-    arr(sys.channels).filter(function (c) { return c.tier !== 'future'; }).forEach(function (c) { tags.push({ kind: 'channel', label: c.provider && c.id === 'email' ? c.label + ' · ' + c.provider : c.label, icon: c.id === 'email' ? 'mail' : c.id === 'sms' ? 'sms' : c.id === 'whatsapp' ? 'chat-phone' : 'message' }); });
-    arr(sys.products).forEach(function (p) { tags.push({ kind: 'product', label: p }); });
-    arr(sys.journeys).forEach(function (j) { tags.push({ kind: 'journey', label: j }); });
-    return tags;
-  }
   function stageStatus(ctx) {
     var sys = ctx.sys;
     var key = pageStage(ctx);
@@ -479,8 +492,8 @@
       </div>
       <div class="s-sysheader__end">
         <span class="s-stagestat" title="${ss.label}">${R.progressRing ? R.progressRing(ss.pct, { size: 24, tone: ss.tone, icon: ss.icon, spin: ss.spin, showValue: false, label: ss.label }) : ''}<span class="s-stagestat__label" aria-hidden="true"><span class="s-stagestat__name">${ss.name} · </span>${ss.value}</span></span>
-        <button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-expanded="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: inputs and generated documents">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>
-        <button type="button" class="s-hbtn s-hbtn--ai" data-action="shell-toggle-ask" data-tour="ask-aiae" aria-pressed="${S.ask ? 'true' : 'false'}" title="System conversation">${icon('chat', { size: 16 })}<span class="s-hbtn__label">Conversation</span></button>
+        <button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-label="${files ? 'Files, ' + U.plural(files, 'document') : 'Files'}" aria-expanded="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: inputs and generated documents">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>
+        <button type="button" class="s-hbtn s-hbtn--ai" data-action="shell-toggle-ask" data-tour="ask-aiae" aria-label="Conversation" aria-expanded="${S.ask ? 'true' : 'false'}" aria-controls="s-conversation-drawer" title="System conversation">${icon('chat', { size: 16 })}<span class="s-hbtn__label">Conversation</span></button>
         <button type="button" class="s-iconbtn" data-action="shell-sys-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for this system" title="More">${icon('more-horizontal', { size: 20 })}</button>
       </div>`;
   }
@@ -492,15 +505,16 @@
     if (def.tabs === true) return true;
     return !!(AIAE.stageByPage(ctx.pageKey) || ctx.pageKey === 'system' || ctx.pageKey === 'change');
   }
-  /* The tab bar only renders when the page has 2+ views (see renderTabs). That is the exact
-     condition under which the tab already names the view, so it is also when the big h1 is
-     redundant. Pages with a single view keep their full heading. Pages can force either way
-     with compactHead: true / false. */
-  function hasTabs(ctx) { return wantsTabs(ctx) && pageViews(ctx).length >= 2; }
+  function headerTabBar(options) {
+    return h`<div class="s-viewtabs__inner">${ui().tabs(Object.assign({id: 's-viewtabs', flush: true}, options))}</div>`;
+  }
   function renderTabs(ctx) {
     if (!wantsTabs(ctx)) return '';
-    var views = pageViews(ctx);
-    if (views.length < 2) return '';
+    var views = pageViews(ctx), view = viewDef(ctx);
+    if (view && view.headerTabs && views.some(function (v) { return v.key === ctx.view; }) && !stageLock(ctx)) {
+      var options = view.headerTabs(ctx);
+      if (options) return headerTabBar(options);
+    }
     var st = AIAE.stageByPage(ctx.pageKey);
     var info = st && ctx.sys ? safeStage(ctx.sys, st.key) : null;
     var best = st && ctx.sys ? nav().bestView(ctx.sys, st.key) : null;
@@ -523,7 +537,7 @@
       };
     });
     var label = st ? stageLabel(st.key, ctx.sys) + ' steps' : (AIAE.PAGES[ctx.pageKey] || {}).title || 'Views';
-    return h`<div class="s-viewtabs__inner">${ui().tabs ? ui().tabs({ id: 's-viewtabs', items: items, active: ctx.view, label: label, flush: true }) : ''}</div>`;
+    return headerTabBar({items: items, active: activeTab(ctx), label: label});
   }
 
   /* ------------------------------------------------------------------ page header + view */
@@ -531,6 +545,7 @@
     var def = ctx.page || {};
     var key = pageStage(ctx);
     if (def.stageLock === false || !ctx.sys || !key || ctx.sim || (AIAE.preview && ctx.pageKey === 'plan')) return null;
+    if (AIAE.preview && ctx.pageKey === 'test' && AIAE.deliveryBuild.sample(ctx.sys)) return null;
     var info = safeStage(ctx.sys, key);
     if (!info || info.status !== 'locked') return null;
     var prog = safeProgress(ctx.sys);
@@ -545,9 +560,12 @@
       hrefLabel: cur && cur !== key ? 'Go to ' + stageLabel(cur, ctx.sys) : 'Open system home'
     };
   }
+  function pageTitle(ctx) {
+    var def = ctx.page || {}, v = viewDef(ctx);
+    return call(v && v.title, [ctx], null) || call(def.title, [ctx, ctx.view], null) || AIAE.routeTitle(ctx.pageKey, ctx.view, ctx.sys);
+  }
   function pageHeadParts(ctx) {
     var def = ctx.page || {}, v = viewDef(ctx);
-    var title = call(v && v.title, [ctx], null) || call(def.title, [ctx, ctx.view], null) || AIAE.routeTitle(ctx.pageKey, ctx.view, ctx.sys);
     var sub = call(v && v.subtitle, [ctx], null) || call(def.subtitle, [ctx, ctx.view], null);
     var actions = call(v && v.headerActions, [ctx], null) || call(def.headerActions, [ctx, ctx.view], null);
     var key = pageStage(ctx);
@@ -555,22 +573,18 @@
     if (eyebrow === null && key && ctx.sys) {
       var st = AIAE.stage(key);
       var idx = AIAE.stages.indexOf(st);
-      eyebrow = ctx.pageKey === 'requirements' && ctx.view === 'review' ? '' : ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : ctx.pageKey === 'context' && ctx.view === 'analysis' ? 'Context · Understanding' : ctx.pageKey === 'context' && ctx.view === 'package' ? 'Context · Context package' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + AIAE.aiaeStages().length + ' · ' + stageLabel(key, ctx.sys);
+      eyebrow = ctx.pageKey === 'requirements' && ctx.view === 'review' ? '' : ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : ctx.pageKey === 'context' && ctx.view === 'analysis' ? 'Context · Review' : ctx.pageKey === 'context' && ctx.view === 'package' ? 'Context · Context package' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + AIAE.aiaeStages().length + ' · ' + stageLabel(key, ctx.sys);
     }
-    /* Compact head: when the tab bar is visible it already names the view, so the big h1 is
-       dropped and only the stage + "what happens next" line is shown, in the subhead slot
-       (sibling of the tabs) so it spans the full column and can be sticky. The h1 stays for
-       screen readers because <main> is labelled by it. Without tabs the h1 is the only label. */
+    /* The compact header carries stage guidance for views already named by their tabs. */
     var compact = v && v.compactHead !== undefined ? !!call(v.compactHead, [ctx], v.compactHead)
-      : def.compactHead !== undefined ? !!def.compactHead : hasTabs(ctx);
-    return { title: title, sub: sub, actions: actions, eyebrow: eyebrow, compact: compact, tabs: hasTabs(ctx) };
+      : def.compactHead !== undefined ? !!def.compactHead : !!S.cache.tabs;
+    return { title: pageTitle(ctx), sub: sub, actions: actions, eyebrow: eyebrow, compact: compact, tabs: !!S.cache.tabs };
   }
   function renderSubHead(ctx) {
     var p = pageHeadParts(ctx);
-    if (!p.compact) return '';
+    if (!p.compact || !(p.eyebrow || p.sub || p.actions)) return '';
     return h`<header class="s-subhead__inner">
-      <h1 class="sr-only" id="s-page-title">${p.title}</h1>
-      <p class="s-subhead__stage">${p.eyebrow}</p>
+      ${p.eyebrow ? h`<p class="s-subhead__stage">${p.eyebrow}</p>` : ''}
       ${p.sub ? h`<p class="s-subhead__sub">${p.sub}</p>` : ''}
       ${p.actions ? h`<div class="s-subhead__actions">${p.actions}</div>` : ''}
     </header>`;
@@ -663,10 +677,10 @@
     var sources = arr(c.sources);
     var docRows = sources.map(function (s) {
       var st = s.status || 'read';
-      var ext = (s.name.split('.').pop() || 'doc').toLowerCase();
+      var ext = ((s.name || '').split('.').pop() || 'file').toLowerCase();
       var extClass = 's-exicon--' + ext;
-      var facts = s.factsFound || 3;
-      var meta = st === 'unreadable' ? "Couldn't read" : st === 'reading' || st === 'queued' ? 'Reading…' : (facts + ' facts extracted · ' + ext.toUpperCase());
+      var meta = st === 'unreadable' ? "Couldn't read" : st === 'reading' || st === 'queued' ? 'Reading…' :
+        (Number.isFinite(s.factsFound) ? U.plural(s.factsFound, 'fact') + ' extracted · ' : '') + ext.toUpperCase();
       var previewBtn = h`<span class="s-exbtn" title="Preview uploaded document">${icon('eye', { size: 13 })}<span>Preview</span></span>`;
       return exRow({
         icon: R.fileIcon ? R.fileIcon(s.name) : 'file',
@@ -674,7 +688,7 @@
         title: s.name || 'Document',
         meta: meta,
         action: 'shell-preview-source',
-        data: { id: s.id, name: s.name, docId: s.docId || s.id },
+        data: { id: s.id, name: s.name, 'doc-id': s.docId || s.id },
         end: st === 'reading' ? raw('<span class="c-spinner c-spinner--ai" aria-hidden="true"></span>') : previewBtn
       });
     });
@@ -701,7 +715,7 @@
     var artRows = arts.map(function (a) {
       var plan = ARTIFACT_PLAN.filter(function (p) { return p.kind === a.kind; })[0] || {};
       var st = ART_STATUS[a.status] || a.status || 'ai-draft';
-      var meta = 'Version ' + (a.version || 1) + (a.approvedBy ? ' · Approved' : ' · AI Draft');
+      var meta = 'Version ' + (a.version || 1) + ' · ' + (R.STATUS[st] ? R.STATUS[st][0] : st.replace(/-/g, ' '));
       var previewBtn = h`<span class="s-exbtn s-exbtn--ai" title="Preview AI generated document">${icon('sparkles', { size: 12 })}<span>Preview</span></span>`;
       return exRow({
         icon: plan.icon || 'sparkles',
@@ -767,9 +781,13 @@
     var prov = askProvider(stage), pm = prov && prov.messages(ctx);
     if (pm) return pm.list;
     var messages=AIAE.chat ? AIAE.chat.stageMessages(ctx, stage) : [];
-    if (!AIAE.preview) return messages;
-    var sample = S.askOpts && S.askOpts.previewMessages;
-    return (sample || messages).concat((S.askPreviewMessages||{})[askKey(ctx,stage)]||[]);
+    var opts=S.askOpts;
+    if(AIAE.preview)messages=(opts&&opts.previewMessages||messages).concat((S.askPreviewMessages||{})[askKey(ctx,stage)]||[]);
+    if(opts&&opts.taskDetails){
+      var doc=opts.document;
+      return messages.filter(function(m){return m.document&&m.document.targetId===doc.targetId&&m.document.version===doc.version;});
+    }
+    return messages;
   }
   function askKey(ctx, stage) { return ((ctx.sys && ctx.sys.id) || 'system') + '|' + (stage || 'system'); }
   function askDraftKey(ctx, stage) {
@@ -785,12 +803,39 @@
     var definition = arr(AIAE.content(ctx.sys, 'requirements').questions).filter(function (q) { return q.id === qid; })[0];
     return record && definition ? { record: record, definition: definition } : null;
   }
+  function conversationItem(ctx, stage) {
+    var href=location.pathname.split('/').pop()+location.search+location.hash;
+    if(!S.ask||S.dismissedAskItem===href||S.askOpts&&S.askOpts.mode==='request-changes')return null;
+    var dataset=ctx.pageKey==='synthetic-data';
+    var title=dataset?stageLabel('synthetic',ctx.sys):AIAE.routeTitle(ctx.pageKey,ctx.view,ctx.sys);
+    var version=dataset&&ctx.sys.syntheticData&&ctx.sys.syntheticData.currentId;
+    return {title:title,stage:stage,version:version||null,href:href};
+  }
+  function askHistoryControls() {
+    return h`<button type="button" class="s-iconbtn" data-action="history-new-conversation" aria-label="New conversation" title="New conversation">${icon('plus', { size: 18 })}</button>
+      <button type="button" class="s-iconbtn" data-action="conversation-history" aria-label="Search conversation history" title="Search conversation history">${icon('history', { size: 18 })}</button>`;
+  }
+  function renderTaskAsk(ctx, opts, conversation) {
+    return h`<div class="s-task-review${conversation ? ' s-task-review--split' : ''}" id="s-ask">
+      <section class="s-ask s-task-review__details" aria-labelledby="ask-task-heading">
+        <div class="s-ask__head">
+          <div class="s-ask__headtext"><h2 class="s-ask__title" id="ask-task-heading" tabindex="-1">Task details</h2><p class="s-ask__sub">${AIAE.chat.documentMeta(ctx,opts.document)}</p></div>
+          <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close task details">${icon('x',{size:18})}</button>
+        </div>
+        <div class="s-ask__body" data-preserve-scroll="task-${opts.document.targetId}">${opts.taskDetails}</div>
+        ${conversation ? '' : h`<div class="s-ask__foot">${ui().button({label:'Request changes',icon:'chat',variant:'secondary',action:'shell-task-conversation'})}</div>`}
+      </section>
+      ${conversation || ''}
+    </div>`;
+  }
   function renderAsk(ctx) {
     var sys = ctx.sys;
     if (!sys || !S.ask) return '';
     var chat = AIAE.chat || {};
     var stage = askStage(ctx);
     var reg = (AIAE.registry.assistant || {})[stage] || {};
+    var taskDetails=S.askOpts&&S.askOpts.taskDetails;
+    if(taskDetails&&!S.taskConversation)return renderTaskAsk(ctx,S.askOpts);
     var msgs = askMessages(ctx, stage);
     var prov = askProvider(stage), provMsgs = prov && prov.messages(ctx);
     var ambiguity = S.askOpts && S.askOpts.mode === 'request-changes' ? null : requirementAmbiguity(ctx, stage);
@@ -807,34 +852,38 @@
     var thread = '';
     var greetMsg = { id: 's-greet', role: 'assistant', text: greeting, chips: chips };
     var banner = '';
-    if (S.askOpts && S.askOpts.mode === 'request-changes' && msgs.length) {
+    var isReqChangeMode = S.askOpts && S.askOpts.mode === 'request-changes';
+    if (isReqChangeMode && msgs.length && !taskDetails) {
       banner = h`<div class="s-ask__greet c-impact" data-tone="ai">
         <span class="c-impact__title">${icon('sparkles')}<span>${title} · ${about}</span></span>
         <p class="c-impact__body">${greeting}</p>
         ${chips && chips.length ? chat.quickReplies(chips, 'shell-ask-chip', { stageKey: stage }) : ''}
       </div>`;
     }
-    if (!msgs.length) thread = chat.message ? h`<div class="c-chat" aria-label="Conversation with AIAE">${chat.message(ctx, greetMsg, { showChips: true, chipAction: 'shell-ask-chip', stageKey: stage })}</div>` : '';
-    else if (chat.thread) {
+    if (!msgs.length && chat.message) {
+      thread = h`<div class="c-chat" aria-label="Conversation with AIAE">${chat.message(ctx, greetMsg, { showChips: true, chipAction: 'shell-ask-chip', stageKey: stage })}</div>`;
+    } else if (msgs.length && chat.thread) {
       thread = h`${banner}${chat.thread(ctx, { stageKey: stage, messages: msgs, chipAction: provMsgs && prov.chipAction || 'shell-ask-chip', typing: !!(provMsgs && provMsgs.typing), tour: provMsgs && prov.tour || null })}`;
     }
-    var isReqChangeMode = S.askOpts && S.askOpts.mode === 'request-changes';
-    return h`<div class="s-ask" id="s-ask"${raw(isReqChangeMode ? ' data-tour="request-sheet"' : '')}>
-      <div class="s-ask__head">
-        ${ui().avatar ? ui().avatar('ai', { size: 28 }) : ''}
-        <div class="s-ask__headtext"><h2 class="s-ask__title">${title}</h2><p class="s-ask__sub">${S.askOpts && S.askOpts.document ? stageLabel(stage, sys) : about}</p></div>
-        <button type="button" class="s-iconbtn" data-action="history-new-conversation" aria-label="New conversation" title="New conversation">${icon('plus', { size: 18 })}</button>
-        <button type="button" class="s-iconbtn" data-action="conversation-history" aria-label="Search conversation history" title="Search conversation history">${icon('history', { size: 18 })}</button>
-        <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close conversation" title="Close (Esc)">${icon('x', { size: 18 })}</button>
-      </div>
-      <div class="s-ask__body" data-preserve-scroll="ask">${thread}</div>
-      <div class="s-ask__foot">
+    var item=conversationItem(ctx,stage);
+    var composer = h`
         ${isReqChangeMode && S.askOpts.document ? h`<a class="s-ask__document" href="${S.askOpts.document.href}">${icon('file-text',{size:18})}<span><small>Requesting changes to</small><strong>${S.askOpts.document.title}</strong><small>${chat.documentMeta(ctx,S.askOpts.document)} · View item</small></span>${icon('arrow-up-right',{size:16})}</a>` : ''}
+        ${item?h`<div class="s-ask__document">${icon('file-text',{size:18})}<span><small>Discussing</small><strong>${item.title}</strong><small>${chat.documentMeta(ctx,item)||sys.name}</small></span><button type="button" class="s-iconbtn" data-action="shell-remove-ask-item" aria-label="Remove item from conversation" title="Remove item from conversation">${icon('x',{size:16})}</button></div>`:''}
         ${!isReqChangeMode && prov && prov.toolbar ? prov.toolbar(ctx) : ''}
         ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: placeholder, hint: false, label: isReqChangeMode ? 'Changes requested for ' + about : 'Message AIAE', value: askDraft(ctx, stage), attach: 'shell-chat-attach', fileInput: true, multiple: true, attachments: askAttachments(ctx, stage), removeAttachment: 'shell-chat-remove-file', allowEmpty: true }) : ''}
         <p class="s-ask__note">${icon(isReqChangeMode ? 'link' : 'info', { size: 12 })}<span>${isReqChangeMode ? (AIAE.preview ? 'Try a sample change request. Saved project work is unchanged.' : 'Your message will be saved as a change request for this item.') : "AIAE answers from this system's documents and decisions. It never approves anything."}</span></p>
+    `;
+    var conversation = h`<section class="s-ask${taskDetails ? ' s-task-review__conversation' : ''}" id="${taskDetails ? 'ask-task-conversation' : 's-ask'}" aria-labelledby="ask-conversation-heading"${raw(isReqChangeMode ? ' data-tour="request-sheet"' : '')}>
+      <div class="s-ask__head">
+        ${ui().avatar ? ui().avatar('ai', { size: 28 }) : ''}
+        <div class="s-ask__headtext"><h2 class="s-ask__title" id="ask-conversation-heading">${taskDetails ? 'Conversation' : title}</h2>${isReqChangeMode && !taskDetails ? h`<p class="s-ask__sub">${stageLabel(stage,sys)}</p>` : ''}</div>
+        ${askHistoryControls()}
+        <button type="button" class="s-iconbtn" data-action="${taskDetails ? 'shell-task-details' : 'shell-close-ask'}" aria-label="Close conversation" title="Close conversation">${icon('x', { size: 18 })}</button>
       </div>
-    </div>`;
+      <div class="s-ask__body s-ask__conversation-body" data-preserve-scroll="${taskDetails ? 'task-conversation-'+S.askOpts.document.targetId : 'ask'}">${thread}</div>
+      <div class="s-ask__foot">${composer}</div>
+    </section>`;
+    return taskDetails ? renderTaskAsk(ctx,S.askOpts,conversation) : conversation;
   }
   function askSend(ctx, stage, text, attachments) {
     var t = String(text || '').trim();
@@ -847,7 +896,7 @@
       var requestOpts=S.askOpts,documentRef=U.clone(requestOpts.document||{title:requestOpts.topic,href:location.pathname+location.search}),actor=ctx.user&&ctx.user.id;
       if(!actor)return;
       var at=U.now(),message={id:U.uid('m'),role:'user',by:actor,at:at,text:t,attachments:attachments,kind:'change-request',document:documentRef,links:[{label:documentRef.title+' · '+AIAE.chat.documentMeta(ctx,documentRef),href:documentRef.href}]};
-      var reply={id:U.uid('m'),role:'assistant',at:at,text:'Your change request is recorded for '+documentRef.title+'. Review the revised version before approving.',links:message.links};
+      var reply={id:U.uid('m'),role:'assistant',at:at,document:documentRef,text:'Your change request is recorded for '+documentRef.title+'. Review the revised version before approving.',links:message.links};
       if(AIAE.preview){S.askPreviewMessages=S.askPreviewMessages||{};var previewKey=askKey(ctx,key);S.askPreviewMessages[previewKey]=(S.askPreviewMessages[previewKey]||[]).concat([message,reply]);}
       else ctx.store.commit('Request document changes',function(state){
         var sys=state.systems[sysId];if(!sys)return;
@@ -858,7 +907,7 @@
       });
       S.askDrafts[askDraftKey(ctx,key)]='';S.askAttachments[askDraftKey(ctx,key)]=[];
       if(requestOpts.onRecorded)requestOpts.onRecorded();
-      rerenderNow();requestAnimationFrame(function(){var body=document.querySelector('.s-ask__body');if(body)body.scrollTop=body.scrollHeight;});return;
+      rerenderNow();requestAnimationFrame(function(){var body=document.querySelector('.s-ask__conversation-body');if(body)body.scrollTop=body.scrollHeight;});return;
     }
 
     var prov = askProvider(stage || 'system');
@@ -935,6 +984,9 @@
       };
     }
 
+    if (!reply && isReqChange && key === 'prototype') {
+      reply = AIAE.chat.reply(ctx, key, 'Review the shared template');
+    }
     if (!reply && isReqChange) {
       var topic = (S.askOpts && S.askOpts.topic) || stageLabel(key, ctx.sys);
       var followChips = [];
@@ -1036,6 +1088,7 @@
     }
     S.askAttachments[askDraftKey(ctx, key)] = [];
     S.askDrafts[askDraftKey(ctx, key)] = '';
+    var item=conversationItem(ctx,stage);
     ctx.store.commit(attachments.length ? 'Share conversation documents' : 'Ask AIAE', function (st) {
       var sys = st.systems[sysId];
       if (!sys) return;
@@ -1056,7 +1109,11 @@
         AIAE.requirementsModel.answer(sys, AIAE.content(sys, 'requirements'), ambiguity.record.id, ambiguityOption && ambiguityOption.value, ambiguityOption ? null : t);
         sys.requirements.activeAmbiguity = null;
         list = sys.threads[key] || list;
-      } else list.push({ id: U.uid('m'), at: U.now(), role: 'user', text: t, attachments: attachments });
+      } else {
+        var message={ id: U.uid('m'), at: U.now(), role: 'user', text: t, attachments: attachments };
+        if(item){message.kind='conversation-item';message.document=item;}
+        list.push(message);
+      }
       bump(sys, list.length);
     });
     S.askTyping = true;
@@ -1081,6 +1138,24 @@
     var replaced = setRegion('view', renderViewBody(ctx), false);
     mountView(ctx, replaced);
     AIAE.a11y.prepareScrollRegions(document);
+  }
+  function labelMain(ctx) {
+    var main = document.getElementById('main');
+    var fallback = main.querySelector('[data-shell-heading]');
+    var heading = Array.from(main.querySelectorAll('h1:not([data-shell-heading])')).find(function (el) {
+      return !el.closest('[hidden], [aria-hidden="true"], dialog:not([open])');
+    });
+    if (heading) {
+      if (fallback) fallback.remove();
+    } else {
+      heading = fallback || document.createElement('h1');
+      heading.className = 'sr-only';
+      heading.setAttribute('data-shell-heading', '');
+      heading.textContent = pageTitle(ctx);
+      if (!fallback) main.prepend(heading);
+    }
+    if (!heading.id) heading.id = main.querySelector('#s-page-title') ? 's-main-heading' : 's-page-title';
+    main.setAttribute('aria-labelledby', heading.id);
   }
   shell.render = function (ctx) {
     ctx = ctx || AIAE.ctx();
@@ -1110,51 +1185,18 @@
     }
     if(AIAE.contextHelp)AIAE.contextHelp.enhance(app,ctx);
     if (AIAE.tour) AIAE.tour.filterNavigation(ctx);
+    labelMain(ctx);
     document.title = AIAE.documentTitle(ctx.pageKey, ctx.view, ctx.sys);
     scheduleCoach(ctx);
   };
-  /* Show as many tag chips as fit on the system header's second line; the rest go behind "+n". */
-  function fitTags() {
-    var wrap = document.querySelector('.s-sysheader__tags');
-    if (!wrap) return;
-    var chips = Array.prototype.slice.call(wrap.querySelectorAll('.s-sysheader__chips > *'));
-    var more = wrap.querySelector('.s-sysheader__more');
-    var total = more ? parseInt(more.getAttribute('data-total'), 10) || chips.length : chips.length;
-    chips.forEach(function (c) { c.hidden = false; });
-    var visible = chips.length;
-    var sync = function () {
-      if (!more) return;
-      var n = total - visible;
-      more.hidden = n <= 0;
-      more.textContent = '+' + n;
-    };
-    sync();
-    var box = wrap.querySelector('.s-sysheader__chips');
-    if (box) box.hidden = false;
-    while (visible > 0 && wrap.scrollWidth > wrap.clientWidth + 1) {
-      visible -= 1;
-      chips[visible].hidden = true;
-      sync();
-    }
-    if (box) box.hidden = visible === 0;
-  }
-  var fitObserver = null;
-  function watchTags() {
-    var head = S.regions.sysheader;
-    if (fitObserver || !head || !window.ResizeObserver) return;
-    fitObserver = new ResizeObserver(function () { fitTags(); });
-    fitObserver.observe(head);
-  }
   function afterRender(ctx) {
     AIAE.a11y.prepareScrollRegions(document);
-    fitTags();
-    watchTags();
-    if (S.ask && ctx.sys) {
+    if (S.ask && ctx.sys && !(S.askOpts && S.askOpts.taskDetails && !S.taskConversation)) {
       var pr = askProvider(askStage(ctx)), pm = pr && pr.messages(ctx);
       var n = askMessages(ctx, askStage(ctx)).length + (S.askTyping || (pm && pm.typing) ? 1 : 0);
       if (n !== S.askCount) {
         S.askCount = n;
-        var body = document.querySelector('.s-ask__body');
+        var body = document.querySelector('.s-ask__conversation-body');
         var openingSample = S.askOpts && S.askOpts.previewMessages && !(S.askPreviewMessages || {})[askKey(ctx, askStage(ctx))];
         if (body) body.scrollTop = openingSample || pr && pr.scrollTop && pr.scrollTop(ctx) ? 0 : body.scrollHeight;
       }
@@ -1187,7 +1229,7 @@
   }
   function rerenderNow() { if (typeof AIAE.rerender === 'function') AIAE.rerender(); }
   function focusLater(sel) { setTimeout(function () { var el = document.querySelector(sel); if (el) { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } } }, 30); }
-  shell.openExplorer = function (on) {
+  shell.openExplorer = function (on, restoreFocus) {
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
     S.explorer = on === undefined ? true : !!on;
@@ -1196,13 +1238,16 @@
     rerenderNow();
     AIAE.bus.emit('shell:drawer', { name: 'explorer', open: S.explorer });
     if (S.explorer) focusLater('.s-explorer [data-action="shell-close-explorer"]');
-    else focusLater('.s-sysheader [data-action="shell-toggle-explorer"]');
+    else if (restoreFocus !== false) focusLater('.s-sysheader [data-action="shell-toggle-explorer"]');
   };
   shell.toggleExplorer = function () { shell.openExplorer(!S.explorer); };
   shell.openAsk = function (on, opts) {
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
     S.ask = on === undefined ? true : !!on;
+    var previousTask=S.askOpts&&S.askOpts.taskDetails&&S.askOpts.document.targetId;
+    S.taskConversation=false;
+    S.dismissedAskItem = null;
     if (S.ask) {
       S.explorer = false;
       S.askCount = -1;
@@ -1221,7 +1266,9 @@
     savePrefs();
     rerenderNow();
     AIAE.bus.emit('shell:drawer', { name: 'ask', open: S.ask, opts: S.askOpts });
-    if (S.ask) focusLater('#s-ask-input');
+    if (S.ask) focusLater(opts&&opts.taskDetails?'#ask-task-heading':'#s-ask-input');
+    else if (opts && opts.restoreFocus === false) return;
+    else if(previousTask)focusLater('[data-action="plan-task-open"][data-task="'+CSS.escape(previousTask)+'"]');
     else focusLater('.s-sysheader [data-action="shell-toggle-ask"]');
   };
   shell.toggleAsk = function () { shell.openAsk(!S.ask); };
@@ -1234,10 +1281,11 @@
     savePrefs();
     rerenderNow();
   };
-  function setSidebarOverlay(on) {
+  function setSidebarOverlay(on, restoreFocus) {
     S.sbOverlay = !!on;
-    rerenderNow();
-    if (S.sbOverlay) focusLater('.s-sidebar a, .s-sidebar button');
+    applyFrameAttrs(AIAE.ctx());
+    if (on) S.regions.sidebar.querySelector('[data-action="shell-dismiss-navigation"]').focus();
+    else if (restoreFocus) document.querySelector('[data-action="shell-toggle-sidebar"]')?.focus();
   }
 
   /* ------------------------------------------------------------------ popovers */
@@ -1245,15 +1293,15 @@
     if (!ui().popover || !anchor) return null;
     return ui().popover(anchor, content, Object.assign({ placement: 'bottom-start' }, o || {}));
   }
-  function menuPop(anchor, items, o) {
-    var p = pop(anchor, ui().menu(items, { label: (o && o.label) || 'Menu' }), Object.assign({ pad: false, role: 'presentation', placement: 'bottom-end', focusFirst: true }, o || {}));
+  function menuPopover(anchor, content, o) {
+    var p = pop(anchor, content, Object.assign({ pad: false, role: 'presentation', placement: 'bottom-end', focusFirst: true }, o));
     if (p && AIAE.a11y) {
-      var m = p.el.querySelector('.c-menu');
-      if (m) AIAE.a11y.rovingTabindex(m, '.c-menu__item:not([aria-disabled="true"])', { orientation: 'vertical' });
-      var first = p.el.querySelector('.c-menu__item:not([aria-disabled="true"])');
-      if (first) setTimeout(function () { first.focus(); }, 0);
+      AIAE.a11y.rovingTabindex(p.el.querySelector('[role="menu"]'), '[role="menuitem"]:not([aria-disabled="true"])', { orientation: 'vertical' });
     }
     return p;
+  }
+  function menuPop(anchor, items, o) {
+    return menuPopover(anchor, ui().menu(items, { label: (o && o.label) || 'Menu' }), o);
   }
   function wsInterstitial(ws) {
     var el = document.createElement('div');
@@ -1268,7 +1316,6 @@
   /* search */
   function searchIndex(ctx) {
     var out = [];
-    var lc = L();
     systemsHere(ctx).forEach(function (sys) {
       var p = safeProgress(sys) || { overallPct: 0, currentStage: 'context' };
       var inUse = sys.status === 'in-use';
@@ -1294,7 +1341,6 @@
         out.push({ kind: 'req', icon: 'list-check', title: (r.id ? r.id + ' · ' : '') + (r.title || r.statement || ''), meta: sys.shortName || sys.name, href: href('requirements', { sys: sys.id, view: 'review', req: r.id }), text: [r.id, r.title, r.statement].join(' ') });
       });
     });
-    if (!lc) return out;
     return out;
   }
   function markText(title, q) {
@@ -1309,11 +1355,11 @@
     var idx = searchIndex(ctx).filter(function (item) { return AIAE.tour.allowsHref(item.href, ctx); });
     var terms = String(q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
     var hits = terms.length ? idx.filter(function (r) { var t = (r.text + ' ' + r.title).toLowerCase(); return terms.every(function (x) { return t.indexOf(x) !== -1; }); }) : idx.filter(function (r) { return r.kind === 'system'; });
-    var ws = AIAE.workspace(ctx.session.workspaceId) || {};
+    var ws = ctx.marketScope || {};
     if (!hits.length) {
       return h`<div class="s-sr__empty">${icon('search', { size: 20 })}<p><strong>No results${q ? h` for "${q}"` : ''}</strong></p><p>Search covers projects, AIAE documents and requirements in ${ws.name || 'this workspace'}.</p></div>`;
     }
-    var groups = [['system', terms.length ? 'Projects' : 'Projects in this workspace'], ['doc', 'AIAE documents'], ['req', 'Requirements']];
+    var groups = [['system', 'Projects'], ['doc', 'AIAE documents'], ['req', 'Requirements']];
     return h`${groups.map(function (g) {
       var list = hits.filter(function (r) { return r.kind === g[0]; }).slice(0, 6);
       if (!list.length) return '';
@@ -1326,11 +1372,11 @@
     var ctx = AIAE.ctx();
     anchor = anchor || document.querySelector('.s-search');
     if (!anchor) return;
-    var ws = AIAE.workspace(ctx.session.workspaceId) || {};
+    var ws = ctx.marketScope || {};
     var content = h`<div class="s-searchpop">
       <div class="s-searchpop__field">${icon('search', { size: 16 })}<label class="sr-only" for="s-search-input">Search ${ws.name || 'this workspace'}</label><input id="s-search-input" class="s-searchpop__input" type="search" autocomplete="off" spellcheck="false" placeholder="e.g. advisor handoff"><kbd>Esc</kbd></div>
       <div class="s-searchpop__results" aria-live="polite">${searchResults(ctx, '')}</div>
-      <p class="s-searchpop__foot">Search is limited to the selected workspace.</p>
+      <p class="s-searchpop__foot">Market view · ${ws.name || 'Current workspace'}</p>
     </div>`;
     var p = pop(anchor, content, { pad: false, className: 's-pop s-pop--search', label: 'Search', focusFirst: true, placement: 'bottom-start' });
     if (!p) return;
@@ -1467,9 +1513,16 @@
   }
 
   /* ------------------------------------------------------------------ shell actions */
+  SA['shell-toggle-stage'] = function (ctx, el) {
+    railExpanded[el.dataset.stage] = el.getAttribute('aria-expanded') !== 'true';
+    saveRailExpanded();
+    rerenderNow();
+    focusLater('.s-rail__toggle[data-stage="' + el.dataset.stage + '"]');
+  };
   SA['shell-toggle-sidebar'] = function (ctx) {
     if (width() < 1280) setSidebarOverlay(!S.sbOverlay);
   };
+  SA['shell-dismiss-navigation'] = function () { setSidebarOverlay(false, true); };
   SA['shell-toggle-sidebar-collapse'] = function () {
     if (width() < 1280) return;
     S.sbCollapsed = !S.sbCollapsed;
@@ -1479,6 +1532,15 @@
     focusLater('[data-action="shell-toggle-sidebar-collapse"]');
   };
   SA['shell-system-menu'] = function (ctx, el) { openSystemMenu(ctx, el); };
+  SA['shell-market-menu'] = function (ctx, el) {
+    menuPop(el, AIAE.marketOptions.map(function (option) {
+      return {
+        label: option.region,
+        href: href('systems', { ws: option.id }),
+        active: option.id === ctx.marketScope.id
+      };
+    }), { label: 'Choose market', placement: 'bottom-start' });
+  };
   SA['shell-search'] = function (ctx, el) { openSearch(el); };
   SA['shell-demo-info'] = function (ctx, el) {
     pop(el, h`<div class="s-demopop"><p class="c-popover__title">${icon('flask', { size: 14 })} Demo environment</p><p>Sample data only. Nothing connects to MetLife systems or customers.</p><ul class="s-demopop__list"><li>People are fictional sample personas with role labels.</li><li>The guided tour can load later checkpoints explicitly; normal approval requests remain pending for the named person.</li></ul><div class="c-popover__foot">${ui().button({ label: 'Reset demo data', icon: 'refresh', variant: 'tertiary', size: 'sm', action: 'reset-demo' })}</div></div>`, { label: 'About the demo environment', placement: 'bottom-end', className: 's-pop' });
@@ -1493,9 +1555,8 @@
       ${list.length ? h`<ul class="s-apprpop__list">${list}</ul>` : h`<div class="s-apprpop__empty">${icon('check-circle', { size: 20 })}<p>Nothing is waiting for you. Decisions you need to make will show up here.</p></div>`}
       <div class="c-popover__foot"><a class="c-link-btn" href="${href('approvals')}"><span>Open approvals</span>${icon('arrow-right', { size: 14 })}</a></div></div>`, { pad: false, label: 'Approvals waiting for you', placement: 'bottom-end', className: 's-pop s-pop--appr' });
   };
-  SA['shell-help'] = function (ctx, el) {
-    menuPop(el, [
-      { heading: 'AIAE · AI-first Adaptive Engineering' },
+  function helpItems() {
+    return [
       { label: 'Getting started', icon: 'list-check', action: 'shell-getting-started' },
       { label: 'Show tips again', icon: 'sparkle', action: 'shell-tips-again' },
       { label: 'Glossary', icon: 'book', action: 'shell-glossary' },
@@ -1503,7 +1564,10 @@
       '-',
       { label: 'Demo tour', icon: 'play', action: 'shell-open-tour', meta: 'Alt+Shift+T' },
       { label: 'Reset demo', icon: 'refresh', action: 'reset-demo' }
-    ], { label: 'Help' });
+    ];
+  }
+  SA['shell-help'] = function (ctx, el) {
+    menuPop(el, [{ heading: 'Help' }].concat(helpItems()), { label: 'Help' });
   };
   SA['shell-getting-started'] = function (ctx) { openGettingStarted(ctx); };
   SA['shell-tips-again'] = function () { if (ui().sheet) ui().sheet.close(); tipsAgain(); };
@@ -1514,11 +1578,13 @@
     var u = ctx.user || {};
     var ws = AIAE.workspace(ctx.session.workspaceId) || {};
     var role = AIAE.model && AIAE.model.primaryRoleLabel ? AIAE.model.primaryRoleLabel(u, ws.id) : '';
-    var p = pop(el, h`<div class="s-acct">
+    var items = [{ label: 'Workspace settings', icon: 'settings', href: href('workspace') }, { label: 'Approvals', icon: 'approvals', href: href('approvals') }];
+    if (width() < 480) items = items.concat('-', { heading: 'Help' }, helpItems());
+    items.push('-', { label: 'Sign out', icon: 'logout', action: 'shell-sign-out' });
+    menuPopover(el, h`<div class="s-acct">
       <div class="s-acct__head">${ui().avatar(u, { size: 40, decorative: true })}<div class="s-acct__text"><p class="s-acct__name">${u.name || ''}</p><p class="s-acct__role">${role}${ws.name ? ' · ' + ws.name : ''}</p><p class="s-acct__title">${u.title || ''}</p></div></div>
-      ${ui().menu([{ label: 'Workspace settings', icon: 'settings', href: href('workspace') }, { label: 'Approvals', icon: 'approvals', href: href('approvals') }, '-', { label: 'Sign out', icon: 'logout', action: 'shell-sign-out' }], { label: 'Account' })}
-    </div>`, { pad: false, role: 'presentation', placement: 'bottom-end', className: 's-pop s-pop--acct', focusFirst: true });
-    if (p && AIAE.a11y) { var m = p.el.querySelector('.c-menu'); if (m) AIAE.a11y.rovingTabindex(m, '.c-menu__item', { orientation: 'vertical' }); }
+      ${ui().menu(items, { label: 'Account' })}
+    </div>`, { className: 's-pop s-pop--acct' });
   };
   SA['shell-sign-out'] = function () {
     AIAE.store.commit('Sign out', function (st) { st.session.signedIn = false; st.session.signedOut = true; if (st.session.tour) st.session.tour.active = false; });
@@ -1527,25 +1593,14 @@
   /* Preview handlers for Uploaded vs AI Generated Documents */
   SA['shell-preview-source'] = function (ctx, el) {
     var sys = (ctx && ctx.sys) || (AIAE.ctx && AIAE.ctx().sys);
-    var srcId = el.getAttribute('data-id') || el.getAttribute('data-doc-id');
+    var srcId = el.getAttribute('data-id');
     var docName = el.getAttribute('data-name');
-    var doc = AIAE.document ? AIAE.document(srcId) : null;
-    if (!doc && AIAE.registry && AIAE.registry.documents) {
-      var docs = AIAE.registry.documents;
-      doc = Object.keys(docs).map(function(k){ return docs[k]; }).filter(function (d) {
-        return d.id === srcId || d.name === docName;
-      })[0];
-    }
-    if (!doc && sys && sys.context && sys.context.sources) {
-      var s = sys.context.sources.filter(function(x){ return x.id === srcId || x.name === docName; })[0];
-      if (s) {
-        doc = { id: s.id, name: s.name, kind: s.kind || 'doc', bytes: s.bytes || 204800, sections: [{ id: 's1', title: 'Extracted Content', body: s.text || 'File content parsed and loaded into AIAE discovery graph.' }] };
-      }
-    }
+    var source = arr(sys.context && sys.context.sources).find(function (s) { return s.id === srcId || s.name === docName; });
+    var doc = AIAE.document(el.getAttribute('data-doc-id') || srcId) || source;
     if (doc) {
       openUploadedDocSheet(sys, doc);
     } else {
-      AIAE.ui.toast({ tone: 'info', text: 'Opening document: ' + (docName || srcId) });
+      AIAE.ui.toast({ tone: 'warning', text: 'This document is no longer available in Files.' });
     }
   };
 
@@ -1557,135 +1612,91 @@
       ctx.nav.go('improvements', {sys:sys.id,view:'recommendations',report:artId,tour:null,tourId:null,demo:null});
       return;
     }
-    var artTitle = el.getAttribute('data-title');
-    var stage = el.getAttribute('data-stage') || 'context';
-    var art = sys && sys.artifacts ? sys.artifacts.filter(function (a) { return a.id === artId || a.kind === artKind || a.title === artTitle; })[0] : null;
-    openAiArtifactSheet(sys, art || { id: artId, title: artTitle, kind: artKind, stage: stage, version: 1, status: 'approved' });
+    var art = L().artifact(sys, artId || artKind);
+    if (art) openAiArtifactSheet(sys, art);
+    else AIAE.ui.toast({ tone: 'warning', text: 'This document is no longer available in Files.' });
   };
 
   function openUploadedDocSheet(sys, doc) {
     var registered = AIAE.document(doc.docId || doc.id);
     if (registered && (registered.original || registered.derived || registered.legacy)) return AIAE.widgets.docViewer.open(registered);
-    var ui = AIAE.ui;
-    var ext = (doc.name.split('.').pop() || 'doc').toUpperCase();
-    var bytes = doc.bytes ? (Math.round(doc.bytes / 1024) + ' KB') : 'Size not recorded';
-    var sections = doc.sections || [{ id: 's1', title: 'Document content', body: doc.text || '' }];
-    var hasText = sections.some(function (s) { return !!String(s.body || '').trim(); });
-
-    var secHtml = sections.map(function (s) {
-      return h`<section class="u-prev-sec">
-        <h3 class="u-prev-sec__title">${s.title}</h3>
-        <p class="u-prev-sec__body">${s.body}</p>
-      </section>`;
-    });
-
-    ui.sheet.open({
-      title: doc.name,
-      description: 'Original source document · Uploaded for discovery',
+    var R = ui();
+    var metadata = [
+      { label: 'File type', value: ((doc.name || '').split('.').pop() || doc.kind || 'File').toUpperCase() },
+      { label: 'File size', value: Number.isFinite(doc.bytes) ? R.fmtBytes(doc.bytes) : 'Size not recorded' }
+    ];
+    var sections = (doc.sections || []).filter(function (section) { return String(section.body || '').trim(); });
+    if (!sections.length && doc.text) sections = [{ title: 'Document text', body: doc.text }];
+    R.sheet.open({
+      title: doc.name || 'Source document',
+      description: 'Uploaded document',
       width: 680,
       className: 'u-sheet--uploaded',
-      body: h`<div class="u-prev-wrap">
-        <div class="u-prev-banner u-prev-banner--uploaded">
-          <div class="u-prev-tags">
-            <span class="u-pill u-pill--blue">${ui.icon('file-text', { size: 12 })} Uploaded Input</span>
-            <span class="u-pill u-pill--gray">${ext} · ${bytes}</span>
-            <span class="u-pill u-pill--gray">${hasText ? 'Text available' : 'File recorded'}</span>
-          </div>
-          <div class="u-prev-callout">
-            ${ui.icon('sparkles', { size: 15 })}
-            <div>
-              <strong>${hasText ? 'Uploaded document text' : 'Text preview unavailable'}</strong>
-              <p>${hasText ? 'Review this input alongside the recorded clarification answers. Uploading does not confirm its contents as approved business rules.' : 'This prototype records the file details. Add a DOCX or text copy to make its content readable here.'}</p>
-            </div>
-          </div>
-        </div>
-        <div class="u-prev-content">
-          <div class="u-prev-meta-strip">
-            <div><span class="u-prev-k">Source Type</span><span class="u-prev-v">${doc.kind || 'Document'}</span></div>
-            <div><span class="u-prev-k">File Size</span><span class="u-prev-v">${bytes}</span></div>
-            <div><span class="u-prev-k">Content</span><span class="u-prev-v">${hasText ? 'Text preview' : 'Metadata only'}</span></div>
-          </div>
-          <div class="u-prev-doc-body">${secHtml}</div>
-        </div>
+      body: h`<div class="u-prev-wrap">${R.dl(metadata)}
+        ${sections.length ? sections.map(function (section) {
+          return h`<section class="u-prev-sec"><h3>${section.title || 'Document text'}</h3><p>${section.body}</p></section>`;
+        }) : R.banner({ tone: 'info', title: 'Text preview unavailable', body: 'Add a DOCX or text copy to review the contents here.' })}
       </div>`,
       secondary: 'Close',
-      primary: {
-        label: 'View in Understanding',
-        icon: 'arrow-right',
-        href: href('context', { sys: sys.id, view: 'analysis' })
-      }
+      primary: { label: 'Open context review', icon: 'arrow-right', href: href('context', { sys: sys.id, view: 'analysis' }) }
     });
   }
 
   function openAiArtifactSheet(sys, art) {
-    var ui = AIAE.ui;
-    var version = art.version || 1;
-    var isApproved = art.status === 'approved' || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved');
+    var R = ui();
     var stage = art.stage || 'context';
-
-    var sectionsHtml = '';
-    if (art.kind === 'context-package' || art.id === 'art-context-package' || /context/i.test(art.title)) {
-      sectionsHtml = h`<div class="u-prev-doc-body">
-        <section class="u-prev-sec">
-          <h3 class="u-prev-sec__title">01. Context Summary</h3>
-          <p class="u-prev-sec__body">Manages consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.</p>
-        </section>
-        <section class="u-prev-sec">
-          <h3 class="u-prev-sec__title">02. Lead Journey Map &amp; Controls</h3>
-          <p class="u-prev-sec__body">5 workflows in Version 1. Consent is verified per channel before every send. Contact window strictly 09:00–21:00 IST. High priority handoff at score 80 to Salesforce; call-backs to call centre.</p>
-        </section>
-        <section class="u-prev-sec">
-          <h3 class="u-prev-sec__title">03. Source Register</h3>
-          <p class="u-prev-sec__body">Synthesised and trace-linked across 6 uploaded source files (BRD, Workflows, Consent Rules, Field lists) and 9 clarification answers.</p>
-        </section>
-      </div>`;
-    } else {
-      sectionsHtml = h`<div class="u-prev-doc-body">
-        <section class="u-prev-sec">
-          <h3 class="u-prev-sec__title">Document Synthesis</h3>
-          <p class="u-prev-sec__body">${art.summary || art.description || 'AI-generated specification aligned with confirmed inputs and verified business rules.'}</p>
-        </section>
-      </div>`;
-    }
-
-    ui.sheet.open({
+    var status = ART_STATUS[art.status] || art.status || 'ai-draft';
+    var record = arr(sys.context && sys.context.package).find(function (doc) { return doc.id === art.id; });
+    var description = art.summary || art.description || (record && record.purpose);
+    var references = arr(art.builtFrom).map(function (ref) {
+      if (typeof ref !== 'string') return ref && (ref.title || ref.name || ref.id);
+      var linked = L().artifact(sys, ref) || AIAE.document(ref);
+      return linked ? linked.title || linked.name : ref;
+    }).filter(Boolean);
+    var metadata = [
+      { label: 'Project', value: sys.name },
+      { label: 'Stage', value: stageLabel(stage, sys) },
+      { label: 'Status', value: R.statusChip(status) }
+    ];
+    if (art.updatedAt) metadata.push({ label: 'Last updated', value: U.fmtDate(art.updatedAt, sys.market) });
+    if (status === 'approved' && art.approvedBy) metadata.push({ label: 'Approved by', value: personName(art.approvedBy) });
+    R.sheet.open({
       title: art.title,
-      description: 'AIAE Synthesised Document · Version ' + version,
+      description: 'Generated document · Version ' + (art.version || 1),
       width: 680,
       className: 'u-sheet--ai',
-      body: h`<div class="u-prev-wrap">
-        <div class="u-prev-banner u-prev-banner--ai">
-          <div class="u-prev-tags">
-            <span class="u-pill u-pill--purple">${ui.icon('sparkles', { size: 12 })} Created by AIAE</span>
-            <span class="u-pill u-pill--gray">Version ${version}</span>
-            <span class="u-pill ${isApproved ? 'u-pill--green' : 'u-pill--amber'}">${isApproved ? 'Approved' : 'AI Draft'}</span>
-          </div>
-          <div class="u-prev-trace">
-            <span class="u-trace-title">Synthesised from source inputs:</span>
-            <div class="u-trace-chips">
-              <span class="u-trace-chip">${ui.icon("file-text", { size: 12 })} Lead management BRD v1.0</span>
-              <span class="u-trace-chip">${ui.icon("table", { size: 12 })} Workflows sheet v3</span>
-              <span class="u-trace-chip">${ui.icon("shield", { size: 12 })} Consent rules</span>
-              <span class="u-trace-chip">${ui.icon("message", { size: 12 })} 9 Clarification answers</span>
-            </div>
-          </div>
-        </div>
-        <div class="u-prev-content">
-          ${sectionsHtml}
-        </div>
+      body: h`<div class="u-prev-wrap">${description ? h`<p>${description}</p>` : ''}${R.dl(metadata)}
+        ${references.length ? h`<details class="s-document-sources"${raw(references.length <= 3 ? ' open' : '')}>
+          <summary>Source references (${references.length})</summary>
+          <ul>${references.map(function (ref) { return h`<li>${ref}</li>`; })}</ul>
+        </details>` : ''}
       </div>`,
       secondary: 'Close',
-      primary: {
-        label: 'Open Stage Document',
-        icon: 'arrow-right',
-        href: art.href || (stage === 'context' ? href('context', { sys: sys.id, view: 'package' }) : href(stage, { sys: sys.id }))
-      }
+      primary: { label: 'Open document', icon: 'arrow-right', href: art.href || nav().stageHref(sys, stage) }
     });
   }
 
   SA['shell-toggle-explorer'] = function () { if (S.sbOverlay) S.sbOverlay = false; shell.toggleExplorer(); };
   SA['shell-close-explorer'] = function () { shell.openExplorer(false); };
   SA['shell-toggle-ask'] = function () { shell.toggleAsk(); };
+  SA['shell-task-conversation'] = function () {
+    S.taskConversation = true;
+    S.askCount = -1;
+    rerenderNow();
+    focusLater('#s-ask-input');
+  };
+  SA['shell-task-details'] = function () {
+    S.taskConversation = false;
+    rerenderNow();
+    focusLater('#s-ask [data-action="shell-task-conversation"]');
+  };
+  SA['shell-remove-ask-item'] = function (ctx) {
+    var item=conversationItem(ctx,askStage(ctx));
+    if(!item)return;
+    S.dismissedAskItem=item.href;
+    rerenderNow();
+    focusLater('#s-ask-input');
+  };
   SA['shell-close-ask'] = function () { shell.openAsk(false); };
   SA['shell-ask-chip'] = function (ctx, el) { askSend(ctx, el.getAttribute('data-stage') || askStage(ctx), el.getAttribute('data-value')); };
   SA['shell-chat-attach'] = function (ctx, el) {
@@ -1774,17 +1785,23 @@
         openSearch();
         return;
       }
-      if (ev.defaultPrevented || inField(ev.target) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || (k !== 'Escape' && inField(ev.target))) return;
       if (k === '/' && !document.querySelector('dialog[open], .c-popover')) { ev.preventDefault(); openSearch(); return; }
       if (k === '?' && !(AIAE.tour && AIAE.tour.isOpen && AIAE.tour.isOpen()) && !document.querySelector('dialog[open]')) { ev.preventDefault(); openShortcuts(); return; }
       if (k === 'Escape') {
         if (document.querySelector('dialog[open], .c-popover, .c-coach')) return;
         var a = document.activeElement;
-        if (S.sbOverlay) { ev.preventDefault(); setSidebarOverlay(false); focusLater('[data-action="shell-toggle-sidebar"]'); return; }
+        if (S.sbOverlay) { ev.preventDefault(); setSidebarOverlay(false, true); return; }
+        if (a && a.closest('.s-tour__panel')) return;
         var root = document.querySelector('#app > .s-shell');
         var inAsk = a && a.closest && a.closest('.s-drawer');
         var inEx = a && a.closest && a.closest('.s-explorer');
-        if (S.ask && (inAsk || (root && root.getAttribute('data-drawer') === 'overlay'))) { ev.preventDefault(); shell.openAsk(false); return; }
+        if (S.ask && (inAsk || (root && root.getAttribute('data-drawer') === 'overlay'))) {
+          ev.preventDefault();
+          if (S.taskConversation && a?.closest('.s-task-review__conversation')) SA['shell-task-details']();
+          else shell.openAsk(false);
+          return;
+        }
         if (S.explorer && (inEx || (root && root.getAttribute('data-explorer') === 'overlay'))) { ev.preventDefault(); shell.openExplorer(false); }
       }
     });
@@ -1794,9 +1811,12 @@
       if (!t || !t.closest || t.closest('#overlays, dialog, .c-popover, .c-coach, .s-tour, .c-toast-stack')) return;
       var root = document.querySelector('#app > .s-shell');
       if (!root) return;
-      if (S.sbOverlay && !t.closest('.s-sidebar, [data-action="shell-toggle-sidebar"]')) setSidebarOverlay(false);
-      if (S.ask && root.getAttribute('data-drawer') === 'overlay' && !t.closest('.s-drawer, [data-action="shell-toggle-ask"]')) shell.openAsk(false);
-      if (S.explorer && root.getAttribute('data-explorer') === 'overlay' && !t.closest('.s-explorer, [data-action="shell-toggle-explorer"]')) shell.openExplorer(false);
+      if (S.sbOverlay && !t.closest('.s-sidebar, .s-nav-backdrop, [data-action="shell-toggle-sidebar"]')) setSidebarOverlay(false);
+      if (S.ask && root.getAttribute('data-drawer') === 'overlay' && !t.closest('.s-drawer, [data-action="shell-toggle-ask"]')) shell.openAsk(false, { restoreFocus: false });
+      if (S.explorer && root.getAttribute('data-explorer') === 'overlay' && !t.closest('.s-explorer, [data-action="shell-toggle-explorer"]')) shell.openExplorer(false, false);
+    });
+    document.addEventListener('focusin', function (ev) {
+      if (S.sbOverlay && !ev.target.closest('.s-sidebar, .s-nav-backdrop, [data-action="shell-toggle-sidebar"]')) setSidebarOverlay(false);
     });
     var onBp = function () {
       if (!S.mounted || S.kind !== 'full') return;

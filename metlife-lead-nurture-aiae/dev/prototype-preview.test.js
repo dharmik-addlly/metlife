@@ -11,34 +11,47 @@ test('prototype review embeds the application without resuming a saved workspace
       AIAE.store.persist();
       return {seeded:true};
     }
+    const application = '[data-tour="prototype-app"], .jp-product';
     function inspect(win) {
-      return {page:win.AIAE.ctx().pageKey, app:!!win.document.querySelector('[data-tour="prototype-app"]'),
-        tour:!!win.document.querySelector('.s-tour'), version:win.AIAE.ctx().params.v};
+      return {page:win.AIAE.ctx().pageKey, app:!!win.document.querySelector(application),
+        tour:!!win.document.querySelector('.s-tour__panel')?.checkVisibility(), version:win.AIAE.ctx().params.v};
     }
     if (AIAE.ctx().pageKey === 'prototype') return inspect(window);
     const handover = AIAE.ctx().pageKey === 'test';
     const frame = document.querySelector('.wf-prototype-frame');
     const before = JSON.stringify(AIAE.ctx().session.tour);
+    if (frame) for (let i=0;i<50&&!frame.contentDocument?.querySelector(application);i++) await delay(100);
     const inline = frame && inspect(frame.contentWindow);
     const control = handover ? '[data-action="delivery-artifact-preview"][data-kind="prototype"]' : '[data-action="wf-prototype-expand"]';
     document.querySelector(control).click();
     let expanded;
     for (let i=0;i<50;i++) {
       expanded = document.querySelector('dialog iframe');
-      if (expanded?.contentWindow?.AIAE?.ctx().sys && expanded.contentDocument.querySelector('[data-tour="prototype-app"]')) break;
+      if (expanded?.contentWindow?.AIAE?.ctx().sys && expanded.contentDocument.querySelector(application)) break;
       await delay(100);
     }
     const popup = inspect(expanded.contentWindow);
-    const w = expanded.contentWindow, picker = w.document.querySelector('[data-action="jp-pick"], #p-proto-screen-sel');
-    const screen = AIAE.ctx().sys.market === 'JP' ? 'campaigns' : 'campaign-dashboard';
-    const hasScreen = Array.from(picker.options).some(option => option.value === screen);
-    picker.value = screen;
-    picker.dispatchEvent(new w.Event('change',{bubbles:true}));
+    const w = expanded.contentWindow;
+    const standalone = !handover && new URL(w.location.href).pathname.endsWith('/metlife-lead-management-prototype/index.html');
+    let hasScreen = false;
+    let screen;
+    if (standalone) {
+      const signUp = w.document.querySelector('[data-screen="signup"]');
+      screen = 'signup';
+      hasScreen = !!signUp;
+      if (signUp) signUp.click();
+    } else {
+      const picker = w.document.querySelector('[data-action="jp-pick"], #p-proto-screen-sel');
+      screen = picker.id === 'p-proto-screen-sel' ? 'campaign-dashboard' : 'campaigns';
+      hasScreen = Array.from(picker.options).some(option => option.value === screen);
+      picker.value = screen;
+      picker.dispatchEvent(new w.Event('change',{bubbles:true}));
+    }
     await delay(150);
     const link = handover ? expanded.closest('dialog').querySelector('a[target="_blank"]') : frame.closest('section').querySelector('a[target="_blank"]');
     const sameLink = link.href === expanded.src && (!frame || frame.src === expanded.src);
     const reviewVersion = frame ? frame.closest('section').querySelector('h2').textContent.match(/v([0-9]+)/)[1] : popup.version;
-    return {inline,popup,reviewVersion,sameLink,changedScreen:hasScreen && (w.AIAE.ctx().params.jpScreen || w.AIAE.ctx().params.screen) === screen,
+    return {inline,popup,reviewVersion,sameLink,standalonePreview:!frame||standalone&&!!frame.contentDocument.querySelector('.jp-auth'),changedScreen:hasScreen && (w.AIAE.ctx().params.jpScreen || w.AIAE.ctx().params.screen) === screen,
       stillApplication:inspect(w).page === 'prototype', parentUnchanged:before===JSON.stringify(AIAE.ctx().session.tour)};
   })()`;
   const pages = ['systems.html?u=1'];
@@ -51,9 +64,9 @@ test('prototype review embeds the application without resuming a saved workspace
     pages.push('test.html?sys='+sys+'&view=handover&at=test.evidence&delivery=handover&track=technical&tourId=T56H&demo=1&preview=1&freeze=1');
     pages.push('prototype.html?sys='+sys+'&v=2&embed=1&at=design.done&track=qa&preview=1&freeze=1');
   }
-  const run = spawnSync(process.execPath, ['dev/smoke.js','--fresh','--port','9821','--wait','1000','--eval',expression,...pages],
+  const run = spawnSync(process.execPath, ['dev/smoke.js','--fresh','--port','14845','--wait','1000','--eval',expression,...pages],
     {cwd:path.resolve(__dirname,'..'),encoding:'utf8',maxBuffer:12*1024*1024,timeout:120000});
-  assert.equal(run.status,0,run.stdout+run.stderr);
+  assert.equal(run.status,0,run.error?.message+'\n'+run.stdout+run.stderr);
   for (const report of JSON.parse(run.stdout).slice(1)) {
     const r=report.eval;
     assert.ok(r,JSON.stringify(report));
@@ -62,7 +75,7 @@ test('prototype review embeds the application without resuming a saved workspace
     for (const app of [r.inline,r.popup].filter(Boolean).concat(r.popup ? [] : [r])) {
       assert.deepEqual(app,{page:'prototype',app:true,tour:false,version},report.page);
     }
-    if (r.popup) for (const key of ['sameLink','changedScreen','stillApplication','parentUnchanged']) assert.equal(r[key],true,key+': '+JSON.stringify(report));
+    if (r.popup) for (const key of ['sameLink','standalonePreview','changedScreen','stillApplication','parentUnchanged']) assert.equal(r[key],true,key+': '+JSON.stringify(report));
   }
 });
 

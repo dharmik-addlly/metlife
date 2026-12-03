@@ -105,6 +105,7 @@
   tour.allows = function (page, p, c) {
     c = c || ctx(); p = p || {};
     if (tour.audience(c) === 'full' || page === 'index' || page === 'systems' || page === 'improvements' || page === 'prototype') return true;
+    if (page === 'context' && p.view === 'analysis') return true;
     return audienceSteps(c).some(function (s) { return screenMatches(s, page, p); });
   };
   tour.allowsHref = function (href, c) {
@@ -330,7 +331,17 @@
   };
   tour.isOpen = function () { var t = tstate(); return !!t.open; };
   tour.open = function () { var t = tstate(); if (!t.active) { tour.choose(); return; } t.open = true; save(); render(); if (step() && step().openAction) applyStepDrawers(ctx()); locate(true); showHandoff(); focusPanel(); };
-  tour.close = function () { stopHandoff(); var t = tstate(); t.open = false; T.choosing = false; save(); render(); placeSpot(); var pill = T.root && T.root.querySelector('.s-tour__pill'); if (pill) pill.focus(); };
+  tour.close = function () {
+    stopHandoff();
+    tstate().open = false;
+    T.choosing = false;
+    save();
+    render();
+    placeSpot();
+    var launchers = document.querySelectorAll('.s-tour-mobile, .s-tour__pill');
+    var visible = Array.from(launchers).find(function (button) { return button.getClientRects().length > 0; });
+    if (visible) visible.focus({ preventScroll: true });
+  };
   tour.toggle = function () { if (tour.isOpen()) tour.close(); else tour.open(); };
   function focusPanel() { setTimeout(function () { var el = T.root && T.root.querySelector('#s-tour-title'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } } }, 30); }
   function resetDemo() { tour.restart(); }
@@ -369,6 +380,7 @@
   }
   function dock(r) {
     if (!T.root) return;
+    if (T.root.dataset.dock === 'free') return;
     var panel = T.root.querySelector('.s-tour__panel');
     var cur = T.root.getAttribute('data-dock') || 'br';
     if (panel && T.root.getAttribute('data-mini') !== '1') T.fullH = panel.offsetHeight;
@@ -408,6 +420,83 @@
     T.spot.hidden = false;
   }
   function schedulePlace() { if (!T.raf) T.raf = (window.requestAnimationFrame || setTimeout)(placeSpot); }
+  function positionLauncher() {
+    var point = T.launcherPosition;
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+    var root = T.root, pill = root.querySelector('.s-tour__pill');
+    if (!pill) return;
+    root.dataset.dock = 'free';
+    var width = document.documentElement.clientWidth, height = window.innerHeight;
+    var x = Math.max(0, Math.min(point.x, width - pill.offsetWidth));
+    var y = Math.max(0, Math.min(point.y, height - pill.offsetHeight));
+    root.style.left = x + 'px';
+    root.style.top = y + 'px';
+    var panel = root.querySelector('.s-tour__panel');
+    if (!panel) return;
+    var below = height - y - pill.offsetHeight, opensAbove = y > below;
+    panel.style.left = Math.min(0, width - x - panel.offsetWidth) + 'px';
+    panel.style.top = opensAbove ? 'auto' : 'calc(100% + 6px)';
+    panel.style.bottom = opensAbove ? 'calc(100% + 6px)' : 'auto';
+    panel.style.maxHeight = 'min(60vh, ' + Math.max(0, (opensAbove ? y : below) - 6) + 'px)';
+  }
+  function bindLauncherDrag() {
+    var selector = '.s-tour__pill, .s-tour-mobile', drag, suppressClick = false;
+    var storageKey = 'aiae.tour.launcherPosition';
+    try { T.launcherPosition = JSON.parse(sessionStorage.getItem(storageKey)); } catch (_) { /* in-memory placement */ }
+    function savePosition() {
+      var rect = T.root.getBoundingClientRect();
+      T.launcherPosition = {x:rect.left, y:rect.top};
+      try { sessionStorage.setItem(storageKey, JSON.stringify(T.launcherPosition)); } catch (_) { /* in-memory placement */ }
+    }
+    document.addEventListener('pointerdown', function (ev) {
+      suppressClick = false;
+      var button = ev.target.closest(selector);
+      if (!button || !ev.isPrimary || ev.button !== 0) return;
+      var rect = button.getBoundingClientRect();
+      drag = {button:button, id:ev.pointerId, startX:ev.clientX, startY:ev.clientY, dx:ev.clientX-rect.left, dy:ev.clientY-rect.top};
+    });
+    document.addEventListener('pointermove', function (ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      if (!ev.buttons) { drag = null; return; }
+      if (!drag.moved) {
+        if (Math.hypot(ev.clientX-drag.startX, ev.clientY-drag.startY) < 5) return;
+        drag.button.setPointerCapture(ev.pointerId);
+        drag.moved = true;
+      }
+      T.launcherPosition = {x:ev.clientX-drag.dx, y:ev.clientY-drag.dy};
+      positionLauncher();
+    });
+    function finish(ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      if (drag.moved) {
+        suppressClick = ev.type === 'pointerup';
+        savePosition();
+      }
+      drag = null;
+    }
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', finish);
+    document.addEventListener('click', function (ev) {
+      if (suppressClick && ev.detail) {
+        suppressClick = false;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }
+    }, true);
+    document.addEventListener('keydown', function (ev) {
+      if (!ev.altKey || !ev.target.closest || !ev.target.closest(selector)) return;
+      var offsets = {ArrowUp:[0,-16], ArrowDown:[0,16], ArrowLeft:[-16,0], ArrowRight:[16,0]};
+      var delta = offsets[ev.key];
+      if (!delta) return;
+      ev.preventDefault();
+      var rect = ev.target.getBoundingClientRect();
+      T.launcherPosition = {x:rect.left+delta[0], y:rect.top+delta[1]};
+      positionLauncher();
+      T.root.querySelector('.s-tour__pill').focus({preventScroll:true});
+      savePosition();
+    });
+    window.addEventListener('resize', positionLauncher);
+  }
   function stopObserver() { if (T.observer) { T.observer.disconnect(); T.observer = null; } clearTimeout(T.timer); }
   function scrollToTarget(el) {
     // Wait for page mounts before calling this, then reveal the target immediately.
@@ -535,12 +624,12 @@
     Array.prototype.forEach.call(document.querySelectorAll('.s-tour-mobile'), function (button) {
       button.setAttribute('aria-expanded', t.open ? 'true' : 'false');
       button.setAttribute('aria-label', t.open ? 'Close demo tour' : 'Open demo tour');
-      button.setAttribute('title', t.open ? 'Close demo tour' : 'Demo tour');
+      button.setAttribute('title', 'Tap to ' + (t.open ? 'close' : 'open') + ' the demo tour. Drag to move.');
     });
     if (!T.root.getAttribute('data-dock')) T.root.setAttribute('data-dock', 'br');
     var miniNow = t.size === 'mini' || (t.size !== 'full' && !!T.autoMini);
     var pillStep = s ? (pos >= 0 ? (pos + 1) + ' / ' + list.length : 'Step ' + (t.index + 1)) : '';
-    var pill = h`<button type="button" class="s-tour__pill" data-action="tour-toggle" aria-expanded="${t.open ? 'true' : 'false'}" aria-controls="s-tour-panel" title="${t.open ? 'Hide the demo tour panel' : 'Show the demo tour'} (Alt+Shift+T)">${icon('play', { size: 16 })}<span>${s ? trackDef.label : 'Demo Tour'}</span>${pillStep ? h`<span class="s-tour__pillstep">${pillStep}</span>` : ''}</button>`;
+    var pill = h`<button type="button" class="s-tour__pill" data-action="tour-toggle" aria-expanded="${t.open ? 'true' : 'false'}" aria-controls="s-tour-panel" title="Click to ${t.open ? 'hide' : 'open'} the demo tour. Drag or use Alt + arrow keys to move.">${icon('play', { size: 16 })}<span>${s ? trackDef.label : 'Demo Tour'}</span>${pillStep ? h`<span class="s-tour__pillstep">${pillStep}</span>` : ''}</button>`;
     var panel = h`<div id="s-tour-panel" hidden></div>`;
     if (t.open && !(s && s.handoff)) {
       var chs = chapters();
@@ -595,6 +684,7 @@
     }
     T.root.dataset.readable = s ? '1' : '0';
     T.root.innerHTML = String(h`${panel}${pill}`);
+    positionLauncher();
     applyMini();
     if (hadFocus) {
       var back = T.root.querySelector('[data-action="' + hadFocus + '"]') || T.root.querySelector('#' + hadFocus);
@@ -737,6 +827,7 @@
     T.spot.setAttribute('aria-hidden', 'true');
     document.body.appendChild(T.spot);
     document.body.appendChild(T.root);
+    bindLauncherDrag();
     render();
     if (chooseOnOpen) tour.choose();
     if (arrived) applyStepDrawers(ctx());

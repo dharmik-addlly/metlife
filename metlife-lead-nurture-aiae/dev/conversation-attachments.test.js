@@ -35,7 +35,7 @@ test('every lifecycle stage opens the same conversation drawer with one multi-fi
     const input = drawer?.querySelector('input[data-shell-chat-files]');
     return {
       page:AIAE.ctx().pageKey,
-      stage:drawer?.querySelector('.s-ask__sub')?.textContent.trim(),
+      stageSubtitle:!!drawer?.querySelector('.s-ask__head .s-ask__sub'),
       drawer:!!drawer,
       multiple:!!input?.multiple,
       paperclip:!!drawer?.querySelector('[data-action="shell-chat-attach"]'),
@@ -48,7 +48,7 @@ test('every lifecycle stage opens the same conversation drawer with one multi-fi
     assert.equal(result.multiple, true, pages[index]);
     assert.equal(result.paperclip, true, pages[index]);
     assert.equal(result.composers, 1, pages[index]);
-    assert.ok(result.stage, pages[index]);
+    assert.equal(result.stageSubtitle,false,pages[index]);
   });
 });
 

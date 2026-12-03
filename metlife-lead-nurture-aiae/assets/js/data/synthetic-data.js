@@ -114,7 +114,13 @@
     return {ok:true,tables:tables};
   }
   function generate(sys,config){var s=schema(sys);if(!s||!s.tables.length)return {ok:false,reason:'Prepare and approve the current ER model first.'};config=config||defaults(sys);var result=buildTables(s,config);return result.ok?publish(sys,result.tables,config,'generated'):result;}
-  function preview(sys){if(!A.preview)return null;var s=schema(sys);if(!s)return null;var config=defaults(sys),result=buildTables(s,config);return result.ok?{id:'sample',origin:'generated',config:config,tables:result.tables}:null;}
+  function sampleDataset(sys){
+    var s=schema(sys);
+    if(!s||!s.tables.length)return null;
+    var config=defaults(sys),result=buildTables(s,config);
+    return result.ok?{id:'sample',origin:'generated',config:config,tables:result.tables}:null;
+  }
+  function preview(sys){return A.preview?sampleDataset(sys):null;}
   function importRows(sys, payload, tableId, config) {
     var s = schema(sys); if (!s) return { ok: false, reason: 'Prepare the current ER model first.' };
     var old = current(sys), tables = old && old.basis===basis(sys) ? U.clone(old.tables) : Object.create(null), supplied = Array.isArray(payload) ? { [tableId]: payload } : payload && payload.tables || payload;
@@ -182,5 +188,5 @@
     });
     return {tables:tables};
   }
-  A.syntheticData = { preview:preview, signature:signature, schema: schema, defaults: defaults, current: current, ready: ready, basis: basis, generate: generate, importRows: importRows, validate: validate, validateRows: validateRows, currentApproval: currentApproval, approve: approve, parseCSV: csv, parseUpload:parseUpload, reviewers: reviewers };
+  A.syntheticData = { preview:preview, sampleDataset:sampleDataset, signature:signature, schema: schema, defaults: defaults, current: current, ready: ready, basis: basis, generate: generate, importRows: importRows, validate: validate, validateRows: validateRows, currentApproval: currentApproval, approve: approve, parseCSV: csv, parseUpload:parseUpload, reviewers: reviewers };
 })();

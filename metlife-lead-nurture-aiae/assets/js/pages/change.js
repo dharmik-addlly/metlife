@@ -51,7 +51,7 @@
     return h`<div class="p-change-stack">${progressStrip(ctx, c)}${body}</div>`;
   }
   function none(ctx) {
-    return ui().emptyState({ illustration: 'inbox', boxed: true, title: 'No change in progress', body: 'Changes start from an AIAE suggestion in monitoring. The running version keeps going while the next one is built and tested.', actions: [{ label: 'Open monitoring', variant: 'primary', href: ctx.nav.href('operations', { sys: ctx.sys.id, view: 'overview' }) }] });
+    return ui().emptyState({ illustration: 'inbox', boxed: true, title: 'No change in progress', body: 'Review recommendations from your lead management logs or return to the system overview.', actions: [{ label: 'Review recommendations', variant: 'primary', href: ctx.nav.href('improvements', { sys: ctx.sys.id }) }, { label: 'System overview', variant: 'secondary', href: ctx.nav.systemHref(ctx.sys.id) }] });
   }
   function guard(ctx, fn) {
     if (ctx.sim === 'loading') return h`<div class="p-change-stack">${ui().skeleton({ kind: 'text' })}${ui().skeleton({ kind: 'card', count: 2 })}</div>`;
@@ -115,7 +115,7 @@
     var act;
     if (ok) act = ui().button({ label: 'Continue to build and test', variant: 'primary', iconRight: 'arrow-right', action: 'chg-view', data: { view: 'build-test' } });
     else if (pending) act = ui().button({ label: 'Waiting for ' + names, variant: 'primary', loading: true });
-    else if (can) act = ui().button({ label: 'Approve scope', variant: 'primary', icon: 'user-check', action: 'chg-approve-scope', disabled: !all, disabledReason: 'Answer the ' + d.questions.length + ' questions first.' });
+    else if (can) act = ui().button({ label: 'Approve scope', variant: 'approve', icon: 'user-check', action: 'chg-approve-scope', disabled: !all, disabledReason: 'Answer the ' + d.questions.length + ' questions first.' });
     else act = ui().button({ label: 'Send for approval to ' + names, variant: 'primary', icon: 'send', action: 'chg-send-scope', disabled: !all, disabledReason: 'Answer the ' + d.questions.length + ' questions first.' });
     var asked = CK().answeredCount(d, c), open = AIAE.shell && AIAE.shell.isAskOpen();
     var summary = f(ctx, c, d.summary).split(/\n\s*\n/)[0];
@@ -153,7 +153,7 @@
       var designAction = review(c, 'design') === 'awaiting'
         ? ui().button({ label: 'Waiting for ' + CK().names(designIds), variant: 'primary', disabled: true })
         : assigned(ctx, 'designReviewers')
-          ? ui().button({ label: 'Approve design & plan', variant: 'primary', icon: 'user-check', action: 'chg-approve-design' })
+          ? ui().button({ label: 'Approve design & plan', variant: 'approve', icon: 'user-check', action: 'chg-approve-design' })
           : ui().button({ label: 'Send to ' + CK().names(designIds), variant: 'primary', icon: 'send', action: 'chg-send-design' });
       return h`${frame(ctx, h`<section class="p-change-card" data-tour="change-design"><div class="p-change-card__head"><h2>Design & plan review</h2>${ui().statusChip(review(c, 'design') === 'awaiting' ? 'awaiting' : 'ready')}</div><p>The affected architecture, data flow, scenarios and implementation plan are ready for the named reviewers. Approved Version ${c.baseVersion} evidence remains linked and is not repeated.</p>${ui().dl([{ label: 'Affected requirement', value: d.diff.reqId + ' · ' + d.diff.reqTitle }, { label: 'Affected flow', value: d.flow.join(', ') }, { label: 'Evidence', value: 'Change scope · Version ' + c.workingVersion }, { label: 'Reviewers', value: CK().names(designIds) }])}</section>`)}${decisionBar(review(c, 'design') === 'awaiting' ? 'awaiting' : 'ready', 'architecture', 'Design & plan approval required', 'Build starts only after a named reviewer records the decision.', designAction)}`;
     }

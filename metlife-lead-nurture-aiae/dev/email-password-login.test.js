@@ -14,6 +14,7 @@ function smoke(expression, pages, port) {
 
 test('email/password login validates credentials, selects identities and signs out without saving passwords', () => {
   const reports = smoke(`(async () => {
+    AIAE.store.commit('Prepare sign-in check', state => { state.session.signedIn = false; state.session.signedOut = false; });
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const routes = [];
     AIAE.nav.go = (page, params) => routes.push({page, params});
@@ -53,23 +54,33 @@ test('email/password login validates credentials, selects identities and signs o
     submit('ishaan.verma@example.com', 'Demo123!');
     await wait(1400);
     const admin = {...AIAE.store.get().session};
+    const destination = new URL(AIAE.nav.href('admin', {ws: admin.workspaceId}), location.href);
+    const leavesPreview = !AIAE.preview && !destination.searchParams.has('preview') && !destination.searchParams.has('tour');
+    const savedAdmin = JSON.parse(localStorage.getItem(AIAE.store.key)).session.userId;
     const passwordsStored = /Demo123!|wrong-password/.test(JSON.stringify(AIAE.store.get()) + JSON.stringify(localStorage) + window.name);
     return {initial, emptyBlocked, malformedBlocked, wrongBlocked, unknownBlocked,
       errorVisible, errorText, passwordCleared, busy, standard: {signedIn: standard.signedIn, userId: standard.userId},
-      signedOut, admin: {signedIn: admin.signedIn, userId: admin.userId}, routes, passwordsStored};
-  })()`, ['index.html?coach=0'], 9571);
-  const result = reports[0].eval;
-  assert.deepEqual(result.initial, {email: 'email', password: 'password', required: true,
-    autocomplete: ['username', 'current-password'], sso: false, bypass: false});
-  for (const key of ['emptyBlocked', 'malformedBlocked', 'wrongBlocked', 'unknownBlocked', 'errorVisible', 'passwordCleared', 'busy', 'signedOut']) {
-    assert.equal(result[key], true, key);
+      signedOut, admin: {signedIn: admin.signedIn, userId: admin.userId}, routes, passwordsStored, leavesPreview, savedAdmin};
+  })()`, ['index.html?coach=0',
+    'index.html?view=sign-in&firstrun=1&tsys=jp-newsletter&tour=0&coach=0',
+    'index.html?view=sign-in&tour=0&preview=1&freeze=1&coach=0'], 9571);
+  for (const report of reports) {
+    assert.deepEqual(report.errors, []);
+    const result = report.eval;
+    assert.deepEqual(result.initial, {email: 'email', password: 'password', required: true,
+      autocomplete: ['username', 'current-password'], sso: false, bypass: false});
+    for (const key of ['emptyBlocked', 'malformedBlocked', 'wrongBlocked', 'unknownBlocked', 'errorVisible', 'passwordCleared', 'busy', 'signedOut']) {
+      assert.equal(result[key], true, key);
+    }
+    assert.match(result.errorText, /Invalid email or password/);
+    assert.deepEqual(result.standard, {signedIn: true, userId: 'u-aiko'});
+    assert.deepEqual(result.admin, {signedIn: true, userId: 'p-admin'});
+    assert.deepEqual(result.routes.map(route => route.page), ['systems', 'admin']);
+    assert.ok(result.routes.every(route => route.params.ws === 'ws-jp-digital-sales'));
+    assert.equal(result.passwordsStored, false);
+    assert.equal(result.leavesPreview, true);
+    assert.equal(result.savedAdmin, 'p-admin');
   }
-  assert.match(result.errorText, /Invalid email or password/);
-  assert.deepEqual(result.standard, {signedIn: true, userId: 'u-aiko'});
-  assert.deepEqual(result.admin, {signedIn: true, userId: 'p-admin'});
-  assert.deepEqual(result.routes.map(route => route.page), ['systems', 'admin']);
-  assert.ok(result.routes.every(route => route.params.ws === 'ws-jp-digital-sales'));
-  assert.equal(result.passwordsStored, false);
 });
 
 test('login states and tour resolve their controls to the email/password form', () => {

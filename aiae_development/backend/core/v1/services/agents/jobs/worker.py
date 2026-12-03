@@ -101,10 +101,11 @@ class AgentRunWorker(AgentRunWorkerState):
         except AgentRunCancellationRequested:
             await self._cancel(run.id)
         except BaseException as error:
-            logger.exception(
-                "Agent run failed: run_id=%s correlation_id=%s",
+            logger.error(
+                "Agent run failed: run_id=%s correlation_id=%s error_type=%s",
                 run.id,
                 run.correlation_id,
+                type(error).__name__,
             )
             await self._fail(run.id, error)
         return True

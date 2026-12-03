@@ -45,13 +45,13 @@
     var accepted = Object.keys(g.signoffs || {}).map(function (r) { return person(g.signoffs[r].by); });
     var cases = AIAE.uatLib ? AIAE.uatLib.caseList(sys).length : 0;
     return R.card({
-      title: 'What MetLife received', icon: 'package', tour: 'enterprise-package',
+      title: 'Handover reference', icon: 'package', tour: 'enterprise-package',
       body: h`${R.dl([
         { label: 'Image digest', value: h`<code>${D().digest(sys)}</code>` },
-        { label: 'Code', value: U.plural(prs.length, 'pull request') + ', each merged into development after its checks passed' },
+        { label: 'Code', value: U.plural(prs.length, 'sample pull request') },
         { label: 'Evidence', value: h`<a href="${ctx.nav.href('test', { sys: sys.id, view: 'evidence' })}">Final evidence report · Version ${(sys.revision && sys.revision.working) || 1}</a>` },
         { label: 'UAT sheet', value: U.plural(cases, 'generated UAT case') + ', ready for the testers' },
-        { label: 'Handover', value: accepted.length ? 'Accepted by ' + accepted.join(' and ') : 'Accepted' }
+        { label: 'Handover', value: accepted.length ? 'Accepted by ' + accepted.join(' and ') : g.status === 'approved' ? 'Approved' : 'Awaiting approval' }
       ])}
       <details class="p-enterprise-prs"><summary>${U.plural(prs.length, 'pull request')} and their checks</summary>
         <ul>${prs.map(function (p) { return h`<li><code title="${p.url}">${p.pr}</code><span>${p.task} · ${p.title}</span></li>`; })}</ul>
@@ -101,12 +101,13 @@
   }
 
   function renderExternal(ctx) {
-    var R = ui();
+    var R = ui(), simulated = simState(ctx);
+    if (simulated) return simulated;
     return h`<div class="p-enterprise-stack">
-      ${R.banner({ tone: 'info', title: 'MetLife owns validation after handover', body: 'AIAE has handed over the candidate, draft cases and evidence. MetLife controls its PR checks, CI, SIT, QA and UAT environments. AIAE cannot access or approve those environments.', actions: [{ label: 'View results return', variant: 'secondary', href: ctx.nav.stageHref(ctx.sys, 'uat') }] })}
+      ${R.banner({ tone: 'info', title: 'MetLife owns validation after handover', body: 'MetLife runs PR checks, CI, SIT, QA and UAT in its own environments. Use the results return to record a correction against a failed case.', actions: [{ label: 'View results return', variant: 'secondary', href: ctx.nav.stageHref(ctx.sys, 'uat') }] })}
       ${packageCard(ctx)}
       <div class="p-enterprise-flows">${FLOWS.map(function (flow) {
-        return R.card({ title: flow.title, icon: 'workflow', tour: flow.tour, body: h`<ol class="p-enterprise-steps">${flow.steps.map(function (label) { return h`<li class="p-enterprise-step" data-tone="${stepTone(label)}">${label}</li>`; })}</ol><p class="p-enterprise-note">${flow.note}</p><p class="p-enterprise-note">Performed and approved by MetLife outside AIAE.</p>` });
+        return R.card({ title: flow.title, icon: 'workflow', tour: flow.tour, body: h`<ol class="p-enterprise-steps">${flow.steps.map(function (label) { return h`<li class="p-enterprise-step" data-tone="${stepTone(label)}">${label}</li>`; })}</ol><p class="p-enterprise-note">${flow.note}</p>` });
       })}</div>
     </div>`;
   }

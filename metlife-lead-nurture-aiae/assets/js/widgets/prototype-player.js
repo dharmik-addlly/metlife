@@ -29,7 +29,9 @@
   function advisorTop(P, o, active) {
     var items = [['lead-queue', 'Lead queue'], ['nurture-timeline', 'Lead Management timeline'], ['campaign-dashboard', 'Dashboard']];
     return h`<header class="pp-top pp-top--advisor"><span class="pp-logo" aria-hidden="true"><svg viewBox="0 0 34 36"><path fill="#0090DA" d="M3 2c10 0 17 12 17 23v9H3z"/><path fill="#A4CE4E" d="M31 2c-10 0-17 12-17 23v9h17z"/></svg></span><span class="pp-top__name">${o.market === 'IN' ? 'Sales workspace' : 'Advisor workspace'}</span>
-      <nav class="pp-tabs" aria-label="App sections">${items.map(function (it) { return h`<button type="button" class="${'pp-tab' + (it[0] === active ? ' is-active' : '')}" data-action="pp-go" data-screen="${it[0]}">${it[1]}</button>`; })}</nav>
+      ${AIAE.ui.tabs({className: 'pp-tabs', label: 'App sections', active: active, action: 'pp-go', items: items.map(function (it) {
+        return {key: it[0], label: it[1], data: {screen: it[0]}};
+      })})}
       <span class="pp-user">${o.market === 'IN' ? 'Sales · Mumbai' : 'Advisor · Tokyo'}</span></header>`;
   }
   function choice(name, label, opts) {
@@ -57,12 +59,13 @@
       var c = P.copy[o.lang] || P.copy.en;
       var consent = has(o, 'shortConsent') ? c.consentShort : (has(o, 'clearConsent') ? c.consentV2 : c.consentV1);
       return h`${brand(P, o)}<div class="pp-page pp-page--narrow">${marker(o, 'signup')}
-        <form class="pp-card" data-form="pp-signup" novalidate>
+        <form class="pp-card" data-form="pp-signup">
           <h1 class="pp-h1">${c.signupTitle}</h1><p class="pp-lead">${c.signupLead}</p>
-          <div class="pp-grid2"><label class="pp-field"><span class="pp-label">${c.name} <em>${c.required}</em></span><input class="pp-input" name="name" value="${o.market === 'IN' ? 'Riya Kapoor' : '佐藤 結衣'}" autocomplete="off"></label>
-          <label class="pp-field"><span class="pp-label">${c.email} <em>${c.required}</em></span><input class="pp-input" name="email" type="email" value="${o.market === 'IN' ? 'riya.k@example.in' : 'yui.sato@example.jp'}" autocomplete="off"></label></div>
+          <div class="pp-grid2"><label class="pp-field"><span class="pp-label">${c.name} <em>${c.required}</em></span><input class="pp-input" name="name" required value="${o.market === 'IN' ? 'Riya Kapoor' : '佐藤 結衣'}" autocomplete="off"></label>
+          <label class="pp-field"><span class="pp-label">${c.email} <em>${c.required}</em></span><input class="pp-input" name="email" type="email" required value="${o.market === 'IN' ? 'riya.k@example.in' : 'yui.sato@example.jp'}" autocomplete="off"></label></div>
           ${choice('q3', c.q3, c.q3opts)}${has(o, 'shortConsent') ? '' : choice('q4', c.q4, c.q4opts)}${choice('q5', c.q5, c.q5opts)}
-          <label class="${'pp-consent' + (has(o, 'clearConsent') || has(o, 'shortConsent') ? ' is-clear' : '')}"><input type="checkbox" name="consent" value="1"><span>${consent}</span></label>
+          <label class="${'pp-consent' + (has(o, 'clearConsent') || has(o, 'shortConsent') ? ' is-clear' : '')}"><input type="checkbox" name="consent" value="1" required><span>${consent}</span></label>
+          <p class="c-field-error" id="pp-signup-error" role="alert"></p>
           <button type="submit" class="pp-btn pp-btn--primary pp-btn--block">${c.submit}</button>
           <p class="pp-fine">${icon('lock', { size: 12 })}<span>${c.quiet}</span></p>
         </form></div>`;
@@ -90,14 +93,13 @@
     'advisor-signin': function (P, o) {
       return h`<div class="pp-signin"><div class="pp-card pp-card--center pp-card--signin">${brand(P, { lang: 'en' }, null)}
         <h1 class="pp-h1">${o.market === 'IN' ? 'Sales workspace' : 'Advisor workspace'}</h1><p class="pp-lead">Sign in to see your leads.</p>
-        <form data-form="pp-signin"><label class="pp-field"><span class="pp-label">Email address</span><input class="pp-input" type="email" name="email" autocomplete="username" required placeholder="advisor@example.test"></label><label class="pp-field"><span class="pp-label">Password</span><input class="pp-input" type="password" name="password" autocomplete="current-password" required></label><button type="submit" class="pp-btn pp-btn--primary pp-btn--block">Sign in</button><details class="pp-fine"><summary>Demo credentials</summary><p>advisor@example.test · Demo123!</p></details></form></div></div>`;
+        <form data-form="pp-signin"><label class="pp-field"><span class="pp-label">Email address</span><input class="pp-input" type="email" name="email" autocomplete="username" required placeholder="advisor@example.test"></label><label class="pp-field"><span class="pp-label">Password</span><input class="pp-input" type="password" name="password" autocomplete="current-password" required></label><p class="c-field-error" id="pp-signin-error" role="alert"></p><button type="submit" class="pp-btn pp-btn--primary pp-btn--block">Sign in</button><details class="pp-fine"><summary>Demo credentials</summary><p>advisor@example.test · Demo123!</p></details></form></div></div>`;
     },
     'lead-queue': function (P, o) {
       var list = sortedLeads(P, o);
       var byScore = has(o, 'queueByScore');
       return h`${advisorTop(P, o, 'lead-queue')}<div class="pp-page">${marker(o, 'lead-queue')}
         <div class="pp-headrow"><div><h1 class="pp-h1">My leads</h1><p class="pp-lead">${byScore ? 'Sorted by priority score (rule-based), highest first.' : 'Sorted by sign-up date, newest first.'}</p></div><span class="pp-pill">${list.length} leads · sample data</span></div>
-        ${o.contactReminder ? h`<p class="pp-card" data-sample-revision>${o.contactReminder}</p>` : ''}
         <div class="pp-list" role="list">${list.map(function (l) {
           return h`<button type="button" class="pp-leadrow" role="listitem" data-action="pp-lead" data-lead="${l.id}">
             <span class="pp-avatar" aria-hidden="true">${l.name.charAt(0)}</span>

@@ -110,6 +110,32 @@
   cases['T-AUTH-04']=cases['auth-reset'];
   return cases;
  }
- function workerSource(domainCode,checksCode){return "'use strict';\nvar createDomain="+domainCode+";\nvar createChecks="+checksCode+";\nself.onmessage=async function(event){var input=event.data,cases=createChecks(createDomain(),input),keys=input.task==='FINAL'?input.selectedTasks.concat(['FINAL']):[input.task],results=[];for(var key of keys){if(!cases[key]||!cases[key].length){results.push({taskId:key,name:'No mapped checks',status:'failed'});continue;}for(var item of cases[key]||[]){var start=performance.now();try{await item.run();results.push({taskId:key,name:item.name,status:'passed',duration:performance.now()-start});}catch(error){results.push({taskId:key,name:item.name,status:'failed',message:error.message,duration:performance.now()-start});}}}self.postMessage({results:results});};";}
- A.deliveryRuntime={domain:domain,checks:checks,workerSource:workerSource};
+ async function runChecks(cases,keys,progress){
+   var checks=[];
+   for(var key of keys){
+     var group=cases[key];
+     if(!group||!group.length)group=[{name:'No mapped checks',run:function(){throw Error('No mapped checks');}}];
+     for(var item of group)checks.push({taskId:key,item:item});
+   }
+   var results=checks.map(function(check){return {taskId:check.taskId,name:check.item.name,status:'in-progress'};});
+   var batch=Math.max(1,Math.ceil(checks.length/12));
+   for(var i=0;i<checks.length;i++){
+     if(progress&&i%batch===0){
+       progress(results.slice());
+       await new Promise(function(resolve){setTimeout(resolve,350);});
+     }
+     var row=Object.assign({},results[i]),started=performance.now();
+     try{await checks[i].item.run();row.status='passed';}
+     catch(error){row.status='failed';row.message=error.message;}
+     row.duration=performance.now()-started;
+     results[i]=row;
+   }
+   return results;
+ }
+ function workerSource(domainCode,checksCode){
+   return "'use strict';\nvar createDomain="+domainCode+";\nvar createChecks="+checksCode+";\nvar runChecks="+runChecks.toString()+";\n"+
+     "self.onmessage=async function(event){var input=event.data,final=input.task==='FINAL',keys=final?input.selectedTasks.concat(['FINAL']):[input.task];"+
+     "var results=await runChecks(createChecks(createDomain(),input),keys,final?function(rows){self.postMessage({progress:rows});}:null);self.postMessage({results:results});};";
+ }
+ A.deliveryRuntime={domain:domain,checks:checks,runChecks:runChecks,workerSource:workerSource};
 })();

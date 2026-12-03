@@ -20,15 +20,21 @@
     if (/^[{\[]/.test(text.trim())) { try { JSON.parse(text); return text; } catch (e) { /* Display text, not JSON. */ } }
     // Keep route IDs, source filenames and stored record keys unchanged.
     if (!/\s/.test(text) && text === text.toLowerCase()) return text;
+    // Format market copy without changing the saved workspace or source identifiers.
+    text = text.replace(/\bJapan\s+(?:[·:]\s*)?(?=Digital Sales\b)|\bJapan\s+(?=(?:Lead Management|Brochure|Consultation)\b)/gi, '')
+      .replace(/(?<![\w/._-])Japan(?![\w/_-]|\.[a-z]{2,4}\b)/gi, function (word, at) {
+        if (text.trim().toLowerCase() === 'japan') return word;
+        return word === word.toUpperCase() ? 'LOCAL' : at === 0 ? 'Local' : 'local';
+      }).replace(/\bJapan-(approved|specific|only)\b/gi, 'local-$1');
     return text.replace(/(?<![a-z0-9_\/-])(?:lead[ \t-]+)?nurtur(?:ing|es|ed|e)(?![a-z0-9_\/-])/gi, function(word, offset) {
       var replacement = /es$/i.test(word) ? 'manages' : /ed$/i.test(word) ? 'managed' : /^nurture$/i.test(word) && /^\s+(?:them|leads|consented|senior|newsletter|customers)\b/i.test(text.slice(offset + word.length)) ? 'manage' : 'lead management';
       return word === word.toUpperCase() ? replacement.toUpperCase() : /^[A-Z]/.test(word) ? replacement.replace(/\b[a-z]/g,function(letter){return letter.toUpperCase();}) : replacement;
     });
   }
-  function esc(v) {
-    if (v === null || v === undefined) return '';
-    return brandText(v).replace(/[&<>"']/g, function (c) { return ESC[c]; });
+  function escapeLiteral(v) {
+    return v == null ? '' : String(v).replace(/[&<>"']/g, function (c) { return ESC[c]; });
   }
+  function esc(v) { return v == null ? '' : escapeLiteral(brandText(v)); }
   function interp(v) {
     if (v === null || v === undefined || v === false || v === true) return '';
     if (v instanceof SafeHTML) return v.__html;
@@ -72,7 +78,8 @@
   }
   var uidCounter = 0;
   AIAE.util = {
-    SafeHTML: SafeHTML, esc: esc, html: html, raw: raw,
+    SafeHTML: SafeHTML, esc: esc, escapeLiteral: escapeLiteral, html: html, raw: raw,
+    displayText: brandText,
     isSafe: function (x) { return x instanceof SafeHTML; },
     uid: function (prefix) { uidCounter += 1; return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + uidCounter.toString(36); },
     clone: function (o) { return o === undefined ? undefined : JSON.parse(JSON.stringify(o)); },
@@ -154,7 +161,7 @@
   /* ---------------------------------------------------------------- 4. stage & route registry */
   AIAE.stages = [
     { key: 'context', label: 'Context', page: 'context', gate: 'context', group: 'Discover',
-      views: [{ key: 'conversation', label: 'Clarification questions' }, { key: 'analysis', label: 'Understanding' }, { key: 'package', label: 'Context package' }] },
+      views: [{ key: 'conversation', label: 'Clarification questions' }, { key: 'analysis', label: 'Review' }] },
     { key: 'requirements', label: 'Requirements', page: 'requirements', gate: 'requirements', group: 'Discover',
       views: [{ key: 'review', label: 'Review & approve' }] },
     { key: 'data', label: 'Data Design', page: 'data', gate: 'data', group: 'Discover',
@@ -169,7 +176,7 @@
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
       views: [{ key: 'build', label: 'Tasks' }] },
     { key: 'test', label: 'Application Testing & Handover', page: 'test', gate: 'uatRelease', group: 'Build & test',
-      views: [{ key: 'final', label: 'Final testing' }, { key: 'evidence', label: 'Test evidence' }, { key: 'handover', label: 'Handover' }] },
+      views: [{ key: 'final', label: 'Application testing' }, { key: 'handover', label: 'Handover' }] },
     { key: 'golive', label: 'Handover', page: 'go-live', gate: 'golive', group: 'Release',
       views: [{ key: 'readiness', label: 'Handover' }] },
     { key: 'enterprise', label: 'MetLife delivery', page: 'enterprise', gate: 'enterprise', group: 'Release',
@@ -191,6 +198,7 @@
     workspace: { title: 'Workspace settings' },
     approvals: { title: 'Approvals' },
     admin: { title: 'Conversations' },
+    budget: { title: 'Time & budget removed' },
     boards: { title: 'Work tracking retired', views: [{ key: 'board', label: 'Retired' }, { key: 'work-items', label: 'Retired' }] },
     change: { title: 'Change', views: [{ key: 'scope', label: 'Scope' }, { key: 'build-test', label: 'Build and test' }, { key: 'user-check', label: 'User check' }, { key: 'release', label: 'Release' }] },
     prototype: { title: 'Prototype', shell: false },
@@ -274,7 +282,7 @@
     if (pageKey === 'new-system' && viewKey === 'people') return 'Reviewers and contacts';
     if (pageKey === 'new-system' && viewKey === 'repository') return 'Repository';
     if (pageKey === 'context' && viewKey === 'conversation') return 'Clarification questions';
-    if (pageKey === 'context' && viewKey === 'analysis') return 'Understanding';
+    if (pageKey === 'context' && viewKey === 'analysis') return 'Review';
     if (pageKey === 'context' && viewKey === 'package') return 'Context package';
     var st = AIAE.stageByPage(pageKey);
     var views = st ? st.views : ((AIAE.PAGES[pageKey] || {}).views || (AIAE.PAGES[pageKey] || {}).steps || []);
@@ -493,8 +501,17 @@
     if (snapshot.session && snapshot.session.wizard) records.push(snapshot.session.wizard);
     records.forEach(function (record) {
       if (record.market !== 'JP') return;
-      if (['Japan Newsletter Subscriber Lead Management with Consultation Handoff', 'Japan Newsletter Subscriber Nurture with Consultation Handoff', 'Japan Newsletter Subscriber Lead Management'].indexOf(record.name) !== -1) record.name = 'Japan Lead Management System';
-      if (record.name === 'Japan Lead Management System' && 'shortName' in record) record.shortName = record.name;
+      var previousNames = [
+        'Japan Lead Management System', 'Japan Lead Management System with Consultation Handoff',
+        'Japan Newsletter Subscriber Lead Management with Consultation Handoff',
+        'Japan Newsletter Subscriber Nurture with Consultation Handoff', 'Japan Newsletter Subscriber Lead Management'
+      ];
+      if (previousNames.indexOf(record.name) !== -1) {
+        record.name = 'Lead Management';
+        if ('shortName' in record) record.shortName = record.name;
+      } else if (previousNames.indexOf(record.shortName) !== -1) {
+        record.shortName = record.name;
+      }
     });
   }
   function defaultUserId() {
@@ -685,7 +702,7 @@
     if (forcedNostore && !('nostore' in p)) out.nostore = forcedNostore;
     if (backendKind !== 'memory' || !state) return out;
     var s = state.session || {};
-    if (!('ws' in p) && s.workspaceId) out.ws = s.workspaceId;
+    if (!('ws' in p) && s.workspaceId) out.ws = s.marketScope || s.workspaceId;
     if (!('u' in p) && s.signedIn) out.u = '1';
     var hero = state.systems && state.systems[HERO_ID];
     if (!('at' in p) && hero && hero.checkpoint) {
@@ -699,7 +716,7 @@
     if (pageKey === 'context' && (q.view === 'clarify' || q.view === 'questions')) q.view = 'conversation';
     if (AIAE.tour && AIAE.tour.audience() !== 'full' &&
         (pageKey === 'system' && (!q.view || q.view === 'overview') ||
-         !('tourId' in q) && AIAE.tour.allows(pageKey, q) && AIAE.stageByPage(pageKey))) {
+         !('tourId' in q) && !(pageKey === 'context' && q.view === 'analysis') && AIAE.tour.allows(pageKey, q) && AIAE.stageByPage(pageKey))) {
       var target = AIAE.ctx();
       if (q.sys && store.sys(q.sys)) target = Object.assign({}, target, {sys:store.sys(q.sys)});
       var entry = AIAE.tour.entry(pageKey, q, target);
@@ -834,15 +851,15 @@
   /* Run an action by name. el may be a real element or a plain object such as { dataset: { gate: 'context' } }
    * (the tour uses this to run page actions). */
   function runAction(name, el, ev) {
-    var sampleInteraction = ['signoff-approve','ctx-pkg-approve','ctx-pkg-request-changes','data-request-changes','cases-request-changes','sd-request-changes','wf-prototype-change','wf-handover-changes','plan-request-changes','req-correction','test-request-changes'].indexOf(name)!==-1 || (currentPageKey==='prototype'&&['pp-go','pp-lead','pp-handoff','proto-switch-screen'].indexOf(name)!==-1)
+    var sampleInteraction = ['signoff-approve','ctx-pkg-approve','ctx-pkg-request-changes','data-request-changes','cases-request-changes','sd-request-changes','plan-request-changes','req-correction','test-request-changes'].indexOf(name)!==-1 || (currentPageKey==='prototype'&&['pp-go','pp-lead','pp-handoff','proto-switch-screen'].indexOf(name)!==-1)
       || (currentPageKey==='design'&&['design-request-changes','design-gate-approve','review-resolve'].indexOf(name)!==-1)
       || (currentPageKey==='data'&&['data-demo-review-confirm','data-approve-sources','data-approve-mapping','data-approve-flow','data-approve-model'].indexOf(name)!==-1)
       || (currentPageKey==='cases'&&name==='cases-approve-version')
       || (currentPageKey==='prototype'&&['jp-go','jp-action','jp-pick','jp-search'].indexOf(name)!==-1)
       || (currentPageKey==='interactive-prototype'&&name==='wf-prototype-approve')
-      || (currentPageKey==='synthetic-data'&&name==='sd-approve')
-      || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen'].indexOf(name)!==-1)
-      || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-understanding-request','ctx-understanding-approve'].indexOf(name)!==-1);
+      || (currentPageKey==='synthetic-data'&&['sd-approve','sd-source','sd-use-sample','sd-table','sd-page','sd-page-size'].includes(name))
+      || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen','req-edit','req-cancel'].indexOf(name)!==-1)
+      || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-understanding-request','ctx-understanding-approve','ctx-pkg-export'].indexOf(name)!==-1);
     var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'delivery-result-detail', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
     if (AIAE.preview && !sampleInteraction && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
       if (AIAE.ui) AIAE.ui.toast({ tone: 'info', text: 'Use Next to follow this workflow, or select a page from the lifecycle.' });
@@ -897,9 +914,10 @@
     if (!form || form.tagName !== 'FORM' || !form.hasAttribute('data-form')) return;
     ev.preventDefault();
     var name = form.getAttribute('data-form');
-    var sampleForm = (name==='shell-ask-send'&&AIAE.shell&&AIAE.shell.isRequestChanges()) || (currentPageKey==='prototype'&&['pp-signup','pp-prefs','pp-signin','la-email-signin','jp-form'].indexOf(name)!==-1)
+    var sampleForm = (currentPageKey==='index'&&name==='p-index-login')
+      || (name==='shell-ask-send'&&AIAE.shell&&AIAE.shell.isRequestChanges()) || (currentPageKey==='prototype'&&['pp-signup','pp-prefs','pp-signin','la-email-signin','jp-form'].indexOf(name)!==-1)
       || (currentPageKey==='design'&&['design-add-comment','design-ai-limits'].indexOf(name)!==-1)
-      || (currentPageKey==='requirements'&&name==='req-answer-text')
+      || (currentPageKey==='requirements'&&['req-answer-text','req-save'].indexOf(name)!==-1)
       || (currentPageKey==='context'&&name==='ctx-clarifications');
     if (AIAE.preview && !sampleForm) return;
     var h = resolveHandler('form', name);
@@ -1069,10 +1087,12 @@
     var p = params();
     var sys = p.sys ? (st.systems[p.sys] || null) : null;
     var ws = AIAE.workspace(sys ? sys.workspaceId : session.workspaceId) || null;
+    var workspacePage = currentPageKey === 'workspace' || currentPageKey === 'new-system';
+    var scope = (workspacePage ? null : marketOption(session.marketScope)) || ws;
     var def = activeDef;
     var stageKey = def && def.stage ? def.stage : ((AIAE.stageByPage(currentPageKey) || {}).key || null);
     var ctx = {
-      state: st, session: session, sys: sys, ws: ws,
+      state: st, session: session, sys: sys, ws: ws, marketScope: scope,
       user: AIAE.person(session.userId) || null,
       market: AIAE.market(sys ? sys.market : (ws && ws.market)) || null,
       params: p, view: null, sim: p.sim || null,
@@ -1186,6 +1206,11 @@
     rerenderPending = false;
     if (!pageResolved) return;
     var ctx = AIAE.ctx();
+    if (activeDef && activeDef.requiresSystem && !ctx.sys) {
+      if (currentPageKey === 'prototype' && ctx.params.embed === '1') renderUnavailablePrototype(document.getElementById('app'));
+      else go('systems', {});
+      return;
+    }
     if (AIAE.tour && AIAE.tour.guard(ctx)) return;
     var snap = captureUi(ctx.view === lastRenderedView);
     try {
@@ -1198,6 +1223,13 @@
   };
 
   /* ================================================================ 5i. boot */
+  function marketOption(id) {
+    return (AIAE.marketOptions || []).find(function (option) { return option.id === id; });
+  }
+  AIAE.workspaceInScope = function (scopeId, workspaceId) {
+    return scopeId === 'all' ? !!AIAE.workspace(workspaceId) : scopeId === workspaceId;
+  };
+
   function coachAllSeen() {
     var out = {};
     Object.keys(R.coach || {}).forEach(function (k) { out[k] = true; });
@@ -1217,12 +1249,16 @@
   function applyParams(p) {
     var s = state.session;
     if (p.u === '1') { s.signedIn = true; s.signedOut = false; }
-    // A URL target takes precedence; otherwise retain a valid saved workspace.
+    // Keep project ownership tied to its workspace while remembering the portfolio view.
     var linkedSystem = p.sys && (state.systems[p.sys] || R.systemSeeds[p.sys]);
     // Direct links use the selected local prototype account; explicit sign-out stays signed out.
     if (AIAE.prototypeApprovalsOpen && linkedSystem && AIAE.person(s.userId) && !s.signedOut) s.signedIn = true;
-    if (linkedSystem && R.workspaces[linkedSystem.workspaceId]) s.workspaceId = linkedSystem.workspaceId;
-    else if (p.ws && R.workspaces[p.ws]) s.workspaceId = p.ws;
+    if (p.ws && R.workspaces[p.ws]) delete s.marketScope;
+    else if (marketOption(p.ws)) s.marketScope = p.ws;
+    if (linkedSystem && R.workspaces[linkedSystem.workspaceId]) {
+      s.workspaceId = linkedSystem.workspaceId;
+      if (s.marketScope !== 'all') delete s.marketScope;
+    } else if (p.ws && R.workspaces[p.ws]) s.workspaceId = p.ws;
     else if (!R.workspaces[s.workspaceId]) s.workspaceId = defaultWorkspaceId();
     if (p.firstrun === '1') { s.firstRun = { welcome: true, coach: {} }; s.lastVisited = null; s.lastSeenAt = null; }
     if (p.returning === '1') {
@@ -1278,6 +1314,30 @@
     AIAE.bus.emit('booted', { page: currentPageKey, view: ctx ? ctx.view : null });
     try { document.dispatchEvent(new CustomEvent('aiae:booted', { detail: { page: currentPageKey } })); } catch (e) { /* old browser */ }
   }
+  function renderUnavailablePrototype(app) {
+    app.innerHTML = String(html`<main id="main">${AIAE.ui.emptyState({
+      title: 'Prototype unavailable',
+      body: 'Open the prototype from its project to load the saved version.',
+      headingLevel: 1, boxed: true
+    })}</main>`);
+  }
+  function readParentPrototypeProject(p) {
+    if (currentPageKey !== 'prototype' || p.embed !== '1' || window.parent === window) return false;
+    try {
+      var parent = window.parent.AIAE;
+      var project = parent && parent.store.sys(p.sys);
+      if (!project || parent.ctx().sys.id !== p.sys) return false;
+      state.systems[p.sys] = U.clone(project);
+      var session = parent.store.session();
+      state.session.userId = session.userId;
+      state.session.signedIn = session.signedIn;
+      state.session.signedOut = session.signedOut;
+      return true;
+    } catch (error) {
+      // Separate browser origins can still load the saved state or the sample checkpoint.
+      return false;
+    }
+  }
   AIAE.boot = function () {
     if (booted) return;
     bootStarted = true;
@@ -1290,7 +1350,7 @@
       AIAE.preview = !!(p.at || p.tour !== undefined || p.preview === '1');
       forcedNostore = p.nostore === '1' || p.nostore === '2' ? p.nostore : null;
       init({ reset: !AIAE.preview && p.reset === '1', nostore: p.nostore });
-      applyParams(p);
+      applyParams(readParentPrototypeProject(p) ? Object.assign({}, p, { at: null }) : p);
       stripOneShotParams();
 
       var known = PAGE_KEYS.indexOf(currentPageKey) !== -1;
@@ -1317,6 +1377,12 @@
         var targetSystem = resolved && store.sys(resolved);
         var outsideWorkspace = targetSystem && targetSystem.workspaceId !== state.session.workspaceId;
         if (!targetSystem || outsideWorkspace) {
+          if (currentPageKey === 'prototype' && p.embed === '1') {
+            renderUnavailablePrototype(app);
+            suppressRerender -= 1;
+            finishBoot(app, null);
+            return;
+          }
           state.session.flash = {
             tone: 'info',
             text: outsideWorkspace ? 'That system is not in your assigned workspace.' : resolved ? 'That lead management system is not in this demo yet. Choose one below or create it.' : 'Choose a lead management system to continue.'

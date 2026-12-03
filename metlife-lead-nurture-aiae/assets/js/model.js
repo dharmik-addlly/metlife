@@ -1328,13 +1328,19 @@
   }
 
   /* ---------------------------------------------------------------- approvals inbox */
+  function nextApprovalLabel(gateKey, market) {
+    if (gateKey === 'golive' || gateKey === 'acceptance') return '';
+    var next = AIAE.GATE_ORDER.slice(gateIndex(gateKey) + 1).find(function (key) {
+      return key !== 'repoBaseline' || AIAE.repositoryBaselineRequired !== false;
+    });
+    if (!next) return '';
+    if (next === 'golive') return 'Handover';
+    return AIAE.GATES[next].substage ? AIAE.GATES[next].label : AIAE.stageLabel(gateStage(next), market);
+  }
   function inboxItem(sys, gateKey, user) {
     var g = sys.gates[gateKey];
     var def = AIAE.GATES[gateKey];
     var c = canApprove(sys, gateKey, user);
-    var idx = gateIndex(gateKey);
-    var nextGate = AIAE.GATE_ORDER[idx + 1];
-    var nextStage = nextGate ? gateStage(nextGate) : 'monitor';
     var waiting = [];
     c.waitingFor.forEach(function (w) { w.ids.forEach(function (id) { waiting.push({ id: id, name: personName(id), role: w.role, roleLabel: w.roleLabel }); }); });
     return {
@@ -1342,23 +1348,28 @@
       workspaceId: sys.workspaceId, market: sys.market, gate: gateKey, label: def.label, stage: def.stage,
       status: g.status, forMe: c.roleOk, ready: c.ready, reasons: c.reasons, role: c.role, roleLabel: c.roleLabel,
       waitingFor: waiting, since: g.requestedAt || g.invalidatedAt || sys.updatedAt, approvedAt: g.approvedAt, approvedBy: g.approvedBy,
-      version: g.version, unlocks: nextGate && AIAE.GATES[nextGate].substage ? AIAE.GATES[nextGate].label : AIAE.stageLabel(nextStage, sys.market),
+      version: g.version, unlocks: nextApprovalLabel(gateKey, sys.market),
       statusText: gateStatusText(sys, gateKey, user),
       href: AIAE.nav.href(def.page || AIAE.stage(def.stage).page, { sys: sys.id, view: GATE_VIEW[gateKey] })
     };
   }
   function allSystems(st) { return st && st.systems ? Object.keys(st.systems).map(function (id) { return st.systems[id]; }) : []; }
+  // Retired samples still resolve through historical links, but do not appear in the workspace.
+  function isRetiredExample(sys) { return !!(sys && sys.fixture && sys.id === 'jp-consult'); }
+  function listedSystems(st) {
+    return allSystems(st).filter(function (sys) { return !isRetiredExample(sys); });
+  }
   function extraApprovals(st, user) {
     var out = [];
     approvalSources.forEach(function (fn) {
       try { out = out.concat(fn(st, user) || []); } catch (e) { console.error('AIAE: approval source failed', e); }
     });
-    return out;
+    return out.filter(function (item) { return !isRetiredExample(st && st.systems && st.systems[item.sysId]); });
   }
   /** Decisions waiting for this user, across workspaces (bell count). */
   function pendingApprovals(st, user) {
     var items = [];
-    allSystems(st).forEach(function (sys) {
+    listedSystems(st).forEach(function (sys) {
       AIAE.GATE_ORDER.forEach(function (k) {
         if (k==='repoBaseline' && AIAE.repositoryBaselineRequired===false) return;
         var g = sys.gates[k];
@@ -1376,7 +1387,7 @@
     var person = AIAE.person(uid);
     var myWs = person && person.roles ? Object.keys(person.roles) : [];
     var out = { waitingForYou: pendingApprovals(st, user), waitingForOthers: [], done: [] };
-    allSystems(st).forEach(function (sys) {
+    listedSystems(st).forEach(function (sys) {
       AIAE.GATE_ORDER.forEach(function (k) {
         var g = sys.gates[k];
         if (k==='repoBaseline' && AIAE.repositoryBaselineRequired===false && g.status!=='approved') return;
@@ -1398,7 +1409,7 @@
 
   /* ---------------------------------------------------------------- selectors */
   function systemsInWorkspace(st, wsId) {
-    return allSystems(st).filter(function (s) { return s.workspaceId === wsId; })
+    return listedSystems(st).filter(function (s) { return AIAE.workspaceInScope(wsId, s.workspaceId); })
       .sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
   }
   function roleOf(user, wsId) {
@@ -1907,7 +1918,7 @@
     canApprove: canApprove, approve: approve, approveAsPersonas: approveAsPersonas, requestApproval: requestApproval,
     baselineBasis: baselineBasis, baselineState: baselineState, baselineAssignee: baselineAssignee,
     requestChanges: requestChanges, markRevised: markRevised, impactOf: impactOf, invalidate: invalidate,
-    pendingApprovals: pendingApprovals, approvalsInbox: approvalsInbox, pendingRoles: pendingRoles, approversFor: approversFor,
+    pendingApprovals: pendingApprovals, approvalsInbox: approvalsInbox, nextApprovalLabel: nextApprovalLabel, pendingRoles: pendingRoles, approversFor: approversFor,
     gateStatusText: gateStatusText, stageStatusText: stageStatusText, approveLabel: approveLabel, isAutoGate: isAutoGate,
     playbook: playbook, activityHref: activityHref,
     milestones: milestonesOf, setMilestone: setMilestone, milestonesComplete: milestonesComplete,

@@ -319,7 +319,8 @@
   chat.defineCard('status', function (ctx, ref) { return ref && typeof ref === 'object' ? ui.banner(ref) : ''; });
 
   chat.documentMeta = function (ctx, doc) {
-    return [doc.stage ? stageLabel(ctx, doc.stage) : '', doc.version ? 'Version ' + doc.version : ''].filter(Boolean).join(' · ');
+    var version = doc.stage === 'plan' && doc.version === 'sample' ? 1 : doc.version;
+    return [doc.stage ? stageLabel(ctx, doc.stage) : '', version ? 'Version ' + version : ''].filter(Boolean).join(' · ');
   };
 
   chat.message = function (ctx, msg, o) {
@@ -332,7 +333,7 @@
     if (role === 'user') {
       var failed = msg.status === 'failed';
       var attachments = toArr(msg.attachments);
-      return h`<div class="${cx('c-msg', 'c-msg--user', failed && 'is-failed')}"${U.raw(msg.id ? ' data-msg="' + esc(msg.id) + '"' : '')}><span class="sr-only">You said:</span>${msg.text ? h`<div class="c-msg__bubble">${msg.kind === 'change-request' && msg.document ? h`<a class="c-msg__document" href="${msg.document.href}"><small>Change request · ${chat.documentMeta(ctx,msg.document)}</small><strong>${msg.document.title}${icon('arrow-up-right',{size:14})}</strong></a>` : ''}${msg.text}</div>` : ''}${attachments.length ? h`<div class="c-msg__attachments" aria-label="Attached documents">${attachments.map(function (file) { return h`<span class="c-msg__attachment" title="${file.name}">${icon(ui.fileIcon ? ui.fileIcon(file.name) : 'file', { size: 14 })}<span>${file.name}</span></span>`; })}</div>` : ''}${failed ? h`<button type="button" class="c-msg__retry c-link-btn" data-action="chat-retry" data-msg="${msg.id || ''}">${icon('refresh', { size: 14 })}Not sent. Try again</button>` : (msg.status === 'sending' ? h`<span class="c-msg__time">Sending…</span>` : timeTag(msg.at, ctx))}</div>`;
+      return h`<div class="${cx('c-msg', 'c-msg--user', failed && 'is-failed')}"${U.raw(msg.id ? ' data-msg="' + esc(msg.id) + '"' : '')}><span class="sr-only">You said:</span>${msg.text ? h`<div class="c-msg__bubble">${(msg.kind === 'change-request' || msg.kind === 'conversation-item') && msg.document ? h`<a class="c-msg__document" href="${msg.document.href}"><small>${msg.kind==='change-request'?'Change request':'Discussing'} · ${chat.documentMeta(ctx,msg.document)}</small><strong>${msg.document.title}${icon('arrow-up-right',{size:14})}</strong></a>` : ''}${msg.text}</div>` : ''}${attachments.length ? h`<div class="c-msg__attachments" aria-label="Attached documents">${attachments.map(function (file) { return h`<span class="c-msg__attachment" title="${file.name}">${icon(ui.fileIcon ? ui.fileIcon(file.name) : 'file', { size: 14 })}<span>${file.name}</span></span>`; })}</div>` : ''}${failed ? h`<button type="button" class="c-msg__retry c-link-btn" data-action="chat-retry" data-msg="${msg.id || ''}">${icon('refresh', { size: 14 })}Not sent. Try again</button>` : (msg.status === 'sending' ? h`<span class="c-msg__time">Sending…</span>` : timeTag(msg.at, ctx))}</div>`;
     }
     var cards = toArr(msg.cards).concat(msg.card ? [msg.card] : []);
     var links = safeLinks(msg.links || (msg.link ? [msg.link] : []));

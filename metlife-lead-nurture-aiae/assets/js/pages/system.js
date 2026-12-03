@@ -87,13 +87,17 @@
       ${lane('Needs a person', 'user-check', 'human', stage.activities.filter(function (a) { return a.kind === 'human'; }), humanDone, stage.human.total)}
     </div>`;
   }
+  function stagePosition(key) {
+    var stages = AIAE.aiaeStages();
+    var index = stages.findIndex(function (stage) { return stage.key === key; });
+    return index >= 0 ? 'Stage ' + (index + 1) + ' of ' + stages.length : 'After AIAE handover';
+  }
   function playbookSection(ctx) {
     var ui = ctx.ui, sys = ctx.sys;
     var pb = L(ctx).playbook(sys, ctx.user);
     if (!pb || !pb.current) return '';
     var next = L(ctx).nextStep(sys, ctx.user);
     var stage = pb.current;
-    var num = AIAE.stages.map(function (s) { return s.key; }).indexOf(stage.key) + 1;
     return h`<section class="p-system-playbook" data-tour="delivery-playbook" aria-labelledby="p-system-playbook-t">
       <header class="p-system-playbook__head">
         <div><h2 class="p-system-playbook__title" id="p-system-playbook-t">Delivery playbook</h2>
@@ -111,14 +115,14 @@
       </div>
       <div class="p-system-playbook__stage">
         <header class="p-system-playbook__stagehead">
-          <span class="p-system-playbook__stagek">Stage ${num} of ${AIAE.stages.length - 1} · ${stage.pct == null ? '' : stage.pct + '%'}</span>
+          <span class="p-system-playbook__stagek">${stagePosition(stage.key)} · ${stage.pct == null ? '' : stage.pct + '%'}</span>
           <h3>${stage.label}</h3>
           <span class="p-system-playbook__stagecount">${U.plural(stage.ai.remaining + stage.human.remaining, 'step')} left</span>
         </header>
         ${stageLanes(ctx, stage, next.activityId, false)}
       </div>
       <details class="p-system-playbook__all">
-        <summary>See the whole lifecycle and who owns each stage<span class="p-system-playbook__allsum">${pb.stages.filter(function (s) { return s.key !== pb.currentStage; }).length + ' stages · read only'}</span></summary>
+        <summary>See the whole lifecycle and who owns each stage<span class="p-system-playbook__allsum">${U.plural(pb.stages.length, 'stage') + ' · read only'}</span></summary>
         <p class="p-system-playbook__allnote">Open any stage to see the same two ownership lanes in read-only detail. Actions stay in the highlighted current stage above.</p>
         <ol class="p-system-playbook__stages">${pb.stages.map(function (s, i) {
           var st = s.status === 'done' ? 'Done' : s.status === 'locked' ? 'Locked' : s.key === pb.currentStage ? 'Current' : s.status === 'invalidated' ? 'Needs redo' : 'Upcoming';
@@ -166,7 +170,7 @@
       <aside class="p-system-next" data-tour="next-step" aria-label="Your next step">
         <div class="p-system-next__top">
           ${ui.progressRing(inUse ? 100 : prog.overallPct, { size: 64, tone: inUse ? 'success' : null, label: 'Overall progress' })}
-          <div class="p-system-next__prog"><span class="p-system-next__k">${inUse ? 'In use' : 'Overall progress'}</span><span class="p-system-next__v">${stageName}</span><span class="p-system-next__s">${inUse ? 'Version ' + ((sys.revision && sys.revision.live) || 1) + ' running' : 'Stage ' + (AIAE.stages.map(function (s) { return s.key; }).indexOf(prog.currentStage) + 1) + ' of ' + (AIAE.stages.length - 1)}</span></div>
+          <div class="p-system-next__prog"><span class="p-system-next__k">${inUse ? 'In use' : 'Overall progress'}</span><span class="p-system-next__v">${stageName}</span><span class="p-system-next__s">${inUse ? 'Version ' + ((sys.revision && sys.revision.live) || 1) + ' running' : stagePosition(prog.currentStage)}</span></div>
         </div>
         <div class="p-system-next__body"><span class="p-system-next__k">Your next step</span><span class="p-system-next__label">${next.label}</span>${ownerChip(ui, next)}<span class="p-system-next__ownertext">${next.guidance}</span></div>
         ${ui.button({ label: btnLabel, variant: primary, block: true, iconRight: 'arrow-right', href: next.href })}
@@ -214,7 +218,7 @@
     var cur = -1;
     nodes.forEach(function (n, i) { if (cur === -1 && !n.done) cur = i; });
     return h`<section class="p-system-story" data-tour="story-timeline" aria-labelledby="p-system-story-t">
-      <h2 class="p-system-sec__title" id="p-system-story-t">The story so far</h2>
+      <h2 class="p-system-sec__title" id="p-system-story-t">Progress so far</h2>
       <ol class="p-system-story__list">${nodes.map(function (n, i) {
         var st = n.done ? 'done' : (i === cur ? (n.live ? 'live' : 'current') : 'upcoming');
         var mark = st === 'done' ? ui.icon('check', { size: 12 }) : st === 'live' ? ui.icon('activity', { size: 12 }) : raw('<span class="p-system-story__pip"></span>');
@@ -532,6 +536,10 @@
 
   /* ---------------------------------------------------------------- settings view */
   var APPROVER_ROLES = ['businessOwner', 'techLead', 'dataOwner', 'designReviewers', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner'];
+  function canDeleteProject(sys, user) {
+    return !!(!AIAE.preview && sys && user && (user.admin || user.id === sys.createdBy ||
+      user.id === sys.requesterId || user.id === (sys.approvers || {}).businessOwner));
+  }
   function settings(ctx) {
     var ui = ctx.ui, sys = ctx.sys;
     if (ctx.sim === 'loading') return ui.skeleton({ kind: 'card', count: 3 });
@@ -539,13 +547,13 @@
     var ws = AIAE.workspace(sys.workspaceId) || {};
     var people = (ws.members || []).map(function (mm) { return AIAE.person(mm.userId); }).filter(Boolean);
     var repo = sys.repo || {};
-    var nav = h`<nav class="p-system-snav" aria-label="Settings sections"><a href="#p-set-general">General</a><a href="#p-set-people">People</a><a href="#p-set-repository">Repository</a><a href="#p-set-archive">Archive</a></nav>`;
+    var nav = h`<nav class="p-system-snav" aria-label="Settings sections"><a href="#p-set-general">General</a><a href="#p-set-people">People</a><a href="#p-set-repository">Repository</a>${canDeleteProject(sys, ctx.user) ? h`<a href="#p-set-delete">Delete project</a>` : ''}</nav>`;
     return h`<div class="p-system-settings">${nav}<div class="p-system-settings__main">
       <section class="p-system-set" id="p-set-general" aria-labelledby="p-set-general-t">
         <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-general-t">General</h2><p class="p-system-set__sub">The name and purpose everyone sees for this system.</p></header>
         <form data-form="p-system-general" class="p-system-form">
-          ${ui.input({ name: 'name', label: 'System name', placeholder: 'Japan Lead Management System', value: sys.name, required: true, help: 'Describe the market, journey and outcome.' })}
-          ${ui.input({ name: 'shortName', label: 'Short name', placeholder: 'Japan Leads', value: sys.shortName })}
+          ${ui.input({ name: 'name', label: 'System name', placeholder: 'Lead Management', value: sys.name, required: true, help: 'Describe the market, journey and outcome.' })}
+          ${ui.input({ name: 'shortName', label: 'Short name', placeholder: 'Lead Management', value: sys.shortName })}
           ${ui.textarea({ name: 'description', label: 'Description', placeholder: 'Follow up on consultation enquiries and pass ready leads to advisors.', value: sys.description, rows: 3 })}
           ${ui.input({ name: 'goal', label: 'Main goal', placeholder: 'Contact 90% of new enquiries within one working day.', value: sys.goal })}
           <div class="p-system-form__foot"><button type="submit" class="c-btn c-btn--primary"><span class="c-btn__label">Save changes</span></button></div>
@@ -572,10 +580,10 @@
           <div class="p-system-form__foot">${ui.button({ label: 'Change repository', variant: 'secondary', icon: 'edit', action: 'p-system-change-repo' })}</div>
         </div>
       </section>
-      <section class="p-system-set" id="p-set-archive" aria-labelledby="p-set-arch-t">
-        <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-arch-t">Archive</h2><p class="p-system-set__sub">Archiving hides the system from the portfolio and stops any work in progress. Approvals and decisions are kept.</p></header>
-        <div>${ui.button({ label: 'Archive this system', variant: 'danger', icon: 'box', disabled: true, disabledReason: 'Not available in the demo' })}</div>
-      </section>
+      ${canDeleteProject(sys, ctx.user) ? h`<section class="p-system-set" id="p-set-delete" aria-labelledby="p-set-delete-title">
+        <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-delete-title">Delete project</h2><p class="p-system-set__sub">Permanently remove the saved work for this project from this browser.</p></header>
+        <div>${ui.button({ label: 'Delete project', variant: 'danger', icon: 'trash', action: 'p-system-delete' })}</div>
+      </section>` : ''}
     </div></div>`;
   }
 
@@ -599,6 +607,35 @@
     defaultView: function () { return 'overview'; },
     actions: {
       'p-system-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
+      'p-system-delete': async function (ctx) {
+        var id = ctx.sys.id;
+        if (!canDeleteProject(ctx.sys, ctx.user)) return;
+        var confirmed = await ctx.ui.confirm({
+          title: 'Delete project?',
+          body: '“' + ctx.sys.name + '” and its saved work will be permanently deleted from this browser.',
+          confirmLabel: 'Delete project', tone: 'danger'
+        });
+        if (!confirmed) return;
+        var live = ctx.store.sys(id), session = ctx.store.session();
+        if (!session.signedIn || !live || live.createdAt !== ctx.sys.createdAt ||
+            !canDeleteProject(live, AIAE.person(session.userId))) return;
+        AIAE.jobs.stopTimers(id);
+        AIAE.deliveryBuild.stop(live);
+        try {
+          var prefix = 'aiae.japan-prototype.' + id + '.v';
+          Object.keys(sessionStorage).filter(function (key) {
+            return key.indexOf(prefix) === 0 && /^\d+$/.test(key.slice(prefix.length));
+          }).forEach(function (key) { sessionStorage.removeItem(key); });
+        } catch (error) { /* Prototype session storage may be disabled. */ }
+        ctx.store.commit('Delete project', function (st) {
+          delete st.systems[id];
+          if (st.session.lastVisited && st.session.lastVisited.sysId === id) st.session.lastVisited = null;
+          if (st.session.activeSystem === id) delete st.session.activeSystem;
+          st.notifications = (st.notifications || []).filter(function (notice) { return notice.sysId !== id; });
+          st.session.flash = { tone: 'success', text: 'Project deleted.' };
+        });
+        ctx.nav.go('systems', { ws: live.workspaceId });
+      },
       'p-system-change-repo': function (ctx) {
         var ui = ctx.ui, sys = ctx.sys, repo = sys.repo || {};
         ui.modal.open({
