@@ -7,7 +7,7 @@
   function reportsFor(ctx) { return M.state(ctx.sys).reports.filter(function (report) { return M.category(report) === ctx.view; }); }
   function current(ctx) { var reports=reportsFor(ctx); return reports.find(function (report) { return report.id === ctx.params.report; }) || (!ctx.params.report ? reports.slice(-1)[0] : null); }
   function heading(ctx, title, description) {
-    return h`<header class="wf-heading"><div><h1>${title}</h1><p>${description}</p></div></header>
+    return h`<header class="wf-heading"><div><h1 id="s-page-title">${title}</h1><p>${description}</p></div></header>
       ${!M.canWrite(ctx.sys,ctx.user && ctx.user.id) ? ctx.ui.banner({tone:'info',title:'Read-only access',body:'You can review logs and recommendations. A workspace contributor can add logs and prepare lifecycle changes.'}) : ''}
       ${A.preview ? ctx.ui.banner({tone:'info',title:'Sample walkthrough',body:'Open saved work to import logs and prepare an improvement.',actions:[{label:'Open saved work',href:savedLink(ctx),variant:'secondary'}]}) : ''}`;
   }
@@ -70,7 +70,7 @@
   function error(form, e) { form.querySelector('[data-error]').textContent = e.message || 'Something went wrong. Try again.'; }
   function mutate(ctx, label, fn) { return ctx.store.commit(label,function (st) { return fn(st.systems[ctx.sys.id]); }); }
   A.page('improvements', {
-    requiresSystem:true, header:false, tabs:true,
+    requiresSystem:true, header:false, compactHead:false, tabs:true,
     views:{technical:{label:'Technical logs',render:wrap(logs)},business:{label:'Business logs',render:wrap(logs)}},
     defaultView:function (ctx) {
       var report=M.state(ctx.sys).reports.find(function (item) {return item.id===ctx.params.report;});
@@ -86,7 +86,7 @@
       },
       'imp-view-log':function (ctx,el) {
         var log=M.state(ctx.sys).logs.find(function (item) { return item.id===el.dataset.id; });
-        if(log)ctx.ui.modal.open({title:log.title,description:log.count+' records · '+U.fmtDateTime(log.at,ctx.sys.market),size:'lg',body:h`<pre class="p-improvements-log">${log.text}</pre>`,secondary:'Close'});
+        if(log)ctx.ui.modal.open({title:log.title,description:log.count+' records · '+U.fmtDateTime(log.at,ctx.sys.market),size:'lg',body:h`<pre class="p-improvements-log" role="region" aria-label="Log contents" tabindex="0">${log.text}</pre>`,secondary:'Close'});
       },
       'imp-download':function (ctx) {
         var report=current(ctx); if(!report)return;

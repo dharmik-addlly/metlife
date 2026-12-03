@@ -1,6 +1,6 @@
 @layer pages {
-  .p-improvements-form { display:grid; gap:var(--sp-3); }
-  .p-improvements-form input[type=file] { max-width:100%; padding:var(--sp-3); border:1px dashed var(--border); border-radius:var(--r-md); }
+  .p-improvements-form { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--sp-3); }
+  .p-improvements-form input[type=file] { width:100%; min-width:0; max-width:100%; padding:var(--sp-3); border:1px dashed var(--border-input); border-radius:var(--r-md); }
   .p-improvements-note { color:var(--text-2); font-size:var(--fs-13); }
   .p-improvements-error { color:var(--danger-700); margin:0; }
   .p-improvements-error:empty { display:none; }

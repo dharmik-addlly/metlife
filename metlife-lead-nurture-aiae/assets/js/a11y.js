@@ -22,7 +22,7 @@
     if (!el || el.hidden) return false;
     if (el.closest && el.closest('[hidden], [inert]')) return false;
     var r = el.getClientRects();
-    return r.length > 0;
+    return r.length > 0 && getComputedStyle(el).visibility === 'visible';
   }
   function focusables(root) {
     if (!root) return [];
@@ -43,7 +43,7 @@
     }
     el.addEventListener('keydown', onKey);
     var initial = opts.initial === undefined ? null : opts.initial;
-    setTimeout(function () {
+    var initialTimer = setTimeout(function () {
       if (!el.isConnected) return;
       var target = typeof initial === 'string' ? el.querySelector(initial) : initial;
       if (!target) target = el.querySelector('[autofocus]') || el.querySelector('[data-initial-focus]') || focusables(el)[0];
@@ -51,7 +51,7 @@
       if (target) { try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); } }
       else { if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); el.focus(); }
     }, 0);
-    return function release() { el.removeEventListener('keydown', onKey); };
+    return function release() { clearTimeout(initialTimer); el.removeEventListener('keydown', onKey); };
   }
 
   function rememberFocus() { return document.activeElement && document.activeElement !== document.body ? document.activeElement : null; }
@@ -144,7 +144,35 @@
     });
   }
 
+  // One inline validation message per form. Keep any existing field instructions.
+  var activeErrors = new WeakMap();
+  function fieldError(form, field, text) {
+    var message = form.querySelector('[role="alert"]');
+    if (!message) return;
+    var prior = activeErrors.get(form);
+    if (prior) prior();
+    if (!message.id) message.id = AIAE.util.uid('form-error');
+    var hints = field.getAttribute('aria-describedby');
+    message.hidden = false;
+    message.textContent = text;
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', hints ? hints + ' ' + message.id : message.id);
+    field.focus();
+    function clear() {
+      message.textContent = '';
+      message.hidden = true;
+      field.removeAttribute('aria-invalid');
+      if (hints) field.setAttribute('aria-describedby', hints);
+      else field.removeAttribute('aria-describedby');
+      form.removeEventListener('input', clear);
+      activeErrors.delete(form);
+    }
+    activeErrors.set(form, clear);
+    form.addEventListener('input', clear);
+  }
+
   AIAE.a11y = {
+    fieldError: fieldError,
     prepareScrollRegions: prepareScrollRegions,
     focusables: focusables,
     trapFocus: trapFocus,

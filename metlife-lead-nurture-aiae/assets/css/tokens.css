@@ -29,11 +29,12 @@
     --info-50: var(--blue-50); --info-200: var(--blue-200); --info-700: var(--blue-700);
     --ai-25: #FAF9FF; --ai-50: #F5F2FE; --ai-100: #E8E1FD; --ai-200: #D6CBFB; --ai-500: #7C66E8; --ai-600: #6E56CF; --ai-700: #5B3FC4;
     /* Roles */
-    --text: var(--n-900); --text-2: var(--n-600); --text-3: var(--n-600); --text-disabled: var(--n-400); --text-on-solid: #fff;
+    --text: var(--n-900); --text-2: var(--n-600); --text-3: var(--n-600); --text-disabled: var(--n-600); --text-on-solid: #fff;
     --bg-page: #F3F5F9; --bg-surface: var(--n-0); --bg-subtle: var(--n-100); --bg-sidebar: var(--n-25); --bg-canvas: var(--n-25);
     --border: var(--n-200); --border-strong: var(--n-300); --border-input: var(--n-450);
     --primary: var(--blue-700); --primary-hover: var(--blue-800); --primary-active: var(--blue-900); --link: var(--blue-600);
     --focus: var(--blue-600);
+    --action-approve: var(--success-700); --action-approve-hover: #0D552D; --action-approve-active: #094225;
     /* Identity */
     --market-jp: #0090DA; --market-in: #EB6834;             /* 8px dots and chart series only */
     --flow-1: #70B6E6; --flow-2: #3D9FDF; --flow-3: #0078BD; --flow-4: #0064A3; --flow-5: #004F85; --flow-6: #0A3560; /* ordinal, validated */
@@ -49,13 +50,13 @@
     --font-role-body: var(--font-sans);
     --font-role-ui: var(--font-sans);
     --font-role-data: var(--font-mono);
-    --fs-12: .75rem; --fs-13: .8125rem; --fs-14: .875rem; --fs-16: 1rem; --fs-18: 1.125rem; --fs-20: 1.25rem; --fs-24: 1.5rem; --fs-28: 1.75rem; --fs-32: 2rem; --fs-48: 3rem;
-    --lh-12: 16px; --lh-13: 20px; --lh-14: 20px; --lh-16: 24px; --lh-18: 28px; --lh-20: 28px; --lh-24: 32px; --lh-28: 36px; --lh-32: 40px; --lh-48: 56px;
-    --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+    --fs-12: .75rem; --fs-13: .8125rem; --fs-14: .875rem; --fs-15: .9375rem; --fs-16: 1rem; --fs-18: 1.125rem; --fs-20: 1.25rem; --fs-24: 1.5rem; --fs-28: 1.75rem; --fs-32: 2rem; --fs-48: 3rem;
+    --lh-12: 1rem; --lh-13: 1.25rem; --lh-14: 1.25rem; --lh-16: 1.5rem; --lh-18: 1.75rem; --lh-20: 1.75rem; --lh-24: 2rem; --lh-28: 2.25rem; --lh-32: 2.5rem; --lh-48: 3.5rem;
+    --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700;
     /* Optical tracking — large text tightens, small caps and data labels open up. */
-    --track-tight: -.018em; --track-snug: -.011em; --track-normal: 0; --track-wide: .04em;
+    --track-tight: -.018em; --track-snug: -.011em; --track-normal: 0; --track-wide: .04em; --track-ui: -.003em;
     /* Spacing (4px base) */
-    --sp-0-5: 2px; --sp-1: 4px; --sp-1-5: 6px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px; --sp-16: 64px;
+    --sp-0-5: 2px; --sp-1: 4px; --sp-1-5: 6px; --sp-2: 8px; --sp-2-5: 10px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px; --sp-16: 64px;
     /* Radius — one family, four steps. Cards 10, controls 6, tags 5, chips full. */
     --r-xs: 3px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-full: 999px;
     /* Elevation — low-alpha slate shadows stack in layers instead of smearing grey. */
@@ -78,8 +79,11 @@
     --w-chat: 400px; --w-explorer: 300px; --w-inspector: 380px; --w-context: 320px; --w-sheet: 480px; --w-sheet-lg: 640px;
     --w-reading: 760px; --w-form: 720px; --w-page: 1280px;
     /* Control sizing — every interactive element reads these so density stays uniform. */
-    --ctl-h: 40px; --ctl-h-sm: 32px; --ctl-h-lg: 44px;
+    --ctl-h: 2.5rem; --ctl-h-sm: 2rem; --ctl-h-lg: 2.75rem;
+    --table-head-h: 2.5rem; --table-row-h: 3rem;
     --card-pad: var(--sp-6);
+    --title-size: var(--fs-28); --title-leading: 1.25;
+    --dialog-radius: var(--r-xl);
 
     /* ---- Derived tokens (A2 additions; built only from the values above) ---- */
     --scrim: rgba(16,24,40,.44);
@@ -99,6 +103,10 @@
     --chrome-focus: #8CC8FF;
     /* Hairline that reads as a drawn edge rather than a shadow at 1x. */
     --edge: inset 0 0 0 1px rgba(16,24,40,.06);
+  }
+
+  @media (max-width: 767px) {
+    :root { --title-size: var(--fs-24); --card-pad: var(--sp-4); }
   }
 
   @media (prefers-reduced-motion: reduce) {

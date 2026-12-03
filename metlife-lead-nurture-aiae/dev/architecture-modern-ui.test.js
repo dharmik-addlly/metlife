@@ -16,17 +16,28 @@ for (const width of [1440, 390]) test(`connected architecture diagrams and compo
     const oneDecision=root.querySelectorAll('[data-action=design-request-changes]').length===1&&root.querySelectorAll('[data-action=design-gate-approve]').length===1;
     const noClutter=!root.querySelector('.p-design-artbar,.p-design-arch-summary,.p-design-review-workspace,.p-design-architecture-review,.p-limits');
     const auth=kind!=='infrastructure'||root.textContent.includes('Email + password');
-    const onlyRequestedViews=root.querySelectorAll('[data-action=arch-kind-view]').length===2&&!root.textContent.includes('System architecture');
+    const header=document.querySelector('.s-sysheader + .s-viewtabs');
+    const onlyRequestedViews=header.querySelectorAll('[data-action=arch-kind-view]').length===2&&document.querySelectorAll('[data-action=arch-kind-view]').length===2&&header.querySelector('[aria-selected=true]').dataset.kind===kind&&!root.textContent.includes('System architecture');
+    const aboveContent=header.getBoundingClientRect().height>0&&header.getBoundingClientRect().bottom<=document.querySelector('main').getBoundingClientRect().top+1;
     const agents=kind!=='ai'||graph.nodes.filter(n=>n.agents).length===6&&graph.edges.filter(e=>e.source==='ai-langgraph'&&e.target.startsWith('agent-')).length===6;
     const japanAI=kind==='ai'&&ctx.sys.market==='JP';
     const japanOnly=!japanAI||!(/\\bRAG\\b|retrieval|vector|AIAE|engineering artifacts|Coding agents|Discovery agents/i.test(JSON.stringify(graph)))&&['gate-g1','gate-g2','gate-g3','gate-g4','gate-g5','lead-consent','lead-state','japan-integrations'].every(id=>ids.has(id));
     const exportsAligned=!japanAI||!(/RAG|retrieval|vector|Coding agents/i.test(A.widgets.architecture.toSvg('ai',A.content(ctx.sys,'design'),ctx.sys)))&&A.widgets.architecture.layout('ai',A.content(ctx.sys,'design'),ctx.sys).nodes.length===graph.nodes.length;
+    function labelsClear(canvas) {
+      if(kind!=='ai')return true;
+      const boxes=selector=>Array.from(canvas.querySelectorAll(selector),el=>el.getBoundingClientRect());
+      const badges=boxes('.d-edge__badge'), obstacles=boxes('.p-arch-node,.p-arch-group__label');
+      const overlaps=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
+      return badges.length===graph.edges.length&&badges.every((badge,i)=>badge.width>0&&
+        !obstacles.concat(badges.slice(i+1)).some(box=>overlaps(badge,box)));
+    }
+    const fitLabelsClear=labelsClear(root);
     const labelsVisible=[...root.querySelectorAll('.d-edge__badge')].every(el=>!el.classList.contains('d-text-hidden'));
     let details=true;for(const node of [...root.querySelectorAll('.p-arch-node')]){node.click();const panel=document.querySelector('dialog .architecture-component-detail');details=details&&!!panel&&panel.textContent.includes('Responsibility')&&panel.textContent.includes('Connections')&&(!japanAI||!(/RAG|retrieval|vector|AIAE|engineering artifacts|Coding agents/i.test(panel.textContent)))&&(!node.dataset.node.startsWith('agent-')||panel.textContent.includes('Agents in this group'));A.ui.sheet.close();await new Promise(r=>setTimeout(r,220));}
     const cardsReadable=[...root.querySelectorAll('.p-arch-node')].every(node=>node.scrollHeight<=node.clientHeight+1);
     const historyKept=JSON.stringify(ctx.sys.design)===before;
     root.querySelector('[data-action=diagram-expand]').click();await new Promise(r=>setTimeout(r,150));
-    const fullScreen=document.querySelectorAll('dialog.d-fullscreen-modal .p-arch-node').length===graph.nodes.length;A.ui.modal.close();await new Promise(r=>setTimeout(r,220));
+    const fullScreen=document.querySelectorAll('dialog.d-fullscreen-modal .p-arch-node').length===graph.nodes.length&&labelsClear(document.querySelector('dialog.d-fullscreen-modal'));A.ui.modal.close();await new Promise(r=>setTimeout(r,220));
     root.querySelector('[data-action=design-request-changes]').click();await new Promise(r=>setTimeout(r,100));
     const target=document.querySelector('.s-ask__document');
     const linkedChanges=!!target&&target.textContent.toLowerCase().includes(kind==='infrastructure'?'infrastructure architecture':kind==='ai'?'ai architecture':'system architecture');
@@ -34,7 +45,7 @@ for (const width of [1440, 390]) test(`connected architecture diagrams and compo
     A.prototypeApprovalsOpen=false;A.rerender();
     const cleanWithStrictPolicy=!!document.querySelector('.architecture-modern [data-p-canvas]')&&!document.querySelector('main .p-limits,main .p-design-arch-summary,main .p-design-review-workspace,main .p-design-architecture-review,main .p-design-review-rail,main .p-design-comments-panel,main .p-design-final-review');
     A.prototypeApprovalsOpen=true;A.rerender();A.jobs.stopTimers();
-    return {nodes:graph.nodes.length,validEdges,connected:connected.size===ids.size,oneDecision,noClutter,onlyRequestedViews,auth,agents,japanOnly,exportsAligned,labelsVisible,details,cardsReadable,historyKept,fullScreen,linkedChanges,cleanWithStrictPolicy};
+    return {nodes:graph.nodes.length,validEdges,connected:connected.size===ids.size,oneDecision,noClutter,onlyRequestedViews,aboveContent,auth,agents,japanOnly,exportsAligned,fitLabelsClear,labelsVisible,details,cardsReadable,historyKept,fullScreen,linkedChanges,cleanWithStrictPolicy};
   })()`;
   const run = spawnSync(process.execPath, ['dev/smoke.js','--fresh','--port',String(width===1440?9594:9595),'--width',String(width),'--height','1200','--wait','650','--shots','/tmp/metlife-architecture-ui','--eval',expression,...pages], {cwd:path.resolve(__dirname,'..'),encoding:'utf8',maxBuffer:15e6});
   assert.equal(run.status,0,run.stdout+run.stderr);

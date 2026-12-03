@@ -243,6 +243,56 @@
   function layoutEnv(c, sys) {
     return layoutInfrastructure(c, sys);
   }
+  // Route AI connections in the space between groups. Each horizontal run reserves
+  // room for its full badge, and disjoint runs can share the same lane.
+  function routeAiOverview(links, byId, nodes, groups, width) {
+    var bands = groups.map(function () { return []; });
+    function reserve(row, x1, x2, label) {
+      var middle = (x1 + x2) / 2;
+      var half = label ? (label.length * 7.4 + 14) / 2 : 0;
+      var left = Math.min(x1, x2, middle - half) - 8;
+      var right = Math.max(x1, x2, middle + half) + 8;
+      var lanes = bands[row];
+      var i = lanes.findIndex(function (lane) {
+        return lane.every(function (span) { return right < span.left || left > span.right; });
+      });
+      if (i === -1) { i = lanes.length; lanes.push([]); }
+      lanes[i].push({left: left, right: right});
+      return i;
+    }
+    var routes = links.map(function (link) {
+      var a = byId[link[0]], b = byId[link[1]];
+      var x1 = B(a).x, x2 = T(b).x;
+      var targetRow = a.row < b.row ? b.row - 1 : b.row;
+      var rail = x1 + x2 < width ? 12 : width - 12;
+      var direct = a.row === targetRow;
+      return {a: a, b: b, label: link[2], rail: rail, targetRow: targetRow, direct: direct,
+        startLane: reserve(a.row, x1, direct ? x2 : rail, link[2]),
+        endLane: direct ? null : reserve(targetRow, rail, x2, '')};
+    });
+    var height = 20;
+    groups.forEach(function (group, row) {
+      group.y = height;
+      height += group.h + 12 + 32 * bands[row].length;
+    });
+    nodes.forEach(function (node) { node.y = groups[node.row].y + 48; });
+    function laneY(row, lane) { return groups[row].y + groups[row].h + 22 + lane * 32; }
+    var edges = routes.map(function (r) {
+      var from = B(r.a), to = r.a.row < r.b.row ? T(r.b) : B(r.b);
+      var y = laneY(r.a.row, r.startLane);
+      var points = [from, {x: from.x, y: y}];
+      if (!r.direct) {
+        var endY = laneY(r.targetRow, r.endLane);
+        points.push({x: r.rail, y: y}, {x: r.rail, y: endY}, {x: to.x, y: endY});
+      } else {
+        points.push({x: to.x, y: y});
+      }
+      points.push(to);
+      return {from: from, to: to, points: points, source: r.a.id, target: r.b.id, status: 'default',
+        label: r.label, at: {x: (from.x + (r.direct ? to.x : r.rail)) / 2, y: y}};
+    });
+    return {w: width, h: height, nodes: nodes, groups: groups, edges: edges};
+  }
   function overview(view, c, sys) {
     var jp = !sys || sys.market !== 'IN', rows, links;
     if (view !== 'ai') {
@@ -272,7 +322,7 @@
           {id:'lead-identity',title:'A1 · Customer identity',sub:'Match records · review uncertain duplicates',icon:'users',what:'Match incoming enquiries to the same person without losing source records. Uncertain matches wait for an identity decision.',controls:['Preserve original identifiers','Hold uncertain matches for review']},
           {id:'lead-consent',title:'C1 · Consent & preferences',sub:'Purpose · channel · withdrawal',icon:'shield-check',what:'Read the recorded contact permission and preferences before any customer communication or advisor callback.',controls:['No contact without applicable permission','Withdrawal stops queued messages']}]],
         ['Japan lead orchestration, model access & state', [
-          {id:'ai-langgraph',title:'LangGraph orchestrator',sub:'Lead state · agent routing · human gates',icon:'workflow',what:'Coordinate the Japan lead-management agents for each lead. Persist the current step, pause for human decisions and resume the same lead after a decision.',controls:['Persist state before a review pause','Bound retries and timeouts','Keep each action linked to its lead']},
+          {id:'ai-langgraph',title:'LangGraph orchestrator',sub:'Lead state · agent routing · human gates',icon:'workflow',what:'Coordinate the lead management agents for each lead. Persist the current step, pause for human decisions and resume the same lead after a decision.',controls:['Persist state before a review pause','Bound retries and timeouts','Keep each action linked to its lead']},
           {id:'ai-metiq',title:'MetIQ model gateway',sub:'Intent · Japanese content · advisor brief',icon:'sparkles',what:'Provide model calls for intent interpretation, Japanese message drafting and advisor briefing using the permitted lead fields, configured prompts and approved message templates.',data:['Permitted enquiry and engagement fields','Configured prompts and Japanese message templates'],controls:['Minimise personal data','Validate structured responses','Record model version and call outcome']},
           {id:'lead-state',title:'Lead & journey records',sub:'Enquiries · engagement · review decisions',icon:'database',what:'Store the lead, source attribution, preferences, engagement, current journey step and human decisions. Agents read and update the permitted records through application services.',controls:['Lead-scoped access','Idempotent updates','Keep decision and outcome history']}]],
         ['Classification, Japanese messaging & engagement agents', [
@@ -339,6 +389,7 @@
         nodes.push(n); byId[n.id] = n;
       });
     });
+    if (view === 'ai') return routeAiOverview(links, byId, nodes, groups, width);
     links.forEach(function (link, i) {
       var a = byId[link[0]], b = byId[link[1]], from, to, points, at;
       if (a.row === b.row) {
@@ -353,18 +404,7 @@
           points = [from,{x:from.x,y:y},{x:x,y:y},{x:x,y:to.y-22},{x:to.x,y:to.y-22},to]; at = {x:(from.x+x)/2,y:y};
         } else { points = [from,{x:from.x,y:y},{x:to.x,y:y},to]; at = {x:(from.x+to.x)/2,y:y}; }
       }
-      var hideLabel = false;
-      if (a.id === 'ai-langgraph' && b.agents) {
-        var firstBus = 20 + (a.row + 1) * 218 - 14, bus = 20 + b.row * 218 - 14;
-        points = b.row === a.row + 1 ? [from,{x:from.x,y:bus},{x:to.x,y:bus},to] : [from,{x:from.x,y:firstBus},{x:10,y:firstBus},{x:10,y:bus},{x:to.x,y:bus},to];
-        at = {x:b.x + b.w / 2,y:bus};
-        hideLabel = b.col !== 0;
-      } else if (a.id === 'ai-langgraph' && (b.id === 'ai-metiq' || b.id === 'ai-langsmith')) {
-        var railY = from.y + (b.id === 'ai-metiq' ? 18 : 30), railX = b.id === 'ai-metiq' ? width - 10 : width - 22;
-        points = [from,{x:from.x,y:railY},{x:railX,y:railY},{x:railX,y:to.y-18},{x:to.x,y:to.y-18},to];
-        at = {x:b.id === 'ai-metiq' ? 730 : 970,y:railY};
-      }
-      edges.push({from:from,to:to,points:points,at:at,status:'default',label:link[2],hideLabel:hideLabel,source:a.id,target:b.id});
+      edges.push({from:from,to:to,points:points,at:at,status:'default',label:link[2],source:a.id,target:b.id});
     });
     return {w:width,h:rows.length*218+8,nodes:nodes,groups:groups,edges:edges};
   }
@@ -419,7 +459,7 @@
     });
     var mid = function (e) { return { x: (e.from.x + e.to.x) / 2, y: (e.from.y + e.to.y) / 2 }; };
     var edges = lay.edges.map(function (e) {
-      return D().edge({ d: edgePath(e), status: e.status, arrow: e.arrow, label: e.hideLabel ? null : e.label, at: e.label ? e.at || mid(e) : null, markerId: o.markerId || 'arch' });
+      return D().edge({ d: edgePath(e), status: e.status, arrow: e.arrow, label: e.label, at: e.label ? e.at || mid(e) : null, markerId: o.markerId || 'arch' });
     }).join('');
     return { lay: lay, html: h`${groups}${D().svg(lay.w, lay.h, raw(edges), { id: o.markerId || 'arch' })}${lay.nodes.map(function (n) { return nodeHtml(n, o); })}` };
   }
@@ -432,14 +472,19 @@
     return inst;
   }
   function toSvg(view, c, sys) {
-    var lay = layout(view, c, sys);
+    var lay = layout(view, c, sys, view === 'ai');
     var out = ['<svg xmlns="http://www.w3.org/2000/svg" width="' + lay.w + '" height="' + lay.h + '" viewBox="0 0 ' + lay.w + ' ' + lay.h + '" font-family="Segoe UI, Arial, sans-serif">',
       '<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#434E5C"/></marker></defs>',
       '<rect width="100%" height="100%" fill="#FAFBFC"/>'];
     lay.groups.forEach(function (g) { out.push('<rect x="' + g.x + '" y="' + g.y + '" width="' + g.w + '" height="' + g.h + '" rx="12" fill="' + (g.tone === 'region' ? '#F4FAFE' : '#F5F7FA') + '" stroke="' + (g.tone === 'region' ? '#0075BE' : '#C5CED9') + '" stroke-dasharray="6 4"/><text x="' + (g.x + 12) + '" y="' + (g.y + 22) + '" font-size="13" font-weight="600" fill="#5B6776">' + esc(g.label) + '</text>'); });
     lay.edges.forEach(function (e) {
       out.push('<path d="' + edgePath(e) + '" fill="none" stroke="#6B7685" stroke-width="1.5"' + (e.status === 'data' || e.status === 'review' ? ' stroke-dasharray="4 3"' : '') + (e.arrow === false ? '' : ' marker-end="url(#a)"') + '/>');
-      if (e.label) { var m = { x: (e.from.x + e.to.x) / 2, y: (e.from.y + e.to.y) / 2 }; out.push('<text x="' + Math.round(m.x) + '" y="' + Math.round(m.y - 6) + '" font-size="12" text-anchor="middle" fill="#434E5C">' + esc(e.label) + '</text>'); }
+    });
+    lay.edges.forEach(function (e) {
+      if (!e.label) return;
+      var m = e.at || {x: (e.from.x + e.to.x) / 2, y: (e.from.y + e.to.y) / 2 - 8};
+      var w = e.label.length * 7.4 + 14;
+      out.push('<rect x="' + (m.x - w / 2) + '" y="' + (m.y - 11) + '" width="' + w + '" height="22" rx="11" fill="#FAFBFC"/><text x="' + m.x + '" y="' + (m.y + 4) + '" font-size="12" text-anchor="middle" fill="#434E5C">' + esc(e.label) + '</text>');
     });
     lay.nodes.forEach(function (n) {
       out.push('<rect x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="8" fill="#fff" stroke="' + (n.tone === 'stage' ? '#0061A0' : '#C5CED9') + '"/>');

@@ -164,5 +164,5 @@ test('saved skip variants remain unanswered after reload, produce a detailed bri
    activeRevision:new URL(document.querySelector('script[src*="data/understanding.js"]').src).searchParams.get('v')===new URL(document.querySelector('script[src*="load.js"]').src).searchParams.get('v'),
    validInstruction:!K.isMissingAnswer('Skip marketing emails when the customer has unsubscribed.')};
  })()`,[ready,'context.html?sys=jp-newsletter&view=analysis&resume=1&coach=0'],9726);
- results.forEach(r=>{assert.equal(r.header,'Overall understanding');assert.match(r.overview,/Japan Digital Hybrid/);assert.equal(r.assumptions,6);assert.equal(r.clearAnswers,0);for(const key of ['noPlaceholders','documentGoal','detailedJourney','noInheritedPlaceholder','historyPreserved','activeRevision','validInstruction'])assert.equal(r[key],true,key);});
+ results.forEach(r=>{assert.equal(r.header,'Review project context');assert.match(r.overview,/Japan Digital Hybrid/);assert.equal(r.assumptions,6);assert.equal(r.clearAnswers,0);for(const key of ['noPlaceholders','documentGoal','detailedJourney','noInheritedPlaceholder','historyPreserved','activeRevision','validInstruction'])assert.equal(r[key],true,key);});
 });

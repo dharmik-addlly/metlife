@@ -7,6 +7,14 @@ from pathlib import Path
 
 
 class PreviewHandler(SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        target = Path(super().translate_path(path))
+        root = Path(self.directory)
+        parts = target.relative_to(root).parts
+        if parts and parts[0] == "metlife-lead-management-prototype":
+            return str(root.parent.joinpath(*parts))
+        return str(target)
+
     def send_head(self):
         # An old conditional request must also receive the current page body.
         for name in ("If-Modified-Since", "If-None-Match"):

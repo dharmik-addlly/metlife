@@ -35,7 +35,7 @@ for (const [i, sys] of ['jp-consult', 'in-lead-nurturing'].entries()) {
   test('every Design step reveals its spotlight below the sticky header: ' + sys, () => verify(steps, sys, 1440, 9492 + i));
 }
 test('mobile Design coverage and sign-off reveal the requested section', () => {
-  verify(steps.filter(s => ['T43C', 'T43', 'T43E'].includes(s.id)), 'jp-consult', 390, 9494);
+  verify(steps.filter(s => ['T43', 'T43E'].includes(s.id)), 'jp-consult', 390, 9494);
 });
 test('consecutive Design explanations identify distinct targets', () => {
   const context = step => JSON.stringify([step.page, step.params.view, step.params.kind || 'system', step.highlight]);

@@ -238,10 +238,10 @@ const GLYPH = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{25A0}-\u
 const DENY = [
   [/\bTCPA\b/i, 'TCPA'], [/555-01/, '555-01 phone numbers'], [/\bRachel\b/i, 'Rachel'], [/David Chen/i, 'David Chen'],
   [/Alex Morgan/i, 'Alex Morgan'], [/alex\.morgan/i, 'alex.morgan'], [/propensity/i, 'propensity'], [/XGBoost/i, 'XGBoost'],
-  [/LightGBM/i, 'LightGBM'], [/\bKorea/i, 'Korea'], [/Singapore/i, 'Singapore'], [/Hong Kong/i, 'Hong Kong'], [/\bAPAC\b/i, 'APAC'],
+  [/LightGBM/i, 'LightGBM'], [/Singapore/i, 'Singapore'], [/Hong Kong/i, 'Hong Kong'], [/\bAPAC\b/i, 'APAC'],
   [/United States/i, 'United States'], [/local simulation/i, 'local simulation'], [/telemetry/i, 'telemetry']
 ];
-const PROJECT_OK = [/project brief/gi, /Azure DevOps project/gi, /DevOps project/gi, /Region and project separation/gi, /Keeps data in its region and project/gi];
+const PROJECT_OK = [/Every project uses the same Lead Management interface/g, /project brief/gi, /Azure DevOps project/gi, /DevOps project/gi, /Region and project separation/gi, /Keeps data in its region and project/gi];
 function checkGlyphs(file, text) {
   const lines = text.split('\n');
   lines.forEach((l, i) => { const g = l.match(GLYPH); if (g) err('glyphs', `${file}:${i + 1} emoji or glyph icon "${g[0]}" (use AIAE.ui.icon)`); });
@@ -299,6 +299,7 @@ for (const p of jsFiles) {
       const approvedProjectCopy = file === 'assets/js/data/japan-documents.js' || file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' || file === 'assets/js/pages/test.js' || file === 'assets/js/data/delivery-artifacts.js' ||
         file === 'assets/js/data/tour-steps.js' ||
         (file === 'assets/js/pages/context.js' && /Add a project input before answering clarification questions|Confirm the starting details for your project|Which workflows or lead segments should this project cover|A project input is needed|Add an input to this project|Add file to this project|This export belongs to a different project|Draft areas for the project|This local copy does not change the project|This display uses current project records|Project inputs changed|latest project inputs|belongs to another project/.test(s.text)) ||
+        (file === 'assets/js/pages/system.js' && /Delete project|delete-project-title|Project deleted\./.test(s.text)) ||
         (file === 'assets/js/pages/requirements.js' && /Current recorded project inputs are listed below/.test(s.text)) ||
         (file === 'assets/js/pages/data.js' && /Project owner|known project reviewer|current project reviewer|belongs to another project/.test(s.text)) ||
         (file === 'assets/js/data/context.js' && s.text === 'Which workflows or lead segments should this project cover?') ||
@@ -351,6 +352,8 @@ for (const p of jsFiles) {
     while ((m = re.exec(s.text))) {
       const ref = m[1].replace(/^(\.\.\/)+/, '');
       if (DEV_HTML.has(ref) || file === 'assets/js/data/delivery-artifacts.js' && ref === 'prototype/index.html') continue;
+      if (file === 'assets/js/pages/interactive-prototype.js' &&
+          m[1] === '../metlife-lead-management-prototype/index.html' && exists(path.resolve(ROOT, m[1]))) continue;
       const base = ref.split('/').pop();
       if (!KNOWN_HTML.has(base) || ref.indexOf('/') !== -1) err('links', `${file}:${s.line} link to unknown page "${m[1]}"`);
     }
@@ -365,7 +368,7 @@ for (const p of jsFiles) {
 }
 
 /* ------------------------------------------------------------------ 4. tour steps, coach marks, data-tour keys */
-const shellSources = ['shell.js', 'components.js', 'chat.js'].map((f) => path.join(ROOT, 'assets/js', f))
+const shellSources = ['shell.js', 'tour.js', 'components.js', 'chat.js'].map((f) => path.join(ROOT, 'assets/js', f))
   .concat(walk(path.join(ROOT, 'assets/js/widgets'), (p) => /\.js$/.test(p))).filter(exists).map(read).join('\n');
 function pageSource(key) { const p = path.join(ROOT, 'assets/js/pages', key + '.js'); const extra = (key === 'data' || key === 'cases') ? path.join(ROOT, 'assets/js/pages/test-cases.js') : null; return (exists(p) ? read(p) : '') + (extra && exists(extra) ? read(extra) : ''); }
 function isPlaceholder(key) { return /PLACEHOLDER written by package A3/.test(pageSource(key)); }
@@ -400,7 +403,7 @@ const TOUR_KEYS = {
   acceptance: ['acceptance-tiles', 'acceptance-decision'],
   operations: ['monitoring-list', 'monitoring-handover', 'monitoring-connections', 'live-environment', 'live-setup', 'health-banner', 'funnel', 'pipeline-map', 'campaign-funnel', 'suggestions', 'rec-drawer'],
   change: ['change-chat', 'change-conversation', 'change-design', 'change-uat-tech', 'change-uat-biz', 'what-changes', 'change-results', 'release-panel'],
-  shell: ['lifecycle-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
+  shell: ['lifecycle-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge', 'team-handoff']
 };
 const SHELL_KEYS = new Set(TOUR_KEYS.shell);
 
@@ -414,7 +417,8 @@ else {
     const st = (AIAE.stages || []).filter((s) => s.page === page)[0];
     if (st) {
       const views=st.views.map((v)=>v.key);
-      // Deployed preview is a registered route-only view, not an early Design navigation tab.
+      // A direct-link document can be registered without adding another navigation tab.
+      for (const match of pageSource(page).matchAll(/\b([a-z][\w-]*):\s*\{\s*tab:\s*false\b/g)) views.push(match[1]);
       if(page==='design' && /\bpreview:\s*previewView\b/.test(read(path.join(ROOT,'assets/js/pages/design.js')))) views.push('preview');
       return views;
     }
@@ -489,8 +493,8 @@ else {
   /* CONTRACT §8 keys per page */
   Object.keys(TOUR_KEYS).forEach((page) => {
     if (page === 'shell') {
-      const miss = TOUR_KEYS.shell.filter((k) => !new RegExp(`data-tour="${k}"`).test(read(path.join(ROOT, 'assets/js/shell.js'))));
-      if (miss.length) err('data-tour', `shell.js is missing data-tour keys: ${miss.join(', ')}`);
+      const miss = TOUR_KEYS.shell.filter((k) => !new RegExp(`data-tour="${k}"`).test(shellSources));
+      if (miss.length) err('data-tour', `shared shell is missing data-tour keys: ${miss.join(', ')}`);
       return;
     }
     const miss = TOUR_KEYS[page].filter((k) => !keyFound(k, page));

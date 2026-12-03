@@ -729,7 +729,7 @@
     var controls = facts.filter(function (f) { return f.available && /Consent|contact rules/i.test(f.topic); }).map(function (f) { return f.current; });
     var areas = [
       { key: 'summary', title: 'Business summary', text: briefText(['overview','goal','users','scope']) || content.lead || sys.description || 'Not recorded', sourceIds: facts.filter(function (f) { return f.available; }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }) },
-      { key: 'source-register', title: 'Documents used', text: 'The table lists each file, who is responsible for it, its version and how it may be used.', sourceIds: allIds },
+      { key: 'source-register', title: 'Documents used', text: 'Reference files for this package.', sourceIds: allIds },
       { key: 'lead-journey', title: 'How a lead moves through the system', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys|Handoff/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
       { key: 'assumptions', title: 'What still needs confirmation', text: assumptionText, sourceIds: factIds(/Consent|Data sources/i) },
       { key: 'workflows', title: 'Journey overview', text: brief.sections.filter(function(section){return section.id==='journeys';}).map(function(section){return section.steps.map(function(step){return step.title;}).join(' → ');}).filter(Boolean).join('\n') || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
@@ -958,7 +958,7 @@
   AIAE.defineStageView('context', function (sys) {
     if (!sys || !sys.context) return null;
     var c = sys.context;
-    if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'package';
+    if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'analysis';
     if ((c.clarifications || []).some(function (q) { return q.status === 'pending'; }) || c.conversation) return 'conversation';
     return 'analysis';
   });

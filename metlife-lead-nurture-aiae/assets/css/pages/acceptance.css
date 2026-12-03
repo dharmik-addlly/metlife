@@ -6,6 +6,7 @@
     gap: var(--sp-5);
     min-width: 0;
   }
+  .p-acceptance-handoff { display:grid; justify-items:start; gap:var(--sp-4); max-width:var(--w-reading); }
   body[data-page="acceptance"] .p-acceptance-tiles {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

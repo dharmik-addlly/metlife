@@ -1,5 +1,5 @@
 /* AIAE Lead Management — pages/approvals.js. Owner: package B1.
- * S13 approvals inbox: Waiting for you · Waiting for others · Done (?tab=you|others|done), scoped to the signed-in region. */
+ * S13 approvals inbox: Waiting for you · Waiting for others · Done (?tab=you|others|done), scoped to the selected market view. */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
@@ -8,7 +8,7 @@
 
   function personName(id) { var p = AIAE.person(id); return p ? p.name : (id || 'Someone'); }
   function inRegion(ctx, it) {
-    return (it.workspaceId || (ctx.state.systems[it.sysId] || {}).workspaceId) === ctx.session.workspaceId;
+    return AIAE.workspaceInScope(ctx.marketScope.id, it.workspaceId || (ctx.state.systems[it.sysId] || {}).workspaceId);
   }
   function stageHref(ctx, sysId, gate) {
     var def = AIAE.GATES[gate];
@@ -20,8 +20,8 @@
     var me = ctx.user && ctx.user.id;
     Object.keys(ctx.state.systems).forEach(function (id) {
       var sys = ctx.state.systems[id];
-      if (sys.workspaceId !== ctx.session.workspaceId) return;
-      AIAE.GATE_ORDER.forEach(function (k, i) {
+      if (!inRegion(ctx, sys)) return;
+      AIAE.GATE_ORDER.forEach(function (k) {
         if (k==='repoBaseline' && AIAE.repositoryBaselineRequired===false) return;
         var g = sys.gates[k];
         if (g.status !== 'awaiting' && g.status !== 'ready') return;
@@ -31,10 +31,9 @@
         var names = [];
         c.waitingFor.forEach(function (w) { w.ids.forEach(function (pid) { if (pid !== me) names.push(personName(pid) + ' · ' + w.roleLabel); }); });
         if (!names.length) return;
-        var next = AIAE.GATE_ORDER[i + 1];
         out.push({ sysId: sys.id, sysName: sys.name, workspaceId: sys.workspaceId, market: sys.market, gate: k, label: AIAE.GATES[k].label, version: g.version,
           since: g.requestedAt || sys.updatedAt, requestedBy: g.requestedBy, status: g.status, waiting: names,
-          unlocks: next && AIAE.GATES[next].substage ? AIAE.GATES[next].label : AIAE.stageLabel(next ? AIAE.GATES[next].stage : 'monitor', sys.market), href: stageHref(ctx, sys.id, k) });
+          unlocks: ctx.lifecycle.nextApprovalLabel(k, sys.market), href: stageHref(ctx, sys.id, k) });
       });
     });
     return out.sort(function (a, b) { return (b.since || 0) - (a.since || 0); });
@@ -54,18 +53,19 @@
     var ui = ctx.ui;
     var sys = ctx.state.systems[it.sysId] || {};
     var title = kind === 'you' && it.kind === 'gate' ? ctx.lifecycle.approveLabel(it.gate, AIAE.market(it.market)) : (it.label || it.title);
+    var subject = (it.label || title) + ' for ' + (sys.name || it.sysName || 'this system');
     var meta, action;
     if (kind === 'you') {
       meta = h`${it.version ? 'Version ' + it.version + ' · ' : ''}${it.since ? 'Requested ' + U.relTime(it.since) : 'Ready for approval'}${it.roleLabel ? ' · as ' + it.roleLabel : ''}`;
-      action = ui.button({ label: 'Review', variant: 'primary', size: 'sm', iconRight: 'arrow-right', href: it.href });
+      action = ui.button({ label: 'Review', ariaLabel: 'Review ' + subject, variant: 'primary', size: 'sm', iconRight: 'arrow-right', href: it.href });
     } else if (kind === 'others') {
       meta = h`${it.version ? 'Version ' + it.version + ' · ' : ''}Waiting for ${it.waiting.join(', ')}${it.since ? ' · since ' + U.relTime(it.since) : ''}`;
-      action = ui.button({ label: 'Open', variant: 'secondary', size: 'sm', href: it.href });
+      action = ui.button({ label: 'Open', ariaLabel: 'Open ' + subject, variant: 'secondary', size: 'sm', href: it.href });
     } else {
       meta = h`Approved by ${personName(it.approvedBy)}${it.approvedAt ? ' · ' + U.fmtDate(it.approvedAt, it.market) : ''}${it.version ? ' · Version ' + it.version : ''}`;
-      action = ui.button({ label: 'View', variant: 'tertiary', size: 'sm', href: it.href });
+      action = ui.button({ label: 'View', ariaLabel: 'View ' + subject, variant: 'tertiary', size: 'sm', href: it.href });
     }
-    var unlock = kind === 'done' ? 'Unlocked ' + it.unlocks : 'Approving unlocks ' + it.unlocks;
+    var unlock = it.unlocks ? (kind === 'done' ? 'Unlocked ' : 'Approving unlocks ') + it.unlocks : '';
     return h`<li class="p-approvals-row" data-kind="${kind}">
       <span class="p-approvals-row__icon" aria-hidden="true">${ui.icon(kind === 'done' ? 'check-circle' : kind === 'you' ? 'user-check' : 'clock', { size: 18 })}</span>
       <div class="p-approvals-row__main">
@@ -73,15 +73,15 @@
         <a class="p-approvals-row__sys" href="${ctx.nav.systemHref(it.sysId)}">${sys.name || it.sysName}</a>
         <div class="p-approvals-row__meta">${meta}</div>
       </div>
-      <div class="p-approvals-row__unlock">${ui.icon(kind === 'done' ? 'unlock' : 'lock', { size: 14 })}<span>${unlock}</span></div>
+      <div class="p-approvals-row__unlock">${unlock ? ui.icon(kind === 'done' ? 'unlock' : 'lock', { size: 14 }) : ''}<span>${unlock}</span></div>
       <div class="p-approvals-row__act">${action}</div>
     </li>`;
   }
   function groups(ctx, items, kind) {
-    var ws = AIAE.workspace(ctx.session.workspaceId) || {};
+    var ws = ctx.marketScope;
     return h`<section class="p-approvals-group" aria-label="${ws.name}">
       <header class="p-approvals-group__head"><span class="p-approvals-group__tile" data-market="${ws.market}" aria-hidden="true">${ws.market}</span><h2 class="p-approvals-group__title">${ws.name}</h2><span class="p-approvals-group__n">${items.length}</span>
-        <span class="p-approvals-group__cur">Assigned region</span></header>
+        ${ws.id === 'all' ? '' : h`<span class="p-approvals-group__cur">Assigned region</span>`}</header>
       <ul class="p-approvals-list">${items.map(function (it) { return row(ctx, it, kind); })}</ul>
     </section>`;
   }
@@ -101,15 +101,15 @@
     var items = d[tab];
     var body = items.length ? h`${groups(ctx, items, tab)}` : ui.emptyState({ icon: tab === 'done' ? 'check-circle' : 'inbox', compact: true, className: 'p-approvals-empty', title: EMPTY[tab].title, body: EMPTY[tab].body, actions: [ui.button({ label: 'View systems', variant: 'tertiary', href: ctx.nav.href('systems', {}) })] });
     return h`
-      ${ui.tabs({ id: 'p-approvals-tabs', label: 'Approvals', active: tab, items: TABS.map(function (t) { return { key: t.key, label: t.label, count: d[t.key].length, href: ctx.nav.href('approvals', t.key === 'you' ? {} : { tab: t.key }) }; }) })}
-      <div class="p-approvals-body" data-tour="approvals-list">${body}</div>`;
+      ${ui.tabs({ id: 'p-approvals-tabs', label: 'Approvals', panel: 'p-approvals-panel', active: tab, items: TABS.map(function (t) { return { key: t.key, label: t.label, count: d[t.key].length, href: ctx.nav.href('approvals', { tab: t.key }) }; }) })}
+      <div class="p-approvals-body" id="p-approvals-panel" role="tabpanel" aria-labelledby="p-approvals-tabs-${tab}" data-tour="approvals-list">${body}</div>`;
   }
 
   AIAE.page('approvals', {
     requiresSystem: false,
     layout: 'dashboard',
     title: function () { return 'Approvals'; },
-    subtitle: function () { return 'Review decisions across this workspace.'; },
+    subtitle: function (ctx) { return 'Review decisions in ' + ctx.marketScope.name + '.'; },
     render: render,
     actions: { 'p-approvals-retry': function () { AIAE.nav.setView(null, { sim: '' }); } }
   });

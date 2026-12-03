@@ -18,7 +18,8 @@
   body[data-page="workspace"] .p-workspace-member-actions { display: flex; justify-content: flex-end; gap: var(--sp-1); white-space: nowrap; }
   body[data-page="workspace"] .p-workspace-sub { display: block; margin-top: 2px; font-size: var(--fs-12); font-weight: var(--fw-regular); color: var(--text-2); }
   body[data-page="workspace"] .p-workspace-rolename { font-weight: var(--fw-semibold); }
-  body[data-page="workspace"] .p-workspace-repos, body[data-page="workspace"] .p-workspace-about { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); align-items: start; }
+  body[data-page="workspace"] .p-workspace-repos { max-width: var(--w-reading); }
+  body[data-page="workspace"] .p-workspace-about { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); align-items: start; }
   body[data-page="workspace"] .p-workspace-provider__logo { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--blue-50); color: var(--primary); }
   body[data-page="workspace"] .p-workspace-provider.is-off { background: var(--n-25); }
   body[data-page="workspace"] .p-workspace-provider.is-off .p-workspace-provider__logo { background: var(--n-100); color: var(--n-500); }
@@ -29,17 +30,20 @@
   body[data-page="workspace"] .p-workspace-repolist li { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-13); }
   body[data-page="workspace"] .p-workspace-regs { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-13); }
   body[data-page="workspace"] .p-workspace-regs li { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
-  body[data-page="workspace"] .p-workspace-out { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-14); line-height: 24px; color: var(--text-2); }
+  body[data-page="workspace"] .p-workspace-out { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-14); line-height: var(--lh-16); color: var(--text-2); }
   body[data-page="workspace"] .p-workspace-form { display: flex; flex-direction: column; gap: var(--sp-4); }
   @media (max-width: 1023px) {
-    body[data-page="workspace"] .p-workspace-repos, body[data-page="workspace"] .p-workspace-about { grid-template-columns: 1fr; }
+    body[data-page="workspace"] .p-workspace-about { grid-template-columns: 1fr; }
   }
   @media (max-width: 720px) {
+    body[data-page="workspace"] .p-workspace-provider .p-workspace-card__head { display:grid; grid-template-columns:auto minmax(0, 1fr); }
+    body[data-page="workspace"] .p-workspace-provider .p-workspace-card__actions { grid-column:1/-1; margin-left:0; }
+    body[data-page="workspace"] .p-workspace-repolist li { flex-wrap: wrap; overflow-wrap: anywhere; }
     body[data-page="workspace"] .p-workspace-card { padding: var(--sp-4); }
     body[data-page="workspace"] .p-workspace-card .c-table-wrap { margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)); }
     body[data-page="workspace"] .p-workspace-members .c-table-wrap { overflow: visible; }
     body[data-page="workspace"] .p-workspace-members .c-table { min-width: 0; }
-    body[data-page="workspace"] .p-workspace-members thead { display: none; }
+    body[data-page="workspace"] .p-workspace-members thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
     body[data-page="workspace"] .p-workspace-members tbody { display: block; }
     body[data-page="workspace"] .p-workspace-members tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); }
     body[data-page="workspace"] .p-workspace-members tbody tr + tr { border-top: 1px solid var(--border); }

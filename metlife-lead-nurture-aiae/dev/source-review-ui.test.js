@@ -1,25 +1,43 @@
 const test=require('node:test'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process'),path=require('node:path');
 const pages=['context.html?sys=jp-newsletter&view=package&at=context.documents&u=1&coach=0','requirements.html?sys=jp-newsletter&view=review&speed=instant&coach=0','data.html?sys=jp-newsletter&view=sources&speed=instant&coach=0','data.html?sys=jp-newsletter&view=flow&speed=instant&coach=0','design.html?sys=jp-newsletter&view=architecture&speed=fast&coach=0','cases.html?sys=jp-newsletter&view=cases&speed=instant&coach=0','interactive-prototype.html?sys=jp-newsletter&view=prototype&speed=instant&coach=0'];
-for(const width of [1440,390])test(`selected sources and diagram-only mapping can be approved with unknown metadata (${width}px)`,()=>{
+for(const width of [1440,390])test(`selected sources and the mapping views can be approved with unknown metadata (${width}px)`,()=>{
  const expression=`(async()=>{
+  for(let i=0;i<150&&(!window.AIAE?.booted||!AIAE.ctx().sys);i++)await new Promise(r=>setTimeout(r,40));
   const A=AIAE;A.preview=false;const s=A.ctx().sys;A.nav.go=()=>{};
   if(A.ctx().pageKey==='interactive-prototype'){
    for(let i=0;i<150&&(!s.interactivePrototype||!document.querySelector('iframe')?.contentDocument?.querySelector('.jp-auth'));i++)await new Promise(r=>setTimeout(r,30));
-   const p=s.interactivePrototype,frame=document.querySelector('iframe'),prepared=!!p&&A.workflow.prototypeReady(s),source=!!frame&&frame.src.includes('experience=japan')&&frame.src.includes('v='+p.version),loaded=!!frame?.contentDocument?.querySelector('.jp-auth'),versionCount=A.design.versions(s).length;
+   const p=s.interactivePrototype,frame=document.querySelector('iframe'),prepared=!!p&&A.workflow.prototypeReady(s),source=!!frame&&frame.src.includes('experience=template')&&frame.src.includes('v='+p.version),loaded=!!frame?.contentDocument?.querySelector('.jp-auth'),versionCount=A.design.versions(s).length;
    A.rerender();await new Promise(r=>setTimeout(r,100));const noDuplicatePreparation=A.design.versions(s).length===versionCount;
    document.querySelector('[data-action=wf-prototype-expand]').click();const expandable=!!document.querySelector('dialog.prototype-expanded iframe')&&!!document.querySelector('dialog [data-action=overlay-maximize]');A.ui.modal.close();await new Promise(r=>setTimeout(r,240));
-   document.querySelector('[data-action=wf-prototype-change]').click();const changeLink=document.querySelector('.s-ask__document'),linkedChanges=!!changeLink&&changeLink.textContent.includes('Version '+p.version);A.shell.openAsk(false);
-   document.querySelector('[data-action=wf-prototype-approve]').click();await new Promise(r=>setTimeout(r,150));A.jobs.stopTimers();return {prepared,source,loaded,noDuplicatePreparation,expandable,linkedChanges,approved:A.workflow.currentPrototypeApproval(s),saved:p.approvals.length===1&&p.approval.by===A.ctx().user.id};
+   const fixedTemplate=!document.querySelector('[data-action=wf-prototype-change],[data-action=wf-prototype-prepare]');
+   const originalGate=JSON.stringify(s.gates.preview);
+   A.shell.openAsk(true);
+   const conversationHeading=document.querySelector('#s-ask .s-ask__headtext').textContent.trim()==='Conversation';
+   const input=document.querySelector('#s-ask [name=message]');input.value='Change the sign-in layout';input.dispatchEvent(new Event('input',{bubbles:true}));input.closest('form').requestSubmit();
+   for(let i=0;i<70&&!document.querySelector('#s-ask').textContent.includes('Every project uses the same Lead Management interface');i++)await new Promise(r=>setTimeout(r,40));
+   const sharedTemplateReply=document.querySelector('#s-ask').textContent.includes('Every project uses the same Lead Management interface')&&JSON.stringify(s.gates.preview)===originalGate;
+   A.shell.openAsk(false);
+   const next=document.querySelector('[data-action=wf-prototype-approve]'),nextLabel=next.textContent.trim()==='Next';
+   let advanced=false;A.nav.go=(page,params)=>{advanced=page==='synthetic-data'&&params.sys===s.id;};
+   next.click();await new Promise(r=>setTimeout(r,150));const firstAdvance=advanced;advanced=false;A.rerender();
+   const revisit=document.querySelector('[data-action=wf-prototype-next]');revisit.click();A.jobs.stopTimers();return {prepared,source,loaded,noDuplicatePreparation,expandable,fixedTemplate,conversationHeading,sharedTemplateReply,nextLabel,firstAdvance,advanced,approved:A.workflow.currentPrototypeApproval(s),saved:p.approvals.length===1&&p.approval.by===A.ctx().user.id};
   }
   if(A.ctx().pageKey==='cases'){
    const R=A.requirementsModel;for(let i=0;i<150&&(!R.latestCaseVersion(s)||!document.querySelector('.cases-row'));i++)await new Promise(r=>setTimeout(r,30));
+   const original=R.latestCaseVersion(s),originalJson=JSON.stringify(original),first=R.caseItems(original)[0],pause=()=>new Promise(r=>setTimeout(r,250));
+   document.querySelector('[data-action=cases-edit-open]').click();
+   const editor=document.querySelector('dialog[open]');editor.querySelector('[name=expected]').value='The existing lead is retained.';editor.querySelector('[type=submit]').click();await pause();
+   const edited=R.latestCaseVersion(s),editSaved=edited.number===original.number+1&&R.caseItems(edited).find(item=>item.testId===first.testId).expected==='The existing lead is retained.';
+   document.querySelector('[data-action=cases-delete-open]').click();document.querySelector('dialog[open] [type=submit]').click();await pause();
+   const persisted=JSON.parse(localStorage.getItem(A.store.key)).systems[s.id].requirements.cases.versions.at(-1);
+   const deleteSaved=persisted.number===edited.number+1&&!R.caseItems(persisted).some(item=>item.testId===first.testId)&&JSON.stringify(original)===originalJson;
    const v=R.latestCaseVersion(s),snapshot=JSON.stringify(v),items=R.caseItems(v),hasPending=items.some(item=>item.mandatory===null&&item.applicability==='pending');
    const ready=R.caseApprovalState(s,null,null).ok,approval=document.querySelector('[data-action=cases-approve-version]'),enabled=!!approval&&approval.getAttribute('aria-disabled')!=='true';
    A.prototypeApprovalsOpen=false;const strictBlocks=R.caseApprovalState(s,null,null).reasons.some(reason=>reason.includes('mandatory and applicability'));A.prototypeApprovalsOpen=true;
    if(enabled)approval.click();await new Promise(r=>setTimeout(r,120));A.jobs.stopTimers();
    const approved=R.currentCasesApproval(s),stored=s.requirements.cases.approvals&&s.requirements.cases.approvals[v.number];
    if(!stored)return {ready,enabled,approved,reasons:R.caseApprovalState(s,null,null).reasons.slice(0,10),gate:s.gates.testCases.status,text:document.querySelector('main').textContent.slice(0,900),page:A.ctx().pageKey,view:A.ctx().view,user:!!A.ctx().user};
-   return {generated:items.length>0,hasPending,ready,enabled,strictBlocks,approved,snapshotKept:JSON.stringify(R.latestCaseVersion(s))===snapshot,pendingPreserved:JSON.stringify(stored.groups)===JSON.stringify(v.groups)};
+   return {editSaved,deleteSaved,generated:items.length>0,hasPending,ready,enabled,strictBlocks,approved,snapshotKept:JSON.stringify(R.latestCaseVersion(s))===snapshot,pendingPreserved:JSON.stringify(stored.groups)===JSON.stringify(v.groups)};
   }
   if(A.ctx().pageKey==='design'){
    const loadingSeen=!!document.querySelector('.p-design-preparation');
@@ -42,7 +60,7 @@ for(const width of [1440,390])test(`selected sources and diagram-only mapping ca
    let detailedSteps=true;for(const node of nodes){node.querySelector('button').click();const panel=document.querySelector('dialog:last-of-type .application-flow-detail');detailedSteps=detailedSteps&&!!panel&&panel.textContent.includes('INPUTS')&&panel.textContent.includes('OUTPUT')&&panel.querySelectorAll('li').length>=3;A.ui.sheet.close();await new Promise(r=>setTimeout(r,220));}
    const selectedSourcesOnly=document.querySelectorAll('.lead-flow-source-list > span').length===M.sourceList(s).filter(src=>src.direction!=='out'&&src.direction!=='ref').length;
    const safeBranches=!!document.querySelector('[data-step=consent] .lead-flow-branch')&&!!document.querySelector('[data-step=validation] .lead-flow-branch');
-   const diagramOnly=!document.querySelector('.p-data-view-tabs,.p-data-contracts,.p-data-flow-tools,.p-data-flow-holds');
+   const diagramOnly=!document.querySelector('#data-flow-tab,.p-data-contracts,.p-data-flow-tools,.p-data-flow-holds');
    // Older prototype proposals may omit contracts; display them without modifying saved history.
    const legacy=A.util.clone(flow);legacy.lineage.maps.forEach(m=>{delete m.contract;});Object.values(legacy.lineage.rules).forEach(rule=>{delete rule.contract;});legacy.lineage.exclusions['legacy.optional']={reviewed:false};
    s.data.flowContracts.versions[s.data.flowContracts.versions.length-1]=legacy;const snapshot=JSON.stringify(legacy);A.prototypeApprovalsOpen=false;A.rerender();
@@ -69,9 +87,23 @@ for(const width of [1440,390])test(`selected sources and diagram-only mapping ca
   const checkbox=document.querySelector('[data-action=data-source-select]');const selectedId=checkbox.dataset.src;checkbox.click();await new Promise(r=>setTimeout(r,50));before.checkedOnlyOne=document.querySelectorAll('[data-action=data-source-select]:checked').length===1;
   document.querySelector('[data-action=data-approve-sources]').click();
   for(let i=0;i<150&&!document.querySelector('.data-mapping-modern [data-map-host] svg');i++)await new Promise(r=>setTimeout(r,30));
-  const version=M.mappingVersion(s),snapshot=JSON.stringify(version);before.diagramOnly=!!document.querySelector('.data-mapping-modern [data-map-host] svg')&&!document.querySelector('.data-mapping-tabs,.data-mapping-groups');before.selectedMapping=version.content.map.nodes.length===1&&M.sourceList(s)[0].id===selectedId;
+  const version=M.mappingVersion(s),snapshot=JSON.stringify(version);before.diagramAndExcel=!!document.querySelector('.data-mapping-modern [data-map-host] svg')&&document.querySelector('.data-mapping-switch [aria-checked=true]')?.dataset.value==='diagram';before.selectedMapping=version.content.map.nodes.length===1&&M.sourceList(s)[0].id===selectedId;
   before.mappingEnabled=!!document.querySelector('[data-action=data-approve-mapping]');before.advanced=A.ctx().view==='mapping';
   for(let i=0;i<100&&(document.getElementById('app').inert||document.querySelector('.c-stage-loading--overlay'));i++)await new Promise(r=>setTimeout(r,30));
+  const option=value=>document.querySelector('.data-mapping-switch [data-value='+value+']');
+  const selected=value=>option(value).getAttribute('aria-checked')==='true'&&getComputedStyle(option(value)).backgroundColor==='rgb(255, 255, 255)';
+  option('excel').click();
+  before.excelSelected=selected('excel')&&!!document.querySelector('#data-mapping-panel-excel table');
+  option('diagram').click();
+  before.diagramRestored=selected('diagram')&&!!document.querySelector('#data-mapping-panel-diagram [data-map-host]');
+  option('excel').click();
+  const table=document.querySelector('#data-mapping-panel-excel table');
+  const entries=[...table.querySelectorAll('[data-kind=mapping]')];
+  before.excelMatches=entries.length===version.maps.length&&version.maps.every(m=>entries.some(b=>b.dataset.id===m.id));
+  const detailButton=table.querySelector('[data-action=data-mapping-detail-view]');
+  detailButton.click(); const details=document.querySelector('dialog[open] .p-mapping-detail');
+  before.fullDetails=!!details&&details.textContent.includes(detailButton.dataset.id);
+  document.querySelector('dialog[open] .c-overlay__close').click(); await new Promise(r=>setTimeout(r,200));
   document.querySelector('[data-action=data-approve-mapping]').click();await new Promise(r=>setTimeout(r,200));A.jobs.stopTimers();before.mappingApproved=M.currentMappingApproval(s)&&A.ctx().view==='flow'&&JSON.stringify(M.mappingVersion(s))===snapshot;
 
   const review=s.data.sourceApprovals.at(-1),saved=JSON.parse(localStorage.getItem(A.store.key)).systems[s.id];
@@ -79,5 +111,5 @@ for(const width of [1440,390])test(`selected sources and diagram-only mapping ca
  })()`;
  const run=spawnSync(process.execPath,['dev/smoke.js','--fresh','--port',String(width===1440?9572:9573),'--width',String(width),'--height','1000','--wait','650','--shots','/tmp/metlife-source-review','--eval',expression,...pages],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',maxBuffer:15e6});
  assert.equal(run.status,0,run.stdout+run.stderr);const rows=JSON.parse(run.stdout);for(const row of rows){assert.deepEqual(row.errors,[]);assert.deepEqual(row.warnings,[]);assert.equal(row.overflowX,false);assert.equal(row.eval.evalError,undefined,JSON.stringify(row.eval));}
- for(const value of Object.values(rows[6].eval))assert.equal(value,true,JSON.stringify(rows[6].eval));for(const value of Object.values(rows[5].eval))assert.equal(value,true,JSON.stringify(rows[5].eval));for(const value of Object.values(rows[4].eval))assert.equal(value,true,JSON.stringify(rows[4].eval));assert.equal(rows[0].eval.approved,true);assert.equal(rows[1].eval.approved,true);for(const value of Object.values(rows[3].eval))assert.equal(value,true,JSON.stringify(rows[3].eval));const r=rows[2].eval;assert.ok(r.cards>0);for(const key of ['enabled','oneDecision','noChecklist','noOwner','noEditing','selectionWorks','advanced','approved','unknownsKept','persisted','notWholeStage','mappingStarted','emptyDisabled','checkedOnlyOne','diagramOnly','selectedMapping','mappingEnabled','mappingApproved'])assert.equal(r[key],true,key);
+ for(const value of Object.values(rows[6].eval))assert.equal(value,true,JSON.stringify(rows[6].eval));for(const value of Object.values(rows[5].eval))assert.equal(value,true,JSON.stringify(rows[5].eval));for(const value of Object.values(rows[4].eval))assert.equal(value,true,JSON.stringify(rows[4].eval));assert.equal(rows[0].eval.approved,true);assert.equal(rows[1].eval.approved,true);for(const value of Object.values(rows[3].eval))assert.equal(value,true,JSON.stringify(rows[3].eval));const r=rows[2].eval;assert.ok(r.cards>0);for(const key of ['enabled','oneDecision','noChecklist','noOwner','noEditing','selectionWorks','advanced','approved','unknownsKept','persisted','notWholeStage','mappingStarted','emptyDisabled','checkedOnlyOne','diagramAndExcel','excelMatches','fullDetails','selectedMapping','mappingEnabled','mappingApproved'])assert.equal(r[key],true,key);
 });

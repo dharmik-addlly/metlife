@@ -25,7 +25,7 @@
   function toArr(x) { return x === undefined || x === null ? [] : (Array.isArray(x) ? x : [x]); }
   function n1(v) { return Math.round(v * 10) / 10; }
 
-  var G = { srcW: 248, trW: 200, tgW: 248, gutMin: 88, gutMax: 190, margin: 16, top: 60, gap: 20, head: 48, row: 28, foot: 28, trH: 62, trGap: 18 };
+  var G = { srcW: 268, trW: 248, tgW: 268, gutMin: 88, gutMax: 190, margin: 16, top: 60, gap: 20, head: 48, row: 28, foot: 28, trH: 82, trGap: 18 };
   var TYPE_LABEL = { text: 'text', email: 'email', phone: 'phone', url: 'url', code: 'code', id: 'id', time: 'time', date: 'date', bool: 'yes/no', int: 'number' };
   var STATUS_TEXT = { suggested: 'suggested mapping', confirmed: 'reviewed contract', conflict: 'conflict', review: 'needs review' };
   var RANK = { conflict: 4, review: 3, suggested: 2, confirmed: 1 };
@@ -180,7 +180,7 @@
     var mapped = n.fields.filter(function (fl) { return fl.state === 'mapped' || fl.state === 'conflict'; }).length;
     var head = h`<div class="p-data-map-node__head">
         <span class="p-data-map-node__icon" aria-hidden="true">${icon(n.icon || 'database', { size: 16 })}</span>
-        <span class="p-data-map-node__titles"><span class="p-data-map-node__title">${n.title}</span><span class="p-data-map-node__sub" data-min-px="12">${n.subtitle}</span></span>
+        <button type="button" class="p-data-map-node__titles" data-action="data-mapping-detail-view" data-kind="source" data-id="${n.id}" title="View ${n.title}"><span class="p-data-map-node__title">${n.title}</span><span class="p-data-map-node__sub" data-min-px="12">${n.subtitle}</span></button>
         <button type="button" class="p-data-map-node__toggle" data-node-toggle="${n.id}" data-handled aria-expanded="${p.collapsed ? 'false' : 'true'}" aria-label="${p.collapsed ? 'Show' : 'Hide'} the fields of ${n.title}" title="${p.collapsed ? 'Show fields' : 'Hide fields'}">${icon(p.collapsed ? 'chevron-down' : 'chevron-up', { size: 14 })}</button>
         ${p.collapsed && !n.outOfScope ? raw('<span class="d-port p-data-map-port is-bundle" data-port-ref="' + esc(n.id + '.*') + '" data-side="source" data-status="' + esc(worst(n.fields.map(function (fl) { return fl.status; }).filter(Boolean))) + '" aria-hidden="true"></span>') : ''}
       </div>`;
@@ -204,7 +204,7 @@
     return h`<section class="p-data-map-node p-data-map-node--target" data-node-id="${t.id}" data-node style="--x:${p.x}px;--y:${p.y}px;--w:${p.w}px;--h:${p.h}px" aria-label="${t.title} record, ${U.plural(t.fields.length, 'field')} shown">
       <div class="p-data-map-node__head">
         <span class="p-data-map-node__icon p-data-map-node__icon--target" aria-hidden="true">${icon(t.icon || 'table', { size: 16 })}</span>
-        <span class="p-data-map-node__titles"><span class="p-data-map-node__title">${t.title}</span><span class="p-data-map-node__sub p-data-map-mono" data-min-px="12">${t.tech}</span></span>
+        <button type="button" class="p-data-map-node__titles" data-action="data-mapping-detail-view" data-kind="entity" data-id="${t.id}" title="View ${t.title}"><span class="p-data-map-node__title">${t.title}</span><span class="p-data-map-node__sub p-data-map-mono" data-min-px="12">${t.tech}</span></button>
       </div>
       <div class="p-data-map-node__body">${t.fields.map(function (fl, i) {
         var isSel = sel && ((sel.kind === 'target' && sel.id === fl.ref) || (sel.kind === 'mapping' && (edgesByRef[fl.ref] || []).some(function (m) { return m.id === sel.id; })));
@@ -220,12 +220,12 @@
     var maps = edges.filter(function (e) { return toArr(e.via).indexOf(t.id) !== -1; });
     var status = worst(maps.map(function (e) { return e.status; }));
     var isSel = sel && sel.kind === 'mapping' && maps.some(function (m) { return m.id === sel.id; });
-    return h`<div class="${'p-data-map-tr' + (isSel ? ' is-selected' : '')}" data-node="${t.id}" data-status="${maps.length ? status : 'idle'}" style="--x:${p.x}px;--y:${p.y}px;--w:${p.w}px;--h:${p.h}px" title="${t.title}: ${t.rule}${t.extra ? ' · ' + t.extra : ''}">
+    return h`<button type="button" data-action="data-mapping-detail-view" data-kind="transform" data-id="${t.id}" class="${'p-data-map-tr' + (isSel ? ' is-selected' : '')}" data-node="${t.id}" data-status="${maps.length ? status : 'idle'}" style="--x:${p.x}px;--y:${p.y}px;--w:${p.w}px;--h:${p.h}px" title="${t.title}: ${t.rule}${t.extra ? ' · ' + t.extra : ''}">
       <span class="d-port p-data-map-tport is-in" aria-hidden="true"></span>
       <span class="p-data-map-tr__icon" aria-hidden="true">${icon('workflow', { size: 14 })}</span>
       <span class="p-data-map-tr__text"><span class="p-data-map-tr__title">${t.title}</span><span class="p-data-map-tr__rule" data-min-px="12">${t.rule}</span></span>
       <span class="d-port p-data-map-tport is-out" aria-hidden="true"></span>
-    </div>`;
+    </button>`;
   }
   function badgeSvg(b) {
     if (!b) return '';
@@ -355,7 +355,13 @@
       var tog = t.closest && t.closest('[data-node-toggle]');
       if (tog) { ev.stopPropagation(); if (typeof opts.onToggleNode === 'function') opts.onToggleNode(tog.getAttribute('data-node-toggle')); return; }
       var hit = t.closest && t.closest('[data-edge-hit]');
-      if (hit) { ev.stopPropagation(); select('mapping', hit.getAttribute('data-edge-hit')); return; }
+      if (hit) {
+        ev.stopPropagation();
+        var ids = hit.parentElement.getAttribute('data-maps').split(' ');
+        if (opts.onSelectConnections) opts.onSelectConnections(ids);
+        else select('mapping', ids[0]);
+        return;
+      }
       var row = t.closest && t.closest('.p-data-map-row');
       if (row) { ev.stopPropagation(); select(row.getAttribute('data-side') === 'target' ? 'target' : 'field', row.getAttribute('data-ref')); return; }
       var chip = t.closest && t.closest('[data-tray-ref]');

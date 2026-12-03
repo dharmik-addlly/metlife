@@ -263,10 +263,10 @@
         if (cp === 'design.ready' || cp === 'data.approved') return 'Solution Design prepares system, infrastructure and AI architecture from approved Requirements and Data Design. Test Cases and the Interactive Prototype have separate stages after architecture approval.';
         return 'Review the system, infrastructure and AI architecture and requirement coverage before approving this version.';
       }),
-      chips: ['What does each architecture view show?', 'How do I ask for a prototype change?', 'What does the coverage grid check?', 'Who reviews the design?'],
+      chips: ['What does each architecture view show?', 'How do I review the prototype?', 'What does the coverage grid check?', 'Who reviews the design?'],
       intents: [
+        { keywords: ['prototype', 'version', 'screen'], reply: 'After Test Cases are approved, open Interactive Prototype. Explore the shared template, then select Next to continue.' },
         { keywords: ['view', 'tab', 'architecture'], reply: 'Lead journey shows how one lead moves through the system. System parts shows the building blocks. Connections shows what talks to what. Data & privacy shows where personal data goes. Where it runs shows the environments.' },
-        { keywords: ['prototype', 'version', 'screen'], reply: 'Type the change you want in the prototype chat, for example "Sort the advisor queue by priority score". I reply with a plan, make the change and create the next version with a "What changed" list. "Open in a new tab" shows any version.' },
         { keywords: ['coverage', 'grid', 'matrix'], reply: 'The coverage grid checks that every requirement appears in both the architecture and the prototype. A gap blocks the approval and says what is missing.' }
       ]
     },
@@ -277,9 +277,9 @@
       intents:[{keywords:['next'],reply:'Interactive Prototype follows approved Test Cases. Synthetic Test Data follows the prototype, before Implementation Planning.'},{keywords:['lock','approval'],reply:'Approval preserves expected outcomes for this exact case set. Corrections create a new version with renewed review.'}]
     },
     prototype:{
-      greeting:greet('prototype',function(){return 'Explore the connected screens, request changes and approve the current prototype. Synthetic Test Data comes next.';}),
-      chips:['What comes next?','How do I request changes?'],
-      intents:[{keywords:['next'],reply:'Generate or upload Synthetic Test Data based on the approved ER diagram, preview and validate it, then approve it before Implementation Planning.'},{keywords:['change'],reply:'Use Request changes to record the screen adjustment. Review the updated prototype version before approving it.'}]
+      greeting:greet('prototype',function(){return 'Explore the shared Lead Management template, then select Next to continue to Synthetic Test Data.';}),
+      chips:['What comes next?','How do I review the template?'],
+      intents:[{keywords:['next'],reply:'Generate or upload Synthetic Test Data based on the approved ER diagram, preview and validate it, then approve it before Implementation Planning.'},{keywords:['template','review','change'],reply:'Every project uses the same Lead Management interface. Expand the preview or open it in a new tab to try the workflows, then select Next.'}]
     },
     synthetic:{
       greeting:greet('synthetic',function(){return 'Generate records from the approved ER model or upload Excel, CSV or JSON. Preview the tables, validate their constraints and approve the dataset before Implementation Planning.';}),

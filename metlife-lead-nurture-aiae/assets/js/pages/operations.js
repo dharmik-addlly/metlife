@@ -376,7 +376,7 @@
     { id: 'alerts', name: 'Alert destination', icon: 'bell', provider: 'Microsoft Teams', placeholder: 'Lead Management Operations' }
   ];
   var monitoringSystemId = null;
-  function monitoringSystems(ctx) { return ctx.lifecycle.systemsInWorkspace(ctx.state, ctx.session.workspaceId); }
+  function monitoringSystems(ctx) { return ctx.lifecycle.systemsInWorkspace(ctx.state, ctx.marketScope.id); }
   function monitoringSystem(ctx, requestedId) {
     var systems = monitoringSystems(ctx);
     var id = requestedId || (ctx.sys && ctx.sys.id) || monitoringSystemId || ctx.session.p_monitoringSystemId;
@@ -429,7 +429,7 @@
   }
   function listView(ctx) {
     var s = sim(ctx); if (s) return s;
-    var all = ctx.lifecycle.systemsInWorkspace(ctx.state, ctx.session.workspaceId);
+    var all = monitoringSystems(ctx);
     var used = all.filter(inUse), other = all.filter(function (x) { return !inUse(x); });
     return h`<div class="p-operations-stack" data-tour="monitoring-list">
       <section><div class="p-operations-listhead"><div><h2 class="p-operations-h">In use · ${used.length}</h2><p class="p-operations-muted">Connect evidence sources separately for each system.</p></div>${ui().button({ label: 'Manage connections', variant: 'secondary', icon: 'plug', action: 'ops-manage-workspace-monitoring', disabled: !all.length })}</div>
@@ -607,7 +607,7 @@
   /* ---------------------------------------------------------------- page */
   function title(ctx) { if (!ctx.sys) return 'Monitoring'; return { connections: 'Monitoring connections', overview: 'Monitoring', health: 'System health', campaigns: 'Campaign performance' }[ctx.view] || 'Monitoring'; }
   function subtitle(ctx) {
-    if (!ctx.sys) return 'Lead management systems in ' + ((ctx.ws && ctx.ws.name) || 'this workspace') + '. Only this workspace is shown.';
+    if (!ctx.sys) return 'Lead management systems in ' + ctx.marketScope.name + '.';
     return { connections: 'The read-only evidence AIAE uses to analyse this system.', overview: 'How the system is running and how leads are moving. AIAE suggests improvements; nothing changes until the right person approves.', health: 'Is the system running reliably? Sends, delays and safety rules for Version ' + liveV(ctx.sys) + ', in ' + (ctx.sys.market === 'IN' ? 'India time (IST)' : 'Japan time (JST)') + '.', campaigns: 'Where leads move forward and where they stall, from sign-up to handoff.' }[ctx.view];
   }
   function headerActions(ctx) {
@@ -745,7 +745,7 @@
     }
   };
   function futureScope(ctx) {
-    return h`<div class="p-operations-stack" data-tour="monitoring-handover">${ui().banner({ tone: 'info', title: 'Outcome monitoring is future scope', body: 'AIAE work ends at candidate handover. MetLife owns SIT, QA, UAT, acceptance and any later production or monitoring decisions. Monitoring in AIAE requires separate approval.' })}${ctx.sys ? ui().button({ label: 'View handover', variant: 'secondary', href: ctx.nav.stageHref(ctx.sys, 'golive') }) : ''}</div>`;
+    return h`<div class="p-operations-stack" data-tour="monitoring-handover">${ui().banner({ tone: 'info', title: 'Outcome monitoring is future scope', body: 'AIAE work ends at candidate handover. MetLife owns SIT, QA, UAT, acceptance and any later production or monitoring decisions. Monitoring in AIAE requires separate approval.' })}${ctx.sys ? ui().button({ label: 'View handover', variant: 'secondary', href: ctx.nav.href('test', { sys:ctx.sys.id, view:'handover' }) }) : ''}</div>`;
   }
   def.title = function () { return 'Future scope: monitoring'; };
   def.subtitle = function () { return 'Monitoring is outside the current POC handover.'; };
