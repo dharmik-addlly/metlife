@@ -14,6 +14,7 @@ export default function Drawer({
   side = "right",
   width = 560,
   bodyClassName = "",
+  besidePanel = false,
   children,
 }) {
   const panelRef = useRef(null);
@@ -29,7 +30,7 @@ export default function Drawer({
   useEffect(() => {
     const onKey = (e) => {
       const menuOpen = [...document.querySelectorAll('[role="menu"]')].some((menu) => menu.getClientRects().length);
-      if (e.key === "Escape" && !menuOpen && panelRef.current === [...document.querySelectorAll('[role="dialog"]')].at(-1)) closeRef.current();
+      if (e.key === "Escape" && !menuOpen && panelRef.current === [...document.querySelectorAll('[role="dialog"]')].filter((dialog) => dialog.getClientRects().length).at(-1)) closeRef.current();
     };
 
     document.addEventListener("keydown", onKey);
@@ -43,7 +44,7 @@ export default function Drawer({
   return (
     <div
       data-closing={closing || undefined}
-      className={`fixed inset-0 z-[70] flex ${
+      className={`fixed inset-0 z-[70] ${besidePanel ? "hidden lg:flex lg:right-[420px]" : "flex"} ${
         side === "left" ? "justify-start" : "justify-end"
       }`}
     >
@@ -56,7 +57,7 @@ export default function Drawer({
       <div
         ref={panelRef}
         role="dialog"
-        aria-modal="true"
+        aria-modal={!besidePanel}
         aria-label={title}
         style={{ maxWidth: width, "--slide": side === "left" ? -1 : 1 }}
         className="drawer-panel relative flex h-full w-full flex-col overflow-hidden bg-surface shadow-xl"

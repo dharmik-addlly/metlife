@@ -9,8 +9,8 @@ export const lifecycleModules = [
     description: "Confirm the starting details for your system.",
     views: [
       { id: "clarification", label: "Clarification questions" },
-      { id: "understanding", label: "Understanding" },
-      { id: "package", label: "Context package" },
+      { id: "understanding", label: "Review" },
+      { id: "package", label: "Context package", tabParent: "understanding" },
     ],
   },
   {
@@ -27,15 +27,15 @@ export const lifecycleModules = [
     id: "data",
     stageId: "03 · 04 · 05 · 06",
     gateQuestion: "Synthetic representation accepted?",
-    label: "Data",
+    label: "Data Design",
     /** What has to be approved before this module opens. */
     gate: "Requirements",
     description: null,
     views: [
-      { id: "sources", label: "Source systems" },
+      { id: "sources", label: "Sources" },
       { id: "mapping", label: "Field mapping" },
       { id: "flow", label: "Data flow" },
-      { id: "model", label: "ER Diagram" },
+      { id: "model", label: "ER Diagram & approval" },
     ],
   },
   {
@@ -44,7 +44,7 @@ export const lifecycleModules = [
     gateQuestion: "Architecture and design accepted?",
     label: "Solution Design",
     /** What has to be approved before this module opens. */
-    gate: "Data",
+    gate: "Data Design",
     description: null,
     views: [
       { id: "architecture", label: "Architecture & approval" },
@@ -106,8 +106,8 @@ export const lifecycleModules = [
     gate: "Build",
     description: null,
     views: [
-      { id: "final", label: "Final testing" },
-      { id: "evidence", label: "Test evidence" },
+      { id: "final", label: "Application testing" },
+      { id: "evidence", label: "Test evidence", tabParent: "final" },
       { id: "handover", label: "Handover" },
     ],
   },

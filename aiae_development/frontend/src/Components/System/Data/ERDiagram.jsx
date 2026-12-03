@@ -16,6 +16,7 @@ import {
   Squares2X2Icon,
   UserIcon,
   ArrowLeftIcon,
+  TableCellsIcon,
 } from "@heroicons/react/24/outline";
 import {
   Background,
@@ -32,6 +33,8 @@ import {
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
 import Loader from "../../../util/Loader";
+import Drawer from "../../../util/Drawer";
+import { titleizeKey } from "../../../features/systems/systemMappers";
 import {
   dataModel,
   mappingRequirements,
@@ -54,6 +57,7 @@ const TABLE_ICON = {
   handoff: ArrowRightIcon,
   megaphone: MegaphoneIcon,
   document: Squares2X2Icon,
+  table: TableCellsIcon,
 };
 
 const modelledSystems = new Set();
@@ -78,7 +82,7 @@ function TableNode({ data }) {
       className={`overflow-hidden rounded-card border bg-surface shadow-xs transition-all duration-150 ${
         data.lit ? "border-blue-500 shadow-md" : "border-line"
       }`}
-      style={{ width: NODE_W, opacity: data.dimmed ? 0.3 : 1 }}
+      style={{ width: data.width ?? NODE_W, opacity: data.dimmed ? 0.3 : 1 }}
     >
       <header className="flex items-center gap-2 border-b border-line bg-n-50 px-3 py-2.5">
         <span className="grid h-6 w-6 shrink-0 place-items-center rounded-ctl bg-success-50 text-success-700">
@@ -96,7 +100,7 @@ function TableNode({ data }) {
             role="button"
             tabIndex={0}
             aria-pressed={data.selected === field.id}
-            aria-label={`${data.title}, ${field.label}: show where its value comes from`}
+            aria-label={`${data.title}, ${field.label}${data.saved ? ", show field details" : ": show where its value comes from"}`}
             onClick={(event) => {
               event.stopPropagation();
               data.onField(data.id, field.id);
@@ -136,7 +140,7 @@ function TableNode({ data }) {
             )}
 
             <span className="min-w-0 flex-1 truncate text-ink">
-              {data.technical ? field.id : field.label}
+              {data.technical && !data.saved ? field.id : field.label}
             </span>
 
             {data.flags?.[field.id] && (
@@ -154,7 +158,8 @@ function TableNode({ data }) {
             )}
 
             {data.technical && (
-              <span className="shrink-0 font-mono text-[10px] text-ink-3">
+              <span className="max-w-[7.5rem] shrink-0 truncate font-mono text-[11px] text-ink-3"
+                title={field.type}>
                 {field.type}
               </span>
             )}
@@ -178,6 +183,12 @@ function TableNode({ data }) {
               id={field.id}
               className="!h-1.5 !w-1.5 !border-0 !bg-transparent"
             />
+            {data.saved && <>
+              <Handle type="source" position={Position.Left} id={`left:${field.id}`}
+                className="!h-1.5 !w-1.5 !border-0 !bg-transparent" />
+              <Handle type="target" position={Position.Right} id={`right:${field.id}`}
+                className="!h-1.5 !w-1.5 !border-0 !bg-transparent" />
+            </>}
           </li>
         ))}
       </ul>
@@ -195,15 +206,44 @@ function RelationEdge({
   targetPosition,
   data,
 }) {
-  const [path] = getSmoothStepPath({
+  const [smoothPath] = getSmoothStepPath({
     sourceX,
     sourceY,
     targetX,
     targetY,
     sourcePosition,
     targetPosition,
-    borderRadius: 0,
+    borderRadius: data.cardinality ? 7 : 0,
+    offset: data.offset ?? 20,
   });
+
+  const path = data.sameColumn
+    ? `M ${sourceX} ${sourceY} H ${sourceX + data.offset} V ${targetY} H ${targetX}`
+    : smoothPath;
+
+  if (data.cardinality) {
+    const fromMany = data.cardinality === "many_to_many";
+    const toMany = data.cardinality !== "one_to_one";
+    const marks = (x, y, direction, many, minimum) => {
+      const end = x + direction * 4;
+      const bar = x + direction * (many ? 16 : 8);
+      return (
+        <g fill="none" stroke="currentColor" strokeWidth="1.25">
+          {many && <path d={`M ${end} ${y - 5} L ${bar} ${y} L ${end} ${y + 5}`} />}
+          <path d={`M ${bar} ${y - 5} V ${y + 5}`} />
+          {minimum === 0 && <circle cx={bar + direction * 6} cy={y} r={3} fill="var(--surface)" />}
+        </g>
+      );
+    };
+    return <g className={data.lit ? "text-ai-700" : "text-ink-3"}>
+      <BaseEdge id={id} path={path} style={{
+        stroke: "currentColor", strokeWidth: data.lit ? 2 : 1.35, strokeDasharray: data.proposed ? "4 3" : undefined,
+      }} />
+      {marks(sourceX, sourceY, sourcePosition === Position.Left ? -1 : 1, fromMany, data.fromMinimum)}
+      {marks(targetX, targetY, targetPosition === Position.Right ? 1 : -1, toMany, data.toMinimum)}
+      <title>{data.label}</title>
+    </g>;
+  }
 
   const feet = data.many
     ? `M ${targetX} ${targetY} l -8 -4 M ${targetX} ${targetY} l -8 4`
@@ -256,12 +296,12 @@ const edgeTypes = { relation: RelationEdge };
 /* The whole schema is framed again once the canvas has its real size. A canvas
    that has just opened, such as the full-screen dialog, is measured before it has
    finished laying out, and framing it then leaves the diagram cropped. */
-function FitWhenSettled() {
+function FitWhenSettled({ minimumZoom = 0.1, maximumZoom = 1.5 }) {
   const { fitView } = useReactFlow();
   const pane = useStore((state) => state.domNode);
 
   useEffect(() => {
-    const fit = () => fitView({ padding: 0.1, minZoom: 0.1 });
+    const fit = () => fitView({ padding: 0.1, minZoom: minimumZoom, maxZoom: maximumZoom });
     fit();
 
     // Follow the canvas's real size rather than guessing how long a dialog
@@ -270,13 +310,13 @@ function FitWhenSettled() {
     watcher?.observe(pane);
 
     return () => watcher?.disconnect();
-  }, [fitView, pane]);
+  }, [fitView, maximumZoom, minimumZoom, pane]);
 
   return null;
 }
 
 /** The key to the schema symbols, placed by whoever is showing it. */
-function ERDLegend({ className = "" }) {
+function ERDLegend({ className = "", personalData = true }) {
   return (
     <ul
       className={`m-0 pointer-events-none flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-ink-2 ${className}`}
@@ -289,7 +329,7 @@ function ERDLegend({ className = "" }) {
         <LinkIcon className="h-3.5 w-3.5 text-warning-600" {...ICON} />
         Link to another record
       </li>
-      <li className="flex items-center gap-1.5">
+      {personalData && <li className="flex items-center gap-1.5">
         <span className="text-ink-3">
           <svg
             viewBox="0 0 16 16"
@@ -301,7 +341,7 @@ function ERDLegend({ className = "" }) {
           </svg>
         </span>
         Personal data
-      </li>
+      </li>}
       <li className="flex items-center gap-1.5">
         <svg width="26" height="12" aria-hidden="true">
           <path
@@ -333,10 +373,14 @@ function ERDCanvas({
   provider = true,
   controls = true,
   legend = false,
+  minimumZoom = 0.1,
+  interactive = true,
+  compact = false,
+  height,
   className,
 }) {
   const canvas = (
-    <div className={className}>
+    <div className={className} style={height ? { height } : undefined}>
       <ReactFlow
         nodes={nodes}
         nodeTypes={nodeTypes}
@@ -346,11 +390,16 @@ function ERDCanvas({
         onNodeMouseLeave={() => onLit(null)}
         onPaneClick={() => onLit(null)}
         fitView
-        fitViewOptions={{ padding: 0.1, minZoom: 0.1 }}
+        fitViewOptions={{ padding: 0.1, minZoom: minimumZoom, maxZoom: compact ? 0.85 : 1 }}
         minZoom={0.1}
         maxZoom={1.5}
         proOptions={PRO}
-        className="bg-transparent"
+        nodesConnectable={interactive}
+        nodesDraggable={interactive}
+        zoomOnScroll={interactive}
+        panOnDrag={!compact}
+        zoomOnPinch={!compact}
+        className={compact ? "bg-transparent [&_.react-flow__pane]:touch-pan-y" : "bg-transparent"}
       >
         <Background
           variant={BackgroundVariant.Dots}
@@ -358,7 +407,7 @@ function ERDCanvas({
           size={1.5}
           color="var(--border)"
         />
-        <FitWhenSettled />
+        <FitWhenSettled minimumZoom={minimumZoom} maximumZoom={compact ? 0.85 : interactive ? 1.5 : 1} />
       </ReactFlow>
 
       {controls && (
@@ -368,7 +417,7 @@ function ERDCanvas({
       )}
 
       {legend && (
-        <ERDLegend className="border-t border-line bg-surface px-4 py-2.5 md:absolute md:bottom-4 md:left-4 md:rounded-ctl md:border md:px-3 md:py-2 md:shadow-xs" />
+        <ERDLegend personalData={interactive} className="border-t border-line bg-surface px-4 py-2.5 md:absolute md:bottom-4 md:left-4 md:rounded-ctl md:border md:px-3 md:py-2 md:shadow-xs" />
       )}
     </div>
   );
@@ -459,6 +508,142 @@ function FieldDetail({ entity, field, origin, onClose }) {
         )}
       </dl>
     </aside>
+  );
+}
+
+const SAVED_TABLE_WIDTH = 270;
+
+function savedEntityPositions(entities, relationships, compact) {
+  const counts = new Map(entities.map((entity) => [entity.entity_id, 0]));
+  for (const relation of relationships) {
+    for (const id of [relation.from_entity_id, relation.to_entity_id]) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+  const columnCount = Math.min(compact ? 1 : 3, entities.length);
+  const columns = Array.from({ length: columnCount }, () => []);
+  const heights = columns.map(() => 0);
+  const ranked = [...entities].sort((a, b) => counts.get(b.entity_id) - counts.get(a.entity_id));
+  const center = Math.floor(columnCount / 2);
+  for (const entity of ranked) {
+    const column = heights.every((height) => height === 0) ? center : heights.indexOf(Math.min(...heights));
+    columns[column].push(entity);
+    heights[column] += 88 + entity.fields.length * 30;
+  }
+  return new Map(columns.flatMap((items, index) => {
+    let y = (Math.max(...heights) - heights[index]) / 2;
+    return items.map((entity) => {
+      const position = { x: index * (SAVED_TABLE_WIDTH + 104), y };
+      y += 88 + entity.fields.length * 30;
+      return [entity.entity_id, position];
+    });
+  }));
+}
+
+export function SavedEntityDiagram({ value }) {
+  const [selected, setSelected] = useState(null);
+  const [lit, setLit] = useState(null);
+  const [compact, setCompact] = useState(() => matchMedia("(max-width: 639px)").matches);
+  useEffect(() => {
+    const media = matchMedia("(max-width: 639px)");
+    const update = () => setCompact(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const pickField = (entity, field) => setSelected({ entity, field });
+  const { entities, relationships } = value;
+  const positions = savedEntityPositions(entities, relationships, compact);
+  const height = compact ? Math.max(400, entities.reduce((total, entity) => total + 88 + entity.fields.length * 30, 30)) : undefined;
+  const byId = new Map(entities.map((entity) => [entity.entity_id, entity]));
+  const entity = byId.get(selected?.entity);
+  const field = entity?.fields.find(({ name }) => name === selected?.field);
+  const relationName = (edge) =>
+    `${byId.get(edge.from_entity_id)?.name}.${edge.from_field} to ${byId.get(edge.to_entity_id)?.name}.${edge.to_field}`;
+  const connected = (id, name) => relationships.filter((edge) =>
+    (edge.from_entity_id === id && edge.from_field === name) || (edge.to_entity_id === id && edge.to_field === name));
+  const nodes = entities.map(({ entity_id: id, name, fields }) => ({
+    id,
+    type: "table",
+    position: positions.get(id),
+    data: {
+      id, title: name, icon: "table", width: SAVED_TABLE_WIDTH, technical: true, saved: true,
+      lit: id === lit, onField: pickField, selected: selected?.entity === id ? selected.field : undefined,
+      fields: fields.map((column) => ({
+        id: column.name, label: column.name, type: column.data_type, pk: column.primary_key,
+        fk: !column.primary_key && connected(id, column.name).some((edge) => {
+          const peer = edge.from_entity_id === id ? [edge.to_entity_id, edge.to_field] : [edge.from_entity_id, edge.from_field];
+          return byId.get(peer[0])?.fields.some((item) => item.name === peer[1] && (item.primary_key || item.unique));
+        }),
+      })),
+    },
+  }));
+  const lanes = new Map();
+  const edges = relationships.flatMap((edge) => {
+    const sourceX = positions.get(edge.from_entity_id)?.x;
+    const targetX = positions.get(edge.to_entity_id)?.x;
+    if (sourceX === undefined || targetX === undefined) return [];
+    const sameColumn = sourceX === targetX;
+    const lane = `${sourceX}:${targetX}`;
+    const count = lanes.get(lane) ?? 0;
+    lanes.set(lane, count + 1);
+    const label = `${relationName(edge)} · ${titleizeKey(edge.cardinality)}`;
+    return [{
+      id: edge.relationship_id, type: "relation", source: edge.from_entity_id, target: edge.to_entity_id,
+      sourceHandle: sourceX > targetX ? `left:${edge.from_field}` : edge.from_field,
+      targetHandle: sourceX >= targetX ? `right:${edge.to_field}` : edge.to_field,
+      ariaLabel: label,
+      data: {
+        label, cardinality: edge.cardinality, sameColumn, offset: 24 + (count % 7) * 7,
+        fromMinimum: edge.from_minimum, toMinimum: edge.to_minimum,
+        proposed: edge.status === "proposed", lit: edge.from_entity_id === lit || edge.to_entity_id === lit,
+      },
+    }];
+  });
+  if (!entities.length) return <p className="card p-5 text-sm text-ink-2">{value.design_rationale}</p>;
+  return (
+    <section aria-label="Entity relationship diagram" className="space-y-3">
+      <ERDCanvas key={compact ? "stacked" : "columns"} nodes={nodes} edges={edges} nodeTypes={nodeTypes} onLit={setLit}
+        minimumZoom={0.72} legend interactive={false} compact={compact} height={height}
+        className="card relative h-[min(620px,68dvh)] min-h-[400px] overflow-hidden" />
+      {(value.design_rationale || value.data_controls?.length > 0 || value.unresolved_questions?.length > 0) && (
+        <details className="card p-4">
+          <summary className="cursor-pointer text-sm font-semibold">Model notes</summary>
+          <p className="mt-3 text-sm leading-6 text-ink-2">{value.design_rationale}</p>
+          {[["Data controls", value.data_controls], ["Open questions", value.unresolved_questions]].map(([label, items]) =>
+            items?.length > 0 && <div key={label} className="mt-3">
+              <h3 className="text-sm font-semibold">{label}</h3>
+              <ul className="ml-5 mt-1 list-disc space-y-1 text-sm text-ink-2">{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
+            </div>
+          )}
+        </details>
+      )}
+      {field && <Drawer title={field.name} description={entity.name} onClose={() => setSelected(null)}>
+        <p className="text-sm leading-6">{field.rationale}</p>
+        <dl className="mt-4 grid grid-cols-2 gap-4 text-sm">
+          {[["Data type", field.data_type], ["Primary key", field.primary_key ? "Yes" : "No"],
+            ["Required", field.required ? "Yes" : "No"], ["Unique", field.unique ? "Yes" : "No"],
+            ["Classification", titleizeKey(field.data_classification)], ["Evidence", titleizeKey(field.evidence_status)]].map(([label, item]) =>
+            <div key={label}><dt className="hint">{label}</dt><dd className="mt-1 font-medium">{item}</dd></div>
+          )}
+        </dl>
+        {connected(entity.entity_id, field.name).length > 0 && <section className="mt-5 border-t border-line pt-4">
+          <h3 className="text-sm font-semibold">Relationships</h3>
+          <ul className="mt-2 space-y-2 text-sm">{connected(entity.entity_id, field.name).map((edge) =>
+            <li key={edge.relationship_id} className="rounded-ctl border border-line p-3">
+              <p className="break-words font-medium">{relationName(edge)}</p>
+              <p className="hint">{titleizeKey(edge.cardinality)} · {titleizeKey(edge.status)}</p>
+              {edge.rationale && <p className="mt-1 leading-5 text-ink-2">{edge.rationale}</p>}
+            </li>
+          )}</ul>
+        </section>}
+        {[["Field mappings", field.mapping_ids], ["Source references", field.source_references]].map(([label, items]) =>
+          items?.length > 0 && <section key={label} className="mt-5 border-t border-line pt-4">
+            <h3 className="text-sm font-semibold">{label}</h3>
+            <ul className="ml-5 mt-1 list-disc space-y-1 break-words text-sm text-ink-2">{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
+          </section>
+        )}
+      </Drawer>}
+    </section>
   );
 }
 

@@ -12,6 +12,7 @@ import {
   ClipboardDocumentCheckIcon,
   Cog6ToothIcon,
   ListBulletIcon,
+  FolderIcon,
   LockClosedIcon,
   MagnifyingGlassIcon,
   MoonIcon,
@@ -34,6 +35,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { selectAuthUser, clearAuth } from "../../features/auth/authSlice";
 import { useLogoutMutation } from "../../features/auth/authApi";
 import { baseApi } from "../../app/api/baseApi";
+import { useToast } from "../ToastNotifications";
 import { getCurrentUserInitials, getCurrentUserLabel } from "../../features/auth/authUtils";
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import Dropdown from "../../util/Dropdown";
@@ -357,6 +359,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
   const dispatch = useDispatch();
   const authUser = useSelector(selectAuthUser);
   const [logout] = useLogoutMutation();
+  const { notify } = useToast();
   const { systems } = useSystems();
   const workspace = useWorkspaceInfo();
   const { pathname } = useLocation();
@@ -369,15 +372,13 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
     AZURE_BOARDS_ENABLED &&
     (pathname === "/boards" || pathname.startsWith("/boards/"));
   const currentSystem = systems.find((item) => item.id === systemId);
-  const systemLabel = currentSystem
-    ? currentSystem.name
-    : workspace.systemLabel;
+  const systemLabel = currentSystem?.name ?? "All projects";
   const hasSystems = systems.length > 0;
 
   const systemItems = [
     {
       id: ALL_SYSTEMS,
-      label: "All systems",
+      label: "All projects",
       detail: "Workspace overview",
       icon: Squares2X2Icon,
       onSelect: () => navigate("/systems"),
@@ -390,7 +391,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
         id: system.id,
         label: system.name,
         detail: module?.label ?? system.stage,
-        badge: system.marketCode ?? workspace.regionCode,
+        badge: system.marketCode || undefined,
         onSelect: () => navigate(onBoards ? `/boards/${system.id}` : `/systems/${system.id}`),
       };
     }),
@@ -414,7 +415,13 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
     try {
       await logout().unwrap();
     } catch {
-      // Local session state is still cleared below.
+      notify({
+        level: "warning",
+        category: "Workspace",
+        title: "Could not sign out",
+        detail: "Your session is still open. Try signing out again.",
+      });
+      return;
     }
     dispatch(clearAuth());
     dispatch(baseApi.util.resetApiState());
@@ -531,50 +538,40 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
               aria-hidden="true"
               className="h-6 w-[22px] shrink-0"
             />
-            <span className="shrink-0 text-sm font-semibold text-chrome-text max-[359px]:hidden">
+            <span className="shrink-0 text-sm font-semibold text-chrome-text max-[479px]:hidden">
               MetLife
             </span>
-            <span aria-hidden="true" className="brand-rule hidden lg:block" />
-            <span className="hidden min-w-0 truncate text-sm font-medium text-chrome-text lg:inline">
-              AIAE Lead Nurturing
+            <span aria-hidden="true" className="brand-rule hidden xl:block" />
+            <span className="hidden min-w-0 truncate text-sm font-medium text-chrome-text xl:inline">
+              AIAE Lead Management
             </span>
           </a>
 
-          {hasSystems && (
-            <>
-              <div className="chrome-field hidden max-w-[280px] gap-2 py-0 pl-1.5 pr-2 xl:flex">
-                <span className="grid h-[22px] w-[21px] shrink-0 place-items-center rounded-xs bg-primary text-xs leading-none font-semibold tracking-[0.02em] text-on-solid">
-                  {workspace.regionCode}
-                </span>
-                <span className="min-w-0 truncate">
-                  {workspace.regionName} · {workspace.workspaceName}
-                </span>
-                <LockClosedIcon
-                  className="h-3.5 w-3.5 shrink-0 text-chrome-text-2"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </div>
-
-              <span className="hidden xl:block">
-                <Dropdown
-                  ariaLabel="Switch system"
-                  selected={systemId ?? ALL_SYSTEMS}
-                  width={320}
-                  items={systemItems}
-                  className="chrome-field max-w-[260px] justify-between gap-2 px-3"
-                  label={
-                    <span className="flex min-w-0 items-baseline gap-1.5">
-                      <span className="shrink-0 text-chrome-text-2">
-                        System:
-                      </span>
-                      <span className="min-w-0 truncate">{systemLabel}</span>
-                    </span>
-                  }
-                />
+          <span role="group" aria-label="Workspace" title={workspace.raw?.workspace_key}
+            className="chrome-field shrink-0 gap-1.5 px-2 sm:px-3">
+            {workspace.regionCode && (
+              <span className="grid min-w-5 place-items-center rounded-xs bg-blue-100 px-1 text-[11px] font-semibold text-blue-800">
+                {workspace.regionCode}
               </span>
-            </>
-          )}
+            )}
+            <span className="hidden max-w-[175px] truncate sm:inline">
+              {workspace.regionName ? `${workspace.regionName} · ${workspace.workspaceName}` : "Workspace"}
+            </span>
+            <LockClosedIcon className="h-3.5 w-3.5 shrink-0 text-chrome-text-2" aria-hidden="true" {...ICON} />
+          </span>
+          <Dropdown
+            ariaLabel="Switch project"
+            selected={currentSystem?.id ?? ALL_SYSTEMS}
+            width={320}
+            items={systemItems}
+            className="chrome-field max-w-[240px] justify-between gap-1.5 px-2 sm:px-3"
+            label={
+              <span className="flex min-w-0 items-center gap-1.5">
+                <FolderIcon className="h-4 w-4 shrink-0 sm:hidden" aria-hidden="true" {...ICON} />
+                <span className="hidden min-w-0 truncate sm:inline">{systemLabel}</span>
+              </span>
+            }
+          />
         </div>
 
         {hasSystems && (
@@ -707,7 +704,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
             )}
           </div>
 
-          <div ref={helpRef} className="relative">
+          <div ref={helpRef} className="relative max-[359px]:hidden">
             <button
               type="button"
               aria-label="Help"
@@ -730,7 +727,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                 className="absolute top-[calc(100%+8px)] right-0 z-50 w-[264px] rounded-card border border-line bg-surface py-1.5 shadow-lg"
               >
                 <p className="px-3.5 py-2 text-xs leading-4 font-semibold text-ink-2">
-                  AIAE · AI-first Adaptive Engineering
+                  AIAE · AI-first Agentic Engineering
                 </p>
 
                 {helpItems.map(({ id, label, icon: Icon, hint }) => (
@@ -761,7 +758,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
             <DevToggle variant="chrome" className="max-[399px]:hidden" />
           )}
 
-          <ThemeToggle variant="chrome" />
+          <ThemeToggle variant="chrome" className="max-[399px]:hidden" />
 
           <div ref={accountRef} className="relative ml-1">
             <button

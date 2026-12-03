@@ -1,12 +1,13 @@
 import { baseApi } from "../../app/api/baseApi";
 import { unwrapApi } from "../auth/authUtils";
+import { fetchAllPages } from "../systems/systemsApi";
 
 const PAGE_SIZE = 100;
 
 async function fetchAllMessages(baseQuery, api, extraOptions, systemId, conversationId) {
   const items = [];
   let offset = 0;
-  let conversation = null;
+  let conversation;
 
   for (;;) {
     const result = await baseQuery(
@@ -46,6 +47,116 @@ async function fetchAllMessages(baseQuery, api, extraOptions, systemId, conversa
 
 export const contextApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    getLifecycle: builder.query({
+      query: (systemId) => ({ url: `/systems/${systemId}/lifecycle`, method: "GET" }),
+      providesTags: (result, error, systemId) => [{ type: "Lifecycle", id: systemId }],
+    }),
+
+    getBuildDecisions: builder.query({
+      query: (systemId) => ({ url: `/systems/${systemId}/build/decisions`, method: "GET" }),
+      providesTags: (result, error, systemId) => [{ type: "Conversation", id: `build-decisions:${systemId}` }],
+    }),
+
+    getBuildTaskActivity: builder.query({
+      query: (systemId) => ({ url: `/systems/${systemId}/build/task-activity`, method: "GET" }),
+    }),
+
+    getBuildTaskEvidence: builder.query({
+      query: ({ systemId, artifactId }) => ({
+        url: `/systems/${systemId}/build-tasks/${artifactId}`, method: "GET",
+      }),
+    }),
+
+    answerBuildDecision: builder.mutation({
+      query: ({ systemId, scopeKey, decisionId, answer }) => ({
+        url: `/systems/${systemId}/build/decisions`,
+        method: "POST",
+        data: { scope_key: scopeKey, decision_id: decisionId, answer },
+      }),
+      invalidatesTags: (result, error, { systemId }) => result ? [
+        { type: "Conversation", id: `build-decisions:${systemId}` },
+        { type: "Conversation", id: `LIST:${systemId}` },
+      ] : [],
+    }),
+
+    getReviewVersions: builder.query({
+      query: ({ systemId, kind }) => ({ url: `/systems/${systemId}/lifecycle/${kind}/versions`, method: "GET" }),
+      providesTags: (result, error, { systemId }) => [{ type: "Lifecycle", id: systemId }],
+    }),
+
+    getProjectChangeRequests: builder.query({
+      query: (systemId) => ({ url: `/systems/${systemId}/change-requests`, method: "GET" }),
+      providesTags: (result, error, systemId) => [{ type: "Conversation", id: `LIST:${systemId}` }],
+    }),
+
+    getArtifactChangeRequests: builder.query({
+      query: ({ systemId, artifactId }) => ({
+        url: `/systems/${systemId}/artifacts/${artifactId}/change-requests`,
+        method: "GET",
+      }),
+      providesTags: (result, error, { artifactId }) => [{ type: "Artifact", id: artifactId }],
+    }),
+
+    reviseTestCase: builder.mutation({
+      query: ({ systemId, artifactId, caseId, patch }) => ({
+        url: `/systems/${systemId}/test-cases/${artifactId}/items/${caseId}`,
+        method: patch ? "PUT" : "DELETE",
+        data: patch,
+      }),
+      invalidatesTags: (result, error, { systemId }) => result
+        ? [{ type: "Lifecycle", id: systemId }, { type: "Conversation", id: `LIST:${systemId}` }] : [],
+    }),
+
+    editPlanTask: builder.mutation({
+      query: ({ systemId, artifactId, taskId, patch }) => ({
+        url: `/systems/${systemId}/implementation-plans/${artifactId}/tasks/${taskId}`,
+        method: "PUT",
+        data: patch,
+      }),
+      invalidatesTags: (result, error, { systemId }) => result
+        ? [{ type: "Lifecycle", id: systemId }, { type: "Conversation", id: `LIST:${systemId}` }] : [],
+    }),
+
+    requestArtifactChanges: builder.mutation({
+      query: ({ systemId, artifactId, id, comment }) => ({
+        url: `/systems/${systemId}/artifacts/${artifactId}/change-requests`,
+        method: "POST",
+        data: { id, comment },
+      }),
+      invalidatesTags: (result, error, { artifactId, systemId }) =>
+        result ? [{ type: "Artifact", id: artifactId }, { type: "Conversation", id: `LIST:${systemId}` }] : [],
+    }),
+
+    getRequirementWorkingDraft: builder.query({
+      query: ({ systemId, artifactId }) => ({ url: `/systems/${systemId}/requirements/${artifactId}/working-draft`, method: "GET" }),
+      providesTags: (result, error, { artifactId }) => [{ type: "Artifact", id: `working-draft:${artifactId}` }],
+    }),
+
+    applyRequirementChange: builder.mutation({
+      query: ({ systemId, artifactId, requestId }) => ({
+        url: `/systems/${systemId}/requirements/${artifactId}/working-draft/changes/${requestId}`,
+        method: "POST",
+        timeout: 0,
+      }),
+      invalidatesTags: (result, error, { artifactId }) => result
+        ? [{ type: "Artifact", id: `working-draft:${artifactId}` }] : [],
+    }),
+
+    editRequirement: builder.mutation({
+      query: ({ systemId, artifactId, requirementId, patch }) => ({
+        url: `/systems/${systemId}/requirements/${artifactId}/working-draft/items/${requirementId}`,
+        method: "PUT",
+        data: patch,
+      }),
+      invalidatesTags: (result, error, { artifactId }) =>
+        result ? [{ type: "Artifact", id: `working-draft:${artifactId}` }] : [],
+    }),
+
+    submitRequirementWorkingDraft: builder.mutation({
+      query: ({ systemId, artifactId }) => ({ url: `/systems/${systemId}/requirements/${artifactId}/working-draft/submit`, method: "POST" }),
+      invalidatesTags: (result, error, { systemId }) => result ? [{ type: "Lifecycle", id: systemId }] : [],
+    }),
+
     createAgentRun: builder.mutation({
       query: ({ systemId, command, idempotencyKey }) => ({
         url: `/systems/${systemId}/agent-runs`,
@@ -56,7 +167,16 @@ export const contextApi = baseApi.injectEndpoints({
       invalidatesTags: (result, error, { systemId }) => [
         { type: "AgentRun", id: `LIST:${systemId}` },
         { type: "Conversation", id: `LIST:${systemId}` },
+        { type: "Lifecycle", id: systemId },
       ],
+    }),
+
+    cancelAgentRun: builder.mutation({
+      query: ({ systemId, runId }) => ({
+        url: `/systems/${systemId}/agent-runs/${runId}/cancel`,
+        method: "POST",
+      }),
+      invalidatesTags: (result, error, { runId }) => [{ type: "AgentRun", id: runId }],
     }),
 
     getAgentRun: builder.query({
@@ -70,14 +190,11 @@ export const contextApi = baseApi.injectEndpoints({
     }),
 
     getConversations: builder.query({
-      query: ({ systemId, stageKey, status }) => ({
-        url: `/systems/${systemId}/conversations`,
-        method: "GET",
-        params: {
+      queryFn: ({ systemId, stageKey, status }, api, extraOptions, baseQuery) =>
+        fetchAllPages(baseQuery, api, extraOptions, `/systems/${systemId}/conversations`, {
           ...(stageKey ? { stage_key: stageKey } : {}),
           ...(status ? { status } : {}),
-        },
-      }),
+        }),
       providesTags: (result, error, { systemId }) => [
         { type: "Conversation", id: `LIST:${systemId}` },
       ],
@@ -94,7 +211,23 @@ export const contextApi = baseApi.injectEndpoints({
 });
 
 export const {
+  useGetLifecycleQuery,
+  useGetBuildDecisionsQuery,
+  useGetBuildTaskActivityQuery,
+  useGetBuildTaskEvidenceQuery,
+  useAnswerBuildDecisionMutation,
+  useGetReviewVersionsQuery,
+  useGetProjectChangeRequestsQuery,
+  useGetArtifactChangeRequestsQuery,
+  useReviseTestCaseMutation,
+  useEditPlanTaskMutation,
+  useRequestArtifactChangesMutation,
+  useGetRequirementWorkingDraftQuery,
+  useApplyRequirementChangeMutation,
+  useSubmitRequirementWorkingDraftMutation,
+  useEditRequirementMutation,
   useCreateAgentRunMutation,
+  useCancelAgentRunMutation,
   useGetAgentRunQuery,
   useLazyGetAgentRunQuery,
   useGetConversationsQuery,

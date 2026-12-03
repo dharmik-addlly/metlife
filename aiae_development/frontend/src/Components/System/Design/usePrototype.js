@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
+import axios from "axios";
+import axiosClient from "../../../app/api/axiosClient";
 
-const API = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
 const TERMINAL = new Set(["waiting_human", "completed", "failed", "cancelled"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function request(path, options = {}) {
-  const response = await fetch(`${API}${path}`, {
-    ...options,
-    credentials: "include",
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(typeof body.message === "string" ? body.message : `Request failed (${response.status})`);
+  try {
+    const response = await axiosClient({ url: path, ...options });
+    return response.data;
+  } catch (error) {
+    if (axios.isCancel(error) || !error.response) throw error;
+    const message = error.response.data?.message;
+    throw new Error(typeof message === "string" ? message : `Request failed (${error.response.status})`);
   }
-  return response;
 }
 
 /** Keep previews and approval state in the backend; session storage holds only a run pointer. */
@@ -32,7 +32,7 @@ export default function usePrototype(systemId, { resource = "prototypes", withPr
 
   const refresh = useCallback(async (signal) => {
     if (!connected) return;
-    const rows = await (await request(`${root}/${resource}`, { signal })).json();
+    const rows = await request(`${root}/${resource}`, { signal });
     setVersions(rows);
     setSelectedId(current => rows.some(row => row.artifact_id === current) ? current : rows[0]?.artifact_id || null);
   }, [root, connected, resource]);
@@ -40,7 +40,7 @@ export default function usePrototype(systemId, { resource = "prototypes", withPr
   useEffect(() => {
     const controller = new AbortController();
     Promise.resolve().then(() => refresh(controller.signal)).catch(err => {
-      if (err.name !== "AbortError") setError(err.message);
+      if (!axios.isCancel(err)) setError(err.message);
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [refresh, pointer]);
@@ -50,10 +50,10 @@ export default function usePrototype(systemId, { resource = "prototypes", withPr
     const controller = new AbortController();
     const options = { signal: controller.signal };
     Promise.all([
-      request(`${root}/${resource}/${selectedId}`, options).then(r => r.json()),
-      withPreview ? request(`${root}/${resource}/${selectedId}/preview`, options).then(r => r.text()) : Promise.resolve(""),
+      request(`${root}/${resource}/${selectedId}`, options),
+      withPreview ? request(`${root}/${resource}/${selectedId}/preview`, { ...options, responseType: "text" }) : Promise.resolve(""),
     ]).then(([data, html]) => { setContent({ artifactId: selectedId, bundle: data, preview: html }); }).catch(err => {
-      if (err.name !== "AbortError") setError(err.message);
+      if (!axios.isCancel(err)) setError(err.message);
     });
     return () => controller.abort();
   }, [root, selectedId, resource, withPreview]);
@@ -64,7 +64,7 @@ export default function usePrototype(systemId, { resource = "prototypes", withPr
     let timer;
     async function poll() {
       try {
-        const run = await (await request(`${root}/agent-runs/${runId}`, { signal: controller.signal })).json();
+        const run = await request(`${root}/agent-runs/${runId}`, { signal: controller.signal });
         setProgress(run.current_message || `${label} request: ${run.status}`);
         if (TERMINAL.has(run.status)) {
           if (run.status === "failed" || run.status === "cancelled") setError(`${label} request ${run.status}${run.error_code ? `: ${run.error_code}` : ""}`);
@@ -72,7 +72,7 @@ export default function usePrototype(systemId, { resource = "prototypes", withPr
           sessionStorage.removeItem(pointer); setRunId(null);
         } else timer = setTimeout(poll, 1500);
       } catch (err) {
-        if (err.name !== "AbortError") {
+        if (!axios.isCancel(err)) {
           setError(`${err.message}. Reconnect to resume watching this saved run.`);
           timer = setTimeout(poll, 5000);
         }
@@ -85,10 +85,10 @@ export default function usePrototype(systemId, { resource = "prototypes", withPr
   async function command(payload) {
     setError(""); setSubmitting(true);
     try {
-      const run = await (await request(`${root}/agent-runs`, {
+      const run = await request(`${root}/agent-runs`, {
         method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify(payload),
-      })).json();
+        data: payload,
+      });
       sessionStorage.setItem(pointer, run.id); setRunId(run.id);
       setProgress("Queued — waiting for the agent worker");
     } catch (err) { setError(err.message); }
