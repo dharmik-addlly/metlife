@@ -34,6 +34,9 @@ class CodingWorkspace:
         self.profile, self.image_id, self.root = profile, image_id, root
         self.name = "aiae-coding-" + uuid4().hex
         self.started = self.prepared = False
+        self._failed_quality_check: tuple[tuple[str, tuple[int, ...]], dict] | None = (
+            None
+        )
         self.counter = max(
             (
                 int(p.stem.removeprefix("command-"))
@@ -48,6 +51,7 @@ class CodingWorkspace:
         if self.started:
             await asyncio.shield(remove_container(self.name))
         self.started = self.prepared = False
+        self._failed_quality_check = None
 
     async def _invoke(
         self,
@@ -171,6 +175,12 @@ class CodingWorkspace:
             raise ValueError(
                 "Diagnostic command is outside the provisioned tool policy."
             )
+        source_sha = files_hash(project.files)
+        check_key = (source_sha, tuple(indices))
+        cached = self._failed_quality_check
+        if not diagnostics and cached and cached[0] == check_key:
+            return cached[1] | {"reused": True, "latency_ms": 0}
+        self._failed_quality_check = None
         start = perf_counter()
         records, diagnostic_records, log, code, expired = [], [], "", 0, False
 
@@ -245,8 +255,8 @@ class CodingWorkspace:
             or (code and not self.prepared)
         ):
             await self.close()
-        return {
-            "source_sha256": files_hash(project.files),
+        result = {
+            "source_sha256": source_sha,
             "exit_code": code,
             "timed_out": expired,
             "commands": records,
@@ -256,3 +266,21 @@ class CodingWorkspace:
             "output_sha256": hashlib.sha256(log.encode()).hexdigest(),
             "latency_ms": int((perf_counter() - start) * 1000),
         }
+        failed_stages = {
+            self.profile.commands[record["index"]].stage
+            for record in records
+            if record["exit_code"]
+        }
+        setup_requested = any(
+            self.profile.commands[index].stage in {"setup", "install"}
+            for index in indices
+        )
+        if (
+            self.prepared
+            and not diagnostics
+            and not setup_requested
+            and failed_stages
+            and failed_stages <= {"lint", "typecheck"}
+        ):
+            self._failed_quality_check = check_key, result
+        return result

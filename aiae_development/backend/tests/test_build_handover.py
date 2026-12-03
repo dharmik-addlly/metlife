@@ -4,16 +4,23 @@ import csv
 import json
 import unittest
 from dataclasses import replace
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from openpyxl import load_workbook
+
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.business_uat import UATCaseScope, UATScope
-from core.v1.services.build.handover import acceptance_results, case_csv, uat_csv
+from core.v1.services.build.handover import (
+    acceptance_results,
+    case_csv,
+    dataset_workbook,
+    uat_csv,
+)
 from core.v1.services.build.model_generation import BuildProvider, generate_checked
 from core.v1.services.build.runtime_selection import initial_request
 from tests.agent_stream_results import _agent_result
@@ -22,6 +29,30 @@ from tests.test_build import project, verification
 
 
 class HandoverTests(unittest.TestCase):
+    def test_dataset_workbook_exports_literal_values(self):
+        content = json.dumps(
+            {
+                "title": "Approved synthetic data",
+                "tables": [
+                    {
+                        "entity_id": "leads",
+                        "columns": ["id", "label"],
+                        "rows": [[1, "=1+1"]],
+                        "record_count_rationale": "One example.",
+                    }
+                ],
+                "scenario_coverage": [],
+                "limitations": [],
+            }
+        )
+        output = dataset_workbook(content)
+        self.assertIsNotNone(output)
+        workbook = load_workbook(BytesIO(output))
+        self.assertEqual(workbook["leads"]["A2"].value, 1)
+        self.assertEqual(workbook["leads"]["B2"].value, "=1+1")
+        self.assertEqual(workbook["leads"]["B2"].data_type, "s")
+        self.assertIsNone(dataset_workbook("Older dataset brief"))
+
     def test_platform_case_requires_matching_executed_delivery_evidence(self):
         from core.v1.services.build.schemas import PlatformVerificationCase
         from core.v1.services.build.validation import files_hash

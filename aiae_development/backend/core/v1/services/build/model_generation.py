@@ -324,6 +324,8 @@ async def check_verification(
     cases: set[str],
     requirements: set[str],
     profile: BuildRuntimeProfile | None = None,
+    *,
+    partitions_reviewed: bool = False,
 ) -> None:
     """Check semantics before freezing independently generated acceptance tests."""
     from core.v1.services.agents.runtime.quality_review import review_artifact
@@ -331,30 +333,48 @@ async def check_verification(
 
     validate_suite(suite, cases, requirements, profile)
     validate_case_links(suite, request.sources)
+    focus = (
+        "The native cases have passed independent review in their partitions. "
+        "Review the assembled suite for cross-partition problems only. Check the "
+        "shared setup, routes, fixture contract, and test isolation for conflicts "
+        "or missing prerequisites. Report material findings with the affected "
+        "test ID and file path. Use a brief summary for passing checks. "
+        "Do not repeat coverage entries for each native case."
+        if partitions_reviewed
+        else "Review only these selected original cases: "
+        + ", ".join(sorted(cases))
+        + ". Other original cases belong to other partitions.\n\n"
+        + load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REVIEW)
+        + "\nEarlier findings are a checklist, not proof of current failure. "
+        "Recheck every prior finding against the current test bodies; retain "
+        "unfixed clauses even when a different clause has been repaired."
+    )
+    if profile and profile.acceptance_server:
+        focus += (
+            "\nThe isolated HTTP verifier can call the app and read runner-produced "
+            "developer results. The app's source, database, and log files are outside "
+            "its filesystem. Flag any required step that reads those files directly "
+            "or expects AIAE_DATA_DIR in the verifier. For a baseline that requires "
+            "private storage or logging checks, require the app's developer tests to "
+            "execute those assertions. The verifier must check their exact executed "
+            "result entries and exercise the relevant public behavior. An endpoint "
+            "status alone is insufficient evidence for a private assertion."
+        )
+    if suite.platform_cases:
+        focus += (
+            "\nFor each platform case, review exactly one deferred controller "
+            "mapping against the original case. Evidence of execution comes "
+            "from the controller later. Do not require or quote native test "
+            "code for a valid deferred case. The host binds the capability "
+            "to the review. Only native cases require executable quotations."
+        )
     await review_artifact(
         provider,
         request,
         suite,
-        focus=(
-            "Review only these selected original cases: "
-            + ", ".join(sorted(cases))
-            + ". Other original cases belong to other partitions.\n\n"
-            + load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REVIEW)
-            + "\nEarlier findings are a checklist, not proof of current failure. "
-            "Recheck every prior finding against the current test bodies; retain "
-            "unfixed clauses even when a different clause has been repaired."
-            + (
-                "\nFor each platform case, review exactly one deferred controller "
-                "mapping against the original case. Evidence of execution comes "
-                "from the controller later. Do not require or quote native test "
-                "code for a valid deferred case. The host binds the capability "
-                "to the review. Only native cases require executable quotations."
-                if suite.platform_cases
-                else ""
-            )
-        ),
+        focus=focus,
         require_candidate_quotes=True,
-        required_coverage_ids=cases,
+        required_coverage_ids=None if partitions_reviewed else cases,
         enforce_source_inventory=False,
         candidate_quote_values=[file.content for file in suite.files],
         coverage_subjects={

@@ -34,6 +34,46 @@ from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import ProviderUnavailableError
 
 
+def _repair_request(
+    request: AIRequest,
+    candidate: BaseModel | None,
+    feedback: list[str],
+    *,
+    resumed: bool = False,
+) -> AIRequest:
+    """Preserve review findings without sending conflicting repair instructions."""
+    if isinstance(candidate, PrototypeApplication):
+        # revision_request attaches the authoritative HTML once, after this guidance.
+        guidance = (
+            "Fix the latest failed check with targeted edits to the current HTML. "
+            "Only reopen earlier issues that still apply.\nLatest check:\n"
+            + feedback[-1]
+            + "\nEarlier findings to recheck:\n"
+            + "\n".join(dict.fromkeys(feedback[:-1]))
+        )
+        messages = (AIMessage(role="user", text=guidance),)
+    else:
+        guidance = (
+            "Continue repairing this rejected draft."
+            if resumed
+            else "Return a corrected complete replacement."
+        )
+        messages = (
+            *(
+                (AIMessage(role="assistant", text=candidate.model_dump_json()),)
+                if candidate is not None
+                else ()
+            ),
+            AIMessage(
+                role="user",
+                text=guidance
+                + " Preserve valid structure and behavior. Verify all prior findings:\n"
+                + "\n".join(dict.fromkeys(feedback)),
+            ),
+        )
+    return replace(request, messages=(*request.messages, *messages))
+
+
 async def reviewed_draft(
     provider: AIProvider,
     request: AIRequest,
@@ -47,6 +87,7 @@ async def reviewed_draft(
     max_attempts: int = 3,
     initial_candidate: BaseModel | None = None,
     coverage_subjects: Callable[[BaseModel], dict[str, tuple[str, str]]] | None = None,
+    recheck_rejected: Callable[[str], bool] | None = None,
 ) -> BaseModel:
     """Reuse or produce one structurally and semantically checked model output."""
     identity = json.dumps(
@@ -88,6 +129,7 @@ async def reviewed_draft(
     rejected = 0
     feedback_history = []
     repair_candidate = initial_candidate
+    recheck_saved = False
     repair_key = key + ".repair.json"
     if storage is not None:
         saved = await read_json(storage, repair_key, 5_000_000)
@@ -99,44 +141,54 @@ async def reviewed_draft(
                 if not isinstance(detail, str):
                     raise ValueError
                 feedback_history = saved.get("feedback_history", [detail])
-                if not isinstance(feedback_history, list) or not all(
-                    isinstance(item, str) for item in feedback_history
+                if (
+                    not isinstance(feedback_history, list)
+                    or not feedback_history
+                    or not all(isinstance(item, str) for item in feedback_history)
                 ):
                     raise ValueError
                 rejected = int(saved.get("rejected_candidates", 0))
-                current = replace(
-                    request,
-                    messages=(
-                        *request.messages,
-                        AIMessage(role="assistant", text=candidate.model_dump_json()),
-                        AIMessage(
-                            role="user",
-                            text="Continue repairing this rejected draft. Verify all "
-                            "prior findings against the current candidate and preserve "
-                            "valid structure and behavior:\n"
-                            + "\n".join(feedback_history),
-                        ),
-                    ),
+                if isinstance(candidate, PrototypeApplication):
+                    try:
+                        checked = check(candidate)
+                        if isawaitable(checked):
+                            await checked
+                    except ProviderUnavailableError as error:
+                        if error.error_code != "provider_invalid_response":
+                            raise
+                        detail = getattr(error, "detail", error.message)
+                        if detail != feedback_history[-1]:
+                            feedback_history.append(detail)
+                current = _repair_request(
+                    request, candidate, feedback_history, resumed=True
+                )
+                recheck_saved = recheck_rejected is not None and recheck_rejected(
+                    detail
                 )
             except ValidationError, KeyError, ValueError, TypeError:
                 pass
     for attempt in range(max_attempts):
         try:
-            generated_request = (
-                revision_request(current, repair_candidate)
-                if isinstance(repair_candidate, PrototypeApplication)
-                else current
-            )
-            result = await provider.generate(generated_request)
-            usage.append(result)
-            output = (
-                apply_revision(
-                    repair_candidate,
-                    PrototypeApplicationRevision.model_validate(result.output),
+            if recheck_saved and repair_candidate is not None:
+                recheck_saved = False
+                output = repair_candidate
+                current = request
+            else:
+                generated_request = (
+                    revision_request(current, repair_candidate)
+                    if isinstance(repair_candidate, PrototypeApplication)
+                    else current
                 )
-                if isinstance(repair_candidate, PrototypeApplication)
-                else current.response_schema.model_validate(result.output)
-            )
+                result = await provider.generate(generated_request)
+                usage.append(result)
+                output = (
+                    apply_revision(
+                        repair_candidate,
+                        PrototypeApplicationRevision.model_validate(result.output),
+                    )
+                    if isinstance(repair_candidate, PrototypeApplication)
+                    else current.response_schema.model_validate(result.output)
+                )
             repair_candidate = output
             checked = check(output)
             if isawaitable(checked):
@@ -191,27 +243,5 @@ async def reviewed_draft(
                 step="refining",
                 message=f"Refining {stage} after validation and review",
             )
-            current = replace(
-                request,
-                messages=(
-                    *request.messages,
-                    *(
-                        (
-                            AIMessage(
-                                role="assistant",
-                                text=repair_candidate.model_dump_json(),
-                            ),
-                        )
-                        if repair_candidate is not None
-                        else ()
-                    ),
-                    AIMessage(
-                        role="user",
-                        text="Return a corrected complete replacement. "
-                        "Preserve valid structure and working behaviors. Verify all "
-                        "prior findings against the current candidate, keeping "
-                        "unresolved clauses in scope:\n" + "\n".join(feedback_history),
-                    ),
-                ),
-            )
+            current = _repair_request(request, repair_candidate, feedback_history)
     raise AssertionError("Unreachable generation attempt")

@@ -8,9 +8,17 @@ Requirements services.
 from uuid import UUID
 
 from langgraph.runtime import Runtime
+from sqlalchemy import select
 
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.requirements import RequirementsGenerationService
+from core.v1.services.requirements.approved_revision import generate_requirement_change
+from core.v1.services.requirements.working_draft import publish_working_draft
+from model.database.v1 import Conversation
+from utils.v1.constant import (
+    REQUIREMENT_CHANGE_VIEW_PREFIX,
+    REQUIREMENT_DRAFT_VIEW_PREFIX,
+)
 
 
 async def requirements_agent(
@@ -21,16 +29,44 @@ async def requirements_agent(
     context = runtime.context
     if context is None:
         raise RuntimeError("Agent runtime context is required.")
-    response = await RequirementsGenerationService.generate_requirements(
+    conversation_id = UUID(state["conversation_id"])
+    view_key = await context.session.scalar(
+        select(Conversation.view_key).where(Conversation.id == conversation_id)
+    )
+    args = (
         context.session,
         context.principal,
         UUID(state["system_id"]),
-        UUID(state["conversation_id"]),
-        context.provider,
-        context.storage,
-        context.correlation_id,
-        progress=runtime.stream_writer,
+        conversation_id,
     )
+    if (
+        view_key
+        and view_key.startswith(REQUIREMENT_DRAFT_VIEW_PREFIX)
+        and state["operation"] != "requirements_revision"
+    ):
+        response = await publish_working_draft(
+            *args,
+            UUID(view_key.removeprefix(REQUIREMENT_DRAFT_VIEW_PREFIX)),
+            context.storage,
+            context.correlation_id,
+        )
+    elif view_key and view_key.startswith(REQUIREMENT_CHANGE_VIEW_PREFIX):
+        response = await generate_requirement_change(
+            *args,
+            UUID(view_key.removeprefix(REQUIREMENT_CHANGE_VIEW_PREFIX)),
+            context.provider,
+            context.storage,
+            context.correlation_id,
+            progress=runtime.stream_writer,
+        )
+    else:
+        response = await RequirementsGenerationService.generate_requirements(
+            *args,
+            context.provider,
+            context.storage,
+            context.correlation_id,
+            progress=runtime.stream_writer,
+        )
     context.results.set("requirements", response)
     return {
         "requirement_baseline_artifact_id": str(response.artifact_id),

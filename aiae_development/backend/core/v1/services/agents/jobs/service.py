@@ -23,7 +23,13 @@ from model.api.v1.agent_run import (
 )
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import AgentRun
-from utils.v1.errors import AuthorizationError, BadRequestError, ConflictError
+from utils.v1.enum import SystemStatus
+from utils.v1.errors import (
+    AuthorizationError,
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+)
 
 
 class AgentRunService:
@@ -49,6 +55,9 @@ class AgentRunService:
             conversation_id=conversation_id,
         )
         assert scope.version is not None
+        await session.refresh(scope.system, with_for_update=True)
+        if scope.system.status == SystemStatus.DELETED:
+            raise NotFoundError("Project not found.")
         payload = request.model_dump(mode="json")
         serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         request_hash = hashlib.sha256(serialized).hexdigest()

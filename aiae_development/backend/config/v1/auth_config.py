@@ -2,6 +2,8 @@
 
 from functools import cache
 
+from pydantic import Field
+
 from config.v1.jwt_config import JWTConfig
 
 
@@ -9,6 +11,7 @@ class PasswordAuthConfig(JWTConfig):
     """Add browser cookie settings to the session token configuration."""
 
     APP_ENVIRONMENT: str = "development"
+    AUTH_REFRESH_TTL_SECONDS: int = Field(default=604800, ge=3600, le=2592000)
 
     @property
     def cookie_secure(self) -> bool:

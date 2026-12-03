@@ -13,19 +13,18 @@ from utils.v1.enum import LifecycleStage
 
 class PlanningLifecycleTests(PlanningLifecycleCase):
     async def approve_plan(self, artifact_id):
-        for _ in range(2):
-            response = await self._stream(
-                {
-                    "action": "decide_planning",
-                    "artifact_id": artifact_id,
-                    "decision": "approve",
-                }
-            )
-            self.assertNotIn(
-                "workflow_failed",
-                [n for n, _ in parse_sse(response.text)],
-                response.text,
-            )
+        response = await self._stream(
+            {
+                "action": "decide_planning",
+                "artifact_id": artifact_id,
+                "decision": "approve",
+            }
+        )
+        self.assertNotIn(
+            "workflow_failed",
+            [n for n, _ in parse_sse(response.text)],
+            response.text,
+        )
         return response
 
     async def test_data_planning_prototype_build_with_many_tasks_per_requirement(self):
@@ -118,6 +117,35 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
             )
         )
         self.assertTrue(all(a.status == "pending" for a in approvals))
+
+    async def test_editing_approved_task_reopens_plan_and_keeps_its_links(self):
+        _, artifact_id = await self.start_planning()
+        await self.approve_plan(artifact_id)
+        path = f"/systems/{self.system.id}/implementation-plans"
+        before = (await self.client.get(f"{path}/{artifact_id}")).json()
+        patch = {
+            "title": "Review contact permissions",
+            "description": "Check consent before offering any contact action.",
+        }
+        response = await self.client.put(
+            f"{path}/{artifact_id}/tasks/TASK-001", json=patch
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        revised_id = response.json()["artifact_id"]
+        after = (await self.client.get(f"{path}/{revised_id}")).json()
+        self.assertEqual(
+            after["plan"]["tasks"][0], {**before["plan"]["tasks"][0], **patch}
+        )
+        self.assertEqual(after["plan"]["tasks"][1:], before["plan"]["tasks"][1:])
+        self.assertEqual(after["inputs"], before["inputs"])
+        self.assertEqual(
+            (await self.client.get(f"{path}/{artifact_id}")).json(), before
+        )
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, LifecycleStage.PLANNING)
+        await self.approve_plan(revised_id)
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, LifecycleStage.BUILD)
 
     async def test_approved_plan_must_match_current_inputs_before_build(self):
         _, artifact_id = await self.start_planning()

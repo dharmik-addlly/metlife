@@ -23,12 +23,13 @@ from core.v1.services.build.coding_contracts import (
 )
 from core.v1.services.build.coding_tools import (
     read_source,
+    replace_source_lines,
     search_source,
     source_inventory,
     tool_context,
 )
 from core.v1.services.build.coding_workspace import CodingWorkspace
-from core.v1.services.build.editing import apply_repair
+from core.v1.services.build.editing import ProjectRepair, apply_repair
 from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.schemas import BuildProject
 from core.v1.services.build.validation import (
@@ -287,7 +288,11 @@ async def code_with_tools(
                     streak >= inspection_limit
                     and (turn.reads or turn.searches)
                     and not (
-                        turn.draft or turn.patch or turn.commands or turn.diagnostics
+                        turn.draft
+                        or turn.patch
+                        or turn.line_edits
+                        or turn.commands
+                        or turn.diagnostics
                     )
                 ):
                     observed["inspection_rejected"] = True
@@ -308,10 +313,11 @@ async def code_with_tools(
                     validate_files(project.files)
                     commit(project, None)
                     observed["draft"] = "saved"
-                if turn.patch is not None:
+                if turn.patch is not None or turn.line_edits:
                     if project is None:
                         raise ValueError("Create the first draft before patching.")
-                    if turn.patch.replace_files:
+                    patch = turn.patch or ProjectRepair()
+                    if patch.replace_files:
                         raise ValueError(
                             "Use exact anchored edits for existing files, not "
                             "replace_files. Read current source first; preserve "
@@ -319,9 +325,17 @@ async def code_with_tools(
                             "Use new_files only for new paths. A necessary full "
                             "rewrite must anchor the exact current complete text."
                         )
+                    if turn.line_edits:
+                        patch = patch.model_copy(
+                            update={
+                                "replace_files": replace_source_lines(
+                                    project, turn.line_edits
+                                )
+                            }
+                        )
                     candidate = apply_repair(
                         project,
-                        turn.patch,
+                        patch,
                         allowed_tasks=allowed_tasks,
                         protected_paths=protected_paths,
                     )

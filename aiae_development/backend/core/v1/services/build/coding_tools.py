@@ -6,9 +6,14 @@ generated code nor expand the set of files the coding agent may change.
 
 import hashlib
 import json
+from collections import defaultdict
 
-from core.v1.services.build.coding_contracts import SourceRead, SourceSearch
-from core.v1.services.build.schemas import BuildProject
+from core.v1.services.build.coding_contracts import (
+    SourceLineEdit,
+    SourceRead,
+    SourceSearch,
+)
+from core.v1.services.build.schemas import BuildProject, ProjectFile
 
 
 def tool_context(observations_json: str) -> str:
@@ -65,11 +70,50 @@ def read_source(project: BuildProject, request: SourceRead) -> dict:
     text = "\n".join(f"{i + 1}: {lines[i]}" for i in range(start, min(end, len(lines))))
     return {
         "path": file.path,
+        "sha256": hashlib.sha256(file.content.encode()).hexdigest(),
         "start_line": request.start_line,
         "total_lines": len(lines),
         "text": text[:18000],
         "truncated": end < len(lines) or len(text) > 18000,
     }
+
+
+def replace_source_lines(
+    project: BuildProject, edits: list[SourceLineEdit]
+) -> list[ProjectFile]:
+    """Resolve snapshot-bound line edits into the regular atomic patch."""
+    grouped = defaultdict(list)
+    for edit in edits:
+        grouped[edit.path].append(edit)
+    files = {file.path: file for file in project.files}
+    replacements = []
+    for path, file_edits in grouped.items():
+        if path not in files:
+            raise ValueError(f"Line edit requires an existing source path: {path}")
+        file = files[path]
+        digest = hashlib.sha256(file.content.encode()).hexdigest()
+        lines = file.content.splitlines(keepends=True)
+        boundary = len(lines) + 1
+        for edit in sorted(file_edits, key=lambda item: item.start_line, reverse=True):
+            if edit.sha256 != digest:
+                raise ValueError(
+                    f"Source changed in {path}. Read its current lines and SHA."
+                )
+            if not edit.start_line <= edit.end_line < boundary:
+                raise ValueError(
+                    f"Line edits must be in bounds and disjoint in {path}."
+                )
+            replacement = edit.replacement
+            last_line = lines[edit.end_line - 1]
+            if replacement and not replacement.endswith(("\n", "\r")):
+                replacement += last_line[len(last_line.rstrip("\r\n")) :]
+            lines[edit.start_line - 1 : edit.end_line] = [replacement]
+            boundary = edit.start_line
+        content = "".join(lines)
+        if content == file.content:
+            raise ValueError(f"Line edit left {path} unchanged.")
+        replacements.append(file.model_copy(update={"content": content}))
+    return replacements
 
 
 def search_source(project: BuildProject, request: SourceSearch) -> dict:

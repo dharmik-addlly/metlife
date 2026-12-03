@@ -36,12 +36,22 @@ class ClarificationBatchOutput(StructuredOutput):
     questions: list[ClarificationQuestionOutput] = Field(default_factory=list)
 
 
+class RequirementChangeProposalOutput(StructuredOutput):
+    """A suggested amendment to one saved requirement."""
+
+    requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
+    change: str = Field(min_length=1, max_length=1500)
+
+
 class GroundedChatOutput(StructuredOutput):
     """Validate the model output for grounded chat."""
 
+    evidence_basis: Literal[
+        "documents", "formal_records", "mixed", "conversation", "none", "out_of_scope"
+    ]
     answer: str = Field(min_length=1)
-    evidence_basis: Literal["documents", "formal_records", "mixed", "none"]
     source_references: list[str] = Field(default_factory=list)
+    requirement_change: RequirementChangeProposalOutput | None = None
 
 
 class UnderstandingStatementOutput(StructuredOutput):

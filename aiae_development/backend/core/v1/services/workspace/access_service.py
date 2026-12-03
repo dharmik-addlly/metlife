@@ -29,7 +29,7 @@ from utils.v1.constant import (
     EVENT_WORKSPACE_MEMBER_REVOKED,
     EVENT_WORKSPACE_MEMBER_UPDATED,
 )
-from utils.v1.enum import AssignmentStatus, RoleKey, UserStatus
+from utils.v1.enum import AssignmentStatus, RoleKey, SystemStatus, UserStatus
 from utils.v1.errors import (
     AuthorizationError,
     BadRequestError,
@@ -90,6 +90,7 @@ class AccessService:
             .where(
                 System.id == system_id,
                 System.workspace_id == principal.workspace_id,
+                System.status != SystemStatus.DELETED,
             )
             .order_by(User.email, AccessAssignment.role_key)
         )

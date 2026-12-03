@@ -4,6 +4,7 @@ These helpers load current artifacts and approval records, verify freshness and 
 reviewer feedback for generated deliverables and their exact inputs.
 """
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, select, update
@@ -24,6 +25,7 @@ from model.database.v1 import (
 from utils.v1.enum import (
     ApprovalStatus,
     AssignmentStatus,
+    ContextDecision,
     ConversationStatus,
     LifecycleStage,
     MessageKind,
@@ -38,8 +40,9 @@ async def actor_approval(
     user_id: UUID,
     system_id: UUID,
     records: list[Approval],
+    decision: ContextDecision,
 ) -> tuple[Approval, AccessAssignment]:
-    """Load the approval assigned to the current actor for approval."""
+    """Resolve an eligible reviewer and reuse a prior sign-off on an open gate."""
     assignments = list(
         await session.scalars(
             select(AccessAssignment).where(
@@ -50,22 +53,56 @@ async def actor_approval(
         )
     )
     by_role = {RoleKey(item.role_key): item for item in assignments}
-    approval = next(
-        (
-            item
-            for item in sorted(records, key=lambda item: item.required_role_key)
-            if ApprovalStatus(item.status) is ApprovalStatus.PENDING
-            and RoleKey(item.required_role_key) in by_role
-        ),
-        None,
+    pending = sorted(
+        (item for item in records if item.status == ApprovalStatus.PENDING),
+        key=lambda item: item.required_role_key,
     )
-    if approval is None:
-        if any(
-            ApprovalStatus(item.status) is ApprovalStatus.PENDING for item in records
-        ):
-            raise AuthorizationError("A required approval role is missing.")
+    if not pending:
         raise ConflictError("This baseline has already been decided.")
-    return approval, by_role[RoleKey(approval.required_role_key)]
+    eligible = [item for item in pending if item.required_role_key in by_role]
+    if decision is ContextDecision.APPROVE:
+        for item in records:
+            if (
+                item.status == ApprovalStatus.APPROVED
+                and item.approval_group_id == pending[0].approval_group_id
+                and (eligible or item.required_role_key in by_role)
+            ):
+                role = (eligible[0] if eligible else item).required_role_key
+                return item, by_role[role]
+    if not eligible:
+        raise AuthorizationError("A required approval role is missing.")
+    approval = eligible[0]
+    return approval, by_role[approval.required_role_key]
+
+
+def record_review_decision(
+    records: list[Approval],
+    approval: Approval,
+    assignment: AccessAssignment,
+    decision: ContextDecision,
+    comment: str | None,
+    now: datetime,
+) -> bool:
+    """Record one human decision and close the other eligible role requests."""
+    recorded = approval.status == ApprovalStatus.PENDING
+    if recorded:
+        approval.approver_id = assignment.user_id
+        approval.authority_assignment_id = assignment.id
+        approval.comment = comment
+        approval.decided_at = now
+        approval.status = (
+            ApprovalStatus.APPROVED
+            if decision is ContextDecision.APPROVE
+            else ApprovalStatus.CHANGES_REQUESTED
+        )
+    for item in records:
+        if (
+            item is not approval
+            and item.status == ApprovalStatus.PENDING
+            and item.approval_group_id == approval.approval_group_id
+        ):
+            item.superseded_by_id = approval.id
+    return recorded
 
 
 async def latest_artifact(

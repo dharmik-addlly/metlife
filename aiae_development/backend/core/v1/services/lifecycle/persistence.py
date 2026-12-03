@@ -79,6 +79,8 @@ class ArtifactPersistence:
         media_type: str = "text/markdown",
         file_extension: str = ".md",
         result_summary: str | None = None,
+        manually_edited: bool = False,
+        prepare_review: Callable[[System, Conversation], Awaitable[None]] | None = None,
         before_commit: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> RequirementsArtifactResponse:
         """Save the deliverable and its review records in one transaction."""
@@ -105,10 +107,13 @@ class ArtifactPersistence:
             )
             if system is None or conversation is None:
                 raise ConflictError("Requirements scope is no longer current.")
+            if prepare_review is not None:
+                await prepare_review(system, conversation)
             expected_stage = deliverable_stage(artifact_kind)
             require_current(system, conversation, expected_stage)
-            if artifact_kind in {
+            if manually_edited or artifact_kind in {
                 "architecture_design",
+                "requirement_baseline",
                 "synthetic_dataset",
                 "final_test_report",
                 "html_prototype",
@@ -121,7 +126,9 @@ class ArtifactPersistence:
                 )
                 expected_id = evidence.prior.artifact_id if evidence.prior else None
                 if (latest[0].id if latest else None) != expected_id:
-                    raise ConflictError("The prototype changed during generation.")
+                    raise ConflictError(
+                        "A newer artifact was saved during this operation."
+                    )
             current = await ArtifactEvidenceService.current_fingerprint(
                 session,
                 system_id,
@@ -160,7 +167,9 @@ class ArtifactPersistence:
                 conversation_id=conversation_id,
                 sender_id=None,
                 generated_by_execution_id=handle.id,
-                sender_type=MessageSenderType.AGENT,
+                sender_type=MessageSenderType.SYSTEM
+                if manually_edited
+                else MessageSenderType.AGENT,
                 sequence_no=(
                     int(
                         await session.scalar(

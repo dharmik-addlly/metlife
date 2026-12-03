@@ -6,13 +6,32 @@ from zipfile import ZipFile
 
 from sqlalchemy import select
 
-from model.database.v1 import Approval, Message
+from core.v1.api.agents.lifecycle_api import router as lifecycle_router
+from core.v1.services.agents.jobs.store import AgentRunStore
+from core.v1.services.build.validation import source_contract
+from model.database.v1 import AgentRun, Approval, Execution, Message
 from tests.agent_stream_fakes import parse_sse
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.enum import LifecycleStage
+from utils.v1.errors import ProviderUnavailableError
 
 
 class BuildLifecycleTests(BuildLifecycleCase):
+    async def test_parallel_validation_failure_keeps_its_error_code(self):
+        self.draft.side_effect = ExceptionGroup(
+            "Verification batch failed",
+            [ProviderUnavailableError("provider_invalid_response")],
+        )
+        response = await self._stream({"action": "start_build"})
+        self.assertIn("workflow_failed", dict(parse_sse(response.text)))
+        execution = await self.session.scalar(
+            select(Execution).where(
+                Execution.system_id == self.system.id,
+                Execution.run_type == "build_candidate",
+            )
+        )
+        self.assertEqual(execution.error_code, "provider_invalid_response")
+
     async def test_invalid_revision_does_not_save_feedback(self):
         response = await self._stream(
             {"action": "revise_build", "comment": "Rejected revision feedback"}
@@ -24,7 +43,7 @@ class BuildLifecycleTests(BuildLifecycleCase):
             )
         )
 
-    async def test_passed_build_requires_both_roles_then_advances_to_test(self):
+    async def test_passed_build_one_approval_advances_to_test(self):
         response, artifact_id = await self.start_build()
         self.assertIn(
             "waiting_for_build_approval", [e for e, _ in parse_sse(response.text)]
@@ -48,14 +67,11 @@ class BuildLifecycleTests(BuildLifecycleCase):
         self.assertEqual(qa.headers["cache-control"], "no-store")
         with ZipFile(BytesIO(qa.content)) as archive:
             self.assertIn("verification/test_http.py", archive.namelist())
-        for _ in range(2):
-            decision = await self._stream(
-                dict(action="decide_build", artifact_id=artifact_id, decision="approve")
-            )
-            self.assertEqual(decision.status_code, 200, decision.text)
-            self.assertNotIn(
-                "workflow_failed", [e for e, _ in parse_sse(decision.text)]
-            )
+        decision = await self._stream(
+            dict(action="decide_build", artifact_id=artifact_id, decision="approve")
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        self.assertNotIn("workflow_failed", [e for e, _ in parse_sse(decision.text)])
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.TEST)
 
@@ -114,3 +130,96 @@ class BuildLifecycleTests(BuildLifecycleCase):
             f"/systems/{uuid4()}/builds/{artifact_id}/qa.zip"
         )
         self.assertEqual(denied_qa.status_code, 404)
+
+
+class BuildDecisionConversationTests(BuildLifecycleCase):
+    open_build_question = "What should the application call the home screen?"
+
+    async def test_owner_reply_is_saved_and_reaches_build_for_a_proposed_task(self):
+        self.app.include_router(lifecycle_router, prefix="/systems")
+        url = f"/systems/{self.system.id}/build/decisions"
+        decisions = await self.client.get(url)
+        self.assertEqual(decisions.status_code, 200, decisions.text)
+        data = decisions.json()
+        question = data["decisions"][0]
+        self.assertEqual(question["question"], self.open_build_question)
+        payload = {
+            "scope_key": data["scope_key"],
+            "decision_id": question["id"],
+            "answer": "Lead workspace",
+        }
+        stale = await self.client.post(
+            url, json={**payload, "scope_key": "build-decisions-0000000000000000"}
+        )
+        self.assertEqual(stale.status_code, 409, stale.text)
+        for _ in range(2):
+            posted = await self.client.post(url, json=payload)
+            self.assertEqual(posted.status_code, 200, posted.text)
+            self.assertEqual(posted.json()["decisions"][0]["answer"], payload["answer"])
+        self.assertEqual(
+            len(
+                list(
+                    await self.session.scalars(
+                        select(Message).where(Message.question_topic == question["id"])
+                    )
+                )
+            ),
+            1,
+        )
+        await self.start_build()
+        evidence = self.draft.call_args.args[1]
+        self.assertEqual(
+            evidence.build_decision_answers, ((question["id"], payload["answer"]),)
+        )
+        plan, _ = source_contract(evidence, {self.open_build_question})
+        self.assertEqual(plan.plan.tasks[0].readiness, "proposed")
+
+    async def test_task_activity_advances_before_a_final_build_is_saved(self):
+        url = f"/systems/{self.system.id}/build/task-activity"
+        initial = await self.client.get(url)
+        self.assertEqual(initial.status_code, 200, initial.text)
+        task_id = initial.json()["tasks"][0]["task_id"]
+        self.assertEqual(initial.json()["tasks"][0]["status"], "not_started")
+        run = AgentRun(
+            system_id=self.system.id,
+            system_version_id=self.system.working_version_id,
+            created_by_id=self.principal.user_id,
+            action="start_build",
+            request_payload={"action": "start_build"},
+            request_hash="a" * 64,
+            status="running",
+            correlation_id=uuid4(),
+        )
+        self.session.add(run)
+        await self.session.flush()
+        for step, message, metadata in (
+            ("task_implementation", f"{task_id}: Starting task", {}),
+            ("verification", "Preparing acceptance tests", {"task_id": task_id}),
+        ):
+            await AgentRunStore.append(
+                self.session,
+                run,
+                "workflow_progress",
+                {
+                    "step": step,
+                    "message": message,
+                    **metadata,
+                },
+            )
+        await self.session.commit()
+        running = (await self.client.get(url)).json()["tasks"][0]
+        self.assertEqual(running["status"], "in_progress")
+        self.assertEqual(running["logs"][-1]["message"], "Preparing acceptance tests")
+        await AgentRunStore.append(
+            self.session,
+            run,
+            "workflow_progress",
+            {
+                "step": "task_completed",
+                "message": f"{task_id}: tested",
+                "task_id": task_id,
+            },
+        )
+        await self.session.commit()
+        complete = (await self.client.get(url)).json()["tasks"][0]
+        self.assertEqual(complete["status"], "completed")

@@ -104,6 +104,7 @@ class ContextAgentState(TypedDict, total=False):
     actor_id: str
     correlation_id: str
     artifact_ids: list[str]
+    data_design_source_ids: list[str] | None
     question_batch_id: str
     answer_message_ids: list[str]
     understanding_message_id: str

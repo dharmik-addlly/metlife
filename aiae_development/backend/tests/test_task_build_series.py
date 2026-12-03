@@ -33,6 +33,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         for index, task in enumerate(plan.plan.tasks, 1):
             task.test_ids = [f"TC-{index:03d}"]
             task.depends_on = ["TASK-001"] if index == 2 else []
+            task.readiness = "proposed"
         planrow = replace(
             planrow, source=replace(planrow.source, content=plan.model_dump_json())
         )
@@ -43,7 +44,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 for r in evidence.additional
             ),
         )
-        bound = SimpleNamespace(base_sha="a" * 40)
+        bound = SimpleNamespace(base_sha="a" * 40, repository_full_name="example/project")
         session = SimpleNamespace(
             scalar=AsyncMock(return_value=bound), refresh=AsyncMock()
         )

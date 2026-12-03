@@ -38,5 +38,7 @@ async def clarification_agent(
     context.results.set("clarification", response)
     return {
         "question_batch_id": str(response.question_batch_id),
-        "phase": "waiting_for_answers",
+        "phase": "waiting_for_answers"
+        if response.questions
+        else "understanding_started",
     }

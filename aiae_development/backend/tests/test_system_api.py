@@ -49,6 +49,23 @@ class SystemServiceTests(
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
 
+    async def test_delete_hides_the_project_and_retains_its_record(self) -> None:
+        from core.v1.services.system import SystemService
+
+        project = await SystemService.create(
+            self.session, self.principal, self._create_request(), uuid4()
+        )
+        await SystemService.delete(self.session, self.principal, project.id, uuid4())
+        self.assertEqual(
+            (await self.session.get(System, project.id)).status, SystemStatus.DELETED
+        )
+        page = await SystemService.list_visible(
+            self.session, self.principal, limit=10, offset=0
+        )
+        self.assertEqual(page.total, 0)
+        with self.assertRaises(NotFoundError):
+            await SystemService.get_visible(self.session, self.principal, project.id)
+
     async def test_create_writes_complete_governed_system(self) -> None:
         from core.v1.services.system import SystemService
 
@@ -361,7 +378,7 @@ class SystemRouteTests(
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
 
-    async def test_system_router_exposes_four_endpoints(self) -> None:
+    async def test_system_router_exposes_project_endpoints(self) -> None:
         from core.v1.api.system.system_api import router
         from core.v1.services.auth import get_current_principal
 
@@ -381,6 +398,7 @@ class SystemRouteTests(
                 ("/api/v1/systems", "POST"),
                 ("/api/v1/systems/{system_id}", "GET"),
                 ("/api/v1/systems/{system_id}", "PATCH"),
+                ("/api/v1/systems/{system_id}", "DELETE"),
             }.issubset(paths)
         )
 

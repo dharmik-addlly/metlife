@@ -80,6 +80,7 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
             select(Approval).where(
                 Approval.subject_id.in_(artifact_ids),
                 Approval.system_id == system_id,
+                Approval.superseded_by_id.is_(None),
             )
         ):
             approvals_by_artifact[approval.subject_id].append(approval)

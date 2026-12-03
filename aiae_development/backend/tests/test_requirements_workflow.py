@@ -31,7 +31,7 @@ class RequirementsWorkflowRoutingTests(unittest.TestCase):
             conversation_status=ConversationStatus.OPEN,
         )
 
-    def test_requirement_gate_loops_until_both_roles_approve(self) -> None:
+    def test_requirement_gate_can_read_remaining_roles_from_older_results(self) -> None:
         update = _decision_update(
             self._response(
                 ApprovalStatus.APPROVED,

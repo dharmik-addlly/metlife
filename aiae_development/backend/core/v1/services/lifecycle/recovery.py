@@ -35,6 +35,7 @@ async def saved_deliverable(
                 Approval.system_version_id == evidence.system_version_id,
                 Approval.subject_id == evidence.prior.artifact_id,
                 Approval.gate_key == gate_key,
+                Approval.superseded_by_id.is_(None),
             )
         )
     )

@@ -101,6 +101,7 @@ class DataDesignPersistence:
                 conversation_id,
                 step=spec.step,
                 input_kinds=spec.input_kinds,
+                source_artifact_ids=evidence.source_artifact_ids,
             )
             if current != evidence.fingerprint:
                 raise ConflictError("Data Design inputs changed during generation.")
@@ -284,6 +285,7 @@ class DataDesignPersistence:
             .where(
                 *scope,
                 Approval.status == ApprovalStatus.PENDING,
+                Approval.superseded_by_id.is_(None),
             )
             .values(
                 status=ApprovalStatus.INVALIDATED,

@@ -33,12 +33,48 @@ class DurableAgentRunTests(AgentLifecycleCase):
         """Run queued Clarification to its human gate with replayable progress."""
         await self._submit_worker_execution_and_event_replay()
 
-    async def test_existing_conversation_keeps_source_preparation_session_clean(self) -> None:
+    async def test_model_observation_preserves_visible_progress(self) -> None:
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        assert run is not None
+        await AgentRunStore.append(
+            self.session,
+            run,
+            "workflow_progress",
+            {
+                "stage": "clarification",
+                "step": "checking",
+                "message": "Checking inputs",
+            },
+        )
+        observation = await AgentRunStore.append(
+            self.session,
+            run,
+            "workflow_observation",
+            {"stage": "context", "step": "review", "message": "Model request started"},
+        )
+
+        self.assertEqual(run.current_stage, "clarification")
+        self.assertEqual(run.current_step, "checking")
+        self.assertEqual(run.current_message, "Checking inputs")
+        self.assertEqual(observation.sequence, run.event_sequence)
+
+    async def test_existing_conversation_keeps_source_preparation_session_clean(
+        self,
+    ) -> None:
         """Reuse a conversation with autoflush disabled, as in the real worker."""
         self.session.autoflush = False
         await self._submit_worker_execution_and_event_replay(self.conversation.id)
 
-    async def _submit_worker_execution_and_event_replay(self, conversation_id=None) -> None:
+    async def _submit_worker_execution_and_event_replay(
+        self, conversation_id=None
+    ) -> None:
         request = StartContextAction(
             action="start_context", conversation_id=conversation_id
         )

@@ -443,17 +443,19 @@ def validate_application(
             )
     if not parser.targets <= known:
         invalid("Application navigation points to an unknown screen.")
-    required = {
-        action.target_screen_id
+    missing_controls = [
+        f"{spec.screen_id} ({spec.title}), action {action.label!r}: "
+        f'data-screen-target="{action.target_screen_id}"'
         for spec in plan.screens
         for action in spec.interactions
-        if action.target_screen_id
-    }
-    if not required <= parser.targets:
+        if action.target_screen_id and action.target_screen_id not in parser.targets
+    ]
+    if missing_controls:
         invalid(
-            "Implement every planned cross-screen navigation control with literal "
-            "data-screen-target attributes in the initial HTML. Missing targets: "
-            f"{sorted(required - parser.targets)}; present: {sorted(parser.targets)}"
+            "Add the missing literal data-screen-target attributes to the real "
+            "buttons or links for these planned actions in the initial HTML. "
+            "Keep their existing inputs and validation connected.\n"
+            + "\n".join(missing_controls)
         )
     if "prototypePreview" not in application.html:
         invalid("Expose prototypePreview.navigate; the host owns inspection APIs.")

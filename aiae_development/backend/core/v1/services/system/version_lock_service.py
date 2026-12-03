@@ -10,7 +10,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from model.database.v1 import SystemVersion
+from model.database.v1 import System, SystemVersion
+from utils.v1.enum import SystemStatus
 from utils.v1.errors import NotFoundError
 
 
@@ -32,6 +33,10 @@ class SystemVersionLockService:
             )
             .with_for_update()
         )
-        if version is None:
+        if (
+            version is None
+            or await session.scalar(select(System.status).where(System.id == system_id))
+            == SystemStatus.DELETED
+        ):
             raise NotFoundError("System version not found.")
         return version

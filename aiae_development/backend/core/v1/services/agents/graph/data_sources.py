@@ -1,7 +1,4 @@
-"""Control the Data Design source-readiness boundary.
-
-The nodes inspect current evidence, advance ready runs, and checkpoint the lifecycle
-when the user must upload a source document."""
+"""Pause after Requirements so the user can select files for Field Mapping."""
 
 from uuid import UUID
 
@@ -10,6 +7,7 @@ from langgraph.types import interrupt
 
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.context.source_context_builder import SourceContextBuilder
+from model.api.v1.data_design import StartDataDesignAction
 from utils.v1.errors import ConflictError
 
 
@@ -36,11 +34,12 @@ async def _sources_available(
 async def data_source_readiness(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
-    """Advance when sources exist or prepare an upload checkpoint."""
+    """Start an explicit Data Design run or wait for source selection."""
     return {
         "phase": (
             "data_sources_started"
-            if await _sources_available(state, runtime)
+            if state["operation"] == "data_sources"
+            and await _sources_available(state, runtime)
             else "waiting_for_data_sources"
         )
     }
@@ -49,11 +48,21 @@ async def data_source_readiness(
 async def data_source_gate(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
-    """Pause for source upload, then verify evidence exists before generation."""
-    interrupt({"kind": "data_sources_required"})
+    """Wait for source selection, then verify evidence exists before generation."""
+    selection = interrupt({"kind": "data_sources_required"})
+    request = StartDataDesignAction.model_validate(
+        {"action": "start_data_design", **selection}
+    )
     if not await _sources_available(state, runtime):
         raise ConflictError("Upload at least one source document before Data Design.")
-    return {"phase": "data_sources_started"}
+    return {
+        "phase": "data_sources_started",
+        "data_design_source_ids": (
+            [str(item) for item in request.source_artifact_ids]
+            if request.source_artifact_ids is not None
+            else None
+        ),
+    }
 
 
 def after_source_readiness(state: ContextAgentState) -> str:

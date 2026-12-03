@@ -18,6 +18,7 @@ from model.database.v1 import (
     EvidenceLink,
     Execution,
     Message,
+    RequirementDraftItem,
     SourceCategory,
     System,
     SystemVersion,
@@ -27,6 +28,7 @@ from model.database.v1 import (
 )
 
 EXPECTED_AIAE_TABLES = {
+    "refresh_sessions",
     "github_deliveries",
     "github_connections",
     "github_auth_flows",
@@ -54,6 +56,8 @@ EXPECTED_AIAE_TABLES = {
     "source_categories",
     "artifacts",
     "artifact_objects",
+    "artifact_change_requests",
+    "requirement_draft_items",
     "evidence_links",
     "executions",
     "audit_events",
@@ -201,6 +205,8 @@ class DatabaseModelTests(unittest.TestCase):
                 "workspace_id",
                 "created_by_id",
                 "system_key",
+                "display_name",
+                "description",
                 "market_code",
                 "status",
                 "current_stage",
@@ -245,7 +251,19 @@ class DatabaseModelTests(unittest.TestCase):
                 "question_source_references_text",
                 "suggested_answers_text",
                 "is_required",
+                "requirement_change",
                 "created_at",
+            },
+            "requirement_draft_items": {
+                "artifact_id",
+                "requirement_id",
+                "change_id",
+                "context_object_id",
+                "feedback_id",
+                "edited_by_id",
+                "summary",
+                "section",
+                "item",
             },
             "work_items": {
                 "id",
@@ -289,6 +307,7 @@ class DatabaseModelTests(unittest.TestCase):
             SystemVersion.__table__,
             Conversation.__table__,
             Message.__table__,
+            RequirementDraftItem.__table__,
             WorkItem.__table__,
             Approval.__table__,
         )

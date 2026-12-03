@@ -20,12 +20,17 @@ from core.v1.integrations.gemini.provider import (
     GeminiModels,
     GeminiResponse,
 )
+from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from core.v1.services.telemetry.observations import (
+    ObservedProvider,
+    WorkflowObservations,
+)
 from scripts.run_agent_worker import _provider as worker_provider
 from utils.v1.errors import ProviderUnavailableError
 
@@ -208,6 +213,79 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(contents[-1].parts[0].text)
                 await provider.aclose()
 
+    async def test_stream_emits_answer_before_final_json_and_omits_reasoning(self):
+        release = asyncio.Event()
+        first = asyncio.Event()
+        emitted = []
+
+        def emit(chunk):
+            emitted.append(chunk)
+            first.set()
+
+        class StreamingModels(FakeModels):
+            async def generate_content_stream(self, **_params):
+                async def frames():
+                    def create(text, *, thought=False):
+                        return types.GenerateContentResponse(
+                            candidates=[
+                                types.Candidate(
+                                    content=types.Content(
+                                        parts=[
+                                            types.Part(text=text, thought=thought),
+                                        ]
+                                    )
+                                ),
+                            ]
+                        )
+
+                    yield create("Internal reasoning", thought=True)
+                    yield create(
+                        '{"evidence_basis":"formal_records","answer":"Start with'
+                    )
+                    await release.wait()
+                    yield create(' Context.\\n- Review inputs."}')
+
+                return frames()
+
+        provider = GeminiAIProvider(
+            self.config, client_factory=FakeClientFactory(FakeClient(StreamingModels()))
+        )
+        observed = ObservedProvider(provider, WorkflowObservations())
+        task = asyncio.create_task(observed.generate_stream(self.request(), emit))
+        try:
+            await asyncio.wait_for(first.wait(), timeout=2)
+            self.assertEqual(emitted, ["Start with"])
+            self.assertFalse(task.done())
+        finally:
+            release.set()
+        result = await task
+        self.assertEqual("".join(emitted), "Start with Context.\n- Review inputs.")
+        self.assertEqual(result.output.answer, "".join(emitted))
+        await provider.aclose()
+
+    async def test_stream_withholds_out_of_scope_answer_even_if_answer_arrives_first(
+        self,
+    ):
+        async def frames():
+            for text in (
+                '{"answer":"Unrelated biography',
+                '","evidence_basis":"out_of_scope"}',
+            ):
+                yield types.GenerateContentResponse(
+                    candidates=[
+                        types.Candidate(
+                            content=types.Content(parts=[types.Part(text=text)])
+                        )
+                    ]
+                )
+
+        emitted = []
+        response = await GeminiAIProvider._collect_stream(
+            frames(), GroundedChatOutput, emitted.append
+        )
+        self.assertEqual(response.parsed.evidence_basis, "out_of_scope")
+        self.assertEqual(emitted, [])
+
     async def test_deadline_cancels_request_instead_of_waiting_on_sdk_retries(self):
         provider = GeminiAIProvider(self.config)
         cancelled = asyncio.Event()
@@ -261,7 +339,9 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         call = models.calls[0]
         self.assertEqual(call.model, "gemini-3.5-flash-lite")
         generation_config = call.config
-        self.assertIs(generation_config.response_schema, GroundedChatOutput)
+        self.assertEqual(
+            generation_config.response_schema, compact_schema(GroundedChatOutput)
+        )
         self.assertEqual(generation_config.response_mime_type, "application/json")
         self.assertEqual(generation_config.max_output_tokens, 4096)
         self.assertEqual(generation_config.thinking_config.thinking_level, "LOW")
@@ -353,7 +433,10 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         await provider.generate(request)
 
         contents = models.calls[0].contents
-        self.assertEqual([content.role for content in contents[-2:]], ["user", "model"])
+        self.assertEqual(
+            [content.role for content in contents[-3:]], ["user", "model", "user"]
+        )
+        self.assertEqual(contents[-2].parts[0].text, "Earlier answer")
 
     def test_valid_json_text_is_validated_when_sdk_parsed_is_absent(self) -> None:
         response = FakeResponse(

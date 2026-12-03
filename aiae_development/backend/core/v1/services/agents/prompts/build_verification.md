@@ -31,7 +31,11 @@ constraints and required indexes. Limit assertions to applicable criteria and
 use the runtime's test database. Treat a logical ER design as design evidence
 when an exact physical schema has yet to be approved.
 Use actual public entrypoints and external configuration. Keep exact full paths
-and avoid duplicate prefixes. Test the approved business rules, UI, identity and
+and avoid duplicate prefixes. Distinguish an explicit test fixture value from a
+deployed application default.
+For an open policy value, set the contract's fixture in the isolated test environment
+before exercising the real behavior. Keep the full approved assertions.
+Test the approved business rules, UI, identity and
 storage scope without guessing implementation-private variables or modules.
 
 For isolated HTTP profiles use AIAE_ACCEPTANCE_URL for application behavior and
@@ -44,12 +48,18 @@ Resolve third-party imports against the declared runtime dependencies before wri
 tests. A familiar package or a possible transitive dependency is not implicitly
 available; use a provisioned equivalent or the standard library.
 
-When the selected isolated runtime provisions a JWT test key, use
-AIAE_ACCEPTANCE_JWT_SECRET only inside frozen tests. The worker supplies a fresh
-key shared with the disposable application for that attempt. Use a legitimately
-issued token's subject and configured claims to construct a correctly signed
-expired test token. Verify the corresponding valid session first. Never print the
-key or require a production signing key, application clock endpoint or auth bypass.
+Use the actual token format and lifecycle in the approved contract. A test key
+provided by the runtime does not establish that an operation uses JWTs. For
+expiry of stored sessions or single-use links, let the application issue the
+credential and wait for its configured test lifetime. Use a fresh credential
+as a positive control. For an isolated HTTP runtime, the worker starts the
+application before the tests, so use the settings already provisioned there.
+When available, read AIAE_ACCEPTANCE_RESET_TOKEN_TTL_SECONDS,
+AIAE_ACCEPTANCE_VERIFICATION_TOKEN_TTL_SECONDS or AIAE_ACCEPTANCE_SESSION_TTL_SECONDS
+for the whole lifetime of the credential under test. Do not send a TTL override
+to a public operation. Require the expiry fixture for an expiry test and fail
+explicitly when it is missing. An active credential alone cannot prove expiry.
+Assert the required outcome after the lifetime has elapsed.
 
 Read the acceptance argv before choosing file paths: a file selected by
 ${VERIFICATION}/some-file must be emitted at exactly that relative path in files.

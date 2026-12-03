@@ -8,8 +8,8 @@ from core.v1.services.build.parallel_tasks import IndependentTasks, merge_projec
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.planning.schemas import PlanningBundle
 from tests.build_fixture import build_evidence
-from tests.test_build import project
-from utils.v1.errors import ConflictError
+from tests.test_build import project, verification
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
@@ -47,10 +47,29 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
             # Dependent tasks are never sent to this eligible wave by the scheduler.
         self.assertEqual(cancelled, started)
 
+    async def test_failed_speculation_retries_after_the_baseline_advances(self):
+        plan = PlanningBundle.model_validate_json(
+            build_evidence().additional[-1].source.content
+        )
+        base = SimpleNamespace(project=project())
+        current = SimpleNamespace(project=project(201))
+        scope = TaskBuildScope(plan.plan.tasks[0], (), current)
+        calls = []
+
+        async def build(*args, task_scope):
+            calls.append(task_scope.previous)
+            return current
+
+        failed = asyncio.get_running_loop().create_future()
+        failed.set_exception(ProviderUnavailableError("provider_invalid_response"))
+        async with IndependentTasks(2, builder=build) as pool:
+            pool.pending[scope.task.task_id] = (failed, base)
+            self.assertIs(await pool.consume(scope, None, None, None, None), current)
+        self.assertEqual(calls, [current])
+
     async def test_unchanged_files_still_requalify_a_changed_completed_task_chain(self):
         from core.v1.services.build.schemas import BuildBundle, TaskBuildExecution
         from tests.agent_stream_results import _agent_result
-        from tests.test_build import verification
         from tests.test_build_resilience import check
 
         evidence = build_evidence(requirements={"REQ-001": "Auth", "REQ-002": "CRUD"})
@@ -98,13 +117,16 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
         scope = TaskBuildScope(
             plan.plan.tasks[1],
             ("TASK-000", "TASK-001"),
-            SimpleNamespace(project=current),
+            SimpleNamespace(project=current, verification=bundle.verification),
             previous_artifact_id="after",
         )
         future = asyncio.get_running_loop().create_future()
         future.set_result(_agent_result(bundle, "b"))
         async with IndependentTasks(2, builder=qualify) as pool:
-            pool.pending["TASK-002"] = (future, SimpleNamespace(project=base))
+            pool.pending["TASK-002"] = (
+                future,
+                SimpleNamespace(project=base, verification=bundle.verification),
+            )
             result = await pool.consume(scope, None, None, None, None)
         self.assertEqual(len(seen), 1)
         self.assertEqual(

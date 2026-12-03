@@ -36,6 +36,14 @@ accessibility or operability at the specified widths. Setting a viewport or savi
 screenshot alone leaves the responsive outcome unverified.
 
 Compare shared fixture assumptions across cases and approved requirements. If
+an open policy value is explicitly injected only by an isolated test according to
+the public contract, evaluate the approved behavior at that fixture boundary.
+Test exact policy values only when approved. A legacy application may carry a
+provisional configurable value for an open decision. Its presence in the contract
+alone does not invalidate a test that injects its own value and checks the approved
+behavior. Flag tests that depend on or assert an unapproved deployment value.
+Python modules collected by the configured test runner do not require a file
+execute bit. If
 business time is explicitly independent of authentication time, reject any test
 that advances a business-clock endpoint and expects a real active login session
 to become unauthorized. An auth-expiry test needs a successful real-session

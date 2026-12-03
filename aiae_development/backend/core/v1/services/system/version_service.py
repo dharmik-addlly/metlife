@@ -26,7 +26,7 @@ from utils.v1.constant import (
     EVENT_SYSTEM_VERSION_ACTIVATED,
     EVENT_SYSTEM_VERSION_CREATED,
 )
-from utils.v1.enum import AssignmentStatus, SystemVersionStatus
+from utils.v1.enum import AssignmentStatus, SystemStatus, SystemVersionStatus
 from utils.v1.errors import BadRequestError, ConflictError, NotFoundError
 
 _ACTIVATABLE_STATUSES = {
@@ -190,6 +190,7 @@ class VersionService:
             select(System)
             .where(
                 System.id == system_id,
+                System.status != SystemStatus.DELETED,
                 System.workspace_id == principal.workspace_id,
             )
             .with_for_update()

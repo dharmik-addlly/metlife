@@ -913,7 +913,7 @@ class ClarificationServiceTests(
 
         self.assertEqual(await self._answer_count(), 0)
 
-    async def test_answers_require_every_current_question(self) -> None:
+    async def test_answers_require_every_required_question(self) -> None:
         batch = await self._generate_default_batch()
         request = ClarificationAnswersRequest(
             question_batch_id=batch.question_batch_id,
@@ -929,10 +929,43 @@ class ClarificationServiceTests(
             ],
         )
 
-        with self.assertRaisesRegex(BadRequestError, "every current question"):
+        with self.assertRaisesRegex(BadRequestError, "all required questions"):
             await self._save_answers(request)
 
         self.assertEqual(await self._answer_count(), 0)
+
+    async def test_answers_accept_unanswered_optional_question(self) -> None:
+        batch = await self._generate(
+            InspectingProvider(
+                self.session,
+                self._result(
+                    self._question(
+                        "source",
+                        "Which source is in use?",
+                        QuestionAnswerMode.FREE_TEXT,
+                    ),
+                    self._question(
+                        "notes",
+                        "Any other notes?",
+                        QuestionAnswerMode.FREE_TEXT,
+                        required=False,
+                    ),
+                ),
+            )
+        )
+        saved = await self._save_answers(
+            ClarificationAnswersRequest(
+                question_batch_id=batch.question_batch_id,
+                answers=[
+                    ClarificationAnswerItem(
+                        question_id=batch.questions[0].id,
+                        not_sure=True,
+                    )
+                ],
+            )
+        )
+        self.assertEqual(len(saved.answers), 1)
+        self.assertEqual(saved.answers[0].reply_to_message_id, batch.questions[0].id)
 
     async def test_answers_link_owned_same_version_artifact(self) -> None:
         artifact, _ = await self._add_source(b"Supporting data dictionary")

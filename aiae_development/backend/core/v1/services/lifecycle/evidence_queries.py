@@ -52,20 +52,40 @@ async def approved_input(
         label = artifact_kind.replace("_", " ")
         raise ConflictError(f"No {label} is available.")
     artifact, artifact_object = row
-    approved_roles = set(
-        await session.scalars(
-            select(Approval.required_role_key).where(
-                Approval.system_id == system_id,
-                Approval.system_version_id == version_id,
-                Approval.subject_id == artifact.id,
-                Approval.status == ApprovalStatus.APPROVED,
-            )
-        )
-    )
-    required = {role.value for role in required_roles(artifact_kind)}
-    if not required.issubset(approved_roles):
-        raise ConflictError("The required input approvals are incomplete.")
+    await require_approved_artifacts(session, system_id, version_id, [artifact])
     return artifact, artifact_object
+
+
+async def require_approved_artifacts(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    artifacts: list[Artifact],
+) -> dict[UUID, Approval]:
+    """Require one eligible sign-off on every completed review gate."""
+    if not artifacts:
+        return {}
+    eligible = {artifact.id: required_roles(artifact.kind) for artifact in artifacts}
+    approved = {}
+    incomplete = set()
+    for approval in await session.scalars(
+        select(Approval).where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == version_id,
+            Approval.subject_id.in_(eligible),
+            Approval.invalidated_at.is_(None),
+            Approval.superseded_by_id.is_(None),
+        )
+    ):
+        artifact_id = approval.subject_id
+        if approval.required_role_key in eligible[artifact_id]:
+            if approval.status == ApprovalStatus.APPROVED:
+                approved.setdefault(artifact_id, approval)
+            else:
+                incomplete.add(artifact_id)
+    if incomplete or eligible.keys() - approved.keys():
+        raise ConflictError("The required input approvals are incomplete.")
+    return approved
 
 
 async def latest_artifact_object(
@@ -112,7 +132,7 @@ async def review_comments(
 
 
 def required_roles(artifact_kind: str) -> tuple[RoleKey, ...]:
-    """Return the roles required to approve roles."""
+    """Return the roles eligible to approve the artifact."""
     if artifact_kind == "final_test_report":
         return (RoleKey.QA_LEAD,)
     if artifact_kind == "architecture_design":

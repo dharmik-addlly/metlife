@@ -12,6 +12,8 @@ from core.v1.api.agents.agent_stream_api import router as agent_stream_router
 from core.v1.api.agents.build_api import router as build_router
 from core.v1.api.agents.code_change_api import router as code_change_router
 from core.v1.api.agents.delivery_stage_api import router as delivery_stage_router
+from core.v1.api.agents.final_test_api import router as final_test_router
+from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.api.agents.metrics_api import router as metrics_router
 from core.v1.api.agents.planning_api import router as planning_router
 from core.v1.api.agents.prototype_api import router as prototype_router
@@ -96,6 +98,8 @@ authenticated_router.include_router(
 
 # Registers the protected build, prototype and implementation planning APIs.
 authenticated_router.include_router(metrics_router, prefix="/systems", tags=["Metrics"])
+authenticated_router.include_router(lifecycle_router, prefix="/systems", tags=["Delivery Stages"])
+authenticated_router.include_router(final_test_router, prefix="/systems", tags=["Final Testing"])
 authenticated_router.include_router(
     delivery_stage_router, prefix="/systems", tags=["Delivery Stages"]
 )

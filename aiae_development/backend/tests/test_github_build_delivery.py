@@ -14,6 +14,7 @@ from core.v1.services.github.delivery import deliver_build, delivery_status
 from core.v1.services.github.delivery_naming import delivery_names
 from core.v1.services.github.pat import connect_pat
 from model.api.v1.github import GitHubPATRequest
+from tests.agent_stream_fakes import parse_sse
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.errors import ConflictError
 
@@ -102,12 +103,13 @@ class GitHubDeliveryCase(BuildLifecycleCase):
         _, artifact = await self.start_build()
         self.artifact_id = UUID(artifact)
         if approve:
-            for _ in range(2):
-                await self._stream(
-                    dict(
-                        action="decide_build", artifact_id=artifact, decision="approve"
-                    )
-                )
+            decision = await self._stream(
+                dict(action="decide_build", artifact_id=artifact, decision="approve")
+            )
+            self.assertEqual(decision.status_code, 200, decision.text)
+            self.assertNotIn(
+                "workflow_failed", [name for name, _ in parse_sse(decision.text)]
+            )
         self.operations.clear()
         return self.artifact_id
 

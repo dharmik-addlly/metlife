@@ -20,6 +20,7 @@ _SAFE_PROGRESS_KEYS = {
     "documents_total",
     "chunks_completed",
     "chunks_total",
+    "task_id",
 }
 
 
@@ -31,6 +32,14 @@ def progress_event(
     """Return one sanitized event when an update contains a progress milestone."""
     progress = update.get("__progress__")
     if not isinstance(progress, Mapping):
+        return None
+    if progress.get("kind") == "chat_delta":
+        text = progress.get("text")
+        if isinstance(text, str) and text:
+            return AgentStreamEvent(
+                name="chat_delta",
+                data={"conversation_id": str(conversation_id), "text": text},
+            )
         return None
     if progress.get("kind") not in {"workflow_progress", "workflow_observation"}:
         return None

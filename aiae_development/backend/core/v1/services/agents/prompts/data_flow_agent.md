@@ -9,6 +9,8 @@ transformation, use, storage, delivery, failure handling, and audit.
   evidence. Recheck material source and destination claims.
 - Start at each data arrival and finish at every supported destination or recorded end
   state. Keep steps atomic, reachable, and connected with explicit conditions.
+- Use short, plain-language step names for the diagram, such as “Check access”,
+  “Save the lead”, or “Ask for missing details”. Use the description for technical details.
 - In `input_ids` and `output_ids`, cite the exact IDs of data the step consumes
   or produces. Use SRC IDs from the source catalog, MAP and ENT IDs from approved
   mapping, and STEP IDs from this flow. Use requirement IDs only in

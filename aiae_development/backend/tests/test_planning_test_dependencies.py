@@ -3,17 +3,20 @@
 import json
 import unittest
 from dataclasses import replace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.planning.schemas import TestPrerequisite, TestPrerequisites
 from core.v1.services.planning.test_dependencies import (
+    TEST_PLACEMENT_FEEDBACK,
     audit_test_dependencies,
+    repair_test_placement,
     validate_prerequisites,
     validate_test_placement,
 )
+from core.v1.services.prototype.draft_cache import reviewed_draft
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.planning_results import task_plan
@@ -63,6 +66,93 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         self.plan.tasks[1].test_ids = ["TC-002"]
         self.cases[0].required_task_ids = ["TASK-001", "TASK-003"]
         validate_test_placement(self.plan, self.cases)
+
+    def test_repair_moves_the_test_to_its_earliest_valid_task(self):
+        earlier, later = self.plan.tasks[1], self.plan.tasks[0]
+        earlier.test_ids = ["TC-001", "TC-002"]
+        later.test_ids = []
+        graph = [task.depends_on for task in self.plan.tasks]
+
+        self.assertTrue(repair_test_placement(self.plan, self.cases))
+        self.assertEqual(earlier.test_ids, ["TC-002"])
+        self.assertEqual(later.test_ids, ["TC-001"])
+        self.assertEqual([task.depends_on for task in self.plan.tasks], graph)
+        self.assertFalse(repair_test_placement(self.plan, self.cases))
+        validate_test_placement(self.plan, self.cases)
+
+    def test_repair_leaves_plan_intact_when_no_task_has_all_prerequisites(self):
+        self.plan.tasks[0].depends_on = []
+        self.cases[0].required_task_ids = ["TASK-001", "TASK-002"]
+        original = self.plan.model_dump()
+
+        self.assertFalse(repair_test_placement(self.plan, self.cases))
+        self.assertEqual(self.plan.model_dump(), original)
+        with self.assertRaises(ProviderUnavailableError):
+            validate_test_placement(self.plan, self.cases)
+
+    def test_repair_preserves_an_executable_test_for_each_delivery_task(self):
+        self.plan.tasks[0].test_ids = ["TC-001", "TC-002"]
+        self.plan.tasks[1].test_ids = ["TC-001"]
+
+        self.assertTrue(repair_test_placement(self.plan, self.cases))
+        self.assertEqual(self.plan.tasks[0].test_ids, ["TC-001", "TC-002"])
+        self.assertEqual(self.plan.tasks[1].test_ids, ["TC-002"])
+
+    async def test_saved_placement_rejection_is_repaired_without_redrafting(self):
+        request = AIRequest(
+            system_instruction="Plan",
+            messages=(),
+            sources=(),
+            response_schema=type(self.plan),
+            model="fixture",
+            prompt_version="fixture",
+            thinking_level="low",
+            max_output_tokens=None,
+        )
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(self.plan, "draft")
+
+        def validate(value):
+            validate_test_placement(value, self.cases)
+
+        with self.assertRaises(ProviderUnavailableError):
+            await reviewed_draft(
+                provider,
+                request,
+                validate,
+                "Coverage",
+                [],
+                None,
+                storage,
+                max_attempts=1,
+            )
+
+        def repair(value):
+            repair_test_placement(value, self.cases)
+            validate(value)
+
+        recovered_provider = AsyncMock()
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            new_callable=AsyncMock,
+        ) as reviewer:
+            plan = await reviewed_draft(
+                recovered_provider,
+                request,
+                repair,
+                "Coverage",
+                [],
+                None,
+                storage,
+                recheck_rejected=lambda detail: detail.endswith(
+                    TEST_PLACEMENT_FEEDBACK
+                ),
+            )
+        recovered_provider.generate.assert_not_called()
+        reviewer.assert_awaited_once()
+        self.assertEqual(plan.tasks[0].test_ids, ["TC-001"])
+        self.assertEqual(plan.tasks[1].test_ids, ["TC-002"])
 
     def test_failed_case_cannot_be_removed_from_every_task(self):
         self.plan.tasks[0].test_ids = []

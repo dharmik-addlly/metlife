@@ -19,10 +19,12 @@ from config.v1.jwt_config import JWT_ALGORITHM, JWTConfig
 from utils.v1.errors import AuthenticationError, AuthorizationError, DomainError
 
 SESSION_COOKIE = "aiae_session"
+REFRESH_COOKIE = "aiae_refresh"
 API_PREFIX = api_config.API_VER_STR_V1.rstrip("/")
 PUBLIC_ROUTES = frozenset(
     {
         ("POST", f"{API_PREFIX}/auth/login"),
+        ("POST", f"{API_PREFIX}/auth/refresh"),
         ("POST", f"{API_PREFIX}/auth/logout"),
         ("GET", f"{API_PREFIX}/integrations/github/setup"),
         ("GET", f"{API_PREFIX}/integrations/github/callback"),
@@ -44,7 +46,9 @@ def check_browser_origin(request: Request) -> None:
     allowed.add(str(request.base_url).rstrip("/"))
     if origin is not None and origin not in allowed:
         raise AuthorizationError("Browser origin is not permitted.")
-    if origin is None and request.cookies.get(SESSION_COOKIE):
+    if origin is None and (
+        request.cookies.get(SESSION_COOKIE) or request.cookies.get(REFRESH_COOKIE)
+    ):
         raise AuthorizationError(
             "Cookie-authenticated writes require an Origin header."
         )
@@ -86,6 +90,10 @@ def verify_session_token(request: Request, settings: JWTConfig) -> dict:
         if not isinstance(claims["sub"], str):
             raise ValueError
         UUID(claims["sub"])
+        if "sid" in claims:
+            if not isinstance(claims["sid"], str):
+                raise ValueError
+            UUID(claims["sid"])
     except (jwt.InvalidTokenError, ValueError, TypeError, KeyError) as error:
         raise AuthenticationError(
             "Session is invalid or expired. Sign in again."
