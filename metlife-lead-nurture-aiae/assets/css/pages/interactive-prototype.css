@@ -18,6 +18,3 @@ body[data-page="interactive-prototype"] .wf-decision { align-items:stretch; gap:
 body[data-page="interactive-prototype"] .wf-card > .wf-prototype-frame { min-height:0; height:65dvh; }
 }
 }
-
-/* Keep the workflow action below the application's interactive surface. */
-body[data-page="interactive-prototype"] .wf-page > .wf-decision { position: static; }

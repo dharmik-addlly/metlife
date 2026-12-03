@@ -15,46 +15,30 @@ function browser(expression, pages, port, width = 1440) {
   });
 }
 
-test('the active lifecycle stage exposes its real sub-steps without expanding other stages', () => {
-  const pages = [
-    'context.html?sys=in-lead-nurturing&view=analysis&at=context.ready&u=1',
-    'requirements.html?sys=in-lead-nurturing&view=review&at=requirements.review&u=1',
-    'data.html?sys=in-lead-nurturing&view=mapping&at=data.mapping&u=1',
-    'design.html?sys=in-lead-nurturing&view=architecture&at=design.done&u=1',
-    'plan.html?sys=in-lead-nurturing&view=plan&at=plan.review&u=1',
-    'build.html?sys=in-lead-nurturing&view=build&at=build.running&u=1',
-    'test.html?sys=in-lead-nurturing&view=running&at=test.fixed&u=1',
-    'uat.html?sys=in-lead-nurturing&view=testing&at=uat.testing&u=1',
-    'go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.readiness&u=1',
-    'operations.html?sys=in-lead-nurturing&view=health&at=acceptance.approved&u=1'
+test('only stages with multiple visible substeps expand in the lifecycle sidebar', () => {
+  const cases = [
+    ['context', 'context', 'analysis', 'context.ready', ['conversation', 'analysis']],
+    ['requirements', 'requirements', 'review', 'requirements.review', []],
+    ['data', 'data', 'mapping', 'data.mapping', ['sources', 'mapping', 'flow', 'model']],
+    ['design', 'design', 'architecture', 'design.done', []],
+    ['cases', 'cases', 'cases', 'data.approved', []],
+    ['prototype', 'interactive-prototype', 'prototype', 'prototype.approved', []],
+    ['synthetic', 'synthetic-data', 'data', 'synthetic.review', []],
+    ['plan', 'plan', 'plan', 'plan.review', []],
+    ['build', 'build', 'build', 'build.running', []],
+    ['test', 'test', 'final', 'test.evidence', ['final', 'handover']]
   ];
-  const expected = [
-    ['Clarification questions', 'Understanding', 'Context package'],
-    ['Review & approve', 'Test cases'],
-    ['Sources', 'Field mapping', 'Data flow', 'ER Diagram'],
-    ['Architecture', 'IT support requests', 'Registration & ARB', 'Prototype & versions', 'Deployed preview'],
-    ['Build plan', 'Approved test cases'],
-    ['Coding', 'What changed', 'Task pipeline', 'Dev environment', 'Sample data'],
-    ['Task tests', 'Final system testing', 'Evidence report'],
-    ['User testing'],
-    ['Handover'],
-    ['Connections', 'Overview', 'System health', 'Campaign performance']
-  ];
-  const results = browser(`(() => ({
-    expanded:[...document.querySelectorAll('.s-rail__item[data-expanded="1"]')].map(item => ({
-      stage:item.querySelector('.s-rail__label').textContent.trim(),
-      labels:[...item.querySelectorAll('.s-rail__sub')].map(link => link.textContent.trim()),
-      current:item.querySelector('.s-rail__sub[aria-current="page"]')?.textContent.trim(),
-      routes:[...item.querySelectorAll('.s-rail__sub')].map(link => new URL(link.href).searchParams.get('view'))
-    }))
-  }))()`, pages, 9450);
-
-  results.forEach((result, index) => {
-    assert.equal(result.expanded.length, 1, pages[index]);
-    assert.deepEqual(result.expanded[0].labels, expected[index], pages[index]);
-    assert.ok(result.expanded[0].current, pages[index]);
-    assert.equal(result.expanded[0].routes.length, expected[index].length, pages[index]);
-    assert.ok(result.expanded[0].routes.every(Boolean), pages[index]);
+  const pages = cases.map(([,page,view,at]) => page+'.html?'+new URLSearchParams({sys:'jp-newsletter',view,at,u:'1',coach:'0'}));
+  const results = browser(`(async()=>{
+    for(let i=0;i<150&&!window.AIAE?.booted;i++)await new Promise(r=>setTimeout(r,40));
+    const item=document.querySelector('.s-rail__item[data-active="1"]'),parent=item.querySelector('a[aria-current="step"]');
+    return {stage:item.dataset.stage,parent:new URL(parent.href).pathname.split('/').pop(),
+      expanded:Number(item.dataset.expanded==='1'),
+      routes:[...item.querySelectorAll('.s-rail__sub')].map(link=>new URL(link.href).searchParams.get('view'))};
+  })()`, pages, 9450);
+  results.forEach((result,i)=>{
+    const [stage,page,,,routes]=cases[i];
+    assert.deepEqual(result,{stage,parent:page+'.html',expanded:routes.length?1:0,routes},pages[i]);
   });
 });
 

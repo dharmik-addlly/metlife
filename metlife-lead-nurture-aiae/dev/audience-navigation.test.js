@@ -49,6 +49,7 @@ test('Business prototype step shows only its four lifecycle stages with the guid
   assert.equal(r.step,'T40I');
   assert.equal(r.track,'business');
   assert.deepEqual(r.rail,['context','requirements','prototype','test']);
+  assert.deepEqual(r.tabs,[]);
   assert.deepEqual(r.forbidden,[]);
 });
 

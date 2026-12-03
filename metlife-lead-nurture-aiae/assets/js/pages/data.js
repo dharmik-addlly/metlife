@@ -262,19 +262,34 @@
     if(ui$.sourceSelectionProject!==ctx.sys.id){ui$.sourceSelectionProject=ctx.sys.id;ui$.sourceSelection=DM.sourceList(ctx.sys).map(function(src){return src.id;});}
     return ui$.sourceSelection;
   }
-  function sourceTile(ctx, src) {
-    var rec=DM.sourceRecord(ctx.sys,src.id),count=rec.fields.length;
+  function sourceRow(ctx,src,selected){
+    var rec=DM.sourceRecord(ctx.sys,src.id);
     var role=src.direction==='out'?'Destination':src.direction==='ref'?'Reference':'Source';
-    return h`<article class="data-source-card" data-src="${src.id}"><label class="data-source-choice"><input type="checkbox" class="data-source-select" data-action="data-source-select" data-src="${src.id}" aria-label="Include ${rec.name}" ${raw(sourceSelection(ctx).indexOf(src.id)!==-1?'checked':'')}><span class="sr-only">Include ${rec.name}</span></label><details class="data-source-details" data-src="${src.id}">
-      <summary><span class="data-source-card__icon">${icon(src.icon||'database',{size:20})}</span><span class="data-source-card__title"><strong id="p-data-src-${src.id}">${rec.name}</strong><span>${rec.system}${rec.table?' · '+rec.table:''}</span></span>${icon('chevron-down',{size:16})}<span class="data-source-card__meta"><span>${role}</span><span>${count?U.plural(count,'field'):'No fields supplied'}</span></span></summary>
-      <div class="data-source-card__body">${count?h`<div class="data-source-fields" tabindex="0" role="region" aria-label="${rec.name} fields">${rec.fields.map(function(field){return h`<div class="data-source-field"><div><strong>${field.name}</strong><span>${field.type||'Type not specified'}</span></div>${field.meaning?h`<p>${field.meaning}</p>`:''}</div>`;})}</div>`:h`<p class="data-source-fields-empty">No field definitions supplied for this source.</p>`}</div>
-    </details></article>`;
+    return h`<tr data-src="${src.id}">
+      <td><label class="data-source-choice"><input type="checkbox" class="data-source-select" data-action="data-source-select" data-src="${src.id}" aria-label="Include ${rec.name}" ${raw(selected?'checked':'')}></label></td>
+      <th scope="row" id="p-data-src-${src.id}">${rec.name}</th><td>${rec.system}${rec.table?' · '+rec.table:''}</td>
+      <td>${role}</td><td>${rec.fields.length}</td>
+      <td>${ui().button({label:'View details',ariaLabel:'View details for '+rec.name,action:'data-source-view',data:{src:src.id},variant:'secondary',size:'sm'})}</td>
+    </tr>`;
+  }
+  function showSourceDetails(ctx,el){
+    var rec=DM.sourceRecord(ctx.sys,el.dataset.src);
+    if(!rec)return;
+    ui().modal.open({title:rec.name,description:[rec.system,rec.table].filter(Boolean).join(' · '),secondary:'Close',
+      body:rec.fields.length?h`<div class="data-source-fields">${rec.fields.map(function(field){return h`<div class="data-source-field"><div><strong>${field.name}</strong><span>${field.type||'Type not specified'}</span></div>${field.meaning?h`<p>${field.meaning}</p>`:''}</div>`;})}</div>`:h`<p class="data-source-fields-empty">No field definitions supplied for this source.</p>`});
+  }
+  function mountSourceTable(ctx,el){
+    var all=el.querySelector('[data-action="data-source-select-all"]');
+    if(all)all.indeterminate=sourceSelection(ctx).length>0&&!all.checked;
   }
   function renderPrototypeSources(ctx, srcs) {
     var ids=sourceSelection(ctx),candidate=Object.assign({},ctx.sys,{data:Object.assign({},ctx.sys.data,{selectedSourceIds:ids})});
     var reasons=AIAE.preview?[]:DM.sourceReadiness(candidate,true),basis=DM.mappingBasis(ctx.sys);
-    return h`<div class="p-data-sources-page data-sources-modern"><header class="data-sources-heading" data-tour="data-page-intro"><div><h2>Source systems <span>${srcs.length}</span></h2><p>Select the sources to include in field mapping.</p></div><label class="data-source-select-all"><input type="checkbox" data-action="data-source-select-all" ${raw(ids.length===srcs.length?'checked':'')}>Select all</label></header>
-      <section class="data-source-grid" data-tour="source-grid" aria-label="Source systems">${srcs.map(function(src){return sourceTile(ctx,src);})}</section><div data-tour="discovery-panel" hidden></div>
+    return h`<div class="p-data-sources-page data-sources-modern"><header class="data-sources-heading" data-tour="data-page-intro"><div><h2>Source systems <span>${srcs.length}</span></h2><p>Select the sources to include in field mapping.</p></div></header>
+      <div class="c-table-wrap data-source-table" data-tour="source-grid" role="region" aria-label="Source systems" tabindex="0"><table class="c-table"><caption class="sr-only">Sources for field mapping</caption>
+        <thead><tr><th scope="col"><label class="data-source-select-all"><input type="checkbox" data-action="data-source-select-all" ${raw(srcs.length&&ids.length===srcs.length?'checked':'')} ${raw(!srcs.length?'disabled':'')}>Select all</label></th>
+          <th scope="col">Source name</th><th scope="col">System / file</th><th scope="col">Role</th><th scope="col">Fields</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>${srcs.map(function(src){return sourceRow(ctx,src,ids.indexOf(src.id)!==-1);})}</tbody></table></div><div data-tour="discovery-panel" hidden></div>
       <footer class="data-source-approval" data-tour="data-source-readiness"><div><strong>Review sources</strong><span>${ids.length} of ${srcs.length} selected · Field mapping is next</span>${reasons.length?h`<p>${reasons[0]}</p>`:''}</div><div class="u-pkg-actions">${ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}${ui().button({label:'Approve',variant:'approve',action:'data-approve-sources',data:{project:ctx.sys.id,basis:basis},disabled:!!reasons.length||!ctx.user||!ids.length,disabledReason:reasons[0]})}</div></footer>
     </div>`;
   }
@@ -1368,6 +1383,7 @@
     },
     'data-src-unconfirm': function (ctx, el) { if (!sourceActor(ctx)) return; commit(ctx,'Undo source review',function(sys){DM.unconfirmSource(sys,el.dataset.src,{by:sourceActor(ctx),version:el.dataset.version,projectId:el.dataset.project});}); },
     'data-src-confirm-all': function (ctx) { ui().toast({tone:'warning',text:'Review each source individually.'}); },
+    'data-source-view':showSourceDetails,
     'data-source-select': function(ctx,el){var ids=sourceSelection(ctx);ui$.sourceSelection=el.checked?ids.concat(el.dataset.src):ids.filter(function(id){return id!==el.dataset.src;});ctx.rerender();},
     'data-source-select-all': function(ctx,el){ui$.sourceSelection=el.checked?DM.allSources(ctx.sys).map(function(src){return src.id;}):[];ctx.rerender();},
     'data-approve-sources': function (ctx,el) {
@@ -1637,7 +1653,7 @@
       return art ? ui().statusChip(art.status === 'approved' ? 'approved' : { label: 'Draft · Version ' + (art.version || 1), tone: 'ai' }) : '';
     },
     views: {
-      sources: { label: 'Sources', layout: 'dashboard', render: renderSources, mount: mountWithPreparation(), update: mountWithPreparation(), status: viewStatus('sources') },
+      sources: { label: 'Sources', layout: 'dashboard', render: renderSources, mount: mountWithPreparation(mountSourceTable), update: mountWithPreparation(mountSourceTable), status: viewStatus('sources') },
       mapping: { label: 'Field mapping', layout: 'canvas', render: renderMapping, mount: mountWithPreparation(mountMapping), update: mountWithPreparation(mountMapping), status: viewStatus('mapping') },
       flow: { label: 'Data flow', layout: 'canvas', render: renderFlow, mount: mountWithPreparation(mountFlow), update: mountWithPreparation(mountFlow), status: viewStatus('flow') },
       model: { label: 'ER Diagram', layout: 'canvas', render: renderModel, mount: mountWithPreparation(mountModel), update: mountWithPreparation(mountModel), status: viewStatus('model') },

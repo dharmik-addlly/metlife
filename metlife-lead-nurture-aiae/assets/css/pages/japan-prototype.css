@@ -1,4 +1,4 @@
-/* Japan frontend reference: blue navigation, pale canvas, rounded surfaces and Japan imagery. */
+/* Lead Management workspace: neutral surfaces, navy navigation and compact operational views. */
 @layer pages {
 body[data-page="prototype"]:has(.jp-product) { background: var(--bg-page); }
 body[data-page="prototype"]:has(.jp-product) .s-tour__pill { display:none; }
@@ -225,7 +225,7 @@ body[data-page="prototype"]:has(.jp-product) .s-tour__pill { display:none; }
 .jp-auth-form .jp-demo summary { cursor:pointer; }
 .jp-auth-form .jp-inline { font-size:var(--fs-12); }
 .jp-app[data-theme="dark"] { --jp-bg:#0e131e; --jp-panel:#171e2c; --jp-text:#e6edf7; --jp-muted:#a9b7ce; --jp-link:#92bdff; --jp-warning:#edc17b; --jp-success:#85d6a3; --jp-danger:#ffb4ab; --jp-violet:#c2b0ff; --jp-line:#283246; --jp-soft:#1e283a; }
-.jp-app[data-theme="dark"] .jp-sidebar { background-color:#121c30; background-blend-mode:multiply; }
+.jp-app[data-theme="dark"] .jp-sidebar { background:#172d40; }
 .jp-app[data-theme="dark"] .jp-sidebar .jp-brand strong { color:#e5edf9; }
 .jp-app[data-theme="dark"] .jp-orchestrator { background:#20283f; border-color:#344061; color:#afc2ff; }
 @media(min-width:1700px) { .jp-content { padding:38px 42px; }.jp-app { grid-template-columns:240px minmax(0,1fr); } }
@@ -245,7 +245,7 @@ body[data-page="prototype"]:has(.jp-product) .s-tour__pill { display:none; }
 }
 }
 
-@layer pages { @media(min-width:801px) and (max-width:1150px) { .jp-detail-layout { grid-template-columns:290px minmax(0,1fr); } } }
+@layer pages { @media(min-width:801px) and (max-width:1150px) { .jp-detail-layout { grid-template-columns:minmax(0,1fr) 280px; } } }
 
 @layer pages {
   .jp-product h1,.jp-product h2,.jp-product h3,.jp-product h4,.jp-product dt { color:var(--jp-text); }
