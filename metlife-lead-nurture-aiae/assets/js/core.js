@@ -914,7 +914,8 @@
     if (!form || form.tagName !== 'FORM' || !form.hasAttribute('data-form')) return;
     ev.preventDefault();
     var name = form.getAttribute('data-form');
-    var sampleForm = (name==='shell-ask-send'&&AIAE.shell&&AIAE.shell.isRequestChanges()) || (currentPageKey==='prototype'&&['pp-signup','pp-prefs','pp-signin','la-email-signin','jp-form'].indexOf(name)!==-1)
+    var sampleForm = (currentPageKey==='index'&&name==='p-index-login')
+      || (name==='shell-ask-send'&&AIAE.shell&&AIAE.shell.isRequestChanges()) || (currentPageKey==='prototype'&&['pp-signup','pp-prefs','pp-signin','la-email-signin','jp-form'].indexOf(name)!==-1)
       || (currentPageKey==='design'&&['design-add-comment','design-ai-limits'].indexOf(name)!==-1)
       || (currentPageKey==='requirements'&&['req-answer-text','req-save'].indexOf(name)!==-1)
       || (currentPageKey==='context'&&name==='ctx-clarifications');

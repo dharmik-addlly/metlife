@@ -83,6 +83,11 @@
     askAttachments: {}, askDrafts: {}, dismissedAskItem: null,
     coachKey: null, coachTimer: null, viewKey: null, lastCtx: null, mq: []
   };
+  var railExpanded = {};
+  try { railExpanded = JSON.parse(localStorage.getItem('aiae.v2.railExpanded')) || {}; } catch (e) { /* storage unavailable */ }
+  function saveRailExpanded() {
+    try { localStorage.setItem('aiae.v2.railExpanded', JSON.stringify(railExpanded)); } catch (e) { /* keep choices for this page */ }
+  }
   shell.state = function () { return { explorer: S.explorer, ask: S.ask, sidebarOverlay: S.sbOverlay, sidebarCollapsed: S.sbCollapsed, kind: S.kind }; };
 
   /* ------------------------------------------------------------------ page context helpers */
@@ -352,13 +357,12 @@
   }
   function activeTab(ctx) { return (viewDef(ctx) || {}).tabParent || ctx.view; }
   function stageSubs(ctx, st, info) {
-    if (pageStage(ctx) !== st.key) return '';
     var views = stageViewList(ctx, st);
     var activeIdx = views.findIndex(function (view) { return view.key === activeTab(ctx); });
     if (activeIdx < 0) activeIdx = 0;
-    return h`<ol class="s-rail__subs" aria-label="${stageLabel(st.key, ctx.sys)} steps">${views.map(function (view, idx) {
+    return h`<ol id="s-rail-subs-${st.key}" class="s-rail__subs" aria-label="${stageLabel(st.key, ctx.sys)} steps">${views.map(function (view, idx) {
       var state = viewStatus(ctx, st.key, view.key, idx, info, activeIdx);
-      var active = view.key === activeTab(ctx);
+      var active = pageStage(ctx) === st.key && view.key === activeTab(ctx);
       var marker = state.status === 'done' ? icon('check', { size: 12 }) : state.status === 'locked' ? icon('lock', { size: 12 }) : h`<span class="s-rail__dot"></span>`;
       return h`<li><a class="s-rail__sub" data-status="${state.status}" title="${state.reason || view.label}" href="${pageViewHref(ctx, st.page, view.key)}"${raw(active ? ' aria-current="page"' : '')}><span class="s-rail__subicon" aria-hidden="true">${marker}</span><span class="s-rail__sublabel">${view.label}</span></a></li>`;
     })}</ol>`;
@@ -386,7 +390,13 @@
       : status === 'locked' ? label + ': ' + reason
       : st.key === 'monitor' ? label + (L() ? ' · ' + L().stageStatusText(sys, 'monitor', ctx.user) : '')
       : label + ' · ' + (status === 'done' ? 'Done' : status === 'invalidated' ? 'Needs redo' : (isRunning ? 'AIAE is working · ' : '') + (info.pct || 0) + '%');
-    var subs = stageSubs(ctx, st, info);
+    if (onStage && railExpanded[st.key] === undefined) {
+      railExpanded[st.key] = true;
+      saveRailExpanded();
+    }
+    var expandable = stageViewList(ctx, st).length > 0;
+    var expanded = expandable && railExpanded[st.key] === true;
+    var subs = expanded ? stageSubs(ctx, st, info) : '';
     var srStatus = status === 'done' ? 'done' : status === 'locked' ? 'locked' : status === 'invalidated' ? 'needs redo' : (needs ? 'needs you, ' : '') + (st.key === 'monitor' ? '' : (info.pct || 0) + '%');
     return h`<li class="s-rail__item" data-stage="${st.key}" data-status="${isRunning ? 'running' : status}"${raw(onStage ? ' data-active="1"' : '')}${raw(subs ? ' data-expanded="1"' : '')}>
       <a class="s-rail__row" href="${previewHref || nav().stageHref(sys, st.key)}" title="${title}" aria-label="${previewHref ? title : label + ', ' + (info.gateStatus === 'awaiting' ? 'in review' : srStatus)}"${raw(onStage ? ' aria-current="step"' : '')}${raw(status === 'locked' && !previewHref ? ' aria-describedby="' + reasonId + '"' : '')}>
@@ -394,7 +404,7 @@
         <span class="s-rail__label">${label}</span>
         <span aria-hidden="true">${meta}</span>
         ${reason ? h`<span class="sr-only" id="${reasonId}">${reason}</span>` : ''}
-      </a>${subs}</li>`;
+      </a>${expandable ? h`<button type="button" class="s-rail__toggle" data-action="shell-toggle-stage" data-stage="${st.key}" aria-label="${expanded ? 'Collapse ' : 'Expand '}${label}" aria-expanded="${expanded ? 'true' : 'false'}"${raw(expanded ? ' aria-controls="s-rail-subs-' + st.key + '"' : '')}>${icon(expanded ? 'chevron-down' : 'chevron-right', { size: 14 })}</button>` : ''}${subs}</li>`;
   }
   function filesCount(sys) {
     var c = sys.context || {};
@@ -1504,6 +1514,12 @@
   }
 
   /* ------------------------------------------------------------------ shell actions */
+  SA['shell-toggle-stage'] = function (ctx, el) {
+    railExpanded[el.dataset.stage] = el.getAttribute('aria-expanded') !== 'true';
+    saveRailExpanded();
+    rerenderNow();
+    focusLater('.s-rail__toggle[data-stage="' + el.dataset.stage + '"]');
+  };
   SA['shell-toggle-sidebar'] = function (ctx) {
     if (width() < 1280) setSidebarOverlay(!S.sbOverlay);
   };

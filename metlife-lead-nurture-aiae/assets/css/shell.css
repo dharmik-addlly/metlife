@@ -252,6 +252,9 @@
     transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
   }
   .s-rail__row:hover { background: var(--n-100); color: var(--n-900); text-decoration: none; }
+  .s-rail__item:has(> .s-rail__toggle) > .s-rail__row { padding-right: 36px; }
+  .s-rail__toggle { position: absolute; top: 3px; right: 2px; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); cursor: pointer; }
+  .s-rail__toggle:hover { background: var(--n-100); color: var(--primary); }
   .s-rail__row[aria-disabled="true"] { cursor: pointer; color: var(--text-3); }
   .s-rail__item[data-active="1"] > .s-rail__row { background: var(--blue-50); color: var(--blue-800); font-weight: var(--fw-semibold); }
   .s-rail__item[data-active="1"] > .s-rail__row::after {
@@ -304,6 +307,7 @@
   .s-shell[data-sb="rail"] .s-rail__label,
   .s-shell[data-sb="rail"] .s-rail__pct,
   .s-shell[data-sb="rail"] .s-rail__subs,
+  .s-shell[data-sb="rail"] .s-rail__toggle,
   .s-shell[data-sb="rail"] .s-rail .s-pill,
   .s-shell[data-sb="rail"] .s-mini__body { display: none; }
   .s-shell[data-sb="rail"] .s-nav__item, .s-shell[data-sb="rail"] .s-back { justify-content: center; padding: 0; gap: 0; }
@@ -311,6 +315,7 @@
   .s-shell[data-sb="rail"] .s-mini { padding: var(--sp-1); justify-content: center; border-color: transparent; box-shadow: none; background: transparent; margin-bottom: var(--sp-2); }
   .s-shell[data-sb="rail"] .s-mini__ring { display: grid; }
   .s-shell[data-sb="rail"] .s-rail__row { justify-content: center; padding: 0; gap: 0; }
+  .s-shell[data-sb="rail"] .s-rail__item > .s-rail__row { padding-right: 0; }
   .s-shell[data-sb="rail"] .s-rail__item::before { left: 50%; margin-left: -1px; }
   .s-shell[data-sb="rail"] .s-rail__item[data-active="1"] > .s-rail__row { box-shadow: inset 0 0 0 1px var(--blue-200); }
 

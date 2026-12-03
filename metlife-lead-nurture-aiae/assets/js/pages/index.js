@@ -76,6 +76,11 @@
     if (!userId) return;
     pendingUser = null;
     var person = AIAE.person(userId);
+    if (AIAE.preview) {
+      // Resume saved work before leaving the tour; never save its staged sample data.
+      AIAE.store.init({ nostore: ctx.params.nostore });
+      AIAE.preview = false;
+    }
     /* Sign-in selects the Japan example workspace; other market links remain available. */
     var home = AIAE.HOME_WORKSPACE || 'ws-jp-digital-sales';
     var target = home;
