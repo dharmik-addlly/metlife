@@ -28,6 +28,12 @@ fixture defects by their exact protected file paths into one verification diagno
 so invalid locators, wrong fixture roots or malformed test URLs can be corrected in
 one independently reviewed revision. Keep genuine source failures visible; executable
 file metadata and README defects do not excuse a separate broken verification fixture.
+Keep approved read and write permissions independent. If a denial test assumes a
+protected record is visible, use a fixture that grants legitimate view access while
+leaving the tested mutation forbidden, such as an assignee who did not create the
+record. Expanding read access would violate the role boundary. For metric tests,
+check whether an exact total assumes an empty data store. When existing records are
+conforming, diagnose the fixture and measure the contribution of its own records.
 In in-process native execution, AIAE_PROJECT_DIR is the candidate root. Verification
 __file__ parents, '/' and PROJECT do not identify the candidate. In isolated HTTP
 verification, application source and private storage are absent. A protected test

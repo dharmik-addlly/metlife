@@ -8,17 +8,41 @@ from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.build.schemas import BuildBundle, BuildCheck
-from core.v1.services.build.task_generation import draft_task_series
+from core.v1.services.build.schemas import BuildBundle, BuildCheck, BuildDiagnosis
+from core.v1.services.build.task_generation import (
+    _can_retry_source_failure,
+    draft_task_series,
+)
 from core.v1.services.build.validation import files_hash, input_manifest
 from core.v1.services.planning.schemas import PlanningBundle
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.test_build import project, verification
+from tests.test_build_resilience import check
 from utils.v1.errors import ConflictError
 
 
 class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
+    def test_auto_retry_requires_changed_source_and_a_diagnosed_failed_check(self):
+        old = check(passed=False)
+        updated = old.model_copy(update={"project_sha256": "updated"})
+        candidate = SimpleNamespace(
+            checks=[old, updated],
+            diagnoses=[
+                BuildDiagnosis(
+                    category="application",
+                    explanation="Repair the failing code.",
+                    evidence="Executed application check.",
+                    affected_paths=["app.py"],
+                )
+            ],
+        )
+        self.assertTrue(_can_retry_source_failure(candidate))
+        candidate.checks[-1] = old
+        self.assertFalse(_can_retry_source_failure(candidate))
+        candidate.checks[-1] = check()
+        self.assertFalse(_can_retry_source_failure(candidate))
+
     async def test_blocked_merge_stops_next_task_and_resume_keeps_completed_evidence(
         self,
     ):
@@ -44,7 +68,9 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 for r in evidence.additional
             ),
         )
-        bound = SimpleNamespace(base_sha="a" * 40, repository_full_name="example/project")
+        bound = SimpleNamespace(
+            base_sha="a" * 40, repository_full_name="example/project"
+        )
         session = SimpleNamespace(
             scalar=AsyncMock(return_value=bound), refresh=AsyncMock()
         )

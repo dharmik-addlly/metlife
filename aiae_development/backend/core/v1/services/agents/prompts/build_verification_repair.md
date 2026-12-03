@@ -11,6 +11,12 @@ first match. A broad text locator matching labels or navigation is not an error-
 assertion: observe the specific public status/error element and its required content.
 Fixtures configure and initialize the public application before starting each isolated
 test process; do not assume cached imports reinitialize state or configuration.
+For a permission-denial case, configure only the read access the actor legitimately
+has and execute the forbidden operation through its actual boundary. For example, an
+assignee may see a task created by someone else while still being forbidden to delete
+it. Assert the denial and unchanged record. For an aggregate metric, compare outcomes
+with a measured initial baseline or isolate fixture records explicitly. Establish
+and observe the expected change while still asserting the status of the tested record.
 Do not block the test framework's event loop inside a network-interception callback.
 Capture the pending route, return control so browser actions and assertions can run,
 assert the locked state and duplicate-request count, and only then release or fail

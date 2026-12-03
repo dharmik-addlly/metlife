@@ -176,6 +176,17 @@ async def _load_task_history(
     return prior, records
 
 
+def _can_retry_source_failure(bundle: BuildBundle) -> bool:
+    """Retry a diagnosed application failure only after a real source change."""
+    return (
+        len(bundle.checks) >= 2
+        and not bundle.checks[-1].passed
+        and bundle.checks[-1].project_sha256 != bundle.checks[-2].project_sha256
+        and bool(bundle.diagnoses)
+        and bundle.diagnoses[-1].category == "application"
+    )
+
+
 async def draft_task_series(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -288,6 +299,7 @@ async def draft_task_series(
         summaries = []
         previous = None
     bundles, delivered = [], []
+    retried: set[str] = set()
     previous_id = str(prior.artifact_id) if prior else None
     async with (
         httpx.AsyncClient(timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS) as http,
@@ -403,6 +415,17 @@ async def draft_task_series(
                     retire_workspace, settings.AIAE_BUILD_ROOT, bundle
                 )
             if bundle.status != "checks_passed" or not bundle.checks[-1].passed:
+                if ready.task_id not in retried and _can_retry_source_failure(bundle):
+                    retried.add(ready.task_id)
+                    records[ready.task_id] = (artifact_id, bundle)
+                    report_progress(
+                        progress,
+                        stage="build",
+                        step="task_retry",
+                        message="Retrying the saved application after a failed check",
+                        task_id=ready.task_id,
+                    )
+                    continue
                 raise ConflictError(
                     ready.task_id
                     + " failed; later tasks remain pending. Inspect /build-tasks/"
