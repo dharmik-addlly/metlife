@@ -65,4 +65,8 @@ class ProviderUnavailableError(DomainError):
     def __init__(self, error_code: str) -> None:
         """Initialize the provider unavailable error with its required dependencies."""
         self.error_code = error_code
-        super().__init__("AI provider is temporarily unavailable.")
+        super().__init__(
+            "The AI response could not be validated."
+            if error_code == "provider_invalid_response"
+            else "AI provider is temporarily unavailable."
+        )

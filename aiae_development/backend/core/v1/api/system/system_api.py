@@ -7,7 +7,7 @@ results into versioned API responses.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
@@ -119,3 +119,17 @@ async def update_system(
         data=system,
         status_code=status.HTTP_200_OK,
     )
+
+
+@router.delete("/{system_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_system(
+    system_id: UUID,
+    request: Request,
+    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    """Delete a project from the active workspace."""
+    await SystemService.delete(
+        session, principal, system_id, get_request_correlation_id(request)
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -119,6 +119,7 @@ class SourceContextBuilder:
         *,
         large_corpus: bool = False,
         defer_content: bool = False,
+        include_message_sources: bool = True,
         progress: ProgressReporter | None = None,
         progress_stage: str = "context",
     ) -> SourceContext:
@@ -141,6 +142,7 @@ class SourceContextBuilder:
                 metadata,
                 artifact_ids,
                 reject_missing=True,
+                include_message_sources=include_message_sources,
             )
         except BadRequestError:
             await session.commit()
@@ -196,6 +198,7 @@ class SourceContextBuilder:
         artifact_ids: list[UUID] | None = None,
         *,
         ignored_origin_message_ids: frozenset[UUID] = frozenset(),
+        include_message_sources: bool = True,
     ) -> SourceFingerprintState:
         """Rebuild source state for stale-input checks without reading content."""
         metadata = await self._load_metadata(session, system_id, version_id)
@@ -212,6 +215,7 @@ class SourceContextBuilder:
             metadata,
             artifact_ids,
             reject_missing=False,
+            include_message_sources=include_message_sources,
         )
         selected_tuple = tuple(selected)
         return SourceFingerprintState(
@@ -495,6 +499,7 @@ class SourceContextBuilder:
         artifact_ids: list[UUID] | None,
         *,
         reject_missing: bool,
+        include_message_sources: bool,
     ) -> list[_SourceMetadata]:
         """Select requested sources while retaining message-origin artifacts."""
         if artifact_ids is None:
@@ -510,7 +515,8 @@ class SourceContextBuilder:
         return [
             item
             for item in metadata
-            if item.artifact_id in selected_ids or item.origin_message_id is not None
+            if item.artifact_id in selected_ids
+            or (include_message_sources and item.origin_message_id is not None)
         ]
 
     @staticmethod

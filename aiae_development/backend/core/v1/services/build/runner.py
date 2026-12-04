@@ -46,6 +46,7 @@ class DockerBuildRunner:
         *,
         negative_control: bool = False,
         case_ids: set[str] | None = None,
+        capture_visuals: bool = True,
     ) -> BuildCheck:
         """Write a fresh attempt; the coding model never modifies protected tests."""
         if self.profile:
@@ -53,7 +54,7 @@ class DockerBuildRunner:
                 self.profile,
                 self.image_id,
                 self.settings.AIAE_BUILD_TIMEOUT_SECONDS,
-                visual_review=self.visual_review,
+                visual_review=self.visual_review and capture_visuals,
             ).check(
                 project,
                 verification,

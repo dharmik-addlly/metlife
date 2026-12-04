@@ -4,22 +4,35 @@ import asyncio
 import json
 import re
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.build.schemas import VerificationSuite
+from core.v1.services.build.schemas import BuildProject, VerificationSuite
+from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.verification_generation import (
     VerificationContract,
     draft_verification,
     verification_context,
 )
+from core.v1.services.planning.schemas import PlanningBundle, TestPrerequisite
+from model.api.v1.code_change import CodeReviewAssessment
+from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
+from tests.build_runtime_fixture import (
+    ProfiledBuildProvider,
+    build_test_profile,
+    profiled_project,
+)
 from tests.native_build_fixture import native_profile
+from tests.test_build_resilience import check
 from utils.v1.errors import ProviderUnavailableError
 
 CONTRACT_DETAILS = dict(
@@ -38,6 +51,146 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         )
         self.contract_review = reviewer.start()
         self.addCleanup(reviewer.stop)
+
+    async def test_task_starts_coding_before_remaining_suite_is_ready(self):
+        cases = {
+            "TC-002": "REQ-001: Home succeeds",
+            "TC-001": "REQ-002: Status succeeds",
+        }
+        evidence = build_evidence(
+            requirements={"REQ-001": "Serve home.", "REQ-002": "Serve status."},
+            cases=cases,
+        )
+        plan_source = evidence.additional[-1]
+        plan = PlanningBundle.model_validate_json(plan_source.source.content)
+        first, later = plan.plan.tasks
+        first.test_ids, later.test_ids = ["TC-002"], ["TC-001"]
+        later.depends_on = [first.task_id]
+        plan.test_dependencies = [
+            TestPrerequisite(
+                test_id=task.test_ids[0],
+                test_quote=cases[task.test_ids[0]],
+                required_task_ids=[task.task_id],
+                reason="The matching feature must exist.",
+            )
+            for task in (first, later)
+        ]
+        evidence = replace(
+            evidence,
+            additional=(
+                *evidence.additional[:-1],
+                replace(
+                    plan_source,
+                    source=replace(plan_source.source, content=plan.model_dump_json()),
+                ),
+            ),
+        )
+        events = []
+        release_later_test = asyncio.Event()
+
+        class Provider(ProfiledBuildProvider):
+            async def generate(provider, request):
+                if issubclass(request.response_schema, VerificationContract):
+                    return _agent_result(
+                        VerificationContract(contract="Public API", **CONTRACT_DETAILS),
+                        "contract",
+                    )
+                if request.response_schema is VerificationSuite:
+                    key = re.search(r"TC-\d{3}", request.messages[-1].text)[0]
+                    if key == "TC-001":
+                        await release_later_test.wait()
+                    name = "test_home" if key == "TC-002" else "test_status"
+                    return _agent_result(
+                        VerificationSuite(
+                            contract="Public API",
+                            files=[
+                                dict(
+                                    path=f"{name}.py",
+                                    content=(
+                                        "from app import application\n"
+                                        f"def {name}():\n"
+                                        "    response = []\n"
+                                        "    application({}, "
+                                        "lambda s, h: response.append(s))\n"
+                                        "    assert response[0] == '200 OK'\n"
+                                    ),
+                                )
+                            ],
+                            cases=[
+                                dict(
+                                    test_id=key,
+                                    requirement_ids=[
+                                        "REQ-001" if key == "TC-002" else "REQ-002"
+                                    ],
+                                    test_name=name,
+                                )
+                            ],
+                        ),
+                        key,
+                    )
+                if request.response_schema is BuildProject:
+                    self.assertIn("test_home", request.messages[0].text)
+                    self.assertNotIn("test_status", request.messages[0].text)
+                    self.assertFalse(release_later_test.is_set())
+                    events.append("coding")
+                    return _agent_result(profiled_project(), "code")
+                return await super().generate(request)
+
+        async def review(*args, partitions_reviewed=False):
+            events.append(
+                "complete review" if partitions_reviewed else args[2].cases[0].test_id
+            )
+
+        async def run_checks(_source, suite, *_args, case_ids):
+            self.assertEqual({case.test_id for case in suite.cases}, cases.keys())
+            self.assertEqual(case_ids, {"TC-002"})
+            events.append("checks")
+            return check()
+
+        def progress(event):
+            if event["message"] == "Finishing the remaining acceptance tests":
+                release_later_test.set()
+
+        profile = build_test_profile()
+        profile.verification_batch_size = 1
+        provider = Provider(
+            [_agent_result(CodeReviewAssessment(summary="Ready", verdict="ready"), "q")]
+        )
+        with (
+            TemporaryDirectory() as directory,
+            patch(
+                "core.v1.services.build.drafting.image_identity",
+                AsyncMock(return_value="sha256:test"),
+            ),
+            patch(
+                "core.v1.services.build.verification_generation.check_verification",
+                AsyncMock(side_effect=review),
+            ),
+            patch(
+                "core.v1.services.build.drafting.DockerBuildRunner.check",
+                AsyncMock(side_effect=run_checks),
+            ),
+        ):
+            result = await asyncio.wait_for(
+                draft_build(
+                    provider,
+                    evidence,
+                    BuildConfig(
+                        _env_file=None,
+                        AIAE_BUILD_PROFILES=[profile],
+                        AIAE_BUILD_ROOT=Path(directory),
+                        AIAE_BUILD_AGENT_ENABLED=False,
+                        AIAE_BUILD_VERIFICATION_PROBES=0,
+                    ),
+                    progress,
+                    task_scope=TaskBuildScope(first, ()),
+                ),
+                timeout=5,
+            )
+        self.assertEqual(result.output.status, "checks_passed")
+        self.assertEqual(
+            events, ["TC-002", "coding", "TC-001", "complete review", "checks"]
+        )
 
     async def test_contract_repair_precedes_native_batch_generation(self):
         await self._check_contract_fixtures(repair=True)
@@ -185,7 +338,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
 
         combined = 0
 
-        async def review(*args):
+        async def review(*args, partitions_reviewed=False):
             nonlocal combined
             if (
                 len(args[2].cases) == 1
@@ -193,7 +346,8 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 and generated.count("TC-002") > 1
             ):
                 self.assertIn("Use the frozen path", args[1].system_instruction)
-            if len(args[2].cases) == 2:
+            if partitions_reviewed:
+                self.assertEqual(len(args[2].cases), 2)
                 combined += 1
                 if combined == 1:
                     raise QualityReviewError(
@@ -390,7 +544,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
 
-        async def reviewed(*args):
+        async def reviewed(*args, **kwargs):
             if args[2].cases[0].test_id == "TC-001":
                 completed.set()
 
@@ -481,6 +635,13 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len({file.path for file in suite.files}), 2)
         self.assertTrue(all(file.path.startswith("part-") for file in suite.files))
         self.assertEqual(review.await_count, 3)
+        self.assertEqual(
+            [
+                call.kwargs.get("partitions_reviewed", False)
+                for call in review.await_args_list
+            ],
+            [False, False, True],
+        )
         self.assertTrue(suite.contract.startswith("Fixed public API"))
         for section in CONTRACT_DETAILS.values():
             self.assertIn(section, suite.contract)

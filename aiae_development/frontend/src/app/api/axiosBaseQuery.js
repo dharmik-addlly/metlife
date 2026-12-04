@@ -9,6 +9,7 @@ export const axiosBaseQuery = async (
     data,
     params,
     headers,
+    timeout,
   },
   api
 ) => {
@@ -19,6 +20,7 @@ export const axiosBaseQuery = async (
       data,
       params,
       headers,
+      timeout,
       signal: api.signal,
     });
 

@@ -5,6 +5,7 @@ execution, input fingerprint, review and durable-worker machinery as Planning/Pr
 """
 
 import asyncio
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy import select
@@ -15,6 +16,7 @@ from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.build.checkpoint import retire_workspace
+from core.v1.services.build.decisions import build_decision_answers
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.task_generation import draft_task_series
@@ -69,6 +71,12 @@ class BuildGenerationService:
             supplemental_kinds=deliverable_inputs("build_candidate"),
         )
         await BuildGenerationService.require_builder(session, principal, system_id)
+        evidence = replace(
+            evidence,
+            build_decision_answers=await build_decision_answers(
+                session, system_id, evidence
+            ),
+        )
         if evidence.prior is not None:
             prior = BuildBundle.model_validate_json(evidence.prior.source.content)
             if prior.status == "checks_passed":

@@ -44,6 +44,7 @@ class ApprovedEvidence:
     review_messages: tuple[AIMessage, ...]
     prior: PriorEvidence | None
     additional: tuple[PriorEvidence, ...] = ()
+    build_decision_answers: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,38 +66,53 @@ class ArtifactEvidenceService:
         session: AsyncSession,
         principal: CurrentPrincipal,
         system_id: UUID,
-        conversation_id: UUID,
+        conversation_id: UUID | None,
         storage: ArtifactStorage,
         *,
         artifact_kind: str,
         output_kind: str,
         supplemental_kinds: tuple[str, ...] = (),
+        allow_closed_review: bool = False,
     ) -> ApprovedEvidence:
         """Load approved inputs and relevant review history for generation."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )
         conversation = scope.conversation
-        assert conversation is not None
-        ArtifactEvidenceService._require_stage(scope.system, conversation, output_kind)
+        if conversation is not None:
+            if allow_closed_review:
+                if conversation.system_version_id != scope.system.working_version_id:
+                    raise ConflictError(
+                        "This review belongs to an earlier project version."
+                    )
+            else:
+                ArtifactEvidenceService._require_stage(
+                    scope.system, conversation, output_kind
+                )
+            version_id = conversation.system_version_id
+            comments = await review_comments(session, conversation.id)
+        else:
+            if output_kind != "requirement_baseline":
+                raise ConflictError("A review conversation is required.")
+            version_id = scope.version.id
+            comments = ()
         artifact, artifact_object = await approved_input(
             session,
             system_id,
-            conversation.system_version_id,
+            version_id,
             artifact_kind,
         )
-        comments = await review_comments(session, conversation_id)
         additional_rows = [
             await approved_input(
                 session,
                 system_id,
-                conversation.system_version_id,
+                version_id,
                 kind,
             )
             for kind in supplemental_kinds
         ]
         fingerprint = ArtifactEvidenceService._fingerprint(
-            conversation.system_version_id,
+            version_id,
             artifact_object,
             comments,
             tuple(item[1] for item in additional_rows),
@@ -104,7 +120,7 @@ class ArtifactEvidenceService:
         prior_row = await latest_artifact_object(
             session,
             system_id,
-            conversation.system_version_id,
+            version_id,
             output_kind,
         )
         await session.commit()
@@ -148,7 +164,7 @@ class ArtifactEvidenceService:
                 ),
             )
         return ApprovedEvidence(
-            system_version_id=conversation.system_version_id,
+            system_version_id=version_id,
             artifact_id=artifact.id,
             object_id=artifact_object.id,
             checksum_sha256=artifact_object.checksum_sha256,

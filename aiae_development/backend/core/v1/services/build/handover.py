@@ -6,8 +6,13 @@ Require the newest approved source and its exact delivery receipts.
 from __future__ import annotations
 
 import json
+import re
+from io import BytesIO
 from uuid import UUID
 
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +28,7 @@ from core.v1.services.build.acceptance_reporting import (
 from core.v1.services.build.business_uat import business_uat_scope
 from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.validation import files_hash
+from core.v1.services.delivery_stages.schemas import SyntheticDataset
 from core.v1.services.github.delivery import approved_build, delivery_status
 from core.v1.services.github.task_delivery import TaskBuildReader
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
@@ -31,6 +37,27 @@ from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import ArtifactObject
 from utils.v1.enum import ArtifactStorageStatus
 from utils.v1.errors import ConflictError
+
+
+def dataset_workbook(content: str) -> bytes | None:
+    """Export the approved rows as Excel sheets without activating formulas."""
+    try:
+        dataset = SyntheticDataset.model_validate_json(content)
+    except ValidationError:
+        return None  # Older evidence may contain the original dataset brief only.
+    workbook = Workbook(write_only=True)
+    for table in dataset.tables:
+        title = re.sub(r"[\\/*?:\[\]]", "_", table.entity_id)[:27] or "Table"
+        sheet = workbook.create_sheet(title)
+        for values in (table.columns, *table.rows):
+            cells = [WriteOnlyCell(sheet, value) for value in values]
+            for cell in cells:
+                if isinstance(cell.value, str):
+                    cell.data_type = "s"
+            sheet.append(cells)
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue()
 
 
 async def handover_zip(
@@ -148,6 +175,10 @@ async def handover_zip(
         text = payload.decode("utf-8") if isinstance(payload, bytes) else payload
         extension = "json" if text.lstrip().startswith(("{", "[")) else "md"
         files.append(("documents/" + item.kind + "." + extension, text, False))
+        if item.kind == "synthetic_dataset":
+            workbook = dataset_workbook(text)
+            if workbook:
+                files.append(("dataset/test-data.xlsx", workbook, False))
         if item.kind == "html_prototype":
             from core.v1.services.prototype.schemas import PrototypeBundle
 

@@ -21,7 +21,7 @@ from core.v1.services.build.schemas import BuildBundle, BuildProject
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import ImplementationTask
-from utils.v1.errors import ConflictError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class IndependentTasks:
@@ -100,9 +100,18 @@ class IndependentTasks:
                 provider, evidence, settings, progress, task_scope=scope
             )
         work, base = entry
-        result = await work
-        branch = result.output
         current = scope.previous
+        try:
+            result = await work
+        except ProviderUnavailableError:
+            if current is None or base.project == current.project:
+                raise
+            # A provisional candidate may fail against an outdated source or QA
+            # snapshot. Give the task one normal attempt on the delivered baseline.
+            return await self.builder(
+                provider, evidence, settings, progress, task_scope=scope
+            )
+        branch = result.output
         if current is None or (
             base.project == current.project
             and branch.task_execution is not None
@@ -112,7 +121,10 @@ class IndependentTasks:
             and branch.task_execution.base_sha == scope.base_sha
         ):
             return result
-        if branch.status != "checks_passed":
+        if branch.status != "checks_passed" or (
+            base.verification != current.verification
+            and branch.verification != current.verification
+        ):
             return await self.builder(
                 provider, evidence, settings, progress, task_scope=scope
             )

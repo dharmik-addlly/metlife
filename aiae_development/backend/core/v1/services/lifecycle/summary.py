@@ -1,0 +1,207 @@
+"""Read exact-version workflow progress and review records."""
+
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.lifecycle.execution_service import ExecutionService
+from model.database.v1 import (
+    AgentRun,
+    Approval,
+    Artifact,
+    Conversation,
+    Execution,
+    Message,
+)
+from utils.v1.enum import MessageKind
+
+REVIEWED_KINDS = (
+    "understanding",
+    "context_package",
+    "requirement_baseline",
+    "data_source_catalog",
+    "data_mapping_feasibility",
+    "data_flow_design",
+    "entity_relationship_design",
+    "architecture_design",
+    "test_case_baseline",
+    "html_prototype",
+    "synthetic_dataset",
+    "implementation_plan",
+    "build_candidate",
+    "final_test_report",
+)
+
+
+async def load_lifecycle_summary(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    current_stage: str,
+) -> dict:
+    """Return the current artifact, approval and run records for each stage."""
+    artifact_query = (
+        select(Artifact.id)
+        .where(
+            Artifact.system_id == system_id,
+            Artifact.introduced_in_version_id == version_id,
+            Artifact.kind.in_(REVIEWED_KINDS),
+        )
+        .distinct(Artifact.kind)
+        .order_by(Artifact.kind, Artifact.artifact_revision.desc(), Artifact.id.desc())
+    )
+    artifacts = list(
+        await session.scalars(select(Artifact).where(Artifact.id.in_(artifact_query)))
+    )
+    return {
+        "current_stage": current_stage,
+        "clarification": await _clarification_counts(session, system_id, version_id)
+        if current_stage == "context"
+        else None,
+        "artifacts": {
+            artifact.kind: record
+            for artifact, record in zip(
+                artifacts,
+                await artifact_review_records(
+                    session, system_id, version_id, artifacts
+                ),
+                strict=True,
+            )
+        },
+        "runs": await _recent_runs(session, system_id, version_id),
+    }
+
+
+async def artifact_review_records(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    artifacts: list[Artifact],
+    *,
+    historical: bool = False,
+) -> list[dict]:
+    """Return workflow links and decisions for the requested artifact revisions."""
+    artifact_ids = [artifact.id for artifact in artifacts]
+    executions = {
+        execution.output_artifact_id: execution
+        for execution in await session.scalars(
+            select(Execution)
+            .where(
+                Execution.system_id == system_id,
+                Execution.output_artifact_id.in_(artifact_ids),
+                Execution.thread_id.is_not(None),
+            )
+            .order_by(Execution.started_at, Execution.id)
+        )
+    }
+    approvals = {artifact_id: [] for artifact_id in artifact_ids}
+    query = select(Approval).where(
+        Approval.system_id == system_id,
+        Approval.system_version_id == version_id,
+        Approval.subject_id.in_(artifact_ids),
+        Approval.superseded_by_id.is_(None),
+    )
+    if not historical:
+        query = query.where(Approval.invalidated_at.is_(None))
+    for approval in await session.scalars(
+        query.order_by(Approval.requested_at, Approval.id)
+    ):
+        approvals[approval.subject_id].append(
+            {
+                "role": approval.required_role_key,
+                "status": approval.status,
+                "comment": approval.comment,
+            }
+        )
+    records = []
+    for artifact in artifacts:
+        execution = executions.get(artifact.id)
+        record = {
+            "artifact_id": artifact.id,
+            "revision": artifact.artifact_revision,
+            "conversation_id": execution.thread_id if execution else None,
+            "approvals": approvals[artifact.id],
+        }
+        if artifact.kind == "data_source_catalog" and execution is not None:
+            selection = execution.source_selection_text
+            if selection is not None and "," not in selection:
+                record["source_artifact_ids"] = (
+                    ExecutionService.decode_source_selection(selection)
+                )
+        records.append(record)
+    return records
+
+
+async def _recent_runs(
+    session: AsyncSession, system_id: UUID, version_id: UUID
+) -> list[dict]:
+    runs = await session.scalars(
+        select(AgentRun)
+        .where(
+            AgentRun.system_id == system_id,
+            AgentRun.system_version_id == version_id,
+            AgentRun.action != "chat",
+        )
+        .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
+        .limit(30)
+    )
+    return [
+        {
+            "id": run.id,
+            "action": run.action,
+            "conversation_id": run.conversation_id,
+            "status": run.status,
+            "message": run.current_message,
+            "error_code": run.error_code,
+            **(
+                {"source_artifact_ids": run.request_payload.get("source_artifact_ids")}
+                if run.action == "start_data_design"
+                else {}
+            ),
+        }
+        for run in runs
+    ]
+
+
+async def _clarification_counts(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+) -> dict | None:
+    latest = (
+        await session.execute(
+            select(Message.question_batch_id, Message.conversation_id)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(
+                Conversation.system_id == system_id,
+                Conversation.system_version_id == version_id,
+                Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+                Message.question_batch_id.is_not(None),
+            )
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1)
+        )
+    ).first()
+    if latest is None:
+        return None
+    batch_id, conversation_id = latest
+    questions = list(
+        await session.scalars(
+            select(Message.id).where(
+                Message.conversation_id == conversation_id,
+                Message.question_batch_id == batch_id,
+                Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+                Message.is_required.is_not(False),
+            )
+        )
+    )
+    answered = await session.scalar(
+        select(func.count(Message.reply_to_message_id.distinct())).where(
+            Message.conversation_id == conversation_id,
+            Message.question_batch_id == batch_id,
+            Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+            Message.reply_to_message_id.in_(questions),
+        )
+    )
+    return {"required": len(questions), "answered": answered or 0}

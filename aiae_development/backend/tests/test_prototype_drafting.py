@@ -228,6 +228,8 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         repair_text = "\n".join(
             m.text for m in resumed.generate.call_args.args[0].messages
         )
+        self.assertEqual(repair_text.count(broken.model_dump_json()), 1)
+        self.assertNotIn("corrected complete replacement", repair_text)
         self.assertIn("Submit action has no handler", repair_text)
         self.assertIn("Missing tags: html", repair_text)
         audit_text = "\n".join(m.text for m in reviewer.call_args.args[1].messages)

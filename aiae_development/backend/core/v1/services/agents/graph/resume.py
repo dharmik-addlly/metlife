@@ -6,9 +6,11 @@ graph continues.
 """
 
 from collections.abc import Mapping
+from uuid import UUID
 
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
+from sqlalchemy import select
 
 from core.v1.services.agents.graph.validation import (
     graph_config,
@@ -17,6 +19,7 @@ from core.v1.services.agents.graph.validation import (
     require_phase,
 )
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.lifecycle.evidence_queries import latest_artifact_object
 from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
     ClarificationAnswersRequest,
@@ -40,6 +43,7 @@ from model.api.v1.requirements import (
     DecideTestCasesAction,
     RequirementsDecisionRequest,
 )
+from model.database.v1 import Execution
 from utils.v1.errors import ConflictError
 
 
@@ -105,6 +109,8 @@ async def prepare_requirements_decision_resume(
         allow_actor_change=isinstance(
             request,
             (
+                DecideRequirementsAction,
+                DecideTestCasesAction,
                 DecidePrototypeAction,
                 DecidePlanningAction,
                 DecideBuildAction,
@@ -132,22 +138,73 @@ async def prepare_requirements_decision_resume(
         require_phase(checkpoint, "waiting_for_" + stage + "_approval")
         field = stage + "_artifact_id"
     elif isinstance(request, DecideRequirementsAction):
-        require_phase(checkpoint, "waiting_for_requirements_approval")
         field = "requirement_baseline_artifact_id"
     elif isinstance(request, DecideBuildAction):
         require_phase(checkpoint, "waiting_for_build_approval")
         field = "build_artifact_id"
     elif isinstance(request, DecidePlanningAction):
-        require_phase(checkpoint, "waiting_for_planning_approval")
         field = "implementation_plan_artifact_id"
     elif isinstance(request, DecidePrototypeAction):
         require_phase(checkpoint, "waiting_for_prototype_approval")
         field = "prototype_artifact_id"
     else:
-        require_phase(checkpoint, "waiting_for_test_case_approval")
         field = "test_case_baseline_artifact_id"
-    if checkpoint.get(field) != str(request.artifact_id):
-        raise ConflictError("Decision must target the current baseline.")
+    manual = {
+        DecideRequirementsAction: (
+            "manual_requirements_edit",
+            "requirement_baseline",
+            "requirements_agent",
+            "waiting_for_requirements_approval",
+        ),
+        DecideTestCasesAction: (
+            "manual_test_case_edit",
+            "test_case_baseline",
+            "test_cases_agent",
+            "waiting_for_test_case_approval",
+        ),
+        DecidePlanningAction: (
+            "manual_plan_edit",
+            "implementation_plan",
+            "planning_agent",
+            "waiting_for_planning_approval",
+        ),
+    }.get(type(request))
+    stale = checkpoint.get(field) != str(request.artifact_id)
+    reopen = manual is not None and checkpoint.get("phase") != manual[3]
+    if stale or reopen:
+        edit_key = manual[0] if manual else None
+        edited = edit_key is not None and await runtime_context.session.scalar(
+            select(Execution.id).where(
+                Execution.system_id == UUID(expected_state["system_id"]),
+                Execution.thread_id == str(request.conversation_id),
+                Execution.output_artifact_id == request.artifact_id,
+                Execution.agent_key == edit_key,
+                Execution.status == "succeeded",
+            )
+        )
+        if not edited:
+            raise ConflictError("Decision must target the current baseline.")
+        assert manual is not None
+        if reopen or not isinstance(request, DecideRequirementsAction):
+            _, kind, node, phase = manual
+            latest = await latest_artifact_object(
+                runtime_context.session,
+                UUID(expected_state["system_id"]),
+                UUID(expected_state["system_version_id"]),
+                kind,
+            )
+            if not latest or latest[0].id != request.artifact_id:
+                raise ConflictError("Decision must target the current baseline.")
+            config = await graph.aupdate_state(
+                config,
+                {
+                    field: str(request.artifact_id),
+                    "phase": phase,
+                },
+                as_node=node,
+            )
+            await graph.ainvoke(None, config=config, context=runtime_context)
+            config = graph_config(expected_state)
     return config, _resume_command(request)
 
 
@@ -158,7 +215,9 @@ async def prepare_data_design_decision_resume(
     runtime_context: AgentRuntimeContext,
 ) -> tuple[dict[str, object], Command]:
     """Validate a Data Design decision against the exact active gate."""
-    config, checkpoint = await _load_checkpoint(graph, expected_state, runtime_context)
+    config, checkpoint = await _load_checkpoint(
+        graph, expected_state, runtime_context, allow_actor_change=True
+    )
     require_phase(checkpoint, f"waiting_for_data_{request.step.value}_approval")
     if checkpoint.get("data_design_step") != request.step.value:
         raise ConflictError("Decision must target the current Data Design step.")
@@ -173,8 +232,10 @@ async def prepare_data_sources_resume(
     request: StartDataDesignAction,
     runtime_context: AgentRuntimeContext,
 ) -> tuple[dict[str, object], Command]:
-    """Resume the lifecycle after source documents have been uploaded."""
-    config, checkpoint = await _load_checkpoint(graph, expected_state, runtime_context)
+    """Resume the lifecycle with the files selected for Field Mapping."""
+    config, checkpoint = await _load_checkpoint(
+        graph, expected_state, runtime_context, allow_actor_change=True
+    )
     require_phase(checkpoint, "waiting_for_data_sources")
     return config, _resume_command(request)
 

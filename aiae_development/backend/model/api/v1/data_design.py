@@ -75,6 +75,7 @@ class StartDataDesignAction(StrictRequest):
 
     action: Literal["start_data_design"]
     conversation_id: UUID | None = None
+    source_artifact_ids: list[UUID] | None = Field(default=None, min_length=1)
     view_key: str | None = Field(
         default=None,
         min_length=1,

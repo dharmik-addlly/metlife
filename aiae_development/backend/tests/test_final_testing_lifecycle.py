@@ -8,10 +8,9 @@ from tests.build_lifecycle_fixture import BuildLifecycleCase
 class FinalTestingLifecycleTests(BuildLifecycleCase):
     async def completed_build(self):
         _, build_id = await self.start_build()
-        for _ in range(2):
-            response = await self._stream(
-                dict(action="decide_build", artifact_id=build_id, decision="approve")
-            )
+        response = await self._stream(
+            dict(action="decide_build", artifact_id=build_id, decision="approve")
+        )
         self.assertNotIn("workflow_failed", response.text, response.text)
         final_id = self._event_data(response, "final_tests_completed")[
             "final_tests_artifact_id"
@@ -56,6 +55,16 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
             params={"path": "prototype/index.html"},
         )
         self.assertIn("html", entry.json()["content"])
+        uat_csv = await self.client.get(
+            f"/systems/{self.system.id}/builds/{build_id}/handover-preview",
+            params={"path": "uat-sheet.csv", "download": "true"},
+        )
+        self.assertEqual(uat_csv.status_code, 200, uat_csv.text)
+        self.assertTrue(uat_csv.headers["content-type"].startswith("text/csv"))
+        self.assertEqual(
+            uat_csv.headers["content-disposition"],
+            "attachment; filename*=UTF-8''uat-sheet.csv",
+        )
         missing = await self.client.get(
             f"/systems/{self.system.id}/builds/{build_id}/handover-preview",
             params={"path": "../../.env"},

@@ -7,6 +7,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from core.v1.api.agents.delivery_stage_api import router as stage_router
+from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.api.agents.metrics_api import router as metrics_router
 from core.v1.services.delivery_stages.schemas import ArchitectureEvidence
 from core.v1.services.lifecycle.evidence_queries import required_roles
@@ -34,6 +35,7 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.app.include_router(stage_router, prefix="/systems")
+        self.app.include_router(lifecycle_router, prefix="/systems")
         self.app.include_router(metrics_router, prefix="/systems")
         roles = set(
             await self.session.scalars(
@@ -120,6 +122,30 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.conversation.status = "open"
         await self.session.commit()
 
+    async def test_approved_requirements_accept_idempotent_follow_up_changes(self):
+        artifact = self.input_artifacts[0]
+        endpoint = f"/systems/{self.system.id}/artifacts/{artifact.id}/change-requests"
+        payload = {
+            "id": str(uuid4()),
+            "comment": "Clarify the consent evidence in the next revision.",
+        }
+        original_stage = self.system.current_stage
+        submitted = await self.client.post(endpoint, json=payload)
+        retry = await self.client.post(endpoint, json=payload)
+        self.assertEqual(submitted.status_code, 201, submitted.text)
+        self.assertEqual(retry.json(), submitted.json())
+        saved = await self.client.get(endpoint)
+        self.assertEqual(saved.json(), [submitted.json()])
+        self.assertEqual(self.system.current_stage, original_stage)
+        approvals = await self.session.scalars(
+            select(Approval.status).where(Approval.subject_id == artifact.id)
+        )
+        self.assertEqual(set(approvals), {"approved"})
+        wrong_project = await self.client.get(
+            f"/systems/{uuid4()}/artifacts/{artifact.id}/change-requests"
+        )
+        self.assertEqual(wrong_project.status_code, 404)
+
     async def test_architecture_revisions_are_immutable_and_approvals_advance_to_cases(
         self,
     ):
@@ -175,7 +201,8 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             "architecture_artifact_id"
         ]
         self.assertNotEqual(first, second)
-        for _ in range(2):
+        # The live database session disables autoflush during queue admission.
+        with self.session.no_autoflush:
             response = await self._stream(
                 {
                     "action": "decide_architecture",
@@ -183,6 +210,16 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
                     "decision": "approve",
                 }
             )
+        self.assertEqual(response.status_code, 200, response.text)
+        lifecycle = (
+            await self.client.get(f"/systems/{self.system.id}/lifecycle")
+        ).json()
+        followups = [
+            run for run in lifecycle["runs"] if run["action"] == "start_test_cases"
+        ]
+        self.assertEqual(len(followups), 1)
+        self.assertEqual(followups[0]["status"], "queued")
+        self.assertEqual(lifecycle["current_stage"], "test_cases")
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.TEST_CASES)
         rows = (
@@ -323,13 +360,12 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             identity,
         )
         self.assertEqual(len(self.provider.requests), before)
-        for _ in range(2):
-            response = await self._stream(
-                {
-                    "action": "decide_synthetic_data",
-                    "artifact_id": identity,
-                    "decision": "approve",
-                }
-            )
+        response = await self._stream(
+            {
+                "action": "decide_synthetic_data",
+                "artifact_id": identity,
+                "decision": "approve",
+            }
+        )
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.PLANNING)

@@ -3,7 +3,8 @@ import { ArrowRightIcon } from "@heroicons/react/24/outline";
 import { useDispatch, useSelector } from "react-redux";
 import { useLocation, useNavigate } from "react-router-dom";
 import metlifeLogo from "../assets/metlife-logo.svg";
-import { useLoginMutation } from "../features/auth/authApi";
+import { baseApi } from "../app/api/baseApi";
+import axiosClient from "../app/api/axiosClient";
 import { selectAuthStatus, setUser } from "../features/auth/authSlice";
 import { getErrorMessage, unwrapApi } from "../features/auth/authUtils";
 
@@ -31,29 +32,37 @@ function SignIn() {
   const location = useLocation();
   const dispatch = useDispatch();
   const authStatus = useSelector(selectAuthStatus);
-  const [login, { isLoading }] = useLoginMutation();
+  const [isLoading, setIsLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const from = location.state?.from;
+  const checkingSession = authStatus === "idle" || authStatus === "loading";
+  const redirectAfterSignIn = from?.pathname
+    ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`
+    : "/systems";
 
   useEffect(() => {
     if (authStatus === "authenticated") {
-      navigate(location.state?.from?.pathname || "/systems", { replace: true });
+      navigate(redirectAfterSignIn, { replace: true });
     }
-  }, [authStatus, location.state, navigate]);
+  }, [authStatus, navigate, redirectAfterSignIn]);
 
   const handleSignIn = async (event) => {
     event.preventDefault();
+    if (isLoading || checkingSession) return;
     setError("");
+    setIsLoading(true);
     try {
-      const payload = await login({ email: email.trim(), password }).unwrap();
-      const data = unwrapApi(payload);
-      if (data?.principal) {
-        dispatch(setUser(data.principal));
-      }
-      navigate(location.state?.from?.pathname || "/systems", { replace: true });
+      await axiosClient.post("/auth/login", { email: email.trim(), password });
+      const { data } = await axiosClient.get("/auth/me");
+      dispatch(baseApi.util.resetApiState());
+      dispatch(setUser(unwrapApi(data).principal));
+      setPassword("");
     } catch (err) {
-      setError(getErrorMessage(err, "Unable to sign in."));
+      setError(getErrorMessage({ data: err.response?.data }, "Unable to sign in. Try again."));
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -71,7 +80,7 @@ function SignIn() {
         <div className="hidden min-[1000px]:block"><BrandHeader /></div>
 
         <div className="mx-auto w-full max-w-[640px] min-[1000px]:mx-0 min-[1000px]:py-8">
-          <p className="mb-6 text-[11px] font-semibold tracking-[0.16em] text-[#a4ce4e]">AI-ASSISTED ENGINEERING</p>
+          <p className="mb-6 text-[11px] font-semibold tracking-[0.16em] text-[#a4ce4e] uppercase">AI-first Agentic Engineering</p>
           <h2 className="text-[34px] font-semibold leading-[1.15] tracking-[-0.035em] sm:text-[44px] xl:text-[48px]">
             From requirements
             <span className="block text-[#a8d9ef]">to ready for review.</span>
@@ -118,7 +127,7 @@ function SignIn() {
               <input id="signin-password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" className="h-[50px] w-full rounded-lg border border-[#c6d1e0] bg-[#f6f8fa] px-3.5 text-sm text-[#101f35] placeholder:text-[#526783] focus:border-[#2352a6] focus:outline-none focus:ring-2 focus:ring-[#2352a6]/20" />
             </div>
             {error ? <p role="alert" className="text-[13px] leading-5 text-[#b42318]">{error}</p> : null}
-            <button type="submit" disabled={isLoading} className="relative flex h-[50px] w-full cursor-pointer items-center justify-center rounded-lg bg-[#2352a6] px-12 text-sm font-semibold text-white transition-colors hover:bg-[#1b438c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2352a6] disabled:cursor-not-allowed disabled:opacity-70">
+            <button type="submit" disabled={isLoading || checkingSession} className="relative flex h-[50px] w-full cursor-pointer items-center justify-center rounded-lg bg-[#2352a6] px-12 text-sm font-semibold text-white transition-colors hover:bg-[#1b438c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2352a6] disabled:cursor-not-allowed disabled:opacity-70">
               {isLoading ? "Signing in..." : "Sign in"}
               <ArrowRightIcon aria-hidden="true" className="absolute right-5 h-5 w-5" />
             </button>

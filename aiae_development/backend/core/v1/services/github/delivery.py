@@ -28,11 +28,12 @@ from core.v1.services.lifecycle.decision_records import (
     latest_artifact,
     require_fresh,
 )
+from core.v1.services.lifecycle.evidence_queries import require_approved_artifacts
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
-from model.database.v1 import Approval, Execution, GitHubDelivery
-from utils.v1.enum import ApprovalStatus, LifecycleStage, RoleKey
+from model.database.v1 import Execution, GitHubDelivery
+from utils.v1.enum import LifecycleStage
 from utils.v1.errors import ConflictError, DomainError
 
 
@@ -56,24 +57,12 @@ async def approved_build(
     scope = await access(session, principal, system_id, write=write, lock=True)
     await session.refresh(scope.system)
     latest = await latest_artifact(session, system_id, version_id, "build_candidate")
-    approvals = list(
-        await session.scalars(
-            select(Approval).where(
-                Approval.system_id == system_id,
-                Approval.subject_id == artifact_id,
-                Approval.system_version_id == version_id,
-                Approval.gate_key == "build",
-            )
-        )
-    )
-    roles = {RoleKey.TECHNICAL_OWNER, RoleKey.QA_LEAD}
+    approval_error = "Only the newest passing, fully approved build may be delivered."
     if (
         scope.system.working_version_id != version_id
         or latest is None
         or latest.id != artifact_id
         or scope.system.current_stage != LifecycleStage.TEST
-        or {row.required_role_key for row in approvals} != roles
-        or any(row.status != ApprovalStatus.APPROVED for row in approvals)
         or bundle.status != "checks_passed"
         or bundle.task_execution is not None
         or not bundle.checks[-1].passed
@@ -84,9 +73,13 @@ async def approved_build(
         and set(bundle.checks[-1].executed_test_ids)
         != {case.test_id for case in bundle.verification.cases}
     ):
-        raise ConflictError(
-            "Only the newest passing, fully approved build may be delivered."
+        raise ConflictError(approval_error)
+    try:
+        approvals = await require_approved_artifacts(
+            session, system_id, version_id, [latest]
         )
+    except ConflictError as error:
+        raise ConflictError(approval_error) from error
     execution = await session.scalar(
         select(Execution).where(
             Execution.system_id == system_id,
@@ -95,7 +88,9 @@ async def approved_build(
     )
     if execution is None:
         raise ConflictError("Build execution identity is missing.")
-    await require_fresh(session, latest, approvals[0], UUID(execution.thread_id))
+    await require_fresh(
+        session, latest, approvals[latest.id], UUID(execution.thread_id)
+    )
     return bundle
 
 
@@ -125,6 +120,12 @@ async def deliver_build(
         or bound.base_branch != "development"
     ):
         raise ConflictError("Bind a repository with the development base branch first.")
+    baseline = bundle.repository_baseline or {}
+    replacement = baseline.get("mode") == "approved_replacement"
+    if replacement and task:
+        raise ConflictError(
+            "Replacement is delivered after the complete Build is approved."
+        )
     receipt = await session.scalar(
         select(GitHubDelivery)
         .where(
@@ -172,7 +173,7 @@ async def deliver_build(
             or repo.get("disabled")
         ):
             raise ConflictError("Repository identity or availability changed.")
-        if bundle.task_results:
+        if bundle.task_results and not replacement:
             data = await aggregate_task_receipts(
                 session, system_id, bound.repository_id, bundle
             )
@@ -209,13 +210,28 @@ async def deliver_build(
             receipt.receipt = data
             await session.commit()
             return data
+        expected_base = data.get("base_sha") or (
+            bundle.task_execution.base_sha if task else bound.base_sha
+        )
+        replace_base = bool(
+            replacement
+            and expected_base
+            and expected_base == baseline.get("base_sha")
+            and getattr(client.settings, "GITHUB_REPLACE_DEVELOPMENT_BASES", {}).get(
+                f"{system_id}/{name}"
+            )
+            == expected_base
+        )
+        if replacement and not replace_base:
+            raise ConflictError(
+                "The exact development replacement approval is unavailable."
+            )
         published = await publish_snapshot(
             bundle.project,
             name,
             branch,
             token,
-            data.get("base_sha")
-            or (bundle.task_execution.base_sha if task else bound.base_sha),
+            expected_base,
             repo.get("default_branch"),
             commit_text=commit_message(
                 subject,
@@ -226,6 +242,7 @@ async def deliver_build(
                 if task
                 else [r for item in bundle.project.tasks for r in item.requirement_ids],
             ),
+            **({"replace_base": True} if replace_base else {}),
         )
         data.update(
             published,

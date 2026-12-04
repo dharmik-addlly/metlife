@@ -9,6 +9,7 @@ from model.database.v1.agent_run import AgentRun, AgentRunEvent
 from model.database.v1.approval import Approval
 from model.database.v1.approval_input import ApprovalInput
 from model.database.v1.artifact import Artifact
+from model.database.v1.artifact_change_request import ArtifactChangeRequest
 from model.database.v1.artifact_object import ArtifactObject
 from model.database.v1.audit_event import AuditEvent
 from model.database.v1.base import GUID, Base
@@ -27,6 +28,8 @@ from model.database.v1.github import (
 from model.database.v1.github_delivery import GitHubDelivery
 from model.database.v1.governance import DataRetentionPolicy, ManagedResource
 from model.database.v1.message import Message
+from model.database.v1.refresh_session import RefreshSession
+from model.database.v1.requirement_draft_item import RequirementDraftItem
 from model.database.v1.source_category import SourceCategory
 from model.database.v1.system import System
 from model.database.v1.system_version import SystemVersion
@@ -65,6 +68,7 @@ GITHUB_TABLE_NAMES = (
 AIAE_TABLE_NAMES = (
     *GITHUB_TABLE_NAMES,
     "users",
+    "refresh_sessions",
     "workspaces",
     "access_assignments",
     "systems",
@@ -80,6 +84,8 @@ AIAE_TABLE_NAMES = (
     "source_categories",
     "artifacts",
     "artifact_objects",
+    "artifact_change_requests",
+    "requirement_draft_items",
     "evidence_links",
     "executions",
     "execution_operations",
@@ -98,6 +104,7 @@ LANGGRAPH_TABLE_NAMES = (
 EXTERNAL_STORAGE_BOUNDARIES = ("blob_storage",)
 
 __all__ = [
+    "RefreshSession",
     "GITHUB_TABLE_NAMES",
     "GitHubConnection",
     "GitHubDelivery",
@@ -115,6 +122,8 @@ __all__ = [
     "Approval",
     "ApprovalInput",
     "Artifact",
+    "ArtifactChangeRequest",
+    "RequirementDraftItem",
     "ArtifactObject",
     "AuditEvent",
     "Base",

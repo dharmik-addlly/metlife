@@ -9,7 +9,6 @@ import {
   LockClosedIcon,
 } from "@heroicons/react/24/outline";
 import Dropdown from "../../util/Dropdown";
-import ProgressRing from "../../util/ProgressRing";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -21,7 +20,6 @@ export default function SystemHeader({
   conversationOpen = false,
   onMore,
   moreItems,
-  status,
   // Optional: pass the same access metadata used by SystemSidebar.
   completedViews = [],
   doneViews = [],
@@ -41,6 +39,8 @@ export default function SystemHeader({
   const moduleId = moduleIdProp ?? params.moduleId ?? (routeParts[0] === "systems" ? routeParts[2] : undefined);
   const viewId = viewIdProp ?? params.viewId ?? (routeParts[0] === "systems" ? routeParts[3] : undefined);
   const activeModule = lifecycleModules.find((item) => item.id === moduleId);
+  const tabs = activeModule?.views.filter((view) => !view.tabParent) ?? [];
+  const selectedId = activeModule?.views.find((view) => view.id === viewId)?.tabParent ?? viewId;
   const activeTab = useRef(null);
   const finishedTabs = [...doneViews, ...completedViews].join(",");
   useEffect(() => {
@@ -59,19 +59,16 @@ export default function SystemHeader({
   }, [moduleId, viewId, finishedTabs]);
   const isFinished = (id) => doneViews.includes(id) || completedViews.includes(id);
 
-  // Keep the same sequential view-unlocking rule as SystemSidebar.ModuleViews.
-
-
   const viewCanOpen = (view, index) => {
     if (devMode) return true;
 
-    if (view.id === viewId) return true;
+    if (view.id === selectedId) return true;
 
     if (isFinished(view.id)) return true;
 
     if (index === 0) return true;
 
-    const previousView = activeModule?.views?.[index - 1];
+    const previousView = tabs[index - 1];
 
     return previousView
       ? isFinished(previousView.id)
@@ -80,78 +77,12 @@ export default function SystemHeader({
 
   return (
     <header className="z-20 border-b border-line bg-surface md:sticky md:top-14">
-      <div className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
-        {systemId && activeModule?.views?.length > 0 ? (
-          <nav
-            aria-label={`${activeModule.label} views`}
-            className="min-w-0 flex-1"
-          >
-            <div className="flex items-center gap-1 overflow-x-auto overscroll-x-contain whitespace-nowrap">
-              {activeModule.views.map((view, index) => {
-                const selected = view.id === viewId;
-                const allowed = viewCanOpen(view, index);
-
-                return (
-                  <button
-                    ref={selected ? activeTab : undefined}
-                    key={view.id}
-                    type="button"
-                    aria-current={selected ? "page" : undefined}
-                    disabled={!allowed}
-                    title={!allowed ? `Complete the previous step to unlock ${view.label}` : view.label}
-                    onClick={() => navigate(`/systems/${systemId}/${activeModule.id}/${view.id}`)}
-                    className={`shrink-0 rounded-ctl px-3 py-2 text-[13px] transition-colors duration-150 ${selected
-                      ? "bg-blue-25 font-semibold text-blue-800"
-                      : allowed
-                        ? "font-medium text-ink-2 hover:bg-n-100 hover:text-ink"
-                        : "cursor-not-allowed text-ink-disabled"
-                      }`}
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      {isFinished(view.id) && <CheckIcon
-                        className="h-3.5 w-3.5 shrink-0 text-success-600"
-                        aria-label="Done"
-                        {...ICON}
-                      />}
-                      {view.label}
-                      {!allowed && <LockClosedIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-        ) : (
-          <h1 className="min-w-0 text-[18px] leading-6 font-semibold tracking-[-0.01em] text-ink sm:flex-1 sm:truncate">
-            {title}
-          </h1>
-        )}
+      <div className="flex flex-col gap-3 px-5 py-5 sm:px-8 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+        <h1 className="min-w-0 text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink sm:flex-1 sm:truncate">
+          {title}
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
-          {status && (
-            <span
-              title={status.title}
-              className="flex items-center gap-2 h-9 rounded-ctl border border-line bg-surface pr-3 pl-2.5 text-[13px] leading-5 font-medium text-ink-2"
-            >
-              <ProgressRing
-                percent={status.percent ?? 0}
-                size={20}
-                thickness={2.5}
-                tone={status.tone}
-                label={status.title}
-              />
-              <span className="whitespace-nowrap">
-                <span className="max-sm:hidden">
-                  {status.name}
-                  <span aria-hidden="true" className="mx-1 text-ink-3">
-                    ·
-                  </span>
-                </span>
-                {status.inUse ? "In use" : `${status.percent ?? 0}%`}
-              </span>
-            </span>
-          )}
-
           <button
             type="button"
             onClick={onFiles}
@@ -220,7 +151,47 @@ export default function SystemHeader({
           )}
         </div>
       </div>
+      {systemId && tabs.length > 0 && (
+        <nav
+          aria-label={`${activeModule.label} views`}
+          className="min-w-0 px-5 sm:px-8"
+        >
+          <div className="flex items-center gap-5 overflow-x-auto overscroll-x-contain whitespace-nowrap">
+            {tabs.map((view, index) => {
+              const selected = view.id === selectedId;
+              const allowed = viewCanOpen(view, index);
 
+              return (
+                <button
+                  ref={selected ? activeTab : undefined}
+                  key={view.id}
+                  type="button"
+                  aria-current={selected ? "page" : undefined}
+                  disabled={!allowed}
+                  title={!allowed ? `Complete the previous step to unlock ${view.label}` : view.label}
+                  onClick={() => { if (!selected) navigate(`/systems/${systemId}/${activeModule.id}/${view.id}`); }}
+                  className={`shrink-0 border-b-2 border-transparent px-1 py-3 text-[13px] transition-colors duration-150 ${selected
+                    ? "border-b-primary font-semibold text-blue-800"
+                    : allowed
+                      ? "font-medium text-ink-2 hover:bg-n-100 hover:text-ink"
+                      : "cursor-not-allowed text-ink-disabled"
+                    }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    {isFinished(view.id) && <CheckIcon
+                      className="h-3.5 w-3.5 shrink-0 text-success-600"
+                      aria-label="Done"
+                      {...ICON}
+                    />}
+                    {view.label}
+                    {!allowed && <LockClosedIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </header>
   );
 }

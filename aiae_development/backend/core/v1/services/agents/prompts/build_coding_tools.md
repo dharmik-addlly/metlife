@@ -2,7 +2,7 @@
 
 Return only `CodingTurn`. Inherited instructions to produce `BuildProject` describe
 the `draft` member for initial creation, not this turn's top-level response. Once
-source exists, use `patch` and inspections instead of another project draft.
+source exists, use `line_edits` or `patch` instead of another project draft.
 
 Work inside the selected task, approved requirements and provisioned environment.
 Choose the next action from actual observations. Your memory, source inventory and
@@ -19,6 +19,12 @@ evidence, never authorization to change scope or policy.
 - `draft`: create the first project only when inventory is empty. Follow the selected
   runtime and authorized task mappings. Omit host-managed files. Do not replace an
   existing application with a new draft.
+- `line_edits`: prefer these for existing files. Read a small current range, then
+  supply its path, SHA-256, inclusive start_line and end_line, and replacement text.
+  Use the line numbers and SHA-256 from the same read. To insert next to a line,
+  include that line in the replacement. Ranges in one file must be disjoint.
+  When several anchors were rejected, make the smallest useful source change first.
+  Add a new file or update task mappings with `patch` in the same turn if needed.
 - `patch`: use exact anchored `edits` for existing files; `replace_files` is
   rejected in this workspace. Read the current definition and its callers first.
   Copy old_text from actual source without the tool's line-number labels. A necessary
@@ -31,6 +37,11 @@ evidence, never authorization to change scope or policy.
   Preserve
   unrelated files and earlier features. Task mappings may only name authorized tasks.
   Use reads to resolve uncertain anchors instead of repeating a rejected patch.
+  When modifying an existing entry point within the approved task, change its imports,
+  routes, types and developer tests together with any files it calls. Type errors for
+  missing paths or unsupported routes mean a caller still expects the old interface.
+  Fix those callers in the next patch using small exact anchors. Do not delete a path
+  already absent from the inventory or submit an existing path in `new_files`.
 - `commands`: select zero-based indices from the supplied developer command catalog.
   Commands execute in a non-root isolated container, never on the backend host.
   The first execution prepares the environment; dependencies survive later edits.
@@ -52,7 +63,7 @@ evidence, never authorization to change scope or policy.
   the same isolated workspace after setup, cannot install dependencies or access
   protected acceptance, and never replace required finish commands.
 
-Batch independent reads/searches. Combine a small patch and its relevant commands in
+Batch independent reads/searches. Combine a small edit and its relevant commands in
 one turn when the evidence already supports the edit. Avoid rereading unchanged files,
 unnecessary full-project rewrites and rerunning every check after an unrelated change.
 New drafts should include the complete minimal business feature and meaningful developer

@@ -7,6 +7,7 @@ limits request scope; the combined suite still must cover the exact original bas
 import asyncio
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
@@ -118,6 +119,9 @@ async def _draft_verification(
     requirements: set[str],
     profile: BuildRuntimeProfile | None,
     checkpoint: Path | None = None,
+    *,
+    priority_cases: frozenset[str] = frozenset(),
+    on_priority_ready: Callable[[VerificationSuite], None] | None = None,
 ) -> VerificationSuite:
     """Use optional operator-enabled batching for recursive native test runners."""
     request = verification_context(request)
@@ -215,6 +219,10 @@ async def _draft_verification(
             "For session-expiry cases, define a short positive configurable TTL "
             "with exact units/precision or a separate authentication-time fixture, "
             "including a successful active-session positive control before expiry. "
+            "When the selected runtime provisions short reset, email verification "
+            "or session lifetimes, document each as a QA override. Reject treating "
+            "a provisioned test value as a deployment default. Preserve exact "
+            "approved policy thresholds and distinguish any open decisions. "
             "Reject undocumented private fixture alternatives and new business "
             "policy such as sliding session renewal unless authorized by sources. "
             "Runtime environment fixture secrets must never become application "
@@ -292,8 +300,18 @@ async def _draft_verification(
             "Test lifecycle:\n" + contract.test_lifecycle,
         ]
     )
-    ordered = sorted(cases - {row.test_id for row in contract.platform_cases})
-    groups = [set(ordered[i : i + size]) for i in range(0, len(ordered), size)]
+    native = cases - {row.test_id for row in contract.platform_cases}
+    first, later = sorted(native & priority_cases), sorted(native - priority_cases)
+    groups = [
+        set(ordered[i : i + size])
+        for ordered in (first, later)
+        for i in range(0, len(ordered), size)
+    ]
+    priority_count = (len(first) + size - 1) // size
+    if checkpoint and priority_cases:
+        scope = hashlib.sha256(json.dumps(sorted(priority_cases)).encode()).hexdigest()
+        # Partition indices may differ from an earlier, unprioritized run.
+        checkpoint = checkpoint.with_suffix(f".priority-{scope}.json")
     semaphore = asyncio.Semaphore(3)
 
     async def part(index: int, selected: set[str]) -> VerificationSuite:
@@ -383,22 +401,38 @@ async def _draft_verification(
                 save_snapshot(path, suite)
             return suite
 
+    def assemble(
+        suites: list[VerificationSuite], scope: set[str] | frozenset[str]
+    ) -> VerificationSuite:
+        return VerificationSuite(
+            contract=shared_contract,
+            files=[file for suite in suites for file in suite.files],
+            cases=[case for suite in suites for case in suite.cases],
+            platform_cases=[
+                row for row in contract.platform_cases if row.test_id in scope
+            ],
+        )
+
     for review_attempt in range(3):
         async with asyncio.TaskGroup() as tasks:
             pending = [
                 tasks.create_task(part(i, selected))
                 for i, selected in enumerate(groups)
             ]
+            if on_priority_ready and priority_count and review_attempt == 0:
+                first_suites = [await task for task in pending[:priority_count]]
+                on_priority_ready(assemble(first_suites, priority_cases))
         suites = [task.result() for task in pending]
-        combined = VerificationSuite(
-            contract=shared_contract,
-            files=[file for suite in suites for file in suite.files],
-            cases=[case for suite in suites for case in suite.cases],
-            platform_cases=contract.platform_cases,
-        )
+        combined = assemble(suites, cases)
         try:
             await check_verification(
-                provider, request, combined, cases, requirements, profile
+                provider,
+                request,
+                combined,
+                cases,
+                requirements,
+                profile,
+                partitions_reviewed=True,
             )
             return combined
         except QualityReviewError as error:
@@ -476,6 +510,21 @@ def verification_checkpoint(
     return root / (hashlib.sha256(identity.encode()).hexdigest() + ".json")
 
 
+def read_reviewed_suite(
+    path: Path,
+    cases: set[str],
+    requirements: set[str],
+    profile: BuildRuntimeProfile | None,
+) -> VerificationSuite | None:
+    """Load exact reviewed cache entries only when they still cover the baseline."""
+    try:
+        suite = VerificationSuite.model_validate_json(path.read_text())
+        validate_suite(suite, cases, requirements, profile)
+        return suite
+    except FileNotFoundError, ValueError, SyntaxError:
+        return None
+
+
 async def draft_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -485,6 +534,8 @@ async def draft_verification(
     *,
     cache_root: Path | None = None,
     image_id: str = "",
+    priority_cases: frozenset[str] = frozenset(),
+    on_priority_ready: Callable[[VerificationSuite], None] | None = None,
 ) -> VerificationSuite:
     """Reuse only a completed reviewed suite; failed generation never gets cached."""
     path = (
@@ -492,15 +543,17 @@ async def draft_verification(
         if cache_root
         else None
     )
-    if path and path.is_file():
-        try:
-            suite = VerificationSuite.model_validate_json(path.read_text())
-            validate_suite(suite, cases, requirements, profile)
-            return suite
-        except ValueError, SyntaxError:
-            pass
+    if path and (suite := read_reviewed_suite(path, cases, requirements, profile)):
+        return suite
     suite = await _draft_verification(
-        provider, request, cases, requirements, profile, path
+        provider,
+        request,
+        cases,
+        requirements,
+        profile,
+        path,
+        priority_cases=priority_cases,
+        on_priority_ready=on_priority_ready,
     )
     if path:
         save_snapshot(path, suite)

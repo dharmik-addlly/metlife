@@ -1,49 +1,151 @@
 """Record role-based decisions for generated artifacts across lifecycle stages.
 
-Each decision is bound to the current artifact and its evidence. The service advances
-the lifecycle after every required role has approved that version.
+Each decision is bound to the current artifact and its evidence. One eligible
+reviewer approves that version and advances the lifecycle.
 """
 
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.build_config import BuildConfig
+from config.v1.github_config import GitHubConfig
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.decision_records import (
     actor_approval,
     add_feedback,
     latest_artifact,
+    record_review_decision,
     require_current,
     require_fresh,
     set_item_status,
 )
-from core.v1.services.lifecycle.evidence_queries import deliverable_stage
+from core.v1.services.lifecycle.evidence_queries import (
+    approved_input,
+    deliverable_stage,
+    latest_artifact_object,
+)
+from core.v1.services.lifecycle.summary import REVIEWED_KINDS
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.build import StartBuildAction
+from model.api.v1.delivery_stage import StartSyntheticDataAction
+from model.api.v1.planning import StartPlanningAction
+from model.api.v1.prototype import StartPrototypeAction
 from model.api.v1.requirements import (
     RequirementsDecisionRequest,
     RequirementsDecisionResponse,
+    StartTestCasesAction,
 )
 from model.database.v1 import (
+    AgentRun,
     Approval,
+    Artifact,
     AuditEvent,
     Conversation,
     System,
 )
+from model.database.v1.github import GitHubConnection
 from utils.v1.constant import (
     EVENT_CONVERSATION_RESOLVED,
     EVENT_REQUIREMENTS_DECISION_RECORDED,
+    REQUIREMENT_CHANGE_VIEW_PREFIX,
+    REQUIREMENT_DRAFT_VIEW_PREFIX,
 )
 from utils.v1.enum import (
     ApprovalStatus,
     ContextDecision,
     ConversationStatus,
     LifecycleStage,
-    RoleKey,
 )
 from utils.v1.errors import ConflictError, NotFoundError
+
+_NEXT_COMMANDS = {
+    "architecture_design": StartTestCasesAction(action="start_test_cases"),
+    "test_case_baseline": StartPrototypeAction(action="start_prototype"),
+    "html_prototype": StartSyntheticDataAction(action="start_synthetic_data"),
+    "synthetic_dataset": StartPlanningAction(action="start_planning"),
+    "implementation_plan": StartBuildAction(action="start_build"),
+}
+
+
+async def _queue_next_stage(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    artifact_kind: str,
+    correlation_id: UUID,
+) -> None:
+    """Enqueue the follow-up in the same transaction as the final approval."""
+    command = _NEXT_COMMANDS.get(artifact_kind)
+    if command is None:
+        return
+    # Queue admission refreshes the system row with autoflush disabled in production.
+    await session.flush()
+    if artifact_kind == "implementation_plan":
+        settings = BuildConfig()
+        if not settings.AIAE_BUILD_ENABLED:
+            return
+        if settings.AIAE_BUILD_TASK_DELIVERY_REQUIRED:
+            if not GitHubConfig().GITHUB_AUTO_DELIVERY:
+                return
+            connection_id = await session.scalar(
+                select(GitHubConnection.id).where(
+                    GitHubConnection.system_id == system_id,
+                    GitHubConnection.status == "connected",
+                )
+            )
+            if connection_id is None:
+                return
+    from core.v1.services.agents.jobs.service import AgentRunService
+
+    await AgentRunService.submit(
+        session,
+        principal,
+        system_id,
+        command,
+        correlation_id,
+        idempotency_key=f"approved-{artifact_id}-{command.action}",
+        commit=False,
+    )
+
+
+async def queue_build_after_repository_connection(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    correlation_id: UUID,
+) -> None:
+    """Start Build when a late repository connection completes its prerequisites."""
+    system = await session.get(System, system_id)
+    if system is None or system.current_stage != LifecycleStage.BUILD:
+        return
+    version_id = system.working_version_id
+    already_started = await session.scalar(
+        select(AgentRun.id)
+        .where(
+            AgentRun.system_id == system_id,
+            AgentRun.system_version_id == version_id,
+            AgentRun.action == "start_build",
+        )
+        .limit(1)
+    )
+    if already_started or await latest_artifact_object(
+        session, system_id, version_id, "build_candidate"
+    ):
+        return
+    try:
+        plan, _ = await approved_input(
+            session, system_id, version_id, "implementation_plan"
+        )
+    except ConflictError:
+        return
+    await _queue_next_stage(
+        session, principal, system_id, plan.id, "implementation_plan", correlation_id
+    )
 
 
 class ArtifactDecisionService:
@@ -61,7 +163,7 @@ class ArtifactDecisionService:
         artifact_kind: str,
         gate_key: str,
     ) -> RequirementsDecisionResponse:
-        """Record an authorized decision and advance after the final approval."""
+        """Record an authorized decision and advance on approval."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )
@@ -105,6 +207,8 @@ class ArtifactDecisionService:
                         Approval.system_version_id == version_id,
                         Approval.gate_key == gate_key,
                         Approval.subject_id == artifact.id,
+                        Approval.invalidated_at.is_(None),
+                        Approval.superseded_by_id.is_(None),
                     )
                     .with_for_update()
                 )
@@ -115,18 +219,12 @@ class ArtifactDecisionService:
             ):
                 raise ConflictError("This baseline requires revision.")
             approval, assignment = await actor_approval(
-                session, principal.user_id, system_id, approvals
+                session, principal.user_id, system_id, approvals, request.decision
             )
             await require_fresh(session, artifact, approval, conversation_id)
             now = datetime.now(UTC)
-            approval.approver_id = principal.user_id
-            approval.authority_assignment_id = assignment.id
-            approval.comment = request.comment
-            approval.decided_at = now
-            approval.status = (
-                ApprovalStatus.APPROVED
-                if request.decision is ContextDecision.APPROVE
-                else ApprovalStatus.CHANGES_REQUESTED
+            recorded = record_review_decision(
+                approvals, approval, assignment, request.decision, request.comment, now
             )
             item_type = (
                 "requirement"
@@ -135,12 +233,6 @@ class ArtifactDecisionService:
                 if artifact_kind == "implementation_plan"
                 else "test_scenario"
             )
-            remaining = [
-                RoleKey(item.required_role_key)
-                for item in approvals
-                if item is not approval
-                and ApprovalStatus(item.status) is ApprovalStatus.PENDING
-            ]
             if request.decision is ContextDecision.REQUEST_CHANGES:
                 if artifact_kind in {
                     "requirement_baseline",
@@ -157,7 +249,7 @@ class ArtifactDecisionService:
                 await add_feedback(
                     session, conversation_id, principal.user_id, request.comment or ""
                 )
-            elif not remaining:
+            else:
                 if artifact_kind in {
                     "requirement_baseline",
                     "implementation_plan",
@@ -171,6 +263,31 @@ class ArtifactDecisionService:
                         "approved",
                     )
                 if artifact_kind == "requirement_baseline":
+                    if (conversation.view_key or "").startswith(
+                        (REQUIREMENT_CHANGE_VIEW_PREFIX, REQUIREMENT_DRAFT_VIEW_PREFIX)
+                    ):
+                        affected = select(Artifact.id).where(
+                            Artifact.system_id == system_id,
+                            Artifact.introduced_in_version_id == version_id,
+                            Artifact.kind.in_(REVIEWED_KINDS),
+                            Artifact.kind.not_in(
+                                (
+                                    "understanding",
+                                    "context_package",
+                                    "requirement_baseline",
+                                )
+                            ),
+                        )
+                        await session.execute(
+                            update(Approval)
+                            .where(
+                                Approval.system_id == system_id,
+                                Approval.system_version_id == version_id,
+                                Approval.subject_id.in_(affected),
+                                Approval.invalidated_at.is_(None),
+                            )
+                            .values(invalidated_at=now)
+                        )
                     system.current_stage = LifecycleStage.DATA_DESIGN
                     conversation.stage_key = LifecycleStage.DATA_DESIGN
                     conversation.status = ConversationStatus.OPEN
@@ -216,23 +333,31 @@ class ArtifactDecisionService:
                             correlation_id=correlation_id,
                         )
                     )
-            session.add(
-                AuditEvent(
-                    workspace_id=principal.workspace_id,
-                    system_id=system_id,
-                    user_id=principal.user_id,
-                    event_type=EVENT_REQUIREMENTS_DECISION_RECORDED,
-                    subject_type="approval",
-                    subject_id=approval.id,
-                    correlation_id=correlation_id,
+            if request.decision is ContextDecision.APPROVE:
+                await _queue_next_stage(
+                    session,
+                    principal,
+                    system_id,
+                    artifact.id,
+                    artifact_kind,
+                    correlation_id,
                 )
-            )
+            if recorded:
+                session.add(
+                    AuditEvent(
+                        workspace_id=principal.workspace_id,
+                        system_id=system_id,
+                        user_id=principal.user_id,
+                        event_type=EVENT_REQUIREMENTS_DECISION_RECORDED,
+                        subject_type="approval",
+                        subject_id=approval.id,
+                        correlation_id=correlation_id,
+                    )
+                )
             response = RequirementsDecisionResponse(
                 approval_id=approval.id,
                 status=ApprovalStatus(approval.status),
-                remaining_roles=(
-                    remaining if request.decision is ContextDecision.APPROVE else []
-                ),
+                remaining_roles=[],
                 current_stage=LifecycleStage(system.current_stage),
                 conversation_status=ConversationStatus(conversation.status),
             )

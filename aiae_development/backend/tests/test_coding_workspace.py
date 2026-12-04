@@ -110,13 +110,23 @@ class CodingWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as directory:
             workspace = CodingWorkspace(profile, profile.image, Path(directory))
             try:
-                result = await workspace.execute(coding_project(), [1, 2, 3, 4], 30)
+                source = coding_project()
+                indices = [1, 2, 3, 4]
+                result = await workspace.execute(source, indices, 30)
                 self.assertEqual(result["exit_code"], 2, result)
                 self.assertEqual([r["index"] for r in result["commands"]], [0, 1, 2, 3])
                 self.assertIn("python-lint-failure", result["output"])
                 self.assertIn("typescript-type-failure", result["output"])
                 self.assertIn("remaining-lint-passed", result["output"])
                 self.assertNotIn("build-must-not-run", result["output"])
+                repeated = await workspace.execute(source, indices, 30)
+                self.assertTrue(repeated["reused"])
+                self.assertEqual(workspace.counter, 1)
+                self.assertEqual(repeated["output_sha256"], result["output_sha256"])
+                source.files[0].content += "\n# new source snapshot\n"
+                changed = await workspace.execute(source, indices, 30)
+                self.assertEqual(workspace.counter, 2)
+                self.assertNotEqual(changed["source_sha256"], result["source_sha256"])
             finally:
                 await workspace.close()
 

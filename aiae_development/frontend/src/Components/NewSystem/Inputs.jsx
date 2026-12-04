@@ -13,17 +13,14 @@ import {
 import {
   documentGroups,
   documentRules,
-  referenceDocuments,
 } from "../../data/mockData";
 import {
   ACCEPT_ATTR,
-  asSource,
   reasonOf,
   sourceFromUpload,
   statusOf,
   uploadIdOf,
 } from "../../util/intake";
-import { EMPTY_FILES } from "./emptyFiles";
 import {
   IntakeRecord,
   IntakeStatus,
@@ -261,7 +258,6 @@ function DocumentGroups({
   onAdd,
   onRemove,
   onUpdate,
-  onAddReferences,
   footer,
 }) {
   const [preview, setPreview] = useState(null);
@@ -309,18 +305,6 @@ function DocumentGroups({
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn btn--secondary btn--sm"
-          onClick={onAddReferences}
-        >
-          <ArrowUpTrayIcon
-            className="h-4 w-4 shrink-0"
-            aria-hidden="true"
-            {...ICON}
-          />
-          Add reference documents
-        </button>
       </div>
 
       {total > 0 && <IntakeRecord sources={all} />}
@@ -441,25 +425,11 @@ export default function Inputs({
   onDescriptionChange,
   owner,
   onOwnerChange,
+  people,
   files,
   onFilesChange,
   footer,
 }) {
-  const addReferences = () =>
-    onFilesChange((prev) =>
-      Object.fromEntries(
-        Object.entries({ ...EMPTY_FILES, ...prev }).map(([group, list]) => [
-          group,
-          [
-            ...list,
-            ...referenceDocuments[group]
-              .filter((s) => !list.some((f) => f.id === s.id))
-              .map(asSource),
-          ],
-        ]),
-      ),
-    );
-
   const addFiles = (groupId, picked) =>
     onFilesChange((prev) => ({
       ...prev,
@@ -498,6 +468,7 @@ export default function Inputs({
           </label>
           <input
             id="project-name"
+            maxLength={160}
             className="field mt-1.5"
             value={name}
             onChange={(e) => onNameChange(e.target.value)}
@@ -512,6 +483,7 @@ export default function Inputs({
             <PersonPicker
               personId={owner}
               onChange={onOwnerChange}
+              people={people}
               placeholder="Choose a project owner"
               labelledBy="Project owner"
             />
@@ -526,6 +498,7 @@ export default function Inputs({
         </label>
         <textarea
           id="project-description"
+          maxLength={4000}
           className="field mt-1.5"
           rows={3}
           value={description}
@@ -541,7 +514,6 @@ export default function Inputs({
         onAdd={addFiles}
         onRemove={removeFile}
         onUpdate={updateFile}
-        onAddReferences={addReferences}
         footer={footer}
       />
     </>

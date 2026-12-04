@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -60,6 +60,7 @@ export default function SystemSidebar({
   completedViews = [],
   doneViewsByModule = {},
   moduleProgress = {},
+  workingModuleId = null,
   openModuleIds = {},
   hiddenModuleIds = [],
   unlockedModuleIds = [],
@@ -69,56 +70,23 @@ export default function SystemSidebar({
   devMode = false,
   azureViewId = null,
 }) {
-  const module = lifecycleModules.find((item) => item.id === moduleId);
   const counted = countedLifecycleModules.length;
   const visibleModules = lifecycleModules.filter(
     (item) => !hiddenModuleIds.includes(item.id),
   );
 
-  const openModule = lifecycleModules.find((item) => item.views.length);
-
-  // Track which modules have their views expanded
-  const [expandedModules, setExpandedModules] = useState(() => {
-    // By default, expand the current module if it has views
-    const initial = new Set();
-    if (moduleId && module?.views.length) {
-      initial.add(moduleId);
-    }
-    return initial;
-  });
-
-  // Navigating with the header tabs should keep the active sidebar section visible.
-  useEffect(() => {
-    if (moduleId && module?.views.length) {
-      setExpandedModules((prev) => {
-        if (prev.has(moduleId)) return prev;
-        const next = new Set(prev);
-        next.add(moduleId);
-        return next;
-      });
-    }
-  }, [moduleId, module]);
-
-  const toggleModuleExpanded = (moduleIdToToggle) => {
-    setExpandedModules((prev) => {
-      const next = new Set(prev);
-      if (next.has(moduleIdToToggle)) {
-        next.delete(moduleIdToToggle);
-      } else {
-        next.add(moduleIdToToggle);
-      }
-      return next;
-    });
+  const [expansion, setExpansion] = useState({});
+  const isModuleExpanded = (id) => expansion[id] ?? id === moduleId;
+  const toggleModuleExpanded = (id) => {
+    setExpansion((previous) => ({ ...previous, [id]: !(previous[id] ?? id === moduleId) }));
   };
-
-  const isModuleExpanded = (moduleIdToCheck) => expandedModules.has(moduleIdToCheck);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
       {collapsed ? (
         <NavLink
           to="/systems"
-          title="All systems"
+          title="All projects"
           className="mx-auto grid h-10 w-10 shrink-0 place-items-center rounded-ctl text-n-600 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
         >
           <ArrowLeftIcon
@@ -126,7 +94,7 @@ export default function SystemSidebar({
             aria-hidden="true"
             {...ICON}
           />
-          <span className="sr-only">All systems</span>
+          <span className="sr-only">All projects</span>
         </NavLink>
       ) : (
         <NavLink
@@ -138,7 +106,7 @@ export default function SystemSidebar({
             aria-hidden="true"
             {...ICON}
           />
-          <span className="truncate">All systems</span>
+          <span className="truncate">All projects</span>
         </NavLink>
       )}
 
@@ -206,24 +174,28 @@ export default function SystemSidebar({
           <ol className={collapsed ? "m-0 flex w-full list-none flex-col items-center p-0" : "m-0 flex list-none flex-col gap-0.5 p-0"}>
           {visibleModules.map((item, index) => {
             const Icon = MODULE_ICONS[item.id];
+            const hasMultipleViews = item.views.filter((view) => !view.tabParent).length > 1;
+            const to = `/systems/${system.id}/${item.id}/${item.views[0]?.id ?? ""}`;
             const isCurrent = Boolean(moduleId) && item.id === moduleId;
             const isCounted = index < counted;
             const navigable = isCurrent || openModuleIds[item.id] !== undefined;
             const locked = !navigable;
             const percent = isCounted ? (moduleProgress[item.id] ?? 0) : 100;
             const isDone = isCounted && percent >= 100;
+            const working = workingModuleId === item.id && !isDone;
             const ringPercent = isCounted ? percent : 0;
             const state = locked
               ? "locked"
               : isDone
                 ? "done"
-                : isCurrent || ringPercent > 0
+                : isCurrent || working || ringPercent > 0
                   ? "progress"
                   : "idle";
 
             const reason = moduleReason(item, openModuleIds);
             const title = locked
               ? `${item.label}: ${reason}`
+              : working ? `${item.label} · Working`
               : isCounted
                 ? `${item.label} · ${percent}%`
                 : `${item.label} · ${item.note ?? "in use"}`;
@@ -235,17 +207,20 @@ export default function SystemSidebar({
                     Icon={Icon}
                     label={item.label}
                     title={title}
-                    to={
-                      navigable
-                        ? `/systems/${system.id}/${item.id}/${item.views[0]?.id ?? ""}`
-                        : null
-                    }
+                    to={navigable ? to : null}
                     active={isCurrent}
                     state={state}
                     percent={ringPercent}
                     first={index === 0}
                     last={index === visibleModules.length - 1}
                   />
+                ) : navigable && !hasMultipleViews ? (
+                  <NavLink to={to} aria-current={isCurrent ? "step" : undefined}
+                    title={title} className={rowClass(isCurrent, false, false, isDone)}>
+                    <ModuleIcon Icon={Icon} state={state} percent={ringPercent} active={isCurrent} />
+                    <span className="min-w-0 flex-1 text-left">{item.label}</span>
+                    <ModuleMeta counted={isCounted} percent={percent} done={isDone} working={working} note={item.note} />
+                  </NavLink>
                 ) : navigable ? (
                   <>
                     <button
@@ -269,6 +244,7 @@ export default function SystemSidebar({
                         counted={isCounted}
                         percent={percent}
                         done={isDone}
+                        working={working}
                         note={item.note}
                       />
                       <ChevronRightIcon
@@ -277,15 +253,6 @@ export default function SystemSidebar({
                         {...ICON}
                       />
                     </button>
-                    <NavLink
-                      to={`/systems/${system.id}/${item.id}/${item.views[0]?.id ?? ""}`}
-                      title={title}
-                      aria-current="step"
-                      className={rowClass(isCurrent, collapsed, false, isDone)}
-                      style={{ pointerEvents: "none" }}
-                    >
-                      <span className="sr-only">{item.label}</span>
-                    </NavLink>
                   </>
                 ) : (
                   <button
@@ -308,7 +275,7 @@ export default function SystemSidebar({
                   </button>
                 )}
 
-                {isModuleExpanded(item.id) && !collapsed && (
+                {hasMultipleViews && isModuleExpanded(item.id) && !collapsed && (
                   <ModuleViews
                     system={system}
                     module={item}
@@ -405,9 +372,6 @@ export default function SystemSidebar({
         </NavLink>
       </div>
 
-      {openModule?.description && (
-        <span className="sr-only">{module?.label}</span>
-      )}
     </div>
   );
 }
@@ -435,7 +399,7 @@ const rowClass = (isCurrent, collapsed, locked, done = false) => {
   return `${base} items-center gap-3 rounded-ctl py-1.5 pr-2 pl-2 text-sm ${tone}`;
 };
 
-function ModuleMeta({ locked, counted, percent, done = false, note = "In use" }) {
+function ModuleMeta({ locked, counted, percent, done = false, working = false, note = "In use" }) {
   if (locked) {
     return (
       <LockClosedIcon
@@ -459,6 +423,8 @@ function ModuleMeta({ locked, counted, percent, done = false, note = "In use" })
     );
   }
 
+  if (working) return <span className="shrink-0 text-xs font-semibold text-ai-700">Working</span>;
+
   return counted ? (
     <span
       className={`shrink-0 text-xs font-semibold tabular-nums ${percent > 0 ? "text-blue-700" : "text-ink-3"
@@ -481,19 +447,22 @@ function ModuleViews({
   devMode = false,
   allViewsOpen = false,
 }) {
-  if (!module.views.length) return null;
+  const tabs = module.views.filter((view) => !view.tabParent);
+  if (!tabs.length) return null;
 
-  const currentIndex = module.views.findIndex((view) => view.id === viewId);
-  const isFinished = (candidateId) => completedViews.includes(candidateId);
+  const selectedId = module.views.find((view) => view.id === viewId)?.tabParent ?? viewId;
+  const currentIndex = tabs.findIndex((view) => view.id === selectedId);
+  const isFinished = (candidateId) => completedViews.includes(candidateId) || doneViews.includes(candidateId);
   const followsAFinishedStep = (index) =>
-    index > 0 && isFinished(module.views[index - 1].id);
+    index > 0 && isFinished(tabs[index - 1].id);
   return (
     <ul className="mt-0.5 mb-1 ml-[26px] flex list-none flex-col gap-0.5 border-l border-line p-0 pl-2.5">
-      {module.views.map((view, index) => {
+      {tabs.map((view, index) => {
         // A tick means the work was completed — never that the reader has been
         // past it — so it comes only from the stage's own record of completion.
         const done = doneViews.includes(view.id);
-        const current = view.id === viewId;
+        const current = view.id === selectedId;
+        const destination = current ? viewId : view.id;
         // An inactive module has no current index to anchor against, so lock
         // every view after the first unfinished one instead of by the viewer's
         // position. The first view stays open once the module itself opens.
@@ -514,7 +483,7 @@ function ModuleViews({
                 onClick={() => { }}
                 aria-disabled="true"
                 className="flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-left text-[13px] text-ink-disabled"
-                title={`${view.label}: Complete "${module.views[index - 1]?.label ?? "the previous step"}" first.`}
+                title={`${view.label}: Complete "${tabs[index - 1]?.label ?? "the previous step"}" first.`}
               >
                 <span className="min-w-0 flex-1 truncate text-left">
                   {view.label}
@@ -527,7 +496,7 @@ function ModuleViews({
               </button>
             ) : done ? (
               <NavLink
-                to={`/systems/${system.id}/${module.id}/${view.id}`}
+                to={`/systems/${system.id}/${module.id}/${destination}`}
                 title={`${view.label} · done`}
                 aria-current={current ? "page" : undefined}
                 className={`flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] transition-colors duration-150 ${current
@@ -544,7 +513,7 @@ function ModuleViews({
               </NavLink>
             ) : current ? (
               <NavLink
-                to={`/systems/${system.id}/${module.id}/${view.id}`}
+                to={`/systems/${system.id}/${module.id}/${destination}`}
                 aria-current="page"
                 className="flex items-center gap-2 rounded-ctl bg-blue-25 py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] font-semibold text-blue-800"
               >
@@ -556,7 +525,7 @@ function ModuleViews({
               </NavLink>
             ) : (
               <NavLink
-                to={`/systems/${system.id}/${module.id}/${view.id}`}
+                to={`/systems/${system.id}/${module.id}/${destination}`}
                 title={view.label}
                 className="flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
               >

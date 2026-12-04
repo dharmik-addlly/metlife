@@ -106,7 +106,8 @@ async def stream_agent_run_events(
     after: int = Query(default=0, ge=0),
 ) -> StreamingResponse:
     """Replay persisted events over SSE until the submitted command finishes."""
-    await AgentRunService.read(session, principal, system_id, run_id)
+    run = await AgentRunService.read(session, principal, system_id, run_id)
+    poll_interval = 0.2 if run.action == "chat" else 1
     header = request.headers.get("last-event-id")
     if header and header.isdecimal():
         after = max(after, int(header))
@@ -134,10 +135,10 @@ async def stream_agent_run_events(
             if run_status in _TERMINAL and cursor >= event_sequence:
                 break
             idle_polls = idle_polls + 1 if not events else 0
-            if idle_polls >= 15:
+            if idle_polls * poll_interval >= 15:
                 yield b": keepalive\n\n"
                 idle_polls = 0
-            await asyncio.sleep(1)
+            await asyncio.sleep(poll_interval)
 
     return StreamingResponse(
         body(),

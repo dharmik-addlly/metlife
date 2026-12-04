@@ -20,6 +20,10 @@ from core.v1.services.auth import (
     get_current_principal,
     login,
 )
+from core.v1.services.auth.password_service import (
+    refresh_access_token,
+    revoke_refresh_session,
+)
 from model.api.v1 import APIResponse
 from model.api.v1.auth import (
     CurrentPrincipal,
@@ -27,9 +31,26 @@ from model.api.v1.auth import (
     LoginRequest,
     LoginResponse,
 )
+from utils.v1.auth.middleware import REFRESH_COOKIE
 from utils.v1.connections import get_db
 
 router = APIRouter()
+REFRESH_PATH = api_config.API_VER_STR_V1.rstrip("/") + "/auth"
+
+
+def _set_access_cookie(
+    response: Response, token: str, settings: PasswordAuthConfig
+) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=settings.AUTH_JWT_TTL_SECONDS,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path=api_config.API_VER_STR_V1,
+    )
+    response.headers["Cache-Control"] = "no-store"
 
 
 @router.post("/login", response_model=APIResponse[LoginResponse])
@@ -43,35 +64,59 @@ async def sign_in(
     """Verify account credentials and set a short-lived HttpOnly JWT cookie."""
     check_browser_origin(request)
     admit_login(request, payload)
-    data = await login(session, payload, settings)
+    data, refresh_token = await login(session, payload, settings)
+    _set_access_cookie(response, data.access_token, settings)
     response.set_cookie(
-        SESSION_COOKIE,
-        data.access_token,
-        max_age=data.expires_in,
+        REFRESH_COOKIE,
+        refresh_token,
+        max_age=settings.AUTH_REFRESH_TTL_SECONDS,
         httponly=True,
         secure=settings.cookie_secure,
         samesite="lax",
-        path=api_config.API_VER_STR_V1,
+        path=REFRESH_PATH,
     )
-    response.headers["Cache-Control"] = "no-store"
     return APIResponse(success=True, message="Signed in.", data=data, status_code=200)
+
+
+@router.post("/refresh", response_model=APIResponse[None])
+async def refresh_session(
+    request: Request,
+    response: Response,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[PasswordAuthConfig, Depends(get_password_auth_config)],
+) -> APIResponse[None]:
+    """Renew the access cookie using a valid browser refresh session."""
+    check_browser_origin(request)
+    token = await refresh_access_token(
+        session, request.cookies.get(REFRESH_COOKIE), settings
+    )
+    _set_access_cookie(response, token, settings)
+    return APIResponse(
+        success=True, message="Session renewed.", data=None, status_code=200
+    )
 
 
 @router.post("/logout")
 async def sign_out(
     request: Request,
     response: Response,
+    session: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[PasswordAuthConfig, Depends(get_password_auth_config)],
 ) -> APIResponse[None]:
     """Clear the browser cookie even when its short-lived session has expired."""
     check_browser_origin(request)
-    response.delete_cookie(
-        SESSION_COOKIE,
-        path=api_config.API_VER_STR_V1,
-        httponly=True,
-        secure=settings.cookie_secure,
-        samesite="lax",
-    )
+    await revoke_refresh_session(session, request.cookies.get(REFRESH_COOKIE))
+    for cookie, path in (
+        (SESSION_COOKIE, api_config.API_VER_STR_V1),
+        (REFRESH_COOKIE, REFRESH_PATH),
+    ):
+        response.delete_cookie(
+            cookie,
+            path=path,
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite="lax",
+        )
     response.headers["Cache-Control"] = "no-store"
     return APIResponse(success=True, message="Signed out.", data=None, status_code=200)
 

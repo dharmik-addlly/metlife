@@ -17,7 +17,10 @@ from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import MessageCreateRequest, MessageResponse
 from model.database.v1 import Artifact, AuditEvent, Message
-from utils.v1.constant import EVENT_CONVERSATION_MESSAGE_CREATED
+from utils.v1.constant import (
+    EVENT_CONVERSATION_MESSAGE_CREATED,
+    PROJECT_CONVERSATION_VIEW_KEY,
+)
 from utils.v1.enum import ConversationStatus, MessageKind, MessageSenderType
 from utils.v1.errors import BadRequestError, ConflictError, NotFoundError
 
@@ -71,7 +74,15 @@ class MessageService:
             assert conversation is not None
             if ConversationStatus(conversation.status) is not ConversationStatus.OPEN:
                 raise ConflictError("Messages require an open conversation.")
-            if locked_scope.system.current_stage != conversation.stage_key:
+            if conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY:
+                if (
+                    conversation.system_version_id
+                    != locked_scope.system.working_version_id
+                ):
+                    raise ConflictError(
+                        "Start a conversation for the current project version."
+                    )
+            elif locked_scope.system.current_stage != conversation.stage_key:
                 raise ConflictError(
                     "Messages can be added only in the conversation's lifecycle stage."
                 )

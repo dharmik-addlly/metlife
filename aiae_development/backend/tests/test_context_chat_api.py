@@ -3,6 +3,7 @@ import hashlib
 import json
 import unittest
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -16,12 +17,16 @@ from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
-from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from core.v1.services.agents.runtime.schemas import (
+    GroundedChatOutput,
+    RequirementChangeProposalOutput,
+)
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
+from core.v1.services.conversation.message_service import MessageService
 from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.source.source_category_seed_service import (
@@ -31,6 +36,7 @@ from core.v1.services.system import SystemService
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import ChatAction, ContextResponseGenerateRequest
+from model.api.v1.conversation import MessageCreateRequest
 from model.api.v1.system import SystemCreateRequest
 from model.database.v1 import (
     Approval,
@@ -42,9 +48,11 @@ from model.database.v1 import (
     SourceCategory,
     System,
     SystemVersion,
+    WorkItem,
 )
 from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.connections import get_db
+from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,
@@ -221,7 +229,7 @@ class ContextChatServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
         )
-        self.assertEqual(request.prompt_version, "context-chat-v3")
+        self.assertEqual(request.prompt_version, "context-chat-v7")
         self.assertEqual(
             [item.display_name for item in request.sources],
             ["india-channels.txt"],
@@ -246,7 +254,7 @@ class ContextChatServiceTests(
         self.assertEqual(execution.run_type, "context_chat")
         self.assertEqual(execution.agent_key, "clarification_agent")
         self.assertEqual(execution.step_key, "context.chat")
-        self.assertEqual(execution.prompt_version, "context-chat-v3")
+        self.assertEqual(execution.prompt_version, "context-chat-v7")
         self.assertEqual(execution.thread_id, str(self.conversation_id))
         self.assertEqual(execution.correlation_id, correlation_id)
         self.assertEqual(execution.provider_key, "fake-provider")
@@ -270,8 +278,89 @@ class ContextChatServiceTests(
 
         response = await self._respond(provider)
 
-        self.assertIn("unavailable", response.body.casefold())
+        self.assertIn("couldn’t verify", response.body.casefold())
         self.assertNotIn("whatsapp", response.body.casefold())
+
+    async def test_chat_explains_aiae_without_project_citations(self) -> None:
+        await self._add_message(
+            sequence_no=2,
+            body="What is AIAE?",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        answer = "AIAE stands for AI-first Agentic Engineering."
+        provider = InspectingProvider(
+            self.session, self._result(answer, evidence_basis="conversation")
+        )
+
+        reply = await self._respond(provider)
+
+        self.assertEqual(reply.body, answer)
+        self.assertEqual(provider.requests[0].sources, ())
+        self.assertIn(answer, provider.requests[0].system_instruction)
+
+    async def test_chat_keeps_greetings_and_follow_ups_without_citations(self) -> None:
+        first_turn = await self._add_message(
+            sequence_no=2,
+            body="hello",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        greeting = "Hi! What would you like to work through together?"
+        first_reply = await self._respond(
+            InspectingProvider(
+                self.session,
+                self._result(greeting, evidence_basis="conversation"),
+            )
+        )
+        self.assertEqual(first_reply.body, greeting)
+        self.assertEqual(first_reply.reply_to_message_id, first_turn.id)
+
+        await self._add_message(
+            sequence_no=4,
+            body="Help me write a clearer acceptance criterion.",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        advice = "Sure. Tell me what action the user takes and what result you expect."
+        provider = InspectingProvider(
+            self.session,
+            self._result(advice, evidence_basis="conversation"),
+        )
+        reply = await self._respond(provider)
+        self.assertEqual(reply.body, advice)
+        self.assertEqual(provider.requests[0].messages[-2].text, greeting)
+
+    async def test_chat_redirects_unrelated_question_after_project_discussion(self):
+        await self._add_message(
+            sequence_no=2,
+            body="How do I review test cases?",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        await self._respond(
+            InspectingProvider(
+                self.session,
+                self._result(
+                    "Open Test Cases to review the checks.",
+                    evidence_basis="conversation",
+                ),
+            )
+        )
+        await self._add_message(
+            sequence_no=4,
+            body="Who is Narendra Modi?",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        reply = await self._respond(
+            InspectingProvider(
+                self.session,
+                self._result("An unrelated biography.", evidence_basis="out_of_scope"),
+            )
+        )
+        self.assertIn("I can help with this project", reply.body)
+        self.assertNotIn("biography", reply.body)
 
     async def test_document_claim_without_valid_citation_is_not_persisted(
         self,
@@ -290,7 +379,7 @@ class ContextChatServiceTests(
 
         response = await self._respond(provider)
 
-        self.assertIn("unavailable", response.body.casefold())
+        self.assertIn("couldn’t verify", response.body.casefold())
         self.assertNotIn("whatsapp", response.body.casefold())
 
     async def test_authoritative_grounding_survives_history_limit(self) -> None:
@@ -527,6 +616,116 @@ class ContextChatServiceTests(
             ),
             before_approval_count,
         )
+
+    async def test_project_chat_continues_after_the_lifecycle_stage_advances(self):
+        self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY
+        self.system.current_stage = LifecycleStage.REQUIREMENTS
+        await self.session.commit()
+        accepted = await MessageService.create(
+            self.session,
+            self.principal,
+            self.system_id,
+            self.conversation_id,
+            MessageCreateRequest(body="What phase is this project in?"),
+            uuid4(),
+        )
+        provider = InspectingProvider(
+            self.session,
+            self._result(
+                "The project is in Requirements.", evidence_basis="formal_records"
+            ),
+        )
+        reply = await self._respond(provider)
+        self.assertEqual(reply.reply_to_message_id, accepted.id)
+        self.assertIn("Requirements", reply.body)
+        self.assertIn(
+            "Current stage: requirements", provider.requests[0].system_instruction
+        )
+        self.assertEqual(self.system.current_stage, LifecycleStage.REQUIREMENTS)
+
+    async def test_project_chat_uses_saved_outputs_from_other_stages(self):
+        self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY
+        self.conversation.stage_key = LifecycleStage.DATA_DESIGN
+        self.system.current_stage = LifecycleStage.BUILD
+        body = "TC-01 checks that a suspended account cannot sign in."
+        artifact, _ = await self._add_source(body.encode(), filename="test-cases.txt")
+        artifact.kind = "test_case_baseline"
+        await self.session.commit()
+        accepted = await MessageService.create(
+            self.session,
+            self.principal,
+            self.system_id,
+            self.conversation_id,
+            MessageCreateRequest(body="What checks are in the Test Cases stage?"),
+            uuid4(),
+        )
+        provider = InspectingProvider(
+            self.session,
+            self._result(
+                "TC-01 covers suspended accounts.",
+                evidence_basis="documents",
+                source_references=["test-cases.txt"],
+            ),
+        )
+        reply = await self._respond(provider)
+        self.assertEqual(reply.reply_to_message_id, accepted.id)
+        self.assertIn("TC-01 covers suspended accounts.", reply.body)
+        self.assertIn(str(artifact.id), reply.body)
+        self.assertTrue(
+            any(source.content == body for source in provider.requests[0].sources)
+        )
+
+    async def test_chat_suggests_a_change_without_editing_requirements(self) -> None:
+        self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY
+        self.conversation.stage_key = LifecycleStage.REQUIREMENTS
+        self.system.current_stage = LifecycleStage.REQUIREMENTS
+        artifact, _ = await self._add_source(
+            b"# Requirements", filename="requirements.md"
+        )
+        artifact.kind = "requirement_baseline"
+        item = WorkItem(
+            system_version_id=self.version_id,
+            item_revision=1,
+            item_type="requirement",
+            item_key="REQ-001",
+            title="Registration",
+            description="Minimum length is 12 characters.",
+            acceptance_criteria="Reject shorter passwords.",
+            status="draft",
+        )
+        self.session.add(item)
+        await self.session.commit()
+        await self._add_message(
+            sequence_no=2,
+            body="Change REQ-001 to a minimum of eight characters.",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        result = self._result(
+            "I can propose that change to REQ-001.", evidence_basis="conversation"
+        )
+        proposal = RequirementChangeProposalOutput(
+            requirement_id="REQ-001", change="Require at least 8 characters."
+        )
+        provider = InspectingProvider(
+            self.session,
+            replace(
+                result,
+                output=result.output.model_copy(
+                    update={"requirement_change": proposal}
+                ),
+            ),
+        )
+
+        reply = await self._respond(provider)
+        self.assertEqual(reply.requirement_change.artifact_id, artifact.id)
+        self.assertEqual(reply.requirement_change.revision, artifact.artifact_revision)
+        self.assertEqual(
+            (await self.session.get(Message, reply.id)).requirement_change["title"],
+            "Registration",
+        )
+        await self.session.refresh(item)
+        self.assertEqual(item.description, "Minimum length is 12 characters.")
 
     async def test_chat_attachment_invalidates_prior_generation(self) -> None:
         source_builder = SourceContextBuilder()

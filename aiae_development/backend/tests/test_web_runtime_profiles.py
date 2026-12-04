@@ -74,14 +74,29 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
         profile = settings.AIAE_BUILD_PROFILES[0]
         profile.image = os.environ.get("AIAE_BROWSER_TEST_IMAGE", profile.image)
         profile.environment["JWT_SECRET"] = "provision-jwt-fixture"
+        profile.environment.update(
+            RESET_TOKEN_TTL_SECONDS="20",
+            VERIFICATION_TOKEN_TTL_SECONDS="21",
+            SESSION_TTL_SECONDS="22",
+        )
         files = {
             "app.py": (
+                "import os\n"
                 "from wsgiref.simple_server import make_server\n"
                 "from pathlib import Path\n\n"
                 "def application(environ, start_response):\n"
+                "    if os.environ.get('AIAE_ISOLATED_ACCEPTANCE') != '1':\n"
+                "        start_response('503 Service Unavailable', [])\n"
+                "        return [b'fixture unavailable']\n"
                 "    start_response('200 OK', [('Content-Type', 'text/html')])\n"
-                "    visible = Path('/verification').exists()\n"
-                "    return [b'shared' if visible else b'<h1>ready</h1>']\n\n"
+                "    data = Path(os.environ['AIAE_DATA_DIR'])\n"
+                "    visible = (Path('/verification').exists() or "
+                "(data / 'developer-state.txt').exists())\n"
+                "    keys = ['RESET_TOKEN_TTL_SECONDS', "
+                "'VERIFICATION_TOKEN_TTL_SECONDS', 'SESSION_TTL_SECONDS']\n"
+                "    lifetimes = ','.join(os.environ[key] for key in keys)\n"
+                "    body = f'<h1>ready {lifetimes}</h1>'.encode()\n"
+                "    return [b'shared' if visible else body]\n\n"
                 "if __name__ == '__main__':\n"
                 "    with make_server('127.0.0.1', 8000, application) as server:\n"
                 "        server.serve_forever()\n"
@@ -89,7 +104,14 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
             "requirements.txt": "# Standard library application.\n",
             "README.md": "Run the local HTTP fixture with python app.py.\n",
             "prototype.html": "<!doctype html><html><body><h1>ready</h1></body></html>",
-            "tests/test_developer.py": "def test_developer():\n    assert 1 + 1 == 2\n",
+            "tests/test_developer.py": (
+                "import os\n"
+                "from pathlib import Path\n\n"
+                "def test_developer():\n"
+                "    assert 'AIAE_ISOLATED_ACCEPTANCE' not in os.environ\n"
+                "    data = Path(os.environ['AIAE_DATA_DIR'])\n"
+                "    (data / 'developer-state.txt').write_text('developer fixture')\n"
+            ),
         }
         project = BuildProject(
             title="Isolated HTTP fixture",
@@ -119,15 +141,22 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
             "'name': 'test_developer', 'passed': True}]\n"
             "    assert len(os.environ['AIAE_ACCEPTANCE_JWT_SECRET']) >= 40\n"
             "    assert 'JWT_SECRET' not in os.environ\n"
+            "    assert 'AIAE_ISOLATED_ACCEPTANCE' not in os.environ\n"
+            "    keys = ['RESET_TOKEN_TTL_SECONDS', "
+            "'VERIFICATION_TOKEN_TTL_SECONDS', 'SESSION_TTL_SECONDS']\n"
+            "    lifetimes = ','.join(os.environ['AIAE_ACCEPTANCE_' + key]"
+            " for key in keys)\n"
+            "    assert lifetimes == '20,21,22'\n"
             "    url = os.environ['AIAE_ACCEPTANCE_URL']\n"
             "    with urlopen(url, timeout=5) as response:\n"
-            "        assert response.read() == b'<h1>ready</h1>'\n\n"
+            "        expected = f'<h1>ready {lifetimes}</h1>'.encode()\n"
+            "        assert response.read() == expected\n\n"
             "def test_browser():\n"
             "    with sync_playwright() as playwright:\n"
             "        browser = playwright.chromium.launch(args=['--no-sandbox'])\n"
             "        page = browser.new_page()\n"
             "        page.goto(os.environ['AIAE_ACCEPTANCE_URL'])\n"
-            "        assert page.locator('body').inner_text() == 'ready'\n"
+            "        assert page.locator('body').inner_text() == 'ready 20,21,22'\n"
             "        browser.close()\n"
         )
         suite = VerificationSuite(
@@ -151,20 +180,34 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
             visual_review=True,
         )
         with TemporaryDirectory() as directory:
-            first = await runner.check(project, suite, Path(directory), 0)
+            workspace = Path(directory)
+            invalid = suite.model_copy(deep=True)
+            invalid.files[0].content = (
+                "import aiae_unprovisioned_fixture\n" + invalid.files[0].content
+            )
+            rejected = await runner.check(project, invalid, workspace, 0)
+            self.assertFalse(rejected.passed)
+            self.assertEqual(rejected.tests_run, 0)
+            self.assertIn(
+                '"test_http.py": ["aiae_unprovisioned_fixture"]', rejected.log
+            )
+            self.assertNotIn("Phase: setup", rejected.log)
+            first = await runner.check(project, suite, workspace, 1)
             self.assertTrue(first.passed, first.log)
+            self.assertIn("Phase: verification preflight", first.log)
             self.assertEqual(first.acceptance_boundary, "isolated_http")
             self.assertEqual(first.executed_test_ids, ["TC-001", "TC-002"])
             self.assertTrue(
-                (Path(directory) / "attempt-0" / "visual-review.json").is_file(),
+                (workspace / "attempt-1" / "visual-review.json").is_file(),
                 first.log,
             )
             app = project.files[0]
-            app.content = app.content.replace("<h1>ready</h1>", "<h1>broken</h1>")
+            app.content = app.content.replace("<h1>ready ", "<h1>broken ")
             failed = await runner.check(
-                project, suite, Path(directory), 1, case_ids={"TC-001"}
+                project, suite, workspace, 2, case_ids={"TC-001"}
             )
         self.assertFalse(failed.passed)
+        self.assertNotIn("Phase: verification preflight", failed.log)
         self.assertEqual(failed.failed_test_names, ["test_http"], failed.log)
         self.assertEqual(first.verification_sha256, failed.verification_sha256)
 

@@ -1,0 +1,69 @@
+import { useState } from "react";
+import { getErrorMessage } from "../../../features/auth/authUtils";
+
+const lines = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean);
+const oneLine = (text) => text.trim().replace(/[\r\n]+/g, " ");
+
+export default function TestCaseEditor({ row, deleting, onSave, onCancel }) {
+  const initial = {
+    title: row.name,
+    preconditions: lines(row.body.match(/^- \*\*Preconditions:\*\*\n([\s\S]*?)(?=^- \*\*Steps:\*\*)/m)?.[1] ?? "")
+      .map((line) => line.replace(/^- /, "")).filter((line) => line !== "None recorded").join("\n"),
+    steps: lines(row.body.match(/^- \*\*Steps:\*\*\n([\s\S]*?)(?=^- \*\*Expected result:\*\*)/m)?.[1] ?? "")
+      .map((line) => line.replace(/^\d+[.)]\s+/, "")).join("\n"),
+    expected_result: row.body.match(/^- \*\*Expected result:\*\* ([\s\S]+)$/m)?.[1].trim() ?? "",
+  };
+  const [fields, setFields] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const changed = Object.keys(initial).some((key) => initial[key] !== fields[key]);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(row, deleting ? undefined : {
+        title: oneLine(fields.title),
+        preconditions: lines(fields.preconditions),
+        steps: lines(fields.steps),
+        expected_result: oneLine(fields.expected_result),
+      });
+    } catch (cause) {
+      setError(getErrorMessage(cause, deleting ? "Could not delete this test case." : "Could not save this test case."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <form onSubmit={submit} className="space-y-4">
+    {deleting ? <p className="text-sm leading-6">
+      Remove <strong>{row.name}</strong> from the new version? The previous version stays in history.
+    </p> : <>
+      <p className="hint">Save a new version for review. Later stages will use the revised cases after approval.</p>
+      <label className="block text-sm font-semibold">
+        Title
+        <input className="field mt-1 w-full" value={fields.title} maxLength={240} required
+          onChange={(event) => setFields({ ...fields, title: event.target.value })} />
+      </label>
+      {[
+        ["preconditions", "Preconditions", false, 3],
+        ["steps", "Steps", true, 6],
+        ["expected_result", "Expected result", true, 3],
+      ].map(([key, label, required, rows]) => <label key={key} className="block text-sm font-semibold">
+        {label}{key !== "expected_result" && <span className="hint ml-2 font-normal">One per line</span>}
+        <textarea className="field mt-1 w-full" value={fields[key]} required={required} rows={rows}
+          onChange={(event) => setFields({ ...fields, [key]: event.target.value })} />
+      </label>)}
+    </>}
+    {error && <p role="alert" className="text-sm text-danger-700">{error}</p>}
+    <div className="flex justify-end gap-2 border-t border-line pt-3">
+      <button type="button" className="btn btn--secondary" onClick={onCancel} disabled={saving}>Cancel</button>
+      <button type="submit" className={`btn ${deleting ? "btn--danger" : "btn--primary"}`}
+        disabled={saving || (!deleting && (!changed || !fields.title.trim() || !fields.steps.trim() || !fields.expected_result.trim()))}>
+        {saving ? "Saving…" : deleting ? "Delete test case" : "Save changes"}
+      </button>
+    </div>
+  </form>;
+}

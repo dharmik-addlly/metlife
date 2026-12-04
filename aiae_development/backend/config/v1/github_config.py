@@ -24,6 +24,7 @@ class GitHubConfig(BaseSettingsWrapper):
     GITHUB_ENABLED: bool = False
     GITHUB_PAT_ENABLED: bool = False
     GITHUB_AUTO_DELIVERY: bool = False
+    GITHUB_REPLACE_DEVELOPMENT_BASES: dict[str, str] = Field(default_factory=dict)
     GITHUB_TOKEN_ENCRYPTION_KEY: SecretStr | None = None
     GITHUB_APP_ID: int | None = Field(default=None, gt=0)
     GITHUB_APP_SLUG: str | None = Field(default=None, pattern=r"^[a-z0-9-]+$")

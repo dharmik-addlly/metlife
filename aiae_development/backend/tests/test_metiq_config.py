@@ -35,7 +35,7 @@ class GeminiConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
-            "context-chat-v3",
+            "context-chat-v7",
         )
         self.assertEqual(
             config.GEMINI_UNDERSTANDING_PROMPT_VERSION,

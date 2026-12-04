@@ -28,6 +28,16 @@ class SourceSearch(BuildModel):
     paths: list[str] = Field(default_factory=list, max_length=80)
 
 
+class SourceLineEdit(BuildModel):
+    """Replace inclusive numbered lines from a specific source snapshot."""
+
+    path: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    start_line: int = Field(ge=1)
+    end_line: int = Field(ge=1)
+    replacement: str = Field(max_length=100_000)
+
+
 class CodingTurn(BuildModel):
     """Choose useful inspections, edits and provisioned checks in one model turn."""
 
@@ -38,17 +48,19 @@ class CodingTurn(BuildModel):
     searches: list[SourceSearch] = Field(default_factory=list, max_length=4)
     draft: BuildProject | None = None
     patch: ProjectRepair | None = None
+    line_edits: list[SourceLineEdit] = Field(default_factory=list, max_length=80)
     commands: list[int] = Field(default_factory=list, max_length=20)
     diagnostics: list[RuntimeCommand] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
     def unambiguous_action(self) -> CodingTurn:
         """A turn cannot both replace a project and incrementally patch it."""
-        if self.draft is not None and self.patch is not None:
+        if self.draft is not None and (self.patch is not None or self.line_edits):
             raise ValueError("Choose a new draft or an incremental patch, not both.")
         if self.decision == "blocked" and (
             self.draft
             or self.patch
+            or self.line_edits
             or self.commands
             or self.diagnostics
             or self.reads

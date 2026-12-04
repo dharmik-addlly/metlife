@@ -73,10 +73,23 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(first, second)
             provider.generate.assert_awaited_once()
             review.assert_awaited_once()
+            answer = "Use the scheduled stakeholder review after automated testing."
+            answer_value = value.model_copy(deep=True)
+            answer_value.decisions[0].disposition = "stakeholder_answer"
+            provider.generate.return_value = _agent_result(answer_value, "scope")
+            with_reply = replace(
+                changed(),
+                build_decision_answers=((value.decisions[0].decision_id, answer),),
+            )
+            assessed = await assess_readiness(
+                provider, initial_request(with_reply), with_reply, Path(tmp)
+            )
+            self.assertEqual(assessed.decisions[0].implementation_choice, answer)
+            self.assertEqual(provider.generate.await_count, 2)
             plan.plan.tasks[0].readiness = "blocked"
             plan.plan.tasks[0].blockers = ["Required business authority absent"]
             with self.assertRaises(ConflictError):
                 await assess_readiness(
                     provider, initial_request(changed()), changed(), Path(tmp)
                 )
-            provider.generate.assert_awaited_once()
+            self.assertEqual(provider.generate.await_count, 2)

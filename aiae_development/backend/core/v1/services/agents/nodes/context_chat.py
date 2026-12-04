@@ -39,6 +39,9 @@ async def context_chat_agent(
         context.storage,
         context.correlation_id,
         progress=runtime.stream_writer,
+        stream_answer=lambda text: runtime.stream_writer(
+            {"kind": "chat_delta", "text": text}
+        ),
     )
     context.results.set("chat", response)
     return {

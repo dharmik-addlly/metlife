@@ -1,7 +1,7 @@
 """Record governed approvals for each Data Design deliverable.
 
-The service verifies the newest artifact, exact input fingerprint and reviewer role,
-then advances only after all roles for the current stage have approved that revision.
+The service verifies the newest artifact and exact input fingerprint, then advances
+after one eligible reviewer approves that revision.
 """
 
 from datetime import UTC, datetime
@@ -17,6 +17,7 @@ from core.v1.services.lifecycle.decision_records import (
     actor_approval,
     add_feedback,
     latest_artifact,
+    record_review_decision,
 )
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
@@ -32,7 +33,6 @@ from utils.v1.enum import (
     ContextDecision,
     ConversationStatus,
     LifecycleStage,
-    RoleKey,
 )
 from utils.v1.errors import ConflictError, NotFoundError
 
@@ -96,6 +96,8 @@ class DataDesignDecisionService:
                         Approval.system_version_id == conversation.system_version_id,
                         Approval.gate_key == spec.gate_key,
                         Approval.subject_id == artifact.id,
+                        Approval.invalidated_at.is_(None),
+                        Approval.superseded_by_id.is_(None),
                     )
                     .with_for_update()
                 )
@@ -106,7 +108,7 @@ class DataDesignDecisionService:
             ):
                 raise ConflictError("This Data Design artifact requires revision.")
             approval, assignment = await actor_approval(
-                session, principal.user_id, system_id, approvals
+                session, principal.user_id, system_id, approvals, request.decision
             )
             await DataDesignDecisionService._require_fresh(
                 session,
@@ -117,21 +119,9 @@ class DataDesignDecisionService:
                 spec.input_kinds,
             )
             now = datetime.now(UTC)
-            approval.approver_id = principal.user_id
-            approval.authority_assignment_id = assignment.id
-            approval.comment = request.comment
-            approval.decided_at = now
-            approval.status = (
-                ApprovalStatus.APPROVED
-                if request.decision is ContextDecision.APPROVE
-                else ApprovalStatus.CHANGES_REQUESTED
+            recorded = record_review_decision(
+                approvals, approval, assignment, request.decision, request.comment, now
             )
-            remaining = [
-                RoleKey(item.required_role_key)
-                for item in approvals
-                if item is not approval
-                and ApprovalStatus(item.status) is ApprovalStatus.PENDING
-            ]
             if request.decision is ContextDecision.REQUEST_CHANGES:
                 await add_feedback(
                     session,
@@ -139,29 +129,28 @@ class DataDesignDecisionService:
                     principal.user_id,
                     f"[data_design:{request.step.value}] {request.comment or ''}",
                 )
-                remaining = []
             if (
                 request.step is DataDesignStep.MODEL
                 and request.decision is ContextDecision.APPROVE
-                and not remaining
             ):
                 system.current_stage = LifecycleStage.SOLUTION_DESIGN
                 conversation.stage_key = LifecycleStage.SOLUTION_DESIGN
-            session.add(
-                AuditEvent(
-                    workspace_id=principal.workspace_id,
-                    system_id=system_id,
-                    user_id=principal.user_id,
-                    event_type=EVENT_DATA_DESIGN_DECISION_RECORDED,
-                    subject_type="approval",
-                    subject_id=approval.id,
-                    correlation_id=correlation_id,
+            if recorded:
+                session.add(
+                    AuditEvent(
+                        workspace_id=principal.workspace_id,
+                        system_id=system_id,
+                        user_id=principal.user_id,
+                        event_type=EVENT_DATA_DESIGN_DECISION_RECORDED,
+                        subject_type="approval",
+                        subject_id=approval.id,
+                        correlation_id=correlation_id,
+                    )
                 )
-            )
             response = DataDesignDecisionResponse(
                 approval_id=approval.id,
                 status=ApprovalStatus(approval.status),
-                remaining_roles=remaining,
+                remaining_roles=[],
                 current_stage=LifecycleStage(system.current_stage),
                 conversation_status=ConversationStatus(conversation.status),
                 step=request.step,

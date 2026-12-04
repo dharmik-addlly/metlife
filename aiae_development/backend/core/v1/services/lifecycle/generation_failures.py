@@ -22,6 +22,13 @@ async def fail_provider(
     exc: BaseException,
 ) -> Never:
     """Mark provider as failed and preserve safe failure evidence."""
+    if isinstance(exc, ExceptionGroup):
+        known_errors = exc.subgroup(DomainError)
+        if known_errors is not None:
+            first = known_errors.exceptions[0]
+            while isinstance(first, ExceptionGroup):
+                first = first.exceptions[0]
+            exc = first
     code = (
         exc.error_code
         if isinstance(exc, ProviderUnavailableError)

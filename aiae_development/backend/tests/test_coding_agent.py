@@ -10,7 +10,12 @@ from unittest.mock import AsyncMock
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.coding_agent import code_with_tools, continue_coding
-from core.v1.services.build.coding_contracts import CodingTurn, SourceRead, SourceSearch
+from core.v1.services.build.coding_contracts import (
+    CodingTurn,
+    SourceLineEdit,
+    SourceRead,
+    SourceSearch,
+)
 from core.v1.services.build.coding_tools import read_source, search_source, tool_context
 from core.v1.services.build.editing import FileEdit, ProjectRepair
 from core.v1.services.build.runtime_selection import initial_request
@@ -492,6 +497,34 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context["memory"], "Read the existing implementation")
         self.assertIn("reads", context["recent_tool_results"][0]["observations_json"])
         self.assertEqual(len(self.saved["observations"]), 2)
+
+    async def test_line_edit_recovers_from_a_stale_edit_and_runs_checks(self):
+        path = self.source.files[0].path
+        self.source.files[0].content = "mode = 'old'\nmode = 'old'\n"
+        read = read_source(self.source, SourceRead(path=path))
+        edit = SourceLineEdit(
+            path=path,
+            sha256=read["sha256"],
+            start_line=2,
+            end_line=2,
+            replacement="mode = 'new'",
+        )
+        value, _, workspace = await self.run_agent(
+            [
+                self.turn(
+                    line_edits=[edit.model_copy(update={"sha256": "0" * 64})],
+                    commands=self.indices,
+                ),
+                self.turn(reads=[SourceRead(path=path)]),
+                self.turn(line_edits=[edit], commands=self.indices).model_copy(
+                    update={"decision": "finish"}
+                ),
+            ]
+        )
+        first = json.loads(self.saved["observations"][0]["observations_json"])
+        self.assertIn("Read its current lines and SHA", first["tool_error"])
+        self.assertEqual(value.files[0].content, "mode = 'old'\nmode = 'new'\n")
+        self.assertEqual(workspace.execute.await_count, 1)
 
     async def test_finish_without_execution_does_not_count_as_success(self):
         with self.assertRaisesRegex(ConflictError, "blocked"):

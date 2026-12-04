@@ -17,7 +17,7 @@ from model.database.v1 import (
     System,
     SystemVersion,
 )
-from utils.v1.enum import AssignmentStatus, RoleKey
+from utils.v1.enum import AssignmentStatus, RoleKey, SystemStatus
 from utils.v1.errors import NotFoundError
 from utils.v1.permissions import can_view_system
 
@@ -138,7 +138,7 @@ class ConversationScopeService:
             conversation = None
 
         system_roles = frozenset(RoleKey(value) for value in role_values or [])
-        if not can_view_system(
+        if system.status == SystemStatus.DELETED or not can_view_system(
             workspace_role=principal.workspace_role,
             system_roles=set(system_roles),
         ):

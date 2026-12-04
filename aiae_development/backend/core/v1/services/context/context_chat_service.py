@@ -6,7 +6,8 @@ formal artifacts and approvals unchanged.
 """
 
 import asyncio
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -20,6 +21,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
@@ -32,21 +34,30 @@ from core.v1.services.context.source_context_builder import (
 )
 from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.evidence_queries import (
+    latest_artifact_object,
+    required_roles,
+)
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
 )
+from core.v1.services.lifecycle.summary import REVIEWED_KINDS, load_lifecycle_summary
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import ContextResponseGenerateRequest
-from model.api.v1.conversation import MessageResponse
-from model.database.v1 import AuditEvent, Conversation, Message
+from model.api.v1.conversation import MessageResponse, RequirementChangeProposal
+from model.database.v1 import Artifact, AuditEvent, Conversation, Message, WorkItem
 from utils.v1.constant import (
     EVENT_CONVERSATION_MESSAGE_CREATED,
     MAX_MESSAGE_BODY_LENGTH,
+    PROJECT_CONVERSATION_VIEW_KEY,
 )
 from utils.v1.enum import (
+    ArtifactScanStatus,
+    ArtifactStorageStatus,
     ConversationStatus,
     LifecycleStage,
     MessageKind,
@@ -58,7 +69,12 @@ _RUN_TYPE = "context_chat"
 _AGENT_KEY = "clarification_agent"
 _STEP_KEY = "context.chat"
 _MISSING_EVIDENCE_MESSAGE = (
-    "This information is unavailable in the current Context evidence."
+    "I couldn’t verify that from the project’s saved information. "
+    "If you have a relevant document, attach it here and I can check."
+)
+_OFF_TOPIC_MESSAGE = (
+    "I can help with this project and how to use AIAE. "
+    "Ask me about your requirements, decisions, or progress."
 )
 
 
@@ -80,11 +96,15 @@ class _ChatGrounding:
     history: tuple[_GroundingRecord, ...]
     formal_answers: tuple[_GroundingRecord, ...]
     current_understanding: _GroundingRecord | None
+    project_record: _GroundingRecord | None = None
+    deliverables: tuple[tuple[str, UUID], ...] = ()
 
     @property
     def records(self) -> tuple[_GroundingRecord, ...]:
         """Return all grounding records in conversation order."""
         combined = [*self.history, *self.formal_answers]
+        if self.project_record is not None:
+            combined.append(self.project_record)
         if self.current_understanding is not None:
             combined.append(self.current_understanding)
         return tuple(
@@ -97,7 +117,9 @@ class _ChatGrounding:
     @property
     def has_formal_records(self) -> bool:
         """Return whether formal answers or an Understanding are available."""
-        return bool(self.formal_answers or self.current_understanding)
+        return bool(
+            self.formal_answers or self.current_understanding or self.project_record
+        )
 
 
 class ContextChatService:
@@ -116,6 +138,7 @@ class ContextChatService:
         correlation_id: UUID,
         *,
         progress: ProgressReporter | None = None,
+        stream_answer: Callable[[str], None] | None = None,
     ) -> MessageResponse:
         """Generate and save a response to the latest unanswered human comment."""
         scope = await ConversationScopeService.load_visible(
@@ -128,9 +151,14 @@ class ContextChatService:
         assert conversation is not None
         ContextChatService._require_open_context(
             scope.system.current_stage,
+            scope.system.working_version_id,
             conversation,
         )
-        grounding = await ContextChatService._load_grounding(session, conversation_id)
+        grounding = await ContextChatService._load_grounding(
+            session,
+            conversation,
+            scope.system.current_stage,
+        )
         human_turn = ContextChatService._latest_unanswered_human_comment(
             grounding.latest_message
         )
@@ -179,9 +207,32 @@ class ContextChatService:
                 progress_stage="context_chat",
                 session=session,
             )
-            result = await provider.generate(
-                ContextChatService._provider_request(prepared_sources, grounding)
+            if grounding.deliverables:
+                used_bytes = sum(
+                    len(source.content.encode("utf-8"))
+                    if isinstance(source.content, str)
+                    else len(source.content)
+                    for source in prepared_sources.sources
+                )
+                deliverables = await _lifecycle_sources(
+                    session,
+                    storage,
+                    system_id,
+                    conversation.system_version_id,
+                    grounding.deliverables,
+                    budget=gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES - used_bytes,
+                )
+                prepared_sources = replace(
+                    prepared_sources, sources=(*prepared_sources.sources, *deliverables)
+                )
+            provider_request = ContextChatService._provider_request(
+                prepared_sources, grounding
             )
+            generate_stream = getattr(provider, "generate_stream", None)
+            if stream_answer is not None and generate_stream is not None:
+                result = await generate_stream(provider_request, stream_answer)
+            else:
+                result = await provider.generate(provider_request)
             output = ContextChatService._chat_output(result)
             response_body = ContextChatService._response_body(
                 output,
@@ -227,6 +278,7 @@ class ContextChatService:
             assert locked_conversation is not None
             ContextChatService._require_open_context(
                 locked_scope.system.current_stage,
+                locked_scope.system.working_version_id,
                 locked_conversation,
             )
             current_source_state = await source_builder.load_fingerprint_state(
@@ -237,7 +289,8 @@ class ContextChatService:
             )
             current_grounding = await ContextChatService._load_grounding(
                 session,
-                conversation_id,
+                locked_conversation,
+                locked_scope.system.current_stage,
             )
             current_hash = InputFingerprint.build_from_state(
                 conversation.system_version_id,
@@ -257,6 +310,15 @@ class ContextChatService:
                     "Context chat inputs changed during generation. Please try again."
                 )
 
+            proposal = None
+            if output.requirement_change and response_body not in (
+                _MISSING_EVIDENCE_MESSAGE,
+                _OFF_TOPIC_MESSAGE,
+            ):
+                proposal = await _requirement_proposal(
+                    session, output, current_grounding
+                )
+
             message = Message(
                 id=uuid4(),
                 conversation_id=conversation_id,
@@ -267,6 +329,9 @@ class ContextChatService:
                 sequence_no=human_turn.sequence_no + 1,
                 body=response_body,
                 message_kind=MessageKind.AGENT_RESPONSE,
+                requirement_change=proposal.model_dump(mode="json")
+                if proposal
+                else None,
             )
             session.add(message)
             await ExecutionService.complete(
@@ -319,9 +384,34 @@ class ContextChatService:
     @staticmethod
     async def _load_grounding(
         session: AsyncSession,
-        conversation_id: UUID,
+        conversation: Conversation,
+        current_stage: str,
     ) -> _ChatGrounding:
-        """Load recent chat, latest formal answers, and current Understanding."""
+        """Load the conversation and the project status available to advisory chat."""
+        conversation_id = conversation.id
+        project_record = None
+        deliverables = ()
+        if conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY:
+            summary = await load_lifecycle_summary(
+                session,
+                conversation.system_id,
+                conversation.system_version_id,
+                current_stage,
+            )
+            deliverables = tuple(
+                (kind, artifact["artifact_id"])
+                for kind, artifact in summary["artifacts"].items()
+                if kind not in {"html_prototype", "build_candidate"}
+            )
+            project_record = _GroundingRecord(
+                id=conversation.system_id,
+                sequence_no=0,
+                body=(
+                    f"Stage being discussed: {conversation.stage_key}\n"
+                    f"{_project_facts(summary)}"
+                ),
+                sender_type=MessageSenderType.SYSTEM,
+            )
         latest_message = await session.scalar(
             select(Message)
             .where(Message.conversation_id == conversation_id)
@@ -390,6 +480,8 @@ class ContextChatService:
         )
         return _ChatGrounding(
             latest_message=latest_message,
+            project_record=project_record,
+            deliverables=deliverables,
             history=tuple(
                 ContextChatService._history_record(message)
                 for message in history_messages
@@ -433,17 +525,31 @@ class ContextChatService:
                 text=message.body,
             )
             for message in grounding.records
+            if message is not grounding.project_record
         )
+        instruction = load_agent_prompt(AgentPromptName.CONTEXT_CHAT)
+        if grounding.project_record is not None:
+            instruction += (
+                "\n\nAnswer project questions at any lifecycle stage. "
+                "Use the project status below as a formal record. Refer to it as "
+                "project status when citing it. Use saved approvals to distinguish "
+                "completed work from work awaiting review. A source labelled as "
+                "a saved deliverable is evidence of its actual contents. "
+                "Answer about any stage the user asks for, even if this thread "
+                "is focused on another stage. Distinguish unavailable outputs "
+                "from saved drafts and approved versions. Open source documents "
+                "with the Files button.\n\n" + grounding.project_record.body
+            )
         require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
         return AIRequest(
-            system_instruction=load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
+            system_instruction=instruction,
             messages=messages,
             sources=source_context.sources,
             response_schema=GroundedChatOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
-            max_output_tokens=gemini_config.GEMINI_MAX_OUTPUT_TOKENS,
-            thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+            max_output_tokens=gemini_config.GEMINI_CHAT_MAX_OUTPUT_TOKENS,
+            thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
         )
 
     @staticmethod
@@ -461,7 +567,16 @@ class ContextChatService:
         source_context: SourceContext,
         grounding: _ChatGrounding,
     ) -> str:
-        """Render a grounded answer or the standard missing-evidence response."""
+        """Render conversational replies and require evidence for project claims."""
+        body = output.answer.strip()
+        if output.evidence_basis == "out_of_scope":
+            return _OFF_TOPIC_MESSAGE
+        if output.evidence_basis == "conversation":
+            return (
+                body
+                if body and not output.source_references
+                else _MISSING_EVIDENCE_MESSAGE
+            )
         if output.evidence_basis == "none":
             return _MISSING_EVIDENCE_MESSAGE
         if output.evidence_basis == "formal_records" and not (
@@ -475,7 +590,6 @@ class ContextChatService:
         ):
             return _MISSING_EVIDENCE_MESSAGE
 
-        body = output.answer.strip()
         citations = ContextChatService._canonical_citations(
             output.source_references,
             source_context,
@@ -568,13 +682,138 @@ class ContextChatService:
     @staticmethod
     def _require_open_context(
         current_stage: str,
+        working_version_id: UUID | None,
         conversation: Conversation,
     ) -> None:
-        """Require an open conversation in the Context stage."""
-        if (
+        """Keep project chat within the live version and formal chat within Context."""
+        if conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY:
+            if conversation.system_version_id != working_version_id:
+                raise ConflictError(
+                    "Start a conversation for the current project version."
+                )
+        elif (
             LifecycleStage(current_stage) is not LifecycleStage.CONTEXT
             or LifecycleStage(conversation.stage_key) is not LifecycleStage.CONTEXT
         ):
             raise ConflictError("Side chat is available only in Context.")
         if ConversationStatus(conversation.status) is not ConversationStatus.OPEN:
             raise ConflictError("Side chat requires an open conversation.")
+
+
+async def _requirement_proposal(
+    session: AsyncSession,
+    output: GroundedChatOutput,
+    grounding: _ChatGrounding,
+) -> RequirementChangeProposal | None:
+    """Bind a suggestion to an existing requirement in the exact discussed baseline."""
+    change = output.requirement_change
+    artifact_id = dict(grounding.deliverables).get("requirement_baseline")
+    if change is None or artifact_id is None or not change.change.strip():
+        return None
+    row = (
+        await session.execute(
+            select(Artifact.artifact_revision, WorkItem.title)
+            .join(
+                WorkItem,
+                (WorkItem.system_version_id == Artifact.introduced_in_version_id)
+                & (WorkItem.item_revision == Artifact.artifact_revision),
+            )
+            .where(
+                Artifact.id == artifact_id,
+                WorkItem.item_type == "requirement",
+                WorkItem.item_key == change.requirement_id,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    return RequirementChangeProposal(
+        artifact_id=artifact_id,
+        revision=row.artifact_revision,
+        requirement_id=change.requirement_id,
+        title=row.title,
+        change=change.change.strip(),
+    )
+
+
+def _project_facts(summary: dict) -> str:
+    """Render status and eligible review roles from saved lifecycle data."""
+    lines = [f"Current stage: {summary['current_stage']}"]
+    if summary["clarification"] is not None:
+        progress = summary["clarification"]
+        lines.append(
+            f"Required clarification answers: {progress['answered']} "
+            + f"of {progress['required']}"
+        )
+    for kind in REVIEWED_KINDS:
+        artifact = summary["artifacts"].get(kind)
+        label = kind.replace("_", " ")
+        if kind != "data_source_catalog":
+            roles = " or ".join(
+                role.value.replace("_", " ") for role in required_roles(kind)
+            )
+            lines.append(f"{label} needs one approval from: {roles}")
+        if artifact:
+            approvals = ", ".join(
+                f"{item['role']}: {item['status']}" for item in artifact["approvals"]
+            )
+            lines.append(
+                f"{label} v{artifact['revision']} [{artifact['artifact_id']}]: "
+                f"{approvals or 'saved'}"
+            )
+    latest_actions = set()
+    for run in summary["runs"]:
+        if run["action"] in latest_actions:
+            continue
+        latest_actions.add(run["action"])
+        lines.append(f"{run['action']} run: {run['status']}")
+    return "\n".join(lines)
+
+
+async def _lifecycle_sources(
+    session: AsyncSession,
+    storage: ArtifactStorage,
+    system_id: UUID,
+    version_id: UUID,
+    deliverables: tuple[tuple[str, UUID], ...],
+    *,
+    budget: int,
+) -> tuple[AISource, ...]:
+    """Use bounded excerpts from the saved lifecycle outputs for this version."""
+    # ponytail: use per-document excerpts within the chat input budget. Search
+    # oversized deliverables if users need details beyond these excerpts.
+    per_artifact = min(22_000, budget // len(deliverables))
+    if per_artifact < 1000:
+        return ()
+    snapshots = []
+    for kind, expected_id in deliverables:
+        record = await latest_artifact_object(session, system_id, version_id, kind)
+        if record is None or record[0].id != expected_id:
+            continue
+        artifact, stored = record
+        if (
+            artifact.scan_status == ArtifactScanStatus.CLEAN
+            and stored.storage_status == ArtifactStorageStatus.AVAILABLE
+            and stored.size_bytes <= 2_000_000
+            and artifact.file_extension in {".md", ".txt", ".json"}
+        ):
+            snapshots.append((artifact, stored))
+    await session.commit()
+
+    sources = []
+    for artifact, stored in snapshots:
+        raw = await ArtifactEvidenceService._read(storage, stored)
+        clipped = raw[:per_artifact].decode("utf-8", errors="replace")
+        if len(raw) > per_artifact:
+            clipped += "\n[Excerpt ends here. Refer to the saved artifact for details.]"
+        sources.append(
+            AISource(
+                artifact_id=artifact.id,
+                display_name=artifact.original_filename
+                or artifact.kind.replace("_", " "),
+                category=f"saved_{artifact.kind}",
+                media_type="text/plain",
+                content=clipped,
+            )
+        )
+    return tuple(sources)
