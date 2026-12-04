@@ -20,6 +20,7 @@ from model.api.v1.conversation import (
 )
 from utils.v1.connections import get_db
 from utils.v1.constant import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
+from utils.v1.enum import ConversationStatus, LifecycleStage
 
 router = APIRouter()
 
@@ -34,6 +35,10 @@ async def list_conversations(
     session: Annotated[AsyncSession, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
+    stage_key: LifecycleStage | None = None,
+    conversation_status: Annotated[
+        ConversationStatus | None, Query(alias="status")
+    ] = None,
 ) -> APIResponse[Page[ConversationResponse]]:
     """Return the conversations visible for one system."""
     conversations = await ConversationService.list_visible(
@@ -42,6 +47,8 @@ async def list_conversations(
         system_id,
         limit=limit,
         offset=offset,
+        stage_key=stage_key,
+        status=conversation_status,
     )
     return APIResponse(
         success=True,

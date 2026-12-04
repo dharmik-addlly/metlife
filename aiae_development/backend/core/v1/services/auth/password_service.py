@@ -5,22 +5,26 @@ token. Every authenticated request rechecks current user and workspace assignmen
 """
 
 import asyncio
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from secrets import token_urlsafe
 from time import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import jwt
 from fastapi import Request
 from pwdlib import PasswordHash
 from pwdlib.exceptions import PwdlibError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.auth_config import PasswordAuthConfig
 from config.v1.foundation_config import foundation_config
 from config.v1.jwt_config import JWT_ALGORITHM, JWTConfig
 from core.v1.services.auth.principal_service import AuthService
 from model.api.v1.auth import CurrentPrincipal, LoginRequest, LoginResponse
-from model.database.v1 import AccessAssignment, User, Workspace
+from model.database.v1 import AccessAssignment, RefreshSession, User, Workspace
 from utils.v1.auth import (
     SESSION_COOKIE as SESSION_COOKIE,
 )
@@ -69,10 +73,9 @@ async def _verify_password(password: str, encoded: str) -> bool:
 
 
 async def login(
-    session: AsyncSession, payload: LoginRequest, settings: JWTConfig
-) -> LoginResponse:
+    session: AsyncSession, payload: LoginRequest, settings: PasswordAuthConfig
+) -> tuple[LoginResponse, str]:
     """Verify credentials without revealing whether an account exists or has access."""
-    key = settings.signing_key
     users = (
         await session.scalars(
             select(User)
@@ -106,8 +109,36 @@ async def login(
         )
     except AuthenticationError as error:
         raise AuthenticationError("Invalid username, email or password.") from error
+    now = datetime.now(UTC)
+    refresh_token = token_urlsafe(32)
+    refresh_session = RefreshSession(
+        id=uuid4(),
+        user_id=user.id,
+        token_digest=sha256(refresh_token.encode()).hexdigest(),
+        password_version=user.password_version,
+        expires_at=now + timedelta(seconds=settings.AUTH_REFRESH_TTL_SECONDS),
+    )
+    result = LoginResponse(
+        access_token=_access_token(user, refresh_session.id, settings),
+        expires_in=settings.AUTH_JWT_TTL_SECONDS,
+        principal=principal,
+    )
+    await session.execute(
+        delete(RefreshSession).where(
+            RefreshSession.user_id == user.id,
+            RefreshSession.expires_at <= now,
+        )
+    )
+    session.add(refresh_session)
+    user.last_login_at = now
+    await session.commit()
+    return result, refresh_token
+
+
+def _access_token(user: User, session_id: UUID, settings: JWTConfig) -> str:
+    """Issue a short-lived token bound to a revocable browser session."""
     now = int(time())
-    token = jwt.encode(
+    return jwt.encode(
         {
             "sub": str(user.id),
             "iat": now,
@@ -116,17 +147,55 @@ async def login(
             "iss": settings.AUTH_JWT_ISSUER,
             "aud": settings.AUTH_JWT_AUDIENCE,
             "ver": user.password_version,
+            "sid": str(session_id),
         },
-        key,
+        settings.signing_key,
         algorithm=JWT_ALGORITHM,
     )
-    user.last_login_at = datetime.now(UTC)
-    await session.commit()
-    return LoginResponse(
-        access_token=token,
-        expires_in=settings.AUTH_JWT_TTL_SECONDS,
-        principal=principal,
+
+
+def _refresh_digest(token: str | None) -> str | None:
+    if token is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        return None
+    return sha256(token.encode()).hexdigest()
+
+
+async def refresh_access_token(
+    session: AsyncSession, token: str | None, settings: JWTConfig
+) -> str:
+    """Renew access for a live browser session and current workspace member."""
+    digest = _refresh_digest(token)
+    error = "Session is invalid or expired. Sign in again."
+    if digest is None:
+        raise AuthenticationError(error)
+    row = (
+        await session.execute(
+            select(RefreshSession, User)
+            .join(User, User.id == RefreshSession.user_id)
+            .where(
+                RefreshSession.token_digest == digest,
+                RefreshSession.expires_at > datetime.now(UTC),
+                RefreshSession.password_version == User.password_version,
+                User.password_hash.is_not(None),
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        raise AuthenticationError(error)
+    refresh_session, user = row
+    await AuthService(foundation_config).resolve_current_principal(session, user.id)
+    return _access_token(user, refresh_session.id, settings)
+
+
+async def revoke_refresh_session(session: AsyncSession, token: str | None) -> None:
+    """Revoke the named browser session, including any outstanding access JWTs."""
+    digest = _refresh_digest(token)
+    if digest is None:
+        return
+    await session.execute(
+        delete(RefreshSession).where(RefreshSession.token_digest == digest)
     )
+    await session.commit()
 
 
 async def session_principal(
@@ -137,7 +206,13 @@ async def session_principal(
     if claims is None:
         claims = verify_session_token(request, settings)
     user_id = UUID(claims["sub"])
-    user = await session.get(User, user_id)
+    query = select(User).where(User.id == user_id)
+    if "sid" in claims:
+        query = query.join(RefreshSession, RefreshSession.user_id == User.id).where(
+            RefreshSession.id == UUID(claims["sid"]),
+            RefreshSession.expires_at > datetime.now(UTC),
+        )
+    user = await session.scalar(query)
     if not user or not user.password_hash or user.password_version != claims["ver"]:
         raise AuthenticationError("Session is invalid or expired. Sign in again.")
     return await AuthService(foundation_config).resolve_current_principal(

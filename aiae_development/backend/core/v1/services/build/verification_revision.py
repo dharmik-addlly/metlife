@@ -15,6 +15,8 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AISource,
 )
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.model_generation import (
     check_feedback,
     check_verification,
@@ -22,6 +24,7 @@ from core.v1.services.build.model_generation import (
 )
 from core.v1.services.build.schemas import (
     BuildBundle,
+    BuildDiagnosis,
     VerificationFileRepair,
     VerificationRevision,
     VerificationSuite,
@@ -35,6 +38,47 @@ from core.v1.services.build.verification_integrity import validate_case_links
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
+def inherited_test_diagnosis(
+    suite: VerificationSuite, error: QualityReviewError
+) -> BuildDiagnosis | None:
+    """Authorize a file repair only when every rejected assertion has a known path."""
+    review = ArtifactQualityReview.model_validate_json(error.detail)
+    problems = (
+        [
+            (entry.candidate_location, entry.explanation)
+            for entry in review.coverage
+            if entry.status != "covered"
+        ]
+        + [
+            (entry.candidate_location, entry.explanation)
+            for entry in review.decision_checks
+            if entry.status != "consistent"
+        ]
+        + [
+            (finding.location, f"{finding.issue} {finding.correction}")
+            for finding in review.findings
+            if finding.severity != "minor"
+        ]
+    )
+    paths = {file.path for file in suite.files}
+    affected = set()
+    for location, _ in problems:
+        path = location.removeprefix("verification/").partition(":")[0]
+        if path not in paths:
+            return None
+        affected.add(path)
+    if not 0 < len(affected) <= 8:
+        return None
+    return BuildDiagnosis(
+        category="verification",
+        explanation="Correct the independently reviewed gaps in the inherited tests.",
+        evidence="\n".join(
+            dict.fromkeys(f"{path}: {issue}" for path, issue in problems)
+        )[:3000],
+        affected_paths=[f"verification/{path}" for path in sorted(affected)],
+    )
+
+
 async def revise_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -45,7 +89,6 @@ async def revise_verification(
     cache_root: Path | None = None,
 ) -> tuple[VerificationSuite, VerificationRevision]:
     """Authorize exact diagnosed files; only independent review can accept new bytes."""
-    request = verification_context(request)
     suite = previous.verification
     diagnosis = previous.diagnoses[-1]
     allowed = {path.removeprefix("verification/") for path in diagnosis.affected_paths}
@@ -56,18 +99,33 @@ async def revise_verification(
         or not allowed <= original.keys()
     ):
         raise ValueError("QA revision requires exact diagnosed verification files.")
+    target_ids = {
+        case.test_id
+        for case in suite.cases
+        if any(case.test_name in original[path].content for path in allowed)
+    }
+    shared = any(
+        path.rsplit("/", 1)[-1] == "conftest.py"
+        or not any(case.test_name in original[path].content for case in suite.cases)
+        for path in allowed
+    )
+    scoped = verification_context(request, None if shared else target_ids)
     evidence = json.dumps(
         {
             "diagnosis": diagnosis.model_dump(mode="json"),
             "original_files": [original[path].model_dump() for path in sorted(allowed)],
-            "original_cases": [case.model_dump() for case in suite.cases],
+            "original_cases": [
+                case.model_dump()
+                for case in suite.cases
+                if shared or case.test_id in target_ids
+            ],
             "unchanged_contract": suite.contract,
             "original_suite_sha256": files_hash(suite.files),
             "actual_execution": check_feedback(previous.checks[-1]),
         }
     )
     current = replace(
-        request,
+        scoped,
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REPAIR),
         response_schema=VerificationFileRepair,
         messages=(
@@ -78,7 +136,7 @@ async def revise_verification(
             ),
         ),
         sources=(
-            *request.sources,
+            *scoped.sources,
             AISource(
                 artifact_id=uuid5(NAMESPACE_URL, evidence),
                 display_name="diagnosed-qa-revision.json",
@@ -108,21 +166,32 @@ async def revise_verification(
         # Unchanged files retain their reviewed bytes. Review every case affected by
         # these edits, without authorizing unrelated changes to the frozen suite.
         edited = {file.path for file in value.files}
-        affected = {
-            case.test_id
-            for case in suite.cases
-            if any(case.test_name in original[path].content for path in edited)
+        cases_by_file = {
+            path: {
+                case.test_id
+                for case in suite.cases
+                if case.test_name in original[path].content
+            }
+            for path in edited
         }
-        if not affected:
-            raise ValueError(
-                "A QA revision must identify its original executable cases."
-            )
+        shared_fixture = not all(cases_by_file.values()) or any(
+            path.rsplit("/", 1)[-1] == "conftest.py" for path in edited
+        )
+        affected = (
+            {case.test_id for case in suite.cases}
+            if shared_fixture
+            else set().union(*cases_by_file.values())
+        )
         await check_verification(
             provider,
             verification_context(current, affected),
             revised.model_copy(
                 update={
-                    "files": [file for file in revised.files if file.path in edited],
+                    "files": [
+                        file
+                        for file in revised.files
+                        if shared_fixture or file.path in edited
+                    ],
                     "cases": [
                         case for case in revised.cases if case.test_id in affected
                     ],

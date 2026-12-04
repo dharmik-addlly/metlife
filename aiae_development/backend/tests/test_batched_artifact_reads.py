@@ -158,19 +158,24 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
         artifacts = {kind: SimpleNamespace(id=uuid4(), kind=kind) for kind in kinds}
         rows = [(artifacts[kind], SimpleNamespace(id=uuid4())) for kind in kinds]
         approvals = [
-            (artifacts[kind].id, role.value)
+            SimpleNamespace(
+                subject_id=artifacts[kind].id,
+                required_role_key=required_roles(kind)[0],
+                status="approved",
+            )
             for kind in kinds[:2]
-            for role in required_roles(kind)
         ]
         session = SimpleNamespace(
-            execute=AsyncMock(side_effect=[rows, approvals]),
+            execute=AsyncMock(return_value=rows),
+            scalars=AsyncMock(return_value=approvals),
             scalar=AsyncMock(return_value=uuid4()),
         )
         result = await DataDesignEvidenceService._input_rows(
             session, uuid4(), uuid4(), uuid4(), kinds
         )
         self.assertEqual(set(result), set(kinds))
-        self.assertEqual(session.execute.await_count, 2)
+        session.execute.assert_awaited_once()
+        session.scalars.assert_awaited_once()
         session.scalar.assert_awaited_once()
 
 

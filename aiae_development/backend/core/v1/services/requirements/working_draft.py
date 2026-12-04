@@ -1,0 +1,481 @@
+"""Stage individual requirement edits and publish them together for review."""
+
+import re
+from dataclasses import asdict
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.agents.runtime.contracts import AIProvider, AIResult
+from core.v1.services.conversation.conversation_service import ConversationService
+from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.decision_records import latest_artifact
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable, WorkItemDraft
+from core.v1.services.lifecycle.evidence_queries import (
+    approved_input,
+    latest_artifact_object,
+)
+from core.v1.services.lifecycle.evidence_service import (
+    ApprovedEvidence,
+    ArtifactEvidenceService,
+)
+from core.v1.services.lifecycle.execution_service import ExecutionService
+from core.v1.services.lifecycle.generated_artifact_service import (
+    GeneratedArtifactService,
+)
+from core.v1.services.lifecycle.generation_failures import fail_staging
+from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.requirements.approved_revision import (
+    REQUIREMENT_DRAFT_STAGES,
+    _requested_item,
+    _story_pattern,
+    generate_requirement_replacement,
+)
+from core.v1.services.requirements.editing import RequirementEdit, _render_edit
+from core.v1.services.requirements.generation_specs import REQUIREMENTS_SPEC
+from core.v1.services.system.version_lock_service import SystemVersionLockService
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.agent_run import AgentRunSubmissionResponse
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.conversation import ConversationCreateRequest
+from model.api.v1.requirements import (
+    RequirementsArtifactResponse,
+    StartRequirementsAction,
+)
+from model.database.v1 import (
+    AgentRun,
+    Artifact,
+    ArtifactChangeRequest,
+    Conversation,
+    RequirementDraftItem,
+    WorkItem,
+)
+from utils.v1.constant import (
+    DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
+    REQUIREMENT_DRAFT_VIEW_PREFIX,
+)
+from utils.v1.enum import LifecycleStage
+from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
+
+
+async def _base(session, principal, system_id, artifact_id, *, write=False, lock=False):
+    scope = await ConversationScopeService.load_visible(session, principal, system_id)
+    version_id = scope.system.working_version_id
+    if lock:
+        await SystemVersionLockService.lock_exact(session, system_id, version_id)
+        scope = await ConversationScopeService.load_visible(
+            session, principal, system_id, for_update=True
+        )
+        await session.refresh(scope.system, with_for_update=True)
+        if scope.system.working_version_id != version_id:
+            raise ConflictError(
+                "The project version changed. Reopen Requirements and try again."
+            )
+    artifact = await latest_artifact(
+        session, system_id, version_id, REQUIREMENTS_SPEC.kind
+    )
+    if artifact.id != artifact_id:
+        raise ConflictError("A newer version is available. Open it to continue.")
+    if write:
+        if not set(REQUIREMENTS_SPEC.roles).intersection(scope.system_roles):
+            raise AuthorizationError(
+                "A Business Owner or Technical Owner can change the working draft."
+            )
+        if scope.system.current_stage not in REQUIREMENT_DRAFT_STAGES:
+            raise ConflictError("This project stage cannot reopen Requirements.")
+    return scope, artifact
+
+
+async def _changes(
+    session: AsyncSession, artifact_id: UUID
+) -> list[RequirementDraftItem]:
+    return list(
+        await session.scalars(
+            select(RequirementDraftItem)
+            .where(RequirementDraftItem.artifact_id == artifact_id)
+            .order_by(RequirementDraftItem.requirement_id)
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+def _merge_sections(markdown: str, changes: list[RequirementDraftItem]) -> str:
+    for change in changes:
+        markdown, count = re.subn(
+            _story_pattern(change.requirement_id),
+            lambda _, section=change.section: section,
+            markdown,
+        )
+        if count != 1:
+            raise ConflictError(
+                "The working draft no longer matches its base requirements."
+            )
+    if len(markdown.encode()) > DEFAULT_MAX_ARTIFACT_SIZE_BYTES:
+        raise ConflictError("The working draft is too large to submit.")
+    return markdown
+
+
+def _summary(change: RequirementDraftItem) -> dict:
+    return {
+        "requirement_id": change.requirement_id,
+        "change_id": change.change_id,
+        "title": change.item["title"],
+        "summary": change.summary,
+        "feedback_id": change.feedback_id,
+    }
+
+
+def _staged_item(change: RequirementDraftItem) -> WorkItemDraft:
+    fields = {
+        key: tuple(value) if isinstance(value, list) else value
+        for key, value in change.item.items()
+    }
+    return WorkItemDraft(**fields)
+
+
+async def read_working_draft(
+    session, principal, system_id, artifact_id, storage
+) -> dict:
+    _, artifact = await _base(session, principal, system_id, artifact_id)
+    changes = await _changes(session, artifact_id)
+    content = None
+    if changes:
+        row = await latest_artifact_object(
+            session, system_id, artifact.introduced_in_version_id, artifact.kind
+        )
+        if row is None or row[0].id != artifact.id:
+            raise ConflictError("A newer version is available. Open it to continue.")
+        await session.commit()
+        content = _merge_sections(
+            (await ArtifactEvidenceService._read(storage, row[1])).decode("utf-8"),
+            changes,
+        )
+    return {"changes": [_summary(change) for change in changes], "content": content}
+
+
+async def _baseline_items(
+    session: AsyncSession, artifact: Artifact, evidence: ApprovedEvidence
+) -> dict[str, WorkItemDraft]:
+    rows = await session.scalars(
+        select(WorkItem)
+        .where(
+            WorkItem.system_version_id == artifact.introduced_in_version_id,
+            WorkItem.item_revision == artifact.artifact_revision,
+            WorkItem.item_type == "requirement",
+        )
+        .order_by(WorkItem.item_key)
+    )
+    reference = f"[{evidence.source.display_name} | {evidence.artifact_id}]"
+    return {
+        row.item_key: WorkItemDraft(
+            item_type=row.item_type,
+            item_key=row.item_key,
+            title=row.title,
+            description=row.description,
+            acceptance_criteria=row.acceptance_criteria,
+            references=(reference,),
+        )
+        for row in rows
+    }
+
+
+async def stage_requirement(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
+    *,
+    requirement_id: str | None = None,
+    edit: RequirementEdit | None = None,
+    draft_change_id: UUID | None = None,
+    request_id: UUID | None = None,
+    provider: AIProvider | None = None,
+) -> dict:
+    """Compose against the most recent staged item and update just that row."""
+    _, artifact = await _base(session, principal, system_id, artifact_id, write=True)
+    note = "Edited requirement"
+    if request_id is not None:
+        feedback = await session.get(ArtifactChangeRequest, request_id)
+        if feedback is None or feedback.artifact_id != artifact_id:
+            raise NotFoundError("Change request not found for this version.")
+        requirement_id, note = _requested_item(feedback.comment)
+    assert requirement_id is not None
+    key = (artifact_id, requirement_id)
+    current = await session.get(RequirementDraftItem, key)
+    if (
+        request_id is not None
+        and current is not None
+        and current.feedback_id == request_id
+    ):
+        return _summary(current)
+    expected_change = current.change_id if current else None
+    if edit is not None and draft_change_id != expected_change:
+        raise ConflictError(
+            "Someone updated this requirement. Reopen the working draft and try again."
+        )
+    evidence = await ArtifactEvidenceService.load(
+        session,
+        principal,
+        system_id,
+        None,
+        storage,
+        artifact_kind=REQUIREMENTS_SPEC.input_kind,
+        output_kind=REQUIREMENTS_SPEC.kind,
+    )
+    if evidence.prior is None or evidence.prior.artifact_id != artifact_id:
+        raise ConflictError("A newer version is available. Open it to continue.")
+    baseline = (await _baseline_items(session, artifact, evidence)).get(requirement_id)
+    if baseline is None:
+        raise NotFoundError("Requirement not found in this version.")
+    if current is not None:
+        if current.context_object_id != evidence.object_id:
+            raise ConflictError(
+                "The approved Context changed. Reopen Requirements before editing."
+            )
+        story = current.section
+        target = _staged_item(current)
+    else:
+        found = re.search(_story_pattern(requirement_id), evidence.prior.source.content)
+        if found is None:
+            raise NotFoundError("Requirement not found in this version.")
+        story, target = found.group(), baseline
+    await session.commit()
+    if edit is not None:
+        rendered = _render_edit(story, (target,), target, edit)
+        section, proposed = rendered.markdown, rendered.work_items[0]
+    else:
+        assert provider is not None
+        section, proposed, _ = await generate_requirement_replacement(
+            provider, evidence, requirement_id, story, note
+        )
+        if proposed == target:
+            raise ConflictError("This feedback did not change the requirement.")
+    await _base(session, principal, system_id, artifact_id, write=True, lock=True)
+    await _require_idle(
+        session, system_id, evidence.system_version_id, requirements_only=True
+    )
+    current = await session.get(RequirementDraftItem, key, populate_existing=True)
+    if (current.change_id if current else None) != expected_change:
+        if (
+            request_id is not None
+            and current is not None
+            and current.feedback_id == request_id
+        ):
+            return _summary(current)
+        raise ConflictError(
+            "Someone updated this requirement. Reopen the working draft and try again."
+        )
+    _, context_object = await approved_input(
+        session, system_id, evidence.system_version_id, REQUIREMENTS_SPEC.input_kind
+    )
+    if context_object.id != evidence.object_id:
+        raise ConflictError("The approved Context changed while you were editing.")
+    row = current or RequirementDraftItem(
+        artifact_id=artifact_id, requirement_id=requirement_id
+    )
+    row.change_id = uuid4()
+    row.context_object_id = context_object.id
+    row.feedback_id = request_id
+    row.edited_by_id = principal.user_id
+    row.summary = note
+    row.section = section.rstrip() + "\n\n"
+    row.item = asdict(proposed)
+    session.add(row)
+    await session.commit()
+    return _summary(row)
+
+
+async def _require_idle(
+    session, system_id, version_id, *, requirements_only=False
+) -> None:
+    query = select(AgentRun.id).where(
+        AgentRun.system_id == system_id,
+        AgentRun.system_version_id == version_id,
+        AgentRun.status.in_(("queued", "running")),
+        AgentRun.action != "chat",
+    )
+    if requirements_only:
+        query = query.where(
+            AgentRun.action.in_(("start_requirements", "revise_requirements"))
+        )
+    if await session.scalar(query.limit(1)):
+        raise ConflictError(
+            "Wait for the current project action to finish and try again."
+        )
+
+
+async def queue_working_draft_review(
+    session, principal, system_id, artifact_id, correlation_id
+) -> AgentRunSubmissionResponse:
+    """Queue one reviewable version for all staged edits on the specified base."""
+    from core.v1.services.agents.jobs.service import AgentRunService
+
+    scope, artifact = await _base(
+        session, principal, system_id, artifact_id, write=True, lock=True
+    )
+    version_id = artifact.introduced_in_version_id
+    view_key = f"{REQUIREMENT_DRAFT_VIEW_PREFIX}{artifact_id}"
+    thread = await session.scalar(
+        select(Conversation).where(
+            Conversation.system_id == system_id,
+            Conversation.system_version_id == version_id,
+            Conversation.view_key == view_key,
+        )
+    )
+    if thread:
+        previous_run = await session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.conversation_id == thread.id,
+                AgentRun.action == "start_requirements",
+                AgentRun.status.in_(("queued", "running")),
+            )
+            .order_by(AgentRun.created_at.desc())
+            .limit(1)
+        )
+        if previous_run is not None:
+            return AgentRunSubmissionResponse.model_validate(
+                {
+                    **(
+                        await AgentRunService.read(
+                            session, principal, system_id, previous_run.id
+                        )
+                    ).model_dump(),
+                    "reused": True,
+                }
+            )
+    await _require_idle(session, system_id, version_id)
+    changes = await _changes(session, artifact_id)
+    if not changes:
+        raise ConflictError("Apply a change to the working draft first.")
+    if scope.system.current_stage != LifecycleStage.REQUIREMENTS:
+        await approved_input(session, system_id, version_id, REQUIREMENTS_SPEC.kind)
+    _, context_object = await approved_input(
+        session, system_id, version_id, REQUIREMENTS_SPEC.input_kind
+    )
+    if any(change.context_object_id != context_object.id for change in changes):
+        raise ConflictError(
+            "The approved Context changed. Review the working draft before submitting."
+        )
+    scope.system.current_stage = LifecycleStage.REQUIREMENTS
+    await session.flush()
+    if thread is None:
+        thread = await ConversationService.create(
+            session,
+            principal,
+            system_id,
+            version_id,
+            ConversationCreateRequest(
+                stage_key=LifecycleStage.REQUIREMENTS, view_key=view_key
+            ),
+            correlation_id,
+            commit=False,
+        )
+    response = await AgentRunService.submit(
+        session,
+        principal,
+        system_id,
+        StartRequirementsAction(action="start_requirements", conversation_id=thread.id),
+        correlation_id,
+        commit=False,
+    )
+    await session.commit()
+    return response
+
+
+async def publish_working_draft(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    conversation_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
+    correlation_id: UUID,
+) -> RequirementsArtifactResponse:
+    """Persist the batch through the normal review gate with fresh approvals."""
+    _, artifact = await _base(session, principal, system_id, artifact_id, write=True)
+    spec = REQUIREMENTS_SPEC
+    evidence = await ArtifactEvidenceService.load(
+        session,
+        principal,
+        system_id,
+        conversation_id,
+        storage,
+        artifact_kind=spec.input_kind,
+        output_kind=spec.kind,
+    )
+    if evidence.prior is None or evidence.prior.artifact_id != artifact_id:
+        raise ConflictError("The working draft is based on an earlier version.")
+    changes = await _changes(session, artifact_id)
+    if not changes or any(
+        change.context_object_id != evidence.object_id for change in changes
+    ):
+        raise ConflictError("The working draft is unavailable or its Context changed.")
+    items = await _baseline_items(session, artifact, evidence)
+    items.update({change.requirement_id: _staged_item(change) for change in changes})
+    rendered = RenderedDeliverable(
+        markdown=_merge_sections(evidence.prior.source.content, changes),
+        message_body=f"Submitted {len(changes)} requirement changes for review.",
+        work_items=tuple(items.values()),
+    )
+    handle = await ExecutionService.start(
+        session,
+        system_id=system_id,
+        system_version_id=evidence.system_version_id,
+        run_type=spec.kind,
+        agent_key="requirements_working_draft",
+        step_key="submit",
+        input_hash=evidence.fingerprint,
+        source_selection_text=str(artifact_id),
+        thread_id=str(conversation_id),
+        model_name="working-draft",
+        prompt_version="working-draft-v1",
+        correlation_id=correlation_id,
+    )
+    try:
+        staged = await GeneratedArtifactService.stage_markdown(
+            storage, rendered.markdown, session=session, handle=handle
+        )
+    except BaseException:
+        await fail_staging(session, handle)
+        raise
+    submitted_ids = {change.requirement_id: change.change_id for change in changes}
+
+    async def check_snapshot(_artifact_id: UUID) -> None:
+        current = await _changes(session, artifact_id)
+        if {
+            change.requirement_id: change.change_id for change in current
+        } != submitted_ids:
+            raise ConflictError(
+                "The working draft changed during submission. Try again."
+            )
+
+    return await ArtifactPersistence.persist(
+        session,
+        principal,
+        system_id,
+        conversation_id,
+        evidence,
+        rendered,
+        staged,
+        storage,
+        handle,
+        artifact_kind=spec.kind,
+        filename=spec.filename,
+        gate_key=spec.gate_key,
+        approval_roles=spec.roles,
+        event_type="requirements.working_draft_submitted",
+        correlation_id=correlation_id,
+        before_commit=check_snapshot,
+        result=AIResult(
+            output=None,
+            provider="working-draft",
+            model="working-draft",
+            input_token_count=None,
+            output_token_count=None,
+            latency_ms=0,
+            response_hash=staged.stored_object.checksum_sha256,
+        ),
+    )

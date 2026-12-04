@@ -37,7 +37,14 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
         self.sid = self.system.id
 
         async def draft(
-            provider, evidence, settings, progress, *, task_scope: TaskBuildScope
+            provider,
+            evidence,
+            settings,
+            progress,
+            *,
+            task_scope: TaskBuildScope | None = None,
+            replacement_base_sha: str | None = None,
+            replacement_seed=None,
         ):
             plan = PlanningBundle.model_validate_json(
                 next(
@@ -46,10 +53,15 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
                     if row.source.category == "implementation_plan"
                 )
             )
-            _, metadata = task_scope.constrain(plan, {"TC-001"})
+            metadata = task_scope.constrain(plan, {"TC-001"})[1] if task_scope else None
             result = self.output.model_copy(deep=True)
             result.task_execution = metadata
-            if metadata.mode == "revision":
+            if replacement_base_sha:
+                result.repository_baseline = {
+                    "base_sha": replacement_base_sha,
+                    "mode": "approved_replacement",
+                }
+            if metadata and metadata.mode == "revision":
                 result.project.files[2].content += "\nCorrected setup instructions.\n"
             result.workspace_key = uuid4().hex
             result.checks[-1].executed_test_ids = ["TC-001"]
@@ -181,6 +193,47 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
         self.assertIn("workflow_failed", response.text)
         self.task_draft.assert_not_awaited()
 
+    async def test_repository_replacement_delivers_only_the_approved_whole_build(self):
+        base = self.development
+        self.settings_git.GITHUB_REPLACE_DEVELOPMENT_BASES = {
+            f"{self.sid}/example/project": base
+        }
+
+        async def publish(project, *args, **kwargs):
+            self.assertEqual(args[3], base)
+            self.assertIs(kwargs["replace_base"], True)
+            self.expected_branch = args[1]
+            return {
+                "base_sha": base,
+                "head_sha": self.pull_head,
+                "source_sha256": files_hash(project.files),
+                "other_refs_unchanged": True,
+                "source_policy_passed": True,
+            }
+
+        with (
+            patch(
+                "core.v1.services.agents.graph.build.GitHubConfig",
+                return_value=self.settings_git.model_copy(
+                    update={"GITHUB_AUTO_DELIVERY": False}
+                ),
+            ),
+            patch(
+                "core.v1.services.github.delivery.publish_snapshot",
+                new_callable=AsyncMock,
+                side_effect=publish,
+            ) as pushed,
+        ):
+            await self.candidate(approve=True)
+            pushed.assert_not_awaited()
+            self.assertEqual(
+                self.task_draft.await_args.kwargs["replacement_base_sha"], base
+            )
+            self.assertNotIn("task_scope", self.task_draft.await_args.kwargs)
+            result = await self.deliver()
+        self.assertEqual(result["status"], "merged")
+        pushed.assert_awaited_once()
+
     async def test_review_feedback_creates_fix_pr_and_handover_retains_task_evidence(
         self,
     ):
@@ -247,15 +300,14 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
                 results[0]["source_sha256"], results[1]["source_sha256"]
             )
             self.assertEqual(pushed.await_count, 2)
-            for _ in range(2):
-                approved = await self._stream(
-                    dict(
-                        action="decide_build",
-                        artifact_id=revised_id,
-                        decision="approve",
-                    )
+            approved = await self._stream(
+                dict(
+                    action="decide_build",
+                    artifact_id=revised_id,
+                    decision="approve",
                 )
-                self.assertNotIn("workflow_failed", approved.text, approved.text)
+            )
+            self.assertNotIn("workflow_failed", approved.text, approved.text)
             receipt = await deliver_build(
                 self.session,
                 self.principal,

@@ -29,7 +29,7 @@ export function LoaderStatus({
   percentClassName = "text-ink-2",
   action = null,
 }) {
-  const clamped = clampPercent(percent);
+  const clamped = percent == null ? undefined : clampPercent(percent);
 
   return (
     <div
@@ -47,24 +47,25 @@ export function LoaderStatus({
           )}
         </div>
 
-        <span
+        {clamped !== undefined && <span
           className={`shrink-0 text-[20px] leading-7 font-semibold tracking-[-0.02em] tabular-nums ${percentClassName}`}
         >
           {clamped}
           <span className="text-[13px] font-medium text-ink-3">%</span>
-        </span>
+        </span>}
 
         {action}
       </div>
 
       <div
-        className="loader-bar"
+        className={`loader-bar${clamped === undefined ? " loader-bar--indeterminate" : ""}`}
         role="progressbar"
+        aria-label={title}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={clamped}
       >
-        <div className="loader-bar__fill" style={{ width: `${clamped}%` }} />
+        <div className="loader-bar__fill" style={clamped === undefined ? undefined : { width: `${clamped}%` }} />
       </div>
     </div>
   );

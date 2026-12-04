@@ -17,6 +17,7 @@ from utils.v1.enum import (
     AssignmentStatus,
     AuthMode,
     RoleKey,
+    SystemStatus,
     UserStatus,
     WorkspaceStatus,
 )
@@ -101,7 +102,8 @@ class AuthService:
         """Count and return accessible systems."""
         if principal.is_workspace_admin:
             statement = select(func.count(System.id)).where(
-                System.workspace_id == principal.workspace_id
+                System.workspace_id == principal.workspace_id,
+                System.status != SystemStatus.DELETED,
             )
         else:
             statement = (
@@ -112,6 +114,7 @@ class AuthService:
                 )
                 .where(
                     System.workspace_id == principal.workspace_id,
+                    System.status != SystemStatus.DELETED,
                     AccessAssignment.user_id == principal.user_id,
                     AccessAssignment.status == AssignmentStatus.ACTIVE,
                 )
@@ -149,6 +152,7 @@ class AuthService:
             .where(
                 User.id == user_id,
                 User.status == UserStatus.ACTIVE,
+                System.status != SystemStatus.DELETED,
                 Workspace.status == WorkspaceStatus.ACTIVE,
                 AccessAssignment.status == AssignmentStatus.ACTIVE,
             )

@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 
 from config.v1.metiq_config import gemini_config
+from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -31,6 +32,7 @@ from core.v1.services.data_design.schemas import (
     TargetField,
 )
 from model.database.v1 import (
+    AgentRun,
     Approval,
     ApprovalInput,
     Artifact,
@@ -38,6 +40,7 @@ from model.database.v1 import (
     Conversation,
     Message,
     SourceCategory,
+    WorkItem,
 )
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import (
@@ -329,7 +332,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(len(repairs), 1)
         self.assertIn("Review decision history is absent", repairs[0].messages[-1].text)
 
-    async def _complete_requirements(self) -> UUID:
+    async def _complete_requirements(self, *, source_ready: bool = False) -> UUID:
         await self.approve_context(lambda package_id: [requirements_result(package_id)])
         self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)
         await self.session.commit()
@@ -337,13 +340,11 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         requirement = self._event_data(started, "requirements_completed")
         conversation_id = UUID(str(requirement["conversation_id"]))
         requirement_id = UUID(str(requirement["requirement_baseline_artifact_id"]))
-        first = await self.decide(
-            conversation_id, "decide_requirements", requirement_id
-        )
+        if source_ready:
+            await self._upload_source_document("excluded.md", "Leave out this source.")
         completed = await self.decide(
             conversation_id, "decide_requirements", requirement_id
         )
-        self.assertEqual(first.status_code, 200, first.text)
         self.assertEqual(completed.status_code, 200, completed.text)
         self.assertEqual(
             parse_sse(completed.text)[-1][0],
@@ -355,15 +356,21 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         return conversation_id
 
-    async def test_uploaded_data_resumes_same_lifecycle_into_mapping(self) -> None:
-        conversation_id = await self._complete_requirements()
-        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+    async def test_selected_files_start_mapping_on_the_same_lifecycle(self) -> None:
+        conversation_id = await self._complete_requirements(source_ready=True)
+        selected_id = await self._upload_source_document(
+            "selected.md", "Use this file to identify Lead fields."
+        )
+        self.provider = LifecycleProvider(
+            [data_sources_result(), mapping_result(), flow_result()]
+        )
 
         resumed = await self.client.post(
             f"/systems/{self.system.id}/agent-stream",
             json={
                 "action": "start_data_design",
                 "conversation_id": str(conversation_id),
+                "source_artifact_ids": [str(selected_id)],
             },
         )
 
@@ -376,6 +383,30 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             parse_sse(resumed.text)[-1][0],
             "waiting_for_data_mapping_approval",
         )
+        self.app.include_router(lifecycle_router, prefix="/systems")
+        lifecycle = await self.client.get(f"/systems/{self.system.id}/lifecycle")
+        self.assertEqual(lifecycle.status_code, 200, lifecycle.text)
+        self.assertEqual(
+            lifecycle.json()["artifacts"]["data_source_catalog"]["source_artifact_ids"],
+            [str(selected_id)],
+        )
+        self.assertTrue(
+            any(
+                name == "workflow_progress" and event.get("stage") == "data_mapping"
+                for name, event in parse_sse(resumed.text)
+            )
+        )
+        await self._upload_source_document("unselected.md", "No effect on this review.")
+        approved = await self._decide_data(
+            conversation_id, "mapping", mapping["data_design_artifact_id"]
+        )
+        self._event_data(approved, "data_flow_completed")
+        for request in self.provider.requests:
+            names = {item.display_name for item in request.sources}
+            self.assertIn("selected.md", names)
+            self.assertTrue(
+                names.isdisjoint({"excluded.md", "data-readiness.md", "unselected.md"})
+            )
 
     async def _upload_source_document(self, filename: str, content: str) -> UUID:
         category = await self.session.scalar(
@@ -472,10 +503,6 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(source_event["approval_ids"], [])
         rejected = await self._decide_data(conversation_id, "sources", source_id)
         self.assertEqual(rejected.status_code, 409, rejected.text)
-        first_mapping = await self._decide_data(conversation_id, "mapping", mapping_id)
-        self.assertEqual(
-            parse_sse(first_mapping.text)[-1][0], "waiting_for_data_mapping_approval"
-        )
         flowed = await self._decide_data(conversation_id, "mapping", mapping_id)
         flow_id = UUID(
             str(
@@ -484,7 +511,6 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 ]
             )
         )
-        await self._decide_data(conversation_id, "flow", flow_id)
         modeled = await self._decide_data(conversation_id, "flow", flow_id)
         model_id = UUID(
             str(
@@ -493,16 +519,14 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 ]
             )
         )
-        await self._decide_data(conversation_id, "model", model_id)
         cases = await self._decide_data(conversation_id, "model", model_id)
         architecture_id = self._event_data(cases, "architecture_completed")[
             "architecture_artifact_id"
         ]
-        for _ in range(2):
-            response = await self.decide(
-                conversation_id, "decide_architecture", architecture_id
-            )
-            self.assertNotIn("workflow_failed", response.text, response.text)
+        response = await self.decide(
+            conversation_id, "decide_architecture", architecture_id
+        )
+        self.assertNotIn("workflow_failed", response.text, response.text)
         cases = await self.client.post(
             f"/systems/{self.system.id}/agent-stream",
             json={"action": "start_test_cases"},
@@ -528,7 +552,6 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             },
         )
         self.assertEqual(parse_sse(cases.text)[-1][0], "waiting_for_test_case_approval")
-        await self.decide(conversation_id, "decide_test_cases", test_id)
         completed = await self.decide(conversation_id, "decide_test_cases", test_id)
         self.assertEqual(parse_sse(completed.text)[-1][0], "workflow_completed")
         self.assertTrue(
@@ -593,6 +616,76 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertTrue(any("flowchart TD" in item.body for item in messages))
         self.assertTrue(any("erDiagram" in item.body for item in messages))
+
+        self.app.include_router(lifecycle_router, prefix="/systems")
+        project = f"/systems/{self.system.id}"
+        feedback = await self.client.post(
+            f"{project}/artifacts/{test_id}/change-requests",
+            json={
+                "id": str(uuid4()),
+                "comment": "TC-006 · Clarify the rejection message.",
+            },
+        )
+        self.assertEqual(feedback.status_code, 201, feedback.text)
+        for run in await self.session.scalars(
+            select(AgentRun).where(
+                AgentRun.system_id == self.system.id,
+                AgentRun.status == "queued",
+            )
+        ):
+            run.status = "cancelled"
+        await self.session.commit()
+        edited = await self.client.put(
+            f"{project}/test-cases/{test_id}/items/TC-006",
+            json={
+                "title": "Confirm that missing consent blocks outreach",
+                "preconditions": ["The lead has withdrawn consent."],
+                "steps": ["Schedule lead outreach."],
+                "expected_result": "No outreach is scheduled and the reason is shown.",
+            },
+        )
+        self.assertEqual(edited.status_code, 201, edited.text)
+        edit_id = edited.json()["artifact_id"]
+        stale = await self.client.delete(f"{project}/test-cases/{test_id}/items/TC-007")
+        self.assertEqual(stale.status_code, 409, stale.text)
+        blocked = await self.client.delete(
+            f"{project}/test-cases/{edit_id}/items/TC-001"
+        )
+        self.assertEqual(blocked.status_code, 409, blocked.text)
+        self.assertIn("REQ-001-SC-01", blocked.text)
+        deleted = await self.client.delete(
+            f"{project}/test-cases/{edit_id}/items/TC-007"
+        )
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        revised = UUID(deleted.json()["artifact_id"])
+        revision = (await self.session.get(Artifact, revised)).artifact_revision
+        rows = list(
+            await self.session.scalars(
+                select(WorkItem).where(
+                    WorkItem.system_version_id == self.system.working_version_id,
+                    WorkItem.item_type == "test_scenario",
+                    WorkItem.item_revision == revision,
+                )
+            )
+        )
+        self.assertEqual(len(rows), 7)
+        self.assertIn(
+            "Confirm that missing consent blocks outreach", {row.title for row in rows}
+        )
+        self.assertNotIn("TC-007", {row.item_key for row in rows})
+        older_approvals = await self.session.scalars(
+            select(Approval.status).where(
+                Approval.subject_id == test_id,
+                Approval.superseded_by_id.is_(None),
+            )
+        )
+        self.assertEqual(list(older_approvals), ["approved"])
+        response = await self.decide(conversation_id, "decide_test_cases", revised)
+        self.assertNotIn("workflow_failed", response.text, response.text)
+        await self.session.refresh(self.system)
+        self.assertEqual(
+            self.system.current_stage, LifecycleStage.INTERACTIVE_PROTOTYPE
+        )
 
     async def test_original_uploads_reach_mapping_and_stale_review_is_rejected(
         self,
@@ -679,7 +772,10 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertNotEqual(mapping_id, revised_id)
         old_approval = await self.session.scalar(
-            select(Approval).where(Approval.subject_id == mapping_id)
+            select(Approval).where(
+                Approval.subject_id == mapping_id,
+                Approval.superseded_by_id.is_(None),
+            )
         )
         revised_artifact = await self.session.get(Artifact, revised_id)
         assert old_approval is not None and revised_artifact is not None

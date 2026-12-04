@@ -1611,6 +1611,12 @@ html,
   animation: c-bar-slide 1.4s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .loader-bar--indeterminate .loader-bar__fill {
+    animation: none;
+  }
+}
+
 @keyframes c-bar-slide {
   from {
     transform: translateX(-100%);

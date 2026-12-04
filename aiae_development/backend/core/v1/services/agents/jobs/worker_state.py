@@ -15,7 +15,7 @@ from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
 from model.database.v1 import AgentRun
 from utils.v1.connections import DatabaseManager
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import DomainError, ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +149,11 @@ class AgentRunWorkerState:
                     "system_id": str(run.system_id),
                     "run_id": str(run.id),
                     "error_code": error_code,
+                    "message": (
+                        error.message
+                        if isinstance(error, DomainError)
+                        else "The workflow could not complete this action."
+                    ),
                 },
             )
             await AgentRunStore.finish(session, run, "failed", error_code=error_code)

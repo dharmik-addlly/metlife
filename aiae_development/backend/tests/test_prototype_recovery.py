@@ -1,9 +1,12 @@
 """Verify saved-generation recovery and review by a different authorized person."""
 
-from uuid import uuid4
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
 
 from core.v1.services.prototype import PrototypeGenerationService
-from model.database.v1 import AccessAssignment, User
+from model.database.v1 import AccessAssignment, Approval, User
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import LifecycleProvider
 from tests.prototype_fixture import PrototypeLifecycleCase
@@ -40,16 +43,8 @@ class PrototypeRecoveryTests(PrototypeLifecycleCase):
         self.assertEqual([row["artifact_id"] for row in history.json()], [artifact_id])
         self.assertEqual(self.provider.requests, [])
 
-    async def test_different_authorized_reviewer_can_complete_pending_gate(self):
+    async def test_one_technical_owner_can_complete_pending_gate(self):
         _, artifact_id = await self.start_prototype()
-        first = await self._stream(
-            {
-                "action": "decide_prototype",
-                "artifact_id": artifact_id,
-                "decision": "approve",
-            }
-        )
-        self.assertNotIn("workflow_failed", [name for name, _ in parse_sse(first.text)])
         reviewer = User(
             id=uuid4(),
             tenant_id="test-reviewer",
@@ -78,14 +73,72 @@ class PrototypeRecoveryTests(PrototypeLifecycleCase):
                 "workspace_role": RoleKey.REVIEWER,
             }
         )
-        second = await self._stream(
+        decision = await self._stream(
             {
                 "action": "decide_prototype",
                 "artifact_id": artifact_id,
                 "decision": "approve",
             }
         )
-        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(decision.status_code, 200, decision.text)
         self.assertIn(
-            "workflow_completed", [name for name, _ in parse_sse(second.text)]
+            "workflow_completed", [name for name, _ in parse_sse(decision.text)]
         )
+        history = (
+            await self.client.get(f"/systems/{self.system.id}/prototypes")
+        ).json()
+        self.assertEqual(
+            history[0]["approvals"],
+            [{"role": "technical_owner", "status": "approved", "comment": None}],
+        )
+
+    async def test_existing_sign_off_completes_a_partially_approved_gate(self):
+        _, artifact_id = await self.start_prototype()
+        approvals = (
+            await self.session.scalars(
+                select(Approval).where(Approval.subject_id == UUID(artifact_id))
+            )
+        ).all()
+        prior = next(
+            item
+            for item in approvals
+            if item.required_role_key == RoleKey.BUSINESS_OWNER
+        )
+        alternative = next(item for item in approvals if item is not prior)
+        assignments = (
+            await self.session.scalars(
+                select(AccessAssignment).where(
+                    AccessAssignment.system_id == self.system.id,
+                    AccessAssignment.user_id == self.principal.user_id,
+                )
+            )
+        ).all()
+        authority = next(
+            item for item in assignments if item.role_key == RoleKey.BUSINESS_OWNER
+        )
+        technical = next(
+            item for item in assignments if item.role_key == RoleKey.TECHNICAL_OWNER
+        )
+        technical.status = "revoked"
+        prior.status = "approved"
+        prior.approver_id = self.principal.user_id
+        prior.authority_assignment_id = authority.id
+        prior.decided_at = datetime.now(UTC)
+        prior.comment = "Original sign-off"
+        await self.session.commit()
+
+        decision = await self._stream(
+            {
+                "action": "decide_prototype",
+                "artifact_id": artifact_id,
+                "decision": "approve",
+            }
+        )
+        self.assertIn(
+            "workflow_completed", [name for name, _ in parse_sse(decision.text)]
+        )
+        await self.session.refresh(prior)
+        await self.session.refresh(alternative)
+        self.assertEqual(prior.comment, "Original sign-off")
+        self.assertEqual(alternative.superseded_by_id, prior.id)
+        self.assertIsNone(alternative.approver_id)

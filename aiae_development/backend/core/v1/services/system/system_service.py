@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.selectable import Subquery
 
+from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.system import (
@@ -24,6 +25,7 @@ from model.api.v1.system import (
 )
 from model.database.v1 import (
     AccessAssignment,
+    AgentRun,
     AuditEvent,
     System,
     SystemVersion,
@@ -90,6 +92,7 @@ class SystemService:
             .where(
                 System.id == system_id,
                 System.workspace_id == principal.workspace_id,
+                System.status != SystemStatus.DELETED,
             )
             .with_for_update()
         )
@@ -142,6 +145,8 @@ class SystemService:
                 workspace_id=principal.workspace_id,
                 created_by_id=principal.user_id,
                 system_key=request.system_key,
+                display_name=request.display_name,
+                description=request.description,
                 market_code=request.market_code.upper(),
                 status=SystemStatus.ACTIVE,
                 current_stage=LifecycleStage.INTAKE,
@@ -246,13 +251,17 @@ class SystemService:
             select(System, SystemVersion.version_no, roles.c.roles)
             .join(SystemVersion, SystemVersion.id == System.working_version_id)
             .outerjoin(roles, roles.c.system_id == System.id)
-            .where(System.workspace_id == principal.workspace_id)
+            .where(
+                System.workspace_id == principal.workspace_id,
+                System.status != SystemStatus.DELETED,
+            )
             .order_by(System.system_key)
             .limit(limit)
             .offset(offset)
         )
         count_statement = select(func.count(System.id)).where(
-            System.workspace_id == principal.workspace_id
+            System.workspace_id == principal.workspace_id,
+            System.status != SystemStatus.DELETED,
         )
         if not principal.is_workspace_admin:
             data_statement = data_statement.where(roles.c.system_id.is_not(None))
@@ -272,6 +281,53 @@ class SystemService:
             limit=limit,
             offset=offset,
         )
+
+    @staticmethod
+    async def delete(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        correlation_id: UUID,
+    ) -> None:
+        """Remove a project from the workspace while retaining governed records."""
+        row = await SystemService._visible_system_row(session, principal, system_id)
+        if row is None:
+            raise NotFoundError("Project not found.")
+        system = row[0]
+        await SystemService._require_system_manager(session, principal, system_id)
+        version_id = system.working_version_id
+        await SystemVersionLockService.lock_exact(session, system_id, version_id)
+        await session.refresh(system, with_for_update=True)
+        if system.status == SystemStatus.DELETED:
+            return
+        if system.working_version_id != version_id:
+            raise ConflictError(
+                "The project version changed. Reopen Settings and try again."
+            )
+        await SystemService._require_system_manager(session, principal, system_id)
+        running = await session.scalar(
+            select(AgentRun.id)
+            .where(
+                AgentRun.system_id == system_id,
+                AgentRun.status.in_(("queued", "running")),
+            )
+            .limit(1)
+        )
+        if running is not None:
+            raise ConflictError(
+                "Wait for the active project work to finish before deleting it."
+            )
+        system.status = SystemStatus.DELETED
+        SystemService._add_audit(
+            session,
+            principal,
+            system_id,
+            "system",
+            system_id,
+            "system.deleted",
+            correlation_id,
+        )
+        await session.commit()
 
     @staticmethod
     async def get_visible(
@@ -319,6 +375,9 @@ class SystemService:
             if row is None:
                 raise NotFoundError("System not found.")
             system, version_no, role_values = row
+            await session.refresh(system, with_for_update=True)
+            if system.status == SystemStatus.DELETED:
+                raise NotFoundError("System not found.")
             await SystemService._require_system_manager(
                 session,
                 principal,
@@ -329,6 +388,10 @@ class SystemService:
                 system.status = request.status
             if request.current_stage is not None:
                 system.current_stage = request.current_stage
+            if "display_name" in request.model_fields_set:
+                system.display_name = request.display_name
+            if "description" in request.model_fields_set:
+                system.description = request.description
             SystemService._add_audit(
                 session,
                 principal,
@@ -406,6 +469,7 @@ class SystemService:
             .where(
                 System.id == system_id,
                 System.workspace_id == principal.workspace_id,
+                System.status != SystemStatus.DELETED,
             )
         )
         if not principal.is_workspace_admin:
@@ -526,6 +590,8 @@ class SystemService:
         return SystemSummaryResponse(
             id=system.id,
             system_key=system.system_key,
+            display_name=system.display_name,
+            description=system.description,
             market_code=system.market_code,
             status=system.status,
             current_stage=system.current_stage,

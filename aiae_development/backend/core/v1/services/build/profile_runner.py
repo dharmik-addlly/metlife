@@ -5,10 +5,12 @@ that network; the same isolated project environment retains its installed packag
 """
 
 import asyncio
+import hashlib
 import json
 from pathlib import Path
 from secrets import token_urlsafe
 from time import perf_counter
+from typing import Literal
 from uuid import uuid4
 from xml.etree.ElementTree import ParseError
 
@@ -104,6 +106,8 @@ class ProfileBuildRunner:
         harness.write_bytes(Path(__file__).with_name("profile_harness.py").read_bytes())
         harness.chmod(0o644)
         name = "aiae-build-" + uuid4().hex
+        verification_sha = files_hash(verification.files)
+        executor_sha = executor_identity()
         started = perf_counter()
         log, exit_code, timed_out = "", 1, False
         commands = [("start", self.command(base, name))]
@@ -142,7 +146,22 @@ class ProfileBuildRunner:
             )
         )
         verifier_name = name + "-verify"
+        preflight_name = name + "-imports"
+        import_key = hashlib.sha256(
+            f"{self.image_id}:{self.profile.controller}:{executor_sha}:{verification_sha}".encode()
+        ).hexdigest()
+        imports_checked = workspace / f"verifier-imports-{import_key}"
         if isolated:
+            if not imports_checked.is_file():
+                commands.insert(
+                    0,
+                    (
+                        "verification preflight",
+                        self.verifier_command(
+                            base, None, preflight_name, [], phase="verify_imports"
+                        ),
+                    ),
+                )
             commands.extend(
                 [
                     (
@@ -177,14 +196,22 @@ class ProfileBuildRunner:
                 if remaining <= 0:
                     timed_out = True
                     break
+                preflight = phase == "verification preflight"
                 verifying = phase == "independent acceptance"
+                container = (
+                    preflight_name
+                    if preflight
+                    else verifier_name
+                    if verifying
+                    else name
+                )
                 exit_code, timed_out, output = await run_container(
                     command,
-                    verifier_name if verifying else name,
+                    container,
                     remaining,
-                    cleanup=verifying,
+                    cleanup=preflight or verifying,
                 )
-                if isolated and not verifying:
+                if isolated and not (preflight or verifying):
                     output = "\n".join(
                         line
                         for line in output.splitlines()
@@ -193,6 +220,8 @@ class ProfileBuildRunner:
                 log += f"\nPhase: {phase}\n" + output
                 if timed_out or exit_code:
                     break
+                if preflight:
+                    imports_checked.touch()
                 if isolated and phase == "checks":
                     _write_developer_results(
                         developer_reports, output, self.profile.developer_reports
@@ -209,7 +238,9 @@ class ProfileBuildRunner:
                 if remaining > 0:
                     visual_name = name + "-visual" if isolated else name
                     visual_command = (
-                        self.verifier_command(base, name, visual_name, [], visual=True)
+                        self.verifier_command(
+                            base, name, visual_name, [], phase="visual_verify"
+                        )
                         if isolated
                         else [
                             "docker",
@@ -250,15 +281,16 @@ class ProfileBuildRunner:
             await asyncio.shield(remove_container(name))
         summary = dict(tests_run=0, failures=0, errors=1, skipped=0)
         reports = {}
-        try:
-            reports = native_reports(log)
-            summary, reports = native_evidence(log, selected, self.profile)
-        except ValueError as error:
-            summary = getattr(error, "summary", summary)
-            reports = getattr(error, "reports", reports)
-            log += "\nNative evidence rejected: " + str(error)[:1500] + "\n"
-            for path, content in reports.items():
-                log += "\nAvailable report: " + path + "\n" + content[:6000] + "\n"
+        if phase != "verification preflight":
+            try:
+                reports = native_reports(log)
+                summary, reports = native_evidence(log, selected, self.profile)
+            except ValueError as error:
+                summary = getattr(error, "summary", summary)
+                reports = getattr(error, "reports", reports)
+                log += "\nNative evidence rejected: " + str(error)[:1500] + "\n"
+                for path, content in reports.items():
+                    log += "\nAvailable report: " + path + "\n" + content[:6000] + "\n"
         log = "\n".join(
             line
             for line in log.splitlines()
@@ -267,9 +299,9 @@ class ProfileBuildRunner:
         return BuildCheck(
             attempt=attempt,
             project_sha256=files_hash(project.files),
-            verification_sha256=files_hash(verification.files),
+            verification_sha256=verification_sha,
             image_id=self.image_id,
-            executor_sha256=executor_identity(),
+            executor_sha256=executor_sha,
             purpose="negative_control" if negative_control else "baseline",
             executed_test_ids=sorted(
                 case.test_id
@@ -327,14 +359,24 @@ class ProfileBuildRunner:
     def verifier_command(
         self,
         base: Path,
-        candidate_name: str,
+        candidate_name: str | None,
         name: str,
         selected: list[str],
         *,
-        visual: bool = False,
+        phase: Literal["verify", "visual_verify", "verify_imports"] = "verify",
     ) -> list[str]:
-        """Start QA with a separate process and mount namespace and shared loopback."""
+        """Start a read-only verifier with only the inputs its phase needs."""
         profile = self.profile
+        mounts = _read_only_mount(base / "profile_harness.py", "/profile_harness.py")
+        if phase == "visual_verify":
+            mounts += _read_only_mount(
+                base / "project" / "prototype.html", "/prototype.html"
+            )
+        else:
+            mounts += _read_only_mount(base / "verification", "/verification")
+        if phase == "verify":
+            mounts += _read_only_mount(base / "runtime.json", "/runtime.json")
+            mounts += _read_only_mount(base / "developer-reports", "/developer-reports")
         return [
             "docker",
             "run",
@@ -342,7 +384,9 @@ class ProfileBuildRunner:
             "--init",
             "--name",
             name,
-            "--network=container:" + candidate_name,
+            "--network=container:" + candidate_name
+            if candidate_name
+            else "--network=none",
             "--pull=never",
             "--read-only",
             "--cap-drop=ALL",
@@ -353,18 +397,11 @@ class ProfileBuildRunner:
             f"--pids-limit={profile.pids}",
             f"--tmpfs=/tmp:rw,nosuid,nodev,size={profile.tmp_mb * 1024 * 1024}",
             "--entrypoint=" + profile.controller,
-            *_read_only_mount(base / "profile_harness.py", "/profile_harness.py"),
-            *_read_only_mount(base / "runtime.json", "/runtime.json"),
-            *(
-                _read_only_mount(base / "project" / "prototype.html", "/prototype.html")
-                if visual
-                else _read_only_mount(base / "verification", "/verification")
-                + _read_only_mount(base / "developer-reports", "/developer-reports")
-            ),
+            *mounts,
             self.image_id,
             "-I",
             "/profile_harness.py",
-            "visual_verify" if visual else "verify",
+            phase,
             *selected,
         ]
 

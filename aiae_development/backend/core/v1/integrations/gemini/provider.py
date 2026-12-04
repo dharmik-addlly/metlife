@@ -10,7 +10,8 @@ import asyncio
 import hashlib
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
+from contextlib import aclosing
 from time import perf_counter
 from typing import Protocol, cast
 
@@ -21,11 +22,14 @@ from google.auth.exceptions import DefaultCredentialsError, RefreshError
 from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, ValidationError
+from pydantic_core import from_json
 
 from config.v1.metiq_config import GeminiConfig
 from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult, AISource
+from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from utils.v1.constant import MAX_MESSAGE_BODY_LENGTH
 from utils.v1.errors import ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -69,6 +73,16 @@ class GeminiModels(Protocol):
         config: types.GenerateContentConfig,
     ) -> GeminiResponse:
         """Generate content from the approved inputs."""
+        ...
+
+    async def generate_content_stream(
+        self,
+        *,
+        model: str,
+        contents: list[types.Content],
+        config: types.GenerateContentConfig,
+    ) -> AsyncGenerator[types.GenerateContentResponse]:
+        """Receive incremental content from Gemini."""
         ...
 
 
@@ -166,15 +180,30 @@ class GeminiAIProvider:
 
     async def generate(self, request: AIRequest) -> AIResult:
         """Bound the complete request, including cache work and SDK wire retries."""
+        return await self._bounded_generate(request)
+
+    async def generate_stream(
+        self, request: AIRequest, on_text: Callable[[str], None]
+    ) -> AIResult:
+        """Stream the visible answer field while validating the complete response."""
+        return await self._bounded_generate(request, on_text)
+
+    async def _bounded_generate(
+        self, request: AIRequest, on_text: Callable[[str], None] | None = None
+    ) -> AIResult:
         try:
             async with asyncio.timeout(self._config.GEMINI_REQUEST_TIMEOUT_SECONDS):
-                return await self._generate(request)
+                if on_text is None:
+                    return await self._generate(request)
+                return await self._generate(request, on_text)
         except TimeoutError as error:
             failure = ProviderUnavailableError("provider_unavailable")
             failure.detail = "Model request exceeded its configured time budget."
             raise failure from error
 
-    async def _generate(self, request: AIRequest) -> AIResult:
+    async def _generate(
+        self, request: AIRequest, on_text: Callable[[str], None] | None = None
+    ) -> AIResult:
         """Generate, validate, and measure one governed Gemini request."""
         started_at = perf_counter()
         try:
@@ -187,31 +216,41 @@ class GeminiAIProvider:
                 compact_schema(request.response_schema) or request.response_schema
             )
 
-            async def send(
-                cached_content: str | None,
-            ) -> GeminiResponse:
-                """Send one request with an optional explicit evidence cache."""
-                return await client.aio.models.generate_content(
-                    model=request.model,
-                    contents=contents[prefix_count:] if cached_content else contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=None
-                        if cached_content
-                        else request.system_instruction,
-                        cached_content=cached_content,
-                        max_output_tokens=request.max_output_tokens,
-                        response_mime_type="application/json",
-                        response_schema=wire_schema,
-                        thinking_config=types.ThinkingConfig(
-                            thinking_level=self._thinking_level(request.thinking_level)
-                        ),
+            emitted = False
+
+            def emit(text: str) -> None:
+                nonlocal emitted
+                if on_text is not None:
+                    on_text(text)
+                    emitted = True
+
+            async def send(cached_content: str | None) -> GeminiResponse:
+                selected = contents[prefix_count:] if cached_content else contents
+                config = types.GenerateContentConfig(
+                    system_instruction=None
+                    if cached_content
+                    else request.system_instruction,
+                    cached_content=cached_content,
+                    max_output_tokens=request.max_output_tokens,
+                    response_mime_type="application/json",
+                    response_schema=wire_schema,
+                    thinking_config=types.ThinkingConfig(
+                        thinking_level=self._thinking_level(request.thinking_level)
                     ),
                 )
+                if on_text is None:
+                    return await client.aio.models.generate_content(
+                        model=request.model, contents=selected, config=config
+                    )
+                stream = await client.aio.models.generate_content_stream(
+                    model=request.model, contents=selected, config=config
+                )
+                return await self._collect_stream(stream, request.response_schema, emit)
 
             try:
                 response = await send(cache_name)
             except genai_errors.APIError as exc:
-                if not cache_name or exc.code not in {400, 403, 404}:
+                if emitted or not cache_name or exc.code not in {400, 403, 404}:
                     raise
                 self._prompt_cache.invalidate(cache_name)
                 response = await send(None)
@@ -256,6 +295,65 @@ class GeminiAIProvider:
             response_hash=hashlib.sha256(serialized).hexdigest(),
         )
 
+    @classmethod
+    async def _collect_stream(
+        cls,
+        stream: AsyncGenerator[types.GenerateContentResponse],
+        schema: type[BaseModel],
+        emit: Callable[[str], None],
+    ) -> types.GenerateContentResponse:
+        """Expose only the answer string, never JSON metadata or reasoning parts."""
+        raw = ""
+        emitted = ""
+        last_emit = 0.0
+        usage = None
+        async with aclosing(stream):
+            async for frame in stream:
+                if cls._is_safety_blocked(frame):
+                    raise ProviderUnavailableError("provider_safety")
+                if frame.usage_metadata is not None:
+                    usage = frame.usage_metadata
+                text = frame.text
+                if not text:
+                    continue
+                raw += text
+                if len(raw) > MAX_MESSAGE_BODY_LENGTH * 8:
+                    raise ProviderUnavailableError("provider_invalid_response")
+                now = perf_counter()
+                if now - last_emit < 0.12:
+                    continue
+                try:
+                    partial = from_json(raw, allow_partial="trailing-strings")
+                except ValueError:
+                    continue
+                answer = partial.get("answer") if isinstance(partial, dict) else None
+                # Wait for the scope decision before any chat text reaches the UI.
+                if schema is GroundedChatOutput and (
+                    not isinstance(partial, dict)
+                    or partial.get("evidence_basis")
+                    not in {"documents", "formal_records", "mixed", "conversation"}
+                ):
+                    continue
+                if (
+                    isinstance(answer, str)
+                    and len(emitted) < len(answer) <= MAX_MESSAGE_BODY_LENGTH
+                    and answer.startswith(emitted)
+                ):
+                    emit(answer[len(emitted) :])
+                    emitted = answer
+                    last_emit = now
+        output = schema.model_validate_json(raw)
+        answer = getattr(output, "answer", None)
+        if (
+            getattr(output, "evidence_basis", None) not in {"out_of_scope", "none"}
+            and isinstance(answer, str)
+            and answer.startswith(emitted)
+        ):
+            tail = answer[len(emitted) :]
+            if tail and len(answer) <= MAX_MESSAGE_BODY_LENGTH:
+                emit(tail)
+        return types.GenerateContentResponse(parsed=output, usage_metadata=usage)
+
     async def aclose(self) -> None:
         """Close gemini ai provider and release its resources."""
         if self._client is not None:
@@ -290,7 +388,9 @@ class GeminiAIProvider:
             )
             for message in request.messages
         )
-        if not request.messages:
+        # A fresh generation must end on a user task, even when earlier model
+        # turns are present in the conversation history.
+        if not request.messages or request.messages[-1].role == "assistant":
             contents.append(
                 types.Content(
                     role="user",

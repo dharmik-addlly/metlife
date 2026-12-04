@@ -27,11 +27,12 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_BUILD_MAX_OUTPUT_TOKENS: int = Field(default=65536, ge=4096, le=65536)
     GEMINI_REVIEW_MODEL: str | None = None
     GEMINI_MAX_OUTPUT_TOKENS: int = Field(default=4096, gt=0)
+    GEMINI_CHAT_MAX_OUTPUT_TOKENS: int = Field(default=8192, ge=1024, le=32768)
     GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
     GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = "high"
     GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
     GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v5"
-    GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v3"
+    GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v7"
     GEMINI_UNDERSTANDING_PROMPT_VERSION: str = "understanding-v13"
     GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v11"
     GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v14"

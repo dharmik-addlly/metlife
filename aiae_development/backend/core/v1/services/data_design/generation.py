@@ -55,6 +55,12 @@ from model.database.v1 import WorkItem
 from utils.v1.errors import ProviderUnavailableError
 
 _MAX_ATTEMPTS = 5
+
+
+def _progress_stage(step: DataDesignStep) -> str:
+    return "data_mapping" if step is DataDesignStep.SOURCES else f"data_{step.value}"
+
+
 _FOCUSED_REVIEW = {
     DataDesignStep.MAPPING: (
         "Audit each feature_feasibility data_dependency=none claim against the "
@@ -110,10 +116,11 @@ class DataDesignGenerationService:
         step: DataDesignStep,
         *,
         progress: ProgressReporter | None = None,
+        source_artifact_ids: list[UUID] | None = None,
     ) -> DataDesignArtifactResponse:
         """Generate, validate and persist one stage from exact approved evidence."""
         spec = SPECS[step]
-        stage = f"data_{step.value}"
+        stage = _progress_stage(step)
         report_progress(
             progress,
             stage=stage,
@@ -130,6 +137,7 @@ class DataDesignGenerationService:
             input_kinds=spec.input_kinds,
             output_kind=spec.kind,
             progress=progress,
+            source_artifact_ids=source_artifact_ids,
         )
         raw_context = (
             await prepare_workbooks(evidence.raw_context, session, storage, provider)
@@ -172,6 +180,18 @@ class DataDesignGenerationService:
                     progress=progress,
                     progress_stage=stage,
                 )
+        source_ids = (
+            [str(item.artifact_id) for item in evidence.raw_context.object_identities]
+            if evidence.raw_context is not None
+            else []
+        )
+        evidence_ids = [str(item.artifact_id) for item in evidence.inputs]
+        source_selection = (
+            ExecutionService.encode_source_selection(evidence.source_artifact_ids)
+            if step is DataDesignStep.SOURCES
+            and evidence.source_artifact_ids is not None
+            else ",".join([*evidence_ids, *source_ids])
+        )
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -180,17 +200,7 @@ class DataDesignGenerationService:
             agent_key=spec.prompt.value,
             step_key="generate",
             input_hash=evidence.fingerprint,
-            source_selection_text=",".join(
-                [str(item.artifact_id) for item in evidence.inputs]
-                + (
-                    [
-                        str(item.artifact_id)
-                        for item in evidence.raw_context.object_identities
-                    ]
-                    if evidence.raw_context is not None
-                    else []
-                )
-            ),
+            source_selection_text=source_selection,
             thread_id=str(conversation_id),
             model_name=gemini_config.GEMINI_MODEL,
             prompt_version=spec.prompt_version,
@@ -306,7 +316,7 @@ class DataDesignGenerationService:
     ) -> tuple[AIResult, RenderedDataDesign]:
         """Draft, check, review and refine a candidate before artifact staging."""
         step = spec.step
-        stage = f"data_{step.value}"
+        stage = _progress_stage(step)
         report_progress(
             progress,
             stage=stage,

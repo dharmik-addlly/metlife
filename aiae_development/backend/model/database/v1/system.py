@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    Text,
     UniqueConstraint,
 )
 
@@ -47,6 +48,8 @@ class System(Base):
         nullable=False,
     )
     system_key = Column(String(80), nullable=False)
+    display_name = Column(String(160), nullable=True)
+    description = Column(Text, nullable=True)
     market_code = Column(String(16), nullable=False)
     status = Column(String(20), nullable=False)
     current_stage = Column(String(40), nullable=False)

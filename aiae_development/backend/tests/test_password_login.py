@@ -1,6 +1,8 @@
 """Exercise actual password/JWT login, cookie security and current access checks."""
 
 import json
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from time import time
 from unittest.mock import patch
 from uuid import uuid4
@@ -12,7 +14,7 @@ from sqlalchemy import select
 import fastapi_application
 from config.v1.auth_config import PasswordAuthConfig, get_password_auth_config
 from core.v1.services.auth import hash_password
-from model.database.v1 import AccessAssignment, User
+from model.database.v1 import AccessAssignment, RefreshSession, User
 from tests.application_integration_fixture import FoundationApplicationCase
 from utils.v1.connections import get_db
 from utils.v1.enum import AssignmentStatus, UserStatus
@@ -93,6 +95,84 @@ class PasswordLoginTests(FoundationApplicationCase):
         response = await self.client.post("/api/v1/auth/logout")
         self.assertEqual(response.status_code, 200)
         self.assertEqual((await self.client.get("/api/v1/auth/me")).status_code, 401)
+
+    async def test_refresh_restores_an_expired_cookie_and_logout_revokes_the_session(
+        self,
+    ):
+        response = await self.sign_in()
+        self.assertEqual(response.status_code, 200, response.text)
+        refresh_token = self.client.cookies.get("aiae_refresh")
+        self.assertIsNotNone(refresh_token)
+        refresh_cookie = next(
+            header
+            for header in response.headers.get_list("set-cookie")
+            if header.startswith("aiae_refresh=")
+        )
+        self.assertIn("HttpOnly", refresh_cookie)
+        self.assertIn("Path=/api/v1/auth", refresh_cookie)
+        self.assertIn(
+            f"Max-Age={self.settings.AUTH_REFRESH_TTL_SECONDS}", refresh_cookie
+        )
+        self.assertNotIn(refresh_token, response.text)
+        stored = await self.session.scalar(
+            select(RefreshSession).where(
+                RefreshSession.user_id == self.principal.user_id
+            )
+        )
+        self.assertEqual(
+            stored.token_digest, sha256(refresh_token.encode()).hexdigest()
+        )
+        expires_at = stored.expires_at
+
+        self.client.cookies.delete("aiae_session")
+        self.assertEqual((await self.client.get("/api/v1/auth/me")).status_code, 401)
+        refresh = "/api/v1/auth/refresh"
+        denied = await self.client.post(
+            refresh, headers={"Origin": "https://foreign.test"}
+        )
+        self.assertEqual(denied.status_code, 403)
+        renewed = await self.client.post(refresh)
+        self.assertEqual(renewed.status_code, 200, renewed.text)
+        self.assertEqual(renewed.headers["cache-control"], "no-store")
+        self.assertNotIn("aiae_refresh=", renewed.headers["set-cookie"])
+        await self.session.refresh(stored)
+        self.assertEqual(stored.expires_at, expires_at)
+        self.assertEqual((await self.client.get("/api/v1/auth/me")).status_code, 200)
+        renewed_token = self.client.cookies.get("aiae_session")
+
+        self.client.cookies.delete("aiae_session")
+        self.assertEqual(
+            (await self.client.post("/api/v1/auth/logout")).status_code, 200
+        )
+        self.assertIsNone(self.client.cookies.get("aiae_refresh"))
+        self.client.cookies.set("aiae_refresh", refresh_token, path="/api/v1/auth")
+        self.assertEqual((await self.client.post(refresh)).status_code, 401)
+        replay = await self.client.get(
+            "/api/v1/auth/me", headers={"Authorization": f"Bearer {renewed_token}"}
+        )
+        self.assertEqual(replay.status_code, 401)
+
+    async def test_refresh_rejects_password_changes_and_expired_refresh_sessions(self):
+        self.assertEqual((await self.sign_in()).status_code, 200)
+        user = await self.session.get(User, self.principal.user_id)
+        user.password_version += 1
+        await self.session.commit()
+        self.assertEqual(
+            (await self.client.post("/api/v1/auth/refresh")).status_code, 401
+        )
+
+        self.assertEqual((await self.sign_in()).status_code, 200)
+        token = self.client.cookies.get("aiae_refresh")
+        recorded = await self.session.scalar(
+            select(RefreshSession).where(
+                RefreshSession.token_digest == sha256(token.encode()).hexdigest()
+            )
+        )
+        recorded.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        self.assertEqual(
+            (await self.client.post("/api/v1/auth/refresh")).status_code, 401
+        )
 
     async def test_username_and_email_resolve_same_user_and_identifiers_are_exclusive(
         self,

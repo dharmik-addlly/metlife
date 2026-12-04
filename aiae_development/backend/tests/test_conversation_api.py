@@ -37,6 +37,7 @@ from tests.foundation_fakes import (
     enable_database_maintenance,
 )
 from utils.v1.connections import get_db
+from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,
@@ -190,6 +191,39 @@ class ConversationServiceTests(
                     system_id,
                     conversation_id,
                 )
+
+    async def test_project_conversation_can_start_on_any_stage(self) -> None:
+        from core.v1.services.conversation.conversation_service import (
+            ConversationService,
+        )
+
+        system_id = self.system.id
+        await self.session.execute(
+            update(System)
+            .where(System.id == system_id)
+            .values(current_stage=LifecycleStage.REQUIREMENTS)
+        )
+        await self.session.commit()
+        for stage in (LifecycleStage.CONTEXT, LifecycleStage.BUILD):
+            created = await ConversationService.create_current(
+                self.session,
+                self.principal,
+                system_id,
+                stage_key=stage,
+                view_key=PROJECT_CONVERSATION_VIEW_KEY,
+                correlation_id=uuid4(),
+            )
+            self.assertEqual(created.stage_key, stage)
+
+        with self.assertRaisesRegex(BadRequestError, "current stage"):
+            await ConversationService.create_current(
+                self.session,
+                self.principal,
+                system_id,
+                stage_key=LifecycleStage.BUILD,
+                view_key="source-review",
+                correlation_id=uuid4(),
+            )
 
     async def test_resolve_and_reopen_conversation(self) -> None:
         from core.v1.services.conversation.conversation_service import (
@@ -913,11 +947,11 @@ class ConversationRouteTests(
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.json()["success"])
         self.assertEqual(listed.json()["data"]["items"][0]["id"], str(conversation.id))
-        self.assertNotIn(
-            "system_version_id",
-            listed.json()["data"]["items"][0],
+        version_id = str(self.system.working_version_id)
+        self.assertEqual(
+            listed.json()["data"]["items"][0]["system_version_id"], version_id
         )
-        self.assertNotIn("system_version_id", loaded.json()["data"])
+        self.assertEqual(loaded.json()["data"]["system_version_id"], version_id)
         self.assertEqual(
             loaded.json()["data"]["messages"]["items"][0]["body"],
             "What evidence is missing?",

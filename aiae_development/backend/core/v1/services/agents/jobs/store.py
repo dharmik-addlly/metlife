@@ -57,12 +57,13 @@ class AgentRunStore:
         stage = payload.get("stage")
         step = payload.get("step")
         message = payload.get("message")
-        if isinstance(stage, str):
-            run.current_stage = stage
-        if isinstance(step, str):
-            run.current_step = step
-        if isinstance(message, str):
-            run.current_message = message
+        if event_type != "workflow_observation":
+            if isinstance(stage, str):
+                run.current_stage = stage
+            if isinstance(step, str):
+                run.current_step = step
+            if isinstance(message, str):
+                run.current_message = message
         conversation_id = payload.get("conversation_id")
         if run.conversation_id is None and isinstance(conversation_id, str):
             with suppress(ValueError):

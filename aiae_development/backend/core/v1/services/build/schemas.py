@@ -128,6 +128,7 @@ class VerificationRevision(BuildModel):
     changed_paths: list[str] = Field(min_length=1)
     explanation: str = Field(min_length=1)
     previous_artifact_id: str | None = None
+    task_id: str | None = None
 
 
 class VerificationFileRepair(BuildModel):
@@ -257,7 +258,13 @@ class ReadinessDecision(BuildModel):
     """Explain a note's effect on implementation, with approved source evidence."""
 
     decision_id: str
-    disposition: Literal["blocking", "engineering_choice", "out_of_scope", "deferred"]
+    disposition: Literal[
+        "blocking",
+        "engineering_choice",
+        "stakeholder_answer",
+        "out_of_scope",
+        "deferred",
+    ]
     rationale: str = Field(min_length=1)
     implementation_choice: str = ""
     evidence_id: str | None = None

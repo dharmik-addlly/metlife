@@ -27,7 +27,12 @@ from core.v1.services.build.parallel_tasks import IndependentTasks
 from core.v1.services.build.schemas import BuildBundle, TaskBuildResult
 from core.v1.services.build.task_revision import revision_selection
 from core.v1.services.build.task_scope import TaskBuildScope
-from core.v1.services.build.validation import files_hash, input_manifest, previous_build
+from core.v1.services.build.validation import (
+    files_hash,
+    input_manifest,
+    previous_build,
+    task_is_runnable,
+)
 from core.v1.services.github.delivery import deliver_build, delivery_status
 from core.v1.services.github.source_snapshot import bound_source
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
@@ -171,6 +176,17 @@ async def _load_task_history(
     return prior, records
 
 
+def _can_retry_source_failure(bundle: BuildBundle) -> bool:
+    """Retry a diagnosed application failure only after a real source change."""
+    return (
+        len(bundle.checks) >= 2
+        and not bundle.checks[-1].passed
+        and bundle.checks[-1].project_sha256 != bundle.checks[-2].project_sha256
+        and bool(bundle.diagnoses)
+        and bundle.diagnoses[-1].category == "application"
+    )
+
+
 async def draft_task_series(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -214,7 +230,50 @@ async def draft_task_series(
     prior, records = await _load_task_history(
         session, principal, system_id, evidence, storage
     )
+    replace_base = bool(
+        use_git
+        and bound.base_sha
+        and getattr(git_settings, "GITHUB_REPLACE_DEVELOPMENT_BASES", {}).get(
+            f"{system_id}/{bound.repository_full_name}"
+        )
+        == bound.base_sha
+    )
     full_prior = previous_build(evidence)
+    if replace_base:
+        prior_candidates = [
+            full_prior,
+            *(value[1] for value in reversed(records.values())),
+        ]
+        seed = next(
+            (
+                candidate
+                for candidate in prior_candidates
+                if candidate is not None
+                and (baseline := candidate.repository_baseline)
+                and baseline.get("mode") == "approved_replacement"
+                and baseline.get("base_sha") == bound.base_sha
+            ),
+            None,
+        )
+        result = await draft_build(
+            provider,
+            evidence,
+            settings,
+            progress,
+            replacement_base_sha=bound.base_sha,
+            replacement_seed=seed,
+        )
+        if result.output.status == "checks_passed":
+            for planned in plan.plan.tasks:
+                report_progress(
+                    progress,
+                    stage="build",
+                    step="task_completed",
+                    message=planned.task_id + ": verified in the complete replacement",
+                    status="completed",
+                    task_id=planned.task_id,
+                )
+        return result
     if full_prior and evidence.review_messages and full_prior.task_results:
         revision = True
         selection = await revision_selection(
@@ -240,6 +299,7 @@ async def draft_task_series(
         summaries = []
         previous = None
     bundles, delivered = [], []
+    retried: set[str] = set()
     previous_id = str(prior.artifact_id) if prior else None
     async with (
         httpx.AsyncClient(timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS) as http,
@@ -249,7 +309,12 @@ async def draft_task_series(
     ):
         client = GitHubClient(git_settings, http)
         baseline_files = ()
-        if use_git and previous is None and not records:
+        first_record = records.get(scheduled[0].task_id) if scheduled else None
+        if (
+            use_git
+            and previous is None
+            and (first_record is None or first_record[1].status != "checks_passed")
+        ):
             report_progress(
                 progress,
                 stage="build",
@@ -267,7 +332,7 @@ async def draft_task_series(
                 ),
                 None,
             )
-            if ready is None or ready.readiness != "ready" or ready.blockers:
+            if ready is None or not task_is_runnable(ready):
                 raise ConflictError("No dependency-ready approved task is available.")
             if bound is not None:
                 await session.refresh(bound)
@@ -291,7 +356,7 @@ async def draft_task_series(
                     else previous_id,
                     base_sha=bound.base_sha if bound is not None else None,
                     revision_fingerprint=evidence.fingerprint if revision else None,
-                    baseline_files=baseline_files if retry is None else (),
+                    baseline_files=baseline_files if not completed else (),
                 )
                 report_progress(
                     progress,
@@ -299,6 +364,7 @@ async def draft_task_series(
                     step="task_implementation",
                     message=ready.task_id + ": " + ready.title,
                     status="running",
+                    task_id=ready.task_id,
                 )
                 handle = await ExecutionService.start(
                     session,
@@ -322,8 +388,7 @@ async def draft_task_series(
                             for t in scheduled
                             if t.task_id not in delivered
                             and t.task_id not in records
-                            and t.readiness == "ready"
-                            and not t.blockers
+                            and task_is_runnable(t)
                             and set(t.depends_on) <= set(completed)
                         ]
                         independent.launch(
@@ -350,6 +415,17 @@ async def draft_task_series(
                     retire_workspace, settings.AIAE_BUILD_ROOT, bundle
                 )
             if bundle.status != "checks_passed" or not bundle.checks[-1].passed:
+                if ready.task_id not in retried and _can_retry_source_failure(bundle):
+                    retried.add(ready.task_id)
+                    records[ready.task_id] = (artifact_id, bundle)
+                    report_progress(
+                        progress,
+                        stage="build",
+                        step="task_retry",
+                        message="Retrying the saved application after a failed check",
+                        task_id=ready.task_id,
+                    )
+                    continue
                 raise ConflictError(
                     ready.task_id
                     + " failed; later tasks remain pending. Inspect /build-tasks/"
@@ -358,6 +434,13 @@ async def draft_task_series(
             receipt = {"status": "not_requested"}
             delivery: Literal["merged", "not_requested"] = "not_requested"
             if use_git:
+                report_progress(
+                    progress,
+                    stage="build",
+                    step="task_delivery",
+                    message="Checking delivery to the development repository",
+                    task_id=ready.task_id,
+                )
                 receipt = await delivery_status(
                     session, principal, system_id, artifact_id
                 )
@@ -408,6 +491,7 @@ async def draft_task_series(
                     else "; Git delivery not requested"
                 ),
                 status="completed",
+                task_id=ready.task_id,
             )
     assert previous is not None
     native = {case.test_id for case in previous.verification.cases}

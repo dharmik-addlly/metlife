@@ -24,8 +24,11 @@ async def publish_snapshot(
     default_branch: str | None,
     *,
     commit_text: str | None = None,
+    replace_base: bool = False,
 ) -> dict[str, str | bool]:
     """Create development if absent, then a new feature without checkout or force."""
+    if replace_base and not expected_base:
+        raise ConflictError("Replacement requires its approved, pinned base commit.")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ConflictError("Invalid bound repository.")
     if (
@@ -153,13 +156,13 @@ async def publish_snapshot(
         untested = (
             baseline_paths - {file.path for file in project.files} - {".gitignore"}
         )
-        if untested:
+        if untested and not replace_base:
             raise ConflictError(
                 "Development contains files outside the tested application snapshot; "
                 "analyze, integrate and retest before delivery: "
                 + ", ".join(sorted(untested))
             )
-        await git("read-tree", base)
+        await git("read-tree", "--empty" if replace_base else base)
         for file in project.files:
             blob = await git("hash-object", "-w", "--stdin", data=file.content.encode())
             await git(

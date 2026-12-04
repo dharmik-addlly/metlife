@@ -26,6 +26,7 @@ from utils.v1.constant import (
     EVENT_CONVERSATION_CREATED,
     EVENT_CONVERSATION_REOPENED,
     EVENT_CONVERSATION_RESOLVED,
+    PROJECT_CONVERSATION_VIEW_KEY,
 )
 from utils.v1.enum import ConversationStatus, LifecycleStage, RoleKey
 from utils.v1.errors import (
@@ -120,7 +121,12 @@ class ConversationService:
                 system_id,
                 version_id=version_id,
             )
-            if LifecycleStage(scope.system.current_stage) is not request.stage_key:
+            current_stage = LifecycleStage(scope.system.current_stage)
+            project_chat = (
+                request.view_key == PROJECT_CONVERSATION_VIEW_KEY
+                and version_id == scope.system.working_version_id
+            )
+            if current_stage is not request.stage_key and not project_chat:
                 raise BadRequestError(
                     "A conversation must belong to the system's current stage."
                 )
@@ -160,6 +166,8 @@ class ConversationService:
         *,
         limit: int,
         offset: int,
+        stage_key: LifecycleStage | None = None,
+        status: ConversationStatus | None = None,
     ) -> Page[ConversationResponse]:
         """Return the visible visible collection."""
         await ConversationScopeService.load_visible(
@@ -167,7 +175,11 @@ class ConversationService:
             principal,
             system_id,
         )
-        conditions = (Conversation.system_id == system_id,)
+        conditions = [Conversation.system_id == system_id]
+        if stage_key is not None:
+            conditions.append(Conversation.stage_key == stage_key)
+        if status is not None:
+            conditions.append(Conversation.status == status)
         total = int(
             await session.scalar(select(func.count(Conversation.id)).where(*conditions))
             or 0

@@ -262,19 +262,11 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         )
         await self.assert_gate(requirement_id, [context_id], "requirements")
 
-        first = await self.decide(
+        approved = await self.decide(
             conversation_id, "decide_requirements", requirement_id
         )
-        self.assertEqual(first.status_code, 200, first.text)
-        self.assertEqual(
-            parse_sse(first.text)[-1][0],
-            "waiting_for_requirements_approval",
-        )
-        second = await self.decide(
-            conversation_id, "decide_requirements", requirement_id
-        )
-        self.assertEqual(second.status_code, 200, second.text)
-        self.assertEqual(parse_sse(second.text)[-1][0], "waiting_for_data_sources")
+        self.assertEqual(approved.status_code, 200, approved.text)
+        self.assertEqual(parse_sse(approved.text)[-1][0], "waiting_for_data_sources")
 
         await self.session.refresh(self.system)
         conversation = await self.session.get(Conversation, conversation_id)

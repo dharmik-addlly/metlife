@@ -27,7 +27,9 @@ from core.v1.services.planning.schemas import (
     TaskPlan,
 )
 from core.v1.services.planning.test_dependencies import (
+    TEST_PLACEMENT_FEEDBACK,
     audit_test_dependencies,
+    repair_test_placement,
     validate_test_placement,
 )
 from core.v1.services.planning.validation import (
@@ -139,10 +141,25 @@ async def draft_implementation_plan(
             requirement_text=str(evidence.source.content),
             obligations=obligations.criteria,
         )
+        report_progress(
+            progress,
+            stage="planning",
+            step="test_prerequisites",
+            message="Checking which tasks each test needs",
+        )
         audited = await audit_test_dependencies(
             provider, request, value, usage, storage
         )
+        repaired = repair_test_placement(value, audited.cases)
         validate_test_placement(value, audited.cases)
+        if repaired:
+            report_progress(
+                progress,
+                stage="planning",
+                step="test_placement",
+                message="Moved tests after their required tasks",
+                status="completed",
+            )
         test_dependencies = audited.cases
 
     plan = await reviewed_draft(
@@ -155,6 +172,7 @@ async def draft_implementation_plan(
         storage,
         stage="planning",
         max_attempts=5,
+        recheck_rejected=lambda detail: detail.endswith(TEST_PLACEMENT_FEEDBACK),
     )
     bundle = PlanningBundle(
         prompt_version=request.prompt_version,

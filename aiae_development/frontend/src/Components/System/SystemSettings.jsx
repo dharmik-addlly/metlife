@@ -1,23 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
 import {
   ArchiveBoxIcon,
-  CheckIcon,
   ClockIcon,
   PencilSquareIcon,
   ShareIcon,
+  TrashIcon,
   UserGroupIcon,
 } from "@heroicons/react/24/outline";
-import { repositoryBaseline, systemSettings } from "../../data/mockData";
-import {
-  connectRepository,
-  repositoryProgress,
-} from "./Requirement/repositoryProgress";
+import { systemSettings } from "../../data/mockData";
+import Repository from "../NewSystem/Repository";
 import ProjectVersions from "./ProjectVersions";
 import ProjectPeople from "./ProjectPeople";
 import Dialog from "../../util/Dialog";
-import { useUpdateSystemMutation } from "../../features/systems/systemsApi";
+import {
+  connectProjectRepository,
+  useDeleteSystemMutation,
+  useGetRepositoryConnectionQuery,
+  useUpdateSystemMutation,
+} from "../../features/systems/systemsApi";
 import { useGetSystemMembersQuery } from "../../features/systems/systemsApi";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
+import { selectAuthUser } from "../../features/auth/authSlice";
 import { useToast } from "../ToastNotifications";
 
 const ICON = { strokeWidth: 1.75 };
@@ -25,12 +30,16 @@ const ICON = { strokeWidth: 1.75 };
 const sectionId = (id) => `system-settings-${id}`;
 
 export default function SystemSettings({ system }) {
-  const repo = repositoryProgress.use(system.id);
+  const navigate = useNavigate();
+  const user = useSelector(selectAuthUser);
+  const repositoryQuery = useGetRepositoryConnectionQuery(system.id);
+  const connection = unwrapApi(repositoryQuery.data);
+  const [connecting, setConnecting] = useState(false);
+  const [repositoryError, setRepositoryError] = useState("");
+  const [generalError, setGeneralError] = useState("");
   const [general, setGeneral] = useState({
     name: system.name,
-    shortName: systemSettings.general.shortName,
-    description: system.summary ?? "",
-    mainGoal: systemSettings.general.mainGoal,
+    description: system.description,
   });
 
   const [active, setActive] = useState(systemSettings.sections[0].id);
@@ -39,7 +48,53 @@ export default function SystemSettings({ system }) {
   const projectPeople = unwrapApi(memberData)?.length ?? 0;
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveError, setArchiveError] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteProject, deleting] = useDeleteSystemMutation();
   const { notify } = useToast();
+  const canDelete = user?.is_workspace_admin || system.raw?.owners?.some((owner) =>
+    owner.user_id === user?.user_id && owner.is_primary && owner.status === "active" &&
+    ["business_owner", "technical_owner"].includes(owner.role_key));
+
+  const confirmDelete = async () => {
+    setDeleteError("");
+    try {
+      await deleteProject(system.id).unwrap();
+      notify({ level: "success", category: "System", title: "Project deleted" });
+      navigate("/systems", { replace: true });
+    } catch (error) {
+      setDeleteError(getErrorMessage(error, "Could not delete this project."));
+    }
+  };
+
+  const saveGeneral = async () => {
+    setGeneralError("");
+    try {
+      await updateSystem({
+        systemId: system.id,
+        display_name: general.name.trim(),
+        description: general.description.trim() || null,
+      }).unwrap();
+      notify({ level: "success", category: "System", title: "Project details saved" });
+    } catch (error) {
+      setGeneralError(getErrorMessage(error, "Could not save project details."));
+    }
+  };
+
+  const connect = async (repository, token) => {
+    setConnecting(true);
+    setRepositoryError("");
+    try {
+      await connectProjectRepository(system.id, repository, token);
+      await repositoryQuery.refetch();
+      return true;
+    } catch (error) {
+      setRepositoryError(getErrorMessage(error, "Could not connect the repository."));
+      return false;
+    } finally {
+      setConnecting(false);
+    }
+  };
 
   const archiveSystem = async () => {
     setArchiveError("");
@@ -117,8 +172,8 @@ export default function SystemSettings({ system }) {
             />
             <Stat
               label="Repository"
-              value={repo.status === "connected" ? "Connected" : "Not connected"}
-              tone={repo.status === "connected" ? "approved" : "warning"}
+              value={connection?.connected ? "Connected" : "Not connected"}
+              tone={connection?.connected ? "approved" : "warning"}
             />
           </dl>
         </header>
@@ -168,6 +223,7 @@ export default function SystemSettings({ system }) {
               >
                 <input
                   id="system-name"
+                  maxLength={160}
                   className="field"
                   value={general.name}
                   onChange={(event) =>
@@ -179,23 +235,10 @@ export default function SystemSettings({ system }) {
                 />
               </Field>
 
-              <Field id="system-short-name" label="Short name">
-                <input
-                  id="system-short-name"
-                  className="field"
-                  value={general.shortName}
-                  onChange={(event) =>
-                    setGeneral((form) => ({
-                      ...form,
-                      shortName: event.target.value,
-                    }))
-                  }
-                />
-              </Field>
-
               <Field id="system-description" label="Description">
                 <textarea
                   id="system-description"
+                  maxLength={4000}
                   className="field min-h-[120px] resize-y"
                   rows={5}
                   value={general.description}
@@ -208,23 +251,12 @@ export default function SystemSettings({ system }) {
                 />
               </Field>
 
-              <Field id="system-main-goal" label="Main goal">
-                <input
-                  id="system-main-goal"
-                  className="field"
-                  placeholder="What does a good outcome look like?"
-                  value={general.mainGoal}
-                  onChange={(event) =>
-                    setGeneral((form) => ({
-                      ...form,
-                      mainGoal: event.target.value,
-                    }))
-                  }
-                />
-              </Field>
+              {generalError && <p role="alert" className="text-danger-700">{generalError}</p>}
+              <button type="button" className="btn btn--primary"
+                disabled={updateState.isLoading || !general.name.trim()} onClick={saveGeneral}>
+                Save changes
+              </button>
             </div>
-
-            <SaveBar label="Save changes" onSave={() => setGeneral(general)} />
           </Card>
 
           <Card
@@ -251,78 +283,18 @@ export default function SystemSettings({ system }) {
             title="Code repository"
             description={systemSettings.repository.blurb}
           >
-            <div className="space-y-4 px-5 py-5">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-ctl border border-line bg-n-25 px-4 py-3">
-                <span
-                  aria-hidden="true"
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-600"
-                >
-                  <ShareIcon className="h-[18px] w-[18px]" {...ICON} />
-                </span>
-
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] leading-5 font-semibold text-ink">
-                    {systemSettings.repository.provider}
-                  </p>
-                  <p className="truncate font-mono text-[12px] leading-4 text-ink-3">
-                    {systemSettings.repository.organisation}/
-                    {systemSettings.repository.area}/
-                    {systemSettings.repository.repository}
-                  </p>
-                </div>
-
-                <span
-                  className="tag shrink-0"
-                  data-tone={repo.status === "connected" ? undefined : "warning"}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${repo.status === "connected" ? "bg-success-600" : "bg-n-400"}`}
-                  />
-                  {repo.status === "connected"
-                    ? systemSettings.repository.connectionNote
-                    : "Not connected"}
-                </span>
-              </div>
-
-              <dl>
-                <Row label="Organisation">
-                  {systemSettings.repository.organisation}
-                </Row>
-                <Row label="Azure area">{systemSettings.repository.area}</Row>
-                <Row label="Repository" mono>
-                  {systemSettings.repository.repository}
-                </Row>
-                <Row label="Main branch" mono>
-                  {systemSettings.repository.mainBranch}
-                </Row>
-                <Row label="Development branch" mono>
-                  {systemSettings.repository.workingBranch}
-                </Row>
-                <Row label="Connected">{repo.connectedAt ?? "Not connected yet"}</Row>
-                <Row label="Baseline">
-                  {repo.baselineVerified
-                    ? repo.scope === "new"
-                      ? `Not applicable · ${repo.naReason}`
-                      : `Verified · ${repo.verifiedAt}`
-                    : repositoryBaseline.overviewStatus.pending}
-                </Row>
-              </dl>
-            </div>
-
-            <div className="flex justify-end border-t border-line bg-n-25 px-5 py-3">
-              {repo.status !== "connected" && (
-                <button
-                  type="button"
-                  className="btn btn--primary mr-2"
-                  onClick={() => connectRepository(system.id)}
-                >
-                  {repositoryBaseline.connectBanner.action}
-                </button>
+            <div className="px-5 py-5">
+              {repositoryQuery.isLoading && <p>Loading repository…</p>}
+              {repositoryQuery.isError && (
+                <button className="btn btn--secondary" onClick={repositoryQuery.refetch}>Retry loading repository</button>
               )}
-              <button type="button" className="btn btn--secondary">
-                Change repository
-              </button>
+              {repositoryError && <p role="alert" className="mb-3 text-danger-700">{repositoryError}</p>}
+              {connection && <Repository
+                connection={connection}
+                disabled={!connection.pat_enabled}
+                authorizing={connecting}
+                onConnect={connect}
+              />}
             </div>
           </Card>
 
@@ -352,6 +324,14 @@ export default function SystemSettings({ system }) {
                 Archiving keeps every version and source, but removes the system
                 from active work in this workspace.
               </p>
+              {canDelete && <div className="mt-5 border-t border-line pt-4">
+                <button type="button" className="btn btn--danger" onClick={() => {
+                  setDeleteError("");
+                  setDeleteOpen(true);
+                }}>
+                  <TrashIcon className="h-4 w-4" aria-hidden="true" /> Delete project
+                </button>
+              </div>}
             </div>
           </Card>
         </div>
@@ -401,6 +381,18 @@ export default function SystemSettings({ system }) {
           </p>
         </Dialog>
       )}
+      {deleteOpen && <Dialog title="Delete project" description={system.name}
+        onClose={() => { if (!deleting.isLoading) setDeleteOpen(false); }}
+        footer={<>
+          <button type="button" className="btn btn--secondary" disabled={deleting.isLoading}
+            onClick={() => setDeleteOpen(false)}>Cancel</button>
+          <button type="button" className="btn btn--danger" disabled={deleting.isLoading} onClick={confirmDelete}>
+            {deleting.isLoading ? "Deleting…" : "Delete project"}
+          </button>
+        </>}>
+        <p className="text-sm leading-6">This removes the project from the workspace for everyone. Its records are retained for audit.</p>
+        {deleteError && <p role="alert" className="mt-3 text-sm text-danger-700">{deleteError}</p>}
+      </Dialog>}
     </div>
   );
 }
@@ -480,55 +472,6 @@ function Field({ id, label, hint, children }) {
 
       <div className="mt-1.5">{children}</div>
       {hint && <p className="hint mt-1.5">{hint}</p>}
-    </div>
-  );
-}
-
-function Row({ label, mono = false, children }) {
-  return (
-    <div className="grid grid-cols-1 gap-x-4 border-b border-line py-2.5 last:border-0 sm:grid-cols-[170px_minmax(0,1fr)]">
-      <dt className="text-[13px] leading-5 text-ink-3">{label}</dt>
-      <dd
-        className={`min-w-0 break-words text-[13px] leading-5 text-ink-2 ${
-          mono ? "font-mono text-[12px]" : ""
-        }`}
-      >
-        {children}
-      </dd>
-    </div>
-  );
-}
-
-function SaveBar({ label, onSave }) {
-  const [saved, setSaved] = useState(false);
-  const timer = useRef(null);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  return (
-    <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line bg-n-25 px-5 py-3">
-      <span
-        aria-live="polite"
-        className={`flex items-center gap-1.5 text-[13px] font-medium text-success-700 transition-opacity duration-150 ${
-          saved ? "opacity-100" : "opacity-0"
-        }`}
-      >
-        <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-        Saved
-      </span>
-
-      <button
-        type="button"
-        className="btn btn--primary"
-        onClick={() => {
-          onSave();
-          setSaved(true);
-          clearTimeout(timer.current);
-          timer.current = setTimeout(() => setSaved(false), 2500);
-        }}
-      >
-        {label}
-      </button>
     </div>
   );
 }

@@ -85,10 +85,12 @@ class AlembicSchemaTests(unittest.TestCase):
             self.assertIn(fragment, sql)
 
     def test_offline_downgrade_drops_only_application_objects(self) -> None:
-        sql = self.run_alembic("downgrade", f"{BASELINE_REVISION}:base", "--sql")
-        drop_tables = re.search(r"DROP TABLE (public\.[^;]+);", sql)
-        self.assertIsNotNone(drop_tables)
-        tables = {name.removeprefix("public.") for name in drop_tables[1].split(", ")}
+        sql = self.run_alembic("downgrade", "head:base", "--sql")
+        tables = {
+            table.strip().removeprefix("public.")
+            for statement in re.findall(r"DROP TABLE ([^;]+);", sql)
+            for table in statement.split(",")
+        }
         self.assertEqual(tables, set(AIAE_TABLE_NAMES))
         self.assertNotIn("CASCADE", sql)
         self.assertNotIn("DROP EXTENSION", sql)

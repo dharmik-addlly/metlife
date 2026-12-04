@@ -41,6 +41,8 @@ class SystemCreateRequest(StrictRequest):
         pattern=r"^[a-z0-9][a-z0-9-]*$",
     )
     market_code: str = Field(min_length=2, max_length=16)
+    display_name: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=4000)
     lifecycle_template_key: str = Field(min_length=1, max_length=60)
     owners: list[SystemOwnerInput] = Field(default_factory=list, max_length=20)
 
@@ -57,6 +59,8 @@ class SystemUpdateRequest(StrictRequest):
     """Validate the API input for system update."""
 
     status: SystemStatus | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=4000)
     current_stage: LifecycleStage | None = None
 
     @model_validator(mode="after")
@@ -72,6 +76,8 @@ class SystemSummaryResponse(BaseModel):
 
     id: UUID
     system_key: str
+    display_name: str | None = None
+    description: str | None = None
     market_code: str
     status: SystemStatus
     current_stage: LifecycleStage

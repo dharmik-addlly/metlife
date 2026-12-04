@@ -57,6 +57,7 @@ class SystemStatus(StrEnum):
     ACTIVE = "active"
     PAUSED = "paused"
     ARCHIVED = "archived"
+    DELETED = "deleted"
 
 
 class LifecycleStage(StrEnum):

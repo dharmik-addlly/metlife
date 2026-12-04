@@ -1,0 +1,321 @@
+import { useEffect, useId, useState } from "react";
+import { BookOpenIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
+import { Link } from "react-router-dom";
+import RequirementEditor from "./RequirementEditor";
+import TestCaseEditor from "./TestCaseEditor";
+import ReviewTableFrame from "./ReviewTableFrame";
+import { requirementPriorities } from "./requirementPriorities";
+import Drawer from "../../../util/Drawer";
+import { titleizeKey } from "../../../features/systems/systemMappers";
+
+const bold = (line) => line.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
+  part.startsWith("**") ? <strong key={index}>{part.slice(2, -2)}</strong> : part,
+);
+
+export function ReviewDocument({ value }) {
+  return (
+    <div className="space-y-2 break-words text-[14px] leading-6 text-ink-2">
+      {value.split("\n").filter((line) => line.trim()).map((line, index) => {
+        if (line.startsWith("# ")) return <h3 key={index} className="text-lg font-semibold text-ink">{line.slice(2)}</h3>;
+        if (line.startsWith("## ")) return <h3 key={index} className="border-b border-line pt-4 pb-2 text-base font-semibold text-ink">{line.slice(3)}</h3>;
+        if (line.startsWith("### ")) return <h4 key={index} className="pt-2 font-semibold text-ink">{line.slice(4)}</h4>;
+        if (line.startsWith("- ")) return <p key={index} className="border-l-2 border-line pl-3">{bold(line.slice(2))}</p>;
+        return <p key={index}>{bold(line)}</p>;
+      })}
+    </div>
+  );
+}
+
+const followUpStatuses = {
+  assumption: { label: "Assumption", tone: "warning" },
+  conflict: { label: "Conflicting evidence", tone: "danger" },
+  missing: { label: "Needs input", tone: "warning" },
+  "open item": { label: "Decision needed", tone: "warning" },
+};
+
+const referencePattern =
+  /\[((?:\\.|[^\\\]\n])+?)\s+\|\s+([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\]/gi;
+
+function readEvidence(value) {
+  const references = new Map();
+  const text = value.replace(referencePattern, (_, rawName, id) => {
+    const name = rawName.replace(/\\([`*_<>()[\]])/g, "$1").trim();
+    references.set(id, { id, name });
+    return "";
+  });
+  return { text, references: [...references.values()] };
+}
+
+function statementFromLine(line) {
+  const { text, references } = readEvidence(line);
+  const body = text.trim().replace(/^-\s+/, "");
+  const statusMatch = body.match(/^\*\*([^*]+):\*\*\s*/);
+  const status = statusMatch?.[1].toLowerCase();
+  const badge = followUpStatuses[status];
+  const evidenceLabel = ["source:", "reviewed understanding:", "formal answer:"].includes(body.toLowerCase());
+  return {
+    text: evidenceLabel && references.length ? "" : badge || status === "supported" ? body.slice(statusMatch[0].length) : body,
+    badge,
+    references,
+  };
+}
+
+function EvidenceList({ evidence, files, onOpenFile, understandingId, understandingPath }) {
+  return (
+    <ul className="mt-2 flex list-none flex-wrap gap-2 p-0">
+      {evidence.map(({ id, name }) => {
+        const file = files.find((item) => item.id === id);
+        const className = "inline-flex min-w-0 items-center gap-1.5 break-words rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-[13px] [overflow-wrap:anywhere]";
+        return (
+          <li key={id} className="min-w-0">
+            {file?.href ? (
+              <Link to={file.href} className={`${className} text-primary-ink hover:bg-blue-25`}>
+                <DocumentTextIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> {file.name}
+              </Link>
+            ) : file ? (
+              <button type="button" onClick={() => onOpenFile(file)} className={`${className} text-primary-ink hover:bg-blue-25`}>
+                <DocumentTextIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> {file.name}
+              </button>
+            ) : id === understandingId && understandingPath ? (
+              <Link to={understandingPath} className={`${className} text-primary-ink hover:bg-blue-25`}>Reviewed understanding</Link>
+            ) : (
+              <span className={className}>{name === "Conversation answer" ? "Clarification answer" : name}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function GroundedReply({ body, files, onOpenFile }) {
+  const { text, references } = readEvidence(body);
+  const answer = references.length
+    ? text.replace(/^\s*\*{0,2}Sources:\*{0,2}\s*$/gim, "").replace(/ +([.,;])/g, "$1").trim()
+    : text;
+  const blocks = [];
+  for (const line of answer.replace(/[ \t]*•[ \t]*/g, "\n- ").split("\n")) {
+    if (!line.trim()) continue;
+    const item = line.trim().match(/^[-*] (.+)/);
+    const previous = blocks.at(-1);
+    if (item && previous?.items) previous.items.push(item[1]);
+    else blocks.push(item ? { items: [item[1]] } : { text: line });
+  }
+  return <>
+    <div className="space-y-2 text-[14px] leading-6 text-ink-2">
+      {blocks.map((block, index) => block.items ? (
+        <ul key={index} className="list-disc space-y-2 pl-4">
+          {block.items.map((item, itemIndex) => <li key={itemIndex}>{bold(item)}</li>)}
+        </ul>
+      ) : <p key={index}>{bold(block.text)}</p>)}
+    </div>
+    {references.length > 0 && <div className="mt-3 border-t border-line pt-2">
+      <p className="hint font-medium">Sources</p>
+      <EvidenceList evidence={references} files={files} onOpenFile={onOpenFile} />
+    </div>}
+  </>;
+}
+
+export function ContextReviewDocument({ value, files, onOpenFile, understandingId, understandingPath }) {
+  const anchor = useId();
+  const sections = value.split(/^##\s+/m).slice(1).map((section, index) => {
+    const [heading, ...lines] = section.split("\n");
+    return {
+      heading: heading.trim(),
+      id: `${anchor}-section-${index + 1}`,
+      statements: lines.filter((line) => line.trim()).map(statementFromLine),
+    };
+  });
+  if (!sections.length) {
+    return <section className="card p-6"><ReviewDocument value={value} /></section>;
+  }
+  const evidenceProps = { files, onOpenFile, understandingId, understandingPath };
+
+  return (
+    <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[200px_minmax(0,1fr)]">
+      <nav aria-label="On this page" className="card p-4 xl:sticky xl:top-48">
+        <p className="eyebrow">On this page</p>
+        <ul className="mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 xl:flex-col xl:gap-1">
+          {sections.map(({ id, heading }) => (
+            <li key={id}>
+              <a href={`#${id}`} className="block rounded-ctl px-2 py-1.5 text-[13px] leading-5 text-ink-2 hover:bg-blue-25 hover:text-primary-ink">
+                {heading === "Source register" ? "Source documents" : heading}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div className="min-w-0 space-y-4">
+        {sections.map(({ id, heading, statements }) => {
+          const evidence = [...new Map(statements.flatMap((item) => item.references).map((item) => [item.id, item])).values()];
+          const rows = statements.filter((item) => item.text);
+          const sourceRegister = heading === "Source register";
+          const sharedEvidence = evidence.length === 1;
+          return (
+            <section key={id} id={id} aria-labelledby={`${id}-title`}
+              className="card scroll-mt-48 px-5 py-4 target:border-blue-300 sm:px-6 sm:py-5">
+              <h3 id={`${id}-title`} className="text-[17px] leading-6 font-semibold text-ink">
+                {sourceRegister ? "Source documents" : heading}
+              </h3>
+              {rows.length > 0 && (
+                <ul className="mt-3 list-none divide-y divide-line p-0">
+                  {rows.map((row, index) => (
+                    <li key={index} className="py-3 first:pt-0 last:pb-0">
+                      {row.badge && <span className="tag mb-1.5" data-tone={row.badge.tone}>{row.badge.label}</span>}
+                      <p className="max-w-[80ch] break-words text-[14px] leading-6 text-ink-2">{bold(row.text)}</p>
+                      {!sharedEvidence && row.references.length > 0 && !sourceRegister && (
+                        <details className="mt-1.5 text-[12px] text-ink-3">
+                          <summary className="cursor-pointer">Sources for this point</summary>
+                          <EvidenceList evidence={row.references} {...evidenceProps} />
+                        </details>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {sourceRegister && <EvidenceList evidence={evidence} {...evidenceProps} />}
+              {!sourceRegister && evidence.length > 0 && (
+                <details className="mt-4 border-t border-line pt-3 text-[13px] text-ink-2">
+                  <summary className="cursor-pointer font-medium">
+                    <BookOpenIcon className="mr-1 inline h-4 w-4 text-ink-3" aria-hidden="true" />
+                    {evidence.length} {evidence.length === 1 ? "source" : "sources"}
+                  </summary>
+                  <EvidenceList evidence={evidence} {...evidenceProps} />
+                </details>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const parseField = (body, field) =>
+  body.split("\n").find((line) => line.startsWith(`- **${field}:** `))?.slice(field.length + 8);
+
+const readScenario = (match) => ({
+  scenario_id: match[1],
+  title: match[2],
+  given: parseField(match[3], "Given"),
+  when: parseField(match[3], "When"),
+  then: parseField(match[3], "Then"),
+});
+
+function reviewSections(value) {
+  return value.split(/^## /m).slice(1).map((section) => {
+    const lineEnd = section.indexOf("\n") < 0 ? section.length : section.indexOf("\n");
+    const heading = section.slice(0, lineEnd);
+    const [id, ...name] = heading.split(" · ");
+    return { id, name: name.join(" · "), heading, body: section.slice(lineEnd + 1) };
+  });
+}
+
+export function ReviewTable({ value, cases = false, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId }) {
+  const detailId = linkedRequirementId || linkedId;
+  const [selection, setSelection] = useState(() => detailId ? { id: detailId, editing: false } : null);
+  useEffect(() => {
+    if (!detailId) return;
+    const timer = setTimeout(() => setSelection({ id: detailId, editing: false }), 0);
+    return () => clearTimeout(timer);
+  }, [detailId]);
+  const sections = reviewSections(value);
+  const rows = sections.filter((section) => (cases ? /^TC-\d+$/.test(section.id) : /^REQ-\d+$/.test(section.id)));
+  const appendices = sections.filter((section) => !rows.includes(section));
+  const selected = rows.find((row) => row.id === selection?.id);
+  const editingRow = selection?.editing && draftValue
+    ? reviewSections(draftValue).find((row) => row.id === selection.id) ?? selected : selected;
+  const besideConversation = Boolean(selected && selected.id === linkedRequirementId);
+  const draftChange = (id) => draftChanges.find((change) => change.requirement_id === id);
+  const select = (row, editing = false) => setSelection({ id: row.id, editing, changeId: draftChange(row.id)?.change_id ?? null });
+  const editable = (row) => onEdit && (cases ||
+    (parseField(row.body, "Description") && requirementPriorities[parseField(row.body, "Priority")]));
+  const editorOpen = selection?.editing || selection?.deleting;
+  const caseActionHint = caseActionsDisabled ? "Wait for the active project run to finish." : undefined;
+  const finishEdit = async (row, patch) => {
+    if (selection.deleting) await onDelete(row);
+    else await onEdit(row, cases ? patch : { ...patch, draft_change_id: selection.changeId });
+    setSelection(null);
+  };
+  const editorRow = (row) => ({
+    ...row,
+    priority: parseField(row.body, "Priority"),
+    description: row.body.match(/^- \*\*Description:\*\* ([\s\S]*?)(?=^- \*\*Evidence:\*\*)/m)?.[1].trim() ??
+      parseField(row.body, "Description"),
+    scenarios: [...row.body.matchAll(/^### (REQ-\d+-SC-\d+) · [^\n]*? · ([^\n]+)\n([\s\S]*?)(?=^### |(?![\s\S]))/gm)]
+      .map(readScenario).filter(({ given, when, then }) => given && when && then),
+  });
+  if (!rows.length) return <section className="card p-6"><ReviewDocument value={value} /></section>;
+  return (
+    <>
+      <header>
+        <h3 className="text-base font-semibold text-ink">{rows.length} {cases ? "test cases" : "requirements"}</h3>
+        <p className="hint mt-1">{cases
+          ? "Review the steps and expected result for each test case."
+          : "Review each requirement’s description, business rules and acceptance criteria."}</p>
+      </header>
+      <ReviewTableFrame columns={cases
+        ? ["Test case", "Type", "Requirements", "Actions"]
+        : ["Requirement", "Type", "Priority", "Acceptance criteria", "Actions"]}>
+            {rows.map((row) => {
+              const type = parseField(row.body, cases ? "Category" : "Type");
+              const priority = parseField(row.body, "Priority");
+              const badge = requirementPriorities[priority];
+              const count = (row.body.match(/^### REQ-\d+-SC-\d+/gm) ?? []).length;
+              return (
+                <tr key={row.id} className="border-b border-line last:border-0">
+                  <th scope="row" className="text-left">
+                    <span className="tag font-mono">{row.id}</span>
+                    {showChanges && draftChange(row.id) && <span className="tag ml-2" data-tone="info">Changed</span>}
+                    <p className="mt-1 text-[13px] font-semibold text-ink">{row.name}</p>
+                  </th>
+                  <td>{type ? titleizeKey(type) : "—"}</td>
+                  {!cases && <td>{priority ? <span className="tag" data-tone={badge?.tone}>{badge?.label ?? titleizeKey(priority)}</span> : "—"}</td>}
+                  <td>{cases ? parseField(row.body, "Requirements") ?? "—" : `${count} ${count === 1 ? "check" : "checks"}`}</td>
+                  <td><div className="flex flex-wrap gap-2">
+                    <button type="button" className="btn btn--secondary btn--sm" onClick={() => select(row)}>View details<span className="sr-only"> for {row.id}</span></button>
+                    {editable(row) && <button type="button" className="btn btn--sm" onClick={() => select(row, true)}
+                      disabled={caseActionsDisabled} title={caseActionHint}>
+                      <PencilSquareIcon className="h-4 w-4" aria-hidden="true" /> Edit<span className="sr-only"> {row.id}</span>
+                    </button>}
+                  </div></td>
+                </tr>
+              );
+            })}
+      </ReviewTableFrame>
+      {appendices.map((section) => (
+        <details key={section.heading} className="card p-4">
+          <summary className="cursor-pointer font-semibold">{section.heading}</summary>
+          <div className="mt-2"><ReviewDocument value={section.body} /></div>
+        </details>
+      ))}
+      {selected && (
+        <Drawer title={selection.deleting ? "Delete test case" : selection.editing
+          ? cases ? "Edit test case" : "Edit requirement"
+          : cases ? "Test case details" : "Requirement details"}
+          description={selected.id} onClose={() => setSelection(null)}
+          besidePanel={besideConversation}
+          footer={!besideConversation && !editorOpen && (editable(selected) || onRequestChanges || onDelete) ? <>
+            {onDelete && <button type="button" className="btn btn--secondary mr-auto text-danger-700"
+              disabled={caseActionsDisabled} title={caseActionHint}
+              onClick={() => setSelection({ id: selected.id, deleting: true })}>Delete</button>}
+            {onRequestChanges && <button type="button" className="btn btn--secondary"
+              onClick={() => onRequestChanges(selected)}>Request changes</button>}
+            {editable(selected) && <button type="button" className="btn btn--primary" onClick={() => select(selected, true)}
+              disabled={caseActionsDisabled} title={caseActionHint}>{cases ? "Edit test case" : "Edit requirement"}</button>}
+          </> : undefined}>
+          {editorOpen && cases ? <TestCaseEditor row={selected} deleting={selection.deleting}
+            onSave={finishEdit} onCancel={() => select(selected)} />
+            : selection.editing && editable(selected) ? <RequirementEditor row={editorRow(editingRow)}
+            onSave={finishEdit}
+            onCancel={() => select(selected)} />
+            : <>
+              <h3 className="mb-4 text-lg font-semibold">{selected.name}</h3>
+              <ReviewDocument value={selected.body} />
+            </>}
+        </Drawer>
+      )}
+    </>
+  );
+}

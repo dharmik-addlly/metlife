@@ -16,6 +16,7 @@ export const baseApi = createApi({
     "SourceCategory",
     "Artifact",
     "AgentRun",
+    "Lifecycle",
     "Conversation",
     "Context",
     "Requirements",

@@ -16,6 +16,7 @@ from utils.v1.errors import AuthenticationError
 
 PUBLIC_OPERATIONS = {
     ("/api/v1/auth/login", "POST"),
+    ("/api/v1/auth/refresh", "POST"),
     ("/api/v1/auth/logout", "POST"),
     ("/api/v1/integrations/github/setup", "GET"),
     ("/api/v1/integrations/github/callback", "GET"),

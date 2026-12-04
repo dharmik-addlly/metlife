@@ -11,7 +11,7 @@ from utils.v1.enum import LifecycleStage
 
 
 class PrototypeLifecycleTests(PrototypeLifecycleCase):
-    async def test_generate_reload_two_role_approval_advances_to_build(self):
+    async def test_generate_reload_one_approval_advances_to_synthetic_data(self):
         response, artifact_id = await self.start_prototype()
         self.assertIn(
             "waiting_for_prototype_approval",
@@ -36,18 +36,17 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         self.assertIn(
             "frame-ancestors 'none'", preview.headers["content-security-policy"]
         )
-        for _ in range(2):
-            decision = await self._stream(
-                {
-                    "action": "decide_prototype",
-                    "artifact_id": artifact_id,
-                    "decision": "approve",
-                }
-            )
-            self.assertEqual(decision.status_code, 200, decision.text)
-            self.assertNotIn(
-                "workflow_failed", [name for name, _ in parse_sse(decision.text)]
-            )
+        decision = await self._stream(
+            {
+                "action": "decide_prototype",
+                "artifact_id": artifact_id,
+                "decision": "approve",
+            }
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        self.assertNotIn(
+            "workflow_failed", [name for name, _ in parse_sse(decision.text)]
+        )
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.SYNTHETIC_DATA)
         self.assertIn(

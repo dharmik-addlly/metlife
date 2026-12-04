@@ -7,6 +7,7 @@ before their required capabilities exist in the task's dependency scope.
 import json
 import re
 from dataclasses import replace
+from graphlib import CycleError, TopologicalSorter
 from uuid import NAMESPACE_URL, uuid5
 
 from config.v1.metiq_config import gemini_config
@@ -26,6 +27,11 @@ from core.v1.services.planning.schemas import (
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.validation import invalid
 from core.v1.storage.artifact_storage import ArtifactStorage
+
+TEST_PLACEMENT_FEEDBACK = (
+    "Move each integration case to the task that completes its required capabilities "
+    "or repair the dependency graph. Preserve its business assertions."
+)
 
 
 def case_sections(text: str) -> dict[str, str]:
@@ -61,9 +67,75 @@ def validate_prerequisites(value: TestPrerequisites, plan: TaskPlan, text: str) 
             )
 
 
+def _task_scopes(plan: TaskPlan) -> dict[str, set[str]]:
+    """List tasks in dependency order and include their transitive prerequisites."""
+    dependencies = {task.task_id: task.depends_on for task in plan.tasks}
+    for task_ids in dependencies.values():
+        if missing := set(task_ids) - dependencies.keys():
+            invalid("Unknown prerequisite task: " + min(missing))
+    try:
+        order = tuple(TopologicalSorter(dependencies).static_order())
+    except CycleError:
+        invalid("Implementation task dependencies must not contain cycles.")
+    scopes = {}
+    for task_id in order:
+        scopes[task_id] = {task_id}.union(
+            *(scopes[parent] for parent in dependencies[task_id])
+        )
+    return scopes
+
+
+def repair_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> bool:
+    """Move early or unassigned tests without changing task scope or dependencies."""
+    scopes = _task_scopes(plan)
+    prerequisites = {case.test_id: set(case.required_task_ids) for case in cases}
+    assignments = {
+        task.task_id: [
+            test_id
+            for test_id in task.test_ids
+            if test_id not in prerequisites
+            or prerequisites[test_id] <= scopes[task.task_id]
+        ]
+        for task in plan.tasks
+    }
+    assigned = {test_id for test_ids in assignments.values() for test_id in test_ids}
+    for test_id in sorted(prerequisites.keys() - assigned):
+        destination = next(
+            (
+                task_id
+                for task_id, scope in scopes.items()
+                if prerequisites[test_id] <= scope
+            ),
+            None,
+        )
+        if destination is None:
+            return False
+        assignments[destination].append(test_id)
+    for task_id, task_tests in assignments.items():
+        if task_tests:
+            continue
+        eligible = sorted(
+            test_id
+            for test_id, required in prerequisites.items()
+            if task_id in required and required <= scopes[task_id]
+        )
+        if not eligible:
+            invalid(
+                f"{task_id} has no original acceptance case that exercises its work "
+                "after all prerequisites complete. Adjust the task breakdown so each "
+                "delivery task has an executable acceptance case."
+            )
+        task_tests.append(eligible[0])
+    changed = any(task.test_ids != assignments[task.task_id] for task in plan.tasks)
+    if changed:
+        for task in plan.tasks:
+            task.test_ids = assignments[task.task_id]
+    return changed
+
+
 def validate_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> None:
     """Require each assigned test's prerequisites in that task's transitive scope."""
-    tasks = {t.task_id: t for t in plan.tasks}
+    scopes = _task_scopes(plan)
     prerequisites = {c.test_id: set(c.required_task_ids) for c in cases}
     issues = []
     unassigned = prerequisites.keys() - {
@@ -74,15 +146,7 @@ def validate_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> No
             "Original tests have no implementing task: " + ", ".join(sorted(unassigned))
         )
     for task in plan.tasks:
-        available, pending = set(), [task.task_id]
-        while pending:
-            key = pending.pop()
-            if key in available:
-                continue
-            if key not in tasks:
-                invalid("Unknown prerequisite task: " + key)
-            available.add(key)
-            pending.extend(tasks[key].depends_on)
+        available = scopes[task.task_id]
         for test_id in task.test_ids:
             if test_id not in prerequisites:
                 issues.append(
@@ -97,12 +161,7 @@ def validate_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> No
                     + ", ".join(sorted(missing))
                 )
     if issues:
-        invalid(
-            "\n".join(issues)
-            + "\nMove each integration case to the task that completes "
-            "its required capabilities or repair the dependency graph. "
-            "Preserve its business assertions."
-        )
+        invalid("\n".join(issues) + "\n" + TEST_PLACEMENT_FEEDBACK)
 
 
 async def audit_test_dependencies(
