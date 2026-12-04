@@ -6,14 +6,16 @@
  *
  * Usage:
  *   node dev/smoke.js [--port 9300] [--width 1440] [--height 900] [--shots dev/shots] [--wait 1200]
- *                     [--fresh] [--eval "js expr"] [--walk-tour --walk-log PATH] <page-or-url> [<page-or-url> ...]
+ *                     [--full-page] [--hover selector] [--fresh] [--eval "js expr"]
+ *                     [--walk-tour --walk-log PATH] <page-or-url> [<page-or-url> ...]
  *   Pages are relative to the prototype root, e.g. "index.html" or "context.html?sys=jp-newsletter&view=questions".
  *   --fresh   clears localStorage before the first page (i.e. first-run state)
  *   --eval    extra expression evaluated on every page; its JSON result is printed
+ *   --hover   move the mouse over a matching element before taking a screenshot
  *   --walk-tour follows actual Next/Finish buttons from one initial URL (max 200 steps)
  *   --walk-log writes each completed walk step as JSONL; stdout remains the final JSON array
  * Exit code 1 if any page has errors.
- * Use a distinct --port per parallel run (each run gets its own Chrome profile).
+ * Use --port 0 to let Chrome choose a free port (each run gets its own profile).
  */
 'use strict';
 const { spawn } = require('child_process');
@@ -31,6 +33,8 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--width') opt.width = Number(args[++i]);
   else if (a === '--height') opt.height = Number(args[++i]);
   else if (a === '--shots') opt.shots = args[++i];
+  else if (a === '--full-page') opt.fullPage = true;
+  else if (a === '--hover') opt.hover = args[++i];
   else if (a === '--wait') opt.wait = Number(args[++i]);
   else if (a === '--fresh') opt.fresh = true;
   else if (a === '--eval') opt.evalExpr = args[++i];
@@ -62,9 +66,10 @@ function toUrl(p) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function getWsUrl(port) {
+async function getWsUrl(port, profile) {
   for (let i = 0; i < 60; i++) {
     try {
+      if (port === 0) port = Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
       const list = await res.json();
       const pageT = list.find(t => t.type === 'page');
@@ -95,7 +100,7 @@ async function getWsUrl(port) {
   const report = [];
   let failed = false;
   try {
-    ws = new WebSocket(await getWsUrl(opt.port));
+    ws = new WebSocket(await getWsUrl(opt.port, profile));
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
     ws.onmessage = ev => {
       const msg = JSON.parse(ev.data);
@@ -168,14 +173,29 @@ async function getWsUrl(port) {
       entry.h1 = await evalJson('(document.querySelector("h1")||{}).textContent||""');
       entry.overflowX = await evalJson('document.documentElement.scrollWidth > window.innerWidth + 1');
       entry.selftest = await evalJson('window.AIAE && typeof AIAE.selftest==="function" ? AIAE.selftest() : null');
+      const hover = opt.shots && opt.hover && await evalJson(`(() => {
+        const rect = document.querySelector(${JSON.stringify(opt.hover)})?.getBoundingClientRect();
+        return rect?.width && rect.height ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
+      })()`);
+      if (hover) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hover });
+        await sleep(200);
+      }
       if (opt.evalExpr) entry.eval = await evalJson(opt.evalExpr);
       if (opt.shots) {
-        const shot = await send('Page.captureScreenshot', { format: 'png' });
+        const capture = { format: 'png' };
+        if (opt.fullPage) {
+          const { cssContentSize } = await send('Page.getLayoutMetrics');
+          capture.captureBeyondViewport = true;
+          capture.clip = { x: 0, y: 0, width: opt.width, height: Math.ceil(cssContentSize.height), scale: 1 };
+        }
+        const shot = await send('Page.captureScreenshot', capture);
         const name = (opt.walkTour ? String(i + 1).padStart(3, '0') + '_' + entry.walk.id + '_' + entry.page : pages[i]).replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '').slice(0, 90) + `_${opt.width}.png`;
         const out = path.resolve(ROOT, opt.shots, name);
         fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
         entry.screenshot = path.relative(ROOT, out);
       }
+      if (hover) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
       const st = entry.selftest || {};
       const stProblems = ['errors', 'deadControls', 'badLinks', 'missingTourTarget', 'externalRequests']
         .filter(k => Array.isArray(st[k]) && st[k].length);

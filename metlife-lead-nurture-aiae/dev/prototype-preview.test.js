@@ -57,7 +57,7 @@ test('handover previews stay independent of the workspace tour', () => {
   }
 });
 
-test('both launches return to the prototype change request and the lead form accepts an enquiry', () => {
+test('admin dashboard image opens the prototype and feedback returns to the originating project', () => {
   const expression = `(async () => {
     const waitFor = async check => {
       for (let i=0;i<120;i++) {
@@ -67,40 +67,28 @@ test('both launches return to the prototype change request and the lead form acc
       }
       throw Error('Timed out waiting for '+check);
     };
-    const results=[];
-    for (const link of document.querySelectorAll('.prototype-launch-actions a[target="_blank"]')) {
-      const frame=document.createElement('iframe');
-      frame.src=link.href;
-      document.body.append(frame);
-      const preview=frame.contentWindow;
-      try {
-        await waitFor(()=>preview.document.querySelector('.jp-prototype-review a'));
-        function click(selector) {
-          const control=preview.document.querySelector(selector);
-          if (!control) throw Error('Missing '+selector+' at '+preview.location.href+' '+preview.document.body.innerText.slice(0,300));
-          control.click();
-        }
-        const form=preview.document.querySelector('form[data-kind="capture"]');
-        if(form){
-          Object.entries({name:'Sample Lead',email:'sample@example.test',phone:'0300000000',needs:'Test enquiry'}).forEach(([key,value])=>form.elements[key].value=value);
-          form.requestSubmit();
-          await waitFor(()=>preview.document.querySelector('h1')?.textContent==='Enquiry submitted');
-        } else {
-          click('[data-screen="signup"]');
-          await waitFor(()=>preview.document.querySelector('form[data-kind="signup"]'));
-        }
-        click('.jp-prototype-review a');
-        const item=await waitFor(()=>preview.document.querySelector('#s-ask .s-ask__document strong'));
-        results.push({form:!!form,project:preview.AIAE.ctx().sys.id,item:item.textContent,composer:!!preview.document.querySelector('#s-ask-input'),requestMode:preview.AIAE.shell.isRequestChanges()});
-      } finally {frame.remove();}
-    }
-    return results;
+    const links=document.querySelectorAll('a.prototype-launch[target="_blank"]');
+    if (links.length!==1) throw Error('Expected one launch image');
+    const link=links[0];
+    await waitFor(()=>link.querySelector('img')?.naturalWidth>0);
+    const frame=document.createElement('iframe');
+    frame.src=link.href;
+    document.body.append(frame);
+    const preview=frame.contentWindow;
+    try {
+      await waitFor(()=>preview.document.querySelector('.jp-prototype-review a'));
+      preview.document.querySelector('[data-screen="signup"]').click();
+      await waitFor(()=>preview.document.querySelector('form[data-kind="signup"]'));
+      preview.document.querySelector('.jp-prototype-review a').click();
+      const item=await waitFor(()=>preview.document.querySelector('#s-ask .s-ask__document strong'));
+      return {label:link.textContent.trim(),project:preview.AIAE.ctx().sys.id,item:item.textContent,requestMode:preview.AIAE.shell.isRequestChanges()};
+    } finally {frame.remove();}
   })()`;
   const run=spawnSync(process.execPath,['dev/smoke.js','--port','14846','--fresh','--wait','800','--eval',expression,
     'interactive-prototype.html?sys=in-lead-nurturing&view=prototype&at=design.done&preview=1&freeze=1&coach=0'],
     {cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:45000});
   assert.equal(run.status,0,run.stdout+run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout)[0].eval,[false,true].map(form=>({form,project:'in-lead-nurturing',item:'Interactive Prototype',composer:true,requestMode:true})));
+  assert.deepEqual(JSON.parse(run.stdout)[0].eval,{label:'Launch Admin Lead Management Prototype',project:'in-lead-nurturing',item:'Interactive Prototype',requestMode:true});
 });
 
 test('a completed prototype opens every screen for a newly created system', () => {

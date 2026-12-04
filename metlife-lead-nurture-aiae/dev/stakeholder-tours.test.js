@@ -87,13 +87,13 @@ test('old long-tour links resume in the shortened itinerary with a canonical URL
 
 test('project reviews use the same template in both markets',()=>{
  const rows=browser(['JP','IN'].map(market=>url('T40I','full',market)),`
- const links=[...document.querySelectorAll('.prototype-launch-actions a[target="_blank"]')].map(a=>new URL(a.href));
+ const links=[...document.querySelectorAll('.prototype-launch[target="_blank"]')].map(a=>new URL(a.href));
  return {project:new URLSearchParams(links[0].searchParams.get('aiaeReview')).get('sys'),standalone:links.every(url=>url.pathname.endsWith('/metlife-lead-management-prototype/index.html')),
  surfaces:links.map(url=>url.searchParams.get('surface')),
  decisions:[...document.querySelectorAll('.wf-decision button[data-action^="wf-"]')].map(button=>button.dataset.action),
  refresh:!!document.querySelector('[data-action="wf-prototype-prepare"]')};
  `,{port:9850});
  assert.deepEqual(rows.map(row=>row.project),['jp-newsletter','in-lead-nurturing']);
- for(const row of rows){assert.equal(row.standalone,true);assert.deepEqual(row.surfaces,[null,'lead-gen']);assert.deepEqual(row.decisions,['wf-prototype-approve']);assert.equal(row.refresh,false);}
+ for(const row of rows){assert.equal(row.standalone,true);assert.deepEqual(row.surfaces,[null]);assert.deepEqual(row.decisions,['wf-prototype-approve']);assert.equal(row.refresh,false);}
  assert.ok(!catalog.some(step=>step.openAction==='wf-prototype-change'));
 });

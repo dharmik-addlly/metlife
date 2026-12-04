@@ -1,0 +1,342 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIAE Delivery and Business UAT Update · 4 December 2026</title><style>
+        * {
+            box-sizing: border-box
+        }
+
+        body {
+            margin: 0;
+            background: #e9eef3;
+            color: #173b53;
+            font: 13px/1.4 "Segoe UI", Arial, sans-serif
+        }
+
+        section {
+            width: 1120px;
+            margin: 22px auto;
+            padding: 30px 36px;
+            background: white;
+            break-after: page
+        }
+
+        h1 {
+            font-size: 26px;
+            margin: 4px 0 12px
+        }
+
+        h2 {
+            font-size: 15px;
+            margin: 16px 0 6px
+        }
+
+        .kicker {
+            color: #287ca8;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 1.5px
+        }
+
+        .metrics {
+            display: flex;
+            gap: 40px;
+            margin: 10px 0 14px
+        }
+
+        .metrics div {
+            flex: 1;
+            border-left: 3px solid #287ca8;
+            padding-left: 12px
+        }
+
+        .metrics small {
+            display: block
+        }
+
+        .metrics b {
+            display: block;
+            font-size: 16px;
+            margin-top: 2px
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            font-size: 10px;
+            margin: 12px 0
+        }
+
+        .legend span {
+            display: flex;
+            gap: 5px;
+            align-items: center
+        }
+
+        .legend i {
+            width: 13px;
+            height: 9px
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+            font-size: 10.5px;
+            line-height: 1.35
+        }
+
+        th {
+            background: #123e5b;
+            color: white;
+            text-align: left;
+            padding: 7px
+        }
+
+        td {
+            vertical-align: top;
+            padding: 7px;
+            border-bottom: 1px solid #d7e1e9;
+            overflow-wrap: break-word
+        }
+
+        .gantt td {
+            vertical-align: middle;
+            padding-top: 5px;
+            padding-bottom: 5px
+        }
+
+        .gantt td:first-child {
+            font-weight: 600
+        }
+
+        .gantt .week {
+            padding: 5px 2px;
+            border-left: 1px solid #e4eaf0
+        }
+
+        .bar {
+            display: block;
+            min-height: 13px;
+            text-align: center
+        }
+
+        .current {
+            background: #eaf4fb
+        }
+
+        small {
+            font-size: 10px;
+            color: #4c6578
+        }
+
+        .summary {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-top: 14px;
+            font-size: 11px
+        }
+
+        .summary b {
+            color: #18684d
+        }
+
+        .summary div:last-child b {
+            color: #236c96
+        }
+
+        .summary p {
+            margin: 4px 0
+        }
+
+        .note {
+            font-size: 10px;
+            color: #4c6578;
+            margin: 11px 0
+        }
+
+        .subtitle {
+            font-size: 12px;
+            color: #4c6578;
+            margin: 0 0 15px
+        }
+
+        .progress td {
+            padding: 4px 5px
+        }
+
+        .progress {
+            font-size: 10px;
+            line-height: 1.3
+        }
+
+        a {
+            color: #216b94;
+            text-decoration: underline
+        }
+
+        .technical td {
+            padding: 4px 7px
+        }
+
+        li {
+            font-size: 11px;
+            margin: 5px 0
+        }
+
+        ul {
+            padding-left: 17px
+        }
+
+        footer {
+            border-top: 1px solid #d7e1e9;
+            margin-top: 15px;
+            padding-top: 7px;
+            font-size: 9px;
+            color: #4c6578;
+            display: flex;
+            justify-content: space-between
+        }
+
+        @page {
+            size: A4 landscape;
+            margin: 5mm
+        }
+
+        @media print {
+            body {
+                background: white;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact
+            }
+
+            section {
+                width: auto;
+                margin: 0;
+                padding: 2mm;
+                break-after: page
+            }
+
+            section:last-child {
+                break-after: auto
+            }
+
+            tr {
+                break-inside: avoid
+            }
+
+            h1 {
+                margin-bottom: 9px
+            }
+
+            h2 {
+                margin-top: 12px
+            }
+
+            .metrics {
+                margin: 8px 0 10px
+            }
+
+            .legend {
+                margin: 8px 0
+            }
+
+            td {
+                padding-top: 5px;
+                padding-bottom: 5px
+            }
+
+            .gantt td,
+            .gantt .week,
+            .progress td {
+                padding-top: 3px;
+                padding-bottom: 3px
+            }
+
+            .progress td {
+                padding-top: 2px;
+                padding-bottom: 2px
+            }
+
+            .summary {
+                margin-top: 10px
+            }
+
+            .summary p {
+                margin: 3px 0
+            }
+
+            .note {
+                margin: 8px 0
+            }
+
+            footer {
+                margin-top: 9px;
+                padding-top: 6px
+            }
+        }
+
+        @media screen and (max-width:1120px) {
+            section {
+                width: 100%;
+                padding: 20px;
+                overflow: auto
+            }
+
+            table {
+                min-width: 850px
+            }
+        }
+    
+.progress{font-size:11px;line-height:1.4}.progress td{padding:5px 6px}.progress th{padding:7px 6px}@media print{.progress td{padding:5px 6px}}
+.uat-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:16px 0}.uat-summary div{padding:12px;background:#eaf4fb}.uat-summary b{display:block;font-size:17px}.uat-summary small{display:block}.deps{font-size:10px}.deps td{padding:4px 5px}</style></head><body><section><div class="kicker">AIAE · CLIENT DEVELOPMENT UPDATE</div><h1>Delivery timeline</h1><div class="metrics"><div><small>Development started</small><b>16 November 2026</b></div><div><small>Status as of</small><b>4 December 2026 · Week 3</b></div><div><small>Development handover</small><b>1 January 2027</b></div></div>
+<div class="legend"><span><i style="background:#248364"></i>Signed off / completed</span><span><i style="background:#287CA8"></i>In progress</span><span><i style="background:#C78517"></i>Pending</span><span><i style="background:#8799AC"></i>Planned</span><span>Shaded column: current week</span></div>
+<table class="gantt"><tr><th style="width:28%">Workstream</th><th style="width:12%">Status</th><th style="width:19%">Window / due date</th><th>16 Nov</th><th>23 Nov</th><th>30 Nov</th><th>07 Dec</th><th>14 Dec</th><th>21 Dec</th><th>28 Dec</th><th>04 Jan</th></tr><tr><td>BRD review + scope</td><td>Signed off</td><td>16 Nov – 20 Nov 2026</td><td class="week "><span class="bar" style="background:#248364">&nbsp;</span></td><td class="week "></td><td class="week current"></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>PRD review + sign-off</td><td>Signed off</td><td>16 Nov – 20 Nov 2026</td><td class="week "><span class="bar" style="background:#248364">&nbsp;</span></td><td class="week "></td><td class="week current"></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>AIAE platform prototype</td><td>Completed</td><td>16 Nov – 20 Nov 2026</td><td class="week "><span class="bar" style="background:#248364">&nbsp;</span></td><td class="week "></td><td class="week current"></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>Market discovery questionnaire preparation</td><td>Completed</td><td>24 Nov 2026</td><td class="week "></td><td class="week "><span class="bar" style="background:#248364">◆</span></td><td class="week current"></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>Technical dependency list creation</td><td>Completed</td><td>02 Dec 2026</td><td class="week "></td><td class="week "></td><td class="week current"><span class="bar" style="background:#248364">◆</span></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>MetLife services + access</td><td>Pending</td><td>16 Nov – 04 Dec 2026</td><td class="week "><span class="bar" style="background:#C78517">&nbsp;</span></td><td class="week "><span class="bar" style="background:#C78517">&nbsp;</span></td><td class="week current"><span class="bar" style="background:#C78517">&nbsp;</span></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>AIAE platform foundation</td><td>In progress</td><td>23 Nov – 04 Dec 2026</td><td class="week "></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week current"><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>Requirements-to-code workflow</td><td>In progress</td><td>30 Nov – 11 Dec 2026</td><td class="week "></td><td class="week "></td><td class="week current"><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>Generated POC build</td><td>In progress</td><td>07 Dec – 25 Dec 2026</td><td class="week "></td><td class="week "></td><td class="week current"></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "></td><td class="week "></td></tr><tr><td>Guardrails + evaluators</td><td>In progress</td><td>07 Dec – 25 Dec 2026</td><td class="week "></td><td class="week "></td><td class="week current"></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "></td><td class="week "></td></tr><tr><td>Configured reviews + returned results</td><td>In progress</td><td>30 Nov – 25 Dec 2026</td><td class="week "></td><td class="week "></td><td class="week current"><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "></td><td class="week "></td></tr><tr><td>UAT checklist + test cases</td><td>Planned</td><td>07 Dec – 15 Dec 2026</td><td class="week "></td><td class="week "></td><td class="week current"></td><td class="week "><span class="bar" style="background:#8799AC">&nbsp;</span></td><td class="week "><span class="bar" style="background:#8799AC">&nbsp;</span></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>Development checks + Japan-reference validation</td><td>In progress</td><td>14 Dec – 25 Dec 2026</td><td class="week "></td><td class="week "></td><td class="week current"></td><td class="week "></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "></td><td class="week "></td></tr><tr><td>Controlled change + corrections</td><td>In progress</td><td>21 Dec – 01 Jan 2027</td><td class="week "></td><td class="week "></td><td class="week current"></td><td class="week "></td><td class="week "></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "></td></tr><tr><td>Regression + KT + handover pack</td><td>In progress</td><td>21 Dec – 01 Jan 2027</td><td class="week "></td><td class="week "></td><td class="week current"></td><td class="week "></td><td class="week "></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "><span class="bar" style="background:#287CA8">&nbsp;</span></td><td class="week "></td></tr><tr><td>AIAE handover</td><td>Planned</td><td>01 Jan 2027</td><td class="week "></td><td class="week "></td><td class="week current"></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "><span class="bar" style="background:#8799AC">◆</span></td><td class="week "></td></tr><tr><td>Second-market test preparation</td><td>Planned</td><td>04 Jan – 08 Jan 2027</td><td class="week "></td><td class="week "></td><td class="week current"></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "><span class="bar" style="background:#8799AC">&nbsp;</span></td></tr></table>
+<div class="summary"><div><b>Latest development progress</b><p>Context and Requirements integrated; conversation changes implemented. Frontend/backend work continues, with Data Design integration and agent lifecycle smoke testing underway.</p></div><div><b>Business UAT after handover</b><p>Japan feedback due 8 January; second-market feedback due 15 January. Proposed fixes: 18–22 January; retesting: 25–26 January.</p></div></div><p class="note">Bars show planned windows, not percentage completion; pending dependencies may affect dates. Second market — to confirm. The two-market UAT schedule is proposed for confirmation.</p><footer>AIAE delivery update · 4 December 2026<span>1 / 6</span></footer></section>
+<section><div class="kicker">BUSINESS UAT · JAPAN + ONE OTHER MARKET</div><h1>Business UAT and market feedback</h1><p class="subtitle">Both markets test the AIAE system after the 1 January development handover. Second market — to confirm.</p><div class="uat-summary"><div><small>Japan UAT + feedback due</small><b>8 January 2027</b></div><div><small>Second-market UAT + feedback due</small><b>15 January 2027</b></div><div><small>Bug fixes / retesting</small><b>18–22 / 25–26 January</b></div></div>
+<table class="gantt"><tr><th style="width:28%">Workstream</th><th style="width:12%">Status</th><th style="width:19%">Window / due date</th><th>04 Jan</th><th>11 Jan</th><th>18 Jan</th><th>25 Jan</th></tr><tr><td>Japan business UAT</td><td>Planned</td><td>04 Jan – 08 Jan 2027</td><td class="week "><span class="bar" style="background:#8799AC">&nbsp;</span></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>Japan UAT feedback due</td><td>Planned</td><td>08 Jan 2027</td><td class="week "><span class="bar" style="background:#8799AC">◆</span></td><td class="week "></td><td class="week "></td><td class="week "></td></tr><tr><td>Second-market business UAT</td><td>Planned</td><td>11 Jan – 15 Jan 2027</td><td class="week "></td><td class="week "><span class="bar" style="background:#8799AC">&nbsp;</span></td><td class="week "></td><td class="week "></td></tr><tr><td>Second-market feedback / UAT due</td><td>Planned</td><td>15 Jan 2027</td><td class="week "></td><td class="week "><span class="bar" style="background:#8799AC">◆</span></td><td class="week "></td><td class="week "></td></tr><tr><td>Two-market UAT bug fixes</td><td>Planned</td><td>18 Jan – 22 Jan 2027</td><td class="week "></td><td class="week "></td><td class="week "><span class="bar" style="background:#8799AC">&nbsp;</span></td><td class="week "></td></tr><tr><td>Two-market retest + regression</td><td>Planned</td><td>25 Jan – 26 Jan 2027</td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "><span class="bar" style="background:#8799AC">&nbsp;</span></td></tr><tr><td>Business UAT closure</td><td>Planned</td><td>27 Jan 2027</td><td class="week "></td><td class="week "></td><td class="week "></td><td class="week "><span class="bar" style="background:#8799AC">◆</span></td></tr></table>
+<h2>Preparation and review</h2><ul><li>Reusable UAT checklist: 15 December. Proposed second-market selection and named reviewers: 18 December; usable market inputs: 31 December.</li><li>Japan UAT readiness before 4 January; second-market scenarios and readiness review by 8 January.</li><li>Findings logged and triaged daily during UAT. Five working days reserved after final feedback for fixes, then two working days for retesting.</li><li>Business UAT closure proposed for 27 January, subject to retest evidence and agreed treatment of remaining defects.</li></ul><p class="note">Business UAT, feedback, bug-fix and retest dates are proposed for confirmation. They depend on a stable test version, approved access, market inputs and reviewer availability. These dates do not change the 1 January development handover.</p><footer>AIAE delivery update · 4 December 2026<span>2 / 6</span></footer></section>
+<section><div class="kicker">PROGRESS AND REMAINING WORK</div><h1>Delivery progress</h1><p class="subtitle">Status as of 4 December 2026 · Business UAT dates are proposed for confirmation.</p><table class="progress"><tr><th style="width:19%">Workstream / status</th><th style="width:13%">PIC</th><th style="width:10%">ETA</th><th style="width:25%">Completed / implemented</th><th style="width:25%">Remaining work</th><th style="width:8%">Documents</th></tr>
+<tr><td><b>BRD review + scope</b><br><small>Signed off</small></td><td>Agnisha</td><td>27 Nov 2026</td><td>BRD sign-off received on 27 November 2026.</td><td>No further sign-off pending for the current BRD.</td><td><a href="https://metlifeeur-my.sharepoint.com/:u:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Blueprint/Master_blueprint_v4/AIAE_Master_Sign_Off.html?d=wbf726165502d40f1b8eb8155113b64d6&amp;csf=1&amp;web=1&amp;e=95gyGR">Sign-off</a></td></tr>
+<tr><td><b>PRD review + sign-off</b><br><small>Signed off</small></td><td>Priscilla</td><td>23 Nov 2026</td><td>PRD signed off by Priscilla.</td><td>No further sign-off pending for the current PRD.</td><td><a href="https://metlifeeur-my.sharepoint.com/:u:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Blueprint/Master_blueprint_v4/AIAE_Master_Sign_Off.html?d=wbf726165502d40f1b8eb8155113b64d6&amp;csf=1&amp;web=1&amp;e=95gyGR">Sign-off</a></td></tr>
+<tr><td><b>AIAE platform prototype</b><br><small>Completed</small></td><td>Addlly</td><td>25 Nov 2026</td><td>Prototype completed as of 25 November 2026, including application screens, navigation, editors and stage views.</td><td>None for the completed prototype.</td><td><a href="https://metlife-aiae.addlly.ai/metlife-lead-nurture-aiae/index.html">Prototype</a></td></tr>
+<tr><td><b>Share prototype screenshots</b><br><small>Pending</small></td><td>Ramtirth</td><td>07 Dec 2026</td><td>Prototype available.</td><td>Ramtirth to share the prototype screenshots by 7 December 2026.</td><td></td></tr>
+<tr><td><b>Market discovery questionnaire preparation</b><br><small>Completed</small></td><td>Addlly</td><td>24 Nov 2026</td><td>Market discovery questionnaire completed on 24 November 2026.</td><td></td><td><a href="https://metlifeeur-my.sharepoint.com/:f:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Market%20Discovery/market_discovery_questionnaire_v2.1?d=wd66cd2644f6f41979571545543bbc834&amp;csf=1&amp;web=1&amp;e=vFdv7J">Questionnaire</a></td></tr>
+<tr><td><b>Technical dependency list creation</b><br><small>Completed</small></td><td>Addlly</td><td>02 Dec 2026</td><td>Technical dependency list completed on 2 December 2026.</td><td>None for list creation. Access and provisioning remain tracked separately.</td><td><a href="https://metlifeeur-my.sharepoint.com/:x:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Dependencies/AIAE%20and%20Lead%20Management%20Dependencies.xlsx?d=wc0a5464f978e4b81927ff9953f80e32e&amp;csf=1&amp;web=1&amp;e=4P8FhU">Dependencies</a></td></tr>
+<tr><td><b>MetLife services + access</b><br><small>Pending</small></td><td>Calvin / Bhagath / Pritesh / Yash</td><td>04 Dec 2026</td><td>VDI setup completed; development environment ready. ARB sessions have been cancelled; approval depends on sessions resuming.</td><td>CAF cloud infrastructure, MetIQ project API access and database/resource access depend on ARB approval. Remaining technical readiness needs confirmation.</td><td></td></tr>
+<tr><td><b>AIAE platform foundation</b><br><small>In progress</small></td><td>Addlly</td><td>04 Dec 2026</td><td>Development database/backend setup completed. Login/logout integrated; workspace UI updated. Frontend development and backend integration progressing in parallel.</td><td>Continue remaining UI/backend integration and validate persistence, restart behaviour and hosted setup.</td><td></td></tr>
+<tr><td><b>Requirements-to-code workflow</b><br><small>In progress</small></td><td>Addlly</td><td>11 Dec 2026</td><td>Context and Requirements sections integrated. Clarification questions and conversation changes implemented; UI updated. Context Management and LangGraph workflow refinements completed.</td><td>Continue Data Design integration and UI improvements; validate the integrated workflow and remaining stage connections.</td><td></td></tr>
+</table><p class="note">Team PICs are shown where individual ownership needs confirmation. Development integration and smoke testing continue; business UAT and acceptance follow separately.</p><footer>AIAE delivery update · 4 December 2026<span>3 / 6</span></footer></section>
+<section><div class="kicker">PROGRESS AND REMAINING WORK</div><h1>Delivery progress — continued</h1><p class="subtitle">Status as of 4 December 2026 · Business UAT dates are proposed for confirmation.</p><table class="progress"><tr><th style="width:19%">Workstream / status</th><th style="width:13%">PIC</th><th style="width:10%">ETA</th><th style="width:25%">Completed / implemented</th><th style="width:25%">Remaining work</th><th style="width:8%">Documents</th></tr>
+<tr><td><b>Generated POC build</b><br><small>In progress</small></td><td>Addlly</td><td>25 Dec 2026</td><td>Backend code generation, container execution, protected checks, repair and build-download APIs implemented.</td><td>Connect Build screens to real candidates, execution and results; generate and validate the agreed POC.</td><td></td></tr>
+<tr><td><b>Guardrails + evaluators</b><br><small>In progress</small></td><td>Addlly</td><td>25 Dec 2026</td><td>Backend input/version checks, protected test artifacts, restricted execution and verification controls implemented.</td><td>Run integrated security, access, invalid-input, failure and recovery checks.</td><td></td></tr>
+<tr><td><b>Configured reviews + returned results</b><br><small>In progress</small></td><td>Addlly</td><td>25 Dec 2026</td><td>Document review process integrated. Backend version-bound decisions, reviewer checks and stage gates implemented.</td><td>Validate persisted review decisions, stale or unauthorised actions, and review behaviour across integrated stages.</td><td></td></tr>
+<tr><td><b>UAT checklist + test cases</b><br><small>Planned</small></td><td>Addlly</td><td>15 Dec 2026</td><td>Addlly owns preparation of the reusable UAT checklist and test cases.</td><td>Prepare the reusable Excel checklist for AIAE platform features and end-to-end market workflows. Cover Japan and adapt the pack for the selected second market.</td><td></td></tr>
+<tr><td><b>Development checks + Japan-reference validation</b><br><small>In progress</small></td><td>Addlly</td><td>25 Dec 2026</td><td>Iterative workflow testing, fixes and re-testing completed. Parallel agent lifecycle smoke testing started to check end-to-end execution and identify integration gaps.</td><td>Resolve smoke-test findings, connect execution evidence and complete platform and Japan-reference validation. Business UAT is scheduled separately.</td><td></td></tr>
+<tr><td><b>Controlled change + corrections</b><br><small>In progress</small></td><td>Addlly</td><td>01 Jan 2027</td><td>Backend code-change pilot supports plan review, file checks, bounded edits and diff review.</td><td>Connect the UI to real change runs; integrate the pilot with the governed workflow and verify preservation of human edits.</td><td></td></tr>
+<tr><td><b>Regression + KT + handover pack</b><br><small>In progress</small></td><td>Addlly</td><td>01 Jan 2027</td><td>Setup guidance and backend handover archive/preview APIs implemented, including test evidence and draft business UAT sheets.</td><td>Complete end-to-end regression, receiving-team setup, knowledge transfer and final platform/POC handover packages.</td><td></td></tr>
+<tr><td><b>AIAE handover</b><br><small>Planned</small></td><td>Addlly + MetLife</td><td>01 Jan 2027</td><td>Handover target and required deliverables defined.</td><td>Confirm readiness and receipt of verified packages, results and outstanding items.</td><td></td></tr>
+<tr><td><b>Second-market test preparation</b><br><small>Planned</small></td><td>Addlly + second-market business team</td><td>08 Jan 2027</td><td>Second market to be selected.</td><td>Prepare the selected market scenarios and test data, configure the AIAE test workflow and confirm readiness for business UAT on 11 January.</td><td></td></tr>
+</table><p class="note">Team PICs are shown where individual ownership needs confirmation. Development integration and smoke testing continue; business UAT and acceptance follow separately.</p><footer>AIAE delivery update · 4 December 2026<span>4 / 6</span></footer></section>
+<section><div class="kicker">PROGRESS AND REMAINING WORK</div><h1>Delivery progress — continued</h1><p class="subtitle">Status as of 4 December 2026 · Business UAT dates are proposed for confirmation.</p><table class="progress"><tr><th style="width:19%">Workstream / status</th><th style="width:13%">PIC</th><th style="width:10%">ETA</th><th style="width:25%">Completed / implemented</th><th style="width:25%">Remaining work</th><th style="width:8%">Documents</th></tr>
+<tr><td><b>Japan business UAT</b><br><small>Planned</small></td><td>Japan business team + Addlly</td><td>08 Jan 2027</td><td>Not started.</td><td>Run business UAT of AIAE using Japan scenarios; log findings daily.</td><td></td></tr>
+<tr><td><b>Japan UAT feedback due</b><br><small>Planned</small></td><td>Japan business team</td><td>08 Jan 2027</td><td>Not started.</td><td>Submit consolidated findings, priorities and reproducible examples by 8 January.</td><td></td></tr>
+<tr><td><b>Second-market business UAT</b><br><small>Planned</small></td><td>Second-market business team + Addlly</td><td>15 Jan 2027</td><td>Not started.</td><td>Run business UAT of the same AIAE system with the selected market scenarios; log findings daily.</td><td></td></tr>
+<tr><td><b>Second-market feedback / UAT due</b><br><small>Planned</small></td><td>Second-market business team</td><td>15 Jan 2027</td><td>Not started.</td><td>Complete UAT and submit consolidated market feedback by 15 January.</td><td></td></tr>
+<tr><td><b>Two-market UAT bug fixes</b><br><small>Planned</small></td><td>Addlly</td><td>22 Jan 2027</td><td>Not started.</td><td>Reserve five working days for agreed fixes. Triage findings daily during UAT; address blockers as they arise.</td><td></td></tr>
+<tr><td><b>Two-market retest + regression</b><br><small>Planned</small></td><td>Addlly + both market business teams</td><td>26 Jan 2027</td><td>Not started.</td><td>Reserve two working days to retest fixes and confirm no regression across the two markets.</td><td></td></tr>
+<tr><td><b>Business UAT closure</b><br><small>Planned</small></td><td>MetLife + both market business teams</td><td>27 Jan 2027</td><td>Not started.</td><td>Confirm the UAT outcome and record acceptance or agreed follow-up actions.</td><td></td></tr>
+</table><p class="note">Team PICs are shown where individual ownership needs confirmation. Development integration and smoke testing continue; business UAT and acceptance follow separately.</p><footer>AIAE delivery update · 4 December 2026<span>5 / 6</span></footer></section>
+<section><div class="kicker">DEPENDENCIES AND READINESS</div><h1>MetLife dependencies and delivery dates</h1><p class="subtitle">ARB approval awaits sessions resuming. CAF, MetIQ and database/resource access remain pending.</p><table class="deps"><tr><th style="width:18%">Activity</th><th style="width:13%">PIC</th><th style="width:16%">Window / required by</th><th style="width:10%">Status</th><th style="width:19%">Dependencies</th><th style="width:24%">Next step</th></tr>
+<tr><td>ARB approval</td><td>Calvin</td><td>16 Nov 2026 (revised date to confirm)</td><td>Pending</td><td>ARB sessions to resume.</td><td>ARB sessions have been cancelled. Session resumption and approval dates need to be confirmed.</td></tr>
+<tr><td>Database + resource access</td><td>Bhagath / Pritesh / Yash</td><td>23 Nov 2026 (revised date to confirm)</td><td>Pending</td><td>Depends on ARB approval.</td><td>Access provisioning and revised delivery date need to be confirmed.</td></tr>
+<tr><td>VDI setup</td><td>Bhagath / Pritesh / Yash</td><td>23 Nov 2026</td><td>Completed</td><td>None outstanding</td><td>Development environment ready.</td></tr>
+<tr><td>CAF — cloud infrastructure</td><td>Bhagath / Pritesh / Yash</td><td>To confirm</td><td>Pending</td><td>Depends on ARB approval.</td><td>Provisioning scope and delivery date need to be confirmed.</td></tr>
+<tr><td>MetIQ — project API access</td><td>Bhagath / Pritesh / Yash</td><td>23 Nov 2026 (revised date to confirm)</td><td>Pending</td><td>Depends on ARB approval.</td><td>API access and revised delivery date need to be confirmed.</td></tr>
+<tr><td>Platform deployment + hosting setup</td><td>Addlly + Bhagath / Pritesh / Yash</td><td>23 Nov – 04 Dec 2026</td><td>Pending</td><td>CAF infrastructure; database and required service access</td><td>Installation and readiness checks pending; feasibility of 4 December target needs confirmation.</td></tr>
+<tr><td>Development hosting ready</td><td>Bhagath / Pritesh / Yash</td><td>04 Dec 2026</td><td>Pending</td><td>CAF provisioning and platform deployment</td><td>Hosted platform startup and readiness need to be confirmed.</td></tr>
+<tr><td>Generated POC deployment</td><td>Addlly + Bhagath / Pritesh / Yash</td><td>28 Dec – 30 Dec 2026</td><td>Planned</td><td>POC build completion; hosting and service access ready</td><td>Deployment planned for 28–30 December, subject to readiness.</td></tr>
+<tr><td>Deployment verification</td><td>Addlly + Bhagath / Pritesh / Yash</td><td>31 Dec – 01 Jan 2027</td><td>Planned</td><td>Generated POC deployment</td><td>Startup, access, migrations and smoke-test verification before handover.</td></tr>
+<tr><td>Second-market inputs</td><td>Second-market business team</td><td>18 Dec – 31 Dec 2026</td><td>Pending</td><td>Second market selected; scenarios and data format agreed</td><td>Proposed: draft inputs by 18 December; usable scenarios and test data by 31 December for preparation on 4–8 January.</td></tr>
+<tr><td>Market selection + UAT reviewers</td><td>MetLife + market business owners</td><td>18 Dec 2026</td><td>Pending</td><td>Market availability and business-owner agreement</td><td>Proposed: confirm the second market and both markets’ reviewers by 18 December; confirm their January UAT windows.</td></tr>
+<tr><td>Business UAT readiness</td><td>Addlly + MetLife</td><td>28 Dec – 01 Jan 2027</td><td>Pending</td><td>Stable test version; ARB-dependent access; test environment and Japan test pack ready</td><td>Confirm readiness before Japan UAT starts on 4 January. Second-market readiness review is due 8 January.</td></tr>
+</table><p class="note">New market-readiness and UAT dates are proposed for confirmation. Pending access or missed readiness dates may require changes to the UAT schedule. Addlly coordinates follow-up with MetLife and both markets.</p><footer>AIAE delivery update · 4 December 2026<span>6 / 6</span></footer></section></body></html>
