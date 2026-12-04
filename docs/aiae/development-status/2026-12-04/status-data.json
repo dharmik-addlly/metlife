@@ -1,0 +1,363 @@
+{
+  "as_of": "2026-12-04",
+  "handover": "2027-01-01",
+  "second_market": "Second market \u2014 to confirm",
+  "uat_dates": "Proposed for confirmation",
+  "workstreams": [
+    {
+      "name": "BRD review + scope",
+      "status": "Signed off",
+      "pic": "Agnisha",
+      "eta": "27 Nov 2026",
+      "completed": "BRD sign-off received on 27 November 2026.",
+      "remaining": "No further sign-off pending for the current BRD.",
+      "document": "Sign-off",
+      "link": "https://metlifeeur-my.sharepoint.com/:u:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Blueprint/Master_blueprint_v4/AIAE_Master_Sign_Off.html?d=wbf726165502d40f1b8eb8155113b64d6&csf=1&web=1&e=95gyGR"
+    },
+    {
+      "name": "PRD review + sign-off",
+      "status": "Signed off",
+      "pic": "Priscilla",
+      "eta": "23 Nov 2026",
+      "completed": "PRD signed off by Priscilla.",
+      "remaining": "No further sign-off pending for the current PRD.",
+      "document": "Sign-off",
+      "link": "https://metlifeeur-my.sharepoint.com/:u:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Blueprint/Master_blueprint_v4/AIAE_Master_Sign_Off.html?d=wbf726165502d40f1b8eb8155113b64d6&csf=1&web=1&e=95gyGR"
+    },
+    {
+      "name": "AIAE platform prototype",
+      "status": "Completed",
+      "pic": "Addlly",
+      "eta": "25 Nov 2026",
+      "completed": "Prototype completed as of 25 November 2026, including application screens, navigation, editors and stage views.",
+      "remaining": "None for the completed prototype.",
+      "document": "Prototype",
+      "link": "https://metlife-aiae.addlly.ai/metlife-lead-nurture-aiae/index.html"
+    },
+    {
+      "name": "Share prototype screenshots",
+      "status": "Pending",
+      "pic": "Ramtirth",
+      "eta": "07 Dec 2026",
+      "completed": "Prototype available.",
+      "remaining": "Ramtirth to share the prototype screenshots by 7 December 2026.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Market discovery questionnaire preparation",
+      "status": "Completed",
+      "pic": "Addlly",
+      "eta": "24 Nov 2026",
+      "completed": "Market discovery questionnaire completed on 24 November 2026.",
+      "remaining": "",
+      "document": "Questionnaire",
+      "link": "https://metlifeeur-my.sharepoint.com/:f:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Market%20Discovery/market_discovery_questionnaire_v2.1?d=wd66cd2644f6f41979571545543bbc834&csf=1&web=1&e=vFdv7J"
+    },
+    {
+      "name": "Technical dependency list creation",
+      "status": "Completed",
+      "pic": "Addlly",
+      "eta": "02 Dec 2026",
+      "completed": "Technical dependency list completed on 2 December 2026.",
+      "remaining": "None for list creation. Access and provisioning remain tracked separately.",
+      "document": "Dependencies",
+      "link": "https://metlifeeur-my.sharepoint.com/:x:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Dependencies/AIAE%20and%20Lead%20Management%20Dependencies.xlsx?d=wc0a5464f978e4b81927ff9953f80e32e&csf=1&web=1&e=4P8FhU"
+    },
+    {
+      "name": "MetLife services + access",
+      "status": "Pending",
+      "pic": "Calvin / Bhagath / Pritesh / Yash",
+      "eta": "04 Dec 2026",
+      "completed": "VDI setup completed; development environment ready. ARB sessions have been cancelled; approval depends on sessions resuming.",
+      "remaining": "CAF cloud infrastructure, MetIQ project API access and database/resource access depend on ARB approval. Remaining technical readiness needs confirmation.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "AIAE platform foundation",
+      "status": "In progress",
+      "pic": "Addlly",
+      "eta": "04 Dec 2026",
+      "completed": "Development database/backend setup completed. Login/logout integrated; workspace UI updated. Frontend development and backend integration progressing in parallel.",
+      "remaining": "Continue remaining UI/backend integration and validate persistence, restart behaviour and hosted setup.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Requirements-to-code workflow",
+      "status": "In progress",
+      "pic": "Addlly",
+      "eta": "11 Dec 2026",
+      "completed": "Context and Requirements sections integrated. Clarification questions and conversation changes implemented; UI updated. Context Management and LangGraph workflow refinements completed.",
+      "remaining": "Continue Data Design integration and UI improvements; validate the integrated workflow and remaining stage connections.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Generated POC build",
+      "status": "In progress",
+      "pic": "Addlly",
+      "eta": "25 Dec 2026",
+      "completed": "Backend code generation, container execution, protected checks, repair and build-download APIs implemented.",
+      "remaining": "Connect Build screens to real candidates, execution and results; generate and validate the agreed POC.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Guardrails + evaluators",
+      "status": "In progress",
+      "pic": "Addlly",
+      "eta": "25 Dec 2026",
+      "completed": "Backend input/version checks, protected test artifacts, restricted execution and verification controls implemented.",
+      "remaining": "Run integrated security, access, invalid-input, failure and recovery checks.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Configured reviews + returned results",
+      "status": "In progress",
+      "pic": "Addlly",
+      "eta": "25 Dec 2026",
+      "completed": "Document review process integrated. Backend version-bound decisions, reviewer checks and stage gates implemented.",
+      "remaining": "Validate persisted review decisions, stale or unauthorised actions, and review behaviour across integrated stages.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "UAT checklist + test cases",
+      "status": "Planned",
+      "pic": "Addlly",
+      "eta": "15 Dec 2026",
+      "completed": "Addlly owns preparation of the reusable UAT checklist and test cases.",
+      "remaining": "Prepare the reusable Excel checklist for AIAE platform features and end-to-end market workflows. Cover Japan and adapt the pack for the selected second market.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Development checks + Japan-reference validation",
+      "status": "In progress",
+      "pic": "Addlly",
+      "eta": "25 Dec 2026",
+      "completed": "Iterative workflow testing, fixes and re-testing completed. Parallel agent lifecycle smoke testing started to check end-to-end execution and identify integration gaps.",
+      "remaining": "Resolve smoke-test findings, connect execution evidence and complete platform and Japan-reference validation. Business UAT is scheduled separately.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Controlled change + corrections",
+      "status": "In progress",
+      "pic": "Addlly",
+      "eta": "01 Jan 2027",
+      "completed": "Backend code-change pilot supports plan review, file checks, bounded edits and diff review.",
+      "remaining": "Connect the UI to real change runs; integrate the pilot with the governed workflow and verify preservation of human edits.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Regression + KT + handover pack",
+      "status": "In progress",
+      "pic": "Addlly",
+      "eta": "01 Jan 2027",
+      "completed": "Setup guidance and backend handover archive/preview APIs implemented, including test evidence and draft business UAT sheets.",
+      "remaining": "Complete end-to-end regression, receiving-team setup, knowledge transfer and final platform/POC handover packages.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "AIAE handover",
+      "status": "Planned",
+      "pic": "Addlly + MetLife",
+      "eta": "01 Jan 2027",
+      "completed": "Handover target and required deliverables defined.",
+      "remaining": "Confirm readiness and receipt of verified packages, results and outstanding items.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Second-market test preparation",
+      "status": "Planned",
+      "pic": "Addlly + second-market business team",
+      "eta": "08 Jan 2027",
+      "completed": "Second market to be selected.",
+      "remaining": "Prepare the selected market scenarios and test data, configure the AIAE test workflow and confirm readiness for business UAT on 11 January.",
+      "document": "",
+      "link": ""
+    },
+    {
+      "name": "Japan business UAT",
+      "status": "Planned",
+      "pic": "Japan business team + Addlly",
+      "eta": "08 Jan 2027",
+      "completed": "Not started.",
+      "remaining": "Run business UAT of AIAE using Japan scenarios; log findings daily.",
+      "document": "",
+      "link": "",
+      "dependency": "Handover; stable test version; Japan test pack, access and reviewers ready"
+    },
+    {
+      "name": "Japan UAT feedback due",
+      "status": "Planned",
+      "pic": "Japan business team",
+      "eta": "08 Jan 2027",
+      "completed": "Not started.",
+      "remaining": "Submit consolidated findings, priorities and reproducible examples by 8 January.",
+      "document": "",
+      "link": "",
+      "dependency": "Japan business UAT"
+    },
+    {
+      "name": "Second-market business UAT",
+      "status": "Planned",
+      "pic": "Second-market business team + Addlly",
+      "eta": "15 Jan 2027",
+      "completed": "Not started.",
+      "remaining": "Run business UAT of the same AIAE system with the selected market scenarios; log findings daily.",
+      "document": "",
+      "link": "",
+      "dependency": "Second-market preparation complete; access and reviewers ready; blocking findings resolved"
+    },
+    {
+      "name": "Second-market feedback / UAT due",
+      "status": "Planned",
+      "pic": "Second-market business team",
+      "eta": "15 Jan 2027",
+      "completed": "Not started.",
+      "remaining": "Complete UAT and submit consolidated market feedback by 15 January.",
+      "document": "",
+      "link": "",
+      "dependency": "Second-market business UAT"
+    },
+    {
+      "name": "Two-market UAT bug fixes",
+      "status": "Planned",
+      "pic": "Addlly",
+      "eta": "22 Jan 2027",
+      "completed": "Not started.",
+      "remaining": "Reserve five working days for agreed fixes. Triage findings daily during UAT; address blockers as they arise.",
+      "document": "",
+      "link": "",
+      "dependency": "Consolidated Japan and second-market findings"
+    },
+    {
+      "name": "Two-market retest + regression",
+      "status": "Planned",
+      "pic": "Addlly + both market business teams",
+      "eta": "26 Jan 2027",
+      "completed": "Not started.",
+      "remaining": "Reserve two working days to retest fixes and confirm no regression across the two markets.",
+      "document": "",
+      "link": "",
+      "dependency": "UAT fixes deployed to the test environment"
+    },
+    {
+      "name": "Business UAT closure",
+      "status": "Planned",
+      "pic": "MetLife + both market business teams",
+      "eta": "27 Jan 2027",
+      "completed": "Not started.",
+      "remaining": "Confirm the UAT outcome and record acceptance or agreed follow-up actions.",
+      "document": "",
+      "link": "",
+      "dependency": "Retest evidence accepted; critical defects closed; remaining items agreed"
+    }
+  ],
+  "windows": {
+    "BRD review + scope": [
+      "2026-11-16T00:00:00",
+      "2026-11-20T00:00:00"
+    ],
+    "PRD review + sign-off": [
+      "2026-11-16T00:00:00",
+      "2026-11-20T00:00:00"
+    ],
+    "AIAE platform prototype": [
+      "2026-11-16T00:00:00",
+      "2026-11-20T00:00:00"
+    ],
+    "Market discovery questionnaire preparation": [
+      "2026-11-24T00:00:00",
+      "2026-11-24T00:00:00"
+    ],
+    "Technical dependency list creation": [
+      "2026-12-02T00:00:00",
+      "2026-12-02T00:00:00"
+    ],
+    "MetLife services + access": [
+      "2026-11-16T00:00:00",
+      "2026-12-04T00:00:00"
+    ],
+    "AIAE platform foundation": [
+      "2026-11-23T00:00:00",
+      "2026-12-04T00:00:00"
+    ],
+    "Requirements-to-code workflow": [
+      "2026-11-30T00:00:00",
+      "2026-12-11T00:00:00"
+    ],
+    "Generated POC build": [
+      "2026-12-07T00:00:00",
+      "2026-12-25T00:00:00"
+    ],
+    "Guardrails + evaluators": [
+      "2026-12-07T00:00:00",
+      "2026-12-25T00:00:00"
+    ],
+    "Configured reviews + returned results": [
+      "2026-11-30T00:00:00",
+      "2026-12-25T00:00:00"
+    ],
+    "UAT checklist + test cases": [
+      "2026-12-07T00:00:00",
+      "2026-12-15T00:00:00"
+    ],
+    "Development checks + Japan-reference validation": [
+      "2026-12-14T00:00:00",
+      "2026-12-25T00:00:00"
+    ],
+    "Controlled change + corrections": [
+      "2026-12-21T00:00:00",
+      "2027-01-01T00:00:00"
+    ],
+    "Regression + KT + handover pack": [
+      "2026-12-21T00:00:00",
+      "2027-01-01T00:00:00"
+    ],
+    "AIAE handover": [
+      "2027-01-01T00:00:00",
+      "2027-01-01T00:00:00"
+    ],
+    "Second-market test preparation": [
+      "2027-01-04T00:00:00",
+      "2027-01-08T00:00:00"
+    ],
+    "Japan business UAT": [
+      "2027-01-04T00:00:00",
+      "2027-01-08T00:00:00"
+    ],
+    "Japan UAT feedback due": [
+      "2027-01-08T00:00:00",
+      "2027-01-08T00:00:00"
+    ],
+    "Second-market business UAT": [
+      "2027-01-11T00:00:00",
+      "2027-01-15T00:00:00"
+    ],
+    "Second-market feedback / UAT due": [
+      "2027-01-15T00:00:00",
+      "2027-01-15T00:00:00"
+    ],
+    "Two-market UAT bug fixes": [
+      "2027-01-18T00:00:00",
+      "2027-01-22T00:00:00"
+    ],
+    "Two-market retest + regression": [
+      "2027-01-25T00:00:00",
+      "2027-01-26T00:00:00"
+    ],
+    "Business UAT closure": [
+      "2027-01-27T00:00:00",
+      "2027-01-27T00:00:00"
+    ]
+  }
+}

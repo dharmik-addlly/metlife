@@ -6,15 +6,14 @@
   function prototypeVersion(ctx){var p=ctx.sys.interactivePrototype;return p&&p.version||A.design.latest(ctx.sys)||(A.preview?((A.content(ctx.sys,'design').prototype.versions||[]).slice(-1)[0]||{}).v:null);}
   var prototypeSource = '../metlife-lead-management-prototype/index.html';
   var openedRequest = false;
-  function previewLinks(ctx) {
+  function prototypePreview(ctx) {
     var review = ctx.nav.href('interactive-prototype', {sys:ctx.sys.id, view:'prototype', tourId:null});
     var query = new URLSearchParams({aiaeReview:new URL(review, location.href).search.slice(1)});
     var portal = prototypeSource + '?' + query;
-    query.set('surface', 'lead-gen');
-    return h`<div class="prototype-launch-actions">
-      <a class="c-btn c-btn--primary" href="${portal}" target="_blank" rel="noopener">Launch Admin Lead Management Portal</a>
-      <a class="c-btn c-btn--secondary" href="${prototypeSource + '?' + query}" target="_blank" rel="noopener">Launch Lead Gen form</a>
-    </div>`;
+    return h`<a class="prototype-launch" href="${portal}" target="_blank" rel="noopener">
+      <img src="assets/images/admin-prototype-dashboard.png" alt="" width="1440" height="820">
+      <span class="c-btn c-btn--primary">Launch Admin Lead Management Prototype</span>
+    </a>`;
   }
   function render(ctx){
     var p=ctx.sys.interactivePrototype,ready=A.preview||A.prototypeApprovalsOpen&&!!p||A.workflow.prototypeReady(ctx.sys),version=prototypeVersion(ctx),approved=!!(A.preview&&ctx.sys.gates.preview.sample&&ctx.sys.gates.preview.status==='approved')||A.workflow.currentPrototypeApproval(ctx.sys);
@@ -27,9 +26,8 @@
       : approved ? 'Continue to Synthetic Test Data.'
       : 'Next records your approval and opens Synthetic Test Data.';
     return h`<div class="wf-page" data-tour="prototype-workspace">
-      <header class="wf-heading"><div><h1 id="s-page-title">Interactive Prototype</h1><p>Open either preview in a new tab. Select Request changes in the preview to send feedback to AIAE.</p></div></header>
-      ${A.preview?h`<div class="wf-notice">Sample interactive screens for this walkthrough. Review decisions are recorded only in saved work.</div>`:''}
-      ${previewAvailable ? previewLinks(ctx)
+      <h1 id="s-page-title" class="sr-only">Interactive Prototype</h1>
+      ${previewAvailable ? prototypePreview(ctx)
         : ready ? h`<section class="wf-empty" role="status"><span class="c-spinner" aria-hidden="true"></span><h2>Preparing your interactive prototype</h2><p>Connecting the reviewed application screens and workflows…</p></section>`
         : h`<section class="wf-empty"><h2>Prototype review is locked</h2><p>Both Solution Design and Test Cases need approval before these screens can open.</p></section>`}
       <footer class="wf-decision" data-tour="prototype-decision"><p>${nextStep}</p><div>
