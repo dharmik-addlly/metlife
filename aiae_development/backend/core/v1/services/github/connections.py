@@ -21,6 +21,9 @@ from core.v1.services.github.pat import (
     stored_token,
     verified_repository,
 )
+from core.v1.services.lifecycle.artifact_decision_service import (
+    queue_build_after_repository_connection,
+)
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.github import (
     GitHubBindRequest,
@@ -176,6 +179,9 @@ async def bind(
         value.id,
         "github_repository_bound",
         correlation_id,
+    )
+    await queue_build_after_repository_connection(
+        session, principal, system_id, correlation_id
     )
     await session.commit()
     return response(value, True)

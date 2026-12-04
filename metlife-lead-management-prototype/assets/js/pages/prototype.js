@@ -7,7 +7,16 @@
     views: {
       app: {
         label: 'Lead Management',
-        render: function (ctx) { return A.japanPrototype.render(ctx); },
+        render: function (ctx) {
+          var preview = A.japanPrototype.render(ctx);
+          if (!ctx.params.aiaeReview) return preview;
+          var query = new URLSearchParams(ctx.params.aiaeReview);
+          query.set('requestChanges', '1');
+          var review = '../metlife-lead-nurture-aiae/interactive-prototype.html?' + query;
+          return A.util.html`${preview}<footer class="c-gatebar jp-prototype-review" aria-label="Prototype review">
+            <a class="c-btn c-btn--secondary" href="${review}">Request changes</a>
+          </footer>`;
+        },
         mount: function (ctx) { A.japanPrototype.mount(ctx); }
       }
     },

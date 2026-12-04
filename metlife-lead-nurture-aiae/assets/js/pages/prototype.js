@@ -162,6 +162,7 @@
         ${uat ? h`<span class="p-proto-uat">${icon('users', { size: 12 })}User testing</span>` : ''}
       </div>
       <div class="p-proto-banner__end">
+        <a class="p-proto-btn" href="${ctx.nav.href('interactive-prototype', {sys:sys.id, view:'prototype', tourId:null, requestChanges:'1'})}">Request changes</a>
         ${AIAE.preview ? h`<a class="p-proto-btn p-proto-btn--approve" href="${ctx.nav.href('interactive-prototype', { sys: sys.id, view: 'prototype' })}">Review prototype</a>` : isApproved ? h`<span class="p-proto-approved">${icon('check-circle', { size: 14 })}<span>Prototype approved</span></span><a class="p-proto-btn p-proto-btn--plan" href="${ctx.nav.stageHref(sys, 'synthetic')}"><span>Test Data</span>${icon('arrow-right', { size: 12 })}</a>` : h`<button type="button" class="p-proto-btn p-proto-btn--approve" data-action="proto-approve-btn">
           ${icon('check', { size: 14 })}<span>Review prototype</span>
         </button>`}

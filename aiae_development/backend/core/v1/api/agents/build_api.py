@@ -19,6 +19,7 @@ from core.v1.services.build import (
     BuildBundle,
     BuildReader,
 )
+from core.v1.services.build.activity import read_build_task_activity
 from core.v1.services.github import TaskBuildReader, deliver_build, delivery_status
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
@@ -32,6 +33,14 @@ router.include_router(final_router)
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
+
+
+@router.get("/{system_id}/build/task-activity")
+async def get_build_task_activity(
+    system_id: UUID, principal: Principal, session: Session, storage: Storage
+) -> dict:
+    """Return task status and recent logs during and after Build."""
+    return await read_build_task_activity(session, principal, system_id, storage)
 
 
 @router.get("/{system_id}/build-tasks")

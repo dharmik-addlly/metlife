@@ -5,10 +5,11 @@ for(const width of [1440,390])test(`selected sources and the mapping views can b
   for(let i=0;i<150&&(!window.AIAE?.booted||!AIAE.ctx().sys);i++)await new Promise(r=>setTimeout(r,40));
   const A=AIAE;A.preview=false;const s=A.ctx().sys;A.nav.go=()=>{};
   if(A.ctx().pageKey==='interactive-prototype'){
-   for(let i=0;i<150&&(!s.interactivePrototype||!document.querySelector('iframe')?.contentDocument?.querySelector('.jp-auth'));i++)await new Promise(r=>setTimeout(r,30));
-   const p=s.interactivePrototype,frame=document.querySelector('iframe'),prepared=!!p&&A.workflow.prototypeReady(s),source=!!frame&&frame.src.includes('experience=template')&&frame.src.includes('v='+p.version),loaded=!!frame?.contentDocument?.querySelector('.jp-auth'),versionCount=A.design.versions(s).length;
+   for(let i=0;i<150&&!document.querySelector('.prototype-launch-actions');i++)await new Promise(r=>setTimeout(r,30));
+   const p=s.interactivePrototype,prepared=!!p&&A.workflow.prototypeReady(s),versionCount=A.design.versions(s).length;
+   const launches=[...document.querySelectorAll('.prototype-launch-actions a[target="_blank"]')];
+   const bothPreviews=launches.length===2&&new URL(launches[1].href).searchParams.get('surface')==='lead-gen';
    A.rerender();await new Promise(r=>setTimeout(r,100));const noDuplicatePreparation=A.design.versions(s).length===versionCount;
-   document.querySelector('[data-action=wf-prototype-expand]').click();const expandable=!!document.querySelector('dialog.prototype-expanded iframe')&&!!document.querySelector('dialog [data-action=overlay-maximize]');A.ui.modal.close();await new Promise(r=>setTimeout(r,240));
    const fixedTemplate=!document.querySelector('[data-action=wf-prototype-change],[data-action=wf-prototype-prepare]');
    const originalGate=JSON.stringify(s.gates.preview);
    A.shell.openAsk(true);
@@ -20,7 +21,7 @@ for(const width of [1440,390])test(`selected sources and the mapping views can b
    const next=document.querySelector('[data-action=wf-prototype-approve]'),nextLabel=next.textContent.trim()==='Next';
    let advanced=false;A.nav.go=(page,params)=>{advanced=page==='synthetic-data'&&params.sys===s.id;};
    next.click();await new Promise(r=>setTimeout(r,150));const firstAdvance=advanced;advanced=false;A.rerender();
-   const revisit=document.querySelector('[data-action=wf-prototype-next]');revisit.click();A.jobs.stopTimers();return {prepared,source,loaded,noDuplicatePreparation,expandable,fixedTemplate,conversationHeading,sharedTemplateReply,nextLabel,firstAdvance,advanced,approved:A.workflow.currentPrototypeApproval(s),saved:p.approvals.length===1&&p.approval.by===A.ctx().user.id};
+   const revisit=document.querySelector('[data-action=wf-prototype-next]');revisit.click();A.jobs.stopTimers();return {prepared,bothPreviews,noDuplicatePreparation,fixedTemplate,conversationHeading,sharedTemplateReply,nextLabel,firstAdvance,advanced,approved:A.workflow.currentPrototypeApproval(s),saved:p.approvals.length===1&&p.approval.by===A.ctx().user.id};
   }
   if(A.ctx().pageKey==='cases'){
    const R=A.requirementsModel;for(let i=0;i<150&&(!R.latestCaseVersion(s)||!document.querySelector('.cases-row'));i++)await new Promise(r=>setTimeout(r,30));

@@ -102,6 +102,32 @@ class GitDeliveryTests(unittest.IsolatedAsyncioTestCase):
                         "main",
                     )
                 self.assertEqual(await native("rev-parse", "development"), extra)
+                replacement_branch = "feature/aiae-" + str(uuid4())
+                replacement = await publish_snapshot(
+                    project(),
+                    "example/repo",
+                    replacement_branch,
+                    "test-token",
+                    extra,
+                    "main",
+                    replace_base=True,
+                )
+                self.assertEqual(
+                    await native("show", "-s", "--format=%P", replacement["head_sha"]),
+                    extra,
+                )
+                self.assertEqual(
+                    set(
+                        (
+                            await native(
+                                "ls-tree", "-r", "--name-only", replacement_branch
+                            )
+                        ).splitlines()
+                    ),
+                    {file.path for file in project().files},
+                )
+                self.assertEqual(await native("rev-parse", "development"), extra)
+                self.assertEqual(await native("rev-parse", "main"), initial)
 
     async def test_empty_remote_gets_development_before_feature(self):
         with TemporaryDirectory() as tmp:

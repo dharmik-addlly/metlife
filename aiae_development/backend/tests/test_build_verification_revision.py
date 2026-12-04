@@ -14,6 +14,7 @@ from core.v1.services.build.schemas import (
 )
 from core.v1.services.build.verification_revision import revise_verification
 from tests.build_fixture import build_evidence
+from tests.build_runtime_fixture import build_test_profile
 from tests.test_build import verification
 from utils.v1.errors import ProviderUnavailableError
 
@@ -111,6 +112,29 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
                     None,
                 )
             review.assert_not_awaited()
+
+    async def test_repairing_a_shared_fixture_reviews_the_tests_that_use_it(self):
+        previous, provider = self.fixture("conftest.py")
+        previous.verification.files.append(
+            ProjectFile(path="conftest.py", content="import unavailable_fixture\n")
+        )
+        provider.generate.return_value.output.files[0].content = "import pytest\n"
+        profile = build_test_profile()
+        profile.verification_file_globs = ["test_*.py", "conftest.py"]
+        with patch(
+            "core.v1.services.build.verification_revision.check_verification",
+            new_callable=AsyncMock,
+        ) as reviewed:
+            revised, _ = await revise_verification(
+                provider,
+                initial_request(build_evidence()),
+                previous,
+                {"TC-001"},
+                {"REQ-001"},
+                profile,
+            )
+        self.assertEqual(reviewed.await_args.args[2].files, revised.files)
+        self.assertEqual(reviewed.await_args.args[3], {"TC-001"})
 
     async def test_independent_rejection_cannot_mutate_or_cache_original_qa(self):
         previous, provider = self.fixture()

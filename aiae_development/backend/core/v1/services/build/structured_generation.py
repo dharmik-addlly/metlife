@@ -84,7 +84,11 @@ async def generate_checked(
                 messages=(
                     *current.messages,
                     AIMessage(
-                        role="user", text=getattr(error, "detail", error.message)
+                        role="user",
+                        text="The provider response did not match the required schema. "
+                        "Return a complete structured response that preserves all "
+                        "previous corrections. "
+                        + getattr(error, "detail", error.message),
                     ),
                 ),
             )

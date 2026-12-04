@@ -8,6 +8,7 @@ project version.
 
 import json
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from time import perf_counter
 from uuid import UUID, uuid4
@@ -150,7 +151,19 @@ class ObservedProvider:
         self.provider, self.journal = provider, journal
 
     async def generate(self, request: AIRequest) -> AIResult:
-        """Measure one invocation and emit only allow-listed numeric observations."""
+        """Measure one model invocation."""
+        return await self._generate(request)
+
+    async def generate_stream(
+        self, request: AIRequest, on_text: Callable[[str], None]
+    ) -> AIResult:
+        """Forward reply chunks through the observed provider boundary."""
+        return await self._generate(request, on_text)
+
+    async def _generate(
+        self, request: AIRequest, on_text: Callable[[str], None] | None = None
+    ) -> AIResult:
+        """Emit only allow-listed metadata for model observations."""
         try:
             stage = get_config().get("metadata", {}).get("langgraph_node", "generation")
             writer = get_stream_writer()
@@ -187,7 +200,11 @@ class ObservedProvider:
                     "observation": dict(row),
                 }
             )
-            result = await self.provider.generate(request)
+            stream = getattr(self.provider, "generate_stream", None)
+            if on_text is not None and stream is not None:
+                result = await stream(request, on_text)
+            else:
+                result = await self.provider.generate(request)
             row.update(
                 status="completed",
                 provider=result.provider,

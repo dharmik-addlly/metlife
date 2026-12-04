@@ -291,7 +291,9 @@ class ClarificationService:
                 stage="clarification",
                 step="completed",
                 status="completed",
-                message="Your questions are ready",
+                message="Your questions are ready"
+                if persisted
+                else "No clarification questions needed",
             )
             return response
         except ConflictError:
@@ -322,7 +324,7 @@ class ClarificationService:
         request: ClarificationAnswersRequest,
         correlation_id: UUID,
     ) -> ClarificationAnswerBatchResponse:
-        """Validate and atomically save one answer for every current question."""
+        """Validate and atomically save the submitted answers."""
         try:
             visible_scope = await ConversationScopeService.load_visible(
                 session,
@@ -426,8 +428,10 @@ class ClarificationService:
                 for answer in request.answers
                 for artifact_id in answer.artifact_ids
             }
-            for index, question in enumerate(questions, start=1):
-                answer = answers_by_question[question.id]
+            for question in questions:
+                answer = answers_by_question.get(question.id)
+                if answer is None:
+                    continue
                 message = Message(
                     id=uuid4(),
                     conversation_id=conversation_id,
@@ -435,7 +439,7 @@ class ClarificationService:
                     reply_to_message_id=question.id,
                     generated_by_execution_id=None,
                     sender_type=MessageSenderType.USER,
-                    sequence_no=latest_sequence + index,
+                    sequence_no=latest_sequence + len(persisted) + 1,
                     body=ClarificationService._answer_body(answer),
                     message_kind=MessageKind.CLARIFICATION_ANSWER,
                     question_batch_id=request.question_batch_id,
@@ -714,13 +718,18 @@ class ClarificationService:
         questions: list[Message],
         answers: list[ClarificationAnswerItem],
     ) -> dict[UUID, ClarificationAnswerItem]:
-        """Require exactly one valid answer for every current question."""
+        """Require each mandatory answer and validate any optional responses."""
         question_ids = {question.id for question in questions}
+        required_ids = {
+            question.id for question in questions if question.is_required is not False
+        }
         supplied_ids = [answer.question_id for answer in answers]
         if any(count > 1 for count in Counter(supplied_ids).values()):
             raise BadRequestError("Each question may be answered once per submission.")
-        if set(supplied_ids) != question_ids:
-            raise BadRequestError("Submit one answer for every current question.")
+        if not required_ids.issubset(supplied_ids) or not set(supplied_ids).issubset(
+            question_ids
+        ):
+            raise BadRequestError("Answer all required questions in the current batch.")
         artifact_ids = [
             artifact_id for answer in answers for artifact_id in answer.artifact_ids
         ]
@@ -728,7 +737,8 @@ class ClarificationService:
             raise BadRequestError("Each answer artifact may be linked once.")
         by_id = {answer.question_id: answer for answer in answers}
         for question in questions:
-            ClarificationService._validate_answer(question, by_id[question.id])
+            if question.id in by_id:
+                ClarificationService._validate_answer(question, by_id[question.id])
         return by_id
 
     @staticmethod

@@ -1,6 +1,7 @@
 """Verify encrypted PAT persistence, live authorization and project isolation."""
 
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import httpx
@@ -12,8 +13,10 @@ from config.v1.github_config import GitHubConfig
 from core.v1.services.github import GitHubService
 from core.v1.services.github.pat import stored_token
 from model.api.v1.github import GitHubPATRequest
+from model.database.v1 import AgentRun, System
 from model.database.v1.github import GitHubConnection
 from tests.github_fixture import GitHubDatabaseCase
+from utils.v1.enum import LifecycleStage
 from utils.v1.errors import AuthorizationError, ConflictError
 
 
@@ -73,6 +76,41 @@ class GitHubPATTests(GitHubDatabaseCase):
             self.github,
             uuid4(),
         )
+
+    async def test_late_connection_queues_approved_plan_once(self):
+        system = await self.session.get(System, self.system.id)
+        system.current_stage = LifecycleStage.BUILD
+        await self.session.commit()
+        module = "core.v1.services.lifecycle.artifact_decision_service"
+        plan = SimpleNamespace(id=uuid4())
+        with (
+            patch(
+                f"{module}.approved_input", new=AsyncMock(return_value=(plan, None))
+            ) as approved,
+            patch(
+                f"{module}.BuildConfig",
+                return_value=SimpleNamespace(
+                    AIAE_BUILD_ENABLED=True,
+                    AIAE_BUILD_TASK_DELIVERY_REQUIRED=True,
+                ),
+            ),
+            patch(
+                f"{module}.GitHubConfig",
+                return_value=SimpleNamespace(GITHUB_AUTO_DELIVERY=True),
+            ),
+        ):
+            self.assertTrue((await self.connect()).connected)
+            self.assertTrue((await self.connect()).connected)
+        approved.assert_awaited_once()
+        runs = list(
+            await self.session.scalars(
+                select(AgentRun).where(
+                    AgentRun.system_id == self.system.id,
+                    AgentRun.action == "start_build",
+                )
+            )
+        )
+        self.assertEqual([run.status for run in runs], ["queued"])
 
     async def test_connect_uses_no_app_credentials_and_stores_only_bound_ciphertext(
         self,

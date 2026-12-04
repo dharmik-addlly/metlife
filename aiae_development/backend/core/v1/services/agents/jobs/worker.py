@@ -43,6 +43,7 @@ _WAITING_EVENTS = {
     "waiting_for_planning_approval",
     "waiting_for_prototype_approval",
     "waiting_for_build_approval",
+    "waiting_for_data_sources",
     "waiting_for_data_mapping_approval",
     "waiting_for_data_flow_approval",
     "waiting_for_data_model_approval",

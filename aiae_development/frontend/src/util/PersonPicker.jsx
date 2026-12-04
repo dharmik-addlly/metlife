@@ -8,18 +8,19 @@ export default function PersonPicker({
   placeholder = "Choose a person",
   labelledBy,
   width = 320,
+  people = directoryUsers,
 }) {
   const options = useMemo(
     () =>
-      directoryUsers.map((u) => ({
+      people.map((u) => ({
         id: u.id,
-        label: `${u.name} · ${u.title}`,
+        label: [u.name, u.title].filter(Boolean).join(" · "),
         onSelect: () => onChange(u.id),
       })),
-    [onChange],
+    [onChange, people],
   );
 
-  const chosen = directoryUsers.find((u) => u.id === personId);
+  const chosen = people.find((u) => u.id === personId);
 
   return (
     <Dropdown

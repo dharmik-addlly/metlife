@@ -18,9 +18,19 @@ def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
     """Provide the actual stack contract to the coder, verifier and reviewer."""
     if profile is None:
         return load_agent_prompt(AgentPromptName.BUILD_PYTHON_STDLIB)
+    public_profile = profile.model_copy(
+        update={
+            "environment": {
+                key: "Supplied by the runner at execution"
+                if re.search(r"(?:^|_)(?:SECRET|PASSWORD|TOKEN|KEY)$", key, re.I)
+                else value
+                for key, value in profile.environment.items()
+            }
+        }
+    )
     return (
         "## Selected runtime contract\n"
-        + profile.model_dump_json(indent=2)
+        + public_profile.model_dump_json(indent=2)
         + "\nUse runtime_id="
         + profile.id
         + ". Native tests must write real JUnit XML to the configured paths. "

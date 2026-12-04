@@ -52,6 +52,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/integrations/github/webhook", "POST"),
             ("/api/v1/auth/me", "GET"),
             ("/api/v1/auth/login", "POST"),
+            ("/api/v1/auth/refresh", "POST"),
             ("/api/v1/auth/logout", "POST"),
             ("/api/v1/workspace", "GET"),
             ("/api/v1/workspace/members", "GET"),

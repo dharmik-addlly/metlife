@@ -56,6 +56,14 @@ React components, pages, typed API clients and component tests belong in fronten
 API secrets, password operations and persistence belong on the backend.
 Adapt these boundaries to other approved languages rather than imposing Python paths.
 
+For isolated HTTP acceptance only, the runner sets AIAE_ISOLATED_ACCEPTANCE=1 on
+the disposable application with a fresh data directory and loopback-only networking.
+If the frozen contract uses HTTP fixtures such as a mail outbox or state reset,
+register those routes only when the flag is explicitly enabled and the request is
+from loopback. Keep them disabled in a normal startup and prove they return 404
+without the flag. A test route may touch only the disposable application datastore.
+The flag does not waive secret validation or application authorization.
+
 Reuse established libraries for authentication, validation and persistence when the
 approved stack provides them. Avoid handwritten cryptography or a bespoke JWT codec
 when a provisioned maintained library covers the requirement. Do not import AIAE's

@@ -1,15 +1,14 @@
 /**
  * Map backend Section 4 contracts onto the shapes the existing screens use.
  *
- * The backend deliberately has no project display name or description: a
- * project is identified by `system_key`, `market_code` and its working version.
- * These adapters keep that truth in one place while the presentation layer
- * continues to speak in names, stages and roles.
+ * Older projects fall back to their stable system key for display.
  */
 
 const REGION_NAMES = {
   IN: "India",
   JP: "Japan",
+  BD: "Bangladesh",
+  KR: "Korea",
   APAC: "APAC",
   GLOBAL: "Global",
 };
@@ -124,11 +123,12 @@ export function mapApiSystem(system) {
     // Identity
     id: system.id,
     systemKey: system.system_key,
-    name: titleizeKey(system.system_key),
+    name: system.display_name || titleizeKey(system.system_key),
+    description: system.description ?? "",
 
     // Presentation used by the project registry, switcher and header
     release: `Version ${system.working_version_no ?? 1}`,
-    summary: [
+    summary: system.description || [
       marketCode,
       titleizeKey(system.lifecycle_template_key),
       `working version ${system.working_version_no ?? 1}`,
@@ -239,6 +239,30 @@ export function mapArtifact(artifact) {
     uploadedAt: artifact.uploaded_at,
     blobVersionId: artifact.current_object?.blob_version_id,
     raw: artifact,
+  };
+}
+
+export function mapSourceFile(artifact) {
+  const source = mapArtifact(artifact);
+  const blocked =
+    source.scanStatus === "rejected" ||
+    artifact.current_object?.storage_status !== "available";
+  return {
+    id: source.id,
+    artifactId: source.id,
+    systemId: artifact.system_id,
+    versionId: artifact.introduced_in_version_id,
+    name: source.filename,
+    type: source.extension?.replace(/^\./, "").toUpperCase() || "File",
+    size: formatBytes(source.sizeBytes),
+    sourceType: source.categoryLabel,
+    scanStatus: source.scanStatus,
+    extractionStatus: source.extractionStatus,
+    uploadedAt: source.uploadedAt,
+    guardrail: blocked ? "rejected" : "passed",
+    permission: "permitted",
+    ownerId: artifact.created_by_id,
+    date: source.uploadedAt?.slice(0, 10),
   };
 }
 

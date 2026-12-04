@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   ArrowRightIcon,
   CheckCircleIcon,
@@ -9,14 +9,11 @@ import {
   TableCellsIcon,
   XCircleIcon,
   ExclamationTriangleIcon,
-  SparklesIcon,
 } from "@heroicons/react/24/outline";
-import InfoButton from "../../../util/InfoButton";
-import Loader from "../../../util/Loader";
-import { asSource, isUsable, uniqueSources } from "../../../util/intake";
-import { intakeProgress } from "../Intake/intakeProgress";
+import { LoaderStatus } from "../../../util/Loader";
+import { describeRun } from "../Lifecycle/stages";
+import { isUsable } from "../../../util/intake";
 import FilePreview from "../FilePreview";
-import PageHeader from "../../Layout/PageHeader";
 import { contextProgress } from "./contextProgress";
 import {
   useCreateAgentRunMutation,
@@ -25,7 +22,6 @@ import {
   useLazyGetConversationsQuery,
 } from "../../../features/context/contextApi";
 import { unwrapApi } from "../../../features/auth/authUtils";
-import { documentGroups, referenceDocuments } from "../../../data/mockData";
 
 const ICON = { strokeWidth: 1.75 };
 const FILE_KINDS = {
@@ -40,14 +36,6 @@ const RUN_POINTER = (systemId) => `aiae-context-run:${systemId}`;
 const CONV_POINTER = (systemId) => `aiae-context-conversation:${systemId}`;
 
 
-
-const referenceSources = () =>
-  documentGroups.flatMap((group) =>
-    (referenceDocuments[group.id] ?? []).map((file) => ({
-      ...asSource(file),
-      group,
-    })),
-  );
 
 function safeJsonParse(value) {
   if (Array.isArray(value)) return value;
@@ -88,6 +76,7 @@ function normalizeQuestion(message) {
     suggestedAnswers: parseSuggestedAnswers(message),
     required: message.is_required !== false,
     sequenceNo: message.sequence_no ?? 0,
+    createdAt: message.created_at,
   };
 }
 
@@ -123,9 +112,6 @@ function findLatestQuestionBatch(messages = []) {
     .map(normalizeQuestion)
     .sort((a, b) => a.sequenceNo - b.sequenceNo);
 
-  // Check if answered: any clarification_answer with same batch exists for each question?
-  // Simpler: if there are clarification_answer messages with this batch id, treat batch as answered
-  // when every question has an answer. But backend can have partial; use answer count heuristic.
   const answers = messages.filter(
     (m) =>
       m.message_kind === "clarification_answer" &&
@@ -136,11 +122,11 @@ function findLatestQuestionBatch(messages = []) {
       .map((a) => a.reply_to_message_id || a.question_id)
       .filter(Boolean),
   );
-  // Fallback: if we can't map reliably, consider answered when answer count >= question count.
-  const answered =
-    normalized.length > 0 &&
-    (normalized.every((q) => answeredQuestionIds.has(q.id)) ||
-      answers.length >= normalized.length);
+  const answered = normalized.every((question) => (
+    !question.required || answeredQuestionIds.has(question.id)
+  )) && (answers.length > 0 || messages.some((message) => (
+    message.message_kind === "understanding" && message.sequence_no > selectedSeq
+  )));
 
   return { batchId: selected.batchId, questions: normalized, answered, answers };
 }
@@ -150,6 +136,7 @@ function answerFromDraft(question, draft) {
   if (draft.mode === "skip") return { question_id: question.id, not_sure: true };
   if (draft.mode === "custom") {
     const text = String(draft.text ?? "").trim();
+    if (text.toLowerCase() === "not sure") return { question_id: question.id, not_sure: true };
     return text ? { question_id: question.id, custom_answer: text } : null;
   }
   if (draft.mode === "single") {
@@ -187,14 +174,24 @@ export default function ClarificationQuestions(props) {
 
 function ClarificationQuestionsContent({
   system,
+  inputFiles = [],
+  filesLoading,
+  filesError,
+  activeContextRun,
+  contextFailure,
+  workflowReady,
+  workflowFailed,
+  onRetryWorkflow,
+  understandingId,
+  contextConversationId,
+  canStart = false,
   onReopen,
   onContinue,
+  onFiles,
 }) {
   const systemId = system?.id ?? "sys-001";
   const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
-  const intake = intakeProgress.use(systemId);
-  const [createAgentRun, createState] = useCreateAgentRunMutation();
+  const [createAgentRun] = useCreateAgentRunMutation();
   const [getAgentRun] = useLazyGetAgentRunQuery();
   const [getConversations] = useLazyGetConversationsQuery();
   const [getConversation] = useLazyGetConversationQuery();
@@ -216,16 +213,13 @@ function ClarificationQuestionsContent({
   const pollRunRef = useRef(null);
   const mountedRef = useRef(true);
   const autoStartedRef = useRef(false);
+  const advanceAfterRun = useRef(false);
+  const externalState = useRef({ running: Boolean(activeContextRun), understandingId });
 
   const creating = searchParams.get("creating") === "1";
 
-  const files = useMemo(
-    () =>
-      uniqueSources([...referenceSources(), ...(intake.sources || [])]).filter(
-        isUsable,
-      ),
-    [intake.sources],
-  );
+  const files = inputFiles.filter(isUsable);
+  const hasFiles = files.length > 0;
 
   const clearRun = useCallback(() => {
     sessionStorage.removeItem(RUN_POINTER(systemId));
@@ -257,8 +251,18 @@ function ClarificationQuestionsContent({
       const conv = unwrapApi(res) ?? res;
       const messages = conv?.messages?.items ?? [];
       const nextBatch = findLatestQuestionBatch(messages);
+      if (!conv || (conv.system_version_id && conv.system_version_id !== system.workingVersionId) ||
+        conv.view_key === "project-conversation" ||
+        (!nextBatch && conv.stage_key !== "context" && cid !== contextConversationId)) return null;
       if (mountedRef.current) {
         setBatch(nextBatch);
+        if (nextBatch?.answered) {
+          contextProgress.write(systemId, (current) =>
+            current.finished?.includes("clarification")
+              ? current
+              : { ...current, finished: [...(current.finished ?? []), "clarification"] },
+          );
+        }
         // initialize drafts for unanswered batch
         if (nextBatch && !nextBatch.answered) {
           setDrafts((prev) => {
@@ -272,33 +276,36 @@ function ClarificationQuestionsContent({
       }
       return conv;
     },
-    [getConversation, systemId],
+    [contextConversationId, getConversation, system.workingVersionId, systemId],
   );
 
   const resolveConversation = useCallback(async () => {
-    // Try stored conversation, then list context conversations.
-    if (conversationId) {
+    const candidates = new Set([contextConversationId, conversationId].filter(Boolean));
+    for (const id of candidates) {
       try {
-        await loadConversation(conversationId);
-        return conversationId;
-      } catch {
-        // fall through
+        if (await loadConversation(id)) {
+          saveConversation(id);
+          return id;
+        }
+      } catch (requestError) {
+        if (id === contextConversationId) throw requestError;
       }
     }
+    if (!canStart) return "";
     const res = await getConversations({ systemId, stageKey: "context" }).unwrap();
     const list = unwrapApi(res);
     const items = Array.isArray(list) ? list : list?.items ?? [];
-    const sorted = [...items].sort((a, b) =>
-      String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")),
+    const found = items.find((item) =>
+      item.stage_key === "context" && item.view_key !== "project-conversation" &&
+      (!item.system_version_id || item.system_version_id === system.workingVersionId),
     );
-    const found = sorted[0];
     if (found?.id) {
       saveConversation(found.id);
       await loadConversation(found.id);
       return found.id;
     }
     return "";
-  }, [conversationId, getConversations, loadConversation, saveConversation, systemId]);
+  }, [canStart, contextConversationId, conversationId, getConversations, loadConversation, saveConversation, systemId, system.workingVersionId]);
 
   const refresh = useCallback(async () => {
     setError("");
@@ -327,6 +334,23 @@ function ClarificationQuestionsContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [systemId]);
 
+  useEffect(() => {
+    const running = Boolean(activeContextRun);
+    if (running) advanceAfterRun.current = true;
+    const previous = externalState.current;
+    externalState.current = { running, understandingId };
+    if (!runId && ((previous.running && !running) || previous.understandingId !== understandingId)) {
+      void refresh();
+    }
+  }, [activeContextRun, refresh, runId, understandingId]);
+
+  useEffect(() => {
+    if (understandingId && advanceAfterRun.current) {
+      advanceAfterRun.current = false;
+      onContinue?.();
+    }
+  }, [onContinue, understandingId]);
+
   const pollRun = useCallback(
     async (id) => {
       if (!id) return;
@@ -340,7 +364,7 @@ function ClarificationQuestionsContent({
         if (TERMINAL.has(run?.status)) {
           clearRun();
           if (run?.status === "failed" || run?.status === "cancelled") {
-            setError(`Context run ${run.status}${run.error_code ? `: ${run.error_code}` : ""}. Run ID: ${id}.`);
+            setError(run.current_message || `Context run ${run.status}. Run ID: ${id}.`);
           }
           const cid = run?.conversation_id || conversationId;
           if (cid) {
@@ -378,18 +402,20 @@ function ClarificationQuestionsContent({
     };
   }, [runId, pollRun]);
 
-  const startContext = useCallback(async () => {
+  const startContext = useCallback(async (automatic = false) => {
+    if (!canStart) return;
     setError("");
     setStarting(true);
-    setProgress("Queued — waiting for the agent worker");
+    setProgress("Queued for analysis");
+    advanceAfterRun.current = true;
     try {
       const payload = await createAgentRun({
         systemId,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: automatic ? `prepare-context-${system.workingVersionId}` : crypto.randomUUID(),
         command: {
           action: "start_context",
           view_key: "context",
-          ...(conversationId ? { conversation_id: conversationId } : {}),
+          ...(!automatic && conversationId ? { conversation_id: conversationId } : {}),
         },
       }).unwrap();
       const run = unwrapApi(payload) ?? payload;
@@ -400,19 +426,17 @@ function ClarificationQuestionsContent({
       setStarting(false);
       setError(e?.data?.message || e?.message || "Could not start context analysis.");
     }
-  }, [conversationId, createAgentRun, creating, saveConversation, saveRun, setSearchParams, systemId]);
+  }, [canStart, conversationId, createAgentRun, creating, saveConversation, saveRun, setSearchParams, system.workingVersionId, systemId]);
 
   useEffect(() => {
-    if (autoStartedRef.current || loading) return;
-    const shouldAutoStart = creating || location.state?.startContext;
-    const hasActiveBatch = batch && !batch.answered;
-    if (shouldAutoStart && !runId && !hasActiveBatch) {
+    if (!workflowReady || workflowFailed || !canStart || !hasFiles || autoStartedRef.current || loading || filesLoading ||
+      filesError || batch || runId || activeContextRun || understandingId || contextFailure || error) return;
+    const timer = setTimeout(() => {
       autoStartedRef.current = true;
-      setTimeout(() => {
-        void startContext();
-      }, 0);
-    }
-  }, [batch, creating, loading, location.state, runId, startContext]);
+      void startContext(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activeContextRun, batch, canStart, contextFailure, error, filesError, filesLoading, hasFiles, loading, runId, startContext, understandingId, workflowFailed, workflowReady]);
 
   const activeQuestions = batch?.questions ?? [];
   const unanswered = activeQuestions.filter((q) => !isDraftComplete(q, drafts[q.id]));
@@ -432,6 +456,7 @@ function ClarificationQuestionsContent({
       return;
     }
     setSubmitting(true);
+    advanceAfterRun.current = true;
     setError("");
     setProgress("Submitting answers...");
     try {
@@ -451,11 +476,6 @@ function ClarificationQuestionsContent({
       }).unwrap();
       const run = unwrapApi(payload) ?? payload;
 
-      contextProgress.write(systemId, (current) => ({
-        ...current,
-        finished: [...new Set([...(current.finished ?? []), "clarification"])],
-      }));
-
       if (run?.id) saveRun(run.id);
       if (run?.conversation_id) saveConversation(run.conversation_id);
     } catch (e) {
@@ -469,42 +489,39 @@ function ClarificationQuestionsContent({
   if (loading) {
     return (
       <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
-        <div className="card px-6 py-8 text-[13px] text-ink-2">Loading clarification questions...</div>
+        <LoaderStatus title="Loading clarification questions" />
       </div>
     );
   }
 
-  const busy = Boolean(runId) || starting || submitting;
-  const showBatch = batch && !batch.answered;
-  const reviewing = Boolean(batch?.answered);
+  const busy = Boolean(runId || activeContextRun) || starting || submitting;
+  const reviewing = Boolean(batch?.answered) || Boolean(understandingId) || Boolean(batch && !canStart);
+  const showBatch = batch && !reviewing;
+  const sourcesChanged = showBatch && files.some(
+    (file) => Date.parse(file.uploadedAt) > Date.parse(activeQuestions[0]?.createdAt),
+  );
   const entries = activeQuestions.map((question) => ({
     id: question.id,
     question: { ...question, question: question.questionText, reason: question.why },
   }));
-  const answeredCount = reviewing ? entries.length : entries.length - unanswered.length;
-  const remainingCount = reviewing ? 0 : unanswered.length;
+  const requiredCount = activeQuestions.filter((question) => question.required).length;
+  const savedAnswerIds = new Set((batch?.answers ?? []).map((answer) => answer.reply_to_message_id));
+  const answeredCount = reviewing
+    ? activeQuestions.filter((question) => question.required && savedAnswerIds.has(question.id)).length
+    : requiredCount - unanswered.length;
   const missing = attempted && unanswered.length > 0;
   const savedDrafts = Object.fromEntries((batch?.answers ?? []).map((answer) => [
     answer.reply_to_message_id,
     answer.body === "Not sure" ? { mode: "skip" } : { mode: "custom", text: answer.body },
   ]));
-  const questionSources = [...new Set(activeQuestions.flatMap((question) => question.sourceReferences))]
-    .map((reference) => findReferencedFile(reference, files))
-    .filter(Boolean)
-    .filter((file, index, all) => all.findIndex((item) => item.id === file.id) === index);
+
 
   if (busy) {
     return (
-      <div className="flex justify-center py-10">
-        <Loader
-          title={submitting ? "Analysing your files" : "Creating your lead nurturing system"}
-          subtitle={progress || "AIAE is preparing your clarification questions."}
-          lines={files.map((file) => ({ id: file.id, label: `Reading ${file.name}` }))}
-          agent={{
-            title: "Discovery agent",
-            icon: SparklesIcon,
-            desc: "Reads each file and pulls out the answers AIAE still needs from you",
-          }}
+      <div className="mx-auto w-full max-w-[1500px]">
+        <LoaderStatus
+          title={submitting ? "Preparing your Context review" : "Preparing your clarification questions"}
+          subtitle={activeContextRun ? describeRun(activeContextRun) : progress || "Analyzing the project inputs."}
         />
       </div>
     );
@@ -512,36 +529,7 @@ function ClarificationQuestionsContent({
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
-      {reviewing && (
-        <section className="card flex flex-wrap items-center gap-3 border-success-200 bg-success-50 px-5 py-4">
-          <CheckCircleIcon
-            className="h-6 w-6 shrink-0 text-success-600"
-            aria-hidden="true"
-            {...ICON}
-          />
-
-          <div className="min-w-0 flex-1">
-            <p className="text-[15px] leading-5 font-semibold text-ink">
-              {answeredCount} answers saved
-            </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-              Review the selected options before AIAE uses them in Understanding.
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <button type="button" className="btn btn--primary" onClick={onContinue}>
-              Review Understanding
-              <ArrowRightIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-            </button>
-          </div>
-        </section>
-      )}
-
+      <p className="text-[13px] font-medium text-ai-700">Context · Clarification questions</p>
       {error && (
         <div role="alert" className="card flex items-start gap-3 border-danger-200 bg-danger-50 px-5 py-4 text-[13px] text-danger-700">
           <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
@@ -549,51 +537,78 @@ function ClarificationQuestionsContent({
             <p className="font-medium">Context action failed</p>
             <p className="mt-0.5 break-words">{error}</p>
           </div>
-          <button type="button" className="btn btn--secondary" onClick={refresh}>Refresh</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn btn--secondary" onClick={refresh}>Refresh</button>
+            {showBatch && !sourcesChanged && (
+              <button
+                type="button"
+                className="btn btn--secondary"
+                disabled={filesLoading || filesError}
+                onClick={() => startContext()}
+              >
+                Regenerate questions
+              </button>
+            )}
+          </div>
         </div>
       )}
+      {sourcesChanged && (
+        <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <p className="text-[13px] text-ink-2">New documents were uploaded. Regenerate the questions to include them.</p>
+          <button type="button" className="btn btn--secondary" onClick={() => startContext()}>
+            Regenerate questions
+          </button>
+        </section>
+      )}
       <section className="card">
-        <PageHeader
-          eyebrow="Context · Clarification"
-          title="Confirm the starting details"
-          subtitle={`Answer these ${entries.length} questions about your current process. Use Skip for anything not known.`}
-          stats={[
-            { label: "Questions", value: entries.length },
-            { label: "Answered", value: answeredCount },
-            { label: "Remaining", value: remainingCount, tone: remainingCount > 0 ? "warning" : "approved" },
-          ]}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line bg-n-25 px-5 py-3 sm:px-6">
-          <div className="min-w-0 flex-1 max-w-[360px]">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-3" aria-live="polite">
-              <span className="font-medium text-ink">{answeredCount} of {entries.length} responses</span>
-              <span>{reviewing ? "Saved" : "Not saved yet"}</span>
-            </div>
-            <div className="mt-2 h-1 overflow-hidden rounded-full bg-n-100" role="progressbar" aria-label="Clarification responses" aria-valuemin={0} aria-valuemax={entries.length || 1} aria-valuenow={answeredCount}>
-              <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${entries.length ? answeredCount / entries.length * 100 : 0}%` }} />
-            </div>
-          </div>
-          {!reviewing && showBatch && <button type="button" className="btn btn--primary" onClick={submitAnswers}>Save and continue <ArrowRightIcon className="h-4 w-4" /></button>}
-        </div>
+        <header className="border-b border-line px-5 py-5 sm:px-6">
+          <h2 className="text-[22px] font-semibold text-ink">
+            {reviewing ? (batch ? "Saved clarification answers" : "No clarification questions needed")
+              : batch ? "Answer clarification questions" : "Clarification questions"}
+          </h2>
+          {reviewing && <p className="mt-2 text-[14px] leading-6 text-ink-2">
+            {batch ? "These answers informed the Context review." : "The Context review is available for this project."}
+          </p>}
+          {batch && !reviewing && (
+            <p className="mt-2 text-[14px] leading-6 text-ink-2">
+              {requiredCount > 0
+                ? `Answer the ${requiredCount} required ${requiredCount === 1 ? "question" : "questions"} (*).`
+                : "All questions are optional."}{" "}
+              Type “Not sure” if you don’t know an answer. You can leave optional questions blank.
+            </p>
+          )}
+        </header>
 
-        {!showBatch && !reviewing && (
-          <div className="px-5 py-8 sm:px-6">
-            <p className="text-[13px] leading-5 text-ink-3">Start context analysis to prepare your clarification questions.</p>
-            <button type="button" className="btn btn--primary mt-4" onClick={startContext} disabled={createState.isLoading}>Start context analysis</button>
-            <button type="button" className="btn btn--secondary ml-2 mt-4" onClick={refresh}>Refresh</button>
+        {!batch && !reviewing && canStart && (
+          workflowFailed ? <div className="px-5 py-6 sm:px-6">
+            <p role="alert" className="hint">Could not load project progress.</p>
+            <button type="button" className="btn btn--secondary mt-3" onClick={onRetryWorkflow}>Retry status check</button>
           </div>
+            : filesError ? <p role="alert" className="hint px-5 py-6">Could not load your project documents.</p>
+            : error || contextFailure ? <div className="px-5 py-6 sm:px-6">
+              {contextFailure && !error && <p role="alert" className="hint">{contextFailure}</p>}
+              <button type="button" className="btn btn--secondary" onClick={() => startContext()}>Retry analysis</button>
+            </div>
+            : filesLoading || hasFiles ? <div className="p-5"><LoaderStatus title="Preparing Context" /></div>
+            : <div className="px-5 py-6 sm:px-6">
+              <p className="hint">Context analysis starts automatically when you add an input document.</p>
+              <button type="button" className="btn btn--secondary mt-3" onClick={onFiles}>Open files</button>
+            </div>
+        )}
+        {!batch && !reviewing && !canStart && (
+          <p className="px-5 py-6 text-sm text-ink-2">Saved clarification questions could not be located.</p>
         )}
         <details className="border-b border-line bg-n-25">
           <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-[13px] leading-5 font-semibold text-ink sm:px-6 [&::-webkit-details-marker]:hidden">
             <FolderIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
-            Question source
-            <span className="tag">{questionSources.length}</span>
+            Sources and inputs
+            <span className="tag">{files.length}</span>
             <ChevronDownIcon className="ml-auto h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
           </summary>
           <div className="border-t border-line px-5 py-3 sm:px-6">
-            {questionSources.length ? (
+            {files.length ? (
               <div className="flex flex-wrap gap-2" aria-label="Question sources">
-                {questionSources.map((file) => (
+                {files.map((file) => (
                   <SourceReference
                     key={file.id}
                     reference={file.name}
@@ -604,7 +619,7 @@ function ClarificationQuestionsContent({
               </div>
             ) : (
               <p className="text-[13px] leading-5 text-ink-3">
-                No documents are cited by these questions.
+                No documents have been added.
               </p>
             )}
           </div>
@@ -623,15 +638,15 @@ function ClarificationQuestionsContent({
                     className="scroll-mt-20 border-b border-line px-5 py-5 last:border-b-0 sm:px-6 md:scroll-mt-24"
                   >
                     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
-                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-xs bg-blue-50 text-[12px] leading-none font-semibold text-blue-700 tabular-nums">
-                        {String(index + 1).padStart(2, "0")}
+                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-xs bg-n-100 text-[12px] leading-none font-semibold text-ink-2 tabular-nums">
+                        {index + 1}
                       </span>
 
                       <div className="min-w-0">
-                        <h2 id={`${id}-title`} className="text-[15px] leading-6 font-semibold text-ink">{item.question}</h2>
-                        <p className="mt-1 max-w-[760px] text-[13px] leading-5 text-ink-3">
-                          {item.reason}
-                        </p>
+                        <h3 id={`${id}-title`} className="text-[15px] leading-6 font-semibold text-ink">
+                          {item.question}
+                          {item.required && <span className="ml-1 text-danger-600" aria-hidden="true">*</span>}
+                        </h3>
 
                         {item.sourceReferences?.length ? (
                           <details className="mt-2 text-[12px] leading-5 text-ink-3">
@@ -655,7 +670,7 @@ function ClarificationQuestionsContent({
                           labelledBy={`${id}-title`}
                           draft={reviewing ? savedDrafts[item.id] : drafts[item.id]}
                           onChange={(value) => setDraft(item.id, value)}
-                          error={missing && !isDraftComplete(item, drafts[item.id]) ? "Write your answer or select Skip." : null}
+                          error={missing && !isDraftComplete(item, drafts[item.id]) ? "Enter an answer or type “Not sure”." : null}
                           reviewing={reviewing}
                         />
                       </div>
@@ -665,24 +680,26 @@ function ClarificationQuestionsContent({
               })}
             </ol>
 
-            <div className="flex flex-col gap-3 rounded-b-card border-t border-line bg-n-25 px-6 py-4 sm:flex-row sm:items-center sm:justify-between ">
-              <p aria-live="polite" className="text-[13px] leading-5 text-ink-3">
-                {missing
-                  ? `${unanswered.length} of ${entries.length} still to answer`
-                  : reviewing
-                    ? `${entries.length} answered · answers save together`
-                    : "Type an answer or skip each question. Answers save together."}
-              </p>
-
-              {!reviewing && showBatch && (
-                <div className="flex shrink-0 flex-wrap gap-2">
-                  <button type="button" className="btn btn--primary" onClick={submitAnswers}>
-                    Save and continue
-                    <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+            {(batch || reviewing) && (
+              <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
+                <p aria-live="polite" className="flex flex-wrap items-center gap-3 text-[13px] text-ink-2">
+                  {reviewing && batch && <span className="inline-flex items-center gap-1.5">
+                    <CheckCircleIcon className="h-4 w-4 text-success-600" aria-hidden="true" {...ICON} />
+                    Answers saved
+                  </span>}
+                  {batch && <span>{answeredCount} of {requiredCount} required answered</span>}
+                </p>
+                {reviewing ? (
+                  <button type="button" className="btn btn--primary" onClick={onContinue}>
+                    Review Understanding <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                   </button>
-                </div>
-              )}
-            </div>
+                ) : (
+                  <button type="button" className="btn btn--primary" disabled={sourcesChanged} onClick={submitAnswers}>
+                    Save answers
+                  </button>
+                )}
+              </footer>
+            )}
           </div>
         </div>
       </section>
@@ -695,32 +712,30 @@ function ClarificationQuestionsContent({
 }
 
 function AnswerControl({ name, question, labelledBy, draft, onChange, error, reviewing }) {
-  const skipped = draft?.mode === "skip";
-  const detail = draft?.text ?? "";
+  const detail = draft?.mode === "skip" ? "Not sure" : draft?.text ?? "";
   const errorId = `cq-${name}-error`;
+  const hint = question.answerHint || question.reason;
+  const hintId = `cq-${name}-hint`;
+  const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(" ");
   return (
-    <div className="mt-3">
-      <div role="group" aria-labelledby={labelledBy} className="flex gap-2">
-        <button type="button" disabled={reviewing} aria-pressed={!skipped} className={`btn btn--sm ${!skipped ? "btn--primary" : "btn--secondary"}`} onClick={() => { if (skipped) onChange({ mode: "custom", text: "" }); }}>Answer</button>
-        <button type="button" disabled={reviewing} aria-pressed={skipped} className={`btn btn--sm ${skipped ? "btn--primary" : "btn--secondary"}`} onClick={() => onChange({ mode: "skip" })}>Skip</button>
-      </div>
-      {!skipped && <div className="mt-3 max-w-[720px]">
-        <div className="flex items-center justify-between gap-2">
-          <label className="label" htmlFor={`cq-${name}-detail`}>Your answer</label>
-          <InfoButton
-            title={question.topic || "Why this question"}
-            what={question.reason}
-            action={question.answerHint}
-            next={question.ifSkipped}
-            whatLabel="Why this matters"
-            actionLabel="How to answer"
-            nextLabel="If you skip"
-          />
-        </div>
-        <textarea id={`cq-${name}-detail`} rows={3} className="field mt-1.5 min-h-[80px] w-full resize-y" placeholder="Type your answer here..." value={detail} readOnly={reviewing} onChange={(event) => onChange({ mode: "custom", text: event.target.value })} aria-invalid={!!error} aria-describedby={`cq-${name}-hint${error ? ` ${errorId}` : ""}`} />
-        <p id={`cq-${name}-hint`} className="hint mt-1.5">{question.answerHint || question.reason}</p>
-      </div>}
-      {skipped && <p className="hint mt-2">Skipped</p>}
+    <div className="mt-2">
+      {hint && <p id={hintId} className="hint mb-2">{hint}</p>}
+      {reviewing ? (
+        <p className="rounded-ctl border border-line bg-n-25 px-3 py-2.5 text-[14px] leading-6 whitespace-pre-wrap text-ink">
+          {detail || "Left blank"}
+        </p>
+      ) : <textarea
+        id={`cq-${name}-detail`}
+        rows={3}
+        className="field min-h-[80px] w-full resize-y"
+        placeholder="Enter your answer"
+        value={detail}
+        onChange={(event) => onChange({ mode: "custom", text: event.target.value })}
+        aria-labelledby={labelledBy}
+        aria-required={question.required}
+        aria-invalid={!!error}
+        aria-describedby={describedBy || undefined}
+      />}
       {error && <ErrorLine id={errorId}>{error}</ErrorLine>}
     </div>
   );

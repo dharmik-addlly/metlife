@@ -10,7 +10,13 @@ Complete every structured section so independent test batches make identical
 assumptions. interfaces specifies exact operations, request/response field names and
 envelopes, success/error statuses, and public UI/CLI/library locators as applicable.
 configuration fixes external setting names, types, defaults and required values,
-including every setting needed for a boundary test. storage defines the observable
+including all settings needed for boundary tests and their startup injection.
+For a required configurable control whose business value is still open, record the
+setting as required with no application default. Give the test harness an explicit
+fixture value and units so it can verify the approved behavior at its boundaries.
+Never use an open policy value as a deployed default or substitute a check of the
+configuration for a check of the actual application behavior.
+storage defines the observable
 owned-store paths, object/column names and permitted inspection/write/query method
 when baseline cases require it; use reflection rather than unknown private models.
 Explain non-applicability for stateless or non-UI projects. test_lifecycle specifies
@@ -43,6 +49,12 @@ or an isolated authentication-time fixture, so a real valid session can first
 succeed and then expire within the runner budget. A token already expired at login
 is not that positive control. Business-clock advancement must leave authentication
 time untouched.
+For single-use links and sessions, use the application-issued credential and
+the selected runtime's provisioned short lifetime. Identify the distinct reset,
+email verification and session settings. Record the operator-provisioned values
+as QA overrides and preserve the approved deployment policies. The test must
+fail if it cannot exercise expiry within the test budget. Only introduce a test
+clock if the runtime can expose it as an isolated fixture.
 Alternatively, use an explicitly documented
 valid signing/session fixture. A literal opaque token or invented password hash is
 not authenticated state. Complete prerequisite reviews/permissions before testing a

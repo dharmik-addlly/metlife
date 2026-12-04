@@ -1,11 +1,14 @@
 """Generate, execute and repair a whole application from approved evidence.
 
-The model writes project-specific code and tests. Independent acceptance tests are
-generated first and frozen; only application source changes during bounded repair.
+The model writes project-specific code and tests. Tests are independently reviewed
+before execution, with the first task's reviewed cases available before coding.
 """
 
+import asyncio
 import hashlib
+import json
 from collections.abc import Callable
+from contextlib import AsyncExitStack
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
@@ -23,6 +26,7 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.build.checkpoint import (
     BuildCheckpoint,
     recover_checkpoint,
@@ -30,7 +34,14 @@ from core.v1.services.build.checkpoint import (
     save_source_reference,
     source_reference_path,
 )
-from core.v1.services.build.coding_agent import code_with_tools, continue_coding
+from core.v1.services.build.coding_agent import (
+    CodingBudgetExhausted,
+    CodingStalled,
+    code_with_tools,
+    continue_coding,
+    stalled_turns,
+)
+from core.v1.services.build.coding_contracts import CodingSession
 from core.v1.services.build.coding_workspace import CodingWorkspace
 from core.v1.services.build.diagnosis import diagnose_failure, source_gate_failure
 from core.v1.services.build.editing import ProjectRepair, apply_repair, repair_project
@@ -80,14 +91,19 @@ from core.v1.services.build.validation import (
 )
 from core.v1.services.build.verification_generation import (
     draft_verification,
+    read_reviewed_suite,
     verification_checkpoint,
     verification_policy,
 )
 from core.v1.services.build.verification_integrity import validate_case_links
-from core.v1.services.build.verification_revision import revise_verification
+from core.v1.services.build.verification_revision import (
+    inherited_test_diagnosis,
+    revise_verification,
+)
 from core.v1.services.build.verification_strength import assess_verification
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from model.api.v1.build_runtime import BuildRuntimeProfile
+from utils.v1.errors import ProviderUnavailableError
 
 
 def _recover_build_attempt(
@@ -176,8 +192,10 @@ async def _run_build_checks(
     verification: VerificationSuite,
     workspace: Path,
     active_case_ids: set[str] | None,
+    profile: BuildRuntimeProfile | None,
+    report: Callable[[str, str], None],
 ) -> None:
-    """Use a new Docker attempt directory and retain its immutable check result."""
+    """Check a known failure quickly before rerunning the required regression."""
     assert state.project is not None
     # An interrupted Docker attempt may already own its directory.
     indices = [
@@ -186,6 +204,38 @@ async def _run_build_checks(
         if p.name.removeprefix("attempt-").isdigit()
     ]
     run_index = max([c.attempt for c in state.checks] + indices, default=-1) + 1
+    if state.checks and profile and profile.acceptance_filter_args:
+        previous = state.checks[-1]
+        scope = (
+            active_case_ids
+            if active_case_ids is not None
+            else {case.test_id for case in verification.cases}
+        )
+        failed_names = set(previous.failed_test_names)
+        failed_cases = {
+            case.test_id
+            for case in verification.cases
+            if case.test_id in scope and case.test_name in failed_names
+        }
+        if not previous.timed_out and failed_cases and failed_cases < scope:
+            report("checks", "Rechecking previously failed acceptance cases")
+            focused = await runner.check(
+                state.project,
+                verification,
+                workspace,
+                run_index,
+                case_ids=failed_cases,
+                capture_visuals=False,
+            )
+            save_snapshot(workspace / f"check-{run_index}.json", focused)
+            if not focused.passed:
+                state.checks.append(focused)
+                return
+            # Only the required regression may supply passing Build evidence.
+            run_index += 1
+    report(
+        "checks", "Running application and acceptance tests in an isolated container"
+    )
     args = (state.project, verification, workspace, run_index)
     result = (
         await runner.check(*args)
@@ -225,6 +275,19 @@ def _task_instruction(
     )
 
 
+def _can_repair_verification(
+    revisions: list[VerificationRevision],
+    task_id: str | None,
+    settings: BuildConfig,
+) -> bool:
+    """Keep the repair history while counting only the current task's repairs."""
+    used = sum(task_id is None or row.task_id == task_id for row in revisions)
+    return (
+        settings.AIAE_BUILD_QA_REPAIR_ENABLED
+        and used < settings.AIAE_BUILD_QA_REPAIR_LIMIT
+    )
+
+
 async def _prepare_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -236,41 +299,113 @@ async def _prepare_verification(
     requirements: set[str],
     report: Callable[[str, str], None],
     prior_artifact_id: str | None,
+    *,
+    task_id: str | None = None,
+    task_test_ids: set[str] | None = None,
 ) -> tuple[VerificationSuite, list[VerificationRevision]]:
     """Freeze or recheck the approved native suite before application changes."""
     report("verification", "Preparing independent acceptance tests")
-    verification = (
-        previous.verification
-        if previous
-        else await draft_verification(
+    cache_root = settings.AIAE_BUILD_ROOT / "verification-cache"
+    verification_revisions = list(previous.verification_revisions) if previous else []
+    if previous:
+        verification = previous.verification
+        validate_suite(verification, case_ids, requirements, profile)
+        policy = verification_policy(request, verification, profile)
+        if previous.verification_policy_sha256 != policy:
+            cache_path = verification_checkpoint(request, profile, cache_root, image_id)
+            reviewed_path = cache_path.with_suffix(f".inherited-{policy}.json")
+            reviewed = read_reviewed_suite(
+                reviewed_path, case_ids, requirements, profile
+            )
+            cached = read_reviewed_suite(cache_path, case_ids, requirements, profile)
+            if cached is not None and not previous.verification_revisions:
+                if cached != verification:
+                    return cached, []
+                reviewed = cached
+        else:
+            reviewed = verification
+        if reviewed != verification:
+            report(
+                "verification_review",
+                "Rechecking inherited QA against current review policy",
+            )
+            reviewed_partitions = (
+                bool(task_test_ids and previous.verification_policy_sha256)
+                and all(file.path.startswith("part-") for file in verification.files)
+                and not any(
+                    source.category == "build_decision_answers"
+                    for source in request.sources
+                )
+            )
+            try:
+                await check_verification(
+                    provider,
+                    request,
+                    verification,
+                    case_ids,
+                    requirements,
+                    profile,
+                    partitions_reviewed=reviewed_partitions,
+                    review_case_ids=task_test_ids if reviewed_partitions else None,
+                )
+            except QualityReviewError as error:
+                if isinstance(provider, BuildProvider):
+                    provider.record_feedback(request, 0, verification, error)
+                diagnosis = inherited_test_diagnosis(verification, error)
+                if diagnosis and _can_repair_verification(
+                    verification_revisions, task_id, settings
+                ):
+                    report(
+                        "verification_revision", "Correcting affected acceptance tests"
+                    )
+                    try:
+                        revised, revision = await revise_verification(
+                            provider,
+                            request,
+                            previous.model_copy(update={"diagnoses": [diagnosis]}),
+                            case_ids,
+                            requirements,
+                            profile,
+                            settings.AIAE_BUILD_ROOT / "verification-revisions",
+                        )
+                    except ProviderUnavailableError as repair_error:
+                        if repair_error.error_code != "provider_invalid_response":
+                            raise
+                    else:
+                        return revised, [
+                            *verification_revisions,
+                            revision.model_copy(
+                                update={
+                                    "previous_artifact_id": prior_artifact_id,
+                                    "task_id": task_id,
+                                }
+                            ),
+                        ]
+                report(
+                    "verification",
+                    "Updating acceptance tests to reflect current approved evidence",
+                )
+                previous = None
+            else:
+                save_snapshot(reviewed_path, verification)
+    if previous is None:
+        verification = await draft_verification(
             provider,
             request,
             case_ids,
             requirements,
             profile,
-            cache_root=settings.AIAE_BUILD_ROOT / "verification-cache",
+            cache_root=cache_root,
             image_id=image_id,
         )
-    )
-    validate_suite(verification, case_ids, requirements, profile)
-    if previous and previous.verification_policy_sha256 != verification_policy(
-        request, verification, profile
-    ):
-        report(
-            "verification_review",
-            "Rechecking inherited QA against current review policy",
-        )
-        await check_verification(
-            provider, request, verification, case_ids, requirements, profile
-        )
-    verification_revisions = list(previous.verification_revisions) if previous else []
+        validate_suite(verification, case_ids, requirements, profile)
+        verification_revisions = []
     if (
         previous
-        and settings.AIAE_BUILD_QA_REPAIR_ENABLED
         and previous.status == "checks_failed"
         and previous.diagnoses
         and previous.diagnoses[-1].category == "verification"
-        and len(verification_revisions) < settings.AIAE_BUILD_QA_REPAIR_LIMIT
+        and _can_repair_verification(verification_revisions, task_id, settings)
     ):
         report(
             "verification_revision", "Independently correcting a diagnosed QA defect"
@@ -284,11 +419,11 @@ async def _prepare_verification(
             profile,
             settings.AIAE_BUILD_ROOT / "verification-revisions",
         )
-        verification_revisions.append(revision)
-        if prior_artifact_id is not None:
-            verification_revisions[-1] = revision.model_copy(
-                update={"previous_artifact_id": prior_artifact_id}
+        verification_revisions.append(
+            revision.model_copy(
+                update={"previous_artifact_id": prior_artifact_id, "task_id": task_id}
             )
+        )
     return verification, verification_revisions
 
 
@@ -404,8 +539,39 @@ async def draft_build(
     progress: ProgressReporter | None = None,
     *,
     task_scope: TaskBuildScope | None = None,
+    replacement_base_sha: str | None = None,
+    replacement_seed: BuildBundle | None = None,
 ) -> AIResult[BuildBundle]:
     """Return actual execution evidence and a complete downloadable source bundle."""
+    async with AsyncExitStack() as verification_work:
+        return await _draft_build(
+            provider,
+            evidence,
+            settings,
+            progress,
+            verification_work,
+            task_scope=task_scope,
+            replacement_base_sha=replacement_base_sha,
+            replacement_seed=replacement_seed,
+        )
+
+
+async def _stop_verification(task: asyncio.Task[VerificationSuite]) -> None:
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def _draft_build(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    settings: BuildConfig,
+    progress: ProgressReporter | None,
+    verification_work: AsyncExitStack,
+    *,
+    task_scope: TaskBuildScope | None,
+    replacement_base_sha: str | None,
+    replacement_seed: BuildBundle | None,
+) -> AIResult[BuildBundle]:
     started = perf_counter()
     usage: list[AIResult] = []
     provider = BuildProvider(
@@ -435,16 +601,41 @@ async def draft_build(
             step=step,
             message=message,
             status="completed" if step == "completed" else "running",
+            task_id=task_scope.task.task_id if task_scope else None,
         )
 
     report("readiness", "Assessing unresolved notes against the approved scope")
     readiness = await assess_readiness(
-        provider, request, evidence, settings.AIAE_BUILD_ROOT
+        provider,
+        request,
+        evidence,
+        settings.AIAE_BUILD_ROOT,
+        task=task_scope.task if task_scope else None,
     )
     plan, case_ids = source_contract(
         evidence, open_build_decisions(evidence) if readiness else set()
     )
     if readiness:
+        accepted_answers = {
+            decision.decision_id: decision.implementation_choice
+            for decision in readiness.decisions
+            if decision.disposition == "stakeholder_answer"
+        }
+        if accepted_answers:
+            answers = json.dumps(accepted_answers, sort_keys=True)
+            request = replace(
+                request,
+                sources=(
+                    *request.sources,
+                    AISource(
+                        artifact_id=uuid5(NAMESPACE_URL, answers),
+                        display_name="reviewed-build-decision-answers.json",
+                        category="build_decision_answers",
+                        media_type="application/json",
+                        content=answers,
+                    ),
+                ),
+            )
         request = replace(
             request,
             messages=(
@@ -456,7 +647,14 @@ async def draft_build(
                 ),
             ),
         )
-    previous = task_scope.previous if task_scope else previous_build(evidence)
+    if replacement_base_sha:
+        previous = replacement_seed
+        repository_baseline = {
+            "base_sha": replacement_base_sha,
+            "mode": "approved_replacement",
+        }
+    else:
+        previous = task_scope.previous if task_scope else previous_build(evidence)
     full_plan = plan
     task_metadata = None
     if task_scope:
@@ -507,18 +705,54 @@ async def draft_build(
         + load_agent_prompt(AgentPromptName.BUILD_VERIFICATION),
     )
     requirements = {r for t in full_plan.plan.tasks for r in t.requirement_ids}
-    verification, verification_revisions = await _prepare_verification(
-        provider,
-        request,
-        profile,
-        previous,
-        settings,
-        image_id,
-        case_ids,
-        requirements,
-        report,
-        str(evidence.prior.artifact_id) if evidence.prior else None,
-    )
+    verification_job = None
+    task_id = task_metadata.task_id if task_metadata else None
+    if (
+        previous is None
+        and task_metadata
+        and task_metadata.pending_test_ids
+        and 0 < profile.verification_batch_size < len(case_ids)
+    ):
+        report("verification", "Preparing acceptance tests for the first task")
+        first = asyncio.get_running_loop().create_future()
+        verification_job = asyncio.create_task(
+            draft_verification(
+                provider,
+                request,
+                case_ids,
+                requirements,
+                profile,
+                cache_root=settings.AIAE_BUILD_ROOT / "verification-cache",
+                image_id=image_id,
+                priority_cases=frozenset(task_metadata.active_test_ids),
+                on_priority_ready=first.set_result,
+            )
+        )
+        verification_work.push_async_callback(_stop_verification, verification_job)
+        await asyncio.wait(
+            (first, verification_job), return_when=asyncio.FIRST_COMPLETED
+        )
+        if verification_job.done():
+            verification = verification_job.result()
+            verification_job = None
+        else:
+            verification = first.result()
+        verification_revisions = []
+    else:
+        verification, verification_revisions = await _prepare_verification(
+            provider,
+            request,
+            profile,
+            previous,
+            settings,
+            image_id,
+            case_ids,
+            requirements,
+            report,
+            str(evidence.prior.artifact_id) if evidence.prior else None,
+            task_id=task_id,
+            task_test_ids=set(task_scope.task.test_ids) if task_scope else None,
+        )
     validate_case_links(verification, request.sources)
     active_case_ids = (
         {case.test_id for case in verification.cases}
@@ -530,8 +764,8 @@ async def draft_build(
         raise ValueError("Task has no executable native acceptance cases.")
     task_instruction = _task_instruction(task_scope, task_metadata)
     if task_metadata:
-        # The complete suite remains frozen in execution evidence. The coder sees
-        # only cumulative obligations, so future test bodies cannot expand this task.
+        # The coder sees only cumulative obligations, so future tests cannot
+        # expand this task.
         request = replace(
             request,
             sources=(
@@ -603,6 +837,7 @@ async def draft_build(
                 item.model_dump(mode="json") for item in input_manifest(evidence)
             ],
             "task": task_metadata.model_dump(mode="json") if task_metadata else None,
+            **({"readiness": readiness.model_dump(mode="json")} if readiness else {}),
             "repository_baseline": repository_baseline,
             "previous_source": files_hash(previous.project.files) if previous else None,
             "runtime": profile_hash(profile),
@@ -632,6 +867,20 @@ async def draft_build(
         if previous and previous.status == "checks_passed" and evidence.review_messages
         else ""
     )
+    if replacement_base_sha and previous and previous.task_execution:
+        reusable_check = None
+        revision_feedback = (
+            "Complete all approved tasks in this replacement. The current source "
+            "is a partially implemented draft. Preserve verified working behavior "
+            "and correct applicable code-review findings. Prior task-only "
+            "restrictions no longer constrain this complete Build. "
+            "Run the complete developer and independent acceptance suites."
+        )
+        if previous.reviews:
+            revision_feedback += (
+                "\nReview of the partial draft:\n"
+                + previous.reviews[-1].assessment.model_dump_json()
+            )
     state = (
         recovered_state
         if recovered_state is not None
@@ -656,6 +905,9 @@ async def draft_build(
             state.project, seeds, repository_files=baseline_project.files
         )
     if state.verification is not None:
+        if verification_job is not None:
+            await verification_job
+            verification_job = None
         verification = state.verification
         verification_revisions = state.verification_revisions
         validate_suite(verification, case_ids, requirements, profile)
@@ -690,7 +942,8 @@ async def draft_build(
 
     def save() -> None:
         """Retain source and outcomes before the next fallible external operation."""
-        state.verification = verification
+        if verification_job is None:
+            state.verification = verification
         state.verification_revisions = verification_revisions
         save_snapshot(workspace / "checkpoint.json", state)
         save_snapshot(resume_path, state)
@@ -797,15 +1050,65 @@ async def draft_build(
                             protected_paths=protected_paths | {"prototype.html"},
                         )
 
-                    state.project = await continue_coding(
-                        coding_window,
-                        journal,
-                        settings,
-                        lambda used, total_turns=total_turns: report(
-                            "coding_tools",
-                            f"Resuming saved code ({used}/{total_turns} turns)",
-                        ),
-                    )
+                    try:
+                        if (
+                            state.checks
+                            and journal.is_file()
+                            and stalled_turns(
+                                CodingSession.model_validate_json(journal.read_text())
+                            )
+                            >= settings.AIAE_BUILD_AGENT_STALL_TURNS
+                        ):
+                            raise CodingStalled("The saved tool loop stalled.")
+                        state.project = await continue_coding(
+                            coding_window,
+                            journal,
+                            settings,
+                            lambda used, total_turns=total_turns: report(
+                                "coding_tools",
+                                f"Resuming saved code ({used}/{total_turns} turns)",
+                            ),
+                        )
+                    except (CodingBudgetExhausted, CodingStalled) as error:
+                        if state.project is None:
+                            raise
+                        if isinstance(error, CodingStalled) and state.checks:
+                            report(
+                                "repair",
+                                "Applying a targeted repair from failed checks",
+                            )
+                            state.project = await repair_project(
+                                provider,
+                                replace(
+                                    current,
+                                    messages=(
+                                        *base_messages,
+                                        AIMessage(
+                                            role="assistant",
+                                            text=prompt_project(state.project),
+                                        ),
+                                        AIMessage(
+                                            role="user",
+                                            text="Apply the smallest repair based on "
+                                            "the saved checks and diagnosis.\n"
+                                            + state.feedback,
+                                        ),
+                                    ),
+                                ),
+                                state.project,
+                                validate,
+                                allowed_tasks=allowed_tasks if task_scope else None,
+                                protected_paths=protected_paths | {"prototype.html"},
+                                repair_checkpoint=workspace
+                                / f"source-draft-{state.attempt}.json",
+                            )
+                        try:
+                            validate_project(state.project, plan, profile)
+                        except ValueError:
+                            raise error from None
+                        report(
+                            "checks", "Checking the saved code after the coding window"
+                        )
                 else:
                     state.project = (
                         BuildProject.model_validate(
@@ -837,12 +1140,25 @@ async def draft_build(
             assert state.project is not None
             validate_project(state.project, plan, profile)
             if state.phase == "checks":
-                report(
-                    "checks",
-                    "Running application and acceptance tests in an isolated container",
-                )
+                if verification_job is not None:
+                    if not verification_job.done():
+                        report(
+                            "verification", "Finishing the remaining acceptance tests"
+                        )
+                    verification = await verification_job
+                    validate_suite(verification, case_ids, requirements, profile)
+                    validate_case_links(verification, request.sources)
+                    verification_job = None
+                    base_messages = coding_messages()
+                    save()
                 await _run_build_checks(
-                    state, runner, verification, workspace, active_case_ids
+                    state,
+                    runner,
+                    verification,
+                    workspace,
+                    active_case_ids,
+                    profile,
+                    report,
                 )
                 state.phase = "assessment"
                 save()
@@ -908,11 +1224,8 @@ async def draft_build(
                     state.phase = "checks"
                     save()
                     continue
-                if (
-                    diagnosis.category == "verification"
-                    and settings.AIAE_BUILD_QA_REPAIR_ENABLED
-                    and len(verification_revisions)
-                    < settings.AIAE_BUILD_QA_REPAIR_LIMIT
+                if diagnosis.category == "verification" and _can_repair_verification(
+                    verification_revisions, task_id, settings
                 ):
                     report(
                         "verification_revision", "Correcting the diagnosed test defect"
@@ -939,7 +1252,9 @@ async def draft_build(
                         profile,
                         settings.AIAE_BUILD_ROOT / "verification-revisions",
                     )
-                    verification_revisions.append(revision)
+                    verification_revisions.append(
+                        revision.model_copy(update={"task_id": task_id})
+                    )
                     base_messages = coding_messages()
                     state.phase = "checks"
                     save()

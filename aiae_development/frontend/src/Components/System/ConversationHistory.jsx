@@ -1,78 +1,69 @@
-import {
-  ChatBubbleOvalLeftEllipsisIcon,
-  PlusIcon,
-} from "@heroicons/react/24/outline";
+import { useState } from "react";
+import { ChatBubbleOvalLeftEllipsisIcon, PlusIcon } from "@heroicons/react/24/outline";
 import Drawer from "../../util/Drawer";
+import { useGetConversationsQuery, useGetProjectChangeRequestsQuery } from "../../features/context/contextApi";
+import { stageLabel } from "../../features/systems/systemMappers";
 
-const ICON = { strokeWidth: 1.75 };
+export default function ConversationHistory({ system, stages, onClose, onStartNew, onSelect, onSelectRequest }) {
+  const [stage, setStage] = useState("");
+  const conversations = useGetConversationsQuery({ systemId: system.id }, { refetchOnMountOrArgChange: true });
+  const feedback = useGetProjectChangeRequestsQuery(system.id, { refetchOnMountOrArgChange: true });
+  const records = [
+    ...(conversations.currentData?.items ?? []),
+    ...(feedback.currentData ?? []),
+  ].filter((item) => !stage || item.stage_key === stage)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const loading = (conversations.isFetching && !conversations.currentData) || (feedback.isFetching && !feedback.currentData);
+  const error = conversations.isError || feedback.isError;
 
-export default function ConversationHistory({
-  system,
-  conversations,
-  onClose,
-  onStartNew,
-}) {
   return (
-    <Drawer
-      width={520}
-      title="Conversation history"
-      description={system.name}
-      onClose={onClose}
-      footer={
-        <button type="button" className="btn btn--secondary" onClick={onClose}>
-          Close
+    <Drawer width={520} title="Conversation history" description={system.name} onClose={onClose}>
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <label className="text-sm font-medium">
+          Stage
+          <select className="field mt-1 block" value={stage} onChange={(event) => setStage(event.target.value)}>
+            <option value="">All stages</option>
+            {stages.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={onStartNew} className="btn btn--secondary">
+          <PlusIcon className="h-4 w-4" aria-hidden="true" /> New conversation
         </button>
-      }
-    >
-      {conversations.length === 0 ? (
-        <div className="flex flex-col items-center py-10 text-center">
-          <span
-            aria-hidden="true"
-            className="grid h-10 w-10 place-items-center rounded-full border border-line text-n-500"
-          >
-            <ChatBubbleOvalLeftEllipsisIcon className="h-5 w-5" {...ICON} />
-          </span>
-
-          <p className="mt-4 text-[15px] leading-6 font-semibold text-ink">
-            No conversations yet
-          </p>
-          <p className="mt-1 max-w-[300px] text-[13px] leading-5 text-ink-3">
-            Ask AIAE a question from any lifecycle stage. Your conversations
-            will appear here.
-          </p>
-
-          <button
-            type="button"
-            onClick={onStartNew}
-            className="btn btn--secondary mt-5"
-          >
-            <PlusIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            New conversation
-          </button>
+      </div>
+      {error && <p role="alert" className="hint mb-3">
+        Could not load all history. <button type="button" className="link" onClick={() => {
+          if (conversations.isError) void conversations.refetch();
+          if (feedback.isError) void feedback.refetch();
+        }}>Retry</button>
+      </p>}
+      {loading && <p role="status" className="hint">Loading conversation history…</p>}
+      {!loading && !error && records.length === 0 && (
+        <div className="flex flex-col items-center gap-3 py-10 text-center">
+          <ChatBubbleOvalLeftEllipsisIcon className="h-7 w-7 text-n-500" aria-hidden="true" />
+          <p className="text-sm font-semibold">{stage ? "No history for this stage yet" : "No conversations or change requests yet"}</p>
         </div>
-      ) : (
-        <ul className="flex list-none flex-col gap-2 p-0">
-          {conversations.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                className="w-full rounded-ctl border border-line px-3 py-2.5 text-left transition-colors duration-150 hover:border-line-strong hover:bg-n-25"
-              >
-                <span className="block truncate text-[13px] leading-5 font-semibold text-ink">
-                  {item.title}
-                </span>
-                <span className="block text-[12px] leading-4 text-ink-3">
-                  {item.stage} · {item.at}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
       )}
+      <ul className="flex list-none flex-col gap-2 p-0">
+        {records.map((item) => (
+          <li key={item.id}>
+            <button type="button" onClick={() => item.artifact_id ? onSelectRequest(item) : onSelect(item)}
+              className="w-full rounded-ctl border border-line px-3 py-2.5 text-left hover:border-line-strong hover:bg-n-25">
+              <span className="block text-xs text-ink-3">
+                {stageLabel(item.stage_key)} · {item.artifact_id ? `Change request · Version ${item.revision}`
+                  : item.view_key === "project-conversation" ? "Conversation"
+                    : item.view_key?.startsWith("build-decisions-") ? "Build decision answers"
+                      : item.view_key?.startsWith("cr-") ? "Revision conversation" : "Stage activity"}
+              </span>
+              <span className="my-1 line-clamp-2 break-words text-sm font-semibold text-ink">
+                {item.comment ?? item.resolution_summary ?? `${stageLabel(item.stage_key)} conversation`}
+              </span>
+              <span className="block text-xs text-ink-3">
+                {new Date(item.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </Drawer>
   );
 }

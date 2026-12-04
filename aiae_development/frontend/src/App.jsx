@@ -17,8 +17,6 @@ const Monitoring = lazy(() => import("./Components/Monitoring"));
 const BoardsHub = lazy(() => import("./Components/AzureBoards/BoardsHub"));
 const NewSystem = lazy(() => import("./Components/NewSystem/NewSystem"));
 const SystemLayout = lazy(() => import("./Components/Layout/SystemLayout"));
-const PlanningPage = lazy(() => import("./Components/System/Plan/PlanningPage"));
-const PrototypePage = lazy(() => import("./Components/System/Design/PrototypePage"));
 const WorkspaceSettings = lazy(
   () => import("./Components/settings/WorkspaceSettings"),
 );
@@ -62,8 +60,6 @@ function App() {
           <Route path="/dashboard" element={<Navigate to="/systems" replace />} />
           <Route path="/systems" element={<Protected><DashboardLayout><Systems /></DashboardLayout></Protected>} />
           <Route path="/systems/:systemId" element={<Protected><SystemLayout /></Protected>} />
-          <Route path="/systems/:systemId/planning" element={<Protected><DashboardLayout><PlanningPage /></DashboardLayout></Protected>} />
-          <Route path="/systems/:systemId/prototype" element={<Protected><DashboardLayout><PrototypePage /></DashboardLayout></Protected>} />
           <Route path="/systems/:systemId/:moduleId" element={<Protected><SystemLayout /></Protected>} />
           <Route path="/systems/:systemId/:moduleId/:viewId" element={<Protected><SystemLayout /></Protected>} />
           <Route path="/systems/new" element={<Protected><DashboardLayout><NewSystem /></DashboardLayout></Protected>} />

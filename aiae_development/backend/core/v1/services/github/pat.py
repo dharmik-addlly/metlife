@@ -17,6 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient, GitHubUnavailableError
 from core.v1.services.github.access import access, audit, response
+from core.v1.services.lifecycle.artifact_decision_service import (
+    queue_build_after_repository_connection,
+)
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.github import GitHubConnectionResponse, GitHubPATRequest
 from model.database.v1.github import GitHubAuthFlow, GitHubConnection
@@ -155,6 +158,9 @@ async def connect_pat(
     audit(
         session, principal, system_id, value.id, "github_pat_connected", correlation_id
     )
+    await queue_build_after_repository_connection(
+        session, principal, system_id, correlation_id
+    )
     await session.commit()
     return response(value, True).model_copy(
         update={"pat_enabled": True, "app_enabled": client.settings.GITHUB_ENABLED}
@@ -189,6 +195,9 @@ async def refresh_binding(
         value.id,
         "github_repository_bound",
         correlation_id,
+    )
+    await queue_build_after_repository_connection(
+        session, principal, value.system_id, correlation_id
     )
     await session.commit()
     return response(value, True)

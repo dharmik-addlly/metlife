@@ -28,13 +28,13 @@ export function useSystems({ skip = false } = {}) {
 export function useSystem(systemId) {
   const query = useGetSystemQuery(systemId, { skip: !systemId });
   const system = useMemo(
-    () => (query.data ? mapApiSystem(unwrapApi(query.data)) : null),
-    [query.data],
+    () => (query.currentData ? mapApiSystem(unwrapApi(query.currentData)) : null),
+    [query.currentData],
   );
 
   return {
     system,
-    isLoading: query.isLoading,
+    isLoading: query.isLoading || (!query.currentData && query.isFetching),
     isFetching: query.isFetching,
     isError: query.isError,
     error: query.error,

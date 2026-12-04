@@ -73,6 +73,16 @@ class AgentGraphStreaming:
         if state["operation"] in revision_phases:
             snapshot = await graph.aget_state(config)
             require_checkpoint_scope(snapshot.values, state, runtime_context)
+            if (
+                state["operation"]
+                == snapshot.values.get("operation")
+                == "requirements_revision"
+                and not snapshot.interrupts
+                and len(snapshot.tasks) == 1
+                and snapshot.tasks[0].name == "requirements_agent"
+                and snapshot.tasks[0].error is not None
+            ):
+                return self._updates(graph, None, config, runtime_context)
             require_phase(snapshot.values, revision_phases[state["operation"]])
         return self._updates(graph, state, config, runtime_context)
 
@@ -181,6 +191,11 @@ class AgentGraphStreaming:
             )
             return self._updates(graph, command, config, runtime_context)
         require_initial_scope(expected_state, runtime_context)
+        expected_state["data_design_source_ids"] = (
+            [str(item) for item in request.source_artifact_ids]
+            if request.source_artifact_ids is not None
+            else None
+        )
         return self._updates(graph, expected_state, config, runtime_context)
 
     @staticmethod

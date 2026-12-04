@@ -7,6 +7,7 @@ AIAE deployment.
 import uuid
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Column,
     DateTime,
@@ -90,6 +91,7 @@ class Message(Base):
     question_source_references_text = Column(Text, nullable=True)
     suggested_answers_text = Column(Text, nullable=True)
     is_required = Column(Boolean, nullable=True)
+    requirement_change = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (

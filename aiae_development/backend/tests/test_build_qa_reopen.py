@@ -19,11 +19,10 @@ from utils.v1.enum import LifecycleStage
 class BuildQAReopenTests(BuildLifecycleCase):
     async def approved(self):
         _, artifact_id = await self.start_build()
-        for _ in range(2):
-            response = await self._stream(
-                dict(action="decide_build", artifact_id=artifact_id, decision="approve")
-            )
-            self.assertNotIn("workflow_failed", response.text)
+        response = await self._stream(
+            dict(action="decide_build", artifact_id=artifact_id, decision="approve")
+        )
+        self.assertNotIn("workflow_failed", response.text)
         return UUID(artifact_id)
 
     async def test_reopen_requires_new_artifact_and_preserves_approved_history(self):

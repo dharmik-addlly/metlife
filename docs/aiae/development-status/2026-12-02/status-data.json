@@ -32,6 +32,16 @@
       "pic": "Addlly"
     },
     {
+      "name": "Share prototype screenshots",
+      "status": "Pending",
+      "pic": "Ramtirth",
+      "eta": "07 Dec 2026",
+      "completed": "Prototype available.",
+      "remaining": "Ramtirth to share the prototype screenshots by 7 December 2026.",
+      "document": "",
+      "link": ""
+    },
+    {
       "name": "Market discovery questionnaire preparation",
       "status": "Completed",
       "eta": "24 Nov 2026",
@@ -43,13 +53,13 @@
     },
     {
       "name": "Technical dependency list creation",
-      "status": "In progress",
-      "eta": "To confirm",
+      "status": "Completed",
+      "eta": "02 Dec 2026",
       "pic": "Addlly",
-      "completed": "Initial inventory of SSO, repository, Azure, libraries and CLI requirements compiled.",
-      "remaining": "Finalize the dependency list with required access, owners, delivery dates and blockers; confirm with Bhagath / Pritesh / Yash.",
-      "document": "Add link",
-      "link": "https://example.com/documents/technical-dependencies"
+      "completed": "Technical dependency list completed on 2 December 2026.",
+      "remaining": "None for list creation. Access and provisioning remain tracked separately.",
+      "document": "Dependencies",
+      "link": "https://metlifeeur-my.sharepoint.com/:x:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Dependencies/AIAE%20and%20Lead%20Management%20Dependencies.xlsx?d=wc0a5464f978e4b81927ff9953f80e32e&csf=1&web=1&e=4P8FhU"
     },
     {
       "name": "MetLife services + access",

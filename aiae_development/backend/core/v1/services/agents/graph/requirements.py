@@ -51,12 +51,15 @@ async def requirements_decision_gate(
         gate_key="requirements",
     )
     context.results.set("requirements_decision", response)
-    return _decision_update(
-        response,
-        "requirements_revision",
-        "data_sources_check",
-        "waiting_for_requirements_approval",
-    )
+    return {
+        **_decision_update(
+            response,
+            "requirements_revision",
+            "data_sources_check",
+            "waiting_for_requirements_approval",
+        ),
+        "requirement_baseline_artifact_id": str(request.artifact_id),
+    }
 
 
 async def test_case_decision_gate(

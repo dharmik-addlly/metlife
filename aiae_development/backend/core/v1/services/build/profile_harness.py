@@ -4,7 +4,9 @@ This trusted Python controller does not prescribe the application's language. It
 executes configured tools directly, then emits bounded native JUnit test evidence.
 """
 
+import ast
 import base64
+import importlib.util
 import json
 import os
 import shutil
@@ -106,17 +108,20 @@ def main() -> None:
     if phase == "idle":
         sleep(3600)
         return
+    if phase == "verify_imports":
+        check_verifier_imports(Path("/verification"))
+        return
+    if phase == "visual_verify":
+        with TemporaryDirectory(dir="/tmp") as home:
+            os.environ["HOME"] = home
+            capture_visual("http://127.0.0.1:8000", Path("/prototype.html").as_uri())
+        return
     work = Path("/work")
     profile = json.loads(Path("/runtime.json").read_text())
     project = work / "project"
     isolated = bool(profile.get("acceptance_server"))
     if phase == "verify":
         run_verifier(profile, sys.argv[2:])
-        return
-    if phase == "visual_verify":
-        with TemporaryDirectory(dir="/tmp") as home:
-            os.environ["HOME"] = home
-            capture_visual("http://127.0.0.1:8000", Path("/prototype.html").as_uri())
         return
     if phase == "setup":
         shutil.copytree("/project", project)
@@ -148,10 +153,15 @@ def main() -> None:
             "CI": "true",
         }
     )
+    environment.pop("AIAE_ISOLATED_ACCEPTANCE", None)
     if phase == "visual":
         visual_review(project, environment, profile["id"])
         return
     if phase == "serve":
+        data_directory = work / "acceptance-data"
+        data_directory.mkdir(exist_ok=True)
+        environment["AIAE_DATA_DIR"] = str(data_directory)
+        environment["AIAE_ISOLATED_ACCEPTANCE"] = "1"
         argv = profile["acceptance_server"]
         os.chdir(project)
         os.execvpe(argv[0], argv, environment)
@@ -242,6 +252,35 @@ def emit_reports(directory: Path, kind: str, filenames: list[str]) -> None:
         )
 
 
+def check_verifier_imports(root: Path) -> None:
+    """Resolve unconditional imports in the pinned image without running tests."""
+    files = sorted(root.rglob("*.py"))
+    local_modules = {path.stem for path in files}
+    local_modules.update(
+        part for path in files for part in path.relative_to(root).parts[:-1]
+    )
+    available = {}
+    missing = {}
+    for path in files:
+        imports = set()
+        for node in ast.parse(path.read_bytes(), filename=str(path)).body:
+            if isinstance(node, ast.Import):
+                imports.update(alias.name.partition(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                imports.add(node.module.partition(".")[0])
+        for module in sorted(imports - local_modules):
+            if module not in available:
+                available[module] = (
+                    module in sys.modules
+                    or importlib.util.find_spec(module) is not None
+                )
+            if not available[module]:
+                missing.setdefault(path.relative_to(root).as_posix(), []).append(module)
+    if missing:
+        print("AIAE_VERIFIER_MISSING_IMPORTS=" + json.dumps(missing), flush=True)
+        sys.exit(3)
+
+
 def run_verifier(profile: dict, selected: list[str]) -> None:
     """Use immutable tools and QA files in a container with only loopback access."""
     for _ in range(80):
@@ -266,6 +305,13 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
     }
     if jwt_secret := profile.get("environment", {}).get("JWT_SECRET"):
         environment["AIAE_ACCEPTANCE_JWT_SECRET"] = jwt_secret
+    for setting in (
+        "RESET_TOKEN_TTL_SECONDS",
+        "VERIFICATION_TOKEN_TTL_SECONDS",
+        "SESSION_TTL_SECONDS",
+    ):
+        if lifetime := profile.get("environment", {}).get(setting):
+            environment[f"AIAE_ACCEPTANCE_{setting}"] = lifetime
     code = 0
     acceptance_report = str(reports / profile["acceptance_reports"][0])
     for command in profile["commands"]:

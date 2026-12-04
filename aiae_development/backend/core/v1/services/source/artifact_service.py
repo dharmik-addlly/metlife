@@ -48,6 +48,7 @@ from utils.v1.enum import (
     ConversationStatus,
     MessageSenderType,
     RoleKey,
+    SystemStatus,
 )
 from utils.v1.errors import (
     AuthorizationError,
@@ -252,6 +253,7 @@ class ArtifactService:
             Artifact.kind == "source_document",
             Artifact.source_category_id.is_not(None),
             System.workspace_id == principal.workspace_id,
+            System.status != SystemStatus.DELETED,
             visibility,
             exists(
                 select(ArtifactObject.id)
@@ -353,6 +355,7 @@ class ArtifactService:
                 Artifact.id == artifact_id,
                 Artifact.system_id == system_id,
                 System.workspace_id == principal.workspace_id,
+                System.status != SystemStatus.DELETED,
                 ArtifactService._visibility_condition(principal),
             )
         )
@@ -405,6 +408,7 @@ class ArtifactService:
             .where(
                 System.id == system_id,
                 System.workspace_id == principal.workspace_id,
+                System.status != SystemStatus.DELETED,
             )
         )
         rows = (await session.execute(statement)).all()

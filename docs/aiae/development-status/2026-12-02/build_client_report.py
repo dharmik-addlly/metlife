@@ -6,7 +6,7 @@ import json
 import re
 
 from openpyxl import load_workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
 from openpyxl.utils import get_column_letter
 
 OUT = Path(__file__).resolve().parent
@@ -58,16 +58,16 @@ for r in rows:
         'Bangladesh localized simulation': 'Addlly + Bangladesh business stakeholders',
     }.get(r['name'], 'Addlly')
 
-new_task = dict(name='Technical dependency list creation', status='In progress', eta='To confirm',
-    pic='Addlly', completed='Initial inventory of SSO, repository, Azure, libraries and CLI requirements compiled.',
-    remaining='Finalize the dependency list with required access, owners, delivery dates and blockers; confirm with Bhagath / Pritesh / Yash.',
-    document='Add link', link='https://example.com/documents/technical-dependencies')
+new_task = dict(name='Technical dependency list creation', status='Completed', eta='02 Dec 2026',
+    pic='Addlly', completed='Technical dependency list completed on 2 December 2026.',
+    remaining='None for list creation. Access and provisioning remain tracked separately.',
+    document='Dependencies', link='https://metlifeeur-my.sharepoint.com/:x:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/Dependencies/AIAE%20and%20Lead%20Management%20Dependencies.xlsx?d=wc0a5464f978e4b81927ff9953f80e32e&csf=1&web=1&e=4P8FhU')
 rows.insert(next(i for i, r in enumerate(rows) if r['name']=='MetLife services + access'), new_task)
 
 old_gantt = wb['Gantt']
 windows = {r[0]: (r[2], r[3]) for r in old_gantt.iter_rows(min_row=4, values_only=True)
            if isinstance(r[2], datetime)}
-windows[new_task['name']] = (None, None)
+windows[new_task['name']] = (datetime(2026,12,2), datetime(2026,12,2))
 notes = [r[0] for r in old_gantt.iter_rows(min_row=4, values_only=True)
          if r[0] and not r[1]]
 notes = [n.replace('Integrated build and runtime validation remain pending. Build checks and full end-to-end tests have not been rerun for this update.',
@@ -93,10 +93,13 @@ def heading(ws, row):
         c.fill = PatternFill('solid', fgColor='123E5B')
         c.font = Font(name='Calibri', size=11, bold=True, color='FFFFFF')
 
+progress_rows = rows.copy()
+progress_rows.insert(next(i for i,r in enumerate(progress_rows) if r['name']=='AIAE platform prototype')+1, {'name': 'Share prototype screenshots', 'status': 'Pending', 'pic': 'Ramtirth', 'eta': '07 Dec 2026', 'completed': 'Prototype available.', 'remaining': 'Ramtirth to share the prototype screenshots by 7 December 2026.', 'document': '', 'link': ''})
+
 del wb['Progress']
 ws = wb.create_sheet('Progress', 1)
 ws.append(['Workstream','Current progress','PIC','ETA','Completed / implemented','Remaining work','Documents'])
-for r in rows:
+for r in progress_rows:
     ws.append([r[k] for k in ['name','status','pic','eta','completed','remaining','document']])
     if r['link']: ws.cell(ws.max_row, 7).hyperlink = r['link']
 style_sheet(ws, [35,18,28,23,62,67,19])
@@ -134,6 +137,15 @@ for i,r in enumerate(rows,4):
 for i in range(4+len(rows),ws.max_row+1): ws.row_dimensions[i].height=30
 ws.row_dimensions[2].height=26; ws.row_dimensions[3].height=32
 ws.freeze_panes='E4'; ws.print_area=ws.dimensions
+edge = Side(style='thin', color='B8C9D6')
+cell_border = Border(left=edge, right=edge, top=edge, bottom=edge)
+for sheet in wb:
+    merged_rows = {r for area in sheet.merged_cells.ranges for r in range(area.min_row, area.max_row+1)}
+    for cells in sheet:
+        if cells[0].row in merged_rows:
+            continue
+        for cell in cells:
+            cell.border = cell_border
 wb.save(OUT/(STEM+'.xlsx'))
 
 def esc(value): return escape(str(value or ''))
@@ -156,9 +168,9 @@ for r in rows:
         bar=f'<span class="bar" style="background:#{COLORS[r["status"]]}">{"◆" if a==b else "&nbsp;"}</span>' if a and a<=first+timedelta(days=6) and b>=first else ''
         p.append(f'<td class="week {"current" if week==2 else ""}">{bar}</td>')
     p.append('</tr>')
-p.append('</table><div class="summary"><div><b>Latest development progress</b><p>Development database/backend setup completed. Data Solution Design, Test Cases and Interactive Prototype UI updated. Context Management and workflow orchestration refined; iterative testing and fixes completed.</p></div><div><b>Pending priorities</b><p>Continue UI integration and end-to-end validation. Finalize the technical dependency list and confirm MetLife access and infrastructure dates.</p></div></div><p class="note">Bars show planned windows, not percentage completion; pending dependencies may affect the handover target. The Bangladesh simulation remains conditional on usable local inputs. The technical dependency list schedule needs confirmation.</p>'+footer(1))
+p.append('</table><div class="summary"><div><b>Latest development progress</b><p>Development database/backend setup completed. Data Solution Design, Test Cases and Interactive Prototype UI updated. Context Management and workflow orchestration refined; iterative testing and fixes completed.</p></div><div><b>Pending priorities</b><p>Continue UI integration and end-to-end validation. Confirm MetLife access and infrastructure dates.</p></div></div><p class="note">Bars show planned windows, not percentage completion; pending dependencies may affect the handover target. The Bangladesh simulation remains conditional on usable local inputs. Technical dependency list completed on 2 December 2026.</p>'+footer(1))
 
-for page, subset in enumerate([rows[:9],rows[9:]],2):
+for page, subset in enumerate([progress_rows[:9],progress_rows[9:]],2):
     p.append(f'<section><div class="kicker">PROGRESS AND REMAINING WORK</div><h1>Delivery progress{" — continued" if page==3 else ""}</h1><p class="subtitle">Status as of 2 December 2026 · ETAs follow the delivery schedule. Conditional dates are provisional.</p><table class="progress"><tr><th style="width:19%">Workstream / status</th><th style="width:13%">PIC</th><th style="width:10%">ETA</th><th style="width:25%">Completed / implemented</th><th style="width:25%">Remaining work</th><th style="width:8%">Documents</th></tr>')
     for r in subset:
         link=f'<a href="{esc(r["link"])}">{esc(r["document"])}</a>' if r['link'] else esc(r['document'])
@@ -176,11 +188,11 @@ for values in wb['Dependencies'].iter_rows(min_row=2,values_only=True):
 p.append('</table><p class="note">Development database/backend setup does not establish MetLife database or resource access. Outstanding MetLife delivery dates need confirmation; Addlly coordinates readiness and follow-up.</p><h2>Schedule considerations</h2><ul><li>The 1 January 2027 handover depends on approvals, access, integration, regression and year-end availability.</li><li>The 4–8 January Bangladesh simulation remains provisional. Regional development and Japan-reference validation proceed independently.</li></ul>'+footer(4))
 html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIAE Development Update · 2 December 2026</title><style>'+css+'</style></head><body>'+ '\n'.join(p)+'</body></html>'
 (OUT/(STEM+'.html')).write_text(html,encoding='utf-8')
-(OUT/'status-data.json').write_text(json.dumps({'as_of':'2026-12-02','workstreams':rows},indent=2),encoding='utf-8')
+(OUT/'status-data.json').write_text(json.dumps({'as_of':'2026-12-02','workstreams':progress_rows},indent=2),encoding='utf-8')
 assert len(rows)==17 and html.count('<section>')==4
 assert all(r['pic'] for r in rows)
 assert next(r for r in rows if r['name']=='AIAE platform prototype')['status']=='Completed'
 assert next(r for r in rows if r['name']=='PRD review + sign-off')['eta']=='23 Nov 2026'
 assert 'aiae_development' not in html and 'code freeze' not in html
-assert html.count('<a href=')==sum(bool(r['link']) for r in rows)
+assert html.count('<a href=')==sum(bool(r['link']) for r in progress_rows)
 print('Updated 17 workstreams; PIC populated; existing document links and delivery dates preserved.')

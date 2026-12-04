@@ -21,7 +21,7 @@ from core.v1.services.build.schemas import (
 )
 from core.v1.services.build.verification_integrity import reject_placeholder_assertions
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
-from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.planning.schemas import ImplementationTask, PlanningBundle
 from core.v1.services.prototype.preview import render_preview
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypeInput
 from model.api.v1.build_runtime import BuildRuntimeProfile
@@ -55,19 +55,35 @@ def generation_policy_identity() -> str:
     return digest.hexdigest()
 
 
+def build_decision_id(note: str) -> str:
+    """Give the exact wording a stable identifier."""
+    return "DEC-" + hashlib.sha256(note.encode()).hexdigest()[:16]
+
+
+def task_is_runnable(task: ImplementationTask) -> bool:
+    """A proposed task can run unless the approved task has an explicit blocker."""
+    return task.readiness != "blocked" and not task.blockers
+
+
+def plan_decisions(plan: PlanningBundle, prototype: PrototypeBundle) -> set[str]:
+    """Collect the questions shown in Conversation and supplied to Build."""
+    return set(
+        plan.plan.open_decisions
+        + prototype.plan.open_decisions
+        + [note for task in plan.plan.tasks for note in task.open_decisions]
+        + [note for screen in prototype.plan.screens for note in screen.open_decisions]
+    )
+
+
 def open_build_decisions(evidence: ApprovedEvidence) -> set[str]:
     """Collect notes without deciding which ones require business authority."""
     sources = {
         row.source.category: row.source.content
         for row in (evidence, *evidence.additional)
     }
-    plan = PlanningBundle.model_validate_json(sources["implementation_plan"]).plan
-    prototype = PrototypeBundle.model_validate_json(sources["html_prototype"]).plan
-    return set(
-        plan.open_decisions
-        + prototype.open_decisions
-        + [note for task in plan.tasks for note in task.open_decisions]
-        + [note for screen in prototype.screens for note in screen.open_decisions]
+    return plan_decisions(
+        PlanningBundle.model_validate_json(sources["implementation_plan"]),
+        PrototypeBundle.model_validate_json(sources["html_prototype"]),
     )
 
 
@@ -95,7 +111,7 @@ def source_contract(
             raise ConflictError("Build inputs differ from the approved plan/prototype.")
     if (
         open_build_decisions(evidence) - resolved_decisions
-        or any(t.readiness != "ready" or t.blockers for t in plan.plan.tasks)
+        or any(not task_is_runnable(t) for t in plan.plan.tasks)
         or any(c.disposition == "blocked" for c in prototype.plan.coverage)
     ):
         raise ConflictError("Resolve approved-plan/prototype blockers before Build.")

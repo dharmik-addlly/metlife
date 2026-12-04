@@ -583,7 +583,7 @@
   steps = steps.concat(A.japanS1Tour.steps);
   A.tourTracks = [
     {key:'full', label:'Demo Tour', description:'Explore the Japan lead management workspace and its main features.'},
-    {key:'s1', label:'S1 Young Professional', description:'Submit a quote and move one sample lead through agent checks, reviews, email nurturing and advisor handoff.'}
+    {key:'s1', label:'Lead Journey', description:'Submit a quote and move one sample lead through agent checks, reviews, email nurturing and advisor handoff.'}
   ];
   A.tourStepsFor = function (track) {
     return steps.filter(function (step) { return step.track.includes(track || 'full'); });

@@ -422,7 +422,7 @@ class UnderstandingService:
         session: AsyncSession,
         conversation: Conversation,
     ) -> _ClarificationState:
-        """Load the latest successful clarification batch and require all answers."""
+        """Load the latest clarification batch and require all mandatory answers."""
         execution = await session.scalar(
             select(Execution)
             .where(
@@ -486,9 +486,12 @@ class UnderstandingService:
                 )
             ).all()
         )
-        if len(answers) != len(question_ids):
+        required_ids = {
+            question.id for question in questions if question.is_required is not False
+        }
+        if not required_ids.issubset(answer.reply_to_message_id for answer in answers):
             raise ConflictError(
-                "Complete every current clarification answer before Understanding."
+                "Complete the required clarification answers before Understanding."
             )
         return _ClarificationState(
             execution=execution,

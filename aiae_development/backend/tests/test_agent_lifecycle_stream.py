@@ -4,12 +4,17 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 
+from core.v1.services.agents.runtime.schemas import ClarificationBatchOutput
 from core.v1.services.conversation.message_service import MessageService
 from model.api.v1.conversation import MessageCreateRequest
 from model.database.v1 import Artifact, Conversation, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_fakes import parse_sse
-from tests.agent_stream_results import LifecycleProvider, requirements_result
+from tests.agent_stream_results import (
+    LifecycleProvider,
+    _agent_result,
+    requirements_result,
+)
 from utils.v1.enum import (
     LifecycleStage,
     MessageKind,
@@ -17,6 +22,20 @@ from utils.v1.enum import (
 
 
 class AgentLifecycleRegressionTests(AgentLifecycleCase):
+    async def test_start_context_with_no_questions_prepares_review(self) -> None:
+        self.provider.results[0] = _agent_result(
+            ClarificationBatchOutput(questions=[]), "c"
+        )
+
+        response = await self._stream({"action": "start_context"})
+
+        self.assertEqual(response.status_code, 200)
+        names = [event for event, _ in parse_sse(response.text)]
+        self.assertIn("clarification_completed", names)
+        self.assertIn("understanding_completed", names)
+        self.assertNotIn("waiting_for_answers", response.text)
+        self.assertIn("waiting_for_understanding_approval", response.text)
+
     async def test_start_context_advances_intake_and_creates_conversation(
         self,
     ) -> None:

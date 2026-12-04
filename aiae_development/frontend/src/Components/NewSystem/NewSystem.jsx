@@ -1,33 +1,27 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CheckCircleIcon,
   CheckIcon,
 } from "@heroicons/react/24/outline";
-import Approvers, { defaultApprovers } from "./Approvers";
+import Approvers from "./Approvers";
 import Inputs from "./Inputs";
 import { EMPTY_FILES } from "./emptyFiles";
 import Repository from "./Repository";
-import { isUsable } from "../../util/intake";
+import { isUsable, reasonOf } from "../../util/intake";
 import {
-  currentUser,
-  newSystemRepository,
-} from "../../data/mockData";
-import {
+  connectProjectRepository,
   useCreateSystemMutation,
   useGetSourceCategoriesQuery,
+  useGetWorkspaceMembersQuery,
   useUploadArtifactMutation,
 } from "../../features/systems/systemsApi";
 import { sourceCategoryFor } from "../../features/systems/sourceCategories";
 import { useWorkspaceInfo } from "../../features/systems/useSystems";
+import { mapWorkspaceMember } from "../../features/systems/systemMappers";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 import { useToast } from "../ToastNotifications";
-import {
-  connectRepository,
-  skipRepository,
-} from "../System/Requirement/repositoryProgress";
 import { saveIntake } from "../System/Intake/intakeProgress";
 
 const ICON = { strokeWidth: 1.75 };
@@ -124,98 +118,96 @@ function slugifySystemKey(value) {
 export default function NewSystem() {
   const navigate = useNavigate();
   const { regionCode } = useWorkspaceInfo();
-  const [createSystem, { isLoading: creating }] = useCreateSystemMutation();
+  const [createSystem] = useCreateSystemMutation();
   const [uploadArtifact] = useUploadArtifactMutation();
   const { data: categoryData } = useGetSourceCategoriesQuery();
+  const { data: memberships, isError: membersError } = useGetWorkspaceMembersQuery();
+  const people = useMemo(() => {
+    const members = (memberships?.items ?? [])
+      .filter((member) => member.status === "active")
+      .map(mapWorkspaceMember);
+    return Array.from(
+      new Map(members.map((member) => [member.userId, { ...member, id: member.userId }])).values(),
+    );
+  }, [memberships]);
   const categories = unwrapApi(categoryData) ?? [];
   const { notify } = useToast();
   const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
   const [step, setStep] = useState(0);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [owner, setOwner] = useState("");
   const [files, setFiles] = useState(EMPTY_FILES);
-  const [approvers, setApprovers] = useState(defaultApprovers);
-  const [repo, setRepo] = useState({
-    organisation: newSystemRepository.organisation,
-    project: newSystemRepository.project,
-    repository: newSystemRepository.repositories[0],
-    defaultBranch: newSystemRepository.defaultBranch,
-  });
-  const [connected, setConnected] = useState(false);
-  const [authorizing, setAuthorizing] = useState(false);
-  const timer = useRef(null);
-
-  // Microsoft Entra takes a moment to come back with a token.
-  const authorize = () => {
-    setAuthorizing(true);
-    timer.current = setTimeout(() => {
-      setAuthorizing(false);
-      setConnected(true);
-    }, 900);
-  };
-
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const [approvers, setApprovers] = useState({});
+  const [createdProject, setCreatedProject] = useState(null);
 
   const last = step === steps.length - 1;
 
-  /* Create the governed project first, then attach the documents the person
-     selected. The repository choice is recorded locally for the existing
-     repository screens; GitHub itself is a later integration section. */
-  const finish = async (later) => {
-    if (creating) return;
+  // Create the project first so each approved upload attaches to its initial version.
+  const finish = async (repository, token) => {
+    if (creating) return false;
     setError("");
 
+    const entries = Object.entries(files).flatMap(([groupId, list]) =>
+      list.map((source) => ({
+        source,
+        category: sourceCategoryFor(groupId, source.name, categories),
+      })),
+    );
+    const invalidFile = entries.find(({ source, category }) =>
+      !isUsable(source) || !source._file || !category,
+    );
+    if (!createdProject && invalidFile) {
+      const { source, category } = invalidFile;
+      const reason = reasonOf(source) || (!category
+        ? "The file type does not match this source category."
+        : "Choose the file again.");
+      setError(`${source.name}. ${reason}`);
+      setStep(0);
+      return false;
+    }
+
+    const owners = Object.entries({ ...approvers, business_owner: owner })
+      .filter(([, userId]) => Boolean(userId))
+      .map(([roleKey, userId]) => ({
+        user_id: userId,
+        role_key: roleKey,
+        is_primary: true,
+      }));
+
+    setCreating(true);
     try {
-      const created = await createSystem({
+      let project = createdProject;
+      if (!project) {
+        const created = await createSystem({
         system_key: slugifySystemKey(name),
+        display_name: name.trim(),
+        description: description.trim() || null,
         market_code: regionCode || "IN",
         lifecycle_template_key: "lead-nurturing",
-        owners: [],
+        owners,
       }).unwrap();
 
-      const systemId = unwrapApi(created).id;
+        const systemId = unwrapApi(created).id;
 
-      if (later) skipRepository(systemId);
-      else connectRepository(systemId);
-
-      const entries = Object.entries(files).flatMap(([groupId, list]) =>
-        (list ?? []).map((source) => ({ groupId, source })),
-      );
-
-      const uploads = [];
-      let skipped = 0;
-
-      for (const { groupId, source } of entries) {
-        const category = source._file
-          ? sourceCategoryFor(groupId, source.name, categories)
-          : null;
-        if (!source._file || !category) {
-          skipped += 1;
-          continue;
-        }
-        uploads.push(
-          uploadArtifact({
+      const results = await Promise.allSettled(
+        entries.map(async ({ source, category }) => {
+          const { _file: file, ...metadata } = source;
+          const uploaded = unwrapApi(await uploadArtifact({
             systemId,
-            file: source._file,
+            file,
             sourceCategoryKey: category,
-          }).unwrap(),
-        );
-      }
-
-      const results = await Promise.allSettled(uploads);
-      const failed =
-        skipped + results.filter((result) => result.status === "rejected").length;
-
-      saveIntake(
-        systemId,
-        entries.map(({ source }) => {
-          const rest = { ...source };
-          delete rest._file;
-          return rest;
+          }).unwrap());
+          return { ...metadata, id: uploaded.id };
         }),
       );
+      const storedSources = results.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+      );
+      const failed = entries.length - storedSources.length;
+      saveIntake(systemId, storedSources);
 
       if (failed) {
         notify({
@@ -226,16 +218,23 @@ export default function NewSystem() {
         });
       }
 
-      navigate(`/systems/${systemId}/context/clarification?creating=1`);
+        project = { systemId, startContext: !failed && storedSources.length > 0 };
+        setCreatedProject(project);
+      }
+
+      if (repository) await connectProjectRepository(project.systemId, repository, token);
+      navigate(`/systems/${project.systemId}/context/clarification${project.startContext ? "?creating=1" : ""}`);
+      return true;
     } catch (requestError) {
-      setError(getErrorMessage(requestError, "Could not create the project."));
+      setError(getErrorMessage(requestError, "Could not save the project or connect the repository."));
+      return false;
+    } finally {
+      setCreating(false);
     }
   };
 
-  const canContinue = last
-    ? connected && !creating
-    : step === 0
-      ? name.trim().length > 0 && Boolean(owner)
+  const canContinue = step === 0
+      ? name.trim().length > 0 && people.some((person) => person.id === owner)
       : true;
 
   const actions = (
@@ -245,13 +244,13 @@ export default function NewSystem() {
           type="button"
           className="btn btn--secondary"
           disabled={creating}
-          onClick={() => finish(true)}
+          onClick={() => finish()}
         >
-          Connect later
+          {createdProject ? "Continue without connecting" : "Connect later"}
         </button>
       )}
 
-      {step > 0 && (
+      {step > 0 && !createdProject && (
         <button
           type="button"
           className="btn btn--secondary"
@@ -267,29 +266,21 @@ export default function NewSystem() {
         </button>
       )}
 
-      <button
+      {!last && <button
         type="button"
         className="btn btn--primary"
         disabled={!canContinue}
-        onClick={() => (last ? finish(false) : setStep((s) => s + 1))}
+        onClick={() => setStep((s) => s + 1)}
       >
-        {creating ? (
-          <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-        ) : last ? (
-          <CheckCircleIcon
-            className="h-4 w-4 shrink-0"
-            aria-hidden="true"
-            {...ICON}
-          />
-        ) : (
+        {(
           <ArrowRightIcon
             className="h-4 w-4 shrink-0"
             aria-hidden="true"
             {...ICON}
           />
         )}
-        {creating ? "Creating…" : "Continue"}
-      </button>
+        Continue
+      </button>}
     </>
   );
 
@@ -330,12 +321,12 @@ export default function NewSystem() {
         </header>
       </article>
 
-      {error && (
+      {(error || membersError) && (
         <div
           role="alert"
           className="rounded-ctl border border-danger-200 bg-danger-50 px-4 py-3 text-[13px] leading-5 text-danger-700"
         >
-          {error}
+          {error || "Could not load the workspace members."}
         </div>
       )}
 
@@ -348,6 +339,7 @@ export default function NewSystem() {
             onDescriptionChange={setDescription}
             owner={owner}
             onOwnerChange={setOwner}
+            people={people}
             files={files}
             onFilesChange={setFiles}
             footer={
@@ -365,6 +357,8 @@ export default function NewSystem() {
           <Approvers
             approvers={approvers}
             onApproversChange={setApprovers}
+            owner={owner}
+            people={people}
             footer={
               <span className="flex flex-wrap items-center gap-3">
                 {cancel}
@@ -377,19 +371,8 @@ export default function NewSystem() {
 
       {step === 2 && (
         <Repository
-          repo={repo}
-          onRepoChange={setRepo}
-          connected={connected}
-          authorizing={authorizing}
-          connectedAs={currentUser.name}
-          onConnect={authorize}
-          summary={{
-            name,
-            owner,
-            docCount: Object.values(files)
-              .flat()
-              .filter(isUsable).length,
-          }}
+          authorizing={creating}
+          onConnect={finish}
           footer={
             <div className="flex flex-wrap items-center justify-end gap-3">
               {cancel}

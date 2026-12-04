@@ -470,7 +470,7 @@ const glossarySections = [
     terms: [
       [
         "AIAE",
-        "AI-first Adaptive Engineering. MetLife\u2019s workspace for creating, changing and monitoring lead nurturing systems. AI agents do the groundwork; named people approve key delivery gates.",
+        "AI-first Agentic Engineering. MetLife\u2019s workspace for creating, changing and monitoring lead nurturing systems. AI agents do the groundwork and assigned reviewers approve key delivery stages.",
       ],
       [
         "Lead nurturing system",

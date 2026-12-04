@@ -22,6 +22,9 @@ async def _generate(
     context = runtime.context
     if context is None:
         raise RuntimeError("Agent runtime context is required.")
+    selected = (
+        state.get("data_design_source_ids") if step is DataDesignStep.SOURCES else None
+    )
     response = await DataDesignGenerationService.generate(
         context.session,
         context.principal,
@@ -32,6 +35,9 @@ async def _generate(
         context.correlation_id,
         step,
         progress=runtime.stream_writer,
+        source_artifact_ids=[UUID(item) for item in selected]
+        if selected is not None
+        else None,
     )
     context.results.set(f"data_design_{step.value}", response)
     return {

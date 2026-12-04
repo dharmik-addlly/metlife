@@ -3,7 +3,9 @@
 import base64
 import mimetypes
 from io import BytesIO
+from pathlib import PurePosixPath
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 from zipfile import ZipFile
 
@@ -53,7 +55,7 @@ async def read_final_tests(
     )
 
 
-@router.get("/{system_id}/builds/{artifact_id}/handover-preview")
+@router.get("/{system_id}/builds/{artifact_id}/handover-preview", response_model=None)
 async def preview_handover(
     system_id: UUID,
     artifact_id: UUID,
@@ -61,7 +63,8 @@ async def preview_handover(
     session: Session,
     storage: Storage,
     path: Annotated[str | None, Query(max_length=300)] = None,
-) -> dict:
+    download: bool = False,
+) -> dict | Response:
     """Preview archive contents as inert text under the download approval boundary."""
     archive_bytes = await handover_zip(
         session, principal, system_id, artifact_id, storage
@@ -77,6 +80,16 @@ async def preview_handover(
         if path not in archive.namelist():
             raise NotFoundError("Handover entry not found.")
         entry = archive.getinfo(path)
+        if download:
+            filename = quote(PurePosixPath(path).name)
+            return Response(
+                archive.read(entry),
+                media_type=mimetypes.guess_type(path)[0] or "application/octet-stream",
+                headers={
+                    "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
         if entry.file_size > 2_000_000:
             raise ConflictError(
                 "Download the archive to inspect files larger than 2 MB."

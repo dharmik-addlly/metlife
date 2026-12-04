@@ -21,6 +21,7 @@ class WorkflowProgress(TypedDict):
     documents_total: NotRequired[int]
     chunks_completed: NotRequired[int]
     chunks_total: NotRequired[int]
+    task_id: NotRequired[str]
 
 
 ProgressReporter = Callable[[WorkflowProgress], None]
@@ -38,6 +39,7 @@ def report_progress(
     documents_total: int | None = None,
     chunks_completed: int | None = None,
     chunks_total: int | None = None,
+    task_id: str | None = None,
 ) -> None:
     """Emit a progress milestone when the caller supplied a stream reporter."""
     if reporter is None:
@@ -55,6 +57,7 @@ def report_progress(
         "documents_total": documents_total,
         "chunks_completed": chunks_completed,
         "chunks_total": chunks_total,
+        "task_id": task_id,
     }
     progress.update(
         {key: value for key, value in optional.items() if value is not None}

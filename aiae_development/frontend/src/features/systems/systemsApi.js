@@ -11,7 +11,7 @@ const PAGE_SIZE = 100;
  * the same axios transport, credentialed cookies, 401 handling and error shape
  * as every other endpoint.
  */
-async function fetchAllPages(baseQuery, api, extraOptions, url, params = {}) {
+export async function fetchAllPages(baseQuery, api, extraOptions, url, params = {}) {
   const items = [];
   let offset = 0;
 
@@ -77,6 +77,17 @@ export const systemsApi = baseApi.injectEndpoints({
         { type: "System", id: systemId },
         { type: "System", id: "LIST" },
       ],
+    }),
+
+    deleteSystem: builder.mutation({
+      query: (systemId) => ({ url: `/systems/${systemId}`, method: "DELETE" }),
+      invalidatesTags: (result, error, systemId) => error ? [] : [
+        { type: "System", id: systemId }, { type: "System", id: "LIST" }, { type: "Workspace" },
+      ],
+    }),
+
+    getRepositoryConnection: builder.query({
+      query: (systemId) => ({ url: `/systems/${systemId}/github`, method: "GET" }),
     }),
 
     // -------------------------------------------------------- workspace people
@@ -215,6 +226,10 @@ export const systemsApi = baseApi.injectEndpoints({
       ],
     }),
 
+    getFilePreview: builder.query({
+      query: ({ systemId, artifactId }) => ({ url: `/systems/${systemId}/artifacts/${artifactId}/preview`, method: "GET" }),
+    }),
+
     uploadArtifact: builder.mutation({
       query: ({
         systemId,
@@ -245,6 +260,15 @@ export const systemsApi = baseApi.injectEndpoints({
   }),
 });
 
+export async function connectProjectRepository(systemId, repository, token) {
+  const response = await axiosClient.post(`/systems/${systemId}/github/pat`, {
+    repository_full_name: repository,
+    token,
+    base_branch: "development",
+  });
+  return unwrapApi(response.data);
+}
+
 /** Streamed download is imperative: the browser needs the raw blob, not a cache. */
 export async function downloadArtifactContent({ systemId, artifactId }) {
   const response = await axiosClient.get(
@@ -259,6 +283,9 @@ export const {
   useGetSystemQuery,
   useCreateSystemMutation,
   useUpdateSystemMutation,
+  useDeleteSystemMutation,
+  useGetFilePreviewQuery,
+  useGetRepositoryConnectionQuery,
   useGetWorkspaceMembersQuery,
   useAddWorkspaceMemberMutation,
   useUpdateWorkspaceMemberMutation,

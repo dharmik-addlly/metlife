@@ -210,7 +210,14 @@ def build_graph(
             "prototype_revision": "prototype_agent",
         },
     )
-    builder.add_edge("clarification_agent", "answer_gate")
+    builder.add_conditional_edges(
+        "clarification_agent",
+        lambda state: state["phase"],
+        {
+            "waiting_for_answers": "answer_gate",
+            "understanding_started": "understanding_agent",
+        },
+    )
     builder.add_edge("answer_gate", "understanding_agent")
     builder.add_node("understanding_decision_gate", understanding_decision_gate)
     builder.add_edge("understanding_agent", "understanding_decision_gate")

@@ -10,6 +10,13 @@ pending, not become fabricated implementation claims or defects merely because t
 are absent. Reject unauthorized future feature implementation. Check the cumulative
 source, selected acceptance evidence, architecture and regression preservation.
 
+For a pinned repository, classify unrelated code against the supplied
+repository_baseline before reviewing new scope. Existing unrelated features are
+part of the source to preserve. Require the approved workflow to run through its
+own actual entry point. Compare its browser view with the matching prototype
+state. A screenshot of an unrelated pre-existing home page gives no evidence
+about the requested workflow's layout.
+
 For explicit reference-parity scope, compare the capability and transition inventory
 with the executable source, not only its screens or passing tests. Required background
 automation, durable waits/recovery, roles, reporting, configuration and configured

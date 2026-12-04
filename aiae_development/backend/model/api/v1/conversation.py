@@ -75,6 +75,8 @@ class ConversationResponse(StrictResponse):
     id: UUID
     system_id: UUID
     created_by_id: UUID
+    system_version_id: UUID
+    created_at: datetime
     stage_key: LifecycleStage
     view_key: str | None
     status: ConversationStatus
@@ -87,6 +89,16 @@ class MessageCreateRequest(StrictRequest):
 
     body: str = Field(min_length=1, max_length=MAX_MESSAGE_BODY_LENGTH)
     artifact_ids: list[UUID] = Field(default_factory=list)
+
+
+class RequirementChangeProposal(StrictResponse):
+    """A chat suggestion bound to a specific saved requirements version."""
+
+    artifact_id: UUID
+    revision: int
+    requirement_id: str
+    title: str
+    change: str
 
 
 class MessageResponse(StrictResponse):
@@ -109,6 +121,7 @@ class MessageResponse(StrictResponse):
     suggested_answers_text: str | None
     is_required: bool | None
     artifact_ids: list[UUID] = Field(default_factory=list)
+    requirement_change: RequirementChangeProposal | None = None
     created_at: datetime
 
 

@@ -2,13 +2,6 @@ import { baseApi } from "../../app/api/baseApi";
 
 export const authApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    login: builder.mutation({
-      query: (body) => ({
-        url: "/auth/login",
-        method: "POST",
-        data: body,
-      }),
-    }),
     getMe: builder.query({
       query: () => ({ url: "/auth/me", method: "GET" }),
       providesTags: ["Me"],
@@ -28,7 +21,6 @@ export const authApi = baseApi.injectEndpoints({
 });
 
 export const {
-  useLoginMutation,
   useGetMeQuery,
   useLazyGetMeQuery,
   useLogoutMutation,
