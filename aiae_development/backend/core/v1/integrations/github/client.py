@@ -25,9 +25,24 @@ class GitHubUnavailableError(DomainError):
 
     status_code = 503
 
-    def __init__(self) -> None:
+    def __init__(
+        self, *, reason: str = "unavailable", http_status: int | None = None
+    ) -> None:
         """Expose a fixed, credential-free integration error."""
-        super().__init__("GitHub is temporarily unavailable. Retry the operation.")
+        messages = {
+            "timeout": "The GitHub request timed out. Retry the operation.",
+            "connection": "Could not connect to GitHub. Check connectivity and retry.",
+            "rate_limit": "GitHub's request limit was reached. Wait before retrying.",
+        }
+        message = messages.get(reason)
+        if message is None:
+            message = (
+                f"GitHub rejected the request (HTTP {http_status}). "
+                "Retry or check repository settings."
+                if http_status is not None and 400 <= http_status < 500
+                else "GitHub is temporarily unavailable. Retry the operation."
+            )
+        super().__init__(message)
 
 
 class GitHubClient:
@@ -65,12 +80,14 @@ class GitHubClient:
                     response.status_code == 403
                     and response.headers.get("x-ratelimit-remaining") == "0"
                 ):
-                    raise GitHubUnavailableError()
+                    raise GitHubUnavailableError(reason="rate_limit")
                 raise AuthorizationError("GitHub has not authorized this access.")
             if response.status_code == 404:
                 raise NotFoundError("GitHub resource is not accessible.")
+            if response.status_code == 429:
+                raise GitHubUnavailableError(reason="rate_limit")
             if response.status_code >= 400 or response.is_redirect:
-                raise GitHubUnavailableError()
+                raise GitHubUnavailableError(http_status=response.status_code)
             value = response.json()
             if not isinstance(value, expected_type) or (
                 isinstance(value, list)
@@ -78,7 +95,11 @@ class GitHubClient:
             ):
                 raise GitHubUnavailableError()
             return value
-        except (httpx.HTTPError, ValueError) as exc:
+        except httpx.TimeoutException as exc:
+            raise GitHubUnavailableError(reason="timeout") from exc
+        except httpx.HTTPError as exc:
+            raise GitHubUnavailableError(reason="connection") from exc
+        except ValueError as exc:
             raise GitHubUnavailableError() from exc
 
     async def user_token(self, code: str, verifier: str) -> str:

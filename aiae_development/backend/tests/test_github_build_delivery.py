@@ -126,6 +126,27 @@ class GitHubDeliveryCase(BuildLifecycleCase):
 
 
 class BuildGitHubDeliveryTests(GitHubDeliveryCase):
+    async def test_successful_retry_clears_previous_delivery_error(self):
+        await self.candidate(approve=True)
+        published = {
+            "base_sha": "b" * 40,
+            "head_sha": "c" * 40,
+            "source_sha256": files_hash(self.output.project.files),
+        }
+        with patch(
+            "core.v1.services.github.delivery.publish_snapshot",
+            new_callable=AsyncMock,
+            return_value=published,
+        ):
+            self.pull_head = "e" * 40
+            blocked = await self.deliver()
+            self.assertEqual(blocked["status"], "blocked")
+            self.assertIn("message", blocked)
+            self.pull_head = "c" * 40
+            merged = await self.deliver()
+            self.assertEqual(merged["status"], "merged")
+            self.assertNotIn("message", merged)
+
     async def test_unapproved_or_stale_build_never_reaches_git(self):
         await self.candidate()
         with patch(

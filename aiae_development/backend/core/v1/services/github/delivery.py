@@ -331,6 +331,7 @@ async def deliver_build(
             raise ConflictError(
                 "GitHub did not confirm the merge; required checks may be pending."
             )
+        data.pop("message", None)
         data.update(status="merged", merge_sha=merged["sha"])
         facts = {
             "delivery.handover": False,
@@ -387,4 +388,7 @@ async def delivery_status(
             .order_by(GitHubDelivery.created_at.desc())
         )
     )
-    return rows[0].receipt if rows else {"status": "not_started"}
+    data = dict(rows[0].receipt) if rows else {"status": "not_started"}
+    if data.get("status") == "merged":
+        data.pop("message", None)
+    return data

@@ -11,12 +11,146 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter, sleep
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
+
+
+def serve_controlled_application(
+    command, project, environment, data_directory, *, app_port=8000, control_port=8001
+):
+    """Expose real restart/storage fixtures only inside disposable acceptance QA."""
+    server_process = None
+    storage_lock = None
+    generation = 0
+
+    def start():
+        nonlocal server_process, generation
+        server_process = subprocess.Popen(command, cwd=project, env=environment)
+        for _ in range(100):
+            if server_process.poll() is not None:
+                raise RuntimeError("Acceptance application exited during startup.")
+            try:
+                with socket.create_connection(("127.0.0.1", app_port), timeout=0.1):
+                    generation += 1
+                    return
+            except OSError:
+                sleep(0.1)
+        raise RuntimeError("Acceptance application did not become ready.")
+
+    def stop():
+        if server_process is not None and server_process.poll() is None:
+            server_process.terminate()
+            try:
+                server_process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server_process.kill()
+                server_process.wait()
+
+    class Control(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            self.respond()
+
+        def do_POST(self):
+            self.respond()
+
+        def respond(self):
+            nonlocal storage_lock
+            try:
+                url = urlsplit(self.path)
+                if self.command == "POST" and url.path in {"/restart", "/reset"}:
+                    if storage_lock is not None:
+                        raise ValueError("Release the storage lock before restart.")
+                    stop()
+                    if url.path == "/reset":
+                        shutil.rmtree(data_directory)
+                        data_directory.mkdir()
+                    start()
+                    result = {"generation": generation, "ready": True}
+                elif self.command == "POST" and url.path == "/storage/unlock":
+                    if storage_lock is not None:
+                        storage_lock.rollback()
+                        storage_lock.close()
+                        storage_lock = None
+                    result = {"locked": False}
+                elif url.path in {"/storage", "/storage/lock"}:
+                    filename = parse_qs(url.query).get("file", [""])[0]
+                    path = (data_directory / filename).resolve()
+                    if not filename or not path.is_relative_to(
+                        data_directory.resolve()
+                    ):
+                        raise ValueError(
+                            "A relative acceptance database file is required."
+                        )
+                    if not path.is_file():
+                        raise ValueError(
+                            "The configured database has not been created."
+                        )
+                    if self.command == "POST" and url.path == "/storage/lock":
+                        if storage_lock is not None:
+                            raise ValueError("Storage is already locked.")
+                        connection = sqlite3.connect(path, timeout=1)
+                        try:
+                            connection.execute("BEGIN EXCLUSIVE")
+                        except Exception:
+                            connection.close()
+                            raise
+                        storage_lock = connection
+                        result = {"locked": True}
+                    elif self.command == "GET" and url.path == "/storage":
+                        with closing(
+                            sqlite3.connect(
+                                path.as_uri() + "?mode=ro", uri=True, timeout=1
+                            )
+                        ) as db:
+                            db.row_factory = sqlite3.Row
+                            tables = {}
+                            for row in db.execute(
+                                "SELECT name FROM sqlite_master WHERE type='table' "
+                                "AND name NOT LIKE 'sqlite_%'"
+                            ):
+                                name = row[0]
+                                quoted = '"' + name.replace('"', '""') + '"'
+                                tables[name] = [
+                                    dict(record)
+                                    for record in db.execute(
+                                        f"SELECT * FROM {quoted} LIMIT 1000"
+                                    )
+                                ]
+                        result = {"file": filename, "tables": tables}
+                    else:
+                        raise ValueError("Unsupported control operation.")
+                else:
+                    raise ValueError("Unsupported control operation.")
+                payload = json.dumps(result).encode()
+                self.send_response(200)
+            except (ValueError, RuntimeError, OSError, sqlite3.Error) as error:
+                payload = json.dumps({"error": str(error)}).encode()
+                self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    # One request at a time: a storage lock spans requests, never threads.
+    control = HTTPServer(("127.0.0.1", control_port), Control)
+    try:
+        start()
+        control.serve_forever()
+    finally:
+        control.server_close()
+        if storage_lock is not None:
+            storage_lock.close()
+        stop()
 
 
 def visual_review(project: Path, environment: dict[str, str], runtime: str) -> None:
@@ -105,6 +239,25 @@ def capture_visual(url: str, prototype: str) -> None:
 def main() -> None:
     """Execute only the requested environment or check phase as a non-root user."""
     phase = sys.argv[1]
+    if phase == "pytest":
+        from urllib.request import ProxyHandler, Request, build_opener
+
+        import pytest
+
+        class IsolatedApplication:
+            @pytest.fixture(autouse=True)
+            def isolated_application(self):
+                # Baseline cases are independent, including repeated example data.
+                if control := os.environ.get("AIAE_ACCEPTANCE_CONTROL_URL"):
+                    request = Request(control + "/reset", data=b"", method="POST")
+                    with build_opener(ProxyHandler({})).open(
+                        request, timeout=20
+                    ) as response:
+                        result = json.load(response)
+                    if not result.get("ready"):
+                        raise RuntimeError("Acceptance application reset failed.")
+
+        sys.exit(pytest.main(sys.argv[2:], plugins=[IsolatedApplication()]))
     if phase == "idle":
         sleep(3600)
         return
@@ -163,6 +316,9 @@ def main() -> None:
         environment["AIAE_DATA_DIR"] = str(data_directory)
         environment["AIAE_ISOLATED_ACCEPTANCE"] = "1"
         argv = profile["acceptance_server"]
+        if profile["id"] == "react-fastapi":
+            serve_controlled_application(argv, project, environment, data_directory)
+            return
         os.chdir(project)
         os.execvpe(argv[0], argv, environment)
     code = 0
@@ -303,6 +459,8 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
         "PYTHONDONTWRITEBYTECODE": "1",
         "CI": "true",
     }
+    if profile["id"] == "react-fastapi":
+        environment["AIAE_ACCEPTANCE_CONTROL_URL"] = "http://127.0.0.1:8001"
     if jwt_secret := profile.get("environment", {}).get("JWT_SECRET"):
         environment["AIAE_ACCEPTANCE_JWT_SECRET"] = jwt_secret
     for setting in (
@@ -331,7 +489,7 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
             for arg in args
         ]
         with subprocess.Popen(
-            [sys.executable, "-I", "-m", "pytest", *argv],
+            [sys.executable, "-I", "/profile_harness.py", "pytest", *argv],
             cwd="/verification",
             env=environment,
             stdout=subprocess.PIPE,
