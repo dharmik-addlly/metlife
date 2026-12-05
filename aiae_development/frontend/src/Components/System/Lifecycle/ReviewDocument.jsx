@@ -249,12 +249,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
   if (!rows.length) return <section className="card p-6"><ReviewDocument value={value} /></section>;
   return (
     <>
-      <header>
-        <h3 className="text-base font-semibold text-ink">{rows.length} {cases ? "test cases" : "requirements"}</h3>
-        <p className="hint mt-1">{cases
-          ? "Review the steps and expected result for each test case."
-          : "Review each requirement’s description, business rules and acceptance criteria."}</p>
-      </header>
+      <p className="text-[13px] font-medium text-ink-2">{rows.length} {cases ? "test cases" : "requirements"}</p>
       <ReviewTableFrame columns={cases
         ? ["Test case", "Type", "Requirements", "Actions"]
         : ["Requirement", "Type", "Priority", "Acceptance criteria", "Actions"]}>

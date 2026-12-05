@@ -1,3 +1,4 @@
+import Dropdown from "../../../util/Dropdown";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import {
@@ -6,7 +7,6 @@ import {
   ArrowUpTrayIcon,
   ArrowsPointingOutIcon,
   ChatBubbleLeftRightIcon,
-  ChevronDownIcon,
   CircleStackIcon,
   ClockIcon,
   CloudIcon,
@@ -363,7 +363,7 @@ function toSvg(view) {
       <rect x="${part.x}" y="${part.y}" width="${w}" height="${NODE_H}" rx="6" fill="#ffffff" stroke="#d9dee5" />
       <text x="${part.x + 10}" y="${part.y + 22}" font-size="12" font-weight="600" fill="#1d2b3a">${xml(part.title)}</text>
       <text x="${part.x + 10}" y="${part.y + 38}" font-size="11" fill="#6b7785">${xml(part.sub)}</text>
-      <text x="${part.x + 10}" y="${part.y + 62}" font-size="10" fill="#7c5cff">${(part.reqs ?? []).join(" · ")}</text>
+      <text x="${part.x + 10}" y="${part.y + 62}" font-size="10" fill="#0f6bd1">${(part.reqs ?? []).join(" · ")}</text>
       <text x="${part.x + 10}" y="${part.y + 80}" font-size="10" fill="#a16207">${part.badge ?? ""}</text>
     </g>`;
     })
@@ -443,85 +443,22 @@ function toText(view) {
 
 /** What can be taken away from the diagram. */
 function DownloadMenu({ view }) {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-
-    const away = (event) => {
-      if (!wrap.current?.contains(event.target)) setOpen(false);
-    };
-    const escape = (event) => event.key === "Escape" && setOpen(false);
-
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", escape);
-
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open]);
-
   const take = (kind) => {
-    setOpen(false);
-
     if (kind === "svg") {
-      download(
-        `architecture-${view.id}.svg`,
-        "image/svg+xml",
-        toSvg(view),
-      );
+      download(`architecture-${view.id}.svg`, "image/svg+xml", toSvg(view));
       return;
     }
-
     download(`architecture-${view.id}.txt`, "text/plain", toText(view));
   };
 
-  return (
-    <div ref={wrap} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        className="btn btn--secondary btn--sm"
-      >
-        <ArrowDownTrayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-        Download
-        <ChevronDownIcon
-          className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${open ? "rotate-180" : ""
-            }`}
-          aria-hidden="true"
-          {...ICON}
-        />
-      </button>
-
-      {open && (
-        <div
-          role="menu"
-          className="absolute top-full right-0 z-20 mt-1 w-[240px] overflow-hidden rounded-ctl border border-line bg-surface py-1 shadow-md"
-        >
-          {[
-            ["svg", PhotoIcon, "SVG of this view"],
-            ["text", DocumentTextIcon, "Diagram description (text)"],
-          ].map(([kind, Icon, label]) => (
-            <button
-              key={kind}
-              type="button"
-              role="menuitem"
-              onClick={() => take(kind)}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-ink-2 transition-colors duration-150 hover:bg-n-50 hover:text-ink"
-            >
-              <Icon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  return <Dropdown label="Download" align="end" width={264} className="btn--secondary btn--sm"
+    icon={(props) => <ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" {...props} />}
+    items={[
+      { id: "svg", icon: PhotoIcon, label: "SVG of this view", onSelect: () => take("svg") },
+      { id: "text", icon: DocumentTextIcon, label: "Diagram description (text)", onSelect: () => take("text") },
+    ]} />;
 }
+
 
 const FIT_FLOOR = 0.1;
 

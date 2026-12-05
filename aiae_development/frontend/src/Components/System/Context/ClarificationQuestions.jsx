@@ -3,13 +3,12 @@ import { useSearchParams } from "react-router-dom";
 import {
   ArrowRightIcon,
   CheckCircleIcon,
-  ChevronDownIcon,
   DocumentIcon,
-  FolderIcon,
   TableCellsIcon,
   XCircleIcon,
   ExclamationTriangleIcon,
 } from "@heroicons/react/24/outline";
+import PageHeader from "../../Layout/PageHeader";
 import { LoaderStatus } from "../../../util/Loader";
 import { describeRun } from "../Lifecycle/stages";
 import { isUsable } from "../../../util/intake";
@@ -184,6 +183,7 @@ function ClarificationQuestionsContent({
   onRetryWorkflow,
   understandingId,
   contextConversationId,
+  contextReviewAction,
   canStart = false,
   onReopen,
   onContinue,
@@ -497,6 +497,7 @@ function ClarificationQuestionsContent({
   const busy = Boolean(runId || activeContextRun) || starting || submitting;
   const reviewing = Boolean(batch?.answered) || Boolean(understandingId) || Boolean(batch && !canStart);
   const showBatch = batch && !reviewing;
+  const noQuestions = reviewing && !batch;
   const sourcesChanged = showBatch && files.some(
     (file) => Date.parse(file.uploadedAt) > Date.parse(activeQuestions[0]?.createdAt),
   );
@@ -529,7 +530,6 @@ function ClarificationQuestionsContent({
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
-      <p className="text-[13px] font-medium text-ai-700">Context · Clarification questions</p>
       {error && (
         <div role="alert" className="card flex items-start gap-3 border-danger-200 bg-danger-50 px-5 py-4 text-[13px] text-danger-700">
           <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
@@ -560,24 +560,28 @@ function ClarificationQuestionsContent({
           </button>
         </section>
       )}
-      <section className="card">
-        <header className="border-b border-line px-5 py-5 sm:px-6">
-          <h2 className="text-[22px] font-semibold text-ink">
-            {reviewing ? (batch ? "Saved clarification answers" : "No clarification questions needed")
-              : batch ? "Answer clarification questions" : "Clarification questions"}
-          </h2>
-          {reviewing && <p className="mt-2 text-[14px] leading-6 text-ink-2">
-            {batch ? "These answers informed the Context review." : "The Context review is available for this project."}
-          </p>}
-          {batch && !reviewing && (
-            <p className="mt-2 text-[14px] leading-6 text-ink-2">
-              {requiredCount > 0
-                ? `Answer the ${requiredCount} required ${requiredCount === 1 ? "question" : "questions"} (*).`
-                : "All questions are optional."}{" "}
-              Type “Not sure” if you don’t know an answer. You can leave optional questions blank.
+      <section className={`card ${noQuestions ? "flex h-[calc(100dvh-220px)] min-h-[360px] flex-col" : ""}`}>
+        <PageHeader title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
+
+        {noQuestions ? (
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-8 gap-y-4 border-b border-line px-5 py-5 sm:px-6">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[13px] leading-5 font-medium text-ink-2"><CheckCircleIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />No clarification needed</p>
+              <p className="mt-1.5 text-[13px] leading-5 text-ink-2">{contextReviewAction?.hint ?? "The Context review is available for this project."}</p>
+            </div>
+          </header>
+        ) : batch && (
+          <div className="border-b border-line px-5 py-4 sm:px-6">
+            <p className="text-[13px] leading-5 text-ink-2">
+              {reviewing ? "Your saved answers informed the Context review." : <>
+                {requiredCount > 0
+                  ? `Answer the ${requiredCount} required ${requiredCount === 1 ? "question" : "questions"} (*).`
+                  : "All questions are optional."}{" "}
+                Type “Not sure” if you don’t know an answer. You can leave optional questions blank.
+              </>}
             </p>
-          )}
-        </header>
+          </div>
+        )}
 
         {!batch && !reviewing && canStart && (
           workflowFailed ? <div className="px-5 py-6 sm:px-6">
@@ -598,32 +602,20 @@ function ClarificationQuestionsContent({
         {!batch && !reviewing && !canStart && (
           <p className="px-5 py-6 text-sm text-ink-2">Saved clarification questions could not be located.</p>
         )}
-        <details className="border-b border-line bg-n-25">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-[13px] leading-5 font-semibold text-ink sm:px-6 [&::-webkit-details-marker]:hidden">
-            <FolderIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
-            Sources and inputs
-            <span className="tag">{files.length}</span>
-            <ChevronDownIcon className="ml-auto h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
-          </summary>
-          <div className="border-t border-line px-5 py-3 sm:px-6">
-            {files.length ? (
-              <div className="flex flex-wrap gap-2" aria-label="Question sources">
-                {files.map((file) => (
-                  <SourceReference
-                    key={file.id}
-                    reference={file.name}
-                    file={file}
-                    onOpen={setPreviewId}
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="text-[13px] leading-5 text-ink-3">
-                No documents have been added.
-              </p>
-            )}
-          </div>
-        </details>
+        {noQuestions && (
+          <section className="flex min-h-0 flex-1 flex-col" aria-labelledby="clarification-source-title">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-n-25 px-5 py-3 sm:px-6">
+              <h4 id="clarification-source-title" className="text-[13px] leading-5 font-semibold text-ink">Sources and inputs</h4>
+              <span className="text-[12px] leading-5 text-ink-3">{files.length} {files.length === 1 ? "document" : "documents"}</span>
+            </div>
+            {files.length ? <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto" tabIndex={0} aria-label="Source documents">
+              {files.map((file) => <li key={file.id}>
+                <SourceReference reference={file.name} file={file} onOpen={setPreviewId} row />
+              </li>)}
+            </ul> : <p className="px-5 py-5 text-[13px] leading-5 text-ink-3 sm:px-6">No documents have been added.</p>}
+          </section>
+
+        )}
 
         <div>
           <div className="min-w-0">
@@ -680,7 +672,7 @@ function ClarificationQuestionsContent({
               })}
             </ol>
 
-            {(batch || reviewing) && (
+            {(batch || reviewing) && !noQuestions && (
               <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
                 <p aria-live="polite" className="flex flex-wrap items-center gap-3 text-[13px] text-ink-2">
                   {reviewing && batch && <span className="inline-flex items-center gap-1.5">
@@ -690,8 +682,8 @@ function ClarificationQuestionsContent({
                   {batch && <span>{answeredCount} of {requiredCount} required answered</span>}
                 </p>
                 {reviewing ? (
-                  <button type="button" className="btn btn--primary" onClick={onContinue}>
-                    Review Understanding <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+                  <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
+                    {contextReviewAction?.label ?? "Review Understanding"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                   </button>
                 ) : (
                   <button type="button" className="btn btn--primary" disabled={sourcesChanged} onClick={submitAnswers}>
@@ -702,6 +694,11 @@ function ClarificationQuestionsContent({
             )}
           </div>
         </div>
+        {noQuestions && <footer className="sticky bottom-0 z-10 flex shrink-0 justify-end rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
+          <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
+            {contextReviewAction?.label ?? "Review Understanding"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </footer>}
       </section>
 
       {previewFile && (
@@ -756,19 +753,30 @@ function ErrorLine({ id, children }) {
 
 /* Evidence a question was drawn from: quiet text, never an answer. A name that
    matches an uploaded file opens that file's details. */
-function SourceReference({ reference, file, onOpen }) {
+function SourceReference({ reference, file, onOpen, row = false }) {
   const { Icon } = FILE_KINDS[file?.type] ?? FILE_KINDS.DOCX;
-  const label = (
+  const previewable = Boolean(file && file.guardrail !== undefined);
+  const label = row ? (
+    <>
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-ctl border border-line bg-n-25 text-ink-3" aria-hidden="true">
+        <Icon className="h-4 w-4" {...ICON} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] leading-5 font-medium text-ink [overflow-wrap:anywhere]">{file?.name ?? reference}</span>
+        <span className="mt-0.5 block text-[12px] leading-5 text-ink-3">{[file?.sourceType, file?.type, file?.size].filter(Boolean).join(" · ")}</span>
+      </span>
+      {previewable && <ArrowRightIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />}
+    </>
+  ) : (
     <>
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
       <span className="min-w-0 truncate">{file?.name ?? reference}</span>
     </>
   );
+  const rowClass = "flex w-full items-center gap-3 px-5 py-3.5 text-left sm:px-6";
 
-  if (!file || file.guardrail === undefined) {
-    return (
-      <span className="inline-flex max-w-[320px] items-center gap-1.5">{label}</span>
-    );
+  if (!previewable) {
+    return <span className={row ? rowClass : "inline-flex max-w-[320px] items-center gap-1.5"}>{label}</span>;
   }
 
   return (
@@ -777,7 +785,9 @@ function SourceReference({ reference, file, onOpen }) {
       onClick={() => onOpen(file.id)}
       title={`Open details for ${file.name}`}
       aria-label={`Open details for ${file.name}`}
-      className="inline-flex max-w-[320px] items-center gap-1.5 underline decoration-line-strong underline-offset-2 transition-colors duration-150 hover:text-ink hover:decoration-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600"
+      className={row
+        ? `${rowClass} hover:bg-n-25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`
+        : "inline-flex max-w-[320px] items-center gap-1.5 underline decoration-line-strong underline-offset-2 transition-colors duration-150 hover:text-ink hover:decoration-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600"}
     >
       {label}
     </button>

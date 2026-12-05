@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Dropdown from "../../../util/Dropdown";
 import { getErrorMessage } from "../../../features/auth/authUtils";
 
 import { requirementPriorities } from "./requirementPriorities";
@@ -50,10 +51,11 @@ export default function RequirementEditor({ row, onSave, onCancel }) {
       </label>
       <label className="block text-sm font-semibold">
         Priority
-        <select className="field mt-1 w-full" value={fields.priority} required
-          onChange={(event) => set("priority", event.target.value)}>
-          {Object.entries(requirementPriorities).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
-        </select>
+        <div className="mt-1"><Dropdown field full ariaLabel="Priority" selected={fields.priority}
+          label={requirementPriorities[fields.priority]?.label ?? fields.priority}
+          items={Object.entries(requirementPriorities).map(([key, { label }]) => ({
+            id: key, label, onSelect: () => set("priority", key),
+          }))} /></div>
       </label>
       <label className="block text-sm font-semibold">
         Description

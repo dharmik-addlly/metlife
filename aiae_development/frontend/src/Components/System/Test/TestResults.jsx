@@ -9,21 +9,8 @@ export function TestingDrawer({ children, ...props }) {
   const trigger = useRef(document.activeElement);
   useEffect(() => {
     const focusBack = trigger.current;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const trap = (event) => {
-      if (event.key !== "Tab" || event.defaultPrevented) return;
-      const panel = document.getElementById(id)?.closest('[role="dialog"]');
-      if (panel !== [...document.querySelectorAll('[role="dialog"]')].at(-1)) return;
-      const controls = [...panel.querySelectorAll('button:not(:disabled), a[href], input, textarea, [tabindex="0"]')].filter((node) => node.getClientRects().length);
-      const first = controls[0];
-      const last = controls.at(-1);
-      if (!panel.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    };
-    document.addEventListener("keydown", trap);
-    return () => { document.body.style.overflow = overflow; document.removeEventListener("keydown", trap); focusBack?.focus(); };
-  }, [id]);
+    return () => focusBack?.focus();
+  }, []);
   return <Drawer {...props}><div id={id} className="min-w-0 [overflow-wrap:anywhere]">{children}</div></Drawer>;
 }
 

@@ -1,3 +1,4 @@
+import StatusIndicator from "../../util/StatusIndicator";
 import { useMemo, useState } from "react";
 import {
   ArrowPathIcon,
@@ -19,6 +20,7 @@ import {
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 import { useToast } from "../ToastNotifications";
 import PersonCell from "../settings/PersonCell";
+import Dropdown from "../../util/Dropdown";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -127,44 +129,21 @@ export default function ProjectPeople({ system }) {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="min-w-0">
               <span className="label">Workspace person</span>
-              <select
-                className="field mt-1.5"
-                value={form.userId}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    userId: event.target.value,
-                  }))
-                }
-              >
-                <option value="">Choose a person…</option>
-                {candidates.map((person) => (
-                  <option key={person.userId} value={person.userId}>
-                    {person.name} · {person.email}
-                  </option>
-                ))}
-              </select>
+              <div className="mt-1.5"><Dropdown field full ariaLabel="Workspace person" selected={form.userId}
+                label={candidates.find((person) => person.userId === form.userId)?.name ?? "Choose a person…"}
+                items={[
+                  { id: "", label: "Choose a person…", onSelect: () => setForm((current) => ({ ...current, userId: "" })) },
+                  ...candidates.map((person) => ({ id: person.userId, label: person.name, detail: person.email,
+                    onSelect: () => setForm((current) => ({ ...current, userId: person.userId })) })),
+                ]} /></div>
             </label>
 
             <label className="min-w-0">
               <span className="label">Project role</span>
-              <select
-                className="field mt-1.5"
-                value={form.roleKey}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    roleKey: event.target.value,
-                    userId: "",
-                  }))
-                }
-              >
-                {roleOptions.map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              <div className="mt-1.5"><Dropdown field full ariaLabel="Project role" selected={form.roleKey}
+                label={SYSTEM_ROLE_LABELS[form.roleKey]}
+                items={roleOptions.map(([id, label]) => ({ id, label,
+                  onSelect: () => setForm((current) => ({ ...current, roleKey: id, userId: "" })) }))} /></div>
             </label>
           </div>
 
@@ -286,7 +265,7 @@ export default function ProjectPeople({ system }) {
                     )}
                   </td>
                   <td className="px-3 py-3 text-[13px] whitespace-nowrap text-ink-2">
-                    {STATUS_LABELS[member.status] ?? member.status}
+                    <StatusIndicator status={member.status} label={STATUS_LABELS[member.status] ?? member.status} />
                   </td>
                 </tr>
               ))}
