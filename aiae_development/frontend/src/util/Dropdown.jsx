@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CheckIcon,
@@ -118,6 +118,7 @@ export default function Dropdown({
       at the very bottom of a panel, where opening down would escape the card. */
   placement = "bottom",
   width = 224,
+  maxHeight: heightLimit = MAX_HEIGHT,
   large = false,
   primary = false,
   field = false,
@@ -130,15 +131,23 @@ export default function Dropdown({
   selected,
   className = "",
   panelClassName = "",
+  header,
   footer,
   /** Notified after the state flips, with the root node. */
   onOpenChange,
+  open: controlledOpen,
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
   const [submenu, setSubmenu] = useState(null);
   const [anchor, setAnchor] = useState(null);
+  const positioned = anchor !== null;
   const rootRef = useRef(null);
   const panelRef = useRef(null);
+  const setOpen = useCallback((next) => {
+    setInternalOpen(next);
+    onOpenChange?.(next, rootRef.current);
+  }, [onOpenChange]);
 
   // The menu is portalled to the body and pinned to the viewport, so no
   // ancestor can clip it or make it look like part of the panel it opened from.
@@ -160,7 +169,7 @@ export default function Dropdown({
       const natural = panelRef.current?.offsetHeight ?? 0;
       const opensUp = placement === "top" || (below < natural && above > below);
       const room = opensUp ? above : below;
-      const maxHeight = Math.max(MIN_HEIGHT, Math.min(room, MAX_HEIGHT));
+      const maxHeight = Math.max(MIN_HEIGHT, Math.min(room, heightLimit));
       const height = Math.min(natural, maxHeight);
 
       const menuWidth = full ? trigger.width : width;
@@ -185,24 +194,26 @@ export default function Dropdown({
     // Follow the trigger if the page scrolls or the viewport changes.
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
+    const observer = new ResizeObserver(place);
+    if (panelRef.current) observer.observe(panelRef.current);
 
     return () => {
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
+      observer.disconnect();
     };
-  }, [open, align, full, placement, width]);
+  }, [open, align, full, placement, width, heightLimit]);
 
-  const close = () => {
+  const close = useCallback(() => {
     setOpen(false);
     setAnchor(null);
     setSubmenu(null);
-  };
+  }, [setOpen]);
 
   const toggle = () => {
     const next = !open;
     if (!next) setAnchor(null);
     setOpen(next);
-    onOpenChange?.(next, rootRef.current);
   };
 
   useEffect(() => {
@@ -230,7 +241,40 @@ export default function Dropdown({
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, close]);
+
+  useEffect(() => {
+    if (open && positioned) {
+      const menu = panelRef.current;
+      (menu?.querySelector('[aria-checked="true"]:not(:disabled)')
+        ?? menu?.querySelector('[role^="menuitem"]:not(:disabled)'))?.focus();
+    }
+  }, [open, positioned]);
+
+  const focusItem = (last = false) => {
+    const options = panelRef.current?.querySelectorAll('[role^="menuitem"]:not(:disabled)');
+    (last ? options?.[options.length - 1] : options?.[0])?.focus();
+  };
+
+  const navigateMenu = (event) => {
+    if (event.key === "Tab") {
+      const controls = [...document.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')]
+        .filter((node) => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length
+          && !node.closest('[data-dropdown-menu], [inert]'));
+      const index = controls.indexOf(rootRef.current?.querySelector("button"));
+      const next = controls[index + (event.shiftKey ? -1 : 1)];
+      close();
+      if (next) { event.preventDefault(); next.focus(); }
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const options = [...panelRef.current.querySelectorAll('[role^="menuitem"]:not(:disabled)')];
+    const index = options.indexOf(document.activeElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+      : (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+    event.preventDefault();
+    options[next]?.focus();
+  };
 
   const triggerClass = [
     iconOnly ? "btn" : "btn w-full",
@@ -263,6 +307,13 @@ export default function Dropdown({
         type="button"
         disabled={disabled}
         onClick={toggle}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (open) focusItem(event.key === "ArrowUp");
+            else setOpen(true);
+          }
+        }}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={ariaLabel ?? label}
@@ -291,6 +342,8 @@ export default function Dropdown({
           <div
             ref={panelRef}
             role="menu"
+            aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)}
+            onKeyDown={navigateMenu}
             // Marks the menu as portalled, so a host with a click-away handler
             // (FilterBar) does not treat a click on an option as a click away.
             data-dropdown-menu=""
@@ -314,6 +367,7 @@ export default function Dropdown({
               visibility: anchor ? "visible" : "hidden",
             }}
           >
+            {header}
             {items.map((item) =>
               item.divider ? (
                 <div
@@ -335,10 +389,15 @@ export default function Dropdown({
                 <button
                   key={item.id}
                   type="button"
-                  role="menuitem"
+                  role={selected === undefined ? "menuitem" : "menuitemradio"}
+                  aria-checked={selected === undefined ? undefined : item.id === selected}
+                  disabled={item.disabled}
                   onClick={() => {
                     item.onSelect?.();
-                    close();
+                    if (item.closeOnSelect !== false) {
+                      close();
+                      rootRef.current?.querySelector("button")?.focus();
+                    }
                   }}
                   className={rowClass(item.tone, item.id === selected)}
                 >

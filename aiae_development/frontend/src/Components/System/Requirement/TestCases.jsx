@@ -16,31 +16,7 @@ const ICON = { strokeWidth: 1.75 };
 
 
 function CaseDetails({ item, system, onClose, returnFocus }) {
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const trapFocus = (event) => {
-      if (event.key !== "Tab") return;
-      const dialog = document.querySelector('[role="dialog"]');
-      const controls = [...(dialog?.querySelectorAll('button, a[href], input, select, textarea, [tabindex="0"]') ?? [])]
-        .filter((element) => element.getClientRects().length);
-      const first = controls[0];
-      const last = controls.at(-1);
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first?.focus();
-      }
-    };
-    document.addEventListener("keydown", trapFocus);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", trapFocus);
-      returnFocus?.focus();
-    };
-  }, [returnFocus]);
+  useEffect(() => () => returnFocus?.focus(), [returnFocus]);
 
   const references = [
     ["Sources", item.sourceRefs],

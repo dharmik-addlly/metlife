@@ -60,7 +60,7 @@ const NODE_ICON = {
 
 const EDGE_STROKE = {
   confirmed: "#0f9d58",
-  suggested: "#7c5cff",
+  suggested: "var(--blue-600)",
   review: "#d97706",
   conflict: "#dc2626",
 };
@@ -373,7 +373,7 @@ const TG_X = TR_X + TR_W + 240;
 const portTone = (status) =>
   ({
     confirmed: "#0f9d58",
-    suggested: "#7c5cff",
+    suggested: "var(--blue-600)",
     conflict: "#dc2626",
   })[status] ?? "#c8cdd6";
 

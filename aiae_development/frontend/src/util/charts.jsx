@@ -19,10 +19,8 @@ import {
 const AXIS = { fontSize: 11, fill: "var(--text-3)" };
 const GRID = "var(--border)";
 
-/* The first colour is the theme's own accent, so a chart that has one series
-   reads in the same blue as every other progress bar and selection. Violet is
-   kept for the end of the list: it means "made by AIAE" everywhere else, so it
-   should not be what an ordinary series defaults to. */
+/* Single-series charts share the primary accent; extra series use status
+   colours and additional blue shades. */
 const PALETTE = [
   "var(--primary)",
   "var(--success-600)",

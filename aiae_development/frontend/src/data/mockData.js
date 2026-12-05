@@ -7118,8 +7118,8 @@ const monitoringHealth = {
 const boardMembers = [
   { id: "m1", name: "Priya Sharma", initials: "PS", color: "#dbeafe", ink: "#1e40af", role: "Business Owner" },
   { id: "m2", name: "Arjun Mehta", initials: "AM", color: "#ffedd5", ink: "#9a3412", role: "Customer Data Lead" },
-  { id: "m3", name: "Neha Iyer", initials: "NI", color: "#f3e8ff", ink: "#6b21a8", role: "Solution Architect" },
-  { id: "m4", name: "Rohan Gupta", initials: "RG", color: "#fce7f3", ink: "#9d174d", role: "QA and Security Lead" },
+  { id: "m3", name: "Neha Iyer", initials: "NI", color: "#dbeafe", ink: "#1e40af", role: "Solution Architect" },
+  { id: "m4", name: "Rohan Gupta", initials: "RG", color: "#e9f2fd", ink: "#0b57ae", role: "QA and Security Lead" },
   { id: "m5", name: "Kavya Reddy", initials: "KR", color: "#dcfce7", ink: "#166534", role: "Campaign Manager" },
   { id: "m6", name: "Ananya Das", initials: "AD", color: "#ecfccb", ink: "#3f6212", role: "Platform Operations Lead" },
   { id: "m7", name: "Sanjay Kulkarni", initials: "SK", color: "#fee2e2", ink: "#991b1b", role: "Compliance Officer" },

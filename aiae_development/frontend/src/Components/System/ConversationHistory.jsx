@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChatBubbleOvalLeftEllipsisIcon, PlusIcon } from "@heroicons/react/24/outline";
 import Drawer from "../../util/Drawer";
+import Dropdown from "../../util/Dropdown";
 import { useGetConversationsQuery, useGetProjectChangeRequestsQuery } from "../../features/context/contextApi";
 import { stageLabel } from "../../features/systems/systemMappers";
 
@@ -21,10 +22,11 @@ export default function ConversationHistory({ system, stages, onClose, onStartNe
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <label className="text-sm font-medium">
           Stage
-          <select className="field mt-1 block" value={stage} onChange={(event) => setStage(event.target.value)}>
-            <option value="">All stages</option>
-            {stages.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
-          </select>
+          <div className="mt-1"><Dropdown field ariaLabel="Stage" selected={stage}
+            label={stages.find((item) => item.key === stage)?.label ?? "All stages"}
+            items={[{ key: "", label: "All stages" }, ...stages].map(({ key, label }) => ({
+              id: key, label, onSelect: () => setStage(key),
+            }))} /></div>
         </label>
         <button type="button" onClick={onStartNew} className="btn btn--secondary">
           <PlusIcon className="h-4 w-4" aria-hidden="true" /> New conversation

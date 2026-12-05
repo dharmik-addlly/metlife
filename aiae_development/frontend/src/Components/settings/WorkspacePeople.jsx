@@ -1,3 +1,4 @@
+import StatusIndicator from "../../util/StatusIndicator";
 import { useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import {
@@ -21,6 +22,7 @@ import { selectAuthUser } from "../../features/auth/authSlice";
 import { getErrorMessage } from "../../features/auth/authUtils";
 import { useToast } from "../ToastNotifications";
 import Dialog from "../../util/Dialog";
+import Dropdown from "../../util/Dropdown";
 import FilterBar from "../../util/FilterBar";
 import EmptyState from "../../util/EmptyState";
 import Pagination, { usePagination } from "../../util/Pagination";
@@ -39,14 +41,6 @@ const STATUS_LABELS = {
 
 const roleOptions = Object.entries(ROLE_LABELS);
 const head = ["Person", "Role", "Primary", "Status", "Actions"];
-
-function Select({ value, onChange, children, ...props }) {
-  return (
-    <select className="field" value={value} onChange={onChange} {...props}>
-      {children}
-    </select>
-  );
-}
 
 export default function WorkspacePeople() {
   const principal = useSelector(selectAuthUser);
@@ -279,17 +273,7 @@ export default function WorkspacePeople() {
                   {person.isPrimary ? "Primary" : "—"}
                 </td>
                 <td className="px-5 py-3">
-                  <span
-                    className={`tag ${
-                      person.status === "active"
-                        ? "text-success-700"
-                        : person.status === "revoked"
-                          ? "text-danger-700"
-                          : "text-warning-700"
-                    }`}
-                  >
-                    {STATUS_LABELS[person.status] ?? person.status}
-                  </span>
+                  <StatusIndicator status={person.status} label={STATUS_LABELS[person.status] ?? person.status} />
                 </td>
                 <td className="px-5 py-3">
                   <span className="flex items-center justify-end gap-1">
@@ -496,30 +480,14 @@ function MemberDialog({ member, principal, onSave, onClose, saving = false }) {
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField label="Workspace role">
-            <Select
-              value={form.roleKey}
-              onChange={(event) => set("roleKey", event.target.value)}
-            >
-              {roleOptions.map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </Select>
+            <Dropdown field full ariaLabel="Workspace role" selected={form.roleKey} label={ROLE_LABELS[form.roleKey]}
+              items={roleOptions.map(([id, label]) => ({ id, label, onSelect: () => set("roleKey", id) }))} />
           </FormField>
 
           {!isNew && (
             <FormField label="Access status">
-              <Select
-                value={form.status}
-                onChange={(event) => set("status", event.target.value)}
-              >
-                {Object.entries(STATUS_LABELS).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
+              <Dropdown field full ariaLabel="Access status" selected={form.status} label={STATUS_LABELS[form.status]}
+                items={Object.entries(STATUS_LABELS).map(([id, label]) => ({ id, label, onSelect: () => set("status", id) }))} />
             </FormField>
           )}
         </div>

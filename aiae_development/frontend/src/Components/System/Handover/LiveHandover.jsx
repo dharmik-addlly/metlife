@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import axiosClient from "../../../app/api/axiosClient";
 import { getErrorMessage } from "../../../features/auth/authUtils";
 import Drawer from "../../../util/Drawer";
+import Dropdown from "../../../util/Dropdown";
 import { LoaderStatus } from "../../../util/Loader";
 
 const groups = [
@@ -99,9 +100,8 @@ export default function LiveHandover({ base, buildId, approved }) {
       </a>}>
       {preview.files.length > 1 && <label className="mb-4 block text-sm font-medium">
         File
-        <select className="field mt-1 block w-full" value={path} onChange={(event) => setPath(event.target.value)}>
-          {preview.files.map((name) => <option value={name} key={name}>{name}</option>)}
-        </select>
+        <div className="mt-1"><Dropdown field full ariaLabel="File" selected={path} label={path}
+          items={preview.files.map((name) => ({ id: name, label: name, onSelect: () => setPath(name) }))} /></div>
       </label>}
       <HandoverFile key={path} base={previewUrl} path={path} />
     </Drawer>}

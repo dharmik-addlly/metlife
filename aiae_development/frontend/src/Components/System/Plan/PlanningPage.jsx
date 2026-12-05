@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import Dropdown from "../../../util/Dropdown";
 import usePrototype from "../Design/usePrototype";
 
 /** Review actual requirement-linked tasks before generating the project's screens. */
@@ -33,10 +34,10 @@ function PlanningView({ systemId }) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div><h1 className="text-[22px] font-semibold text-ink">Implementation planning</h1>
           <p className="mt-1 text-sm text-ink-2">Requirement-linked tasks derived from approved data design. Approve the plan before prototyping.</p></div>
-        {state.versions.length > 0 && <label className="text-sm">Saved version
-          <select className="ml-2 rounded border border-line bg-surface p-2" value={state.selectedId || ""} onChange={event => state.setSelectedId(event.target.value)}>
-            {state.versions.map(row => <option key={row.artifact_id} value={row.artifact_id}>Version {row.revision}</option>)}
-          </select></label>}
+        {state.versions.length > 0 && <div className="min-w-0"><Dropdown field ariaLabel="Saved version" selected={state.selectedId || ""}
+            label={`Version ${selected?.revision ?? state.versions[0].revision}`}
+            items={state.versions.map(row => ({ id: row.artifact_id, label: `Version ${row.revision}`,
+              onSelect: () => state.setSelectedId(row.artifact_id) }))} /></div>}
       </div>
       {state.loading && <p className="mt-4 text-sm" role="status">Loading implementation plans…</p>}
       {!state.connected && <p className="mt-4 text-sm">Open a backend system to generate and review its implementation plan.</p>}

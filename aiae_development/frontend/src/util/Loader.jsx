@@ -1,9 +1,8 @@
 import {
   CheckIcon,
-  SparklesIcon,
+  ChatBubbleLeftRightIcon,
   StopIcon,
 } from "@heroicons/react/24/outline";
-import BotIcon from "./BotIcon";
 import { formatElapsed, useElapsed } from "./useElapsed";
 
 const ICON = { strokeWidth: 1.75 };
@@ -17,7 +16,7 @@ const toLines = (rawLines) =>
 const clampPercent = (value) => Math.max(0, Math.min(100, Math.round(value)));
 
 /**
- * What is happening and how far along it is: the orb, a title, the percentage,
+ * What is happening and how far along it is: a spinner, a title, the percentage,
  * and a bar along the bottom edge. `action` sits beside the percentage, for a
  * Stop that belongs to the whole run.
  */
@@ -86,7 +85,7 @@ export function AgentPanel({
 }) {
   const lines = toLines(rawLines);
   const total = lines.length;
-  const AgentIcon = agent.icon ?? SparklesIcon;
+  const AgentIcon = agent.icon ?? ChatBubbleLeftRightIcon;
 
   return (
     <section className={`card flex flex-col overflow-hidden px-0 py-0 ${className}`}>
@@ -253,9 +252,8 @@ export default function Loader({
 }
 
 /**
- * The AIAE loader mark. At full size it is a turning ring with AIAE's bot at
- * its heart; below 20px, where a bot would only be mush, it is a single arc in
- * the colour of the text beside it, so it can sit inside a tag or a button.
+ * A simple ring for shared loading states. Small sizes inherit the surrounding
+ * text colour; larger sizes use the primary blue palette.
  */
 export function Spinner({ size = 44, className = "" }) {
   if (size <= 20) {
@@ -278,9 +276,6 @@ export function Spinner({ size = 44, className = "" }) {
       }}
     >
       <span className="orb__ring" />
-      <span className="orb__core">
-        <BotIcon className="h-full w-full" />
-      </span>
     </span>
   );
 }

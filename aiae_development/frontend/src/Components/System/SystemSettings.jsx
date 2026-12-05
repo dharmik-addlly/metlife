@@ -148,15 +148,7 @@ export default function SystemSettings({ system }) {
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-ai-500"
-              />
-              System settings · {system.name}
-            </p>
-
-            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <h2 className="text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               Settings
             </h2>
             <p className="mt-1.5 max-w-[720px] text-[13px] leading-5 text-ink-2">

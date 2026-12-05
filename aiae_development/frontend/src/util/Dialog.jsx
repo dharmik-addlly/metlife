@@ -54,7 +54,8 @@ export default function Dialog({
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === "Escape") closeRef.current();
+      const menuOpen = [...document.querySelectorAll('[role="menu"]')].some((menu) => menu.getClientRects().length);
+      if (e.key === "Escape" && !menuOpen) closeRef.current();
     };
 
     document.addEventListener("keydown", onKey);

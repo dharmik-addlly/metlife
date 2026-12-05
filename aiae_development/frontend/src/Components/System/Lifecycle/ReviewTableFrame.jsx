@@ -1,9 +1,9 @@
 export default function ReviewTableFrame({ columns, children }) {
   return (
-    <div className="card overflow-x-auto">
-      <table className="w-full text-left text-[13px] [&_td]:px-5 [&_td]:py-3 [&_th]:px-5 [&_th]:py-3">
-        <thead className="border-b border-line bg-n-25 text-[12px] tracking-wide text-ink-2 uppercase">
-          <tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr>
+    <div className="min-w-0 overflow-x-auto rounded-ctl border border-line">
+      <table className="w-full min-w-[760px] border-collapse text-left text-[13px] [&_td]:px-5 [&_td]:py-3 [&_tbody_th]:px-5 [&_tbody_th]:py-3">
+        <thead className="border-b border-line bg-n-25">
+          <tr>{columns.map((column) => <th key={column} scope="col" className="eyebrow px-5 py-2.5 whitespace-nowrap">{column}</th>)}</tr>
         </thead>
         <tbody>{children}</tbody>
       </table>

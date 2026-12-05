@@ -9,7 +9,7 @@ export const lifecycleModules = [
     description: "Confirm the starting details for your system.",
     views: [
       { id: "clarification", label: "Clarification questions" },
-      { id: "understanding", label: "Review" },
+      { id: "understanding", label: "Context package" },
       { id: "package", label: "Context package", tabParent: "understanding" },
     ],
   },
