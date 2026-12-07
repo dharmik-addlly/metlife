@@ -11,7 +11,11 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -32,13 +36,7 @@ from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import ImplementationTask
 from utils.v1.errors import ConflictError
 
-_REVIEW_SCOPE = (
-    "For ReadinessAssessment, review each disposition against its supplied decision "
-    "and cited evidence. Coverage means every decision in readiness_catalog was "
-    "properly assessed. Requirements and designs constrain the dispositions. "
-    "They are not separate deliverables of a readiness assessment, so do not mark "
-    "their implementation or test coverage as missing."
-)
+_REVIEW_SCOPE = render_prompt("build/readiness_messages", "review_scope")
 
 
 async def assess_readiness(
@@ -95,8 +93,10 @@ async def assess_readiness(
         messages=(
             AIMessage(
                 role="user",
-                text="Assess every decision in readiness_catalog. "
-                "Return an approved evidence_id; omit copied source text.",
+                text=render_prompt(
+                    "build/readiness_messages",
+                    "assess_every_decision_in_readiness_catalog_return",
+                ),
             ),
         ),
         sources=(

@@ -15,7 +15,11 @@ from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -193,34 +197,34 @@ async def review_candidate(
         response_schema=CodeReviewAssessment,
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-        system_instruction=load_agent_prompt(AgentPromptName.BUILD_REVIEW)
-        + "\n\n"
-        + runtime_instruction(profile)
-        + (
-            "\n\nController-authorized cumulative task scope:\n"
-            + str(task_scope)
-            + "\nReject new business features owned only by pending tasks, "
-            "even when the model maps their files to the current task. Shared UI "
-            "rendering or contracts needed by active cases do not authorize future "
-            "business operations. Cite the actual unauthorized implementation path. "
-            "An overall build comment or prototype may describe pending work. "
-            "Its absence is expected at this task boundary. "
-            "Do not infer scope from a passing test count or a task mapping alone."
-            " A pinned repository_baseline may already contain other features. "
-            "Preserving their existing behavior is allowed and regression checks "
-            "remain mandatory; compare the baseline before alleging new scope."
-            if task_scope
-            else ""
+        system_instruction=render_prompt(
+            "build/model_generation_messages",
+            "instruction",
+            agentpromptname_build_review=load_agent_prompt(
+                AgentPromptName.BUILD_REVIEW
+            ),
+            runtime_instruction_profile=runtime_instruction(profile),
+            optional_detail=(
+                render_prompt(
+                    "build/model_generation_messages",
+                    "optional_detail_when",
+                    str_task_scope=str(task_scope),
+                )
+                if task_scope
+                else ""
+            ),
         ),
         messages=(
             AIMessage(
                 role="user",
-                text=prompt_project(project)
-                + "\nReal checks:\n"
-                + review_feedback(result)
-                + "\nVerification:\n"
-                + coding_verification(verification, active_cases).model_dump_json(
-                    exclude={"files"}
+                text=render_prompt(
+                    "build/model_generation_messages",
+                    "real_checks",
+                    prompt_project_project=prompt_project(project),
+                    review_feedback_result=review_feedback(result),
+                    exclude_files=coding_verification(
+                        verification, active_cases
+                    ).model_dump_json(exclude={"files"}),
                 ),
             ),
             *review_messages,
@@ -229,11 +233,10 @@ async def review_candidate(
                     AIMessage(
                         role="user",
                         text=(
-                            "Audit every correction against current source. "
-                            "Cite file paths and short source evidence in the "
-                            "summary. Report unclosed corrections as findings. "
-                            "Folder names, prior reviews, developer assertions "
-                            "and finite passing test counts cannot prove closure."
+                            render_prompt(
+                                "build/model_generation_messages",
+                                "audit_every_correction_against_current_source_cite",
+                            )
                         ),
                     ),
                 )
@@ -275,14 +278,20 @@ async def review_candidate(
             messages=(
                 AIMessage(
                     role="user",
-                    text="Current source and task mappings; seek counterexamples:\n"
-                    + prompt_project(project),
+                    text=render_prompt(
+                        "build/model_generation_messages",
+                        "current_source_and_task_mappings_seek_counterexamples",
+                        prompt_project_project=prompt_project(project),
+                    ),
                 ),
                 *review_messages,
                 AIMessage(
                     role="user",
-                    text="Independently extracted correction catalog:\n"
-                    + criteria.model_dump_json(),
+                    text=render_prompt(
+                        "build/model_generation_messages",
+                        "independently_extracted_correction_catalog",
+                        criteria_model_dump_json=criteria.model_dump_json(),
+                    ),
                 ),
             ),
         )
@@ -335,45 +344,31 @@ async def check_verification(
     validate_suite(suite, cases, requirements, profile)
     validate_case_links(suite, request.sources)
     focus = (
-        "The native cases have passed independent review in their partitions. "
-        "Review the assembled suite for cross-partition problems. Check the "
-        "shared setup, routes, fixture contract, and test isolation for conflicts "
-        "or missing prerequisites. Report material findings with the affected "
-        "test ID and file path. Use a brief summary for passing checks. "
-        "Report individual coverage only for cases explicitly requested below."
+        render_prompt("build/model_generation_messages", "focus_when")
         if partitions_reviewed
-        else "Review only these selected original cases: "
-        + ", ".join(sorted(cases))
-        + ". Other original cases belong to other partitions.\n\n"
-        + load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REVIEW)
-        + "\nEarlier findings are a checklist, not proof of current failure. "
-        "Recheck every prior finding against the current test bodies; retain "
-        "unfixed clauses even when a different clause has been repaired."
+        else render_prompt(
+            "build/model_generation_messages",
+            "focus_otherwise",
+            sorted_cases=", ".join(sorted(cases)),
+            agentpromptname_build_verification_review=load_agent_prompt(
+                AgentPromptName.BUILD_VERIFICATION_REVIEW
+            ),
+        )
     )
     if partitions_reviewed and review_case_ids:
-        focus += (
-            "\nAlso audit complete coverage for the current task's original cases: "
-            + ", ".join(sorted(review_case_ids))
-            + ". Recheck every expected result in those cases against the tests."
+        focus += render_prompt(
+            "build/model_generation_messages",
+            "also_audit_complete_coverage_for_the_current",
+            sorted_review_case_ids=", ".join(sorted(review_case_ids)),
         )
     if profile and profile.acceptance_server:
-        focus += (
-            "\nThe isolated HTTP verifier can call the app and read runner-produced "
-            "developer results. The app's source, database, and log files are outside "
-            "its filesystem. Flag any required step that reads those files directly "
-            "or expects AIAE_DATA_DIR in the verifier. For a baseline that requires "
-            "private storage or logging checks, require the app's developer tests to "
-            "execute those assertions. The verifier must check their exact executed "
-            "result entries and exercise the relevant public behavior. An endpoint "
-            "status alone is insufficient evidence for a private assertion."
+        focus += render_prompt(
+            "build/model_generation_messages", "the_isolated_http_verifier_can_call_the"
         )
     if suite.platform_cases:
-        focus += (
-            "\nFor each platform case, review exactly one deferred controller "
-            "mapping against the original case. Evidence of execution comes "
-            "from the controller later. Do not require or quote native test "
-            "code for a valid deferred case. The host binds the capability "
-            "to the review. Only native cases require executable quotations."
+        focus += render_prompt(
+            "build/model_generation_messages",
+            "for_each_platform_case_review_exactly_one",
         )
     await review_artifact(
         provider,

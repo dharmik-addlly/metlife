@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import axiosClient from "../../../app/api/axiosClient";
+import { createUuid } from "../../../util/createUuid";
 
 const TERMINAL = new Set(["waiting_human", "completed", "failed", "cancelled"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,7 +87,7 @@ export default function usePrototype(systemId, { resource = "prototypes", withPr
     setError(""); setSubmitting(true);
     try {
       const run = await request(`${root}/agent-runs`, {
-        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": createUuid() },
         data: payload,
       });
       sessionStorage.setItem(pointer, run.id); setRunId(run.id);

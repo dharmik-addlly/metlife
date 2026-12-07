@@ -1,4 +1,4 @@
-"""A reviewed replacement can retract an unsupported earlier claim."""
+"""Coverage reviews preserve the draft except for justified corrections."""
 
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -6,35 +6,16 @@ from unittest.mock import AsyncMock, patch
 from core.v1.services.agents.runtime.contracts import AIRequest
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
-from core.v1.services.agents.runtime.schemas import ContextPackageOutput
+from core.v1.services.agents.runtime.schemas import (
+    ContextPackageOutput,
+)
 from core.v1.services.context.context_package_service import ContextPackageService
-from core.v1.services.context.understanding_service import UnderstandingService
-from tests.agent_stream_results import _package_result, _understanding_result
+from tests.agent_stream_results import (
+    _package_result,
+)
 
 
 class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
-    async def test_understanding_uses_reviewed_replacement_without_old_claims(self):
-        initial = _understanding_result("Unapproved default is required")
-        reviewed = _understanding_result("The default requires a decision")
-        with (
-            patch.object(UnderstandingService, "_provider_request"),
-            patch.object(
-                UnderstandingService,
-                "_request_markdown",
-                new=AsyncMock(side_effect=[(initial, "draft"), (reviewed, "reviewed")]),
-            ),
-            patch.object(
-                UnderstandingService, "_render_markdown", return_value="reviewed"
-            ),
-        ):
-            result, _ = await UnderstandingService._generate_markdown(
-                None, None, None, (), ()
-            )
-        self.assertEqual(result.output, reviewed.output)
-        self.assertNotIn(
-            "Unapproved default is required", result.output.model_dump_json()
-        )
-
     async def test_context_uses_reviewed_replacement_without_old_claims(self):
         initial = _package_result("review")
         reviewed = _package_result("review")
@@ -88,7 +69,7 @@ class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             result, _ = await ContextPackageService._generate_markdown(
-                None, None, None, None, ()
+                None, None, None, ()
             )
         self.assertEqual(result.output, reviewed.output)
         self.assertNotIn(
@@ -149,7 +130,7 @@ class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             result, _ = await ContextPackageService._generate_markdown(
-                None, None, None, None, ()
+                None, None, None, ()
             )
         self.assertEqual(result.output, repaired.output)
         self.assertIn("retention", targeted.call_args.args[3])
@@ -166,15 +147,12 @@ class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
             source_id, "rules.md", "general_document", "text/plain", "Evidence"
         )
         context = SimpleNamespace(sources=(source,))
-        understanding = SimpleNamespace(artifact=SimpleNamespace(id=uuid4()))
         result = _package_result("long")
         for section in result.output.sections:
             for statement in section.statements:
                 statement.source_references = [str(source_id)]
         text = "A material supported requirement. " * 500
         result.output.sections[0].statements[0].text = text
-        markdown = ContextPackageService._render_markdown(
-            result, context, understanding, ()
-        )
+        markdown = ContextPackageService._render_markdown(result, context, ())
         self.assertGreater(len(markdown), 10_000)
         self.assertIn(text.strip(), markdown)

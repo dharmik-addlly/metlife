@@ -26,6 +26,27 @@ uv run uvicorn fastapi_application:application --env-file .env --reload --host 1
 Run Uvicorn from the backend directory because the current imports are relative
 to that directory. Stop the server with `Ctrl+C`.
 
+### Run the agent worker
+
+Uvicorn starts the API only. To process queued AI jobs, start the worker in a
+separate terminal from the repository root:
+
+```bash
+cd aiae_development/backend
+uv run python -m scripts.run_agent_worker
+```
+
+For local development, keep the worker running while you want jobs processed.
+Stop it with `Ctrl+C` when you are done. The app can still open without the worker,
+but submitted jobs stay **Queued** in PostgreSQL until a worker picks them up.
+If you restart the API, make sure the worker is still running or start it again.
+The API health check does not test whether a worker is running.
+One worker process picks up chat and lifecycle jobs independently. A long generation
+job does not hold up an advisory chat on a separate conversation. Jobs still run one
+at a time within each lane, and commands for the same conversation cannot overlap.
+
+### Check the API
+
 - Swagger UI: http://127.0.0.1:8000/docs
 - OpenAPI schema: http://127.0.0.1:8000/openapi.json
 - Health endpoint: http://127.0.0.1:8000/health-check
@@ -60,9 +81,11 @@ Supply deployment settings and credentials at run time, including
 `AUTH_MODE=password`. Set `BACKEND_CORS_ORIGINS` to the deployed frontend origins
 for the API. The API starts on port
 8000. The worker runs `scripts.run_agent_worker`. Both use UID/GID 10001. Provide
-shared writable artifact storage for the API and worker. Docker-backed Build also
-needs a Docker endpoint and Build storage accessible at the same absolute paths
-to AIAE and the Docker daemon. To use the bundled React/FastAPI profile, set
+shared writable artifact storage for the API and worker. Keep the worker deployed
+as a separate background service so it stays available while the API restarts.
+Docker-backed Build also needs a Docker endpoint and Build storage accessible at
+the same absolute paths to AIAE and the Docker daemon. To use the bundled
+React/FastAPI profile, set
 `AIAE_BUILD_PROFILES_FILE=/app/core/v1/services/build/runtime_profiles/react-fastapi.json`
 and enable Build.
 
@@ -175,7 +198,7 @@ The `/api/v1` foundation includes:
 - governed system-version lineage and working-version activation;
 - controlled source-category reference data;
 - governed source upload, listing, detail, and streamed download; and
-- governed Context clarification, side conversation, Understanding, Context
+- governed Context clarification, side conversation, Context
   Package, approval, revision, and safe progress-event endpoints; and
 - durable asynchronous Context and Requirements commands with persisted status,
   replayable progress, idempotent submission, and crash recovery; and
@@ -325,11 +348,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/systems/SYSTEM_ID/agent-runs \
   -d '{"action":"start_context"}'
 ```
 
-Run the worker in a separate process from the API:
-
-```bash
-uv run python -m scripts.run_agent_worker
-```
+Start the worker separately from the API as shown in [Run the agent worker](#run-the-agent-worker).
 
 Read current status at `GET /api/v1/systems/{system_id}/agent-runs/{run_id}`.
 Replay progress at `GET .../{run_id}/events`, or follow it over SSE at
@@ -353,8 +372,9 @@ exact source quotes in structured
 evidence, and caches completed batches, a resumable progress manifest, and the
 document evidence ledger by source checksum. `GEMINI_EVIDENCE_MAX_CONCURRENCY`
 limits simultaneous provider requests for one document.
-Clarification, Understanding, and Context Package requests reuse the prepared
-evidence. The approved Context Package remains the input to requirement generation.
+Clarification and Context Package requests reuse the prepared evidence. The AI
+reviewer checks the Context Package before its single Data Owner approval. The
+approved package is the input to requirement generation.
 Searchable PDFs are extracted with page labels. Image-only PDFs are transcribed page
 by page through the multimodal provider and the OCR text is cached by source checksum.
 Each Context stage builds its own bounded evidence view from the complete document
@@ -362,9 +382,9 @@ ledger; chat retrieval also focuses on the current user question. The workflow
 preserves the original source identities. Source evidence preparation can run through
 a durable worker, so a large corpus does not require the original browser connection
 to remain open. Persisted progress can be replayed after reconnecting, and retries
-reuse completed cached batches. Long conversations retain the
-current Understanding as their durable summary, preserve formal clarification answers,
-and include only recent casual turns in model requests.
+reuse completed cached batches. Long conversations preserve formal clarification
+answers and include only recent casual turns in model requests. Previously saved
+Understanding artifacts remain available as read-only evidence.
 Local derived evidence cache files expire after `EVIDENCE_CACHE_RETENTION_DAYS`;
 authoritative uploaded artifacts are outside that cleanup path.
 The large-corpus workflow has no application deadline, document-count ceiling, or
@@ -404,10 +424,17 @@ The optional Azure configuration helper is present but unused by the API. Its
 dependency can be installed with `uv sync --extra azure`; Azure credentials are
 not required to run this scaffold.
 
+## AI prompts
+
+Authored model instructions, review guidance, and retry text live in
+[Markdown folders organized by lifecycle stage](core/v1/services/agents/prompts/README.md).
+Python selects prompts and supplies runtime evidence. It also owns approval and
+validation logic.
+
 ## Application Build
 
 Build uses the shared `build_*.md` prompts in
-[`core/v1/services/agents/prompts/`](core/v1/services/agents/prompts/) and the
+[`core/v1/services/agents/prompts/build/`](core/v1/services/agents/prompts/build/) and the
 `AIAE_BUILD_*` worker settings in [`.env.sample`](.env.sample). It requires an
 explicitly configured runtime profile.
 

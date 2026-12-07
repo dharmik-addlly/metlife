@@ -709,7 +709,7 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
             provider,
             self.storage,
             self.config,
-            purpose="understanding",
+            purpose="context_package",
         )
         provider.requests.clear()
 

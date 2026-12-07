@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { useSelector } from "react-redux";
 import {
   ArrowRightIcon,
   CheckCircleIcon,
@@ -10,10 +11,12 @@ import {
 } from "@heroicons/react/24/outline";
 import PageHeader from "../../Layout/PageHeader";
 import { LoaderStatus } from "../../../util/Loader";
+import { createUuid } from "../../../util/createUuid";
 import { describeRun } from "../Lifecycle/stages";
 import { isUsable } from "../../../util/intake";
 import FilePreview from "../FilePreview";
 import { contextProgress } from "./contextProgress";
+import { answerFromDraft, clarificationSourceFiles, readClarificationList, updatedAnswer } from "./clarificationFields";
 import {
   useCreateAgentRunMutation,
   useLazyGetAgentRunQuery,
@@ -21,6 +24,7 @@ import {
   useLazyGetConversationsQuery,
 } from "../../../features/context/contextApi";
 import { unwrapApi } from "../../../features/auth/authUtils";
+import { selectAuthUser } from "../../../features/auth/authSlice";
 
 const ICON = { strokeWidth: 1.75 };
 const FILE_KINDS = {
@@ -36,43 +40,13 @@ const CONV_POINTER = (systemId) => `aiae-context-conversation:${systemId}`;
 
 
 
-function safeJsonParse(value) {
-  if (Array.isArray(value)) return value;
-  if (typeof value !== "string" || !value.trim()) return [];
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function parseSuggestedAnswers(message) {
-  const raw =
-    safeJsonParse(message.suggested_answers_text).length > 0
-      ? safeJsonParse(message.suggested_answers_text)
-      : safeJsonParse(message.suggested_answers);
-  return raw.map((item) => String(item)).filter(Boolean);
-}
-
-function parseSourceReferences(message) {
-  const raw =
-    safeJsonParse(message.question_source_references_text).length > 0
-      ? safeJsonParse(message.question_source_references_text)
-      : safeJsonParse(message.source_references);
-  return raw.map((item) => String(item)).filter(Boolean);
-}
-
 function normalizeQuestion(message) {
-  const mode = message.question_answer_mode ?? "free_text";
   return {
     id: message.id,
-    batchId: message.question_batch_id,
-    questionText: message.body,
-    why: message.question_reason || "AIAE needs this to finalize the context.",
-    sourceReferences: parseSourceReferences(message),
-    answerMode: mode,
-    suggestedAnswers: parseSuggestedAnswers(message),
+    question: message.body,
+    topic: message.question_topic?.trim(),
+    reason: message.question_reason,
+    sourceReferences: readClarificationList(message.question_source_references_text, message.source_references),
     required: message.is_required !== false,
     sequenceNo: message.sequence_no ?? 0,
     createdAt: message.created_at,
@@ -130,43 +104,6 @@ function findLatestQuestionBatch(messages = []) {
   return { batchId: selected.batchId, questions: normalized, answered, answers };
 }
 
-function answerFromDraft(question, draft) {
-  if (!draft) return null;
-  if (draft.mode === "skip") return { question_id: question.id, not_sure: true };
-  if (draft.mode === "custom") {
-    const text = String(draft.text ?? "").trim();
-    if (text.toLowerCase() === "not sure") return { question_id: question.id, not_sure: true };
-    return text ? { question_id: question.id, custom_answer: text } : null;
-  }
-  if (draft.mode === "single") {
-    return draft.value
-      ? { question_id: question.id, selected_answers: [draft.value] }
-      : null;
-  }
-  if (draft.mode === "multiple") {
-    const values = Array.isArray(draft.values) ? draft.values.filter(Boolean) : [];
-    return values.length
-      ? { question_id: question.id, selected_answers: values }
-      : null;
-  }
-  return null;
-}
-
-function isDraftComplete(question, draft) {
-  if (!question.required) return true;
-  return Boolean(answerFromDraft(question, draft));
-}
-
-/* The backend names evidence in text; match it to an uploaded file by name. */
-const findReferencedFile = (reference, files) => {
-  const wanted = reference.trim().toLowerCase();
-  return (
-    files.find((file) => file.name.toLowerCase() === wanted) ??
-    files.find((file) => file.name.toLowerCase().includes(wanted)) ??
-    null
-  );
-};
-
 export default function ClarificationQuestions(props) {
   return <ClarificationQuestionsContent key={props.system?.id ?? "sys-001"} {...props} />;
 }
@@ -181,8 +118,10 @@ function ClarificationQuestionsContent({
   workflowReady,
   workflowFailed,
   onRetryWorkflow,
-  understandingId,
+  contextDraftId,
   contextConversationId,
+  canEditAnswers,
+  answerEditFailure,
   contextReviewAction,
   canStart = false,
   onReopen,
@@ -191,6 +130,7 @@ function ClarificationQuestionsContent({
 }) {
   const systemId = system?.id ?? "sys-001";
   const [searchParams, setSearchParams] = useSearchParams();
+  const authUser = useSelector(selectAuthUser);
   const [createAgentRun] = useCreateAgentRunMutation();
   const [getAgentRun] = useLazyGetAgentRunQuery();
   const [getConversations] = useLazyGetConversationsQuery();
@@ -201,20 +141,21 @@ function ClarificationQuestionsContent({
     () => sessionStorage.getItem(CONV_POINTER(systemId)) || "",
   );
   const [batch, setBatch] = useState(null);
+  const [conversationAuthor, setConversationAuthor] = useState(null);
   const [drafts, setDrafts] = useState({});
+  const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
-  const [previewId, setPreviewId] = useState(null);
   const [attempted, setAttempted] = useState(false);
   const pollingRef = useRef(null);
   const pollRunRef = useRef(null);
   const mountedRef = useRef(true);
   const autoStartedRef = useRef(false);
-  const advanceAfterRun = useRef(false);
-  const externalState = useRef({ running: Boolean(activeContextRun), understandingId });
+  const advanceAfterRun = useRef(undefined);
+  const externalState = useRef({ running: Boolean(activeContextRun), contextDraftId });
 
   const creating = searchParams.get("creating") === "1";
 
@@ -251,11 +192,13 @@ function ClarificationQuestionsContent({
       const conv = unwrapApi(res) ?? res;
       const messages = conv?.messages?.items ?? [];
       const nextBatch = findLatestQuestionBatch(messages);
+      if (nextBatch && contextDraftId && cid === contextConversationId) nextBatch.answered = true;
       if (!conv || (conv.system_version_id && conv.system_version_id !== system.workingVersionId) ||
         conv.view_key === "project-conversation" ||
         (!nextBatch && conv.stage_key !== "context" && cid !== contextConversationId)) return null;
       if (mountedRef.current) {
         setBatch(nextBatch);
+        setConversationAuthor(conv.created_by_id);
         if (nextBatch?.answered) {
           contextProgress.write(systemId, (current) =>
             current.finished?.includes("clarification")
@@ -263,20 +206,10 @@ function ClarificationQuestionsContent({
               : { ...current, finished: [...(current.finished ?? []), "clarification"] },
           );
         }
-        // initialize drafts for unanswered batch
-        if (nextBatch && !nextBatch.answered) {
-          setDrafts((prev) => {
-            const next = { ...prev };
-            for (const q of nextBatch.questions) {
-              if (!(q.id in next)) next[q.id] = null;
-            }
-            return next;
-          });
-        }
       }
       return conv;
     },
-    [contextConversationId, getConversation, system.workingVersionId, systemId],
+    [contextConversationId, contextDraftId, getConversation, system.workingVersionId, systemId],
   );
 
   const resolveConversation = useCallback(async () => {
@@ -336,20 +269,22 @@ function ClarificationQuestionsContent({
 
   useEffect(() => {
     const running = Boolean(activeContextRun);
-    if (running) advanceAfterRun.current = true;
     const previous = externalState.current;
-    externalState.current = { running, understandingId };
-    if (!runId && ((previous.running && !running) || previous.understandingId !== understandingId)) {
+    if (running && !previous.running && advanceAfterRun.current === undefined) {
+      advanceAfterRun.current = previous.contextDraftId ?? null;
+    }
+    externalState.current = { running, contextDraftId };
+    if (!runId && ((previous.running && !running) || previous.contextDraftId !== contextDraftId)) {
       void refresh();
     }
-  }, [activeContextRun, refresh, runId, understandingId]);
+  }, [activeContextRun, refresh, runId, contextDraftId]);
 
   useEffect(() => {
-    if (understandingId && advanceAfterRun.current) {
-      advanceAfterRun.current = false;
+    if (contextDraftId && advanceAfterRun.current !== undefined && contextDraftId !== advanceAfterRun.current) {
+      advanceAfterRun.current = undefined;
       onContinue?.();
     }
-  }, [onContinue, understandingId]);
+  }, [onContinue, contextDraftId]);
 
   const pollRun = useCallback(
     async (id) => {
@@ -407,11 +342,11 @@ function ClarificationQuestionsContent({
     setError("");
     setStarting(true);
     setProgress("Queued for analysis");
-    advanceAfterRun.current = true;
+    advanceAfterRun.current = contextDraftId ?? null;
     try {
       const payload = await createAgentRun({
         systemId,
-        idempotencyKey: automatic ? `prepare-context-${system.workingVersionId}` : crypto.randomUUID(),
+        idempotencyKey: automatic ? `prepare-context-${system.workingVersionId}` : createUuid(),
         command: {
           action: "start_context",
           view_key: "context",
@@ -426,52 +361,65 @@ function ClarificationQuestionsContent({
       setStarting(false);
       setError(e?.data?.message || e?.message || "Could not start context analysis.");
     }
-  }, [canStart, conversationId, createAgentRun, creating, saveConversation, saveRun, setSearchParams, system.workingVersionId, systemId]);
+  }, [canStart, contextDraftId, conversationId, createAgentRun, creating, saveConversation, saveRun, setSearchParams, system.workingVersionId, systemId]);
 
   useEffect(() => {
     if (!workflowReady || workflowFailed || !canStart || !hasFiles || autoStartedRef.current || loading || filesLoading ||
-      filesError || batch || runId || activeContextRun || understandingId || contextFailure || error) return;
+      filesError || batch || runId || activeContextRun || contextDraftId || contextFailure || error) return;
     const timer = setTimeout(() => {
       autoStartedRef.current = true;
       void startContext(true);
     }, 0);
     return () => clearTimeout(timer);
-  }, [activeContextRun, batch, canStart, contextFailure, error, filesError, filesLoading, hasFiles, loading, runId, startContext, understandingId, workflowFailed, workflowReady]);
+  }, [activeContextRun, batch, canStart, contextFailure, error, filesError, filesLoading, hasFiles, loading, runId, startContext, contextDraftId, workflowFailed, workflowReady]);
 
   const activeQuestions = batch?.questions ?? [];
-  const unanswered = activeQuestions.filter((q) => !isDraftComplete(q, drafts[q.id]));
+  const savedDrafts = Object.fromEntries([...(batch?.answers ?? [])]
+    .sort((a, b) => (a.sequence_no ?? 0) - (b.sequence_no ?? 0))
+    .map((answer) => [answer.reply_to_message_id || answer.question_id, answer.body]));
+  const unanswered = activeQuestions.filter((q) =>
+    (q.required || (editing && savedDrafts[q.id])) && !answerFromDraft(q, drafts[q.id]));
+  const edits = editing ? activeQuestions.map((q) => updatedAnswer(q, drafts[q.id], savedDrafts[q.id])).filter(Boolean) : [];
+  const canEdit = canEditAnswers && batch?.answered && contextDraftId &&
+    conversationId === contextConversationId && Boolean(authUser?.user_id && authUser.user_id === conversationAuthor);
+
+  const startEditing = () => {
+    setDrafts(savedDrafts);
+    setAttempted(false);
+    setError("");
+    setEditing(true);
+  };
 
   const setDraft = (questionId, value) => {
     setDrafts((prev) => ({ ...prev, [questionId]: value }));
     setAttempted(false);
-    onReopen?.();
+    if (!editing) onReopen?.();
   };
 
-  const submitAnswers = async () => {
+  const submitAnswers = async (retry = false) => {
     setAttempted(true);
-    if (!batch || unanswered.length > 0) {
+    if (!retry && (!batch || unanswered.length > 0)) {
       document.getElementById(`cq-${unanswered[0]?.id}`)?.scrollIntoView({
         behavior: "smooth", block: "center",
       });
       return;
     }
+    if ((editing || retry) && !canEdit) return;
+    if (editing && !retry && edits.length === 0) return;
     setSubmitting(true);
-    advanceAfterRun.current = true;
+    advanceAfterRun.current = contextDraftId ?? null;
     setError("");
     setProgress("Submitting answers...");
     try {
-      const answers = activeQuestions
-        .map((q) => answerFromDraft(q, drafts[q.id]))
-        .filter(Boolean);
-
       const payload = await createAgentRun({
         systemId,
-        idempotencyKey: crypto.randomUUID(),
-        command: {
+        idempotencyKey: createUuid(),
+        command: retry ? { action: "retry_current_step", conversation_id: conversationId } : {
           action: "submit_answers",
           conversation_id: conversationId,
           question_batch_id: batch.batchId,
-          answers,
+          answers: editing ? edits : activeQuestions.map((q) => answerFromDraft(q, drafts[q.id])).filter(Boolean),
+          ...(editing ? { replaces_package_id: contextDraftId } : {}),
         },
       }).unwrap();
       const run = unwrapApi(payload) ?? payload;
@@ -484,7 +432,19 @@ function ClarificationQuestionsContent({
     }
   };
 
-  const previewFile = previewId ? files.find((f) => f.id === previewId) ?? null : null;
+  const previewId = searchParams.get("source");
+  const previewFile = previewId && files.find((file) => file.artifactId === previewId);
+  const sourceLink = (file) => {
+    if (!file?.artifactId) return undefined;
+    const next = new URLSearchParams(searchParams);
+    next.set("source", file.artifactId);
+    return `?${next}`;
+  };
+  const closePreview = () => setSearchParams((current) => {
+    const next = new URLSearchParams(current);
+    next.delete("source");
+    return next;
+  }, { replace: true });
 
   if (loading) {
     return (
@@ -496,26 +456,17 @@ function ClarificationQuestionsContent({
   }
 
   const busy = Boolean(runId || activeContextRun) || starting || submitting;
-  const reviewing = Boolean(batch?.answered) || Boolean(understandingId) || Boolean(batch && !canStart);
+  const reviewing = !editing && (Boolean(batch?.answered) || Boolean(contextDraftId) || Boolean(batch && !canStart));
   const showBatch = batch && !reviewing;
   const noQuestions = reviewing && !batch;
   const sourcesChanged = showBatch && files.some(
     (file) => Date.parse(file.uploadedAt) > Date.parse(activeQuestions[0]?.createdAt),
   );
-  const entries = activeQuestions.map((question) => ({
-    id: question.id,
-    question: { ...question, question: question.questionText, reason: question.why },
-  }));
   const requiredCount = activeQuestions.filter((question) => question.required).length;
-  const savedAnswerIds = new Set((batch?.answers ?? []).map((answer) => answer.reply_to_message_id));
-  const answeredCount = reviewing
-    ? activeQuestions.filter((question) => question.required && savedAnswerIds.has(question.id)).length
-    : requiredCount - unanswered.length;
+  const answeredCount = activeQuestions.filter((q) => q.required && (
+    reviewing ? savedDrafts[q.id] : answerFromDraft(q, drafts[q.id])
+  )).length;
   const missing = attempted && unanswered.length > 0;
-  const savedDrafts = Object.fromEntries((batch?.answers ?? []).map((answer) => [
-    answer.reply_to_message_id,
-    answer.body === "Not sure" ? { mode: "skip" } : { mode: "custom", text: answer.body },
-  ]));
 
 
   if (busy) {
@@ -532,16 +483,17 @@ function ClarificationQuestionsContent({
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col gap-4">
-      {error && (
+      {(error || (canEdit && answerEditFailure)) && (
         <div role="alert" className="card flex items-start gap-3 border-danger-200 bg-danger-50 px-5 py-4 text-[13px] text-danger-700">
           <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">Context action failed</p>
-            <p className="mt-0.5 break-words">{error}</p>
+            <p className="font-medium">{answerEditFailure ? "Could not update the Context Package" : "Context action failed"}</p>
+            <p className="mt-0.5 break-words">{error || answerEditFailure}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn--secondary" onClick={refresh}>Refresh</button>
-            {showBatch && !sourcesChanged && (
+            {canEdit && answerEditFailure && <button type="button" className="btn btn--secondary" onClick={() => submitAnswers(true)}>Retry update</button>}
+            {showBatch && !editing && !sourcesChanged && (
               <button
                 type="button"
                 className="btn btn--secondary"
@@ -556,10 +508,12 @@ function ClarificationQuestionsContent({
       )}
       {sourcesChanged && (
         <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <p className="text-[13px] text-ink-2">New documents were uploaded. Regenerate the questions to include them.</p>
-          <button type="button" className="btn btn--secondary" onClick={() => startContext()}>
+          <p className="text-[13px] text-ink-2">{editing
+            ? "New documents were uploaded after these questions. Request changes from the Context review to include them."
+            : "New documents were uploaded. Regenerate the questions to include them."}</p>
+          {!editing && <button type="button" className="btn btn--secondary" onClick={() => startContext()}>
             Regenerate questions
-          </button>
+          </button>}
         </section>
       )}
       <section className="card flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -575,11 +529,12 @@ function ClarificationQuestionsContent({
         ) : batch && (
           <div className="shrink-0 border-b border-line px-5 py-4 sm:px-6">
             <p className="text-[13px] leading-5 text-ink-2">
-              {reviewing ? "Your saved answers informed the Context review." : <>
+              {reviewing ? "Your saved answers informed the Context review." : editing ?
+                "Change only the answers you need to update. Saving creates a new Context Package for approval. To withdraw an answer, write “Not sure”." : <>
                 {requiredCount > 0
                   ? `Answer the ${requiredCount} required ${requiredCount === 1 ? "question" : "questions"} (*).`
                   : "All questions are optional."}{" "}
-                Type “Not sure” if you don’t know an answer. You can leave optional questions blank.
+                If you’re unsure, write “Not sure”. You can leave optional questions blank.
               </>}
             </p>
           </div>
@@ -613,7 +568,7 @@ function ClarificationQuestionsContent({
             </div>
             {files.length ? <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto" tabIndex={0} aria-label="Source documents">
               {files.map((file) => <li key={file.id}>
-                <SourceReference reference={file.name} file={file} onOpen={setPreviewId} row />
+                <SourceReference reference={file.name} file={file} href={sourceLink(file)} row />
               </li>)}
             </ul> : <p className="px-5 py-5 text-[13px] leading-5 text-ink-3 sm:px-6">No documents have been added.</p>}
           </section>
@@ -623,8 +578,9 @@ function ClarificationQuestionsContent({
         <div>
           <div className="min-w-0">
             <ol className="m-0 list-none p-0">
-              {entries.map(({question: item}, index) => {
+              {activeQuestions.map((item, index) => {
                 const id = `cq-${item.id}`;
+                const citedFiles = clarificationSourceFiles(item.sourceReferences, files, item.createdAt);
 
                 return (
                   <li
@@ -638,26 +594,11 @@ function ClarificationQuestionsContent({
                       </span>
 
                       <div className="min-w-0">
+                        {item.topic && <p className="mb-1 text-[12px] font-medium text-ink-3">{item.topic}</p>}
                         <h3 id={`${id}-title`} className="text-[15px] leading-6 font-semibold text-ink">
                           {item.question}
                           {item.required && <span className="ml-1 text-danger-600" aria-hidden="true">*</span>}
                         </h3>
-
-                        {item.sourceReferences?.length ? (
-                          <details className="mt-2 text-[12px] leading-5 text-ink-3">
-                            <summary className="cursor-pointer">References ({item.sourceReferences.length})</summary>
-                            <div className="mt-1 flex flex-wrap gap-3">
-                            {item.sourceReferences.map((reference) => (
-                              <SourceReference
-                                key={reference}
-                                reference={reference}
-                                file={findReferencedFile(reference, files)}
-                                onOpen={setPreviewId}
-                              />
-                            ))}
-                            </div>
-                          </details>
-                        ) : null}
 
                         <AnswerControl
                           name={item.id}
@@ -665,9 +606,18 @@ function ClarificationQuestionsContent({
                           labelledBy={`${id}-title`}
                           draft={reviewing ? savedDrafts[item.id] : drafts[item.id]}
                           onChange={(value) => setDraft(item.id, value)}
-                          error={missing && !isDraftComplete(item, drafts[item.id]) ? "Enter an answer or type “Not sure”." : null}
+                          invalid={missing && unanswered.includes(item)}
                           reviewing={reviewing}
                         />
+                        {(item.reason || citedFiles.length > 0) && (
+                          <details className="mt-3 text-[13px] leading-5 text-ink-3">
+                            <summary className="cursor-pointer font-medium">Why we’re asking</summary>
+                            {item.reason && <p className="mt-2 max-w-[78ch]">{item.reason}</p>}
+                            {citedFiles.length > 0 && <div className="mt-2 flex flex-wrap gap-2">
+                              {citedFiles.map((file) => <SourceReference key={file.artifactId} reference={file.name} file={file} href={sourceLink(file)} />)}
+                            </div>}
+                          </details>
+                        )}
                       </div>
                     </div>
                   </li>
@@ -687,57 +637,58 @@ function ClarificationQuestionsContent({
               </span>}
               {batch && <span>{answeredCount} of {requiredCount} required answered</span>}
             </p>
-            {reviewing ? (
-              <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
-                {contextReviewAction?.label ?? "Review Understanding"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-              </button>
-            ) : (
-              <button type="button" className="btn btn--primary" disabled={sourcesChanged} onClick={submitAnswers}>
-                Save answers
-              </button>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {reviewing ? <>
+                {canEdit && <button type="button" className="btn btn--secondary" onClick={startEditing}>Edit answers</button>}
+                <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
+                  {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </> : <>
+                {editing && <button type="button" className="btn btn--secondary" onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
+                <button type="button" className="btn btn--primary" disabled={sourcesChanged || (editing && (!canEdit || (!edits.length && !unanswered.length)))} onClick={() => submitAnswers()}>
+                  {editing ? "Save and update Context" : "Save answers"}
+                </button>
+              </>}
+            </div>
           </footer>
         )}
         {noQuestions && <footer className="z-10 flex shrink-0 justify-end rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
           <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
-            {contextReviewAction?.label ?? "Review Understanding"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+            {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
           </button>
         </footer>}
       </section>
 
       {previewFile && (
-        <FilePreview file={previewFile} onClose={() => setPreviewId(null)} />
+        <FilePreview key={previewId} file={previewFile} onClose={closePreview} />
       )}
     </div>
   );
 }
 
-function AnswerControl({ name, question, labelledBy, draft, onChange, error, reviewing }) {
-  const detail = draft?.mode === "skip" ? "Not sure" : draft?.text ?? "";
+function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, reviewing }) {
   const errorId = `cq-${name}-error`;
-  const hint = question.answerHint || question.reason;
-  const hintId = `cq-${name}-hint`;
-  const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(" ");
   return (
-    <div className="mt-2">
-      {hint && <p id={hintId} className="hint mb-2">{hint}</p>}
+    <div className="mt-3">
       {reviewing ? (
         <p className="rounded-ctl border border-line bg-n-25 px-3 py-2.5 text-[14px] leading-6 whitespace-pre-wrap text-ink">
-          {detail || "Left blank"}
+          {draft || "Left blank"}
         </p>
-      ) : <textarea
-        id={`cq-${name}-detail`}
-        rows={3}
-        className="field min-h-[80px] w-full resize-y"
-        placeholder="Enter your answer"
-        value={detail}
-        onChange={(event) => onChange({ mode: "custom", text: event.target.value })}
-        aria-labelledby={labelledBy}
-        aria-required={question.required}
-        aria-invalid={!!error}
-        aria-describedby={describedBy || undefined}
-      />}
-      {error && <ErrorLine id={errorId}>{error}</ErrorLine>}
+      ) : (
+        <textarea
+          id={`cq-${name}-detail`}
+          rows={2}
+          className="field w-full max-w-2xl resize-y"
+          placeholder="Enter your answer"
+          value={draft ?? ""}
+          onChange={(event) => onChange(event.target.value)}
+          aria-labelledby={labelledBy}
+          aria-required={question.required}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
+        />
+      )}
+      {invalid && <ErrorLine id={errorId}>Enter an answer or write “Not sure”.</ErrorLine>}
     </div>
   );
 }
@@ -755,11 +706,9 @@ function ErrorLine({ id, children }) {
   );
 }
 
-/* Evidence a question was drawn from: quiet text, never an answer. A name that
-   matches an uploaded file opens that file's details. */
-function SourceReference({ reference, file, onOpen, row = false }) {
+/* Resolved citations are shareable links to the stored document. */
+function SourceReference({ reference, file, href, row = false }) {
   const { Icon } = FILE_KINDS[file?.type] ?? FILE_KINDS.DOCX;
-  const previewable = Boolean(file && file.guardrail !== undefined);
   const label = row ? (
     <>
       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-ctl border border-line bg-n-25 text-ink-3" aria-hidden="true">
@@ -769,31 +718,29 @@ function SourceReference({ reference, file, onOpen, row = false }) {
         <span className="block text-[13px] leading-5 font-medium text-ink [overflow-wrap:anywhere]">{file?.name ?? reference}</span>
         <span className="mt-0.5 block text-[12px] leading-5 text-ink-3">{[file?.sourceType, file?.type, file?.size].filter(Boolean).join(" · ")}</span>
       </span>
-      {previewable && <ArrowRightIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />}
+      {href && <ArrowRightIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />}
     </>
   ) : (
     <>
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
-      <span className="min-w-0 truncate">{file?.name ?? reference}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{reference}</span>
     </>
   );
   const rowClass = "flex w-full items-center gap-3 px-5 py-3.5 text-left sm:px-6";
 
-  if (!previewable) {
+  if (!href) {
     return <span className={row ? rowClass : "inline-flex max-w-[320px] items-center gap-1.5"}>{label}</span>;
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(file.id)}
-      title={`Open details for ${file.name}`}
-      aria-label={`Open details for ${file.name}`}
+    <Link
+      to={href}
+      title={`Open ${file.name}`}
       className={row
         ? `${rowClass} hover:bg-n-25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`
-        : "inline-flex max-w-[320px] items-center gap-1.5 underline decoration-line-strong underline-offset-2 transition-colors duration-150 hover:text-ink hover:decoration-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600"}
+        : "inline-flex max-w-full items-start gap-1.5 text-primary-ink underline underline-offset-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600"}
     >
       {label}
-    </button>
+    </Link>
   );
 }

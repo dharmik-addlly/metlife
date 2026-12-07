@@ -1,0 +1,98 @@
+<!-- Purpose: Assembles evidence and focus instructions for build and verification reviews. -->
+
+# Model generation prompts
+
+## Optional detail when
+
+<!-- Purpose: Limits application review scope to authorized cumulative tasks and flags behavior owned by pending tasks. -->
+<!-- prompt: optional_detail_when -->
+
+
+Controller-authorized cumulative task scope:
+{str_task_scope}
+Reject new business features owned only by pending tasks, even when the model maps their files to the current task. Shared UI rendering or contracts needed by active cases do not authorize future business operations. Cite the actual unauthorized implementation path. An overall build comment or prototype may describe pending work. Its absence is expected at this task boundary. Do not infer scope from a passing test count or a task mapping alone. A pinned repository_baseline may already contain other features. Preserving their existing behavior is allowed and regression checks remain mandatory; compare the baseline before alleging new scope.
+<!-- /prompt -->
+
+## Instruction
+
+<!-- Purpose: Combines application review rules with the selected runtime and any task-specific scope. -->
+<!-- prompt: instruction -->
+{agentpromptname_build_review}
+
+{runtime_instruction_profile}{optional_detail}
+<!-- /prompt -->
+
+## Real checks
+
+<!-- Purpose: Supplies current application source, actual check results, and verification evidence to the reviewer. -->
+<!-- prompt: real_checks -->
+{prompt_project_project}
+Real checks:
+{review_feedback_result}
+Verification:
+{exclude_files}
+<!-- /prompt -->
+
+## Audit every correction against current source cite
+
+<!-- Purpose: Requires each correction to be checked against concrete current source. -->
+<!-- prompt: audit_every_correction_against_current_source_cite -->
+Audit every correction against current source. Cite file paths and short source evidence in the summary. Report unclosed corrections as findings. Folder names, prior reviews, developer assertions and finite passing test counts cannot prove closure.
+<!-- /prompt -->
+
+## Current source and task mappings seek counterexamples
+
+<!-- Purpose: Supplies current source and task mappings for counterexample-based review. -->
+<!-- prompt: current_source_and_task_mappings_seek_counterexamples -->
+Current source and task mappings; seek counterexamples:
+{prompt_project_project}
+<!-- /prompt -->
+
+## Independently extracted correction catalog
+
+<!-- Purpose: Supplies the independently extracted list of corrections to assess. -->
+<!-- prompt: independently_extracted_correction_catalog -->
+Independently extracted correction catalog:
+{criteria_model_dump_json}
+<!-- /prompt -->
+
+## Focus when
+
+<!-- Purpose: Checks shared setup, fixtures, and interfaces after independently reviewed test partitions are assembled. -->
+<!-- prompt: focus_when -->
+The native cases have passed independent review in their partitions. Review the assembled suite for cross-partition problems. Check the shared setup, routes, fixture contract, and test isolation for conflicts or missing prerequisites. Report material findings with the affected test ID and file path. Use a brief summary for passing checks. Report individual coverage only for cases explicitly requested below.
+<!-- /prompt -->
+
+## Focus otherwise
+
+<!-- Purpose: Restricts verification review to the selected original cases in the current partition. -->
+<!-- prompt: focus_otherwise -->
+Review only these selected original cases: {sorted_cases}. Other original cases belong to other partitions.
+
+{agentpromptname_build_verification_review}
+Earlier findings are a checklist, not proof of current failure. Recheck every prior finding against the current test bodies; retain unfixed clauses even when a different clause has been repaired.
+<!-- /prompt -->
+
+## Also audit complete coverage for the current
+
+<!-- Purpose: Checks every expected result in the current task's original cases for test coverage. -->
+<!-- prompt: also_audit_complete_coverage_for_the_current -->
+
+Also audit complete coverage for the current task's original cases: {sorted_review_case_ids}. Recheck every expected result in those cases against the tests.
+<!-- /prompt -->
+
+## The isolated http verifier can call the
+
+<!-- Purpose: Defines what an isolated HTTP verifier can observe and flags checks that depend on unavailable files. -->
+<!-- prompt: the_isolated_http_verifier_can_call_the -->
+
+The isolated HTTP verifier can call the app and read runner-produced developer results. The app's source, database, and log files are outside its filesystem. Flag any required step that reads those files directly or expects AIAE_DATA_DIR in the verifier. For a baseline that requires private storage or logging checks, require the app's developer tests to execute those assertions. The verifier must check their exact executed result entries and exercise the relevant public behavior. An endpoint status alone is insufficient evidence for a private assertion.
+<!-- /prompt -->
+
+## For each platform case review exactly one
+
+<!-- Purpose: Reviews deferred controller mappings against platform cases without claiming they ran. -->
+<!-- prompt: for_each_platform_case_review_exactly_one -->
+
+For each platform case, review exactly one deferred controller mapping against the original case. Evidence of execution comes from the controller later. Do not require or quote native test code for a valid deferred case. The host binds the capability to the review. Only native cases require executable quotations.
+<!-- /prompt -->

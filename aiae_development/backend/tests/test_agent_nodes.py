@@ -11,7 +11,6 @@ from core.v1.services.agents.nodes import (
     clarification_agent,
     context_chat_agent,
     context_package_agent,
-    understanding_agent,
 )
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.state import (
@@ -24,13 +23,11 @@ from core.v1.services.agents.runtime.state import (
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.services.context.context_package_service import ContextPackageService
-from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
     ClarificationBatchResponse,
     ContextPackageResponse,
-    GeneratedDocumentResponse,
 )
 from model.api.v1.conversation import MessageResponse
 from utils.v1.enum import MessageKind, MessageSenderType, RoleKey
@@ -69,7 +66,9 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-    async def test_clarification_agent_delegates_and_checkpoints_only_ids(self) -> None:
+    async def test_clarification_agent_routes_empty_batch_to_context_draft(
+        self,
+    ) -> None:
         response = ClarificationBatchResponse(
             question_batch_id=uuid4(),
             questions=[],
@@ -80,27 +79,8 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
             update = await clarification_agent(self._state("lifecycle"), self.runtime)
 
         self.assertEqual(update["question_batch_id"], str(response.question_batch_id))
-        self.assertEqual(update["phase"], "waiting_for_answers")
+        self.assertEqual(update["phase"], "context_draft_started")
         self.assertIs(self.results.require("clarification", type(response)), response)
-        self._assert_generate_call(service)
-        self._assert_safe_update(update)
-
-    async def test_understanding_agent_delegates_and_checkpoints_only_ids(self) -> None:
-        response = GeneratedDocumentResponse(
-            message=self._message(MessageKind.UNDERSTANDING),
-            artifact_id=uuid4(),
-        )
-        service = AsyncMock(return_value=response)
-
-        with patch.object(UnderstandingService, "generate", service):
-            update = await understanding_agent(
-                self._state("understanding"), self.runtime
-            )
-
-        self.assertEqual(update["understanding_message_id"], str(response.message.id))
-        self.assertEqual(update["understanding_artifact_id"], str(response.artifact_id))
-        self.assertEqual(update["phase"], "waiting_for_understanding_approval")
-        self.assertIs(self.results.require("understanding", type(response)), response)
         self._assert_generate_call(service)
         self._assert_safe_update(update)
 
@@ -136,16 +116,18 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
         service = AsyncMock(return_value=response)
 
         with patch.object(ContextPackageService, "generate", service):
-            update = await context_package_agent(
-                self._state("context_package"), self.runtime
-            )
+            update = await context_package_agent(self._state("lifecycle"), self.runtime)
 
-        self.assertEqual(update["context_package_message_id"], str(response.message.id))
         self.assertEqual(
-            update["context_package_artifact_id"], str(response.artifact_id)
+            update,
+            {
+                "context_package_artifact_id": str(response.artifact_id),
+                "context_package_direct": True,
+                "replaces_context_package_id": None,
+                "approval_id": str(response.approval_id),
+                "phase": "waiting_for_approval",
+            },
         )
-        self.assertEqual(update["approval_id"], str(response.approval_id))
-        self.assertEqual(update["phase"], "waiting_for_approval")
         self.assertIs(self.results.require("context_package", type(response)), response)
         self._assert_generate_call(service)
         self._assert_safe_update(update)

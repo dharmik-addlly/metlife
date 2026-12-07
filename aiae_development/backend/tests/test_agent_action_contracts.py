@@ -28,6 +28,22 @@ class AgentActionContractTests(unittest.TestCase):
     def setUp(self) -> None:
         self.adapter = TypeAdapter(AgentStreamRequest)
 
+    def test_understanding_actions_are_retired(self) -> None:
+        for action in ("decide_understanding", "revise_understanding"):
+            with (
+                self.subTest(action=action),
+                self.assertRaises(ValidationError) as failure,
+            ):
+                self.adapter.validate_python(
+                    {
+                        "action": action,
+                        "conversation_id": uuid4(),
+                        "artifact_id": uuid4(),
+                        "decision": "approve",
+                    }
+                )
+            self.assertEqual(failure.exception.errors()[0]["type"], "union_tag_invalid")
+
     def test_action_discriminator_builds_each_command(self) -> None:
         question_id = uuid4()
         package_id = uuid4()
@@ -142,7 +158,7 @@ class AgentActionContractTests(unittest.TestCase):
                 "decision": "approve",
                 "artifact_ids": [],
             },
-            {"action": "retry_current_step", "node": "understanding_agent"},
+            {"action": "retry_current_step", "node": "context_package_agent"},
             {
                 "action": "build_code",
                 "run_id": str(uuid4()),

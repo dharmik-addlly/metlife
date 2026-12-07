@@ -13,7 +13,11 @@ from dataclasses import replace
 from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -69,28 +73,29 @@ async def draft_prototype(
         messages=(
             AIMessage(
                 role="user",
-                text="Identify the user's goals and journeys from the approved "
-                "workflow, then design the complete screen inventory. "
-                "Account for every requirement.",
+                text=render_prompt(
+                    "interactive_prototype/drafting_messages",
+                    "identify_the_user_s_goals_and_journeys",
+                ),
             ),
             *(
                 (
                     AIMessage(
                         role="user",
-                        text="Approved criterion catalog: return each criterion_id "
-                        "once with requirement_id, AI-selected disposition, "
-                        "screen_ids and rationale. Omit copied criterion text "
-                        "and task_ids; the host binds their exact approved values.\n"
-                        + json.dumps(
-                            [
-                                {
-                                    "criterion_id": key,
-                                    "requirement_id": value[0],
-                                    "source_quote": value[1],
-                                    "acceptance_criterion": value[2],
-                                }
-                                for key, value in criterion_catalog(tasks).items()
-                            ]
+                        text=render_prompt(
+                            "interactive_prototype/drafting_messages",
+                            "approved_criterion_catalog_return_each_criterion_id",
+                            tasks_items=json.dumps(
+                                [
+                                    {
+                                        "criterion_id": key,
+                                        "requirement_id": value[0],
+                                        "source_quote": value[1],
+                                        "acceptance_criterion": value[2],
+                                    }
+                                    for key, value in criterion_catalog(tasks).items()
+                                ]
+                            ),
                         ),
                     ),
                 )
@@ -220,9 +225,11 @@ async def draft_prototype(
                     *request.messages,
                     AIMessage(
                         role="user",
-                        text="Implement this agreed inventory as one connected HTML "
-                        "application. Inspect every real action, "
-                        "not only probe banners.\n" + plan.model_dump_json(),
+                        text=render_prompt(
+                            "interactive_prototype/drafting_messages",
+                            "implement_this_agreed_inventory_as_one_connected",
+                            plan_model_dump_json=plan.model_dump_json(),
+                        ),
                     ),
                 ),
             ),

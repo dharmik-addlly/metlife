@@ -73,8 +73,6 @@ def graph_config(state: ContextAgentState) -> dict[str, object]:
     operation = state["operation"]
     if operation == "chat":
         thread_id = chat_thread_id(conversation_id)
-    elif operation in {"understanding", "context_package"}:
-        thread_id = f"context-recovery:{operation}:{conversation_id}"
     else:
         thread_id = lifecycle_thread_id(conversation_id)
     return {"configurable": {"thread_id": thread_id}}

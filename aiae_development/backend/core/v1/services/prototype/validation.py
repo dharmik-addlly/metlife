@@ -11,6 +11,8 @@ from html.parser import HTMLParser
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
+from core.v1.services.agents.prompts import render_prompt
+
 if TYPE_CHECKING:
     from core.v1.services.planning.schemas import TaskPlan
 
@@ -130,16 +132,22 @@ def validate_plan(
         if item.disposition == "screens":
             if not item.screen_ids or set(item.screen_ids) != mapped:
                 invalid(
-                    f"{item.requirement_id}: coverage.screen_ids must equal "
-                    f"the inventory's actual links: {sorted(mapped)}. "
-                    "Correct coverage or the incorrect screen requirement links."
+                    render_prompt(
+                        "interactive_prototype/validation_messages",
+                        "coverage_screen_ids_must_equal_the_inventory",
+                        requirement_id=f"{item.requirement_id}",
+                        sorted=f"{sorted(mapped)}",
+                    )
                 )
         elif item.screen_ids or mapped:
             invalid(
-                f"{item.requirement_id}: disposition={item.disposition} conflicts "
-                f"with inventory screen links {sorted(mapped)}. Required disabled "
-                "controls still constitute UI: use screens with matching IDs. "
-                "Only genuinely nonvisual requirements use no_ui/blocked."
+                render_prompt(
+                    "interactive_prototype/validation_messages",
+                    "disposition",
+                    requirement_id=f"{item.requirement_id}",
+                    disposition=f"{item.disposition}",
+                    sorted=f"{sorted(mapped)}",
+                )
             )
     if tasks is not None:
         validate_criterion_coverage(plan, tasks)
@@ -185,8 +193,12 @@ def _validate_journeys(plan: PrototypePlan) -> None:
         entry = screens[journey.screen_ids[0]]
         if journey.actor.casefold() not in {r.strip().casefold() for r in entry.roles}:
             invalid(
-                f"Journey {journey.goal!r} must use an actor "
-                f"listed on {entry.screen_id}."
+                render_prompt(
+                    "interactive_prototype/validation_messages",
+                    "journey",
+                    goal=f"{journey.goal!r}",
+                    screen_id=f"{entry.screen_id}",
+                )
             )
         for source, target in pairwise(journey.screen_ids):
             if source == target or target not in {
@@ -261,11 +273,15 @@ def validate_criterion_coverage(plan: PrototypePlan, tasks: TaskPlan) -> None:
                     item.task_ids
                 ) & set(screens[key].task_ids):
                     invalid(
-                        f"Criterion for {item.requirement_id}, tasks {item.task_ids}, "
-                        f"cites {key}, whose requirements are "
-                        f"{screens[key].requirement_ids} "
-                        f"and task_ids are {screens[key].task_ids}. Correct the exact "
-                        "view links or remove that view from this criterion."
+                        render_prompt(
+                            "interactive_prototype/validation_messages",
+                            "criterion_for",
+                            requirement_id=f"{item.requirement_id}",
+                            task_ids=f"{item.task_ids}",
+                            key=f"{key}",
+                            requirement_ids=f"{screens[key].requirement_ids}",
+                            task_ids_2=f"{screens[key].task_ids}",
+                        )
                     )
         elif item.screen_ids:
             invalid("Nonvisual or blocked criterion coverage cannot cite screens.")
@@ -344,10 +360,12 @@ class PreviewDocument(HTMLParser):
         if value := values.get("data-screen-target"):
             if tag not in {"button", "a"} or (tag == "a" and not values.get("href")):
                 invalid(
-                    f"data-screen-target={value!r} is on <{tag}>. Remove that "
-                    "attribute from forms and other containers; put it only on "
-                    "a native button or anchor with href='#' and a working "
-                    "keyboard-operable handler."
+                    render_prompt(
+                        "interactive_prototype/validation_messages",
+                        "data_screen_target",
+                        value=f"{value!r}",
+                        tag=f"{tag}",
+                    )
                 )
             self.targets.add(value)
 
@@ -366,34 +384,49 @@ def validate_document(
         "\n".join(parser.scripts),
     ):
         invalid(
-            "Browser storage and cookies are unavailable in the opaque-origin "
-            "preview sandbox. Keep simulated records and sessions in memory; "
-            "do not add credential or server-setup screens."
+            render_prompt(
+                "interactive_prototype/validation_messages",
+                "browser_storage_and_cookies_are_unavailable_in",
+            )
         )
     missing_tags = {"html", "head", "body", "style", "title"} - parser.tags
     if missing_tags:
         invalid(
-            "Return a complete styled HTML document with a title. Missing tags: "
-            + ", ".join(sorted(missing_tags))
-            + "."
+            render_prompt(
+                "interactive_prototype/validation_messages",
+                "return_a_complete_styled_html_document_with",
+                sorted_missing_tags=", ".join(sorted(missing_tags)),
+            )
         )
     if not re.match(r"\s*<!doctype\s+html\b", html, re.I):
-        invalid("Start with the HTML doctype; no preceding markup or commentary.")
+        invalid(
+            render_prompt(
+                "interactive_prototype/validation_messages",
+                "start_with_the_html_doctype_no_preceding",
+            )
+        )
     if not re.search(r"</html\s*>\s*\Z", html, re.I):
         invalid(
-            "End at the closing html tag; no trailing commentary or JSON. "
-            f"The current document ends with: {html[-120:]!r}"
+            render_prompt(
+                "interactive_prototype/validation_messages",
+                "end_at_the_closing_html_tag_no",
+                html__120=f"{html[-120:]!r}",
+            )
         )
     if re.search(r"\b(?:alert|confirm|prompt)\s*\(", html):
         invalid(
-            "Browser alert/confirm/prompt calls are unavailable in the sandbox. "
-            "Implement inline feedback or an accessible HTML dialog instead."
+            render_prompt(
+                "interactive_prototype/validation_messages",
+                "browser_alert_confirm_prompt_calls_are_unavailable",
+            )
         )
     if require_review_controls and parser.states != STATES:
         invalid(
-            "Initial HTML must contain literal data-preview-state controls for "
-            f"all seven states. Missing: {sorted(STATES - parser.states)}. "
-            "Do not create these controls only in JavaScript."
+            render_prompt(
+                "interactive_prototype/validation_messages",
+                "initial_html_must_contain_literal_data_preview",
+                states=f"{sorted(STATES - parser.states)}",
+            )
         )
     if len(html.encode()) > 500_000:
         invalid("The HTML document exceeds the 500 KB preview limit.")
@@ -419,7 +452,12 @@ def validate_screen(screen: PrototypeScreen, plan: PrototypePlan) -> None:
         if action.target_screen_id
     }
     if not required_targets <= parser.targets:
-        invalid("Implement every planned cross-screen navigation control.")
+        invalid(
+            render_prompt(
+                "interactive_prototype/validation_messages",
+                "implement_every_planned_cross_screen_navigation_control",
+            )
+        )
 
 
 def validate_application(
@@ -452,10 +490,11 @@ def validate_application(
     ]
     if missing_controls:
         invalid(
-            "Add the missing literal data-screen-target attributes to the real "
-            "buttons or links for these planned actions in the initial HTML. "
-            "Keep their existing inputs and validation connected.\n"
-            + "\n".join(missing_controls)
+            render_prompt(
+                "interactive_prototype/validation_messages",
+                "add_the_missing_literal_data_screen_target",
+                join_missing_controls="\n".join(missing_controls),
+            )
         )
     if "prototypePreview" not in application.html:
         invalid("Expose prototypePreview.navigate; the host owns inspection APIs.")

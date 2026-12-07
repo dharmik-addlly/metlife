@@ -19,10 +19,10 @@ from core.v1.services.agents.runtime.schemas import (
 )
 from core.v1.services.auth import AuthService
 from core.v1.services.context.context_approval_service import ContextApprovalService
+from core.v1.services.context.context_evidence import ContextEvidence
 from core.v1.services.context.context_package_service import ContextPackageService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
-from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
@@ -210,7 +210,7 @@ class ContextPackageTests(
         await self.session.commit()
         self.version_id = self.conversation.system_version_id
         self.storage = MemoryStorage(self.session)
-        await self._add_current_understanding()
+        await self._seed_clarification()
 
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
@@ -231,7 +231,7 @@ class ContextPackageTests(
         self.assertEqual(approval.required_role_key, RoleKey.DATA_OWNER)
         self.assertEqual(approval.evidence_artifact_id, response.artifact_id)
         self.assertIn("## Source register", response.message.body)
-        self.assertIn(str(self.understanding_artifact.id), response.message.body)
+        self.assertIn(str(self.answer.id), response.message.body)
         provider_text = "\n".join(
             message.text for message in provider.requests[0].messages
         )
@@ -242,15 +242,13 @@ class ContextPackageTests(
         )
         self.assertEqual(
             provider.requests[0].prompt_version,
-            "context-package-v11",
+            "context-package-v14",
         )
         self.assertIsNone(provider.requests[0].max_output_tokens)
-        self.assertIn("FORMAL ANSWER", provider_text)
-        self.assertIn("REVIEWED UNDERSTANDING", provider_text)
-        self.assertIn(
-            f"Understanding | {self.understanding_artifact.id}", provider_text
-        )
-        self.assertNotIn("Create an India dormant-lead journey", provider_text)
+        self.assertIn(f"Conversation answer | {self.answer.id}", provider_text)
+        self.assertIn("Question: Which journey is in scope?", provider_text)
+        self.assertIn(f"Conversation note | {self.initial.id}", provider_text)
+        self.assertNotIn("REVIEWED UNDERSTANDING", provider_text)
         execution = await self.session.scalar(
             select(Execution).where(
                 Execution.output_artifact_id == response.artifact_id
@@ -259,9 +257,39 @@ class ContextPackageTests(
         assert execution is not None
         self.assertEqual(execution.agent_key, "discovery_agent")
 
+    async def test_package_requires_current_clarification_evidence(self) -> None:
+        await self._add_source(b"New evidence.", filename="new.txt")
+        provider = PackageProvider(self.session, self._package_output())
+        with self.assertRaisesRegex(ConflictError, "clarification batch is stale"):
+            await self._generate_package(provider)
+        self.assertEqual(provider.requests, [])
+
+    async def test_package_requires_answers_for_required_questions(self) -> None:
+        self.session.add(
+            Message(
+                id=uuid4(),
+                conversation_id=self.conversation.id,
+                sender_type=MessageSenderType.AGENT,
+                sequence_no=4,
+                body="Which market is in scope?",
+                message_kind=MessageKind.CLARIFICATION_QUESTION,
+                generated_by_execution_id=self.clarification.id,
+                question_batch_id=self.question.question_batch_id,
+                question_topic="market",
+                question_reason="Needed for scope.",
+                question_answer_mode=QuestionAnswerMode.FREE_TEXT,
+                is_required=True,
+            )
+        )
+        await self.session.commit()
+        provider = PackageProvider(self.session, self._package_output())
+        with self.assertRaisesRegex(ConflictError, "required clarification answers"):
+            await self._generate_package(provider)
+        self.assertEqual(provider.requests, [])
+
     async def test_package_retries_malformed_model_output(self) -> None:
         invalid = self._package_output()
-        invalid.sections.pop()
+        invalid.sections[1].heading = invalid.sections[0].heading.upper()
         provider = SequencedPackageProvider(
             self.session, [invalid, self._package_output()]
         )
@@ -270,17 +298,52 @@ class ContextPackageTests(
 
         self.assertIn("## Open items", response.message.body)
         self.assertEqual(len(provider.requests), 2)
+        self.assertIn(
+            "Use distinct, single-line topic headings",
+            provider.requests[1].messages[-1].text,
+        )
+
+    async def test_package_renders_project_topics_in_order_without_empty_headings(
+        self,
+    ) -> None:
+        output = self._package_output()
+        outcome, decisions = output.sections[0], output.sections[-1]
+        outcome.heading = "A shared task workspace"
+        outcome.statements.extend(decisions.statements)
+        outcomes = output.sections[4]
+        outcomes.heading = "Task views and filters"
+        output.sections = [
+            outcome,
+            ContextPackageSectionOutput(heading="Unused"),
+            outcomes,
+        ]
+
+        response = await self._generate_package(PackageProvider(self.session, output))
+
+        self.assertIn("## A shared task workspace", response.message.body)
+        self.assertIn("## Task views and filters", response.message.body)
+        self.assertIn("**Open item:**", response.message.body)
+        self.assertNotIn("## Unused", response.message.body)
+        self.assertLess(
+            response.message.body.index("## A shared task workspace"),
+            response.message.body.index("## Task views and filters"),
+        )
+
+    async def test_reserved_source_heading_cannot_be_a_project_topic(self) -> None:
+        output = self._package_output()
+        output.sections[0].heading = "Source register"
+        await self._assert_invalid_provider_output(output)
 
     async def test_package_canonicalizes_all_supported_evidence_types(self) -> None:
         source, _ = await self._add_source(
             b"Approved campaign rules.", filename="rules.txt"
         )
-        await self._refresh_understanding_fingerprint()
+        await self._refresh_clarification_fingerprint()
         output = self._package_output(
             goal_references=[
                 str(source.id),
                 str(self.answer.id),
-                str(self.understanding_artifact.id),
+                str(self.initial.id),
             ]
         )
 
@@ -291,7 +354,7 @@ class ContextPackageTests(
             f"[Conversation answer | {self.answer.id}]", response.message.body
         )
         self.assertIn(
-            f"[Understanding | {self.understanding_artifact.id}]",
+            f"[Conversation note | {self.initial.id}]",
             response.message.body,
         )
 
@@ -319,7 +382,7 @@ class ContextPackageTests(
     async def test_package_rejects_ambiguous_duplicate_bare_filename(self) -> None:
         await self._add_source(b"Email is approved.", filename="rules.txt")
         await self._add_source(b"SMS is approved.", filename="rules.txt")
-        await self._refresh_understanding_fingerprint()
+        await self._refresh_clarification_fingerprint()
         output = self._package_output(goal_references=["rules.txt"])
 
         await self._assert_invalid_provider_output(output)
@@ -327,7 +390,7 @@ class ContextPackageTests(
     async def test_duplicate_filenames_accept_canonical_references(self) -> None:
         first, _ = await self._add_source(b"Email is approved.", filename="rules.txt")
         second, _ = await self._add_source(b"SMS is approved.", filename="rules.txt")
-        await self._refresh_understanding_fingerprint()
+        await self._refresh_clarification_fingerprint()
         output = self._package_output(
             goal_references=[
                 f"rules.txt | {first.id}",
@@ -516,7 +579,7 @@ class ContextPackageTests(
             artifact,
             at_generation=True,
         )
-        self.assertEqual(understanding.artifact.kind, "understanding")
+        self.assertIsNone(understanding)
 
         with self.assertRaises(ConflictError):
             await self._decide(package.artifact_id, ContextDecision.APPROVE)
@@ -565,38 +628,6 @@ class ContextPackageTests(
         self.assertEqual(count, 1)
 
     async def _generate_package(self, provider: PackageProvider | None = None):
-        approval = await self.session.scalar(
-            select(Approval).where(
-                Approval.subject_id == self.understanding_artifact.id,
-                Approval.gate_key == "understanding",
-            )
-        )
-        if approval is None:
-            obj = await self.session.scalar(
-                select(ArtifactObject).where(
-                    ArtifactObject.artifact_id == self.understanding_artifact.id
-                )
-            )
-            self.session.add(
-                Approval(
-                    id=uuid4(),
-                    approval_group_id=uuid4(),
-                    system_id=self.system.id,
-                    system_version_id=self.conversation.system_version_id,
-                    gate_key="understanding",
-                    subject_type="understanding",
-                    subject_id=self.understanding_artifact.id,
-                    evidence_artifact_id=self.understanding_artifact.id,
-                    required_role_key=RoleKey.DATA_OWNER,
-                    requested_by_id=self.principal.user_id,
-                    approver_id=self.principal.user_id,
-                    subject_hash=obj.checksum_sha256,
-                    status=ApprovalStatus.APPROVED,
-                    requested_at=datetime.now(UTC),
-                    decided_at=datetime.now(UTC),
-                )
-            )
-            await self.session.commit()
         return await ContextPackageService.generate(
             self.session,
             self.principal,
@@ -633,7 +664,7 @@ class ContextPackageTests(
         *,
         goal_references: list[str] | None = None,
     ) -> ContextPackageOutput:
-        supported_reference = f"Understanding | {self.understanding_artifact.id}"
+        supported_reference = str(self.answer.id)
         sections = []
         for heading in (
             "Goal",
@@ -749,7 +780,7 @@ class ContextPackageTests(
         await self.session.commit()
         return artifact, artifact_object
 
-    async def _refresh_understanding_fingerprint(self) -> None:
+    async def _refresh_clarification_fingerprint(self) -> None:
         sources = await SourceContextBuilder().build(
             self.session,
             self.principal,
@@ -757,12 +788,10 @@ class ContextPackageTests(
             self.version_id,
             self.storage,
         )
-        grounding = await UnderstandingService.load_grounding(
-            self.session, self.conversation.id
+        history = await ContextEvidence._load_batch_producing_history(
+            self.session, self.conversation.id, self.clarification, (self.question.id,)
         )
-        self.understanding_execution.input_hash = InputFingerprint.build(
-            sources, grounding.records
-        )
+        self.clarification.input_hash = InputFingerprint.build(sources, history)
         await self.session.commit()
 
     async def _add_large_evidence_history(self) -> None:
@@ -809,7 +838,7 @@ class ContextPackageTests(
             self.session.add_all([question, answer, note])
             next_sequence += 3
         await self.session.commit()
-        await self._refresh_understanding_fingerprint()
+        await self._refresh_clarification_fingerprint()
 
     async def _grant_data_owner(self) -> None:
         self.session.add(
@@ -826,7 +855,7 @@ class ContextPackageTests(
         )
         await self.session.commit()
 
-    async def _add_current_understanding(self) -> None:
+    async def _seed_clarification(self) -> None:
         initial = Message(
             id=uuid4(),
             conversation_id=self.conversation.id,
@@ -889,72 +918,10 @@ class ContextPackageTests(
         )
         self.session.add_all([clarification, question, answer])
         await self.session.commit()
-        grounding = await UnderstandingService.load_grounding(
-            self.session, self.conversation.id
-        )
-        understanding_execution = Execution(
-            id=uuid4(),
-            system_id=self.system.id,
-            system_version_id=self.version_id,
-            run_type="context_understanding",
-            agent_key="understanding_agent",
-            step_key="context.understanding",
-            status="succeeded",
-            input_hash=InputFingerprint.build(sources, grounding.records),
-            thread_id=str(self.conversation.id),
-            provider_key="fake-provider",
-            model_name="gemini-test",
-            prompt_version="understanding-v7",
-            correlation_id=uuid4(),
-            completed_at=datetime.now(UTC),
-        )
-        understanding = Message(
-            id=uuid4(),
-            conversation_id=self.conversation.id,
-            sender_type=MessageSenderType.AGENT,
-            sequence_no=4,
-            body="# Understanding\n\n## Journeys\n\n- Dormant revival.",
-            message_kind=MessageKind.UNDERSTANDING,
-            generated_by_execution_id=understanding_execution.id,
-        )
-        understanding_execution.checkpoint_id = str(understanding.id)
-        artifact = Artifact(
-            id=uuid4(),
-            system_id=self.system.id,
-            introduced_in_version_id=self.version_id,
-            created_by_id=self.principal.user_id,
-            kind="understanding",
-            ingestion_method="generated",
-            original_filename="context-understanding.md",
-            media_type="text/markdown",
-            file_extension=".md",
-            scan_status=ArtifactScanStatus.CLEAN,
-            extraction_status=ArtifactExtractionStatus.COMPLETE,
-            artifact_revision=1,
-            classification=ArtifactClassification.INTERNAL,
-        )
-        data = understanding.body.encode()
-        object_key = f"generated/{uuid4()}.md"
-        self.storage.values[object_key] = data
-        artifact_object = ArtifactObject(
-            id=uuid4(),
-            artifact_id=artifact.id,
-            container_name="memory",
-            object_key=object_key,
-            blob_version_id=uuid4().hex,
-            checksum_sha256=hashlib.sha256(data).hexdigest(),
-            content_type="text/markdown",
-            size_bytes=len(data),
-            storage_status=ArtifactStorageStatus.AVAILABLE,
-        )
-        understanding_execution.output_artifact_id = artifact.id
-        self.session.add_all(
-            [understanding_execution, understanding, artifact, artifact_object]
-        )
-        await self.session.commit()
+        self.initial = initial
         self.answer = answer
-        self.understanding_execution = understanding_execution
-        self.understanding_artifact = artifact
+        self.question = question
+        self.clarification = clarification
 
 
 class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
@@ -1008,7 +975,7 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             helper.conversation = conversation
             helper.version_id = conversation.system_version_id
             helper.storage = MemoryStorage(session)
-            await helper._add_current_understanding()
+            await helper._seed_clarification()
             package = await helper._generate_package()
             await helper._grant_data_owner()
 

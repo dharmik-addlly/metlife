@@ -27,7 +27,6 @@ _SAFE_UPDATE_KEYS = {
     "architecture_artifact_id",
     "synthetic_data_artifact_id",
     "question_batch_id",
-    "understanding_artifact_id",
     "context_package_artifact_id",
     "approval_id",
     "approval_ids",
@@ -121,8 +120,6 @@ class AgentEventFormatter:
             names: list[str] = []
             if node == "clarification_agent":
                 names.append("clarification_completed")
-            elif node == "understanding_agent":
-                names.append("understanding_completed")
             elif node == "context_package_agent":
                 names.append("context_package_completed")
                 if action == "revise_context_package":
@@ -146,15 +143,6 @@ class AgentEventFormatter:
                     names.append(stage + "_revision_requested")
                 elif phase == "completed":
                     names.append("workflow_completed")
-            elif node == "understanding_decision_gate" and phase in {
-                "context_package_started",
-                "understanding_revision",
-            }:
-                names.append(
-                    "understanding_approval_recorded"
-                    if phase == "context_package_started"
-                    else "understanding_revision_requested"
-                )
             elif node == "requirements_agent":
                 names.append("requirements_completed")
             elif node == "test_cases_agent":
@@ -224,7 +212,6 @@ class AgentEventFormatter:
             if value.get("kind") in {
                 "architecture_decision",
                 "synthetic_data_decision",
-                "understanding_decision",
                 "final_tests_decision",
             }:
                 return (

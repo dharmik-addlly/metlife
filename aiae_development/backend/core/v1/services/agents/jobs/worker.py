@@ -32,7 +32,6 @@ from utils.v1.connections import DatabaseManager
 logger = logging.getLogger(__name__)
 _REQUEST_ADAPTER = TypeAdapter(DurableAgentRequest)
 _WAITING_EVENTS = {
-    "waiting_for_understanding_approval",
     "waiting_for_final_tests_approval",
     "waiting_for_architecture_approval",
     "waiting_for_synthetic_data_approval",
@@ -75,23 +74,27 @@ class AgentRunWorker(AgentRunWorkerState):
         self._poll_seconds = poll_seconds
 
     async def run_forever(self) -> None:
-        """Poll continuously until process cancellation requests shutdown."""
+        """Keep one chat and one workflow lane available in this worker process."""
+        async with asyncio.TaskGroup() as lanes:
+            lanes.create_task(self._poll_lane(chat_only=True))
+            lanes.create_task(self._poll_lane(chat_only=False))
+
+    async def _poll_lane(self, *, chat_only: bool) -> None:
+        """Process queued commands in order within one lane."""
         while True:
             try:
-                worked = await self.run_once()
-            except asyncio.CancelledError:
-                raise
+                worked = await self.run_once(chat_only=chat_only)
             except Exception:
                 logger.exception("Durable agent worker iteration failed.")
                 worked = False
             if not worked:
                 await asyncio.sleep(self._poll_seconds)
 
-    async def run_once(self) -> bool:
+    async def run_once(self, *, chat_only: bool | None = None) -> bool:
         """Claim and execute at most one durable command."""
         async with self._database.session() as session:
             run = await AgentRunQueue.claim(
-                session, self._worker_id, self._lease_seconds
+                session, self._worker_id, self._lease_seconds, chat_only=chat_only
             )
         if run is None:
             return False

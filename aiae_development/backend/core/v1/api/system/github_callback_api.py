@@ -66,9 +66,9 @@ async def callback(
     return JSONResponse(
         {
             "success": True,
-            "status_code": 200,
             "message": "Return to AIAE to complete the GitHub connection.",
             "data": {"flow_id": str(flow_id), "stage": "verified"},
+            "status_code": 200,
         },
         headers=HEADERS,
     )
@@ -107,4 +107,4 @@ async def webhook(
         delivery_id,
         event_type,
     )
-    return {"success": True, "status_code": 202, "data": data}
+    return {"success": True, "data": data, "status_code": 202}

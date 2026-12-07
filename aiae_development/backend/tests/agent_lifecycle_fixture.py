@@ -28,7 +28,6 @@ from tests.agent_stream_results import (
     LifecycleProvider,
     _agent_result,
     _package_result,
-    _understanding_result,
 )
 from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.connections import get_db
@@ -99,12 +98,6 @@ class AgentLifecycleCase(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTes
         )
         await self.session.commit()
         self.storage = MemoryArtifactStorage()
-        first_understanding = _understanding_result("India lead nurturing is in scope.")
-        first_package = _package_result("before review")
-        revised_understanding = _understanding_result(
-            "India lead nurturing uses the revised channel rule."
-        )
-        revised_package = _package_result("after review")
         self.provider = LifecycleProvider(
             [
                 _agent_result(
@@ -123,12 +116,8 @@ class AgentLifecycleCase(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTes
                     ),
                     "c",
                 ),
-                first_understanding,
-                first_understanding,
-                first_package,
-                revised_understanding,
-                revised_understanding,
-                revised_package,
+                _package_result("before review"),
+                _package_result("after review"),
             ]
         )
         self.graph = AgentGraphManager(checkpointer=InMemorySaver())

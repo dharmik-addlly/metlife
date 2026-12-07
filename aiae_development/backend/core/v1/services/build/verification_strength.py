@@ -12,7 +12,11 @@ from pathlib import Path, PurePosixPath
 from pydantic import Field
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.editing import FileEdit, ProjectRepair, apply_repair
@@ -142,13 +146,14 @@ async def assess_verification(
                 messages=(
                     AIMessage(
                         role="user",
-                        text=f"Create exactly {count} experiments. "
-                        "expected_test_ids must use keys in this exact mapping: "
-                        + str(names)
-                        + "\nCurrent source:\n"
-                        + source_json
-                        + "\nFrozen suite:\n"
-                        + suite.model_dump_json(),
+                        text=render_prompt(
+                            "build/verification_strength_messages",
+                            "create_exactly",
+                            count=f"{count}",
+                            str_names=str(names),
+                            source_json=source_json,
+                            suite_model_dump_json=suite.model_dump_json(),
+                        ),
                     ),
                 ),
             ),
@@ -250,14 +255,14 @@ async def assess_verification(
                         messages=(
                             AIMessage(
                                 role="user",
-                                text="Baseline source:\n"
-                                + source_json
-                                + "\nProposed mutation:\n"
-                                + experiment.model_dump_json()
-                                + "\nMapped frozen assertions:\n"
-                                + selected_suite.model_dump_json()
-                                + "\nActual control result:\n"
-                                + check.model_dump_json(),
+                                text=render_prompt(
+                                    "build/verification_strength_messages",
+                                    "baseline_source",
+                                    source_json=source_json,
+                                    experiment_model_dump_json=experiment.model_dump_json(),
+                                    selected_suite_model_dump_json=selected_suite.model_dump_json(),
+                                    check_model_dump_json=check.model_dump_json(),
+                                ),
                             ),
                         ),
                     ),
@@ -285,31 +290,26 @@ async def assess_verification(
                 replace(
                     request,
                     response_schema=VerificationChallenges,
-                    system_instruction=load_agent_prompt(
-                        AgentPromptName.BUILD_SENSITIVITY
-                    )
-                    + "\nReturn exactly ONE corrected experiment. The previous design "
-                    "was inconclusive or independently evidenced as equivalent. "
-                    "Target the SAME original test IDs and behavioral obligation. "
-                    "Use anchors from the original source. "
-                    "Repair the fault design or mapping using actual diagnostics. "
-                    "Keep source/tests intact and the mutant lint/build valid.",
+                    system_instruction=render_prompt(
+                        "build/verification_strength_messages",
+                        "return_exactly_one_corrected_experiment_the_previous",
+                        agentpromptname_build_sensitivity=load_agent_prompt(
+                            AgentPromptName.BUILD_SENSITIVITY
+                        ),
+                    ),
                     messages=(
                         AIMessage(
                             role="user",
-                            text="Baseline source:\n"
-                            + source_json
-                            + "\nFrozen suite:\n"
-                            + suite.model_dump_json()
-                            + "\nPrevious design:\n"
-                            + experiment.model_dump_json()
-                            + "\nActual negative-control outcome:\n"
-                            + check.model_dump_json()
-                            + "\nIndependent equivalence review, if available:\n"
-                            + (
-                                control_reviews[-1].model_dump_json()
+                            text=render_prompt(
+                                "build/verification_strength_messages",
+                                "baseline_source_2",
+                                source_json=source_json,
+                                suite_model_dump_json=suite.model_dump_json(),
+                                experiment_model_dump_json=experiment.model_dump_json(),
+                                check_model_dump_json=check.model_dump_json(),
+                                else_none=control_reviews[-1].model_dump_json()
                                 if control_reviews
-                                else "None"
+                                else "None",
                             ),
                         ),
                     ),

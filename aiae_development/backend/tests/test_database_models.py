@@ -392,10 +392,6 @@ class DatabaseModelTests(unittest.TestCase):
 
     def test_lifecycle_business_keys_are_unique(self) -> None:
         expected_constraints = {
-            (System.__table__, "uq_systems_workspace_key"): (
-                "workspace_id",
-                "system_key",
-            ),
             (SystemVersion.__table__, "uq_system_versions_system_version"): (
                 "system_id",
                 "version_no",
@@ -414,6 +410,18 @@ class DatabaseModelTests(unittest.TestCase):
 
         for (table, name), expected in expected_constraints.items():
             self.assertEqual(constraint_columns(table, name), expected)
+
+    def test_project_key_is_unique_only_for_non_deleted_projects(self) -> None:
+        index = next(
+            item
+            for item in System.__table__.indexes
+            if item.name == "uq_systems_workspace_live_key"
+        )
+        self.assertTrue(index.unique)
+        self.assertEqual(tuple(index.columns.keys()), ("workspace_id", "system_key"))
+        self.assertEqual(
+            str(index.dialect_options["postgresql"]["where"]), "status <> 'deleted'"
+        )
 
     def test_lifecycle_lineage_uses_the_previous_system_version(self) -> None:
         version_parent = next(iter(SystemVersion.__table__.c.based_on_id.foreign_keys))

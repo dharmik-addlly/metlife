@@ -29,7 +29,7 @@ async def source_documents(
     bundle: BuildBundle,
     storage: ArtifactStorage,
 ) -> list[tuple[str, bytes, bool]]:
-    """Resolve approved source lineage and export exact originals and Understanding."""
+    """Export exact approved source documents and any legacy Understanding."""
     context = next(item for item in bundle.inputs if item.kind == "context_package")
     execution = await session.scalar(
         select(Execution).where(
@@ -111,25 +111,26 @@ async def source_documents(
                 False,
             )
         )
-    obj = await session.scalar(
-        select(ArtifactObject)
-        .where(
-            ArtifactObject.artifact_id == understanding.artifact.id,
-            ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
+    if understanding is not None:
+        obj = await session.scalar(
+            select(ArtifactObject)
+            .where(
+                ArtifactObject.artifact_id == understanding.artifact.id,
+                ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
+            )
+            .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
+            .limit(1)
         )
-        .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
-        .limit(1)
-    )
-    if obj is None:
-        raise ConflictError("Reviewed Understanding is unavailable.")
-    await session.commit()
-    files.append(
-        (
-            "documents/understanding.md",
-            await ArtifactEvidenceService._read(storage, obj),
-            False,
+        if obj is None:
+            raise ConflictError("Reviewed Understanding is unavailable.")
+        await session.commit()
+        files.append(
+            (
+                "documents/understanding.md",
+                await ArtifactEvidenceService._read(storage, obj),
+                False,
+            )
         )
-    )
     await ContextApprovalService.require_fresh_evidence(
         session, system_id, conversation, artifact, at_generation=True
     )

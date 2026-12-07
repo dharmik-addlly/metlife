@@ -11,9 +11,6 @@ from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
-    UnderstandingOutput,
-    UnderstandingSectionOutput,
-    UnderstandingStatementOutput,
 )
 from core.v1.services.context.large_source_evidence import EvidenceFact, EvidenceFacts
 from model.database.v1 import (
@@ -71,25 +68,6 @@ class LargeCorpusProvider(LifecycleProvider):
                 "e",
             )
         result = await super().generate(request)
-        if request.response_schema is UnderstandingOutput:
-            assert "Customer consent is mandatory." in request.sources[0].content
-            return replace(
-                result,
-                output=UnderstandingOutput(
-                    sections=[
-                        UnderstandingSectionOutput(
-                            heading="Rules",
-                            statements=[
-                                UnderstandingStatementOutput(
-                                    text="Customer consent is mandatory.",
-                                    classification="supported",
-                                    source_references=[str(self.source_id)],
-                                )
-                            ],
-                        )
-                    ]
-                ),
-            )
         if request.response_schema is ContextPackageOutput:
             assert "Customer consent is mandatory." in request.sources[0].content
             output = result.output.model_copy(deep=True)
@@ -193,7 +171,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 [
                     request
                     for request in context_provider.requests
-                    if request.prompt_version == "context-package-v11"
+                    if request.prompt_version == "context-package-v14"
                 ]
             ),
             1,

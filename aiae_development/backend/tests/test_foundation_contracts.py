@@ -60,9 +60,10 @@ class APIContractTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            set(success.model_dump()),
-            {"success", "message", "data", "status_code"},
+            list(success.model_dump()),
+            ["success", "message", "data", "status_code"],
         )
+        self.assertEqual(list(failure.model_dump())[-1], "status_code")
         self.assertEqual(failure.model_dump()["status_code"], 404)
 
     def test_request_models_reject_unknown_fields(self) -> None:

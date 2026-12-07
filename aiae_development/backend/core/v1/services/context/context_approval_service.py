@@ -11,13 +11,16 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.context.context_package_service import (
-    ContextPackageService,
+from core.v1.services.context.context_evidence import (
+    ContextEvidence,
     UnderstandingState,
 )
-from core.v1.services.context.input_fingerprint import InputFingerprint
+from core.v1.services.context.context_package_service import DIRECT_CONTEXT_STEP
+from core.v1.services.context.input_fingerprint import (
+    FingerprintMessage,
+    InputFingerprint,
+)
 from core.v1.services.context.source_context_builder import SourceContextBuilder
-from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
@@ -122,6 +125,11 @@ class ContextApprovalService:
                 raise NotFoundError("Context Package approval not found.")
             if ApprovalStatus(approval.status) is not ApprovalStatus.PENDING:
                 raise ConflictError("This Context Package has already been decided.")
+            if (
+                approval.superseded_by_id is not None
+                or approval.invalidated_at is not None
+            ):
+                raise ConflictError("This Context Package is no longer pending review.")
             await ContextApprovalService.require_data_owner(
                 session, principal, system_id
             )
@@ -141,12 +149,13 @@ class ContextApprovalService:
             )
             if latest_package_id != package.id:
                 raise ConflictError("Only the newest Context Package can be decided.")
-            await ContextApprovalService.require_fresh_evidence(
-                session,
-                system_id,
-                locked_conversation,
-                package,
-            )
+            if request.decision is ContextDecision.APPROVE:
+                await ContextApprovalService.require_fresh_evidence(
+                    session,
+                    system_id,
+                    locked_conversation,
+                    package,
+                )
 
             now = datetime.now(UTC)
             approval.approver_id = principal.user_id
@@ -253,7 +262,7 @@ class ContextApprovalService:
         package: Artifact,
         *,
         at_generation: bool = False,
-    ) -> UnderstandingState:
+    ) -> UnderstandingState | None:
         """Validate current review inputs or the original inputs for export."""
         package_execution = await session.scalar(
             select(Execution).where(
@@ -268,30 +277,25 @@ class ContextApprovalService:
         if package_execution is None or package_execution.input_hash is None:
             raise ConflictError("Context Package evidence is incomplete.")
         cutoff = package_execution.started_at if at_generation else None
-        understanding = await ContextPackageService.load_latest_understanding(
-            session, conversation, before=cutoff
-        )
-        grounding = await UnderstandingService.load_grounding(
+        grounding = await ContextEvidence.load_grounding(
             session, conversation.id, before=cutoff
         )
         builder = SourceContextBuilder()
-        understanding_selection = ExecutionService.decode_source_selection(
-            understanding.execution.source_selection_text
-        )
-        understanding_sources = await builder.load_fingerprint_state(
-            session,
-            system_id,
-            conversation.system_version_id,
-            understanding_selection,
-        )
-        understanding_hash = InputFingerprint.build_from_state(
-            conversation.system_version_id,
-            understanding_sources.state_hash,
-            understanding_sources.selected_artifact_ids,
-            grounding.records,
-        )
-        if understanding_hash != understanding.execution.input_hash:
-            raise ConflictError("The Context Package evidence has changed.")
+        understanding = None
+        records: tuple[FingerprintMessage, ...] = grounding.records
+        if package_execution.step_key != DIRECT_CONTEXT_STEP:
+            understanding = await ContextEvidence.load_archived_understanding(
+                session, conversation, before=cutoff
+            )
+            try:
+                await ContextEvidence.require_archived_understanding_fingerprint(
+                    session, conversation, understanding, records
+                )
+            except ConflictError:
+                raise ConflictError(
+                    "The Context Package evidence has changed."
+                ) from None
+            records = (*records, understanding.message)
         package_selection = ExecutionService.decode_source_selection(
             package_execution.source_selection_text
         )
@@ -305,7 +309,7 @@ class ContextApprovalService:
             conversation.system_version_id,
             package_sources.state_hash,
             package_sources.selected_artifact_ids,
-            (*grounding.records, understanding.message),
+            records,
         )
         if current_hash != package_execution.input_hash:
             raise ConflictError("The Context Package evidence has changed.")

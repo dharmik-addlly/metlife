@@ -40,5 +40,5 @@ async def clarification_agent(
         "question_batch_id": str(response.question_batch_id),
         "phase": "waiting_for_answers"
         if response.questions
-        else "understanding_started",
+        else "context_draft_started",
     }

@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 
 from model.database.v1.base import GUID, Base
@@ -71,10 +72,12 @@ class System(Base):
             name="fk_systems_working_version_system",
             use_alter=True,
         ),
-        UniqueConstraint(
+        Index(
+            "uq_systems_workspace_live_key",
             "workspace_id",
             "system_key",
-            name="uq_systems_workspace_key",
+            unique=True,
+            postgresql_where=text("status <> 'deleted'"),
         ),
         UniqueConstraint("id", "workspace_id", name="uq_systems_id_workspace"),
         Index(

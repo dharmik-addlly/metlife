@@ -155,6 +155,12 @@ async def _recent_runs(
             "message": run.current_message,
             "error_code": run.error_code,
             **(
+                {"replaces_package_id": run.request_payload["replaces_package_id"]}
+                if run.action == "submit_answers"
+                and run.request_payload.get("replaces_package_id")
+                else {}
+            ),
+            **(
                 {"source_artifact_ids": run.request_payload.get("source_artifact_ids")}
                 if run.action == "start_data_design"
                 else {}

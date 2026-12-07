@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
@@ -14,7 +14,7 @@ from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.agents.workflow import AgentWorkflowService
-from model.api.v1.context import StartContextAction
+from model.api.v1.context import ChatAction, StartContextAction
 from model.database.v1 import AgentRun, AgentRunEvent
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from utils.v1.connections import database
@@ -32,6 +32,53 @@ class DurableAgentRunTests(AgentLifecycleCase):
     async def test_submit_worker_execution_and_event_replay(self) -> None:
         """Run queued Clarification to its human gate with replayable progress."""
         await self._submit_worker_execution_and_event_replay()
+
+    async def test_chat_runs_while_a_lifecycle_command_is_still_active(self) -> None:
+        async def submit(request):
+            return await AgentRunService.submit(
+                self.session, self.principal, self.system.id, request, uuid4()
+            )
+
+        context = await submit(StartContextAction(action="start_context"))
+        followup = await submit(StartContextAction(action="start_context"))
+        chat = await submit(ChatAction(action="chat", message="Hello"))
+        context_started, chat_started, hold = (asyncio.Event() for _ in range(3))
+        connection_lock = asyncio.Lock()
+
+        @asynccontextmanager
+        async def fixture_session():
+            # The test uses one rollback-only connection. Only claims share it.
+            async with connection_lock:
+                yield self.session
+
+        class HeldWorker(AgentRunWorker):
+            async def _run_owned(self, run: AgentRun) -> None:
+                if run.id == context.id:
+                    context_started.set()
+                if run.id == chat.id:
+                    await context_started.wait()
+                    chat_started.set()
+                await hold.wait()
+
+        worker = HeldWorker(
+            SimpleNamespace(session=fixture_session),
+            self.graph,
+            lambda: nullcontext(self.provider),
+            self.storage,
+            worker_id="two-lane-test",
+            lease_seconds=120,
+            poll_seconds=0.01,
+        )
+        poller = asyncio.create_task(worker.run_forever())
+        try:
+            await asyncio.wait_for(chat_started.wait(), timeout=5)
+            row = await self.session.get(AgentRun, followup.id)
+            assert row is not None
+            self.assertEqual(row.status, "queued")
+        finally:
+            poller.cancel()
+            with suppress(asyncio.CancelledError):
+                await poller
 
     async def test_model_observation_preserves_visible_progress(self) -> None:
         submitted = await AgentRunService.submit(

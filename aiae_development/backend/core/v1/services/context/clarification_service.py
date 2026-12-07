@@ -6,6 +6,7 @@ exact-version history before committing changes.
 """
 
 import asyncio
+import re
 from collections import Counter, defaultdict
 from uuid import UUID, uuid4
 
@@ -15,7 +16,11 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -81,6 +86,9 @@ from utils.v1.errors import (
 _RUN_TYPE = "context_clarification"
 _AGENT_KEY = "clarification_agent"
 _STEP_KEY = "context.clarification"
+_CITATION_ID = re.compile(
+    r"^\[[^\n]+\|\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*\]$", re.I
+)
 
 
 class ClarificationService:
@@ -235,6 +243,10 @@ class ClarificationService:
             next_sequence = (
                 current_messages[-1].sequence_no + 1 if current_messages else 1
             )
+            source_names = {
+                str(source.artifact_id): " ".join(source.display_name.splitlines())
+                for source in prepared_sources.sources
+            }
             persisted = [
                 ClarificationService._question_message(
                     conversation_id,
@@ -242,6 +254,7 @@ class ClarificationService:
                     batch_id,
                     next_sequence + index,
                     question,
+                    source_names,
                 )
                 for index, question in enumerate(questions)
             ]
@@ -352,6 +365,19 @@ class ClarificationService:
                 scope.system.current_stage,
                 conversation,
             )
+            replacing = request.replaces_package_id is not None
+            if replacing:
+                from core.v1.services.context.context_package_service import (
+                    ContextPackageService,
+                )
+
+                review = await ContextPackageService.check_pending_review(
+                    session, conversation, request.replaces_package_id
+                )
+                if review is None or review.requested_by_id != principal.user_id:
+                    raise ConflictError(
+                        "Only the Context draft author can edit these answers."
+                    )
             execution = await ClarificationService._latest_batch_execution(
                 session,
                 conversation,
@@ -383,6 +409,9 @@ class ClarificationService:
                 session,
                 conversation_id,
                 execution.id,
+                before_sequence=questions[0].sequence_no
+                if replacing and questions
+                else None,
             )
             source_state = await SourceContextBuilder().load_fingerprint_state(
                 session,
@@ -403,9 +432,20 @@ class ClarificationService:
                 raise ConflictError(
                     "Clarification inputs changed after generation. Please refresh."
                 )
+            previous: dict[UUID, str] = {}
+            if replacing:
+                if not request.answers:
+                    raise BadRequestError("Provide at least one updated answer.")
+                rows = await session.execute(
+                    select(Message.reply_to_message_id, Message.body)
+                    .where(Message.id.in_(answer_message_ids))
+                    .order_by(Message.sequence_no, Message.id)
+                )
+                previous = {question_id: body for question_id, body in rows}
             answers_by_question = ClarificationService._validate_answer_set(
                 questions,
                 request.answers,
+                already_answered=frozenset(previous),
             )
             artifacts = await ClarificationService._load_answer_artifacts(
                 session,
@@ -432,6 +472,9 @@ class ClarificationService:
                 answer = answers_by_question.get(question.id)
                 if answer is None:
                     continue
+                body = ClarificationService._answer_body(answer)
+                if not answer.artifact_ids and previous.get(question.id) == body:
+                    continue
                 message = Message(
                     id=uuid4(),
                     conversation_id=conversation_id,
@@ -440,7 +483,7 @@ class ClarificationService:
                     generated_by_execution_id=None,
                     sender_type=MessageSenderType.USER,
                     sequence_no=latest_sequence + len(persisted) + 1,
-                    body=ClarificationService._answer_body(answer),
+                    body=body,
                     message_kind=MessageKind.CLARIFICATION_ANSWER,
                     question_batch_id=request.question_batch_id,
                 )
@@ -486,6 +529,8 @@ class ClarificationService:
         session: AsyncSession,
         conversation_id: UUID,
         execution_id: UUID,
+        *,
+        before_sequence: int | None = None,
     ) -> list[Message]:
         """Rebuild the history that existed before a batch was generated."""
         produced_question_ids = select(Message.id).where(
@@ -496,6 +541,9 @@ class ClarificationService:
         return await ClarificationService.load_condensed_history(
             session,
             conversation_id,
+            Message.sequence_no < before_sequence
+            if before_sequence is not None
+            else True,
             or_(
                 Message.generated_by_execution_id.is_(None),
                 Message.generated_by_execution_id != execution_id,
@@ -599,7 +647,11 @@ class ClarificationService:
                     else "user"
                 ),
                 text=(
-                    f"Current Understanding\n{message.body}"
+                    render_prompt(
+                        "context/clarification_service_messages",
+                        "text_when",
+                        body=f"{message.body}",
+                    )
                     if message.message_kind == MessageKind.UNDERSTANDING
                     else message.body
                 ),
@@ -651,8 +703,20 @@ class ClarificationService:
         batch_id: UUID,
         sequence_no: int,
         question: ClarificationQuestionOutput,
+        source_names: dict[str, str],
     ) -> Message:
         """Convert one generated question into a message ready for persistence."""
+        references = []
+        for reference in question.source_references:
+            for line in reference.splitlines():
+                line = line.strip()
+                citation = _CITATION_ID.fullmatch(line)
+                if citation:
+                    source_id = citation.group(1).lower()
+                    if source_id in source_names:
+                        references.append(f"[{source_names[source_id]} | {source_id}]")
+                elif line:
+                    references.append(line)
         return Message(
             id=uuid4(),
             conversation_id=conversation_id,
@@ -667,7 +731,7 @@ class ClarificationService:
             question_topic=question.topic,
             question_reason=question.reason,
             question_answer_mode=question.answer_mode,
-            question_source_references_text="\n".join(question.source_references),
+            question_source_references_text="\n".join(dict.fromkeys(references)),
             suggested_answers_text="\n".join(question.suggested_answers),
             is_required=question.required,
         )
@@ -717,6 +781,8 @@ class ClarificationService:
     def _validate_answer_set(
         questions: list[Message],
         answers: list[ClarificationAnswerItem],
+        *,
+        already_answered: frozenset[UUID] = frozenset(),
     ) -> dict[UUID, ClarificationAnswerItem]:
         """Require each mandatory answer and validate any optional responses."""
         question_ids = {question.id for question in questions}
@@ -726,9 +792,9 @@ class ClarificationService:
         supplied_ids = [answer.question_id for answer in answers]
         if any(count > 1 for count in Counter(supplied_ids).values()):
             raise BadRequestError("Each question may be answered once per submission.")
-        if not required_ids.issubset(supplied_ids) or not set(supplied_ids).issubset(
-            question_ids
-        ):
+        if not required_ids.issubset(set(supplied_ids) | already_answered) or not set(
+            supplied_ids
+        ).issubset(question_ids):
             raise BadRequestError("Answer all required questions in the current batch.")
         artifact_ids = [
             artifact_id for answer in answers for artifact_id in answer.artifact_ids

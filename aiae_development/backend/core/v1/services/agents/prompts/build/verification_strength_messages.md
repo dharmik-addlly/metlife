@@ -1,0 +1,52 @@
+<!-- Purpose: Requests controlled fault experiments and packages their results for independent assessment. -->
+
+# Verification strength prompts
+
+## Create exactly
+
+<!-- Purpose: Requests a fixed number of fault experiments mapped to known frozen assertion IDs. -->
+<!-- prompt: create_exactly -->
+Create exactly {count} experiments. expected_test_ids must use keys in this exact mapping: {str_names}
+Current source:
+{source_json}
+Frozen suite:
+{suite_model_dump_json}
+<!-- /prompt -->
+
+## Baseline source
+
+<!-- Purpose: Supplies source, a proposed fault, mapped assertions, and the actual control result for review. -->
+<!-- prompt: baseline_source -->
+Baseline source:
+{source_json}
+Proposed mutation:
+{experiment_model_dump_json}
+Mapped frozen assertions:
+{selected_suite_model_dump_json}
+Actual control result:
+{check_model_dump_json}
+<!-- /prompt -->
+
+## Return exactly one corrected experiment the previous
+
+<!-- Purpose: Requests one revised experiment for the same behavior when the previous design was inconclusive or equivalent. -->
+<!-- prompt: return_exactly_one_corrected_experiment_the_previous -->
+{agentpromptname_build_sensitivity}
+Return exactly ONE corrected experiment. The previous design was inconclusive or independently evidenced as equivalent. Target the SAME original test IDs and behavioral obligation. Use anchors from the original source. Repair the fault design or mapping using actual diagnostics. Keep source/tests intact and the mutant lint/build valid.
+<!-- /prompt -->
+
+## Baseline source 2
+
+<!-- Purpose: Supplies the previous experiment and actual negative-control result to guide a replacement. -->
+<!-- prompt: baseline_source_2 -->
+Baseline source:
+{source_json}
+Frozen suite:
+{suite_model_dump_json}
+Previous design:
+{experiment_model_dump_json}
+Actual negative-control outcome:
+{check_model_dump_json}
+Independent equivalence review, if available:
+{else_none}
+<!-- /prompt -->

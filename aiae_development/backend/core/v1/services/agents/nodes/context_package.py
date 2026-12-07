@@ -24,6 +24,8 @@ async def context_package_agent(
         raise RuntimeError("Agent runtime context is required.")
     selected = state.get("artifact_ids")
     artifact_ids = None if selected is None else [UUID(value) for value in selected]
+    revision = state["operation"] == "revision"
+    replacement = state.get("replaces_context_package_id")
     response = await ContextPackageService.generate(
         context.session,
         context.principal,
@@ -33,12 +35,15 @@ async def context_package_agent(
         context.provider,
         context.storage,
         context.correlation_id,
+        revision=revision,
+        replaces_package_id=UUID(replacement) if replacement else None,
         progress=runtime.stream_writer,
     )
     context.results.set("context_package", response)
     return {
-        "context_package_message_id": str(response.message.id),
         "context_package_artifact_id": str(response.artifact_id),
+        "context_package_direct": True,
+        "replaces_context_package_id": None,
         "approval_id": str(response.approval_id),
         "phase": "waiting_for_approval",
     }

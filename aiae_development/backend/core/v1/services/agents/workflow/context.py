@@ -38,7 +38,6 @@ from model.api.v1.data_design import (
 from model.api.v1.delivery_stage import (
     ReviseArchitectureAction,
     ReviseSyntheticDataAction,
-    ReviseUnderstandingAction,
     StartArchitectureAction,
     StartFinalTestsAction,
     StartSyntheticDataAction,
@@ -200,8 +199,6 @@ class ContextInvocation:
             return "planning_revision", None
         if isinstance(payload, StartFinalTestsAction):
             return "final_tests", None
-        if isinstance(payload, ReviseUnderstandingAction):
-            return "understanding_revision", None
         for cls, operation in (
             (StartArchitectureAction, "architecture"),
             (ReviseArchitectureAction, "architecture_revision"),

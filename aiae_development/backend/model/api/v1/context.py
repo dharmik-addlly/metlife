@@ -44,10 +44,8 @@ from model.api.v1.delivery_stage import (
     DecideArchitectureAction,
     DecideFinalTestsAction,
     DecideSyntheticDataAction,
-    DecideUnderstandingAction,
     ReviseArchitectureAction,
     ReviseSyntheticDataAction,
-    ReviseUnderstandingAction,
     StartArchitectureAction,
     StartFinalTestsAction,
     StartSyntheticDataAction,
@@ -129,6 +127,9 @@ class ClarificationAnswersRequest(StrictRequest):
 
     question_batch_id: UUID
     answers: list[ClarificationAnswerItem]
+    replaces_package_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class ClarificationAnswerBatchResponse(StrictResponse):
@@ -136,12 +137,6 @@ class ClarificationAnswerBatchResponse(StrictResponse):
 
     question_batch_id: UUID
     answers: list[MessageResponse]
-
-
-class UnderstandingGenerateRequest(SourceSelectionRequest):
-    """Validate the API input for understanding generate."""
-
-    pass
 
 
 class GeneratedDocumentResponse(StrictResponse):
@@ -256,8 +251,6 @@ AgentStreamRequest = Annotated[
     | DecideSyntheticDataAction
     | StartFinalTestsAction
     | DecideFinalTestsAction
-    | DecideUnderstandingAction
-    | ReviseUnderstandingAction
     | StartContextAction
     | SubmitAnswersAction
     | DecideContextPackageAction

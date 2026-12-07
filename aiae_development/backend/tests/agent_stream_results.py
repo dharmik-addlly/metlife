@@ -16,9 +16,6 @@ from core.v1.services.agents.runtime.schemas import (
     RequirementScenarioOutput,
     TestCaseBaselineOutput,
     TestCaseOutput,
-    UnderstandingOutput,
-    UnderstandingSectionOutput,
-    UnderstandingStatementOutput,
 )
 
 
@@ -199,18 +196,28 @@ class LifecycleProvider:
             )
         if not isinstance(result.output, ContextPackageOutput):
             return result
-        match = re.search(
-            r"\[Understanding \| ([0-9a-f-]+)\]",
-            request.messages[-1].text,
+        messages = "\n".join(message.text for message in request.messages)
+        reference = next(
+            (
+                match.group(1)
+                for label in (
+                    "Understanding",
+                    "Conversation answer",
+                    "Conversation note",
+                )
+                if (match := re.search(r"\[" + label + r" \| ([0-9a-f-]+)\]", messages))
+            ),
+            str(request.sources[0].artifact_id) if request.sources else None,
         )
-        if match is None:
-            raise AssertionError("Understanding reference was not supplied")
-        reference = f"Understanding | {match.group(1)}"
+        if reference is None:
+            raise AssertionError(
+                "No authorized Context evidence reference was supplied"
+            )
         output = result.output.model_copy(deep=True)
         for section in output.sections:
             for statement in section.statements:
                 statement.source_references = [
-                    reference if value == "CURRENT_UNDERSTANDING" else value
+                    reference if value == "CONTEXT_EVIDENCE" else value
                     for value in statement.source_references
                 ]
         return AIResult(
@@ -236,26 +243,6 @@ def _agent_result(output: object, marker: str) -> AIResult:
         output_token_count=8,
         latency_ms=4,
         response_hash=marker * 64,
-    )
-
-
-def _understanding_result(text: str) -> AIResult:
-    return _agent_result(
-        UnderstandingOutput(
-            sections=[
-                UnderstandingSectionOutput(
-                    heading="Scope",
-                    statements=[
-                        UnderstandingStatementOutput(
-                            text=text,
-                            classification="assumption",
-                            source_references=[],
-                        )
-                    ],
-                )
-            ]
-        ),
-        "u",
     )
 
 
@@ -287,7 +274,7 @@ def _package_result(suffix: str) -> AIResult:
                                 if heading == "Open items"
                                 else "supported"
                             ),
-                            source_references=["CURRENT_UNDERSTANDING"],
+                            source_references=["CONTEXT_EVIDENCE"],
                         )
                     ],
                 )

@@ -622,7 +622,6 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         instructions = (
             load_agent_prompt(AgentPromptName.CLARIFICATION),
             load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
-            load_agent_prompt(AgentPromptName.UNDERSTANDING),
             load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
         )
 
@@ -633,7 +632,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("questions", instructions[0].lower())
         self.assertIn("cannot approve", instructions[1].lower())
         self.assertIn("supported", instructions[2].lower())
-        self.assertIn("markdown", instructions[3].lower())
+        self.assertIn("markdown", instructions[2].lower())
 
 
 if __name__ == "__main__":

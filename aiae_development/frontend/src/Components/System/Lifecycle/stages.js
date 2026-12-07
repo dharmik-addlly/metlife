@@ -8,9 +8,9 @@ const review = (title, kind, stage, action, start, next, extra = {}) =>
   ({ title, kind, stage, action, start, next, ...extra });
 
 export const lifecycleViews = {
-  "context/understanding": review("Understanding", "understanding", "context", "understanding", null, "context/package", { description: "Confirm what AIAE understood from your documents and clarification answers." }),
+  "context/understanding": review("Saved Understanding", "understanding", "context", null, null, null, { description: "Read the archived Understanding document." }),
   "context/package": review("Context package", "context_package", "context", "context_package", null, "requirements/review", {
-    description: "Review the agreed scope, business rules and open decisions.",
+    description: "Review the scope, business rules and open decisions. The approved package is used to draft Requirements.",
     idKey: "package_artifact_id",
   }),
   "requirements/review": review("Requirements", "requirement_baseline", "requirements", "requirements", "start_requirements", "data/sources", { description: "Define what to build, with clear descriptions and acceptance criteria." }),
@@ -69,7 +69,10 @@ export function nextConversationStep(state, moduleId) {
     return { path: "data/sources", label: "Choose source files" };
   }
   const working = state.runs.some(isActiveRun);
-  if (moduleId === "context" && !artifacts.understanding) {
+  if (moduleId === "context" && artifacts.context_package) {
+    return { path: "context/package", label: isApproved(artifacts.context_package) ? "View Context package" : "Review Context package" };
+  }
+  if (moduleId === "context") {
     return {
       path: "context/clarification",
       label: clarification ? "Answer clarification questions" : working ? "View Context progress" : "Open Context",

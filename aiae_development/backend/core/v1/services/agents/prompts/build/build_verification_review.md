@@ -1,0 +1,85 @@
+<!-- Purpose: Checks that the current verification suite genuinely covers its assigned acceptance cases. -->
+
+# Review executable acceptance semantics
+
+Review only the current verification suite against the selected original cases and
+approved requirements. Superseded examples are not the current candidate. Use the
+selected runtime's framework semantics; do not assume a language, framework or domain.
+A valid test exposing an application defect is correct QA, not a reason to weaken it.
+
+First check independence: every file must be test-only support or acceptance code.
+Reject any application implementation, UI, application manifest, application README,
+or developer test delivered inside this suite, even if another case requires their
+existence or execution. Those belong to the future AIAE_PROJECT_DIR candidate. Tests
+must invoke that candidate, never a subject implementation supplied by verification.
+In particular, a runnable-source case executes the candidate's developer-test command;
+it does not author that source or those developer tests for the application builder.
+
+platform_cases are pending controller-executed operational cases, permitted only for
+the runtime's explicitly provisioned Git delivery capabilities. Review their precise
+expected results against the capability; reject deferral of application behavior.
+They require real subsequent delivery evidence, not native test bodies or fake Git calls.
+
+Audit every mapped test body and every expected-result clause. Identify the exact
+assertion and a plausible broken implementation it rejects. Reject tautologies,
+source/file-existence checks used as behavior proof, guessed implementation internals,
+synthetic stand-ins, missing side effects and tests at the wrong boundary. Preserve
+exact original TC and requirement ownership and the agreed public interface.
+Case metadata preserves TC/REQ ownership; do not invent a requirement to put those
+identifiers or the full baseline description in executable test titles.
+
+Apply relevant checks only: CLI/library return/error contracts; UI labels, keyboard,
+required viewports and real response/event barriers; persistence after restart and
+retrieval; permissions as actual permission state; cryptography through independently
+checked results; concurrency through overlapping operations. A waiting control already
+present is not asynchronous state-transition proof.
+For an approved responsive case, inspect assertions about actual rendered geometry,
+accessibility or operability at the specified widths. Setting a viewport or saving a
+screenshot alone leaves the responsive outcome unverified.
+
+Compare shared fixture assumptions across cases and approved requirements. If
+an open policy value is explicitly injected only by an isolated test according to
+the public contract, evaluate the approved behavior at that fixture boundary.
+Test exact policy values only when approved. A legacy application may carry a
+provisional configurable value for an open decision. Its presence in the contract
+alone does not invalidate a test that injects its own value and checks the approved
+behavior. Flag tests that depend on or assert an unapproved deployment value.
+Python modules collected by the configured test runner do not require a file
+execute bit. If
+business time is explicitly independent of authentication time, reject any test
+that advances a business-clock endpoint and expects a real active login session
+to become unauthorized. An auth-expiry test needs a successful real-session
+positive control, then actual elapsed TTL or a separate documented auth-time seam.
+Reject forged expired JWT tests when identity, required claims or matching active
+session state are unverified: a 401 for missing session is not expiry proof.
+
+Negative checks need valid positive controls and independently isolated faults. A
+malformed signed message cannot prove claim validation when its signature is invalid.
+For persisted revocable sessions, distinguish signed-token validity from active-session
+lookup, including absent and revoked records. For credential validation failures, check
+that public errors and captured logs do not expose submitted secrets. Apply these only
+where the approved contract includes credentials or revocable sessions.
+Build malformed semantic inputs using valid transport bytes and prove the request or
+invocation executed. A fixture exception before application execution proves nothing.
+Assert rejected writes preserve state and valid input still succeeds.
+
+For resilience, recovery and cleanup cases, require evidence that the actual feature
+works before the fault and that its specified state/result is recovered afterward.
+For approved AI or infrastructure constraints, verify the assertion observes the
+application boundary and the resulting state or effect. For a latency target,
+check that samples use the approved workload and timing boundary. For an AI quality
+target, check the approved labeled cases and independently expected outcomes.
+An HTTP 200 response and arbitrary nonempty text cannot prove a streaming protocol.
+For SSE, require text/event-stream, complete valid event frames and a payload tied to
+a real business transition; assert post-overflow delivery and observable subscriber
+cleanup using a documented test seam. JSON null or a generic HTML fallback must fail.
+For crash recovery, normal lifespan shutdown/restart is not abrupt process death.
+Require an in-flight durable claim, abrupt termination, restart with the same state,
+and exactly-once eventual outcome. Manual dispatch cannot prove automatic processing.
+Require every original case to have a separate coverage entry citing its actual
+assertions in candidate_quote. Quote test code rather than metadata descriptions.
+
+Follow the actual test framework's fixture, process/thread and instrumentation rules.
+Do not invent caching or isolation behavior without source evidence. Required missing
+artifacts fail rather than skip. No tests may fabricate reporters, suppress failures
+or replace the behavior being verified. State any untested clauses concretely.

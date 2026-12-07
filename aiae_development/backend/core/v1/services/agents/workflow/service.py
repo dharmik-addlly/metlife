@@ -43,7 +43,6 @@ from model.api.v1.delivery_stage import (
     DecideArchitectureAction,
     DecideFinalTestsAction,
     DecideSyntheticDataAction,
-    DecideUnderstandingAction,
     StartFinalTestsAction,
 )
 from model.api.v1.planning import DecidePlanningAction
@@ -193,7 +192,6 @@ class AgentWorkflowService(
                     DecideBuildAction,
                     DecideArchitectureAction,
                     DecideFinalTestsAction,
-                    DecideUnderstandingAction,
                     DecideSyntheticDataAction,
                 ),
             ):

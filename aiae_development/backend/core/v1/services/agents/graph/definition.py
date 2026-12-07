@@ -24,7 +24,6 @@ from core.v1.services.agents.nodes import (
     clarification_agent,
     context_chat_agent,
     context_package_agent,
-    understanding_agent,
 )
 from core.v1.services.agents.runtime.state import (
     AgentOperation,
@@ -61,8 +60,15 @@ async def _answer_gate(
             "question_batch_id": state["question_batch_id"],
         }
     )
+    return await _save_answers(state, _require_runtime(runtime), payload)
+
+
+async def _save_answers(
+    state: ContextAgentState,
+    context: AgentRuntimeContext,
+    payload: object,
+) -> dict[str, object]:
     request = ClarificationAnswersRequest.model_validate(payload)
-    context = _require_runtime(runtime)
     response = await ClarificationService.save_answers(
         context.session,
         context.principal,
@@ -73,8 +79,10 @@ async def _answer_gate(
     )
     context.results.set("answers", response)
     return {
-        "answer_message_ids": [str(answer.id) for answer in response.answers],
-        "phase": "understanding_started",
+        "phase": "context_draft_started",
+        "replaces_context_package_id": (
+            str(request.replaces_package_id) if request.replaces_package_id else None
+        ),
     }
 
 
@@ -82,15 +90,17 @@ async def _decision_gate(
     state: ContextAgentState,
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
-    """Pause for the same user's approval or request-for-changes decision."""
+    """Pause for a Context decision or a correction to the underlying answers."""
     payload = interrupt(
         {
             "kind": "data_owner_decision",
             "package_artifact_id": state["context_package_artifact_id"],
         }
     )
-    request = ContextPackageDecisionRequest.model_validate(payload)
     context = _require_runtime(runtime)
+    if payload.get("replaces_package_id"):
+        return await _save_answers(state, context, payload)
+    request = ContextPackageDecisionRequest.model_validate(payload)
     response = await ContextApprovalService.decide(
         context.session,
         context.principal,
@@ -120,47 +130,11 @@ def _route_operation(state: ContextAgentState) -> AgentOperation:
     return state["operation"]
 
 
-async def understanding_decision_gate(
-    state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
-) -> dict[str, object]:
-    """Pause for a source-bound Understanding review before creating the package."""
-    from core.v1.services.context.understanding_approval import decide_understanding
-    from model.api.v1.requirements import RequirementsDecisionRequest
-
-    payload = interrupt(
-        {
-            "kind": "understanding_decision",
-            "artifact_id": state["understanding_artifact_id"],
-        }
-    )
-    context = _require_runtime(runtime)
-    response = await decide_understanding(
-        context.session,
-        context.principal,
-        UUID(state["system_id"]),
-        UUID(state["conversation_id"]),
-        RequirementsDecisionRequest.model_validate(payload),
-        context.correlation_id,
-    )
-    context.results.set("understanding_decision", response)
-    return {
-        "approval_id": str(response.approval_id),
-        "phase": "context_package_started"
-        if response.status.value == "approved"
-        else "understanding_revision",
-    }
-
-
-def _after_context_package(state: ContextAgentState) -> str:
-    """Choose the next workflow route after context package."""
-    if state["operation"] == "context_package":
-        return "end"
-    return "decision_gate"
-
-
 def _after_context_decision(state: ContextAgentState) -> str:
-    """Continue approved context into requirements or stop for revision."""
-    return "requirements_agent" if state["phase"] == "requirements_started" else "end"
+    return {
+        "requirements_started": "requirements_agent",
+        "context_draft_started": "context_package_agent",
+    }.get(state["phase"], "end")
 
 
 def build_graph(
@@ -173,7 +147,6 @@ def build_graph(
     )
     builder.add_node("clarification_agent", clarification_agent)
     builder.add_node("answer_gate", _answer_gate)
-    builder.add_node("understanding_agent", understanding_agent)
     builder.add_node("context_package_agent", context_package_agent)
     builder.add_node("decision_gate", _decision_gate)
     builder.add_node("context_chat_agent", context_chat_agent)
@@ -183,12 +156,9 @@ def build_graph(
         _route_operation,
         {
             "lifecycle": "clarification_agent",
-            "revision": "understanding_agent",
-            "understanding_revision": "understanding_agent",
+            "revision": "context_package_agent",
             "final_tests": "final_tests_agent",
             "chat": "context_chat_agent",
-            "understanding": "understanding_agent",
-            "context_package": "context_package_agent",
             "requirements": "requirements_agent",
             "requirements_revision": "requirements_agent",
             "test_cases": "test_cases_agent",
@@ -215,26 +185,19 @@ def build_graph(
         lambda state: state["phase"],
         {
             "waiting_for_answers": "answer_gate",
-            "understanding_started": "understanding_agent",
+            "context_draft_started": "context_package_agent",
         },
     )
-    builder.add_edge("answer_gate", "understanding_agent")
-    builder.add_node("understanding_decision_gate", understanding_decision_gate)
-    builder.add_edge("understanding_agent", "understanding_decision_gate")
-    builder.add_conditional_edges(
-        "understanding_decision_gate",
-        lambda state: "next" if state["phase"] == "context_package_started" else "end",
-        {"next": "context_package_agent", "end": END},
-    )
-    builder.add_conditional_edges(
-        "context_package_agent",
-        _after_context_package,
-        {"decision_gate": "decision_gate", "end": END},
-    )
+    builder.add_edge("answer_gate", "context_package_agent")
+    builder.add_edge("context_package_agent", "decision_gate")
     builder.add_conditional_edges(
         "decision_gate",
         _after_context_decision,
-        {"requirements_agent": "requirements_agent", "end": END},
+        {
+            "requirements_agent": "requirements_agent",
+            "context_package_agent": "context_package_agent",
+            "end": END,
+        },
     )
     builder.add_edge("context_chat_agent", END)
     attach_requirements_workflow(builder)

@@ -2,13 +2,13 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import axiosClient from "../../../app/api/axiosClient";
 import { LoaderStatus, Spinner } from "../../../util/Loader";
+import { createUuid } from "../../../util/createUuid";
 import PageHeader from "../../Layout/PageHeader";
 import { LifecycleActionsContext } from "../../Layout/TabHeaderContext";
 import LifecycleActions from "./LifecycleActions";
 import StatusIndicator from "../../../util/StatusIndicator";
 import Dropdown from "../../../util/Dropdown";
 import LiveBuildTasks from "../Build/LiveBuildTasks";
-import { contextReviewState } from "../Context/contextReviewState";
 import BuildChecksReview from "../Build/BuildChecksReview";
 import { BUILD_TABS, buildTabFrom } from "../Build/buildPresentation";
 import LiveHandover from "../Handover/LiveHandover";
@@ -131,8 +131,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const canDecide = Boolean(!historical && currentIndex === stageIndex && view.action && artifact?.conversation_id && pending.length &&
     eligible.some((item) => system.currentUserRoles.includes(item.role)));
   const isBuild = view.kind === "build_candidate";
-  const isContextReview = ["understanding", "context_package"].includes(view.kind);
-  const contextReview = contextReviewState(state);
   const buildTab = buildTabFrom(search);
   const showBuildTasks = isBuild && !historical && isApproved(state.artifacts.implementation_plan);
   const showFailureBanner = failedHere && !(showBuildTasks && /passed checks but its PR did not merge/.test(latest?.message ?? ""));
@@ -165,10 +163,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
 
   useEffect(() => {
-    if (approved && !historical && view.next && approvalRun && (view.kind !== "understanding" || contextReview.packageAvailable)) {
+    if (approved && !historical && view.next && approvalRun) {
       navigate(`${base}/${view.next}`);
     }
-  }, [approvalRun, approved, base, contextReview.packageAvailable, historical, navigate, view.kind, view.next]);
+  }, [approvalRun, approved, base, historical, navigate, view.next]);
 
   useEffect(() => {
     if (!artifactId || isHandover || isDataSources) return;
@@ -203,7 +201,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       const run = await submit({
         systemId: system.id,
         command: payload,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: createUuid(),
       }).unwrap();
       if (payload.decision === "approve") setApprovalRunId(run.id);
       return true;
@@ -420,7 +418,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           {versionQuery.isError && <button type="button" className="link text-sm" onClick={versionQuery.refetch}>Retry version history</button>}
         </div>}
         </>;
-  const nativeToolbar = isContextReview || isDataSources ||
+  const nativeToolbar = isDataSources ||
     (isBuild && buildTab === "tasks" && showBuildTasks) ||
     (saved && !saved.error && (isRequirements || isTestCases || isPlan || isMapping ||
       view.kind === "synthetic_dataset" && saved.data.tables?.length > 0 ||
@@ -462,33 +460,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         <h3 className="text-[15px] font-semibold text-ink">{view.title}</h3>
         <div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div>
       </div>}
-      {isContextReview && <section className="border-b border-line pb-4" aria-label="Context documents">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-[15px] leading-5 font-semibold text-ink">{view.title}</h3>
-          <div className="flex min-w-0 flex-wrap items-center gap-2"><nav className="flex flex-wrap gap-2" aria-label="Choose Context document">
-            {[{ kind: "understanding", path: "understanding", label: "Understanding" }, { kind: "context_package", path: "package", label: "Context package" }].map((document) => {
-              const selected = view.kind === document.kind;
-              const documentArtifact = selected ? artifact : state.artifacts[document.kind];
-              const unavailable = document.kind === "context_package" ? !contextReview.packageAvailable : !state.artifacts.understanding;
-              const status = isApproved(documentArtifact) ? "approved" : documentArtifact?.approvals?.some((item) => item.status === "changes_requested") ? "changes-requested" : documentArtifact ? "for-review" : "not-started";
-              return <button key={document.kind} type="button" disabled={unavailable && !selected}
-                aria-current={selected ? "page" : undefined} title={unavailable ? document.kind === "context_package" ? contextReview.packageHint : "Understanding is not available yet." : document.label}
-                className={`btn btn--secondary ${selected ? "border-primary bg-blue-50" : ""}`}
-                onClick={() => {
-                  if (selected) return;
-                  const query = new URLSearchParams(params);
-                  query.delete("version");
-                  query.delete("draft");
-                  navigate({ pathname: `${base}/context/${document.path}`, search: query.toString() });
-                }}>
-                {document.label}
-                <StatusIndicator status={status} label={status === "approved" ? "Approved" : status === "changes-requested" ? "Changes requested" : documentArtifact ? "For review" : "Unavailable"} tone={!documentArtifact ? "neutral" : undefined} />
-              </button>;
-            })}
-          </nav><LifecycleActions /></div>
-        </div>
-        {!contextReview.packageAvailable && <p className="hint mt-3" role="status">{contextReview.packageHint}</p>}
-      </section>}
       {isRequirements && !historical && (workingChanges.length > 0 || showWorkingDraft) && (
         <section className="card flex flex-wrap items-start justify-between gap-3 px-5 py-4" aria-label="Requirements working draft">
           <div>
@@ -588,8 +559,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
             <div className="min-w-0 space-y-1">
               <StatusIndicator status={approved ? "approved" : changes ? "changes-requested" : historical ? "draft" : "for-review"}
                 label={approved ? "Approved" : changes ? "Changes requested" : historical ? "Previous draft" : "For review"} />
-              {view.kind === "understanding" && !historical && !approved && <p className="hint">Approving Understanding starts Context package preparation.</p>}
-              {!isHandover && pending.length > 0 && !hasPriorApproval && !changes && (
+              {view.action && !isHandover && pending.length > 0 && !hasPriorApproval && !changes && (
                 <p className="hint">One approval required · {pending.map((item) => roleLabel(item.role)).join(" or ")}</p>
               )}
               {!isHandover && artifact.approvals.filter((item) => item.status !== "pending").map((item) => (
@@ -600,7 +570,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {canRequestChanges && <>
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback()}>Request changes</button>
               </>}
-              {canDecide && !changes && !busy && <button type="button" className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "understanding" ? "Approve Understanding" : view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
+              {canDecide && !changes && !busy && <button type="button" className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
               {changes && view.action && !isHandover && (
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback(undefined, true)}>View change request</button>
               )}
@@ -610,12 +580,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (
                 <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Rerun final tests</button>
               )}
-              {approved && view.next && (view.kind === "understanding" && !contextReview.packageAvailable
-                ? <span className="hint max-w-[440px]" role="status">{contextReview.packageHint}</span>
-                : <Link className="btn btn--primary" to={`${base}/${view.next}`}>
-                  {view.kind === "understanding" ? "Open Context package" : view.kind === "context_package" ? "Continue to Requirements" : view.next === "test/handover" ? "Open handover" : isBuild ? "Application Testing & Handover" : "Continue"}
-                </Link>
-              )}
+              {approved && view.next && <Link className="btn btn--primary" to={`${base}/${view.next}`}>
+                {view.kind === "context_package" ? "Continue to Requirements" : view.next === "test/handover" ? "Open handover" : isBuild ? "Application Testing & Handover" : "Continue"}
+              </Link>}
               {isHandover && approved && build && <>
                 <button type="button" className="btn btn--secondary" disabled={busy} onClick={delivery}>Deliver to development</button>
               </>}

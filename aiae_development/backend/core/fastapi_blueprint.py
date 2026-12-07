@@ -98,8 +98,12 @@ authenticated_router.include_router(
 
 # Registers the protected build, prototype and implementation planning APIs.
 authenticated_router.include_router(metrics_router, prefix="/systems", tags=["Metrics"])
-authenticated_router.include_router(lifecycle_router, prefix="/systems", tags=["Delivery Stages"])
-authenticated_router.include_router(final_test_router, prefix="/systems", tags=["Final Testing"])
+authenticated_router.include_router(
+    lifecycle_router, prefix="/systems", tags=["Delivery Stages"]
+)
+authenticated_router.include_router(
+    final_test_router, prefix="/systems", tags=["Final Testing"]
+)
 authenticated_router.include_router(
     delivery_stage_router, prefix="/systems", tags=["Delivery Stages"]
 )

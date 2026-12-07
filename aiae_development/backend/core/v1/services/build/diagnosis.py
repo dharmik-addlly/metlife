@@ -14,7 +14,11 @@ from inspect import isawaitable
 from defusedxml.ElementTree import fromstring
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.editing import ProjectRepair
 from core.v1.services.build.model_generation import check_feedback, generate_checked
@@ -255,18 +259,19 @@ async def diagnose_failure(
                 *request.messages[1:],
                 AIMessage(
                     role="user",
-                    text="Current source:\n"
-                    + prompt_project(project)
-                    + "\nApplication-owned paths (including developer tests):\n"
-                    + ", ".join(sorted(file.path for file in project.files))
-                    + "\nFrozen verification:\n"
-                    + verification.model_dump_json(
-                        exclude={"files"} if combined else None
-                    )
-                    + "\nLatest actual execution:\n"
-                    + check_feedback(result)
-                    + "\nAll executed failures (inspect every owner before choosing "
-                    "one repair category):\n" + json.dumps(failures),
+                    text=render_prompt(
+                        "build/diagnosis_messages",
+                        "current_source",
+                        prompt_project_project=prompt_project(project),
+                        project_files=", ".join(
+                            sorted(file.path for file in project.files)
+                        ),
+                        else_none=verification.model_dump_json(
+                            exclude={"files"} if combined else None
+                        ),
+                        check_feedback_result=check_feedback(result),
+                        dumps_failures=json.dumps(failures),
+                    ),
                 ),
             ),
         ),

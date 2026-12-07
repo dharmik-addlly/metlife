@@ -8,7 +8,11 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -131,8 +135,10 @@ async def revise_verification(
         messages=(
             AIMessage(
                 role="user",
-                text="Correct only the diagnosed files in "
-                "original_verification_and_diagnosis; preserve the frozen contract.",
+                text=render_prompt(
+                    "build/verification_revision_messages",
+                    "correct_only_the_diagnosed_files_in_original",
+                ),
             ),
         ),
         sources=(

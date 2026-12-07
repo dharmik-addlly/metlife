@@ -11,7 +11,11 @@ from graphlib import CycleError, TopologicalSorter
 from uuid import NAMESPACE_URL, uuid5
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -212,7 +216,10 @@ async def audit_test_dependencies(
         messages=(
             AIMessage(
                 role="user",
-                text="Identify prerequisites independently of test assignments.",
+                text=render_prompt(
+                    "implementation_plan/test_dependencies_messages",
+                    "identify_prerequisites_independently_of_test_assignments",
+                ),
             ),
         ),
         sources=tuple(

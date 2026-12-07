@@ -29,6 +29,7 @@ class GitHubBrowserTests(GitHubDatabaseCase):
             params={"code": "one-time-code", "state": oauth["state"][0]},
         )
         self.assertEqual(callback.status_code, 200, callback.text)
+        self.assertEqual(list(callback.json())[-1], "status_code")
         self.assertNotIn("token", callback.text)
         completed = await self.browser.post(
             self.prefix + "/complete", json={"flow_id": data["flow_id"]}

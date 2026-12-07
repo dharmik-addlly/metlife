@@ -9,7 +9,11 @@ from dataclasses import replace
 
 from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.environment_plan import apply_environment_plan
 from core.v1.services.build.native_contract import profile_hash
@@ -30,8 +34,10 @@ def initial_request(evidence: ApprovedEvidence) -> AIRequest:
         messages=(
             AIMessage(
                 role="user",
-                text="Specify executable checks for every original test case "
-                "and a fair public interface contract.",
+                text=render_prompt(
+                    "build/runtime_selection_messages",
+                    "specify_executable_checks_for_every_original_test",
+                ),
             ),
         ),
         sources=tuple(row.source for row in (evidence, *evidence.additional)),
@@ -82,8 +88,11 @@ async def select_runtime(
         messages=(
             AIMessage(
                 role="user",
-                text="Available operator-provisioned environments:\n"
-                + json.dumps(catalogue),
+                text=render_prompt(
+                    "build/runtime_selection_messages",
+                    "available_operator_provisioned_environments",
+                    dumps_catalogue=json.dumps(catalogue),
+                ),
             ),
         ),
     )

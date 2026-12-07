@@ -54,27 +54,6 @@ class GroundedChatOutput(StructuredOutput):
     requirement_change: RequirementChangeProposalOutput | None = None
 
 
-class UnderstandingStatementOutput(StructuredOutput):
-    """Validate the model output for understanding statement."""
-
-    text: str = Field(min_length=1)
-    classification: Literal["supported", "assumption", "conflict", "gap"]
-    source_references: list[str] = Field(default_factory=list)
-
-
-class UnderstandingSectionOutput(StructuredOutput):
-    """Validate the model output for understanding section."""
-
-    heading: str = Field(min_length=1)
-    statements: list[UnderstandingStatementOutput] = Field(min_length=1)
-
-
-class UnderstandingOutput(StructuredOutput):
-    """Validate the model output for understanding."""
-
-    sections: list[UnderstandingSectionOutput] = Field(min_length=1)
-
-
 class ContextPackageStatementOutput(StructuredOutput):
     """Validate the model output for context package statement."""
 
@@ -86,7 +65,7 @@ class ContextPackageStatementOutput(StructuredOutput):
 class ContextPackageSectionOutput(StructuredOutput):
     """Validate the model output for context package section."""
 
-    heading: str = Field(min_length=1)
+    heading: str = Field(min_length=1, max_length=120)
     statements: list[ContextPackageStatementOutput] = Field(default_factory=list)
 
 

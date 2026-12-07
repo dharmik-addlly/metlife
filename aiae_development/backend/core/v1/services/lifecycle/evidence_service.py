@@ -10,6 +10,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.evidence_queries import (
@@ -199,7 +200,12 @@ class ArtifactEvidenceService:
             review_messages=tuple(
                 AIMessage(
                     role="user",
-                    text=f"REVIEW COMMENT [{message.id}]\n{message.body}",
+                    text=render_prompt(
+                        "shared/evidence_service_messages",
+                        "review_comment",
+                        id=f"{message.id}",
+                        body=f"{message.body}",
+                    ),
                 )
                 for message in comments
             ),

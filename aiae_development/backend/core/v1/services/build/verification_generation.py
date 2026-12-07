@@ -15,7 +15,11 @@ from typing import Literal
 from pydantic import Field, create_model
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
@@ -174,61 +178,10 @@ async def _draft_verification(
             current,
             value,
             required_coverage_ids=cases,
-            focus="This is execution-scope planning, not executable tests. "
-            "Review platform_cases against their exact baseline cases. "
-            "Only Git delivery/file-exclusion operations may use the declared Git "
-            "capabilities. UI, API, storage, cryptography and developer tests "
-            "must remain native application tests; never defer them. "
-            "Unassigned cases receive executable tests next. Also require an "
-            "unambiguous public interface: exact operations, request/response "
-            "fields and statuses, entrypoints, external configuration and test "
-            "setup. Reject unresolved alternatives for interfaces that separate "
-            "test batches must share. Require explicit success/error HTTP status "
-            "values, response JSON keys and setting names for every configurable "
-            "boundary. A list of endpoint names alone is incomplete. "
-            "git.source_policy proves only excluded secrets/runtime assets; it "
-            "cannot prove maintainer documentation, dependency setup, startup, "
-            "developer tests or shutdown. Those must remain native. "
-            "git.tests_required DOES prove an operational PR merge is refused "
-            "when the source-bound checks are failing; that case belongs to the "
-            "controller because native application tests cannot call GitHub. "
-            "Distinguish that merge refusal from actually executing a linter "
-            "or developer tests, which remains native. "
-            "delivery.handover covers the controller-produced source/QA pack, "
-            "exact case-to-requirement traceability of its frozen evidence, "
-            "business-only unexecuted UAT sheet and completed Git delivery. "
-            "A case about auditing the pack's test-to-requirement matrix uses "
-            "delivery.handover; endpoint discovery and git.source_policy do "
-            "not prove traceability. "
-            "It is proved after delivery, never by a native application test "
-            "and never by Git success alone. Preserve its original TC ID; "
-            "do not ask application code to manufacture its own QA pack. "
-            "For EVERY original TC, verify that its complete setup and fault "
-            "conditions can be reached using this contract, not guessed private "
-            "helpers. Required exception, provider failure, lease race, restart and "
-            "timeout tests need explicit injection/control interfaces and observable "
-            "results. Declare any test-only fault seam precisely, guarded by explicit "
-            "test configuration, with defaults disabled and defined authorization. "
-            "Where authenticated roles are required, name exact seeded credentials "
-            "or an explicit credential-injection procedure and a valid login/session "
-            "path. A list of usernames without usable passwords is incomplete. "
-            "For time-bound cases, define a deterministic initial business time "
-            "and operations precise enough to reach every required boundary; "
-            "relative whole-day/hour increments from the real current time cannot "
-            "prove exact minute/second boundaries. Keep session time independent. "
-            "For session-expiry cases, define a short positive configurable TTL "
-            "with exact units/precision or a separate authentication-time fixture, "
-            "including a successful active-session positive control before expiry. "
-            "When the selected runtime provisions short reset, email verification "
-            "or session lifetimes, document each as a QA override. Reject treating "
-            "a provisioned test value as a deployment default. Preserve exact "
-            "approved policy thresholds and distinguish any open decisions. "
-            "Reject undocumented private fixture alternatives and new business "
-            "policy such as sliding session renewal unless authorized by sources. "
-            "Runtime environment fixture secrets must never become application "
-            "fallback defaults. Preserve fail-closed missing-secret behavior in all "
-            "modes; an invented production/test mode must not weaken the contract. "
-            "Do not demand executable files at this step.",
+            focus=render_prompt(
+                "build/verification_generation_messages",
+                "this_is_execution_scope_planning_not_executable",
+            ),
         )
 
     contract = (
@@ -246,42 +199,16 @@ async def _draft_verification(
                     *request.messages,
                     AIMessage(
                         role="user",
-                        text="Define only the shared public application "
-                        "interface and test setup contract for this entire baseline. "
-                        "Do not write files or application code. Preserve specified "
-                        "paths, inputs, outputs and error rules exactly. All later "
-                        "test batches will use this contract without changing it. "
-                        "Specify stable public UI locators, external configuration, "
-                        "startup/readiness/cleanup commands and response schemas. "
-                        "Where persistence inspection is required, declare its "
-                        "observable storage contract; never require private helpers. "
-                        "Include a real test secret configuration for test processes, "
-                        "not a default secret in application source. "
-                        "Preserve original TC IDs in platform_cases; never invent "
-                        "TC-PLAT or a new namespace. Allowed IDs: "
-                        + ", ".join(sorted(cases))
-                        + ". "
-                        "Provisioned controller capabilities: "
-                        + json.dumps(
-                            profile.platform_verification_capabilities
-                            if profile
-                            else []
-                        )
-                        + ". git.source_policy checks secrets/runtime-asset exclusion; "
-                        "git.development_only checks that real Git writes "
-                        "preserve other branches. git.tests_required attests the "
-                        "source-bound "
-                        "passed-test gate enforced before publishing or merging; "
-                        "failed "
-                        "candidates cannot enter Git delivery. "
-                        "delivery.handover checks the actual QA pack, its exact "
-                        "frozen test-to-requirement matrix against the approved "
-                        "baseline, the business UAT sheet, and the Git receipt. "
-                        "Use this capability for operational handover or test "
-                        "traceability evidence. "
-                        "They run after application QA, "
-                        "never inside the application or its offline container. "
-                        "Assign only cases that expect those operations.",
+                        text=render_prompt(
+                            "build/verification_generation_messages",
+                            "define_only_the_shared_public_application_interface",
+                            sorted_cases=", ".join(sorted(cases)),
+                            profile_else=json.dumps(
+                                profile.platform_verification_capabilities
+                                if profile
+                                else []
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -328,29 +255,24 @@ async def _draft_verification(
                 return suite
             current = replace(
                 verification_context(request, selected),
-                system_instruction=request.system_instruction
-                + "\nProtected file paths are relative to the verification directory, "
-                "NOT the application directory. Allowed exact glob patterns: "
-                + json.dumps(
-                    profile.verification_file_globs if profile else ["test_*.py"]
-                )
-                + ". Emit at most TWO self-contained test files. "
-                + "\nFor this partition, every original TC means only the selected "
-                "IDs in the latest message. Do not include other cases. The host "
-                "combines and reviews all partitions against the full baseline.",
+                system_instruction=render_prompt(
+                    "build/verification_generation_messages",
+                    "protected_file_paths_are_relative_to_the",
+                    request_system_instruction=request.system_instruction,
+                    test__py=json.dumps(
+                        profile.verification_file_globs if profile else ["test_*.py"]
+                    ),
+                ),
                 messages=(
                     *request.messages,
                     AIMessage(
                         role="user",
-                        text="This response is ONE PART of a larger "
-                        "suite. Cover ONLY these original TC IDs: "
-                        + ", ".join(sorted(selected))
-                        + ". Do not include other cases; the host combines every "
-                        "partition. Write complete real tests for this part, "
-                        "never placeholders. Use at most two self-contained "
-                        "test files; do not import support from another part. "
-                        "The runner recursively discovers partition folders. "
-                        "Shared immutable public contract:\n" + shared_contract,
+                        text=render_prompt(
+                            "build/verification_generation_messages",
+                            "this_response_is_one_part_of_a",
+                            sorted_selected=", ".join(sorted(selected)),
+                            shared_contract=shared_contract,
+                        ),
                     ),
                 ),
             )

@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.context.source_context_builder import (
@@ -178,7 +179,15 @@ class DataDesignEvidenceService:
             inputs=inputs,
             raw_context=raw_context,
             review_messages=tuple(
-                AIMessage(role="user", text=f"REVIEW COMMENT [{item.id}]\n{item.body}")
+                AIMessage(
+                    role="user",
+                    text=render_prompt(
+                        "data_design/evidence_messages",
+                        "review_comment",
+                        id=f"{item.id}",
+                        body=f"{item.body}",
+                    ),
+                )
                 for item in comments
             ),
             prior=prior,

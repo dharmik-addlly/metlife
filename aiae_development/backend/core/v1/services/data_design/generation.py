@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import load_agent_prompt
+from core.v1.services.agents.prompts import load_agent_prompt, render_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -222,14 +222,18 @@ class DataDesignGenerationService:
                 AIMessage(
                     role="user",
                     text=(
-                        f"Create the governed {spec.progress_name}. Use only supplied "
-                        "evidence and return the complete response schema."
-                        + (
-                            " Preserve every exact field name in the reviewed "
-                            "inventory. Recheck approved context and requirements "
-                            "for separately named systems and keep them distinct. "
-                            if source_inventory is not None
-                            else ""
+                        render_prompt(
+                            "data_design/generation_messages",
+                            "create_the_governed",
+                            progress_name=f"{spec.progress_name}",
+                            optional_detail=(
+                                render_prompt(
+                                    "data_design/generation_messages",
+                                    "optional_detail_when",
+                                )
+                                if source_inventory is not None
+                                else ""
+                            ),
                         )
                     ),
                 ),
@@ -449,9 +453,11 @@ class DataDesignGenerationService:
                         AIMessage(
                             role="user",
                             text=(
-                                "The previous candidate had invalid or incomplete "
-                                "references. Return a complete corrected "
-                                f"replacement.{correction}"
+                                render_prompt(
+                                    "data_design/generation_messages",
+                                    "the_previous_candidate_had_invalid_or_incomplete",
+                                    correction=f"{correction}",
+                                )
                             ),
                         ),
                     ),

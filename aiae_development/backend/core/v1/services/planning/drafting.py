@@ -10,7 +10,11 @@ from dataclasses import replace
 from uuid import NAMESPACE_URL, uuid5
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -63,8 +67,10 @@ async def draft_implementation_plan(
         messages=(
             AIMessage(
                 role="user",
-                text="Extract the required observable outcomes from the current "
-                "requirements before decomposing implementation tasks.",
+                text=render_prompt(
+                    "implementation_plan/drafting_messages",
+                    "extract_the_required_observable_outcomes_from_the",
+                ),
             ),
             *evidence.review_messages,
         ),
@@ -103,8 +109,10 @@ async def draft_implementation_plan(
         messages=(
             AIMessage(
                 role="user",
-                text="Derive the complete implementation task breakdown from the "
-                "current requirements, data design and source-first outcome ledger.",
+                text=render_prompt(
+                    "implementation_plan/drafting_messages",
+                    "derive_the_complete_implementation_task_breakdown_from",
+                ),
             ),
             *evidence.review_messages,
         ),

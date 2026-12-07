@@ -12,7 +12,11 @@ from pathlib import Path
 from pydantic import Field
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.model_generation import generate_checked
@@ -83,8 +87,11 @@ async def revision_selection(
                 *evidence.review_messages,
                 AIMessage(
                     role="user",
-                    text="Select existing feature tasks requiring correction. "
-                    "Current tested source:\n" + prompt_project(previous.project),
+                    text=render_prompt(
+                        "build/task_revision_messages",
+                        "select_existing_feature_tasks_requiring_correction_current",
+                        previous_project=prompt_project(previous.project),
+                    ),
                 ),
             ),
         ),

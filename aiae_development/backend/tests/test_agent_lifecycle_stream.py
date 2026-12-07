@@ -1,13 +1,16 @@
 """Single governed agent-stream API tests."""
 
+from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 
 from core.v1.services.agents.runtime.schemas import ClarificationBatchOutput
+from core.v1.services.build.handover_sources import source_documents
 from core.v1.services.conversation.message_service import MessageService
 from model.api.v1.conversation import MessageCreateRequest
-from model.database.v1 import Artifact, Conversation, Message
+from model.database.v1 import Approval, Artifact, Conversation, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import (
@@ -19,9 +22,134 @@ from utils.v1.enum import (
     LifecycleStage,
     MessageKind,
 )
+from utils.v1.errors import ProviderUnavailableError
 
 
 class AgentLifecycleRegressionTests(AgentLifecycleCase):
+    async def test_edit_answers_replaces_only_the_pending_context_review(self) -> None:
+        clarification = self.provider.results[0].output
+        first_question = clarification.questions[0]
+        clarification.questions.append(
+            first_question.model_copy(
+                update={
+                    "topic": "channel",
+                    "question": "Which notification channel is in scope?",
+                }
+            )
+        )
+        started = await self._stream({"action": "start_context"})
+        batch_id = UUID(
+            str(
+                self._event_data(started, "clarification_completed")[
+                    "question_batch_id"
+                ]
+            )
+        )
+        questions = (
+            await self.session.scalars(
+                select(Message)
+                .where(
+                    Message.question_batch_id == batch_id,
+                    Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+                )
+                .order_by(Message.sequence_no)
+            )
+        ).all()
+        self.assertEqual(len(questions), 2)
+        submit = {"action": "submit_answers", "question_batch_id": str(batch_id)}
+        answered = await self._stream(
+            {
+                **submit,
+                "answers": [
+                    {
+                        "question_id": str(questions[0].id),
+                        "custom_answer": "India only.",
+                    },
+                    {"question_id": str(questions[1].id), "custom_answer": "Use SMS."},
+                ],
+            }
+        )
+        first_package_id = self._event_data(answered, "context_package_completed")[
+            "context_package_artifact_id"
+        ]
+        edit = {
+            **submit,
+            "replaces_package_id": first_package_id,
+            "answers": [
+                {"question_id": str(questions[1].id), "custom_answer": "Use email."},
+            ],
+        }
+        wrong_target = await self._stream({**edit, "replaces_package_id": str(uuid4())})
+        self.assertEqual(wrong_target.status_code, 409)
+
+        with patch.object(
+            self.provider,
+            "generate",
+            side_effect=ProviderUnavailableError("provider_unavailable"),
+        ):
+            failed = await self._stream(edit)
+        self.assertNotIn("context_package_completed", failed.text)
+        self.assertEqual(parse_sse(failed.text)[-1][0], "workflow_failed")
+        stale = await self._stream(
+            {
+                "action": "decide_context_package",
+                "package_artifact_id": first_package_id,
+                "decision": "approve",
+            }
+        )
+        self.assertEqual(stale.status_code, 409)
+
+        revised = await self._stream({"action": "retry_current_step"})
+        replacement_id = self._event_data(revised, "context_package_completed")[
+            "context_package_artifact_id"
+        ]
+        self.assertNotEqual(replacement_id, first_package_id)
+        answer_bodies = (
+            await self.session.scalars(
+                select(Message.body)
+                .where(
+                    Message.question_batch_id == batch_id,
+                    Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+                )
+                .order_by(Message.sequence_no)
+            )
+        ).all()
+        self.assertEqual(list(answer_bodies), ["India only.", "Use SMS.", "Use email."])
+        package_prompt = "\n".join(
+            message.text for message in self.provider.requests[-1].messages
+        )
+        self.assertIn("India only.", package_prompt)
+        self.assertIn("Use email.", package_prompt)
+        self.assertNotIn("Use SMS.", package_prompt)
+        reviews = {
+            str(item.subject_id): item
+            for item in (
+                await self.session.scalars(
+                    select(Approval).where(Approval.system_id == self.system.id)
+                )
+            ).all()
+        }
+        self.assertEqual(len(reviews), 2)
+        self.assertEqual(
+            reviews[first_package_id].superseded_by_id, reviews[replacement_id].id
+        )
+        self.assertIsNone(reviews[replacement_id].superseded_by_id)
+        self.assertEqual(reviews[replacement_id].status, "pending")
+
+        self.provider = LifecycleProvider(
+            [requirements_result(UUID(str(replacement_id)))]
+        )
+        approved = await self._stream(
+            {
+                "action": "decide_context_package",
+                "package_artifact_id": replacement_id,
+                "decision": "approve",
+            }
+        )
+        self.assertIn("requirements_completed", approved.text)
+        late_edit = await self._stream({**edit, "replaces_package_id": replacement_id})
+        self.assertEqual(late_edit.status_code, 409)
+
     async def test_start_context_with_no_questions_prepares_review(self) -> None:
         self.provider.results[0] = _agent_result(
             ClarificationBatchOutput(questions=[]), "c"
@@ -32,9 +160,10 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
         self.assertEqual(response.status_code, 200)
         names = [event for event, _ in parse_sse(response.text)]
         self.assertIn("clarification_completed", names)
-        self.assertIn("understanding_completed", names)
+        self.assertIn("context_package_completed", names)
+        self.assertNotIn("understanding_completed", names)
         self.assertNotIn("waiting_for_answers", response.text)
-        self.assertIn("waiting_for_understanding_approval", response.text)
+        self.assertIn("waiting_for_approval", response.text)
 
     async def test_start_context_advances_intake_and_creates_conversation(
         self,
@@ -114,27 +243,18 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
             for name, data in parse_sse(answered.text)
             if name == "workflow_progress"
         ]
-        self.assertIn("understanding", progress_stages)
-        understanding_response = answered
-        understanding_id = self._event_data(answered, "understanding_completed")[
-            "understanding_artifact_id"
-        ]
-        self.assertIn("waiting_for_understanding_approval", answered.text)
-        answered = await self._stream(
-            {
-                "action": "decide_understanding",
-                "artifact_id": understanding_id,
-                "decision": "approve",
-            }
-        )
-        self.assertIn("context_package_completed", answered.text)
-        self.assertIn(
-            "Building a clear understanding of your request",
-            [
-                data["message"]
-                for name, data in parse_sse(understanding_response.text)
-                if name == "workflow_progress"
-            ],
+        self.assertIn("context_package", progress_stages)
+        self.assertNotIn("understanding", progress_stages)
+        self.assertIn("waiting_for_approval", answered.text)
+        self.assertNotIn("waiting_for_understanding_approval", answered.text)
+        self.assertIn("coverage_review", answered.text)
+        self.assertTrue(
+            any(
+                "Question: What is in scope?" in message.text
+                and "India lead nurturing." in message.text
+                for request in self.provider.requests
+                for message in request.messages
+            )
         )
         first_package_id = UUID(
             str(
@@ -155,6 +275,28 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.CONTEXT)
 
+        feedback = await MessageService.create(
+            self.session,
+            self.principal,
+            self.system.id,
+            self.conversation.id,
+            MessageCreateRequest(body="The approved channel for this version is SMS."),
+            uuid4(),
+        )
+        self.assertEqual(feedback.body, "The approved channel for this version is SMS.")
+        stale_input = await self._stream(
+            {
+                "action": "decide_context_package",
+                "package_artifact_id": str(first_package_id),
+                "decision": "approve",
+            }
+        )
+        self.assertEqual(stale_input.status_code, 409)
+        self.assertIn("evidence has changed", stale_input.text)
+        await self.session.refresh(self.system)
+        await self.session.refresh(self.conversation)
+        self.assertEqual(self.system.current_stage, LifecycleStage.CONTEXT)
+
         changes = await self._stream(
             {
                 "action": "decide_context_package",
@@ -165,27 +307,15 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
         )
         self.assertEqual(changes.status_code, 200)
         self.assertEqual(parse_sse(changes.text)[-1][0], "revision_discussion")
-        feedback = await MessageService.create(
-            self.session,
-            self.principal,
-            self.system.id,
-            self.conversation.id,
-            MessageCreateRequest(body="The approved channel for this version is SMS."),
-            uuid4(),
-        )
-        self.assertEqual(feedback.body, "The approved channel for this version is SMS.")
-
         revised = await self._stream({"action": "revise_context_package"})
         self.assertEqual(revised.status_code, 200)
-        revised_understanding_id = self._event_data(revised, "understanding_completed")[
-            "understanding_artifact_id"
-        ]
-        revised = await self._stream(
-            {
-                "action": "decide_understanding",
-                "artifact_id": revised_understanding_id,
-                "decision": "approve",
-            }
+        self.assertNotIn("understanding_completed", revised.text)
+        self.assertTrue(
+            any(
+                "The approved channel for this version is SMS." in message.text
+                for request in self.provider.requests
+                for message in request.messages
+            )
         )
         revised_package_id = UUID(
             str(
@@ -202,6 +332,16 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
             )
         )
         self.assertEqual(package_count, 2)
+        approvals = (
+            await self.session.scalars(
+                select(Approval).where(Approval.system_id == self.system.id)
+            )
+        ).all()
+        self.assertEqual(
+            {row.subject_id for row in approvals},
+            {first_package_id, revised_package_id},
+        )
+        self.assertEqual(len(approvals), 2)
 
         stale_approval = await self._stream(
             {
@@ -228,3 +368,17 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.REQUIREMENTS)
         self.assertEqual(len(self.provider.requests), 1)
+        files = await source_documents(
+            self.session,
+            self.principal,
+            self.system.id,
+            SimpleNamespace(
+                inputs=[
+                    SimpleNamespace(
+                        kind="context_package", artifact_id=revised_package_id
+                    )
+                ]
+            ),
+            self.storage,
+        )
+        self.assertEqual(files, [])

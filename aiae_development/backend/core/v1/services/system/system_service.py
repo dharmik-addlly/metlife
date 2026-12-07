@@ -230,8 +230,16 @@ class SystemService:
             return response
         except IntegrityError as error:
             await session.rollback()
+            constraint = getattr(error.orig.__cause__, "constraint_name", None)
+            if constraint in {
+                "uq_systems_workspace_live_key",
+                "uq_systems_workspace_key",
+            }:
+                raise ConflictError(
+                    "A project with this name already exists in the workspace."
+                ) from error
             raise ConflictError(
-                "A system with this key or owner assignment already exists."
+                "The project setup conflicts with existing records."
             ) from error
         except BaseException:
             await session.rollback()
@@ -289,7 +297,7 @@ class SystemService:
         system_id: UUID,
         correlation_id: UUID,
     ) -> None:
-        """Remove a project from the workspace while retaining governed records."""
+        """Release the project name and hide the project while keeping audit records."""
         row = await SystemService._visible_system_row(session, principal, system_id)
         if row is None:
             raise NotFoundError("Project not found.")

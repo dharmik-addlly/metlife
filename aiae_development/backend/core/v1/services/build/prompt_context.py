@@ -9,7 +9,11 @@ import re
 from dataclasses import replace
 from html.parser import HTMLParser
 
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIRequest
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
@@ -28,21 +32,11 @@ def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
             }
         }
     )
-    return (
-        "## Selected runtime contract\n"
-        + public_profile.model_dump_json(indent=2)
-        + "\nUse runtime_id="
-        + profile.id
-        + ". Native tests must write real JUnit XML to the configured paths. "
-        "Commands substitute ${PROJECT}, ${WORK}, ${VERIFICATION}, "
-        "${DEVELOPER_REPORT} and ${ACCEPTANCE_REPORT}. "
-        "Native test processes receive AIAE_PROJECT_DIR (candidate root), "
-        "AIAE_VERIFICATION_DIR (protected test root), AIAE_DEVELOPER_REPORT and "
-        "AIAE_ACCEPTANCE_REPORT. PROJECT is a command placeholder, not an "
-        "environment variable. Resolve candidate files with AIAE_PROJECT_DIR, "
-        "never verification __file__ parents or filesystem-root aliases. "
-        "The controller's Python is infrastructure; "
-        "it does not prescribe the application language."
+    return render_prompt(
+        "build/prompt_context_messages",
+        "runtime_instruction",
+        model_dump_json_indent=public_profile.model_dump_json(indent=2),
+        profile_id=profile.id,
     )
 
 

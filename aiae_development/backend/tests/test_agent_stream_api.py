@@ -49,7 +49,6 @@ class AgentStreamApiTests(AgentStreamApiCase):
                     "answers": [],
                 },
                 [
-                    {"understanding_agent": {"phase": "understanding_completed"}},
                     {
                         "context_package_agent": {
                             "context_package_artifact_id": str(package_id)
@@ -58,8 +57,7 @@ class AgentStreamApiTests(AgentStreamApiCase):
                     {"__interrupt__": ({"kind": "data_owner_decision"},)},
                 ],
                 [
-                    "understanding_started",
-                    "understanding_completed",
+                    "context_package_started",
                     "context_package_completed",
                     "waiting_for_approval",
                 ],
@@ -77,7 +75,6 @@ class AgentStreamApiTests(AgentStreamApiCase):
             (
                 {"action": "revise_context_package"},
                 [
-                    {"understanding_agent": {"phase": "understanding_completed"}},
                     {
                         "context_package_agent": {
                             "context_package_artifact_id": str(uuid4())
@@ -87,7 +84,6 @@ class AgentStreamApiTests(AgentStreamApiCase):
                 ],
                 [
                     "revision_started",
-                    "understanding_completed",
                     "context_package_completed",
                     "revision_completed",
                     "waiting_for_approval",

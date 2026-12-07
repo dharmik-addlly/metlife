@@ -13,6 +13,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import axiosClient from "../../app/api/axiosClient";
+import { createUuid } from "../../util/createUuid";
 import { getErrorMessage } from "../../features/auth/authUtils";
 import {
   useCreateAgentRunMutation,
@@ -267,7 +268,7 @@ export default function ConversationPanel({
     try {
       const result = await submit({
         systemId,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: createUuid(),
         command: {
           action: "chat",
           message,
@@ -331,7 +332,7 @@ export default function ConversationPanel({
       <div ref={threadRef} onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
         followTail.current = scrollHeight - scrollTop - clientHeight < 48;
-      }} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5">
+      }} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-5">
         {!request && !messages?.length && !queuedText && !reply && !loadingThread && !threadError && !busy && !decisions.length && (
           <p className="py-12 text-center text-[13px] text-ink-3">No messages yet</p>
         )}
@@ -373,7 +374,7 @@ export default function ConversationPanel({
               )}
               {(message.artifact_ids ?? []).map((id) => {
                 const file = files.find((item) => item.id === id);
-                return file ? <button key={id} type="button" className="link mt-2 block text-left" onClick={() => onOpenFile(file)}>{file.name}</button> : null;
+                return file ? <button key={id} type="button" className="link mt-2 block max-w-full text-left [overflow-wrap:anywhere]" onClick={() => onOpenFile(file)}>{file.name}</button> : null;
               })}
             </Message>
           ))}
@@ -588,7 +589,7 @@ function LinkedChangeRequest({ systemId, request, workflowState, onView, onClear
     const message = draft.trim();
     if (!message || disabled) return;
     const comment = prefix + message;
-    if (key.current?.comment !== comment || failed) key.current = { comment, id: crypto.randomUUID() };
+    if (key.current?.comment !== comment || failed) key.current = { comment, id: createUuid() };
     setError("");
     try {
       if (command) {
@@ -731,11 +732,11 @@ function ConversationLinkCard({ title, label, revision, href, onView, children }
 
 function Message({ own, latestReply, children }) {
   return (
-    <div data-latest-reply={latestReply || undefined} className={`mb-5 flex items-start gap-2.5 last:mb-0 ${own ? "justify-end" : ""}`}>
+    <div data-latest-reply={latestReply || undefined} className={`mb-5 flex w-full min-w-0 items-start gap-2.5 last:mb-0 ${own ? "justify-end" : ""}`}>
       {!own && <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-blue-100 bg-blue-50 text-blue-700">
         <ChatBubbleLeftRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
       </span>}
-      <div className={`min-w-0 text-[14px] leading-6 text-ink ${own ? "max-w-[86%] rounded-2xl rounded-tr-md border border-blue-100 bg-blue-50 px-3.5 py-2.5" : "flex-1 pt-0.5"}`}>
+      <div className={`min-w-0 text-[14px] leading-6 text-ink [overflow-wrap:anywhere] ${own ? "max-w-[86%] rounded-2xl rounded-tr-md border border-blue-100 bg-blue-50 px-3.5 py-2.5" : "flex-1 pt-0.5"}`}>
         {!own && <p className="mb-1 text-[12px] leading-5 font-semibold text-ink">AIAE</p>}
         {children}
       </div>

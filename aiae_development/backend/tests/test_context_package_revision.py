@@ -24,6 +24,7 @@ from core.v1.services.context.package_revision import (
 )
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
+from utils.v1.errors import ProviderUnavailableError
 
 
 def statement(text):
@@ -121,7 +122,6 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 None,
                 None,
-                None,
                 (),
                 progress.append,
             )
@@ -163,7 +163,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         for edit in [
             StatementEdit(heading="Rules", old_text="stale", statement=None),
             StatementEdit(
-                heading="Invented", old_text=None, statement=statement("New")
+                heading="Unknown", old_text="stale", statement=statement("New")
             ),
             StatementEdit(
                 heading="Rules",
@@ -173,6 +173,26 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         ]:
             with self.subTest(edit=edit), self.assertRaises(ValueError):
                 apply_revision(self.package, PackageRevision(edits=[edit]))
+
+    def test_missing_evidence_can_be_added_under_a_new_topic(self):
+        topic = "Reminders and notifications"
+        result = apply_revision(
+            self.package,
+            PackageRevision(
+                edits=[
+                    StatementEdit(
+                        heading=topic,
+                        old_text=None,
+                        statement=statement(
+                            "Users can choose when to receive a reminder"
+                        ),
+                    )
+                ]
+            ),
+        )
+
+        self.assertEqual(result.sections[0], self.package.sections[0])
+        self.assertEqual([item.heading for item in result.sections], ["Rules", topic])
 
     async def test_rejected_edit_is_retried_and_assembled_package_is_validated(self):
         bad = PackageRevision(
@@ -187,6 +207,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
         provider = AsyncMock()
         provider.generate.side_effect = [
+            ProviderUnavailableError("provider_invalid_response"),
             _agent_result(bad, "bad"),
             _agent_result(good, "good"),
         ]
@@ -201,6 +222,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(validated), 1)
         self.assertIs(validated[0].output, result.output)
         self.assertEqual(len(result.output.sections[0].statements), 3)
-        followup = provider.generate.call_args_list[1].args[0]
+        self.assertEqual(provider.generate.await_count, 3)
+        followup = provider.generate.call_args_list[2].args[0]
         self.assertIs(followup.response_schema, PackageRevision)
         self.assertIn("uniquely match", followup.messages[-1].text)
