@@ -34,17 +34,17 @@ export function IntakeStatus({ source }) {
 }
 
 /** The Intake Record: what is usable, and what is held back and why. */
-export function IntakeRecord({ sources }) {
+export function IntakeRecord({ sources, attachments = false }) {
   const { total, usable, byStatus } = intakeRecord(sources);
   const reasons = intakeReasons(sources);
   const held = total - usable;
 
   const counts = [
     ["Accepted", byStatus.accepted, "bg-success-600"],
-    ["Needs permission", byStatus["needs-permission"], "bg-warning-500"],
+    ...(!attachments ? [["Needs permission", byStatus["needs-permission"], "bg-warning-500"]] : []),
     ["Rejected", byStatus.rejected, "bg-danger-600"],
     ["Unreadable", byStatus.unreadable, "bg-danger-600"],
-    ["Returned", byStatus.returned, "bg-n-400"],
+    ...(!attachments ? [["Returned", byStatus.returned, "bg-n-400"]] : []),
   ];
 
   return (
@@ -57,12 +57,12 @@ export function IntakeRecord({ sources }) {
         </p>
       </div>
 
-      <dl className="grid grid-cols-2 gap-px bg-line @sm:grid-cols-5">
+      <dl className={`grid gap-px bg-line ${attachments ? "grid-cols-1 @sm:grid-cols-3" : "grid-cols-2 @sm:grid-cols-5"}`}>
         {counts.map(([label, count, dot], index) => (
           <div
             key={label}
             className={`bg-surface px-3.5 py-3 ${
-              index === counts.length - 1 ? "col-span-2 @sm:col-span-1" : ""
+              !attachments && index === counts.length - 1 ? "col-span-2 @sm:col-span-1" : ""
             }`}
           >
             <dt className="flex items-center gap-1.5 text-[10px] leading-4 font-semibold uppercase tracking-[0.07em] text-ink-3">
@@ -81,7 +81,7 @@ export function IntakeRecord({ sources }) {
 
       <div className="border-t border-line px-4 py-2.5">
         <p className="text-[12px] leading-4 text-ink-3">
-          No approval happens at intake. AIAE reads accepted sources only
+          {attachments ? "Only accepted documents will be added to the project" : "No approval happens at intake. AIAE reads accepted sources only"}
           {held > 0
             ? ` — ${held} ${held === 1 ? "source is" : "sources are"} held back.`
             : "."}

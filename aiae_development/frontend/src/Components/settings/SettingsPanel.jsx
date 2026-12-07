@@ -90,10 +90,10 @@ export function FormField({ id, label, hint, children }) {
 }
 
 /** Column headers plus a horizontally scrollable body, as the settings tables share. */
-export function SettingsTable({ head, minWidth = 760, children }) {
+export function SettingsTable({ head, minWidth = 760, ariaLabel, children }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left" style={{ minWidth }}>
+      <table aria-label={ariaLabel} className="w-full border-collapse text-left" style={{ minWidth }}>
         <thead>
           <tr className="border-b border-line bg-n-25">
             {head.map((h) => (

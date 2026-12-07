@@ -277,6 +277,25 @@ def capture_visual(url: str, prototype: str) -> None:
 def main() -> None:
     """Execute only the requested environment or check phase as a non-root user."""
     phase = sys.argv[1]
+    if phase == "pytest":
+        from urllib.request import ProxyHandler, Request, build_opener
+
+        import pytest
+
+        class IsolatedApplication:
+            @pytest.fixture(autouse=True)
+            def isolated_application(self):
+                # Baseline cases are independent, including repeated example data.
+                if control := os.environ.get("AIAE_ACCEPTANCE_CONTROL_URL"):
+                    request = Request(control + "/reset", data=b"", method="POST")
+                    with build_opener(ProxyHandler({})).open(
+                        request, timeout=20
+                    ) as response:
+                        result = json.load(response)
+                    if not result.get("ready"):
+                        raise RuntimeError("Acceptance application reset failed.")
+
+        sys.exit(pytest.main(sys.argv[2:], plugins=[IsolatedApplication()]))
     if phase == "idle":
         sleep(3600)
         return
@@ -510,7 +529,7 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
             for arg in args
         ]
         with subprocess.Popen(
-            [sys.executable, "-I", "-m", "pytest", *argv],
+            [sys.executable, "-I", "/profile_harness.py", "pytest", *argv],
             cwd="/verification",
             env=environment,
             stdout=subprocess.PIPE,

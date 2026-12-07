@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   ArrowRightIcon,
@@ -43,6 +43,7 @@ import {
 import { flowProgress, mappingProgress, modelProgress } from "./dataProgress";
 import { fieldOrigin } from "./modelOrigin";
 import PageHeader from "../../Layout/PageHeader";
+import LifecycleActions from "../Lifecycle/LifecycleActions";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -541,6 +542,9 @@ function savedEntityPositions(entities, relationships, compact) {
 }
 
 export function SavedEntityDiagram({ value }) {
+  const [tab, setTab] = useState("diagram");
+  const tabsId = useId();
+  const tabs = [{ id: "diagram", label: "ER diagram" }, { id: "notes", label: "Model notes" }];
   const [selected, setSelected] = useState(null);
   const [lit, setLit] = useState(null);
   const [compact, setCompact] = useState(() => matchMedia("(max-width: 639px)").matches);
@@ -551,9 +555,9 @@ export function SavedEntityDiagram({ value }) {
     return () => media.removeEventListener("change", update);
   }, []);
   const pickField = (entity, field) => setSelected({ entity, field });
+  const selectTab = (id) => { setSelected(null); setLit(null); setTab(id); };
   const { entities, relationships } = value;
   const positions = savedEntityPositions(entities, relationships, compact);
-  const height = compact ? Math.max(400, entities.reduce((total, entity) => total + 88 + entity.fields.length * 30, 30)) : undefined;
   const byId = new Map(entities.map((entity) => [entity.entity_id, entity]));
   const entity = byId.get(selected?.entity);
   const field = entity?.fields.find(({ name }) => name === selected?.field);
@@ -599,24 +603,44 @@ export function SavedEntityDiagram({ value }) {
       },
     }];
   });
-  if (!entities.length) return <p className="card p-5 text-sm text-ink-2">{value.design_rationale}</p>;
   return (
-    <section aria-label="Entity relationship diagram" className="space-y-3">
-      <ERDCanvas key={compact ? "stacked" : "columns"} nodes={nodes} edges={edges} nodeTypes={nodeTypes} onLit={setLit}
-        minimumZoom={0.72} legend interactive={false} compact={compact} height={height}
-        className="card relative h-[min(620px,68dvh)] min-h-[400px] overflow-hidden" />
-      {(value.design_rationale || value.data_controls?.length > 0 || value.unresolved_questions?.length > 0) && (
-        <details className="card p-4">
-          <summary className="cursor-pointer text-sm font-semibold">Model notes</summary>
-          <p className="mt-3 text-sm leading-6 text-ink-2">{value.design_rationale}</p>
-          {[["Data controls", value.data_controls], ["Open questions", value.unresolved_questions]].map(([label, items]) =>
-            items?.length > 0 && <div key={label} className="mt-3">
-              <h3 className="text-sm font-semibold">{label}</h3>
-              <ul className="ml-5 mt-1 list-disc space-y-1 text-sm text-ink-2">{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
-            </div>
-          )}
-        </details>
-      )}
+    <section aria-label="Entity relationship diagram" className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
+        <div className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Entity model views"
+          onKeyDown={(event) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            const index = tabs.findIndex((item) => item.id === tab);
+            const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+            event.preventDefault();
+            selectTab(tabs[next].id);
+            event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
+          }}>
+          {tabs.map((item) => <button key={item.id} id={`${tabsId}-tab-${item.id}`} type="button" role="tab"
+            aria-selected={tab === item.id} aria-controls={`${tabsId}-panel-${item.id}`} tabIndex={tab === item.id ? 0 : -1}
+            onClick={() => selectTab(item.id)}
+            className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors sm:py-2.5 ${tab === item.id ? "border-primary font-semibold text-ink" : "border-transparent font-medium text-ink-2 hover:text-ink"}`}>
+            {item.label}
+          </button>)}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2"><LifecycleActions /></div>
+      </div>
+      {tabs.filter((item) => item.id !== tab).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
+      <div id={`${tabsId}-panel-${tab}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${tab}`} tabIndex={-1}
+        className={tab === "diagram" ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]"}>
+        {tab === "diagram" ? entities.length ? <ERDCanvas key={compact ? "stacked" : "columns"} nodes={nodes} edges={edges} nodeTypes={nodeTypes} onLit={setLit}
+          minimumZoom={0.72} legend interactive={false} compact={compact}
+          className="card relative min-h-[220px] flex-1 overflow-hidden" /> : <p className="card p-5 text-sm leading-7 text-ink-2">{value.design_rationale || "—"}</p> : (
+          <div className="mx-auto w-full min-w-0 max-w-[900px] space-y-4 pb-1">
+            <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Design rationale</h3><p className="whitespace-pre-wrap text-[14px] leading-7 text-ink-2">{value.design_rationale || "—"}</p></section>
+            <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Data controls</h3>
+              {value.data_controls?.length ? <ul className="m-0 list-disc space-y-3 pl-5 text-[14px] leading-7 text-ink-2">{value.data_controls.map((item, index) => <li key={index} className="whitespace-pre-wrap">{item}</li>)}</ul> : <p className="text-[14px] text-ink-3">—</p>}
+            </section>
+            <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Open questions</h3>
+              {value.unresolved_questions?.length ? <ol className="m-0 list-none space-y-4 p-0">{value.unresolved_questions.map((item, index) => <li key={index} className="flex items-start gap-3"><span className="shrink-0 rounded-ctl bg-blue-25 px-2 py-1 text-[12px] font-semibold text-blue-800">Q{index + 1}</span><p className="min-w-0 whitespace-pre-wrap text-[14px] leading-7 text-ink-2">{item}</p></li>)}</ol> : <p className="text-[14px] text-ink-3">—</p>}
+            </section>
+          </div>
+        )}
+      </div>
       {field && <Drawer title={field.name} description={entity.name} onClose={() => setSelected(null)}>
         <p className="text-sm leading-6">{field.rationale}</p>
         <dl className="mt-4 grid grid-cols-2 gap-4 text-sm">

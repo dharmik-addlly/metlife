@@ -10,7 +10,8 @@ import {
   ExclamationTriangleIcon,
 } from "@heroicons/react/24/outline";
 import PageHeader from "../../Layout/PageHeader";
-import { LoaderStatus } from "../../../util/Loader";
+import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
+import useRunProgress from "../../../features/context/useRunProgress";
 import { createUuid } from "../../../util/createUuid";
 import { describeRun } from "../Lifecycle/stages";
 import { isUsable } from "../../../util/intake";
@@ -432,6 +433,7 @@ function ClarificationQuestionsContent({
     }
   };
 
+  const progressSteps = useRunProgress(systemId, activeContextRun?.id || runId || undefined);
   const previewId = searchParams.get("source");
   const previewFile = previewId && files.find((file) => file.artifactId === previewId);
   const sourceLink = (file) => {
@@ -446,15 +448,6 @@ function ClarificationQuestionsContent({
     return next;
   }, { replace: true });
 
-  if (loading) {
-    return (
-      <div className="card mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col gap-4">
-        <PageHeader localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
-        <LoaderStatus title="Loading clarification questions" />
-      </div>
-    );
-  }
-
   const busy = Boolean(runId || activeContextRun) || starting || submitting;
   const reviewing = !editing && (Boolean(batch?.answered) || Boolean(contextDraftId) || Boolean(batch && !canStart));
   const showBatch = batch && !reviewing;
@@ -467,19 +460,9 @@ function ClarificationQuestionsContent({
     reviewing ? savedDrafts[q.id] : answerFromDraft(q, drafts[q.id])
   )).length;
   const missing = attempted && unanswered.length > 0;
+  const preparingContext = !batch && !reviewing && canStart && !workflowFailed && !filesError &&
+    !error && !contextFailure && (filesLoading || hasFiles);
 
-
-  if (busy) {
-    return (
-      <div className="card mx-auto flex h-full w-full max-w-[1500px] flex-col">
-        <PageHeader localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
-        <LoaderStatus
-          title={submitting ? "Preparing your Context review" : "Preparing your clarification questions"}
-          subtitle={activeContextRun ? describeRun(activeContextRun) : progress || "Analyzing the project inputs."}
-        />
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col gap-4">
@@ -516,7 +499,12 @@ function ClarificationQuestionsContent({
           </button>}
         </section>
       )}
-      <section className="card flex min-h-0 flex-1 flex-col overflow-hidden">
+      <ContentLoadingBoundary page active={loading || busy || preparingContext}
+        className="card flex min-h-0 flex-1 flex-col overflow-hidden"
+        loader={<ContentLoader processing={busy}
+          title={busy ? submitting ? "Preparing your Context review" : "Preparing your clarification questions" : "Loading clarification questions…"}
+          message={busy ? progressSteps.at(-1)?.message || (activeContextRun ? describeRun(activeContextRun) : progress || "Analyzing the project inputs.") : undefined}
+          steps={progressSteps} />}>
         <PageHeader localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
 
         {noQuestions ? (
@@ -541,6 +529,7 @@ function ClarificationQuestionsContent({
         )}
 
         <div data-lifecycle-scroll className="min-h-0 flex-1 overflow-y-auto">
+        {loading && !batch && !canStart && <div className="p-5"><ContentLoadingSkeleton /></div>}
         {!batch && !reviewing && canStart && (
           workflowFailed ? <div className="px-5 py-6 sm:px-6">
             <p role="alert" className="hint">Could not load project progress.</p>
@@ -551,13 +540,13 @@ function ClarificationQuestionsContent({
               {contextFailure && !error && <p role="alert" className="hint">{contextFailure}</p>}
               <button type="button" className="btn btn--secondary" onClick={() => startContext()}>Retry analysis</button>
             </div>
-            : filesLoading || hasFiles ? <div className="p-5"><LoaderStatus title="Preparing Context" /></div>
+            : filesLoading || hasFiles ? <div className="p-5"><ContentLoadingSkeleton /></div>
             : <div className="px-5 py-6 sm:px-6">
               <p className="hint">Context analysis starts automatically when you add an input document.</p>
               <button type="button" className="btn btn--secondary mt-3" onClick={onFiles}>Open files</button>
             </div>
         )}
-        {!batch && !reviewing && !canStart && (
+        {!batch && !reviewing && !canStart && !loading && (
           <p className="px-5 py-6 text-sm text-ink-2">Saved clarification questions could not be located.</p>
         )}
         {noQuestions && (
@@ -657,7 +646,7 @@ function ClarificationQuestionsContent({
             {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
           </button>
         </footer>}
-      </section>
+      </ContentLoadingBoundary>
 
       {previewFile && (
         <FilePreview key={previewId} file={previewFile} onClose={closePreview} />

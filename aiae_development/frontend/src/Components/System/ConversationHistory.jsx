@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ChatBubbleOvalLeftEllipsisIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { PlusIcon } from "@heroicons/react/24/outline";
+import ChatLogo from "../../util/ChatLogo";
 import Drawer from "../../util/Drawer";
 import Dropdown from "../../util/Dropdown";
 import { useGetConversationsQuery, useGetProjectChangeRequestsQuery } from "../../features/context/contextApi";
@@ -41,7 +42,7 @@ export default function ConversationHistory({ system, stages, onClose, onStartNe
       {loading && <p role="status" className="hint">Loading conversation history…</p>}
       {!loading && !error && records.length === 0 && (
         <div className="flex flex-col items-center gap-3 py-10 text-center">
-          <ChatBubbleOvalLeftEllipsisIcon className="h-7 w-7 text-n-500" aria-hidden="true" />
+          <ChatLogo className="h-12 w-12" />
           <p className="text-sm font-semibold">{stage ? "No history for this stage yet" : "No conversations or change requests yet"}</p>
         </div>
       )}

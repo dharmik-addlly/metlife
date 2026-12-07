@@ -1,40 +1,35 @@
 import { useEffect, useState } from "react";
 import Dropdown from "../../../util/Dropdown";
 import { ArrowUpRightIcon, CheckCircleIcon, ClockIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import ReviewTableFrame from "./ReviewTableFrame";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
 import StatusIndicator from "../../../util/StatusIndicator";
 import Drawer from "../../../util/Drawer";
+import InfoButton from "../../../util/InfoButton";
+import { LoaderStatus } from "../../../util/Loader";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 import { getErrorMessage } from "../../../features/auth/authUtils";
+import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
 
-function Table({ label, columns, rows }) {
+function Table({ label, columns, rows, noun = "rows" }) {
   return (
-    <BoundedTable resetKey={label}>
-      <table aria-label={label} className="w-full min-w-[760px] border-collapse text-left text-[13px]">
-        <thead className="border-b border-line bg-n-25">
-          <tr>{columns.map((title) => <th key={title} scope="col" className="eyebrow px-5 py-2.5 whitespace-nowrap">{title}</th>)}</tr>
-        </thead>
-        <tbody>
+    <BoundedTable resetKey={label} noun={noun}>
+      <SettingsTable ariaLabel={label} head={columns}>
           {rows.map((row, index) => (
-            <tr key={index} className="border-b border-line align-top last:border-0">
+            <tr key={index} className="border-b border-line align-top last:border-0 hover:bg-blue-25">
               {row.map((value, column) => (
-                <td key={column} className="px-5 py-3">{typeof value === "boolean" ? (value ? "Yes" : "No") : value ?? "—"}</td>
+                <td key={column} className={`px-5 py-3 text-[13px] leading-5 text-ink-2 ${/^(id|.*_id|email|.*_at)$/i.test(columns[column]) ? "whitespace-nowrap" : ""}`}>{typeof value === "boolean" ? (value ? "Yes" : "No") : value ?? "—"}</td>
               ))}
             </tr>
           ))}
-        </tbody>
-      </table>
+      </SettingsTable>
     </BoundedTable>
   );
 }
 
-export function SourceSelection({ files, loading, initialIds, editable, busy, onFiles, onStart }) {
-  const [selection, setSelection] = useState(null);
+export function SourceSelection({ files, loading, initialIds, selectedIds, onSelectionChange, editable, busy, onFiles }) {
   const ready = files.filter((file) => file.guardrail === "passed");
-  const chosen = selection ?? initialIds ?? ready.map((file) => file.id);
-  const selected = ready.filter((file) => chosen.includes(file.id));
+  const chosen = selectedIds ?? initialIds ?? ready.map((file) => file.id);
   const shown = editable ? files : initialIds ? files.filter((file) => initialIds.includes(file.id)) : files;
   return (
     <section className="card overflow-hidden" aria-label="Source files">
@@ -42,15 +37,15 @@ export function SourceSelection({ files, loading, initialIds, editable, busy, on
         <h3 className="text-sm font-semibold">Source files</h3>
         <div className="flex min-w-0 flex-wrap items-center gap-2"><button type="button" className="btn btn--secondary" onClick={onFiles}>Open files</button><LifecycleActions /></div>
       </header>
-      {loading ? <p className="hint px-5 py-4" role="status">Loading source files…</p>
+      {loading ? <div className="p-5"><LoaderStatus title="Loading source files…" /></div>
         : shown.length === 0 ? <p className="hint px-5 py-4">Add a source file to start field mapping.</p>
           : <ul className="divide-y divide-line">
             {shown.map((file) => (
               <li key={file.id}>
                 <label className="flex items-center gap-3 px-5 py-3">
-                  {editable && <input type="checkbox" checked={chosen.includes(file.id)}
+                  {editable && <input type="checkbox" className="check shrink-0" checked={chosen.includes(file.id)}
                     disabled={busy || file.guardrail !== "passed"}
-                    onChange={(event) => setSelection(event.target.checked
+                    onChange={(event) => onSelectionChange(event.target.checked
                       ? [...chosen, file.id] : chosen.filter((id) => id !== file.id))} />}
                   <span className="min-w-0">
                     <span className="block break-words text-sm font-medium">{file.name}</span>
@@ -60,11 +55,6 @@ export function SourceSelection({ files, loading, initialIds, editable, busy, on
               </li>
             ))}
           </ul>}
-      {editable && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
-        <p className="hint" aria-live="polite">{selected.length} selected</p>
-        <button type="button" className="btn btn--primary" disabled={loading || busy || selected.length === 0}
-          onClick={() => onStart(selected.map((file) => file.id))}>{busy ? "Starting…" : "Start field mapping"}</button>
-      </footer>}
     </section>
   );
 }
@@ -75,28 +65,24 @@ export function DatasetReview({ value }) {
   if (!table) return null;
   const recordCount = value.tables.reduce((total, item) => total + item.rows.length, 0);
   return (
-    <section className="card">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-5">
-        <div>
-          <h3 className="font-semibold">{value.title}</h3>
-          <p className="hint mt-1">{value.tables.length} tables · {recordCount} records · {titleizeKey(value.origin)}</p>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-[13px]">
-          Table
-          <Dropdown field ariaLabel="Table" selected={table.entity_id}
-            label={`${table.entity_id} · ${table.rows.length} rows`}
-            items={value.tables.map((item) => ({ id: item.entity_id, label: `${item.entity_id} · ${item.rows.length} rows`,
+    <SettingsPanel title={value.title}
+      description={`${recordCount} ${recordCount === 1 ? "record" : "records"} · ${titleizeKey(value.origin)}`}
+      className="[&>div:first-child>div:last-child]:max-w-full"
+      footer={table.record_count_rationale}
+      actions={<div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Dropdown field ariaLabel="Dataset entity" selected={table.entity_id}
+            label={`${table.entity_id} · ${table.rows.length} ${table.rows.length === 1 ? "record" : "records"}`}
+            items={value.tables.map((item) => ({ id: item.entity_id, label: `${item.entity_id} · ${item.rows.length} ${item.rows.length === 1 ? "record" : "records"}`,
               onSelect: () => setTableId(item.entity_id) }))} />
-        </label><LifecycleActions /></div>
-      </div>
-      <Table label={table.entity_id} columns={table.columns} rows={table.rows} />
-      {table.record_count_rationale && <p className="hint border-t border-line p-4">{table.record_count_rationale}</p>}
-    </section>
+        <LifecycleActions /></div>}>
+      <Table label={table.entity_id} columns={table.columns} rows={table.rows} noun="records" />
+    </SettingsPanel>
   );
 }
 
 export function TaskReview({ tasks, summary, openDecisions = [], build = false, linkedTaskId, onRequestChanges, initialTaskId, onEdit, editDisabled }) {
   const [selectedId, setSelectedId] = useState(initialTaskId);
+  const [showDecisions, setShowDecisions] = useState(false);
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -107,7 +93,10 @@ export function TaskReview({ tasks, summary, openDecisions = [], build = false, 
     (draft.title.trim() !== selected?.title || draft.description.trim() !== selected?.description);
   useEffect(() => {
     if (!initialTaskId) return;
-    const timer = setTimeout(() => setSelectedId(initialTaskId), 0);
+    const timer = setTimeout(() => {
+      setShowDecisions(false);
+      setSelectedId(initialTaskId);
+    }, 0);
     return () => clearTimeout(timer);
   }, [initialTaskId]);
   const needsReview = tasks.filter((task) =>
@@ -116,6 +105,10 @@ export function TaskReview({ tasks, summary, openDecisions = [], build = false, 
   const close = () => {
     setDraft(null);
     setSelectedId(null);
+  };
+  const openTask = (taskId) => {
+    setShowDecisions(false);
+    setSelectedId(taskId);
   };
   const save = async (event) => {
     event.preventDefault();
@@ -134,28 +127,24 @@ export function TaskReview({ tasks, summary, openDecisions = [], build = false, 
       setSaving(false);
     }
   };
+  const reviewStatus = needsReview.length > 0 && <StatusIndicator status="blocked"
+    label={`${needsReview.length} ${needsReview.length === 1 ? "task needs" : "tasks need"} review`} />;
+  const decisionsAction = openDecisions.length > 0 && <button type="button" className="btn btn--secondary"
+    aria-haspopup="dialog" aria-expanded={showDecisions} onClick={() => {
+      close();
+      setShowDecisions(true);
+    }}>
+    Open decisions <span className="tag tabular-nums">{openDecisions.length}</span>
+  </button>;
   return (
     <section>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><p className="hint">{tasks.length} {build ? "build" : "implementation"} tasks</p><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>
+      {build && <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap items-center gap-3"><p className="hint">{tasks.length} build tasks</p>{reviewStatus}</div><div className="flex min-w-0 flex-wrap items-center gap-2">{decisionsAction}<LifecycleActions /></div></div>}
       {notice && !selected && <p className="banner mt-3" data-tone="success" role="status">{notice}</p>}
-      {summary && <p className="hint mt-2">{summary}</p>}
-      {(openDecisions.length > 0 || needsReview.length > 0) && (
-        <section className="banner mt-4" data-tone={needsReview.length > 0 ? "warning" : "info"} aria-labelledby="implementation-decisions">
-          <h3 id="implementation-decisions" className="text-sm font-semibold">
-            {needsReview.length > 0 ? "Tasks with blockers" : "Open decisions"}
-          </h3>
-          {needsReview.length > 0 && <p className="mt-1 text-[13px] text-ink-2">
-            {needsReview.length} {needsReview.length === 1 ? "task needs" : "tasks need"} review.
-          </p>}
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-[13px] leading-5 text-ink-2">
-            {openDecisions.map((decision, index) => <li key={index}>{decision}</li>)}
-          </ul>
-        </section>
-      )}
+      {build && summary && <p className="hint mt-2">{summary}</p>}
       {build ? <div className="mt-4 grid gap-4 xl:grid-cols-2">
         {tasks.map((task) => (
           <button type="button" className="card p-5 text-left hover:border-primary" key={task.task_id}
-            onClick={() => setSelectedId(task.task_id)}>
+            onClick={() => openTask(task.task_id)}>
             <div className="flex items-center justify-between gap-2">
               <span className="tag font-mono" data-tone="info">{task.task_id}</span>
               {task.readiness && <StatusIndicator className="ml-auto" status={task.readiness} label={titleizeKey(task.readiness)}
@@ -171,27 +160,38 @@ export function TaskReview({ tasks, summary, openDecisions = [], build = false, 
             </div>
           </button>
         ))}
-      </div> : <div className="mt-4">
-        <ReviewTableFrame columns={["Task", "Readiness", "Requirements", "Dependencies", "Actions"]}>
+      </div> : <SettingsPanel title="Implementation plan" className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full [&>div:first-child>div:last-child]:flex-wrap"
+        description={<span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="inline-flex items-center gap-1.5">{tasks.length} implementation {tasks.length === 1 ? "task" : "tasks"}{summary && <InfoButton title="Implementation plan summary" what={summary} openOnHover />}</span>{reviewStatus}</span>}
+        actions={<>{decisionsAction}<LifecycleActions /></>}>
+        <BoundedTable noun="tasks"><SettingsTable head={["Task", "Readiness", "Requirements", "Dependencies", "Actions"]}>
           {tasks.map((task) => (
-            <tr key={task.task_id} className="border-b border-line last:border-0">
-              <th scope="row" className="text-left">
-                <span className="tag font-mono">{task.task_id}</span>
-                <p className="mt-1 text-[13px] font-semibold text-ink">{task.title}</p>
+            <tr key={task.task_id} className="border-b border-line last:border-0 hover:bg-blue-25">
+              <th scope="row" className="px-5 py-3 text-left">
+                <p className="text-[14px] leading-5 font-semibold text-ink">{task.title}</p>
+                <span className="mt-1 block font-mono text-[12px] leading-4 font-normal text-ink-3">{task.task_id}</span>
               </th>
-              <td>{task.readiness ? <StatusIndicator status={task.readiness} label={titleizeKey(task.readiness)}
+              <td className="px-5 py-3 text-[13px] text-ink-2">{task.readiness ? <StatusIndicator status={task.readiness} label={titleizeKey(task.readiness)}
                 tone={task.readiness === "ready" ? "success" : task.readiness === "blocked" ? "warning" : "info"} /> : "—"}</td>
-              <td>{task.requirement_ids.length ? <div className="flex flex-wrap gap-1">
+              <td className="px-5 py-3 text-[13px] text-ink-2">{task.requirement_ids.length ? <div className="flex flex-wrap gap-1">
                 {task.requirement_ids.map((id) => <span className="tag" key={id}>{id}</span>)}
               </div> : "—"}</td>
-              <td>{task.depends_on?.length ? task.depends_on.join(", ") : "—"}</td>
-              <td><button type="button" className="btn btn--secondary btn--sm whitespace-nowrap"
-                onClick={() => setSelectedId(task.task_id)}>View details<span className="sr-only"> for {task.task_id}</span></button></td>
+              <td className="px-5 py-3 text-[13px] text-ink-2">{task.depends_on?.length ? <div className="flex flex-wrap gap-1">{task.depends_on.map((id) => <span key={id} className="tag font-mono">{id}</span>)}</div> : "—"}</td>
+              <td className="px-5 py-3 text-right"><button type="button" className="btn btn--secondary btn--sm whitespace-nowrap" aria-label={`View details for ${task.task_id}`}
+                onClick={() => openTask(task.task_id)}>View details</button></td>
             </tr>
           ))}
-        </ReviewTableFrame>
-      </div>}
-      {selected && <Drawer title="Task details" description={selected.task_id} onClose={close}
+        </SettingsTable></BoundedTable>
+      </SettingsPanel>}
+      {showDecisions && openDecisions.length > 0 && <Drawer title="Open decisions"
+        description={`${openDecisions.length} ${openDecisions.length === 1 ? "decision" : "decisions"}`} onClose={() => setShowDecisions(false)}>
+        <ol className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+          {openDecisions.map((decision, index) => <li key={index} className="flex items-start gap-3 px-4 py-4">
+            <span aria-hidden="true" className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-ctl border border-line bg-n-25 px-1 text-xs font-medium tabular-nums text-ink-3">{index + 1}</span>
+            <p className="min-w-0 whitespace-pre-wrap break-words text-[13px] leading-6 text-ink-2">{decision}</p>
+          </li>)}
+        </ol>
+      </Drawer>}
+      {selected && !showDecisions && <Drawer title="Task details" description={selected.task_id} onClose={close}
         besidePanel={linkedTaskId === selected.task_id}
         footer={editing ? <>
           <button type="button" className="btn btn--secondary" disabled={saving} onClick={() => setDraft(null)}>Cancel</button>
@@ -252,6 +252,7 @@ export function FinalTestReview({ value }) {
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
+  const selectedResult = selected?.automated_result ?? selected?.status;
   const query = search.trim().toLowerCase();
   const cases = value.cases.filter((item) =>
     (!status || item.automated_result === status) &&
@@ -263,46 +264,84 @@ export function FinalTestReview({ value }) {
   ];
   return (
     <section className="space-y-4">
-      <div className="banner" data-tone={value.passed ? "success" : "danger"}>
-        <h3 className="text-base font-semibold">{value.passed ? "Application tests passed" : "Application tests need attention"}</h3>
-        <p className="hint mt-1">{value.passed_cases} of {value.cases.length} checks passed.</p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3" aria-label="Test result totals">
-        {totals.map(([count, label, Icon, tone]) => <div key={label} className="card flex items-center gap-3 p-4">
-          <Icon className={`h-5 w-5 shrink-0 ${tone}`} aria-hidden="true" />
-          <strong className="text-xl tabular-nums">{count}</strong><span className="hint">{label}</span>
-        </div>)}
-      </div>
-      <div className="card overflow-hidden">
-        <header className="flex flex-wrap items-end justify-between gap-3 p-5">
-          <h3 className="text-base font-semibold">Test results</h3>
-          <div className="flex min-w-0 flex-wrap items-end gap-3">
-            <label className="text-xs font-medium">Search
-              <input type="search" className="field mt-1 block" placeholder="Test or requirement" value={search} onChange={(event) => setSearch(event.target.value)} />
-            </label>
-            <label className="text-xs font-medium">Status
-              <div className="mt-1"><Dropdown field ariaLabel="Status" selected={status}
-                label={status ? titleizeKey(status) : "All results"}
-                items={[["", "All results"], ["passed", "Passed"], ["failed", "Failed"], ["not_run", "Not run"], ["skipped", "Skipped"]]
-                  .map(([id, label]) => ({ id, label, onSelect: () => setStatus(id) }))} /></div>
-            </label>
-            <LifecycleActions />
+      <section className="overflow-hidden rounded-card border border-line bg-surface" aria-label="Testing summary">
+        <header className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
+          <div>
+            <h3 className="text-[15px] font-semibold leading-5 text-ink">{value.passed ? "Application tests passed" : "Application tests need attention"}</h3>
+            <p className="mt-1 text-[13px] leading-5 text-ink-3">{value.passed_cases} of {value.cases.length} checks passed.</p>
           </div>
+          <StatusIndicator status={value.passed ? "passed" : "needs-attention"}
+            label={value.passed ? "Passed" : "Needs attention"} />
         </header>
-        {cases.length ? <Table label="Application testing results" columns={["Test case", "Requirements", "Result", "Details"]}
-          rows={cases.map((item) => [
-            item.test_id,
-            item.requirement_ids?.join(", "),
-            <StatusIndicator status={item.automated_result ?? item.status} label={titleizeKey(item.automated_result ?? item.status ?? "")}
-              tone={item.automated_result === "passed" ? "success" : item.automated_result === "failed" ? "danger" : undefined} />,
-            <button type="button" className="link" onClick={() => setSelected(item)}>View<span className="sr-only"> {item.test_id}</span></button>,
-          ])} /> : <p className="hint border-t border-line p-5" role="status">No results match these filters.</p>}
-      </div>
+        <dl className="grid divide-y divide-line border-t border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0" aria-label="Test result totals">
+          {totals.map(([count, label, Icon, tone]) => <div key={label} className="flex items-center gap-3 px-5 py-4">
+            <Icon className={`h-4 w-4 shrink-0 ${tone}`} aria-hidden="true" />
+            <dt className="order-last text-[13px] leading-5 text-ink-2">{label}</dt>
+            <dd className="text-xl font-semibold leading-6 tabular-nums text-ink">{count}</dd>
+          </div>)}
+        </dl>
+      </section>
+      <SettingsPanel title="Test results"
+        className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full [&>div:first-child>div:last-child]:flex-wrap"
+        actions={<>
+          <label className="text-xs font-medium text-ink-2">Search
+            <input type="search" className="field mt-1 block w-full sm:w-60" placeholder="Test or requirement" value={search} onChange={(event) => setSearch(event.target.value)} />
+          </label>
+          <div>
+            <span className="mb-1 block text-xs font-medium text-ink-2">Status</span>
+            <Dropdown field ariaLabel="Status" selected={status}
+              label={status ? titleizeKey(status) : "All results"}
+              items={[["", "All results"], ["passed", "Passed"], ["failed", "Failed"], ["not_run", "Not run"], ["skipped", "Skipped"]]
+                .map(([id, label]) => ({ id, label, onSelect: () => setStatus(id) }))} />
+          </div>
+          <div className="self-end"><LifecycleActions /></div>
+        </>}>
+        {cases.length ? <BoundedTable resetKey={`${status}:${query}`} noun="results">
+          <SettingsTable ariaLabel="Application testing results" head={["Test case", "Requirements", "Result", "Actions"]}>
+            {cases.map((item) => <tr key={item.test_id} className="border-b border-line last:border-0 hover:bg-blue-25">
+              <th scope="row" className="px-5 py-3 text-left font-mono text-[13px] font-medium leading-5 text-ink">{item.test_id}</th>
+              <td className="px-5 py-3 text-[13px] leading-5 text-ink-2">{item.requirement_ids?.join(", ") || "—"}</td>
+              <td className="px-5 py-3">
+                <StatusIndicator status={item.automated_result ?? item.status} label={titleizeKey(item.automated_result ?? item.status ?? "")}
+                  tone={item.automated_result === "passed" ? "success" : item.automated_result === "failed" ? "danger" : undefined} />
+              </td>
+              <td className="px-5 py-3 text-right"><button type="button" className="btn btn--secondary btn--sm whitespace-nowrap"
+                aria-label={`View details for ${item.test_id}`} onClick={() => setSelected(item)}>View details</button></td>
+            </tr>)}
+          </SettingsTable>
+        </BoundedTable> : <p className="hint p-5" role="status">No results match these filters.</p>}
+      </SettingsPanel>
       {selected && <Drawer title={`${selected.test_id} · Test details`} onClose={() => setSelected(null)}>
-        <p className="text-sm font-medium">{titleizeKey(selected.automated_result)}</p>
-        <p className="hint mt-2 break-words">{selected.test_name}</p>
-        {(selected.diagnostics ?? []).map((detail, index) => <pre key={index}
-          className="mt-3 whitespace-pre-wrap break-words rounded-ctl bg-n-25 p-4 text-xs">{detail.message}</pre>)}
+        <section className="overflow-hidden rounded-card border border-line bg-surface" aria-label="Test result">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+            <h3 className="text-sm font-semibold text-ink">Result</h3>
+            <StatusIndicator status={selectedResult} label={titleizeKey(selectedResult ?? "Unknown")}
+              tone={selectedResult === "failed" ? "danger" : selectedResult === "passed" ? "success" : "neutral"} />
+          </div>
+          <dl className="space-y-4 px-4 py-4">
+            <div>
+              <dt className="eyebrow">Test name</dt>
+              <dd className="mt-1.5 break-words font-mono text-xs leading-5 text-ink-2">{selected.test_name || "—"}</dd>
+            </div>
+            <div>
+              <dt className="eyebrow">Requirements</dt>
+              <dd className="mt-1.5 flex flex-wrap gap-1.5 text-[13px] text-ink-2">
+                {selected.requirement_ids?.length ? selected.requirement_ids.map((id) => <span key={id} className="tag font-mono">{id}</span>) : "—"}
+              </dd>
+            </div>
+          </dl>
+        </section>
+        <section className={`mt-5 overflow-hidden rounded-card border ${selectedResult === "failed" ? "border-danger-200" : "border-line"}`}
+          aria-label={selectedResult === "failed" ? "Failure diagnostics" : "Diagnostics"}>
+          <h3 className={`flex items-center gap-2 border-b px-4 py-3 text-sm font-semibold ${selectedResult === "failed" ? "border-danger-200 text-danger-700" : "border-line text-ink"}`}>
+            {selectedResult === "failed" && <XCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+            {selectedResult === "failed" ? "Failure diagnostics" : "Diagnostics"}
+          </h3>
+          {selected.diagnostics?.length ? <div className="divide-y divide-line">
+            {selected.diagnostics.map((detail, index) => <pre key={index}
+              className="overflow-auto whitespace-pre-wrap break-words bg-n-25 px-4 py-4 font-mono text-xs leading-6 text-ink-2"><code>{detail.message}</code></pre>)}
+          </div> : <p className="px-4 py-4 text-[13px] leading-5 text-ink-3">No diagnostics were recorded.</p>}
+        </section>
       </Drawer>}
     </section>
   );

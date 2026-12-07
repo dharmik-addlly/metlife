@@ -12,6 +12,7 @@ import RequireAuth from "./features/auth/RequireAuth";
 import { useLazyGetMeQuery } from "./features/auth/authApi";
 import { clearAuth, setAuthLoading, setUser } from "./features/auth/authSlice";
 import { unwrapApi } from "./features/auth/authUtils";
+import { isSignedOut } from "./features/auth/sessionHint";
 const Approvals = lazy(() => import("./Components/Approvals"));
 const Monitoring = lazy(() => import("./Components/Monitoring"));
 const BoardsHub = lazy(() => import("./Components/AzureBoards/BoardsHub"));
@@ -34,6 +35,10 @@ function App() {
   syncSystemDataFromPath(pathname);
 
   useEffect(() => {
+    if (isSignedOut()) {
+      dispatch(clearAuth());
+      return;
+    }
     let active = true;
     dispatch(setAuthLoading());
     getMe()

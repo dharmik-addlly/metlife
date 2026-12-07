@@ -142,6 +142,34 @@ class GitHubClientTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
+    async def test_request_errors_identify_safe_retry_causes(self):
+        for exception, message in (
+            (httpx.ReadTimeout("secret-token"), "timed out"),
+            (httpx.ConnectError("secret-token"), "Could not connect"),
+        ):
+
+            def fail(request, error=exception):
+                raise error
+
+            async with httpx.AsyncClient(transport=httpx.MockTransport(fail)) as http:
+                with self.assertRaises(GitHubUnavailableError) as caught:
+                    await GitHubClient(self.settings, http).request(
+                        "GET", "/user", "secret-token"
+                    )
+                self.assertIn(message, str(caught.exception))
+                self.assertNotIn("secret", str(caught.exception))
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(422, text="secret-provider-body")
+            )
+        ) as http:
+            with self.assertRaises(GitHubUnavailableError) as caught:
+                await GitHubClient(self.settings, http).request(
+                    "POST", "/repos/example/project/pulls", "secret-token"
+                )
+            self.assertIn("HTTP 422", str(caught.exception))
+            self.assertNotIn("secret", str(caught.exception))
+
     async def test_pagination_is_complete_and_bounded(self):
         pages = []
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import {
   ArrowPathIcon, BoltIcon, CircleStackIcon, CloudIcon, CodeBracketIcon, ComputerDesktopIcon,
   CpuChipIcon, EnvelopeIcon, QueueListIcon, ServerStackIcon, ShieldCheckIcon, UserGroupIcon,
@@ -9,6 +9,8 @@ import { titleizeKey } from "../../../features/systems/systemMappers";
 import Drawer from "../../../util/Drawer";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
+import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
+import MappingDetails from "./MappingDetails";
 
 function BypassEdge({ id, sourceX, sourceY, targetX, targetY, data, markerEnd, style }) {
   const path = data.vertical
@@ -76,7 +78,7 @@ function useCompactDiagram() {
   return compact;
 }
 
-function Diagram({ items, links, label, onSelect, vertical = false, architecture = false }) {
+function Diagram({ items, links, label, onSelect, vertical = false, architecture = false, fill = false }) {
   if (!items.length) return <p className="card p-5 text-sm text-ink-2">No connections are defined for this view.</p>;
   const ids = new Set(items.map((item) => item.id));
   const content = ({ icon: Icon, kind, label, detail, tone }) => (
@@ -96,7 +98,7 @@ function Diagram({ items, links, label, onSelect, vertical = false, architecture
     position: item.position ?? { x: (index % 3) * 310, y: Math.floor(index / 3) * 170 },
     sourcePosition: item.position && !vertical ? Position.Right : Position.Bottom,
     targetPosition: item.position && !vertical ? Position.Left : Position.Top,
-    style: { width: onSelect ? 208 : 230, borderColor: "var(--border)", background: "var(--surface)", ...(onSelect && { padding: 0 }) },
+    style: { width: onSelect ? 208 : 230, borderColor: "var(--border)", background: "var(--bg-surface)", ...(onSelect && { padding: 0 }) },
     data: {
       label: onSelect ? (
         <button type="button" className="nodrag nopan pointer-events-auto block min-h-16 w-full rounded-md px-3 py-2 text-left text-[15px] leading-5 hover:bg-ai-25"
@@ -110,7 +112,7 @@ function Diagram({ items, links, label, onSelect, vertical = false, architecture
     markerEnd: { type: MarkerType.ArrowClosed, ...(onSelect && { color: "var(--ai-600)" }) },
   }));
   return (
-    <div className={`card overflow-hidden ${architecture ? "h-[min(610px,62dvh)] min-h-[400px]" : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]"}`} aria-label={label}>
+    <div className={`card overflow-hidden ${fill ? "min-h-[180px] flex-1" : architecture ? "h-[min(610px,62dvh)] min-h-[400px]" : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]"}`} aria-label={label}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -153,34 +155,60 @@ function architectureNode({ node_id, label, technology }) {
   return { id: node_id, label, icon, kind, tone };
 }
 
+function ArchitectureNotesList({ items = [], questions = false }) {
+  if (!items.length) return <p className="text-[14px] text-ink-3">—</p>;
+  return questions ? <ol className="m-0 list-none space-y-4 p-0">{items.map((item, index) => <li key={index} className="flex items-start gap-3"><span className="shrink-0 rounded-ctl bg-blue-25 px-2 py-1 text-[12px] font-semibold text-blue-800">Q{index + 1}</span><p className="min-w-0 whitespace-pre-wrap text-[14px] leading-7 text-ink-2">{item}</p></li>)}</ol> : <ul className="m-0 list-disc space-y-3 pl-5 text-[14px] leading-7 text-ink-2">{items.map((item, index) => <li key={index} className="whitespace-pre-wrap">{item}</li>)}</ul>;
+}
+
 export function ArchitectureDiagram({ value }) {
   const [kind, select] = useState("infrastructure");
   const [drawer, setDrawer] = useState(null);
+  const tabsId = useId();
   const vertical = useCompactDiagram();
   const view = value.views.find((item) => item.kind === kind) ?? value.views[0];
-  if (!view) return null;
-  const nodes = new Map(view.nodes.map((node) => [node.node_id, node]));
+  const activeKind = kind === "notes" || !view ? "notes" : view.kind;
+  const architectureName = (item) => item.kind === "ai" ? "AI architecture" : "Infrastructure architecture";
+  const tabs = [...value.views.map((item) => ({ id: item.kind, label: architectureName(item) })), { id: "notes", label: "Design notes" }];
+  const selectTab = (id) => { select(id); setDrawer(null); };
+  const nodes = new Map((view?.nodes ?? []).map((node) => [node.node_id, node]));
   const selected = nodes.get(drawer?.id);
-  const diagram = layoutGraph(view.nodes.map(architectureNode), view.edges, vertical, 112);
-  const notes = [["Controls", view.controls], ["Assumptions", view.assumptions], ["Design decisions", value.decisions],
-    ["Open questions", value.unresolved_inputs]].filter(([, rows]) => rows?.length);
+  const diagram = layoutGraph((view?.nodes ?? []).map(architectureNode), view?.edges ?? [], vertical, 112);
   const connections = selected ? view.edges.filter((edge) => edge.source === selected.node_id || edge.target === selected.node_id) : [];
   const requirements = selected ? value.coverage.filter((entry) => entry.node_ids.includes(selected.node_id)) : [];
 
-  return <section className="space-y-3" aria-label="Solution architecture">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap gap-1 rounded-ctl bg-n-100 p-1" role="group" aria-label="Architecture view">
-        {value.views.map((item) => <button key={item.kind} type="button" aria-pressed={item.kind === view.kind}
-          className={`btn btn--sm ${item.kind === view.kind ? "btn--secondary bg-surface" : ""}`}
-          onClick={() => { select(item.kind); setDrawer(null); }}>
-          {item.kind === "ai" ? "AI architecture" : "Infrastructure architecture"}
+  return <section className="flex min-h-0 flex-1 flex-col gap-3" aria-label="Solution architecture">
+    <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
+      <div className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Architecture views"
+        onKeyDown={(event) => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          const index = tabs.findIndex((item) => item.id === activeKind);
+          const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+          event.preventDefault();
+          selectTab(tabs[next].id);
+          event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
+        }}>
+        {tabs.map((item) => <button key={item.id} id={`${tabsId}-tab-${item.id}`} type="button" role="tab"
+          aria-selected={activeKind === item.id} aria-controls={`${tabsId}-panel-${item.id}`} tabIndex={activeKind === item.id ? 0 : -1}
+          onClick={() => selectTab(item.id)}
+          className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors sm:py-2.5 ${activeKind === item.id ? "border-primary font-semibold text-ink" : "border-transparent font-medium text-ink-2 hover:text-ink"}`}>
+          {item.label}
         </button>)}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">{notes.length > 0 && <button type="button" className="btn btn--secondary btn--sm"
-        onClick={() => setDrawer({ kind: "notes" })}>Design notes</button>}<LifecycleActions /></div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2"><LifecycleActions /></div>
     </div>
-    <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
-      onSelect={(id) => setDrawer({ kind: "node", id })} vertical={vertical} architecture />
+    {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
+    <div id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
+      className={activeKind === "notes" ? "min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]" : "flex min-h-0 flex-1 flex-col"}>
+      {activeKind === "notes" ? <div className="mx-auto w-full min-w-0 max-w-[900px] space-y-4 pb-1">
+        {value.views.map((item) => <section key={item.kind} className="card px-5 py-5 sm:px-6">
+          <h3 className="mb-4 text-[17px] font-semibold text-ink">{architectureName(item)}</h3>
+          <div className="space-y-5">{[["Controls", item.controls], ["Assumptions", item.assumptions]].map(([label, items]) => <div key={label}><h4 className="mb-2 text-[13px] font-semibold text-ink">{label}</h4><ArchitectureNotesList items={items} /></div>)}</div>
+        </section>)}
+        <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Design decisions</h3><ArchitectureNotesList items={value.decisions} /></section>
+        <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Open questions</h3><ArchitectureNotesList items={value.unresolved_inputs} questions /></section>
+      </div> : <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
+        onSelect={(id) => setDrawer({ kind: "node", id })} vertical={vertical} architecture fill />}
+    </div>
     {selected && <Drawer title={selected.label} description={selected.technology} onClose={() => setDrawer(null)}>
       <p className="text-sm leading-6 text-ink-2">{selected.responsibility}</p>
       {selected.status && <span className="tag mt-3">{titleizeKey(selected.status)}</span>}
@@ -214,14 +242,6 @@ export function ArchitectureDiagram({ value }) {
           </li>)}
         </ul>
       </section>}
-    </Drawer>}
-    {drawer?.kind === "notes" && <Drawer title="Design notes" onClose={() => setDrawer(null)}>
-      {notes.map(([label, rows]) => <section key={label} className="mb-5">
-        <h3 className="text-sm font-semibold">{label}</h3>
-        <ul className="ml-5 mt-2 list-disc space-y-1 text-sm leading-6 text-ink-2">
-          {rows.map((row, index) => <li key={index}>{row}</li>)}
-        </ul>
-      </section>)}
     </Drawer>}
   </section>;
 }
@@ -282,8 +302,8 @@ export function DataFlowReview({ value }) {
     else setSelectedId(id);
   };
 
-  return <section className="space-y-3" aria-label="Application data flow">
-    <Diagram key={`${pathIndex}-${vertical}`} label="Data flow diagram" items={items} links={links} onSelect={select} vertical={vertical} />
+  return <section className="flex min-h-0 flex-1 flex-col gap-3" aria-label="Application data flow">
+    <Diagram key={`${pathIndex}-${vertical}`} label="Data flow diagram" items={items} links={links} onSelect={select} vertical={vertical} fill />
 
     {selected && <Drawer title={stepLabel(selected.name)} description={selected.step_id} onClose={() => setSelectedId(null)}>
       <p className="text-sm leading-6 text-ink-2">{selected.description}</p>
@@ -313,8 +333,10 @@ export function DataFlowReview({ value }) {
   </section>;
 }
 
-export function MappingReview({ value, sources = [] }) {
-  const [table, setTable] = useState(false);
+export const MappingReview = memo(function MappingReview({ value, sources = [] }) {
+  const [tab, setTab] = useState("diagram");
+  const tabsId = useId();
+  const tabs = [{ id: "diagram", label: "Diagram" }, { id: "excel", label: "Excel view" }, { id: "details", label: "Mapping details" }];
   const mappings = value.mappings;
   const targets = value.target_entities;
   const sourceById = new Map(sources.map((source) => [source.source_id, source]));
@@ -325,35 +347,38 @@ export function MappingReview({ value, sources = [] }) {
   const targetFields = new Map(mappings.map((row) => [targetKey(row), row]));
   const unmappedCount = value.unmapped_fields?.length ?? 0;
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="hint">{mappings.length} mappings · {unmappedCount} unmapped fields</p>
-      <div className="flex min-w-0 flex-wrap items-center gap-2"><div className="flex gap-1 rounded-ctl bg-n-100 p-1" role="group" aria-label="Field mapping view">
-        {["Diagram", "Excel view"].map((name, index) => (
-          <button key={name} type="button" aria-pressed={table === Boolean(index)}
-            className={`btn btn--sm ${table === Boolean(index) ? "btn--secondary bg-surface" : ""}`}
-            onClick={() => setTable(Boolean(index))}>{name}</button>
-        ))}
-      </div><LifecycleActions /></div>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
+    <div className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Field mapping views"
+      onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        const index = tabs.findIndex((item) => item.id === tab);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+        event.preventDefault();
+        setTab(tabs[next].id);
+        event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
+      }}>
+      {tabs.map((item) => <button key={item.id} id={`${tabsId}-tab-${item.id}`} type="button" role="tab"
+        aria-selected={tab === item.id} aria-controls={`${tabsId}-panel-${item.id}`} tabIndex={tab === item.id ? 0 : -1}
+        onClick={() => setTab(item.id)}
+        className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors sm:py-2.5 ${tab === item.id ? "border-primary font-semibold text-ink" : "border-transparent font-medium text-ink-2 hover:text-ink"}`}>
+        {item.label}
+      </button>)}
     </div>
-    {table ? (
-      <div className="card"><BoundedTable>
-        <table className="w-full text-left text-[13px]">
-          <thead className="border-b border-line bg-n-25 text-ink-2">
-            <tr>{["Source field", "Transformation", "Target field", "Status"].map((column) =>
-              <th key={column} scope="col" className="px-5 py-3">{column}</th>)}</tr>
-          </thead>
-          <tbody>
-            {mappings.map((row) => (
-              <tr key={row.mapping_id} className="border-b border-line last:border-0">
-                <td className="px-5 py-3"><p className="font-semibold">{row.source_field}</p><p className="hint">{sourceById.get(row.source_id)?.name ?? row.source_id}</p></td>
-                <td className="px-5 py-3">{row.transformation}</td>
-                <td className="px-5 py-3"><p className="font-semibold">{row.target_field}</p><p className="hint">{targetById.get(row.target_entity_id)?.name ?? row.target_entity_id}</p></td>
-                <td className="px-5 py-3"><span className="tag">{titleizeKey(row.status)}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table></BoundedTable>
-      </div>
+    <div className="flex min-w-0 flex-wrap items-center gap-3 pb-2"><p className="hint">{mappings.length} mappings · {unmappedCount} unmapped fields</p><LifecycleActions /></div>
+    </div>
+    {tabs.filter((item) => item.id !== tab).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
+    <div id={`${tabsId}-panel-${tab}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${tab}`} tabIndex={-1} className="min-w-0">
+    {tab === "details" ? <MappingDetails value={value} /> : tab === "excel" ? (
+      <SettingsPanel title="Field mappings">
+        <BoundedTable noun="mappings"><SettingsTable head={["Source field", "Transformation", "Target field", "Status"]}>
+          {mappings.map((row) => <tr key={row.mapping_id} className="border-b border-line last:border-0 hover:bg-blue-25">
+            <th scope="row" className="px-5 py-3 text-[13px] text-left font-normal"><p className="font-semibold text-ink">{row.source_field}</p><p className="mt-1 text-[12px] text-ink-3">{sourceById.get(row.source_id)?.name ?? row.source_id}</p></th>
+            <td className="px-5 py-3 text-[13px] leading-5 text-ink-2">{row.transformation}</td>
+            <td className="px-5 py-3 text-[13px]"><p className="font-semibold text-ink">{row.target_field}</p><p className="mt-1 text-[12px] text-ink-3">{targetById.get(row.target_entity_id)?.name ?? row.target_entity_id}</p></td>
+            <td className="px-5 py-3 text-[13px]"><span className="tag">{titleizeKey(row.status)}</span></td>
+          </tr>)}
+        </SettingsTable></BoundedTable>
+      </SettingsPanel>
     ) : (
       <Diagram label="Field mapping diagram"
         items={[
@@ -370,5 +395,6 @@ export function MappingReview({ value, sources = [] }) {
           source: sourceKey(row), target: targetKey(row), label: row.mapping_id,
         }))} />
     )}
+    </div>
   </>;
-}
+});

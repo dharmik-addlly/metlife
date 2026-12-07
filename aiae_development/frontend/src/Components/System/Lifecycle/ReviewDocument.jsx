@@ -3,7 +3,6 @@ import { BookOpenIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/rea
 import { Link, useNavigate } from "react-router-dom";
 import RequirementEditor from "./RequirementEditor";
 import TestCaseEditor from "./TestCaseEditor";
-import ReviewTableFrame from "./ReviewTableFrame";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
 import { requirementPriorities } from "./requirementPriorities";
@@ -279,22 +278,20 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
     const badge = requirementPriorities[priority];
     const count = (row.body.match(/^### REQ-\d+-SC-\d+/gm) ?? []).length;
     return (
-      <tr key={row.id} className={`border-b border-line last:border-0 ${cases ? "" : "hover:bg-blue-25"}`}>
-        <th scope="row" className={cases ? "text-left" : "px-5 py-3 text-left"}>
-          {cases ? <><span className="tag font-mono">{row.id}</span><p className="mt-1 text-[13px] font-semibold text-ink">{row.name}</p></> : <>
-            <p className="text-[14px] leading-5 font-semibold text-ink">{row.name}</p>
-            <span className="mt-1 block font-mono text-[12px] leading-4 font-normal text-ink-3">{row.id}</span>
-          </>}
+      <tr key={row.id} className="border-b border-line last:border-0 hover:bg-blue-25">
+        <th scope="row" className="px-5 py-3 text-left">
+          <p className="text-[14px] leading-5 font-semibold text-ink">{row.name}</p>
+          <span className="mt-1 block font-mono text-[12px] leading-4 font-normal text-ink-3">{row.id}</span>
           {showChanges && draftChange(row.id) && <span className="tag mt-1" data-tone="info">Changed</span>}
         </th>
-        <td className={cases ? undefined : "px-5 py-3 text-[13px] text-ink-2"}>{type ? titleizeKey(type) : "—"}</td>
+        <td className="px-5 py-3 text-[13px] text-ink-2">{type ? titleizeKey(type) : "—"}</td>
         {!cases && <td className="px-5 py-3 text-[13px] text-ink-2">{priority ? <span className="tag" data-tone={badge?.tone}>{badge?.label ?? titleizeKey(priority)}</span> : "—"}</td>}
-        <td className={cases ? undefined : "px-5 py-3 text-[13px] text-ink-2"}>{cases ? parseField(row.body, "Requirements") ?? "—" : `${count} ${count === 1 ? "check" : "checks"}`}</td>
-        <td className={cases ? undefined : "px-5 py-3 text-[13px] text-ink-2"}><div className={cases ? "flex flex-wrap gap-2" : "flex items-center justify-end gap-1 whitespace-nowrap"}>
-          <button type="button" className="btn btn--secondary btn--sm" aria-label={cases ? undefined : `View details for ${row.id}`} onClick={() => select(row)}>View details{cases && <span className="sr-only"> for {row.id}</span>}</button>
-          {editable(row) && <button type="button" className={cases ? "btn btn--sm" : "icon-btn"} aria-label={cases ? undefined : `Edit ${row.id}`} onClick={() => select(row, true)}
+        <td className="px-5 py-3 text-[13px] text-ink-2">{cases ? parseField(row.body, "Requirements") ?? "—" : `${count} ${count === 1 ? "check" : "checks"}`}</td>
+        <td className="px-5 py-3 text-[13px] text-ink-2"><div className="flex items-center justify-end gap-1 whitespace-nowrap">
+          <button type="button" className="btn btn--secondary btn--sm" aria-label={`View details for ${row.id}`} onClick={() => select(row)}>View details</button>
+          {editable(row) && <button type="button" className="icon-btn" aria-label={`Edit ${row.id}`} onClick={() => select(row, true)}
             disabled={caseActionsDisabled} title={caseActionHint}>
-            <PencilSquareIcon className="h-4 w-4" aria-hidden="true" /> {cases && <>Edit<span className="sr-only"> {row.id}</span></>}
+            <PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
           </button>}
         </div></td>
       </tr>
@@ -302,10 +299,9 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
   });
   return (
     <>
-      {cases ? <>
-        <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-[13px] font-medium text-ink-2">{rows.length} test cases</p><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>
-        <ReviewTableFrame columns={["Test case", "Type", "Requirements", "Actions"]}>{tableRows}</ReviewTableFrame>
-      </> : <SettingsPanel title="Requirements" description={`${rows.length} requirements`} className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full" actions={<div className="flex flex-wrap gap-2">
+      {cases ? <SettingsPanel title="Test cases" description={`${rows.length} test cases`} className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full" actions={<LifecycleActions />}>
+        <BoundedTable noun="test cases"><SettingsTable head={["Test case", "Type", "Requirements", "Actions"]}>{tableRows}</SettingsTable></BoundedTable>
+      </SettingsPanel> : <SettingsPanel title="Requirements" description={`${rows.length} requirements`} className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full" actions={<div className="flex flex-wrap gap-2">
         {noteSections.map((section) => <button key={section.heading} type="button" className="btn btn--secondary" aria-haspopup="dialog"
           aria-expanded={support?.heading === section.heading} onClick={() => setSelection({ support: section.heading })}>{section.heading}</button>)}
         {sourceSection && <Dropdown label="Evidence source" className="btn--secondary" align="end" width={300} items={sourceItems}

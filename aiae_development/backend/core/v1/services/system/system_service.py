@@ -20,6 +20,7 @@ from model.api.v1.system import (
     SystemCreateRequest,
     SystemDetailResponse,
     SystemMemberResponse,
+    SystemOwnerInput,
     SystemSummaryResponse,
     SystemUpdateRequest,
 )
@@ -60,6 +61,12 @@ _SYSTEM_ROLES = {
     RoleKey.REVIEWER,
     RoleKey.OPERATIONS_OWNER,
 }
+_REVIEW_ROLES = (
+    RoleKey.DATA_OWNER,
+    RoleKey.TECHNICAL_OWNER,
+    RoleKey.QA_LEAD,
+    RoleKey.REVIEWER,
+)
 _STATUS_TRANSITIONS = {
     SystemStatus.ACTIVE: {
         SystemStatus.ACTIVE,
@@ -126,15 +133,16 @@ class SystemService:
         if not principal.is_workspace_admin:
             raise AuthorizationError("Workspace administrator access is required.")
         SystemService._validate_owner_roles(request)
+        owner_inputs = SystemService._owner_inputs(request)
         try:
             users = await SystemService._load_active_workspace_users(
                 session,
                 principal.workspace_id,
-                {principal.user_id, *(owner.user_id for owner in request.owners)},
+                {principal.user_id, *(owner.user_id for owner in owner_inputs)},
             )
             expected_user_ids = {
                 principal.user_id,
-                *(owner.user_id for owner in request.owners),
+                *(owner.user_id for owner in owner_inputs),
             }
             if set(users) != expected_user_ids:
                 raise BadRequestError(
@@ -162,12 +170,9 @@ class SystemService:
             )
             system.working_version_id = version.id
 
-            owner_inputs = list(request.owners)
             creator_key = (principal.user_id, RoleKey.TECHNICAL_OWNER)
             supplied_keys = {(owner.user_id, owner.role_key) for owner in owner_inputs}
             if creator_key not in supplied_keys:
-                from model.api.v1.system import SystemOwnerInput
-
                 owner_inputs.append(
                     SystemOwnerInput(
                         user_id=principal.user_id,
@@ -552,6 +557,29 @@ class SystemService:
             raise AuthorizationError(
                 "A primary business or technical owner is required."
             )
+
+    @staticmethod
+    def _owner_inputs(request: SystemCreateRequest) -> list[SystemOwnerInput]:
+        """Expand the single-approver shortcut into the existing review roles."""
+        owners = list(request.owners)
+        if request.single_approver_id is None:
+            return owners
+        if any(
+            owner.role_key in _REVIEW_ROLES
+            and owner.user_id != request.single_approver_id
+            for owner in owners
+        ):
+            raise BadRequestError(
+                "Choose either one approver for all or individual role assignments."
+            )
+        return [owner for owner in owners if owner.role_key not in _REVIEW_ROLES] + [
+            SystemOwnerInput(
+                user_id=request.single_approver_id,
+                role_key=role,
+                is_primary=True,
+            )
+            for role in _REVIEW_ROLES
+        ]
 
     @staticmethod
     def _validate_owner_roles(request: SystemCreateRequest) -> None:

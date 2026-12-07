@@ -1,4 +1,5 @@
 import axios from "axios";
+import { isSignedOut, rememberSignedOut } from "../../features/auth/sessionHint";
 
 function apiBaseURL() {
   const configured = import.meta.env.VITE_API_BASE_URL || "/api/v1";
@@ -38,10 +39,22 @@ axiosClient.interceptors.request.use((config) => {
   return config;
 });
 
-axiosClient.interceptors.response.use((response) => response, async (error) => {
+axiosClient.interceptors.response.use((response) => {
+  const action = response.config.url?.split(/[?#]/)[0].match(sessionRoute)?.[1];
+  if (response.config.aiaeAuthEpoch === authEpoch) {
+    if (action === "logout") rememberSignedOut(true);
+    if (action === "login" || action === "refresh") rememberSignedOut(false);
+  }
+  return response;
+}, async (error) => {
   const config = error.config;
+  const action = config?.url?.split(/[?#]/)[0].match(sessionRoute)?.[1];
+  if (error.response?.status === 401 && action === "refresh" && config.aiaeAuthEpoch === authEpoch) {
+    rememberSignedOut(true);
+  }
   if (
     error.response?.status !== 401 || !config || config.aiaeRetried ||
+    isSignedOut() ||
     config.withCredentials === false || config.headers?.has?.("Authorization") ||
     sessionRoute.test(config.url?.split(/[?#]/)[0] ?? "")
   ) throw error;

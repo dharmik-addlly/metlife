@@ -70,7 +70,7 @@ function BuildTaskDetail({ systemId, task, onClose }) {
     </div>
     <h3 className="mt-5 text-sm font-semibold">Check logs</h3>
     {!task.artifact_id && <p className="hint mt-2">Logs appear after the task saves its first check result.</p>}
-    {evidence.isFetching && !evidence.currentData && <p className="hint mt-2" role="status">Loading check logs…</p>}
+    {evidence.isFetching && !evidence.currentData && <div className="mt-3"><LoaderStatus title="Loading check logs…" /></div>}
     {evidence.isError && <p className="hint mt-2 text-danger-700" role="alert">
       Could not load check logs. <button type="button" className="link" onClick={evidence.refetch}>Retry</button>
     </p>}
@@ -105,9 +105,9 @@ function SourceBrowser({ systemId, source, onClose }) {
     });
   if (files.length) return <CodeReview files={files} onClose={onClose} returnFocus={source.trigger} />;
   return <Drawer title="Build source" onClose={onClose}>
-    <p className="hint" role={snapshot.isError ? "alert" : "status"}>
-      {snapshot.isError ? "Could not load the saved source." : project ? "This snapshot has no text files to preview." : "Loading saved source…"}
-    </p>
+    {snapshot.isError || project ? <p className="hint" role={snapshot.isError ? "alert" : "status"}>
+      {snapshot.isError ? "Could not load the saved source." : "This snapshot has no text files to preview."}
+    </p> : <LoaderStatus title="Loading saved source…" />}
   </Drawer>;
 }
 
