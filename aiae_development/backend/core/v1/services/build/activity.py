@@ -89,10 +89,13 @@ async def read_build_task_activity(
             message = "Build stopped because the AI output could not be validated."
         step = payload.get("step")
         task_id = payload.get("task_id")
-        if step in {"task_implementation", "task_completed"}:
+        if step in {"task_implementation", "task_delivery", "task_completed"}:
             if not task_id and (matched := re.match(r"^(TASK-\d+):", message)):
                 task_id = matched[1]
-            if step == "task_implementation" and task_id in task_rows:
+            if (
+                step in {"task_implementation", "task_delivery"}
+                and task_id in task_rows
+            ):
                 current_tasks[run.id] = task_id
         task = task_rows.get(task_id or current_tasks.get(run.id))
         log = {"sequence": event.sequence, "at": event.created_at, "message": message}

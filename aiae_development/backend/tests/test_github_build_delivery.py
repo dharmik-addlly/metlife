@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from cryptography.fernet import Fernet
+from sqlalchemy import select
 
 from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient
@@ -14,6 +15,7 @@ from core.v1.services.github.delivery import deliver_build, delivery_status
 from core.v1.services.github.delivery_naming import delivery_names
 from core.v1.services.github.pat import connect_pat
 from model.api.v1.github import GitHubPATRequest
+from model.database.v1 import GitHubDelivery
 from tests.agent_stream_fakes import parse_sse
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.errors import ConflictError
@@ -126,6 +128,27 @@ class GitHubDeliveryCase(BuildLifecycleCase):
 
 
 class BuildGitHubDeliveryTests(GitHubDeliveryCase):
+    async def test_successful_retry_clears_previous_delivery_error(self):
+        await self.candidate(approve=True)
+        published = {
+            "base_sha": "b" * 40,
+            "head_sha": "c" * 40,
+            "source_sha256": files_hash(self.output.project.files),
+        }
+        with patch(
+            "core.v1.services.github.delivery.publish_snapshot",
+            new_callable=AsyncMock,
+            return_value=published,
+        ):
+            self.pull_head = "e" * 40
+            blocked = await self.deliver()
+            self.assertEqual(blocked["status"], "blocked")
+            self.assertIn("message", blocked)
+            self.pull_head = "c" * 40
+            merged = await self.deliver()
+            self.assertEqual(merged["status"], "merged")
+            self.assertNotIn("message", merged)
+
     async def test_unapproved_or_stale_build_never_reaches_git(self):
         await self.candidate()
         with patch(
@@ -155,19 +178,25 @@ class BuildGitHubDeliveryTests(GitHubDeliveryCase):
             self.assertEqual(
                 result["tests_gate_source_sha256"], published["source_sha256"]
             )
+            # Older merged receipts could already contain a failed attempt's message.
+            receipt = await self.session.scalar(
+                select(GitHubDelivery).where(
+                    GitHubDelivery.artifact_id == self.artifact_id
+                )
+            )
+            receipt.receipt = {**receipt.receipt, "message": "Previous delivery failed"}
+            await self.session.commit()
             first_ops = list(self.operations)
             repeated = await self.deliver()
             self.assertEqual(repeated["head_sha"], "c" * 40)
+            self.assertNotIn("message", repeated)
             publish.assert_awaited_once()
             self.assertEqual(self.operations, first_ops)
-        self.assertEqual(
-            (
-                await delivery_status(
-                    self.session, self.principal, self.system.id, self.artifact_id
-                )
-            )["merge_sha"],
-            "d" * 40,
+        status = await delivery_status(
+            self.session, self.principal, self.system.id, self.artifact_id
         )
+        self.assertEqual(status["merge_sha"], "d" * 40)
+        self.assertNotIn("message", status)
         self.assertFalse(any("/branches/main" in path for _, path in self.operations))
 
     async def test_changed_pr_head_blocks_merge(self):

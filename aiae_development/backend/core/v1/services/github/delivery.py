@@ -22,6 +22,7 @@ from core.v1.services.github.delivery_naming import commit_message, delivery_nam
 from core.v1.services.github.pat import stored_token
 from core.v1.services.github.task_delivery import (
     aggregate_task_receipts,
+    delivery_receipt,
     qualified_task_build,
 )
 from core.v1.services.lifecycle.decision_records import (
@@ -151,7 +152,7 @@ async def deliver_build(
             "Delivery receipt differs from the approved build or binding."
         )
     if receipt.receipt.get("status") == "merged":
-        return receipt.receipt
+        return delivery_receipt(receipt.receipt)
     data = dict(receipt.receipt)
     branch, subject, _ = delivery_names(bundle, str(artifact_id))
     name = bound.repository_full_name
@@ -331,6 +332,7 @@ async def deliver_build(
             raise ConflictError(
                 "GitHub did not confirm the merge; required checks may be pending."
             )
+        data.pop("message", None)
         data.update(status="merged", merge_sha=merged["sha"])
         facts = {
             "delivery.handover": False,
@@ -387,4 +389,4 @@ async def delivery_status(
             .order_by(GitHubDelivery.created_at.desc())
         )
     )
-    return rows[0].receipt if rows else {"status": "not_started"}
+    return delivery_receipt(rows[0].receipt) if rows else {"status": "not_started"}

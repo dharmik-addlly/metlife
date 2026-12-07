@@ -40,7 +40,9 @@ storage scope without guessing implementation-private variables or modules.
 
 For isolated HTTP profiles use AIAE_ACCEPTANCE_URL for application behavior and
 AIAE_VERIFICATION_DIR for frozen tests. Candidate source, modules, processes and
-storage are outside the verifier. Assert public behavior there. Use AIAE_PROJECT_DIR
+storage are outside the verifier's direct access. Use only test controls explicitly
+provided by the selected runtime, and assert the actual application outcome through
+its public entrypoint. Use AIAE_PROJECT_DIR
 only when the selected runtime explicitly exposes in-process verification. Preserve
 the configured report filenames and ensure each mapped test_name is exactly the native
 report's executable testcase name. Use only tools actually provisioned by the runtime.
