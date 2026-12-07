@@ -112,6 +112,15 @@ export function sourceFromUpload(file, ownerId = "") {
   };
 }
 
+/** Project attachments belong to their uploader, without a separate intake decision. */
+export const asAttachment = (source, uploaderId) => ({
+  ...source,
+  ownerId: uploaderId,
+  permission: "permitted",
+  returned: false,
+  returnReason: "",
+});
+
 /** One status per source. A failed guardrail outranks a missing permission. */
 export function statusOf(source) {
   if (source.returned) return "returned";

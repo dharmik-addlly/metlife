@@ -16,6 +16,7 @@ from model.api.v1.system import (
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
 from model.database.v1 import (
     AccessAssignment,
+    Approval,
     AuditEvent,
     System,
     SystemVersion,
@@ -142,6 +143,146 @@ class SystemServiceTests(
         self.assertIn(RoleKey.BUSINESS_OWNER, {item.role_key for item in assignments})
         self.assertIn("system.created", events)
         self.assertIn("system.version_created", events)
+
+    async def test_single_approver_can_review_every_gate_without_auto_approval(self):
+        from core.v1.services.lifecycle.decision_records import actor_approval
+        from core.v1.services.lifecycle.evidence_queries import required_roles
+        from core.v1.services.system import SystemService
+        from utils.v1.enum import ApprovalStatus, ContextDecision
+
+        owner = await self._add_workspace_member(RoleKey.BUSINESS_OWNER)
+        reviewer = await self._add_workspace_member(RoleKey.REVIEWER)
+        request = self._create_request(
+            owners=[
+                SystemOwnerInput(
+                    user_id=owner.user_id,
+                    role_key=RoleKey.BUSINESS_OWNER,
+                    is_primary=True,
+                )
+            ]
+        ).model_copy(update={"single_approver_id": reviewer.user_id})
+        created = await SystemService.create(
+            self.session, self.principal, request, uuid4()
+        )
+        roles = {
+            item.role_key for item in created.owners if item.user_id == reviewer.user_id
+        }
+        self.assertEqual(
+            roles,
+            {
+                RoleKey.DATA_OWNER,
+                RoleKey.TECHNICAL_OWNER,
+                RoleKey.QA_LEAD,
+                RoleKey.REVIEWER,
+            },
+        )
+        self.assertTrue(
+            all(
+                item.is_primary
+                for item in created.owners
+                if item.user_id == reviewer.user_id
+            )
+        )
+        self.assertTrue(
+            any(
+                item.user_id == owner.user_id
+                and item.role_key == RoleKey.BUSINESS_OWNER
+                for item in created.owners
+            )
+        )
+        self.assertTrue(
+            any(
+                item.user_id == self.principal.user_id
+                and item.role_key == RoleKey.TECHNICAL_OWNER
+                for item in created.owners
+            )
+        )
+        for kind in (
+            "context_package",
+            "requirement_baseline",
+            "data_mapping_feasibility",
+            "data_flow_design",
+            "entity_relationship_design",
+            "architecture_design",
+            "test_case_baseline",
+            "html_prototype",
+            "synthetic_dataset",
+            "implementation_plan",
+            "build_candidate",
+            "final_test_report",
+        ):
+            with self.subTest(kind=kind):
+                group_id = uuid4()
+                records = [
+                    Approval(
+                        approval_group_id=group_id,
+                        required_role_key=role,
+                        status=ApprovalStatus.PENDING,
+                    )
+                    for role in required_roles(kind)
+                ]
+                _, assignment = await actor_approval(
+                    self.session,
+                    reviewer.user_id,
+                    created.id,
+                    records,
+                    ContextDecision.APPROVE,
+                )
+                self.assertEqual(assignment.user_id, reviewer.user_id)
+                self.assertTrue(
+                    all(item.status == ApprovalStatus.PENDING for item in records)
+                )
+        self.assertEqual(
+            await self.session.scalar(
+                select(func.count(Approval.id)).where(Approval.system_id == created.id)
+            ),
+            0,
+        )
+
+    async def test_single_approver_creator_has_no_duplicate_role_assignments(self):
+        from core.v1.services.system import SystemService
+
+        request = self._create_request(
+            owners=[
+                SystemOwnerInput(
+                    user_id=self.principal.user_id,
+                    role_key=RoleKey.TECHNICAL_OWNER,
+                )
+            ]
+        ).model_copy(update={"single_approver_id": self.principal.user_id})
+        created = await SystemService.create(
+            self.session, self.principal, request, uuid4()
+        )
+        self.assertEqual(len(created.owners), 4)
+        self.assertEqual(len({item.role_key for item in created.owners}), 4)
+        self.assertTrue(all(item.is_primary for item in created.owners))
+
+    async def test_single_approver_must_be_an_active_workspace_member(self):
+        from core.v1.services.system import SystemService
+
+        before = await self._related_counts()
+        request = self._create_request().model_copy(
+            update={"single_approver_id": uuid4()}
+        )
+        with self.assertRaisesRegex(BadRequestError, "active workspace member"):
+            await SystemService.create(self.session, self.principal, request, uuid4())
+        self.assertEqual(await self._related_counts(), before)
+
+    async def test_single_approver_rejects_conflicting_individual_roles(self):
+        from core.v1.services.system import SystemService
+
+        before = await self._related_counts()
+        request = self._create_request(
+            owners=[
+                SystemOwnerInput(
+                    user_id=self.principal.user_id,
+                    role_key=RoleKey.DATA_OWNER,
+                )
+            ]
+        ).model_copy(update={"single_approver_id": uuid4()})
+        with self.assertRaisesRegex(BadRequestError, "individual role assignments"):
+            await SystemService.create(self.session, self.principal, request, uuid4())
+        self.assertEqual(await self._related_counts(), before)
 
     async def test_only_workspace_admin_can_create(self) -> None:
         from core.v1.services.system import SystemService
@@ -404,6 +545,52 @@ class SystemRouteTests(
 
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
+
+    async def test_create_accepts_single_approver_and_returns_saved_roles(self):
+        from core.v1.api.system.system_api import router
+        from core.v1.services.auth import get_current_principal
+
+        app = FastAPI()
+        app.include_router(router, prefix="/api/v1/systems")
+        app.dependency_overrides[get_db] = self.database_override
+        app.dependency_overrides[get_current_principal] = lambda: self.principal
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                "/api/v1/systems",
+                json={
+                    "system_key": "single-approver-project",
+                    "market_code": "IN",
+                    "lifecycle_template_key": "aiae-standard",
+                    "single_approver_id": str(self.principal.user_id),
+                    "owners": [
+                        {
+                            "user_id": str(self.principal.user_id),
+                            "role_key": "business_owner",
+                            "is_primary": True,
+                        }
+                    ],
+                },
+            )
+        self.assertEqual(response.status_code, 201, response.text)
+        data = response.json()["data"]
+        self.assertEqual(
+            {owner["role_key"] for owner in data["owners"]},
+            {
+                "business_owner",
+                "data_owner",
+                "technical_owner",
+                "qa_lead",
+                "reviewer",
+            },
+        )
+        self.assertTrue(
+            all(
+                owner["user_id"] == str(self.principal.user_id)
+                for owner in data["owners"]
+            )
+        )
 
     async def test_system_router_exposes_project_endpoints(self) -> None:
         from core.v1.api.system.system_api import router

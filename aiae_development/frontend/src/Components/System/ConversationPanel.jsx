@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import {
   ArrowRightIcon,
   ArrowUpIcon,
-  ChatBubbleLeftRightIcon,
   StopIcon,
   ClockIcon,
   DocumentTextIcon,
@@ -30,6 +29,7 @@ import {
 import { useExit } from "../../util/useExit";
 import PaneSwitcher from "../../util/PaneSwitcher";
 import { registerDockConversation } from "../../util/dockedPanels";
+import ChatLogo from "../../util/ChatLogo";
 import { Spinner } from "../../util/Loader";
 import { GroundedReply } from "./Lifecycle/ReviewDocument";
 import { describeRun, isApproved } from "./Lifecycle/stages";
@@ -303,9 +303,7 @@ export default function ConversationPanel({
       className="conversation-panel fixed top-14 right-0 bottom-0 z-20 flex w-full flex-col overflow-hidden border-l border-line bg-surface shadow-lg lg:w-[420px]"
     >
       <header className="relative flex shrink-0 items-center gap-3 border-b border-line px-4 py-4">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
-          <ChatBubbleLeftRightIcon className="h-[18px] w-[18px]" aria-hidden="true" {...ICON} />
-        </span>
+        <ChatLogo className="h-9 w-9" />
         <div className="min-w-0 flex-1">
           <p className="text-[15px] leading-5 font-semibold text-ink">Conversation</p>
           <p className="mt-0.5 flex items-center text-[12px] leading-4 text-ink-3">
@@ -733,9 +731,7 @@ function ConversationLinkCard({ title, label, revision, href, onView, children }
 function Message({ own, latestReply, children }) {
   return (
     <div data-latest-reply={latestReply || undefined} className={`mb-5 flex w-full min-w-0 items-start gap-2.5 last:mb-0 ${own ? "justify-end" : ""}`}>
-      {!own && <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-blue-100 bg-blue-50 text-blue-700">
-        <ChatBubbleLeftRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-      </span>}
+      {!own && <ChatLogo className="mt-0.5 h-7 w-7" />}
       <div className={`min-w-0 text-[14px] leading-6 text-ink [overflow-wrap:anywhere] ${own ? "max-w-[86%] rounded-2xl rounded-tr-md border border-blue-100 bg-blue-50 px-3.5 py-2.5" : "flex-1 pt-0.5"}`}>
         {!own && <p className="mb-1 text-[12px] leading-5 font-semibold text-ink">AIAE</p>}
         {children}

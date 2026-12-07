@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { ArrowDownTrayIcon, CircleStackIcon, ClipboardDocumentCheckIcon, CodeBracketIcon, DocumentTextIcon, EyeIcon, TableCellsIcon, WindowIcon } from "@heroicons/react/24/outline";
+import { createPortal } from "react-dom";
+import { ArrowDownTrayIcon, ArrowPathIcon, ExclamationCircleIcon, CircleStackIcon, ClipboardDocumentCheckIcon, CodeBracketIcon, DocumentTextIcon, EyeIcon, TableCellsIcon, WindowIcon } from "@heroicons/react/24/outline";
 import { Link } from "react-router-dom";
 import axiosClient from "../../../app/api/axiosClient";
 import { getErrorMessage } from "../../../features/auth/authUtils";
 import Drawer from "../../../util/Drawer";
+import Dialog from "../../../util/Dialog";
 import Dropdown from "../../../util/Dropdown";
-import { LoaderStatus } from "../../../util/Loader";
+import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
 
 const groups = [
   { id: "code", title: "Application source", icon: CodeBracketIcon, description: "Browse the source for the tested application.", prefix: "project/" },
@@ -16,56 +18,103 @@ const groups = [
   { id: "uat", title: "Business UAT sheet", icon: TableCellsIcon, description: "Review the scenarios and record business acceptance results.", prefix: "uat-sheet.csv", download: "uat-sheet.csv" },
 ];
 
-function HandoverFile({ base, path }) {
-  const [entry, setEntry] = useState(null);
-  const [error, setError] = useState("");
+const HANDOVER_TIMEOUT = 180000;
+
+function handoverError(cause, fallback) {
+  if (["ECONNABORTED", "ETIMEDOUT"].includes(cause.code)) {
+    return "This request took longer than expected. Please try again.";
+  }
+  return getErrorMessage({ data: cause.response?.data ?? cause.data }, fallback);
+}
+
+function useHandoverPreview(url, path) {
+  const [result, setResult] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify([url, path, attempt]);
   useEffect(() => {
     const controller = new AbortController();
-    axiosClient.get(base, { params: { path }, signal: controller.signal })
-      .then(({ data }) => setEntry(data))
-      .catch((cause) => { if (!controller.signal.aborted) setError(getErrorMessage(cause, "Could not preview this file.")); });
+    axiosClient.get(url, { params: path ? { path } : undefined, timeout: HANDOVER_TIMEOUT, signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setResult({ key, url, path, data }); })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setResult({ key, error: handoverError(cause,
+          path ? "Could not preview this file." : "Could not open the handover package.") });
+      });
     return () => controller.abort();
-  }, [base, path]);
-  if (error) return <p role="alert" className="hint">{error}</p>;
-  if (!entry) return <LoaderStatus title="Loading file preview…" />;
+  }, [url, path, attempt, key]);
+  const current = result?.key === key ? result : null;
+  return {
+    ...current,
+    data: current?.data ?? (!current && result?.url === url && result?.path === path ? result.data : undefined),
+    loading: !current,
+    retry: () => setAttempt((value) => value + 1),
+  };
+}
+
+function HandoverLoadError({ title, message, onRetry }) {
+  return <section role="alert" className="rounded-card border border-line bg-surface px-5 py-5">
+    <div className="flex items-start gap-3">
+      <ExclamationCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-ink-3" aria-hidden="true" />
+      <div className="min-w-0">
+        <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
+        <p className="mt-1 break-words text-[13px] leading-5 text-ink-2">{message}</p>
+        <button type="button" className="btn btn--secondary mt-4" onClick={onRetry}>
+          <ArrowPathIcon className="h-4 w-4" aria-hidden="true" /> Retry
+        </button>
+      </div>
+    </div>
+  </section>;
+}
+
+function HandoverFile({ base, path }) {
+  const { data: entry, error, retry } = useHandoverPreview(base, path);
+  if (error) return <HandoverLoadError title="Unable to load file preview" message={error} onRetry={retry} />;
+  if (!entry) return <ContentLoadingBoundary active className="min-h-64" loader={<ContentLoader title="Loading file preview…" />}><ContentLoadingSkeleton /></ContentLoadingBoundary>;
   if (entry.encoding !== "utf-8") return <p className="hint">Download this file to open it locally.</p>;
   if (entry.path === "prototype/index.html") {
     return <iframe title="Interactive prototype" sandbox="allow-scripts allow-forms"
-      className="h-[60vh] w-full rounded-ctl border border-line bg-surface" srcDoc={entry.content} />;
+      className="min-h-0 w-full flex-1 rounded-ctl border border-line bg-surface" srcDoc={entry.content} />;
   }
   return <pre className="overflow-auto whitespace-pre-wrap break-words rounded-ctl bg-n-25 p-4 text-sm">{entry.content}</pre>;
 }
 
 export default function LiveHandover({ base, buildId, approved }) {
-  const [index, setIndex] = useState(null);
-  const [preview, setPreview] = useState(null);
-  const [path, setPath] = useState("");
-  const [reload, setReload] = useState(0);
-  const build = `${base}/builds/${buildId}`;
-  const api = (axiosClient.defaults.baseURL ?? "").replace(/\/$/, "");
-  const previewUrl = `${build}/handover-preview`;
-  const download = (name) => `${api}${previewUrl}?download=true&path=${encodeURIComponent(name)}`;
-
-  useEffect(() => {
-    if (!approved || !buildId) return;
-    const controller = new AbortController();
-    axiosClient.get(previewUrl, { signal: controller.signal })
-      .then(({ data }) => setIndex({ buildId, files: data.files }))
-      .catch((cause) => { if (!controller.signal.aborted) setIndex({ buildId, error: getErrorMessage(cause, "Could not open the handover package.") }); });
-    return () => controller.abort();
-  }, [approved, buildId, previewUrl, reload]);
-
   if (!approved || !buildId) return <section className="card px-6 py-10 text-center">
     <h3 className="text-base font-semibold">Approve application testing first</h3>
     <Link to={`${base}/test/final`} className="btn btn--secondary mt-4">Review application testing</Link>
   </section>;
-  if (index?.buildId !== buildId) return <LoaderStatus title="Loading the handover package…" />;
-  if (index.error) return <p role="alert" className="card p-5 text-sm">
-    {index.error} <button type="button" className="link" onClick={() => setReload(reload + 1)}>Retry</button>
-  </p>;
+  return <HandoverPackage key={`${base}/builds/${buildId}`} base={base} buildId={buildId} />;
+}
+
+function HandoverPackage({ base, buildId }) {
+  const [preview, setPreview] = useState(null);
+  const [path, setPath] = useState("");
+  const build = `${base}/builds/${buildId}`;
+  const api = (axiosClient.defaults.baseURL ?? "").replace(/\/$/, "");
+  const previewUrl = `${build}/handover-preview`;
+  const download = (name) => `${api}${previewUrl}?download=true&path=${encodeURIComponent(name)}`;
+  const { data: index, error, loading, retry } = useHandoverPreview(previewUrl);
+
+  if (error) return <HandoverLoadError title="Unable to load handover package" message={error} onRetry={retry} />;
+
+  const prototypePreview = preview?.id === "prototype";
+  const PreviewPanel = prototypePreview ? Dialog : Drawer;
+  const previewPanel = preview && <PreviewPanel title={preview.title} onClose={() => setPreview(null)}
+    {...(prototypePreview ? { wide: true, xl: true } : { width: 800 })}
+    footer={<a className="btn btn--secondary" download href={download(path)}>
+      <ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" /> Download file
+    </a>}>
+    {preview.files.length > 1 && <label className="mb-4 block text-sm font-medium">
+      File
+      <div className="mt-1"><Dropdown field full ariaLabel="File" selected={path} label={path}
+        items={preview.files.map((name) => ({ id: name, label: name, onSelect: () => setPath(name) }))} /></div>
+    </label>}
+    <HandoverFile key={`${previewUrl}:${path}`} base={previewUrl} path={path} />
+  </PreviewPanel>;
 
   return <>
-    <div className="grid gap-4 lg:grid-cols-2" aria-label="Handover deliverables">
+    <ContentLoadingBoundary page active={loading} className="min-h-[360px]"
+      loader={<ContentLoader title="Loading the handover package…" />}>
+    {!index ? <ContentLoadingSkeleton /> : <div className="grid gap-4 lg:grid-cols-2" aria-label="Handover deliverables">
       {groups.map(({ id, title, icon: Icon, description, prefix, download: primaryFile }) => {
         const files = index.files.filter(({ path: name }) =>
           (name.startsWith(prefix) && (id !== "documents" || !name.startsWith("documents/synthetic_dataset.")))
@@ -84,7 +133,7 @@ export default function LiveHandover({ base, buildId, approved }) {
           <p className="hint mt-1 flex-1">{description}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className="btn btn--secondary btn--sm" aria-label={`Preview ${title}`}
-              onClick={() => { setPreview({ title, files }); setPath(first); }}>
+              onClick={() => { setPreview({ id, title, files }); setPath(first); }}>
               <EyeIcon className="h-4 w-4" aria-hidden="true" /> Preview
             </button>
             {single && <a className="btn btn--sm" download href={single} aria-label={`Download ${title}`}>
@@ -93,17 +142,8 @@ export default function LiveHandover({ base, buildId, approved }) {
           </div>
         </article>;
       })}
-    </div>
-    {preview && <Drawer title={preview.title} width={800} onClose={() => setPreview(null)}
-      footer={<a className="btn btn--secondary" download href={download(path)}>
-        <ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" /> Download file
-      </a>}>
-      {preview.files.length > 1 && <label className="mb-4 block text-sm font-medium">
-        File
-        <div className="mt-1"><Dropdown field full ariaLabel="File" selected={path} label={path}
-          items={preview.files.map((name) => ({ id: name, label: name, onSelect: () => setPath(name) }))} /></div>
-      </label>}
-      <HandoverFile key={path} base={previewUrl} path={path} />
-    </Drawer>}
+    </div>}
+    </ContentLoadingBoundary>
+    {prototypePreview ? createPortal(previewPanel, document.body) : previewPanel}
   </>;
 }

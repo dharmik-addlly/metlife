@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -9,7 +10,8 @@ import Approvers from "./Approvers";
 import Inputs from "./Inputs";
 import { EMPTY_FILES } from "./emptyFiles";
 import Repository from "./Repository";
-import { isUsable, reasonOf } from "../../util/intake";
+import { asAttachment, isUsable, reasonOf } from "../../util/intake";
+import { selectAuthUser } from "../../features/auth/authSlice";
 import {
   connectProjectRepository,
   useCreateSystemMutation,
@@ -36,7 +38,7 @@ const steps = [
     id: "approvers",
     label: "Approvers",
     title:
-      "Workspace defaults are already selected — change only what differs.",
+      "Choose who reviews the work, by role or with one approver for all.",
   },
   {
     id: "repository",
@@ -116,6 +118,7 @@ function slugifySystemKey(value) {
 }
 
 export default function NewSystem() {
+  const uploaderId = useSelector(selectAuthUser)?.user_id;
   const navigate = useNavigate();
   const { regionCode } = useWorkspaceInfo();
   const [createSystem] = useCreateSystemMutation();
@@ -141,18 +144,25 @@ export default function NewSystem() {
   const [owner, setOwner] = useState("");
   const [files, setFiles] = useState(EMPTY_FILES);
   const [approvers, setApprovers] = useState({});
+  const [approvalMode, setApprovalMode] = useState("roles");
+  const [singleApprover, setSingleApprover] = useState("");
   const [createdProject, setCreatedProject] = useState(null);
 
   const last = step === steps.length - 1;
 
-  // Create the project first so each approved upload attaches to its initial version.
+  // Create the project first so each accepted upload attaches to its initial version.
   const finish = async (repository, token) => {
     if (creating) return false;
     setError("");
+    if (!createdProject && approvalMode === "single" && !people.some((person) => person.id === singleApprover)) {
+      setError("Choose an active workspace member as the approver for all four roles.");
+      setStep(1);
+      return false;
+    }
 
     const entries = Object.entries(files).flatMap(([groupId, list]) =>
       list.map((source) => ({
-        source,
+        source: asAttachment(source, uploaderId),
         category: sourceCategoryFor(groupId, source.name, categories),
       })),
     );
@@ -169,7 +179,7 @@ export default function NewSystem() {
       return false;
     }
 
-    const owners = Object.entries({ ...approvers, business_owner: owner })
+    const owners = Object.entries({ ...(approvalMode === "roles" ? approvers : {}), business_owner: owner })
       .filter(([, userId]) => Boolean(userId))
       .map(([roleKey, userId]) => ({
         user_id: userId,
@@ -188,6 +198,7 @@ export default function NewSystem() {
         market_code: regionCode || "IN",
         lifecycle_template_key: "lead-nurturing",
         owners,
+        ...(approvalMode === "single" && { single_approver_id: singleApprover }),
       }).unwrap();
 
         const systemId = unwrapApi(created).id;
@@ -235,7 +246,7 @@ export default function NewSystem() {
 
   const canContinue = step === 0
       ? name.trim().length > 0 && people.some((person) => person.id === owner)
-      : true;
+      : approvalMode !== "single" || people.some((person) => person.id === singleApprover);
 
   const actions = (
     <>
@@ -341,6 +352,7 @@ export default function NewSystem() {
             onOwnerChange={setOwner}
             people={people}
             files={files}
+            uploaderId={uploaderId}
             onFilesChange={setFiles}
             footer={
               <span className="flex flex-wrap items-center gap-3">
@@ -357,6 +369,10 @@ export default function NewSystem() {
           <Approvers
             approvers={approvers}
             onApproversChange={setApprovers}
+            approvalMode={approvalMode}
+            onApprovalModeChange={setApprovalMode}
+            singleApprover={singleApprover}
+            onSingleApproverChange={setSingleApprover}
             owner={owner}
             people={people}
             footer={

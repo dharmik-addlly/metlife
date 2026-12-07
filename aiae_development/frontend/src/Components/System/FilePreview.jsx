@@ -5,6 +5,7 @@ import {
   SparklesIcon,
 } from "@heroicons/react/24/outline";
 import Drawer from "../../util/Drawer";
+import { LoaderStatus } from "../../util/Loader";
 import { downloadArtifactContent, useGetFilePreviewQuery } from "../../features/systems/systemsApi";
 import { getErrorMessage } from "../../features/auth/authUtils";
 
@@ -85,7 +86,7 @@ export default function FilePreview({ file, onClose, onBack }) {
         {downloadError && <p role="alert" className="text-danger-700">{downloadError}</p>}
         {file.artifactId && <section aria-label="Document preview">
           <h3 className="mb-3 text-sm font-semibold">Document preview</h3>
-          {isFetching && !preview && <p role="status" className="hint">Loading preview…</p>}
+          {isFetching && !preview && <LoaderStatus title="Loading preview…" />}
           {error && <p role="alert" className="hint">
             {getErrorMessage(error, "Could not load the preview. You can download the original below.")}
             {error.status !== 400 && <> <button type="button" className="link" onClick={refetch}>Retry</button></>}

@@ -4,7 +4,7 @@ import Dropdown from "./Dropdown";
 
 const ICON = { strokeWidth: 1.75 };
 
-export const PAGE_SIZES = [5, 10, 20, 30, 50];
+export const PAGE_SIZES = [10, 20, 25];
 
 export const DEFAULT_PAGE_SIZE = 10;
 
@@ -23,31 +23,30 @@ function pageWindow(current, pageCount) {
   }, []);
 }
 
-export function usePagination(count, resetKey, maxPageSize = Infinity) {
+export function usePagination(count, resetKey) {
   const [page, setPage] = useState(0);
   const [pageSize, setSize] = useState(DEFAULT_PAGE_SIZE);
   const [seenKey, setSeenKey] = useState(resetKey);
+  const pageCount = Math.max(1, Math.ceil(count / pageSize));
+  const current = resetKey !== seenKey ? 0 : Math.max(0, Math.min(page, pageCount - 1));
 
   if (resetKey !== seenKey) {
     setSeenKey(resetKey);
     setPage(0);
+  } else if (page !== current) {
+    setPage(current);
   }
-
-  const boundedSize = Math.max(1, Math.min(pageSize, maxPageSize));
-  const pageCount = Math.max(1, Math.ceil(count / boundedSize));
-  const current = Math.min(page, pageCount - 1);
 
   return {
     page: current,
     pageCount,
-    pageSize: boundedSize,
-    requestedSize: pageSize,
+    pageSize,
     setPageSize: (size) => {
       setSize(size);
       setPage(0);
     },
-    from: current * boundedSize,
-    to: Math.min(count, (current + 1) * boundedSize),
+    from: current * pageSize,
+    to: Math.min(count, (current + 1) * pageSize),
     setPage,
   };
 }
@@ -62,8 +61,9 @@ export default function Pagination({
   onPage,
   onPageSize,
   noun = "rows",
+  showSinglePage = true,
 }) {
-  if (pageCount <= 1) return null;
+  if (total === 0 || (pageCount <= 1 && !showSinglePage)) return null;
 
   const go = (index) => onPage(Math.min(Math.max(index, 0), pageCount - 1));
   const last = pageCount - 1;

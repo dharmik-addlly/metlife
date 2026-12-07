@@ -401,7 +401,8 @@ const rowClass = (isCurrent, collapsed, locked, done = false) => {
       ? "cursor-not-allowed text-n-500"
       : "font-medium text-n-700 hover:bg-n-100 hover:text-ink";
 
-  return `${base} items-center gap-3 rounded-ctl py-1.5 pr-2 pl-2 text-sm ${tone}`;
+  // Every row reserves the same final column, including rows without a chevron.
+  return `grid w-full grid-cols-[30px_minmax(0,1fr)_auto_16px] items-center gap-x-2 rounded-ctl py-1.5 pr-2 pl-2 text-sm transition-colors duration-150 ${tone}`;
 };
 
 function ModuleMeta({ locked, counted, percent, done = false, working = false, note = "In use" }) {

@@ -2,13 +2,13 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { lifecycleModules } from "../../util/Common";
 import {
-  ChatBubbleLeftRightIcon,
   CheckIcon,
   EllipsisHorizontalIcon,
   FolderOpenIcon,
   LockClosedIcon,
 } from "@heroicons/react/24/outline";
 import Dropdown from "../../util/Dropdown";
+import ChatLogo from "../../util/ChatLogo";
 import { BUILD_TABS, buildTabFrom } from "../System/Build/buildPresentation";
 
 const ICON = { strokeWidth: 1.75 };
@@ -182,11 +182,7 @@ export default function SystemHeader({
             className={`btn border-ai-200 bg-ai-50 text-ai-700 hover:bg-ai-100 ${conversationOpen ? "border-ai-500" : ""
               }`}
           >
-            <ChatBubbleLeftRightIcon
-              className="h-4 w-4 shrink-0 text-ai-600"
-              aria-hidden="true"
-              {...ICON}
-            />
+            <ChatLogo />
             <span className="hidden sm:inline">Conversation</span>
           </button>
 

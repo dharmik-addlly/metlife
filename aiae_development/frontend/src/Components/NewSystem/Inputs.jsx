@@ -16,16 +16,14 @@ import {
 } from "../../data/mockData";
 import {
   ACCEPT_ATTR,
+  asAttachment,
   reasonOf,
   sourceFromUpload,
   statusOf,
-  uploadIdOf,
 } from "../../util/intake";
+import { createUuid } from "../../util/createUuid";
 import {
-  IntakeRecord,
   IntakeStatus,
-  ReturnDrawer,
-  SourceIntakeDrawer,
 } from "../System/Intake/SourceIntake";
 import Drawer from "../../util/Drawer";
 import PersonPicker from "../../util/PersonPicker";
@@ -156,16 +154,13 @@ function FileRow({
   file,
   onRemove,
   onPreview,
-  onDetails,
-  onConfirm,
-  onReturn,
-  onRestore,
+  onReplace,
 }) {
   const status = statusOf(file);
   const reason = reasonOf(file);
 
   return (
-    <li className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-0 hover:bg-blue-25">
+    <li className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-0 hover:bg-blue-25">
       <DocumentIcon
         className="h-5 w-5 shrink-0 text-ink-3"
         aria-hidden="true"
@@ -175,7 +170,7 @@ function FileRow({
       <button
         type="button"
         onClick={() => onPreview(file)}
-        className="min-w-0 flex-1 text-left"
+        className="min-w-0 flex-[1_1_120px] text-left"
         title={`Preview ${file.name}`}
       >
         <span className="block truncate text-[13px] leading-5 font-semibold text-ink">
@@ -191,63 +186,36 @@ function FileRow({
         )}
       </button>
 
-      {file.reference && <span className="tag shrink-0">Reference</span>}
-      <IntakeStatus source={file} />
-
-      <span className="flex shrink-0 items-center gap-0.5">
-        {status === "needs-permission" && (
+      <span className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+        {file.reference && <span className="tag shrink-0">Reference</span>}
+        <IntakeStatus source={file} />
+        <span className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            className="btn btn--secondary btn--sm"
-            onClick={() => onConfirm(file.id)}
+            aria-label={`Replace ${file.name}`}
+            title="Replace document"
+            className="icon-btn"
+            onClick={() => onReplace(file)}
           >
-            Confirm permission
+            <PencilSquareIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
           </button>
-        )}
-        {status === "returned" ? (
           <button
             type="button"
-            className="btn btn--secondary btn--sm"
-            onClick={() => onRestore(file.id)}
+            aria-label={`Preview ${file.name}`}
+            className="icon-btn"
+            onClick={() => onPreview(file)}
           >
-            Restore
+            <EyeIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
           </button>
-        ) : (
-          status !== "accepted" && (
-            <button
-              type="button"
-              className="btn btn--secondary btn--sm"
-              onClick={() => onReturn(file)}
-            >
-              Return
-            </button>
-          )
-        )}
-        <button
-          type="button"
-          aria-label={`Source details for ${file.name}`}
-          title="Source details"
-          className="icon-btn"
-          onClick={() => onDetails(file)}
-        >
-          <PencilSquareIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-        </button>
-        <button
-          type="button"
-          aria-label={`Preview ${file.name}`}
-          className="icon-btn"
-          onClick={() => onPreview(file)}
-        >
-          <EyeIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-        </button>
-        <button
-          type="button"
-          aria-label={`Remove ${file.name}`}
-          className="icon-btn"
-          onClick={() => onRemove(file.id)}
-        >
-          <TrashIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-        </button>
+          <button
+            type="button"
+            aria-label={`Remove ${file.name}`}
+            className="icon-btn"
+            onClick={() => onRemove(file.id)}
+          >
+            <TrashIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+          </button>
+        </span>
       </span>
     </li>
   );
@@ -257,14 +225,15 @@ function DocumentGroups({
   files,
   onAdd,
   onRemove,
-  onUpdate,
+  onReplace,
   footer,
 }) {
   const [preview, setPreview] = useState(null);
-  const [details, setDetails] = useState(null);
-  const [returning, setReturning] = useState(null);
+  const [fileError, setFileError] = useState("");
   const [target, setTarget] = useState(null);
   const pickerRef = useRef(null);
+  const replacementRef = useRef(null);
+  const replacementId = useRef(null);
 
   const groups = documentGroups.map((group) => ({
     group,
@@ -274,6 +243,7 @@ function DocumentGroups({
   const total = all.length;
 
   const choose = (groupId) => {
+    setFileError("");
     setTarget(groupId);
     pickerRef.current?.click();
   };
@@ -282,10 +252,19 @@ function DocumentGroups({
     const chosen = [...event.target.files];
     if (chosen.length) {
       onAdd(target, chosen);
-      /* Guardrails ran at add: show the verdict and the intake details. */
-      setDetails(uploadIdOf(chosen[0]));
     }
     event.target.value = "";
+  };
+
+  const replace = (event) => {
+    const file = event.target.files[0];
+    if (file && replacementId.current) {
+      const error = onReplace(replacementId.current, file);
+      setFileError(error);
+      if (!error && preview?.id === replacementId.current) setPreview(null);
+    }
+    event.target.value = "";
+    replacementId.current = null;
   };
 
   return (
@@ -307,7 +286,7 @@ function DocumentGroups({
 
       </div>
 
-      {total > 0 && <IntakeRecord sources={all} />}
+      {fileError && <p role="alert" className="mt-3 text-[13px] text-danger-700">{fileError}</p>}
 
       <input
         ref={pickerRef}
@@ -318,6 +297,8 @@ function DocumentGroups({
         className="sr-only"
         tabIndex={-1}
       />
+      <input ref={replacementRef} type="file" accept={ACCEPT} onChange={replace}
+        aria-label="Replace document" className="sr-only" tabIndex={-1} />
 
       <div className="mt-3.5 grid grid-cols-1 gap-3 lg:grid-cols-2">
         {groups.map(({ group, docs }) => {
@@ -367,17 +348,17 @@ function DocumentGroups({
                     <FileRow
                       key={file.id}
                       file={file}
-                      onRemove={onRemove}
+                      onRemove={(id) => {
+                        if (preview?.id === id) setPreview(null);
+                        setFileError("");
+                        onRemove(id);
+                      }}
                       onPreview={setPreview}
-                      onDetails={(f) => setDetails(f.id)}
-                      onConfirm={(id) => onUpdate(id, { permission: "permitted" })}
-                      onReturn={(f) => setReturning(f)}
-                      onRestore={(id) =>
-                        onUpdate(id, {
-                          returned: false,
-                          permission: "pending",
-                        })
-                      }
+                      onReplace={(file) => {
+                        setFileError("");
+                        replacementId.current = file.id;
+                        replacementRef.current?.click();
+                      }}
                     />
                   ))}
                 </ul>
@@ -395,25 +376,6 @@ function DocumentGroups({
       {preview && (
         <DocumentDrawer file={preview} onClose={() => setPreview(null)} />
       )}
-
-      {details && all.some((f) => f.id === details) && (
-        <SourceIntakeDrawer
-          file={all.find((f) => f.id === details)}
-          onChange={onUpdate}
-          onClose={() => setDetails(null)}
-        />
-      )}
-
-      {returning && (
-        <ReturnDrawer
-          file={returning}
-          onConfirm={(reason) => {
-            onUpdate(returning.id, { returned: true, returnReason: reason });
-            setReturning(null);
-          }}
-          onClose={() => setReturning(null)}
-        />
-      )}
     </section>
   );
 }
@@ -427,6 +389,7 @@ export default function Inputs({
   onOwnerChange,
   people,
   files,
+  uploaderId,
   onFilesChange,
   footer,
 }) {
@@ -435,7 +398,7 @@ export default function Inputs({
       ...prev,
       [groupId]: [
         ...(prev[groupId] ?? []),
-        ...picked.map((f) => ({ ...sourceFromUpload(f, owner), _file: f })),
+        ...picked.map((f) => ({ ...asAttachment(sourceFromUpload(f), uploaderId), id: createUuid(), _file: f })),
       ],
     }));
 
@@ -449,15 +412,19 @@ export default function Inputs({
       ),
     );
 
-  const updateFile = (id, patch) =>
+  const replaceFile = (id, file) => {
+    const replacement = { ...asAttachment(sourceFromUpload(file), uploaderId), id, _file: file };
+    if (replacement.guardrail !== "passed") return `${file.name}: ${reasonOf(replacement)}`;
     onFilesChange((prev) =>
       Object.fromEntries(
         Object.entries(prev).map(([key, list]) => [
           key,
-          list.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+          list.map((f) => (f.id === id ? replacement : f)),
         ]),
       ),
     );
+    return "";
+  };
 
   return (
     <>
@@ -510,10 +477,12 @@ export default function Inputs({
       <div className="rule my-6" />
 
       <DocumentGroups
-        files={files}
+        files={Object.fromEntries(Object.entries(files).map(([group, list]) => [
+          group, list.map((file) => asAttachment(file, uploaderId)),
+        ]))}
         onAdd={addFiles}
         onRemove={removeFile}
-        onUpdate={updateFile}
+        onReplace={replaceFile}
         footer={footer}
       />
     </>

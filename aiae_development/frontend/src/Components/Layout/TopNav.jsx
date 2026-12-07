@@ -653,9 +653,9 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
               }))} />
           </div>
 
-          {DEV_MODE_AVAILABLE && (
+          {/* {DEV_MODE_AVAILABLE && (
             <DevToggle variant="chrome" className="max-[399px]:hidden" />
-          )}
+          )} */}
 
           <ThemeToggle variant="chrome" className="max-[399px]:hidden" />
 

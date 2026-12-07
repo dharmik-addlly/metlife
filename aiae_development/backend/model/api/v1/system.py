@@ -45,6 +45,10 @@ class SystemCreateRequest(StrictRequest):
     description: str | None = Field(default=None, max_length=4000)
     lifecycle_template_key: str = Field(min_length=1, max_length=60)
     owners: list[SystemOwnerInput] = Field(default_factory=list, max_length=20)
+    single_approver_id: UUID | None = Field(
+        default=None,
+        description="Assign one member to all four project review roles.",
+    )
 
     @model_validator(mode="after")
     def reject_duplicate_owner_roles(self) -> SystemCreateRequest:

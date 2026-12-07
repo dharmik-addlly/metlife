@@ -594,15 +594,21 @@
   }
 
   .btn--approve {
-    background: var(--solid-success);
-    border-color: var(--solid-success-edge);
-    color: #fff;
+    background: linear-gradient(180deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 90%, black) 100%);
+    border-color: color-mix(in srgb, var(--primary) 75%, black);
+    color: var(--text-on-solid);
     font-weight: 600;
-    box-shadow: 0 1px 2px rgb(17 106 56 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.14);
+    box-shadow: 0 1px 2px var(--primary-shadow), inset 0 1px 0 rgb(255 255 255 / 0.14);
   }
 
   .btn--approve:hover:not(:disabled):not([aria-disabled="true"]) {
-    background: color-mix(in srgb, var(--solid-success) 88%, black);
+    background: linear-gradient(180deg, var(--primary-hover) 0%, var(--primary-active) 100%);
+    box-shadow: 0 2px 6px var(--primary-shadow-hover), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  }
+
+  .btn--approve:active:not(:disabled) {
+    background: var(--primary-active);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.28);
   }
 
   /* AI actions share the primary blue fill. */
@@ -1876,4 +1882,49 @@ input:checked ~ .pickable .accent-ink {
     width: 36px;
     height: 36px;
   }
+}
+
+/* Include page gutters in the overlay while leaving workspace navigation clear. */
+[data-content-page] {
+  position: relative;
+  isolation: isolate;
+}
+.content-loading-boundary {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  min-height: 0;
+}
+.content-loading-boundary__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.content-loading-boundary__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg-surface) 48%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.content-loader {
+  width: min(100%, 460px);
+  max-height: 100%;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  box-shadow: 0 12px 36px -12px rgb(12 31 57 / 24%), var(--sh-xs);
+}
+@media (max-width: 639px) {
+  .content-loading-boundary__overlay { padding: 16px; }
 }
