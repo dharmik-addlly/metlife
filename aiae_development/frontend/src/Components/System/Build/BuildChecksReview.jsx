@@ -1,3 +1,5 @@
+import LifecycleActions from "../Lifecycle/LifecycleActions";
+import BoundedTable from "../Lifecycle/BoundedTable";
 import { useState } from "react";
 import StatusIndicator from "../../../util/StatusIndicator";
 import { LoaderStatus } from "../../../util/Loader";
@@ -39,7 +41,7 @@ export default function BuildChecksReview({ value, loading, error, historical = 
   const current = latestBaseline(checks);
   const outcome = current ? checkOutcome(current) : null;
   if (!checks.length) return <section className="card build-checks__empty" aria-label="Build checks">
-    <h3>No saved checks yet</h3>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h3>No saved checks yet</h3><LifecycleActions /></div>
     <p>{running ? "Results will appear after the build saves its first check run." : "There are no recorded check results for this build version."}</p>
   </section>;
   return <section className="card build-checks-review" aria-label="Build check results">
@@ -56,8 +58,8 @@ export default function BuildChecksReview({ value, loading, error, historical = 
         <div><dt>Duration</dt><dd>{duration(current.latency_ms)}</dd></div>
       </dl>}
     </header>
-    <div className="build-checks__history-heading"><h3>Check history</h3><p>{checks.length} recorded {checks.length === 1 ? "run" : "runs"} · Latest first{historical ? ` · Version ${revision}` : ""}</p></div>
-    <table className="build-checks__table" aria-label="Saved check runs">
+    <div className="build-checks__history-heading"><div><h3>Check history</h3><p>{checks.length} recorded {checks.length === 1 ? "run" : "runs"} · Latest first{historical ? ` · Version ${revision}` : ""}</p></div><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>
+    <BoundedTable noun="runs"><table className="build-checks__table" aria-label="Saved check runs">
       <thead><tr><th scope="col">Run</th><th scope="col">Result</th><th scope="col">Tests</th><th scope="col">Findings</th><th scope="col">Duration</th><th scope="col">Logs</th></tr></thead>
       <tbody>{checks.map((check, index) => ({ check, index })).toReversed().map(({ check, index }) => {
         const owner = (value?.task_results ?? []).filter((task) => check.project_sha256 && task.source_sha256 === check.project_sha256).map((task) => task.task_id).join(", ");
@@ -66,7 +68,7 @@ export default function BuildChecksReview({ value, loading, error, historical = 
         const key = `${index}:${check.project_sha256}:${check.attempt}`;
         return <CheckRun key={key} check={check} index={index} owner={owner} result={result} open={open} onToggle={() => setExpanded(open ? null : index)} />;
       })}</tbody>
-    </table>
+    </table></BoundedTable>
   </section>;
 }
 
@@ -85,7 +87,7 @@ function CheckRun({ check, index, owner, result, open, onToggle }) {
       <td><span className="build-checks__mobile-label">Duration</span>{duration(check.latency_ms)}</td>
       <td><button type="button" className="btn btn--secondary btn--sm" aria-expanded={open} aria-controls={detailId} onClick={onToggle}>{open ? "Hide logs" : "View logs"}<span className="sr-only"> for run {index + 1}</span></button></td>
     </tr>
-    <tr className="build-checks__details" hidden={!open}><td colSpan={6}><div id={detailId}>
+    <tr data-table-detail className="build-checks__details" hidden={!open}><td colSpan={6}><div id={detailId}>
       <h4>Run {index + 1} · Original output</h4>
       <CheckLogOutput check={check} />
       <TechnicalDetails check={check} />

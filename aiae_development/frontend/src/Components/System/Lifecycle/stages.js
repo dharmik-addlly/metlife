@@ -25,7 +25,7 @@ export const lifecycleViews = {
   "plan/plan": review("Implementation plan", "implementation_plan", "planning", "planning", "start_planning", "build/tasks", { description: "Review the work and dependencies needed to deliver your application." }),
   "build/tasks": review("Build", "build_candidate", "build", "build", "start_build", "test/final", { description: "Track implementation tasks and the checks on the generated application." }),
   "test/final": review("Application testing", "final_test_report", "test", "final_tests", "start_final_tests", "test/handover", { description: "Review the results of the final regression on the approved build." }),
-  "test/evidence": review("Test evidence", "final_test_report", "test", null, null, "test/handover"),
+  "test/evidence": review("Test evidence", "final_test_report", "test", null, null, "test/handover", { description: "Review the recorded test evidence for the approved build." }),
   "test/handover": review("Handover", "final_test_report", "test", null, null, null, { description: "Download the tested application and the materials for business acceptance." }),
 };
 

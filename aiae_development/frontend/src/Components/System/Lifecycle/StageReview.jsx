@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import Dropdown from "../../../util/Dropdown";
 import { ArrowUpRightIcon, CheckCircleIcon, ClockIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import ReviewTableFrame from "./ReviewTableFrame";
+import BoundedTable from "./BoundedTable";
+import LifecycleActions from "./LifecycleActions";
 import StatusIndicator from "../../../util/StatusIndicator";
 import Drawer from "../../../util/Drawer";
 import { titleizeKey } from "../../../features/systems/systemMappers";
@@ -9,7 +11,7 @@ import { getErrorMessage } from "../../../features/auth/authUtils";
 
 function Table({ label, columns, rows }) {
   return (
-    <div className="min-w-0 overflow-x-auto">
+    <BoundedTable resetKey={label}>
       <table aria-label={label} className="w-full min-w-[760px] border-collapse text-left text-[13px]">
         <thead className="border-b border-line bg-n-25">
           <tr>{columns.map((title) => <th key={title} scope="col" className="eyebrow px-5 py-2.5 whitespace-nowrap">{title}</th>)}</tr>
@@ -24,7 +26,7 @@ function Table({ label, columns, rows }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </BoundedTable>
   );
 }
 
@@ -38,7 +40,7 @@ export function SourceSelection({ files, loading, initialIds, editable, busy, on
     <section className="card overflow-hidden" aria-label="Source files">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <h3 className="text-sm font-semibold">Source files</h3>
-        <button type="button" className="btn btn--secondary" onClick={onFiles}>Open files</button>
+        <div className="flex min-w-0 flex-wrap items-center gap-2"><button type="button" className="btn btn--secondary" onClick={onFiles}>Open files</button><LifecycleActions /></div>
       </header>
       {loading ? <p className="hint px-5 py-4" role="status">Loading source files…</p>
         : shown.length === 0 ? <p className="hint px-5 py-4">Add a source file to start field mapping.</p>
@@ -79,13 +81,13 @@ export function DatasetReview({ value }) {
           <h3 className="font-semibold">{value.title}</h3>
           <p className="hint mt-1">{value.tables.length} tables · {recordCount} records · {titleizeKey(value.origin)}</p>
         </div>
-        <label className="flex items-center gap-2 text-[13px]">
+        <div className="flex min-w-0 flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-[13px]">
           Table
           <Dropdown field ariaLabel="Table" selected={table.entity_id}
             label={`${table.entity_id} · ${table.rows.length} rows`}
             items={value.tables.map((item) => ({ id: item.entity_id, label: `${item.entity_id} · ${item.rows.length} rows`,
               onSelect: () => setTableId(item.entity_id) }))} />
-        </label>
+        </label><LifecycleActions /></div>
       </div>
       <Table label={table.entity_id} columns={table.columns} rows={table.rows} />
       {table.record_count_rationale && <p className="hint border-t border-line p-4">{table.record_count_rationale}</p>}
@@ -134,7 +136,7 @@ export function TaskReview({ tasks, summary, openDecisions = [], build = false, 
   };
   return (
     <section>
-      <p className="hint">{tasks.length} {build ? "build" : "implementation"} tasks</p>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><p className="hint">{tasks.length} {build ? "build" : "implementation"} tasks</p><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>
       {notice && !selected && <p className="banner mt-3" data-tone="success" role="status">{notice}</p>}
       {summary && <p className="hint mt-2">{summary}</p>}
       {(openDecisions.length > 0 || needsReview.length > 0) && (
@@ -274,7 +276,7 @@ export function FinalTestReview({ value }) {
       <div className="card overflow-hidden">
         <header className="flex flex-wrap items-end justify-between gap-3 p-5">
           <h3 className="text-base font-semibold">Test results</h3>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex min-w-0 flex-wrap items-end gap-3">
             <label className="text-xs font-medium">Search
               <input type="search" className="field mt-1 block" placeholder="Test or requirement" value={search} onChange={(event) => setSearch(event.target.value)} />
             </label>
@@ -284,6 +286,7 @@ export function FinalTestReview({ value }) {
                 items={[["", "All results"], ["passed", "Passed"], ["failed", "Failed"], ["not_run", "Not run"], ["skipped", "Skipped"]]
                   .map(([id, label]) => ({ id, label, onSelect: () => setStatus(id) }))} /></div>
             </label>
+            <LifecycleActions />
           </div>
         </header>
         {cases.length ? <Table label="Application testing results" columns={["Test case", "Requirements", "Result", "Details"]}

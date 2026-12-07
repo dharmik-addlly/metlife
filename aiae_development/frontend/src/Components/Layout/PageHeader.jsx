@@ -50,6 +50,7 @@ export default function PageHeader({
   extraActions,
   children,
   className = "",
+  localControls = false,
 }) {
   const tabHeaderTargets = useContext(TabHeaderContext);
   const tabHeaderTarget = tabHeaderTargets?.helper;
@@ -58,6 +59,15 @@ export default function PageHeader({
   const time = approvalTime(approvalAt, system);
   const metadata = [approvalVersion && `Version ${approvalVersion}`, approvalBy, time].filter(Boolean);
   const showEyebrow = eyebrow && eyebrow.trim().toLowerCase() !== title.trim().toLowerCase();
+
+  if (tabHeaderTarget && localControls) return <>
+    <h2 className="sr-only">{title}</h2>
+    {subtitle && createPortal(<p className="text-[13px] leading-5 text-ink-2">{subtitle}</p>, tabHeaderTarget)}
+    {(actions || children) && <div className="shrink-0 border-b border-line px-5 py-3 sm:px-8">
+      {actions && <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">{actions}</div>}
+      {children}
+    </div>}
+  </>;
 
   if (tabHeaderTarget) {
     const hasControls = actions || approvalStatus || extraActions || visibleStats.length > 0;
