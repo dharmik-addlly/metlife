@@ -1,6 +1,7 @@
 """End-to-end Requirements lifecycle through the single agent stream."""
 
 import hashlib
+import json
 from dataclasses import replace
 from unittest.mock import patch
 from uuid import UUID, uuid4
@@ -8,12 +9,18 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.quality_review import review_artifact
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
+    RequirementOutput,
+    RequirementsBaselineOutput,
 )
 from core.v1.services.context.large_source_evidence import EvidenceFact, EvidenceFacts
+from core.v1.services.requirements.story_generation import StoryPlan
 from model.database.v1 import (
+    Approval,
     Artifact,
     ArtifactObject,
     Conversation,
@@ -38,6 +45,7 @@ from utils.v1.enum import (
     LifecycleStage,
     RoleKey,
 )
+from utils.v1.errors import ProviderUnavailableError
 
 
 class LargeCorpusProvider(LifecycleProvider):
@@ -81,6 +89,78 @@ class LargeCorpusProvider(LifecycleProvider):
 
 
 class RequirementsLifecycleTests(RequirementsLifecycleCase):
+    async def test_invalid_review_retries_the_same_plan_and_draft(self) -> None:
+        original_generate = LifecycleProvider.generate
+        review_inputs: dict[str, list[str]] = {"stories": [], "requirements": []}
+        draft_steps = []
+
+        async def generate(provider, request: AIRequest) -> AIResult:
+            if request.response_schema in (
+                StoryPlan,
+                RequirementOutput,
+                RequirementsBaselineOutput,
+            ):
+                draft_steps.append(request.response_schema)
+            if request.response_schema is ArtifactQualityReview:
+                candidate = request.sources[-1].content
+                assert isinstance(candidate, str)
+                output = json.loads(candidate)
+                for field, inputs in review_inputs.items():
+                    if field in output:
+                        inputs.append(candidate)
+                        if len(inputs) == 1:
+                            raise ProviderUnavailableError("provider_invalid_response")
+                        break
+            return await original_generate(provider, request)
+
+        with patch.object(LifecycleProvider, "generate", generate):
+            await self.approve_context()
+
+        self._event_data(self.requirements_started_response, "requirements_completed")
+        self.assertEqual(draft_steps, [StoryPlan, RequirementOutput])
+        for inputs in review_inputs.values():
+            self.assertEqual(len(inputs), 2)
+            self.assertEqual(inputs[0], inputs[1])
+
+    async def test_unusable_final_review_does_not_rewrite_or_publish_draft(
+        self,
+    ) -> None:
+        original_generate = LifecycleProvider.generate
+        review_count = 0
+        full_rewrites = 0
+
+        async def generate(provider, request: AIRequest) -> AIResult:
+            nonlocal review_count, full_rewrites
+            if request.response_schema is RequirementsBaselineOutput:
+                full_rewrites += 1
+            result = await original_generate(provider, request)
+            if request.response_schema is ArtifactQualityReview:
+                candidate = request.sources[-1].content
+                assert isinstance(candidate, str)
+                if "requirements" in json.loads(candidate):
+                    review_count += 1
+                    review = result.output.model_copy(deep=True)
+                    review.coverage[0].candidate_quote = "Absent from the draft."
+                    return replace(result, output=review)
+            return result
+
+        with patch.object(LifecycleProvider, "generate", generate):
+            await self.approve_context()
+
+        events = parse_sse(self.requirements_started_response.text)
+        self.assertEqual(events[-1][0], "workflow_failed")
+        self.assertNotIn("requirements_completed", [name for name, _ in events])
+        self.assertEqual(review_count, 3)
+        self.assertEqual(full_rewrites, 0)
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Approval.id).where(
+                    Approval.system_id == self.system.id,
+                    Approval.gate_key == "requirements",
+                )
+            )
+        )
+
     async def test_requirement_generation_retries_invalid_story_format(self) -> None:
         def results(context_id):
             valid = requirements_result(context_id)

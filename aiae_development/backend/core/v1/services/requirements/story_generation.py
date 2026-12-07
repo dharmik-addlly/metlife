@@ -157,6 +157,7 @@ async def generate_stories(
                 current,
                 plan,
                 require_candidate_quotes=True,
+                retry_invalid_response=True,
                 focus=(
                     render_prompt(
                         "requirements/story_generation_messages",

@@ -10,7 +10,7 @@ from dataclasses import replace
 from time import perf_counter
 from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
@@ -33,6 +33,13 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseBaselineOutput,
 )
 from utils.v1.errors import ProviderUnavailableError
+
+
+class InvalidReviewResponseError(ProviderUnavailableError):
+    """The reviewer returned no usable verdict, so there is no finding to repair."""
+
+    def __init__(self) -> None:
+        super().__init__("provider_invalid_response")
 
 
 class QualityReviewError(ProviderUnavailableError):
@@ -114,6 +121,7 @@ async def review_artifact(
     enforce_source_inventory: bool = True,
     candidate_quote_values: list[str] | None = None,
     coverage_subjects: dict[str, tuple[str, str]] | None = None,
+    retry_invalid_response: bool = False,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
     started = perf_counter()
@@ -210,9 +218,19 @@ async def review_artifact(
         )
     review_results = []
     for attempt in range(3):
-        result = await provider.generate(review_request)
-        review_results.append(result)
-        review = ArtifactQualityReview.model_validate(result.output)
+        try:
+            result = await provider.generate(review_request)
+            review_results.append(result)
+            review = ArtifactQualityReview.model_validate(result.output)
+        except (ProviderUnavailableError, ValidationError) as exc:
+            if not retry_invalid_response or (
+                isinstance(exc, ProviderUnavailableError)
+                and exc.error_code != "provider_invalid_response"
+            ):
+                raise
+            if attempt == 2:
+                raise InvalidReviewResponseError() from exc
+            continue
         if not require_candidate_quotes and not required_ids:
             break
         candidate_text = (
@@ -268,7 +286,7 @@ async def review_artifact(
         if not invalid and not missing_review_ids:
             break
         if attempt == 2:
-            raise ProviderUnavailableError("provider_invalid_response")
+            raise InvalidReviewResponseError()
         review_request = replace(
             review_request,
             messages=(

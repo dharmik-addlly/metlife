@@ -16,7 +16,10 @@ from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import load_agent_prompt, render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
-from core.v1.services.agents.runtime.quality_review import review_artifact
+from core.v1.services.agents.runtime.quality_review import (
+    InvalidReviewResponseError,
+    review_artifact,
+)
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.generated_artifact_service import (
@@ -253,6 +256,7 @@ class RequirementsGenerationService:
                         result.output,
                         require_candidate_quotes=True,
                         required_coverage_ids=scenario_ids,
+                        retry_invalid_response=stage == "requirements",
                     )
                     result = replace(
                         result,
@@ -269,6 +273,10 @@ class RequirementsGenerationService:
                     if (
                         exc.error_code != "provider_invalid_response"
                         or attempt == _MAX_GENERATION_ATTEMPTS - 1
+                        or (
+                            stage == "requirements"
+                            and isinstance(exc, InvalidReviewResponseError)
+                        )
                     ):
                         raise
                     scoped_feedback = getattr(exc, "item_reviews", {})

@@ -23,6 +23,7 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
+    InvalidReviewResponseError,
     QualityReviewError,
     review_artifact,
 )
@@ -320,6 +321,7 @@ class DataDesignGenerationService:
     ) -> tuple[AIResult, RenderedDataDesign]:
         """Draft, check, review and refine a candidate before artifact staging."""
         step = spec.step
+        is_mapping = step is DataDesignStep.MAPPING
         stage = _progress_stage(step)
         report_progress(
             progress,
@@ -371,7 +373,7 @@ class DataDesignGenerationService:
                         spec, result.output, evidence, requirement_ids
                     )
                 except ProviderUnavailableError as exc:
-                    if exc.error_code != "provider_invalid_response":
+                    if is_mapping or exc.error_code != "provider_invalid_response":
                         raise
                     validation_error = exc
                 try:
@@ -382,6 +384,7 @@ class DataDesignGenerationService:
                         provider,
                         review_request,
                         result.output,
+                        retry_invalid_response=is_mapping,
                         **review_options,
                     )
                 except QualityReviewError as exc:
@@ -416,6 +419,7 @@ class DataDesignGenerationService:
                 if (
                     exc.error_code != "provider_invalid_response"
                     or attempt == _MAX_ATTEMPTS - 1
+                    or (is_mapping and isinstance(exc, InvalidReviewResponseError))
                 ):
                     raise
                 correction = (

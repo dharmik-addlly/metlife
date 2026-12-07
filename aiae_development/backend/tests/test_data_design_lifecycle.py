@@ -60,6 +60,7 @@ from utils.v1.enum import (
     LifecycleStage,
     RoleKey,
 )
+from utils.v1.errors import ProviderUnavailableError
 
 
 def data_sources_result():
@@ -233,6 +234,91 @@ def model_result():
 
 class DataDesignLifecycleTests(RequirementsLifecycleCase):
     """Exercise the actual agent graph, persistence and role based decisions."""
+
+    async def test_mapping_repairs_local_defects_before_review_and_reuses_draft(
+        self,
+    ) -> None:
+        await self._complete_requirements()
+        invalid = mapping_result()
+        invalid.output.mappings[0].source_field = "unknown_field"
+        self.provider = LifecycleProvider(
+            [data_sources_result(), invalid, mapping_result()]
+        )
+        original_generate = self.provider.generate
+        reviewed_mappings = []
+
+        async def generate(request):
+            if request.response_schema is ArtifactQualityReview:
+                candidate = json.loads(request.sources[-1].content)
+                if "mappings" in candidate:
+                    reviewed_mappings.append(candidate)
+                    if len(reviewed_mappings) == 1:
+                        raise ProviderUnavailableError("provider_invalid_response")
+            return await original_generate(request)
+
+        with patch.object(self.provider, "generate", side_effect=generate):
+            response = await self.client.post(
+                f"/systems/{self.system.id}/agent-stream",
+                json={"action": "start_data_design"},
+            )
+
+        self.assertEqual(
+            parse_sse(response.text)[-1][0], "waiting_for_data_mapping_approval"
+        )
+        self.assertEqual(len(reviewed_mappings), 2)
+        self.assertEqual(reviewed_mappings[0], reviewed_mappings[1])
+        self.assertEqual(
+            reviewed_mappings[0]["mappings"][0]["source_field"], "consent_status"
+        )
+        drafts = [
+            request
+            for request in self.provider.requests
+            if request.response_schema is MappingFeasibilityDesign
+        ]
+        self.assertEqual(len(drafts), 2)
+        self.assertIn("unknown_field", drafts[1].messages[-2].text)
+        self.assertIn("unknown source field", drafts[1].messages[-1].text)
+
+    async def test_mapping_stops_if_same_draft_never_gets_a_usable_review(self) -> None:
+        await self._complete_requirements()
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        original_generate = self.provider.generate
+        review_attempts = 0
+
+        async def generate(request):
+            nonlocal review_attempts
+            if request.response_schema is ArtifactQualityReview and (
+                "mappings" in json.loads(request.sources[-1].content)
+            ):
+                review_attempts += 1
+                raise ProviderUnavailableError("provider_invalid_response")
+            return await original_generate(request)
+
+        with patch.object(self.provider, "generate", side_effect=generate):
+            response = await self.client.post(
+                f"/systems/{self.system.id}/agent-stream",
+                json={"action": "start_data_design"},
+            )
+
+        events = parse_sse(response.text)
+        self.assertEqual(events[-1][0], "workflow_failed")
+        self.assertNotIn("data_mapping_completed", [name for name, _ in events])
+        self.assertEqual(review_attempts, 3)
+        self.assertEqual(
+            sum(
+                r.response_schema is MappingFeasibilityDesign
+                for r in self.provider.requests
+            ),
+            1,
+        )
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Approval.id).where(
+                    Approval.system_id == self.system.id,
+                    Approval.gate_key == "data_mapping",
+                )
+            )
+        )
 
     async def test_repair_receives_integrity_and_quality_findings_together(self):
         await self._complete_requirements()
