@@ -2,7 +2,15 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import axiosClient from "../../../app/api/axiosClient";
 import { LoaderStatus, Spinner } from "../../../util/Loader";
+import PageHeader from "../../Layout/PageHeader";
+import { LifecycleActionsContext } from "../../Layout/TabHeaderContext";
+import LifecycleActions from "./LifecycleActions";
+import StatusIndicator from "../../../util/StatusIndicator";
+import Dropdown from "../../../util/Dropdown";
 import LiveBuildTasks from "../Build/LiveBuildTasks";
+import { contextReviewState } from "../Context/contextReviewState";
+import BuildChecksReview from "../Build/BuildChecksReview";
+import { BUILD_TABS, buildTabFrom } from "../Build/buildPresentation";
 import LiveHandover from "../Handover/LiveHandover";
 import { getErrorMessage, unwrapApi } from "../../../features/auth/authUtils";
 import {
@@ -62,7 +70,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const selectedVersion = params.get("version");
   const historical = Boolean(selectedVersion && selectedVersion !== String(latestArtifact?.revision));
   const versionQuery = useGetReviewVersionsQuery({ systemId: system.id, kind: view.kind }, {
-    skip: !latestArtifact || (!view.action && !selectedVersion),
+    skip: !latestArtifact,
   });
   const versions = versionQuery.currentData ?? [];
   const artifact = historical ? versions.find((item) => String(item.revision) === selectedVersion) : latestArtifact;
@@ -123,7 +131,11 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const canDecide = Boolean(!historical && currentIndex === stageIndex && view.action && artifact?.conversation_id && pending.length &&
     eligible.some((item) => system.currentUserRoles.includes(item.role)));
   const isBuild = view.kind === "build_candidate";
+  const isContextReview = ["understanding", "context_package"].includes(view.kind);
+  const contextReview = contextReviewState(state);
+  const buildTab = buildTabFrom(search);
   const showBuildTasks = isBuild && !historical && isApproved(state.artifacts.implementation_plan);
+  const showFailureBanner = failedHere && !(showBuildTasks && /passed checks but its PR did not merge/.test(latest?.message ?? ""));
   const buildNeedsDecision = isBuild && failedHere && latest.message?.startsWith("Build needs a decision");
   const isHandover = view.title === "Handover";
   const canRequestFollowUp = !historical && approved && Boolean(view.action) && !isHandover;
@@ -153,10 +165,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
 
   useEffect(() => {
-    if (approved && !historical && view.next && approvalRun) {
+    if (approved && !historical && view.next && approvalRun && (view.kind !== "understanding" || contextReview.packageAvailable)) {
       navigate(`${base}/${view.next}`);
     }
-  }, [approvalRun, approved, base, historical, navigate, view.next]);
+  }, [approvalRun, approved, base, contextReview.packageAvailable, historical, navigate, view.kind, view.next]);
 
   useEffect(() => {
     if (!artifactId || isHandover || isDataSources) return;
@@ -301,7 +313,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   };
 
   let output;
-  if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} />;
+  if (isBuild && buildTab === "checks") output = <BuildChecksReview key={artifactId ?? "unsaved"} value={saved?.data}
+    loading={Boolean(artifact && !saved)} error={saved?.error} historical={historical} revision={artifact?.revision} running={workingHere} />;
+  else if (isBuild && buildTab === "activity" && historical) output = <p className="card p-5 text-sm text-ink-2" role="status">Build activity belongs to the working version. Select the latest version to view its activity; saved checks remain available for this version.</p>;
+  else if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} />;
   else if (saved?.error) output = <p role="alert" className="card p-5">{saved.error}</p>;
   else if (saved) {
     const { data } = saved;
@@ -311,6 +326,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
             <h3 className="font-semibold">Prototype v{artifact.revision}</h3>
             <div className="flex flex-wrap items-center gap-2">
+              <LifecycleActions />
               <button type="button" className="btn" onClick={() => setShowPreview((open) => !open)}>
                 {showPreview ? "Exit expanded preview" : "Expand preview"}
               </button>
@@ -334,6 +350,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         linkedRequirementId={linkedRequirement?.artifactId === artifactId ? linkedRequirement.item.id : undefined}
         onEdit={canEditCases ? saveCase : canEdit ? saveRequirement : undefined}
         onDelete={canEditCases ? saveCase : undefined}
+        files={files} onOpenFile={onOpenFile}
+        packageId={state.artifacts.context_package?.artifact_id} packagePath={`${base}/context/package`}
         caseActionsDisabled={isTestCases && busy}
         onRequestChanges={!showWorkingDraft && canRequestChanges ? openFeedback : undefined} />;
     } else if (typeof data === "string" && view.stage === "context") {
@@ -364,12 +382,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         editDisabled={busy}
         onRequestChanges={canRequestChanges ? openFeedback : undefined} />;
     } else if (view.kind === "build_candidate") {
-      output = <>
-        <p className="hint" role="status">{title(data.status)}</p>
-        {!showBuildTasks && <TaskReview tasks={data.task_results?.length ? data.task_results : data.project.tasks} build />}
-        <details className="card p-5"><summary className="cursor-pointer font-semibold">Build checks</summary>
-          <div className="mt-3"><SavedContent value={data.checks} /></div></details>
-      </>;
+      output = !showBuildTasks && buildTab === "tasks" ? <TaskReview tasks={data.task_results?.length ? data.task_results : data.project.tasks} build /> : null;
     } else if (view.kind === "final_test_report") {
       output = <FinalTestReview value={data} />;
     } else {
@@ -377,17 +390,54 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     }
   }
 
+  const pageActions = ((isBuild && latest && ["start_build", "revise_build"].includes(latest.action) && isActiveRun(latest)) ||
+          (isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled")) ||
+          (isHandover && approved && build) || latestArtifact) && <>
+        {isBuild && latest && ["start_build", "revise_build"].includes(latest.action) && isActiveRun(latest) &&
+          <button type="button" className="btn btn--secondary" disabled={cancellingRun.isLoading} onClick={stop}>Stop Build</button>}
+        {isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>}
+        {isHandover && approved && build && <a className="btn btn--primary"
+          href={`${previewBase}${base}/builds/${build.artifact_id}/handover.zip`}>Download complete ZIP</a>}
+        {latestArtifact && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+          <div className="min-w-0 max-w-full">
+            <Dropdown field ariaLabel="Version history" className="w-[190px] max-w-full" width={224}
+              label={`Version ${historical ? selectedVersion : latestArtifact.revision}${historical ? "" : " (latest)"}`}
+              selected={historical ? selectedVersion : String(latestArtifact.revision)}
+              items={[
+                { revision: latestArtifact.revision, label: `Version ${latestArtifact.revision} (latest)` },
+                ...versions.filter((item) => item.revision !== latestArtifact.revision).map((item) => ({
+                  revision: item.revision, label: `Version ${item.revision}${isApproved(item) ? " (approved)" : ""}`,
+                })),
+                ...(historical && !artifact ? [{ revision: selectedVersion, label: `Version ${selectedVersion}` }] : []),
+              ].map(({ revision, label }) => ({ id: String(revision), label, onSelect: () => setParams((current) => {
+                current.delete("draft");
+                if (String(revision) === String(latestArtifact.revision)) current.delete("version");
+                else current.set("version", String(revision));
+                return current;
+              }) }))} />
+          </div>
+          {versionQuery.isError && <button type="button" className="link text-sm" onClick={versionQuery.refetch}>Retry version history</button>}
+        </div>}
+        </>;
+  const nativeToolbar = isContextReview || isDataSources ||
+    (isBuild && buildTab === "tasks" && showBuildTasks) ||
+    (saved && !saved.error && (isRequirements || isTestCases || isPlan || isMapping ||
+      view.kind === "synthetic_dataset" && saved.data.tables?.length > 0 ||
+      view.kind === "architecture_design" && saved.data.views?.length > 0 ||
+      isPrototype && saved.preview || view.kind === "final_test_report" && !isHandover ||
+      isBuild && (buildTab === "checks" || buildTab === "tasks")));
+
   return (
-    <section className="mx-auto max-w-[1500px] space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-[26px] leading-tight font-semibold tracking-tight text-ink">{view.title}</h2>
-          {view.description && <p className="mt-2 text-[14px] leading-6 text-ink-2">{view.description}</p>}
+    <LifecycleActionsContext.Provider value={pageActions}>
+    <section className="card mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col overflow-hidden">
+        <PageHeader localControls title={view.title} subtitle={isBuild ? buildTab === "activity" ? "Follow recorded build events across all implementation tasks." : buildTab === "checks" ? "Review saved check results, earlier runs and original output." : view.description : view.description}
+          children={((workingHere && artifact) || showFailureBanner || error) && <>
           {workingHere && artifact && <p role="status" className="hint mt-2 flex items-center gap-2">
             <Spinner size={14} />
             {active ? describeRun(active) : "Saving your action…"}
           </p>}
-          {failedHere && (
+          {showFailureBanner && (
             <div className="mt-2 text-[13px]">
               <p role="alert" className="text-danger-700">
                 {buildNeedsDecision ? "Build needs an answer before it can finish the affected work."
@@ -401,37 +451,44 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
             </div>
           )}
           {error && <p className="mt-2 text-[13px]" role="status">{error}</p>}
-        </div>
-        {isBuild && latest && ["start_build", "revise_build"].includes(latest.action) && isActiveRun(latest) &&
-          <button type="button" className="btn btn--secondary" disabled={cancellingRun.isLoading} onClick={stop}>Stop Build</button>}
-        {isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>}
-        {isHandover && approved && build && <a className="btn btn--primary"
-          href={`${previewBase}${base}/builds/${build.artifact_id}/handover.zip`}>Download complete ZIP</a>}
-        {latestArtifact && (view.action || selectedVersion) && <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <span>Version history</span>
-            <select className="field" value={historical ? selectedVersion : String(latestArtifact.revision)}
-              onChange={(event) => setParams((current) => {
-                current.delete("draft");
-                if (event.target.value === String(latestArtifact.revision)) current.delete("version");
-                else current.set("version", event.target.value);
-                return current;
-              })}>
-              <option value={latestArtifact.revision}>Version {latestArtifact.revision} (latest)</option>
-              {versions.filter((item) => item.revision !== latestArtifact.revision).map((item) => (
-                <option key={item.revision} value={item.revision}>Version {item.revision}{isApproved(item) ? " (approved)" : ""}</option>
-              ))}
-              {historical && !artifact && <option value={selectedVersion}>Version {selectedVersion}</option>}
-            </select>
-          </label>
-          {!showWorkingDraft && artifact?.approvals.length > 0 && <span className="tag" data-tone={approved ? "success" : changes ? "warning" : undefined}>
-            {approved ? "Approved" : changes ? "Changes requested" : historical ? "Previous draft" : "For review"}
-          </span>}
-          {versionQuery.isError && <button type="button" className="link text-sm" onClick={versionQuery.refetch}>Retry version history</button>}
-        </div>}
-      </header>
+          </>}
+        />
 
+      {isBuild && BUILD_TABS.filter((tab) => tab.id !== buildTab).map((tab) => <div key={tab.id} id={`build-panel-${tab.id}`} role="tabpanel" aria-labelledby={`build-tab-${tab.id}`} hidden />)}
+      <div data-lifecycle-scroll className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-8 sm:pb-6"
+        id={isBuild ? `build-panel-${buildTab}` : undefined} role={isBuild ? "tabpanel" : undefined}
+        aria-labelledby={isBuild ? `build-tab-${buildTab}` : undefined} tabIndex={isBuild ? 0 : undefined}>
+      {!nativeToolbar && <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <h3 className="text-[15px] font-semibold text-ink">{view.title}</h3>
+        <div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div>
+      </div>}
+      {isContextReview && <section className="border-b border-line pb-4" aria-label="Context documents">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-[15px] leading-5 font-semibold text-ink">{view.title}</h3>
+          <div className="flex min-w-0 flex-wrap items-center gap-2"><nav className="flex flex-wrap gap-2" aria-label="Choose Context document">
+            {[{ kind: "understanding", path: "understanding", label: "Understanding" }, { kind: "context_package", path: "package", label: "Context package" }].map((document) => {
+              const selected = view.kind === document.kind;
+              const documentArtifact = selected ? artifact : state.artifacts[document.kind];
+              const unavailable = document.kind === "context_package" ? !contextReview.packageAvailable : !state.artifacts.understanding;
+              const status = isApproved(documentArtifact) ? "approved" : documentArtifact?.approvals?.some((item) => item.status === "changes_requested") ? "changes-requested" : documentArtifact ? "for-review" : "not-started";
+              return <button key={document.kind} type="button" disabled={unavailable && !selected}
+                aria-current={selected ? "page" : undefined} title={unavailable ? document.kind === "context_package" ? contextReview.packageHint : "Understanding is not available yet." : document.label}
+                className={`btn btn--secondary ${selected ? "border-primary bg-blue-50" : ""}`}
+                onClick={() => {
+                  if (selected) return;
+                  const query = new URLSearchParams(params);
+                  query.delete("version");
+                  query.delete("draft");
+                  navigate({ pathname: `${base}/context/${document.path}`, search: query.toString() });
+                }}>
+                {document.label}
+                <StatusIndicator status={status} label={status === "approved" ? "Approved" : status === "changes-requested" ? "Changes requested" : documentArtifact ? "For review" : "Unavailable"} tone={!documentArtifact ? "neutral" : undefined} />
+              </button>;
+            })}
+          </nav><LifecycleActions /></div>
+        </div>
+        {!contextReview.packageAvailable && <p className="hint mt-3" role="status">{contextReview.packageHint}</p>}
+      </section>}
       {isRequirements && !historical && (workingChanges.length > 0 || showWorkingDraft) && (
         <section className="card flex flex-wrap items-start justify-between gap-3 px-5 py-4" aria-label="Requirements working draft">
           <div>
@@ -468,15 +525,12 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
             loading={filesLoading} initialIds={artifact?.source_artifact_ids ?? sourceRun?.source_artifact_ids}
             editable={currentIndex === stageIndex && !state.artifacts.data_mapping_feasibility && !active}
             busy={sending} onFiles={onFiles} onStart={startMapping} />
-          {(state.artifacts.data_mapping_feasibility || isActiveRun(sourceRun ?? {})) && (
-            <Link className="btn btn--primary" to={`${base}/${view.next}`}>Open field mapping</Link>
-          )}
         </>
       )}
       {historical && !artifact && (versionQuery.isFetching
         ? <LoaderStatus title="Loading version history…" />
         : <p role="status" className="card px-6 py-5">This version is unavailable. Select another version above.</p>)}
-      {!isHandover && !historical && !artifact && workingHere && <LoaderStatus title={`Preparing ${view.title.toLowerCase()}`}
+      {!isBuild && !isHandover && !historical && !artifact && workingHere && <LoaderStatus title={`Preparing ${view.title.toLowerCase()}`}
         subtitle={active ? describeRun(active) : "Submitting action…"} />}
       {!isDataSources && !isHandover && !historical && !artifact && !workingHere && !failedHere && !repositoryNeeded && !showBuildTasks && (
         <section className="card px-6 py-5">
@@ -487,8 +541,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           {isMapping && currentIndex === stageIndex && <Link className="btn btn--secondary mt-3" to={`${base}/data/sources`}>Choose source files</Link>}
         </section>
       )}
-      {!isDataSources && artifact && !output && <LoaderStatus title="Loading saved output…" />}
-      {showBuildTasks && <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data} />}
+      {!isBuild && !isDataSources && artifact && !output && <LoaderStatus title="Loading saved output…" />}
+      {showBuildTasks && buildTab !== "checks" && <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data} panel={buildTab} />}
       {output}
 
       {acceptsFeedback && !showWorkingDraft && (changeRequests.length > 0 || requestsError) && (
@@ -516,30 +570,37 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         </section>
       )}
 
-      {showWorkingDraft && workingChanges.length > 0 && <footer className="card sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+      </div>
+
+      {isDataSources && (state.artifacts.data_mapping_feasibility || isActiveRun(sourceRun ?? {})) && (
+        <footer className="z-10 flex shrink-0 flex-wrap justify-end gap-3 rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-8">
+          <Link className="btn btn--primary" to={`${base}/${view.next}`}>Open field mapping</Link>
+        </footer>
+      )}
+      {showWorkingDraft && workingChanges.length > 0 && <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-5 py-4 sm:px-8">
         <p className="hint">Submit these changes together as Version {artifact.revision + 1}.</p>
         {canEditRequirements && <button type="button" className="btn btn--primary" disabled={busy || submittingDraft.isLoading}
           onClick={submitDraft}>{busy || submittingDraft.isLoading ? "Submitting…" : "Submit for review"}</button>}
       </footer>}
       {artifact && !isDataSources && !showWorkingDraft && (artifact.approvals.length > 0 || view.next || isHandover) && (
-        <footer className="card sticky bottom-0 z-10 px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
+        <footer className="shrink-0 z-10 rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 space-y-1">
-              <h3 className="text-sm font-semibold">
-                {isHandover ? "Handover" : approved ? "Approved" : `Review ${view.title.toLowerCase()}`}
-              </h3>
+              <StatusIndicator status={approved ? "approved" : changes ? "changes-requested" : historical ? "draft" : "for-review"}
+                label={approved ? "Approved" : changes ? "Changes requested" : historical ? "Previous draft" : "For review"} />
+              {view.kind === "understanding" && !historical && !approved && <p className="hint">Approving Understanding starts Context package preparation.</p>}
               {!isHandover && pending.length > 0 && !hasPriorApproval && !changes && (
                 <p className="hint">One approval required · {pending.map((item) => roleLabel(item.role)).join(" or ")}</p>
               )}
               {!isHandover && artifact.approvals.filter((item) => item.status !== "pending").map((item) => (
-                <p key={item.role} className="hint">{roleLabel(item.role)} · {title(item.status)}{item.comment && ` · ${item.comment}`}</p>
+                <p key={item.role} className="hint">{roleLabel(item.role)}{item.status !== "approved" && ` · ${title(item.status)}`}{item.comment && ` · ${item.comment}`}</p>
               ))}
             </div>
             {!historical && <div className="flex flex-wrap gap-2">
               {canRequestChanges && <>
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback()}>Request changes</button>
               </>}
-              {canDecide && !changes && !busy && <button type="button" className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
+              {canDecide && !changes && !busy && <button type="button" className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "understanding" ? "Approve Understanding" : view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
               {changes && view.action && !isHandover && (
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback(undefined, true)}>View change request</button>
               )}
@@ -549,9 +610,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (
                 <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Rerun final tests</button>
               )}
-              {approved && view.next && (
-                <Link className="btn btn--primary" to={`${base}/${view.next}`}>
-                  {view.next === "test/handover" ? "Open handover" : isBuild ? "Application Testing & Handover" : "Continue"}
+              {approved && view.next && (view.kind === "understanding" && !contextReview.packageAvailable
+                ? <span className="hint max-w-[440px]" role="status">{contextReview.packageHint}</span>
+                : <Link className="btn btn--primary" to={`${base}/${view.next}`}>
+                  {view.kind === "understanding" ? "Open Context package" : view.kind === "context_package" ? "Continue to Requirements" : view.next === "test/handover" ? "Open handover" : isBuild ? "Application Testing & Handover" : "Continue"}
                 </Link>
               )}
               {isHandover && approved && build && <>
@@ -562,5 +624,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         </footer>
       )}
     </section>
+    </LifecycleActionsContext.Provider>
   );
 }

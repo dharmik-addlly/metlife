@@ -2,12 +2,15 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import TopNav from "./TopNav";
 import SystemHeader from "./SystemHeader";
+import { TabHeaderContext } from "./TabHeaderContext";
 import SystemSidebar from "./SystemSidebar";
 import { SidebarToggle } from "./Sidebar";
 import ClarificationQuestions from "../System/Context/ClarificationQuestions";
+import { contextReviewState } from "../System/Context/contextReviewState";
 import LifecycleStage from "../System/Lifecycle/LifecycleStage";
 import { backendStages, isActiveRun, isApproved, lifecycleViews, moduleBackendStages, nextConversationStep } from "../System/Lifecycle/stages";
-import { useGetLifecycleQuery } from "../../features/context/contextApi";
+import { useGetBuildTaskActivityQuery, useGetLifecycleQuery } from "../../features/context/contextApi";
+import { buildTaskPercent } from "../System/Build/buildPresentation";
 import Understanding from "../System/Context/Understanding";
 import ContextPackage from "../System/Context/ContextPackage";
 import { useToast } from "../ToastNotifications";
@@ -109,8 +112,21 @@ function SystemLayoutContent() {
   const workflow = useGetLifecycleQuery(systemId, { skip: !systemId, pollingInterval: 2000 });
   const liveState = workflow.currentData;
   const activeWorkflow = liveState?.runs.find(isActiveRun);
+  const latestBuildRun = liveState?.runs.find((run) => ["start_build", "revise_build"].includes(run.action));
+  const buildReached = Boolean(liveState && backendStages.indexOf(liveState.current_stage) >= backendStages.indexOf("build"));
+  const taskActivity = useGetBuildTaskActivityQuery(systemId, {
+    skip: !systemId || !buildReached,
+    pollingInterval: latestBuildRun && isActiveRun(latestBuildRun) ? 2500 : 0,
+    refetchOnMountOrArgChange: true,
+  });
+  const { refetch: refetchBuildActivity } = taskActivity;
+  useEffect(() => {
+    if (buildReached && latestBuildRun?.id) void refetchBuildActivity();
+  }, [buildReached, latestBuildRun?.id, latestBuildRun?.status, refetchBuildActivity]);
+  const buildAwaitingApproval = liveState?.current_stage === "build" && !isApproved(liveState?.artifacts.build_candidate);
   const latestContextRun = liveState?.runs.find((run) =>
     ["start_context", "submit_answers"].includes(run.action));
+  const contextReview = contextReviewState(liveState);
   const contextRun = latestContextRun && isActiveRun(latestContextRun) ? latestContextRun : null;
   const { currentData: artifacts, isLoading: filesLoading, isError: filesError } =
     useGetArtifactsQuery({ systemId }, { skip: !systemId });
@@ -127,6 +143,9 @@ function SystemLayoutContent() {
   const drawerOpen = navOpen && navRoute === currentRoute;
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [panel, setPanel] = useState(null);
+  const [tabHeaderTarget, setTabHeaderTarget] = useState(null);
+  const [tabControlsTarget, setTabControlsTarget] = useState(null);
+  const tabHeaderTargets = useMemo(() => ({ helper: tabHeaderTarget, controls: tabControlsTarget }), [tabHeaderTarget, tabControlsTarget]);
   const [, setToast] = useState(null);
   const { notifyScenario } = useToast();
   const { on: devMode } = useDevMode();
@@ -340,6 +359,9 @@ function SystemLayoutContent() {
         : target === index ? Math.min(99, Math.round(savedViews.length / item.views.length * 100))
           : 0;
     }
+    if (buildReached && taskActivity.currentData) {
+      moduleProgressById.build = Math.max(moduleProgressById.build, buildTaskPercent(taskActivity.currentData.tasks));
+    }
   }
 
   /* Where the system really is: the stages and how far each one has got, so
@@ -406,6 +428,7 @@ function SystemLayoutContent() {
   const openModuleIds = (
     devMode ? lifecycleModules : countedLifecycleModules
   ).reduce((open, item, index) => {
+    if (!devMode && buildAwaitingApproval && item.id === "test") return open;
     const previousFinished = Object.values(open).every(
       (progress) => progress >= 100,
     );
@@ -638,7 +661,7 @@ function SystemLayoutContent() {
     },
   };
 
-  const isPackage = module?.id === "context" && viewId === "package";
+  const isLifecyclePage = Boolean(liveView || (module?.id === "context" && viewId === "clarification"));
 
   /* Every system is created new, so the baseline step records Not applicable
      before requirements review opens. */
@@ -653,7 +676,7 @@ function SystemLayoutContent() {
   const body =
     liveView ? (
       workflow.isError ? (
-        <div className="card p-5" role="alert">
+        <div className="card h-full p-5" role="alert">
           Could not load the saved workflow.
           <button type="button" className="btn btn--secondary ml-3" onClick={workflow.refetch}>Retry</button>
         </div>
@@ -857,6 +880,7 @@ function SystemLayoutContent() {
           onFiles={() => setPanel({ kind: "files" })}
           understandingId={liveState?.artifacts.understanding?.artifact_id}
           contextConversationId={liveState?.artifacts.understanding?.conversation_id}
+          contextReviewAction={liveState ? contextReview : undefined}
           canStart={["intake", "context"].includes(liveState?.current_stage ?? system.currentStage)}
           filesLoading={filesLoading}
           filesError={filesError}
@@ -865,8 +889,9 @@ function SystemLayoutContent() {
           completed={isFinished("clarification")}
           onReopen={() => reopenView("clarification")}
           onContinue={() => {
+            if (liveState && contextReview.disabled) return;
             finishView(viewId);
-            navigate(`/systems/${system.id}/context/understanding`);
+            navigate(`/systems/${system.id}/context/${liveState ? contextReview.target : "understanding"}`);
           }}
           onEditAnswers={() =>
             navigate(`/systems/${system.id}/${module.id}/clarification`, {
@@ -910,7 +935,8 @@ function SystemLayoutContent() {
       );
 
   return (
-    <div className="min-h-dvh bg-page">
+    <TabHeaderContext.Provider value={liveView || (module?.id === "context" && viewId === "clarification") ? tabHeaderTargets : null}>
+    <div className="chat-layout min-h-dvh bg-page">
       <TopNav navOpen={drawerOpen} onMenuClick={openNav} />
       <div
         aria-hidden="true"
@@ -947,6 +973,9 @@ function SystemLayoutContent() {
             completedViews={finishedViews}
             doneViewsByModule={doneViewsByModule}
             moduleProgress={effectiveProgressById}
+            buildAwaitingApproval={buildAwaitingApproval}
+            contextReviewTarget={liveState ? contextReview.target : undefined}
+            contextPackageApproved={liveState ? contextReview.packageApproved : undefined}
             workingModuleId={activeWorkflow ? conversationModule.id : null}
             openModuleIds={openModuleIds}
             hiddenModuleIds={[]}
@@ -961,9 +990,11 @@ function SystemLayoutContent() {
         <SidebarToggle collapsed={collapsed} onToggle={toggleCollapsed} />
 
         <main
-          className={`min-w-0 flex-1 ${isPackage ? "flex flex-col lg:h-[calc(100dvh-3.5rem)]" : ""}`}
+          className={`chat-content dock-content min-w-0 flex-1 ${isLifecyclePage ? "flex h-[calc(100dvh-3.5rem)] flex-col" : ""}`}
         >
           <SystemHeader
+            onHelperTarget={setTabHeaderTarget}
+            onControlsTarget={setTabControlsTarget}
             title={system.name}
             filesCount={inputFiles.length}
             onFiles={() => setPanel({ kind: "files" })}
@@ -975,6 +1006,8 @@ function SystemLayoutContent() {
             devMode={devMode}
             completedViews={finishedViews}
             doneViews={doneViewsByModule[module?.id] ?? []}
+            contextReviewTarget={liveState ? contextReview.target : undefined}
+            contextPackageApproved={liveState ? contextReview.packageApproved : undefined}
             unlockedModuleIds={Object.keys(openModuleIds)}
             moduleId={module?.id}
             viewId={viewId}
@@ -983,8 +1016,8 @@ function SystemLayoutContent() {
 
           <div
             className={
-              isPackage
-                ? "min-h-0 flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:overflow-y-auto lg:px-8 lg:pb-16"
+              isLifecyclePage
+                ? "flex min-h-0 flex-1 flex-col px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
                 : "px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
             }
           >
@@ -1091,6 +1124,7 @@ function SystemLayoutContent() {
         />
       )}
     </div>
+    </TabHeaderContext.Provider>
   );
 }
 

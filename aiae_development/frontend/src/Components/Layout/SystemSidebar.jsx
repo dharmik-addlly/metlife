@@ -65,6 +65,9 @@ export default function SystemSidebar({
   hiddenModuleIds = [],
   unlockedModuleIds = [],
   overallPercent = 0,
+  buildAwaitingApproval = false,
+  contextReviewTarget,
+  contextPackageApproved,
   inUse = false,
   collapsed = false,
   devMode = false,
@@ -181,7 +184,7 @@ export default function SystemSidebar({
             const navigable = isCurrent || openModuleIds[item.id] !== undefined;
             const locked = !navigable;
             const percent = isCounted ? (moduleProgress[item.id] ?? 0) : 100;
-            const isDone = isCounted && percent >= 100;
+            const isDone = isCounted && percent >= 100 && !(item.id === "build" && buildAwaitingApproval);
             const working = workingModuleId === item.id && !isDone;
             const ringPercent = isCounted ? percent : 0;
             const state = locked
@@ -282,6 +285,8 @@ export default function SystemSidebar({
                     viewId={viewId}
                     completedViews={completedViews}
                     doneViews={doneViewsByModule[item.id] ?? []}
+                    contextReviewTarget={contextReviewTarget}
+                    contextPackageApproved={contextPackageApproved}
                     devMode={devMode}
                     allViewsOpen={unlockedModuleIds.includes(item.id)}
                   />
@@ -446,6 +451,8 @@ function ModuleViews({
   doneViews = [],
   devMode = false,
   allViewsOpen = false,
+  contextReviewTarget,
+  contextPackageApproved,
 }) {
   const tabs = module.views.filter((view) => !view.tabParent);
   if (!tabs.length) return null;
@@ -460,9 +467,10 @@ function ModuleViews({
       {tabs.map((view, index) => {
         // A tick means the work was completed — never that the reader has been
         // past it — so it comes only from the stage's own record of completion.
-        const done = doneViews.includes(view.id);
+        const contextReview = module.id === "context" && view.id === "understanding";
+        const done = contextReview ? contextPackageApproved ?? doneViews.includes("package") : doneViews.includes(view.id);
         const current = view.id === selectedId;
-        const destination = current ? viewId : view.id;
+        const destination = contextReview ? contextReviewTarget ?? "understanding" : current ? viewId : view.id;
         // An inactive module has no current index to anchor against, so lock
         // every view after the first unfinished one instead of by the viewer's
         // position. The first view stays open once the module itself opens.

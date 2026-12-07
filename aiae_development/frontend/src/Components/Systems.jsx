@@ -285,9 +285,9 @@ function SystemsRegistry() {
   if (isLoading) {
     return (
       <section aria-labelledby="systems-registry">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="card flex flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-6">
           <div>
-            <h1 id="systems-registry" className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink sm:text-[30px] sm:leading-10">
+            <h1 id="systems-registry" className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink sm:text-[24px] sm:leading-8">
               Your projects
             </h1>
             <p className="mt-1 text-[13px] leading-5 text-ink-3">
@@ -307,9 +307,10 @@ function SystemsRegistry() {
   if (isError) {
     return (
       <section aria-labelledby="systems-registry">
-        <h1 id="systems-registry" className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink sm:text-[30px] sm:leading-10">
-          Your projects
-        </h1>
+        <header className="card px-5 py-5 sm:px-6">
+          <h1 id="systems-registry" className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink sm:text-[24px] sm:leading-8">Your projects</h1>
+          <p className="mt-1.5 text-[13px] leading-5 text-ink-2">Manage the projects in your workspace.</p>
+        </header>
         <EmptyState
           className="mt-4"
           icon={MagnifyingGlassIcon}
@@ -323,9 +324,9 @@ function SystemsRegistry() {
 
   return (
     <section aria-labelledby="systems-registry">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="card flex flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-6">
         <div>
-          <h1 id="systems-registry" className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink sm:text-[30px] sm:leading-10">
+          <h1 id="systems-registry" className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink sm:text-[24px] sm:leading-8">
             Your projects
           </h1>
           <p className="mt-1 text-[13px] leading-5 text-ink-3">

@@ -1,28 +1,32 @@
 import { useEffect, useState } from "react";
+import Dropdown from "../../../util/Dropdown";
 import { ArrowUpRightIcon, CheckCircleIcon, ClockIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import ReviewTableFrame from "./ReviewTableFrame";
+import BoundedTable from "./BoundedTable";
+import LifecycleActions from "./LifecycleActions";
+import StatusIndicator from "../../../util/StatusIndicator";
 import Drawer from "../../../util/Drawer";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 import { getErrorMessage } from "../../../features/auth/authUtils";
 
 function Table({ label, columns, rows }) {
   return (
-    <div className="overflow-x-auto">
-      <table aria-label={label} className="w-full text-left text-[13px]">
-        <thead className="border-b border-line bg-n-25 text-ink-2">
-          <tr>{columns.map((title) => <th key={title} scope="col" className="px-4 py-3 font-semibold">{title}</th>)}</tr>
+    <BoundedTable resetKey={label}>
+      <table aria-label={label} className="w-full min-w-[760px] border-collapse text-left text-[13px]">
+        <thead className="border-b border-line bg-n-25">
+          <tr>{columns.map((title) => <th key={title} scope="col" className="eyebrow px-5 py-2.5 whitespace-nowrap">{title}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
             <tr key={index} className="border-b border-line align-top last:border-0">
               {row.map((value, column) => (
-                <td key={column} className="px-4 py-3">{typeof value === "boolean" ? (value ? "Yes" : "No") : value ?? "—"}</td>
+                <td key={column} className="px-5 py-3">{typeof value === "boolean" ? (value ? "Yes" : "No") : value ?? "—"}</td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </BoundedTable>
   );
 }
 
@@ -36,7 +40,7 @@ export function SourceSelection({ files, loading, initialIds, editable, busy, on
     <section className="card overflow-hidden" aria-label="Source files">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <h3 className="text-sm font-semibold">Source files</h3>
-        <button type="button" className="btn btn--secondary" onClick={onFiles}>Open files</button>
+        <div className="flex min-w-0 flex-wrap items-center gap-2"><button type="button" className="btn btn--secondary" onClick={onFiles}>Open files</button><LifecycleActions /></div>
       </header>
       {loading ? <p className="hint px-5 py-4" role="status">Loading source files…</p>
         : shown.length === 0 ? <p className="hint px-5 py-4">Add a source file to start field mapping.</p>
@@ -77,12 +81,13 @@ export function DatasetReview({ value }) {
           <h3 className="font-semibold">{value.title}</h3>
           <p className="hint mt-1">{value.tables.length} tables · {recordCount} records · {titleizeKey(value.origin)}</p>
         </div>
-        <label className="flex items-center gap-2 text-[13px]">
+        <div className="flex min-w-0 flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-[13px]">
           Table
-          <select className="field" value={table.entity_id} onChange={(event) => setTableId(event.target.value)}>
-            {value.tables.map((item) => <option key={item.entity_id} value={item.entity_id}>{item.entity_id} · {item.rows.length} rows</option>)}
-          </select>
-        </label>
+          <Dropdown field ariaLabel="Table" selected={table.entity_id}
+            label={`${table.entity_id} · ${table.rows.length} rows`}
+            items={value.tables.map((item) => ({ id: item.entity_id, label: `${item.entity_id} · ${item.rows.length} rows`,
+              onSelect: () => setTableId(item.entity_id) }))} />
+        </label><LifecycleActions /></div>
       </div>
       <Table label={table.entity_id} columns={table.columns} rows={table.rows} />
       {table.record_count_rationale && <p className="hint border-t border-line p-4">{table.record_count_rationale}</p>}
@@ -131,7 +136,7 @@ export function TaskReview({ tasks, summary, openDecisions = [], build = false, 
   };
   return (
     <section>
-      <p className="hint">{tasks.length} {build ? "build" : "implementation"} tasks</p>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><p className="hint">{tasks.length} {build ? "build" : "implementation"} tasks</p><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>
       {notice && !selected && <p className="banner mt-3" data-tone="success" role="status">{notice}</p>}
       {summary && <p className="hint mt-2">{summary}</p>}
       {(openDecisions.length > 0 || needsReview.length > 0) && (
@@ -153,9 +158,8 @@ export function TaskReview({ tasks, summary, openDecisions = [], build = false, 
             onClick={() => setSelectedId(task.task_id)}>
             <div className="flex items-center justify-between gap-2">
               <span className="tag font-mono" data-tone="info">{task.task_id}</span>
-              {task.readiness && <span className="tag ml-auto" data-tone={task.readiness === "ready" ? "success" : task.readiness === "blocked" ? "warning" : "info"}>
-                {titleizeKey(task.readiness)}
-              </span>}
+              {task.readiness && <StatusIndicator className="ml-auto" status={task.readiness} label={titleizeKey(task.readiness)}
+                tone={task.readiness === "ready" ? "success" : task.readiness === "blocked" ? "warning" : "info"} />}
               <ArrowUpRightIcon className="h-4 w-4 text-ink-3" aria-hidden="true" />
             </div>
             <h3 className="mt-3 font-semibold">{task.title ?? task.task_id}</h3>
@@ -175,9 +179,8 @@ export function TaskReview({ tasks, summary, openDecisions = [], build = false, 
                 <span className="tag font-mono">{task.task_id}</span>
                 <p className="mt-1 text-[13px] font-semibold text-ink">{task.title}</p>
               </th>
-              <td>{task.readiness ? <span className="tag" data-tone={task.readiness === "ready" ? "success" : task.readiness === "blocked" ? "warning" : "info"}>
-                {titleizeKey(task.readiness)}
-              </span> : "—"}</td>
+              <td>{task.readiness ? <StatusIndicator status={task.readiness} label={titleizeKey(task.readiness)}
+                tone={task.readiness === "ready" ? "success" : task.readiness === "blocked" ? "warning" : "info"} /> : "—"}</td>
               <td>{task.requirement_ids.length ? <div className="flex flex-wrap gap-1">
                 {task.requirement_ids.map((id) => <span className="tag" key={id}>{id}</span>)}
               </div> : "—"}</td>
@@ -273,26 +276,25 @@ export function FinalTestReview({ value }) {
       <div className="card overflow-hidden">
         <header className="flex flex-wrap items-end justify-between gap-3 p-5">
           <h3 className="text-base font-semibold">Test results</h3>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex min-w-0 flex-wrap items-end gap-3">
             <label className="text-xs font-medium">Search
               <input type="search" className="field mt-1 block" placeholder="Test or requirement" value={search} onChange={(event) => setSearch(event.target.value)} />
             </label>
             <label className="text-xs font-medium">Status
-              <select className="field mt-1 block" value={status} onChange={(event) => setStatus(event.target.value)}>
-                <option value="">All results</option>
-                <option value="passed">Passed</option><option value="failed">Failed</option>
-                <option value="not_run">Not run</option><option value="skipped">Skipped</option>
-              </select>
+              <div className="mt-1"><Dropdown field ariaLabel="Status" selected={status}
+                label={status ? titleizeKey(status) : "All results"}
+                items={[["", "All results"], ["passed", "Passed"], ["failed", "Failed"], ["not_run", "Not run"], ["skipped", "Skipped"]]
+                  .map(([id, label]) => ({ id, label, onSelect: () => setStatus(id) }))} /></div>
             </label>
+            <LifecycleActions />
           </div>
         </header>
         {cases.length ? <Table label="Application testing results" columns={["Test case", "Requirements", "Result", "Details"]}
           rows={cases.map((item) => [
             item.test_id,
             item.requirement_ids?.join(", "),
-            <span className="tag" data-tone={item.automated_result === "passed" ? "success" : item.automated_result === "failed" ? "danger" : undefined}>
-              {titleizeKey(item.automated_result ?? item.status ?? "")}
-            </span>,
+            <StatusIndicator status={item.automated_result ?? item.status} label={titleizeKey(item.automated_result ?? item.status ?? "")}
+              tone={item.automated_result === "passed" ? "success" : item.automated_result === "failed" ? "danger" : undefined} />,
             <button type="button" className="link" onClick={() => setSelected(item)}>View<span className="sr-only"> {item.test_id}</span></button>,
           ])} /> : <p className="hint border-t border-line p-5" role="status">No results match these filters.</p>}
       </div>

@@ -680,28 +680,7 @@ function TaskDetails({ task, phase, system, onClose, returnFocus }) {
     return supplied ?? requirementDetails.items.find((item) => (item.code ?? item.id) === id) ?? { id };
   });
 
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const trap = (event) => {
-      if (event.key !== "Tab") return;
-      const controls = [...(document.querySelector('[role="dialog"]')?.querySelectorAll('button, a[href], input, select, textarea, [tabindex="0"]') ?? [])]
-        .filter((element) => element.getClientRects().length);
-      const first = controls[0];
-      const last = controls.at(-1);
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault(); last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault(); first?.focus();
-      }
-    };
-    document.addEventListener("keydown", trap);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", trap);
-      returnFocus?.focus();
-    };
-  }, [returnFocus]);
+  useEffect(() => () => { returnFocus?.focus(); }, [returnFocus]);
 
   return (
     <Drawer title={task.title} description={`${task.id} · ${phase?.label ?? `Phase ${task.phase}`}`} width={800} onClose={onClose}>

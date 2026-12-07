@@ -1,8 +1,59 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useExit } from "./useExit";
+import PaneSwitcher from "./PaneSwitcher";
+import { closeDockConversation, getDockConversation, getDockSnapshot, setDockDetails, showDockPane, subscribeDock } from "./dockedPanels";
 
 const ICON = { strokeWidth: 1.75 };
+const panes = new Map();
+let paneOrder = 0;
+
+// Only the newest detail pane occupies the workspace. Portals keep a
+// nested preview independent of its temporarily hidden parent drawer.
+function syncDockedPanes() {
+  const entries = [...panes.values()].sort((a, b) => a.order - b.order);
+  const active = entries.at(-1);
+  setDockDetails(Boolean(active));
+  const conversation = getDockConversation();
+  const chat = conversation?.node;
+  const chatFirst = Boolean(chat && getDockSnapshot().front === "chat");
+  for (const pane of entries) {
+    pane.node.hidden = pane !== active || chatFirst;
+    pane.node.inert = pane !== active || chatFirst;
+    pane.node.dataset.active = String(pane === active && !chatFirst);
+  }
+  if (chat) {
+    chat.hidden = Boolean(active && !chatFirst);
+    chat.inert = Boolean(active && !chatFirst);
+  }
+  const focusedPane = document.activeElement?.closest(".workspace-drawer, .conversation-panel");
+  if (focusedPane?.hidden) {
+    const visible = chatFirst ? chat : active?.node;
+    const target = visible?.querySelector(`[data-dock-tab="${chatFirst ? "chat" : "details"}"]`)
+      ?? visible?.querySelector("textarea:not(:disabled)")
+      ?? visible?.querySelector("button:not(:disabled)");
+    target?.focus();
+  }
+  const body = document.body;
+  if (!active) {
+    delete body.dataset.dockedDrawer;
+    delete body.dataset.drawerClosing;
+    delete body.dataset.drawerChatFirst;
+    body.style.removeProperty("--drawer-requested-width");
+    body.style.removeProperty("--drawer-sidebar-width");
+    return;
+  }
+  body.dataset.dockedDrawer = active.side;
+  body.dataset.drawerClosing = String(active.closing);
+  body.dataset.drawerChatFirst = String(chatFirst);
+  body.style.setProperty("--drawer-requested-width", `${active.width}px`);
+  const main = document.querySelector(".dock-content");
+  if (main) {
+    const left = main.getBoundingClientRect().left - parseFloat(getComputedStyle(main).marginLeft || 0);
+    body.style.setProperty("--drawer-sidebar-width", `${Math.max(0, left)}px`);
+  }
+}
 
 export default function Drawer({
   title,
@@ -12,13 +63,20 @@ export default function Drawer({
   bodyRef,
   onClose,
   side = "right",
-  width = 560,
+  width = 420,
   bodyClassName = "",
   besidePanel = false,
   children,
 }) {
   const panelRef = useRef(null);
-  const [closing, requestClose] = useExit(onClose);
+  const wrapperRef = useRef(null);
+  const order = useRef(null);
+  if (order.current === null) order.current = ++paneOrder;
+  const [closing, closeDrawer] = useExit(onClose, 0);
+  const requestClose = () => {
+    if (closeDockConversation()) return;
+    closeDrawer();
+  };
 
   // See Dialog: focus once on open, and call the latest close from the handler.
   const closeRef = useRef(requestClose);
@@ -27,44 +85,74 @@ export default function Drawer({
     closeRef.current = requestClose;
   });
 
+  useLayoutEffect(() => {
+    const node = wrapperRef.current;
+    const previousFocus = document.activeElement;
+    if (!panes.size || order.current > Math.max(...[...panes.values()].map((pane) => pane.order))) showDockPane("details");
+    panes.set(node, { node, width, side, besidePanel: false, order: order.current, closing: false });
+    syncDockedPanes();
+    const observer = new ResizeObserver(syncDockedPanes);
+    const main = document.querySelector(".dock-content");
+    if (main) observer.observe(main);
+    const unsubscribe = subscribeDock(syncDockedPanes);
+    window.addEventListener("resize", syncDockedPanes);
+    return () => {
+      panes.delete(node);
+      observer.disconnect();
+      unsubscribe();
+      window.removeEventListener("resize", syncDockedPanes);
+      syncDockedPanes();
+      if (previousFocus?.isConnected && !previousFocus.closest("[hidden]")) previousFocus.focus();
+    };
+  }, [width, side]);
+
+  useLayoutEffect(() => {
+    const pane = panes.get(wrapperRef.current);
+    if (pane) {
+      pane.closing = closing;
+      pane.besidePanel = besidePanel;
+    }
+    syncDockedPanes();
+  }, [closing, besidePanel]);
+
   useEffect(() => {
     const onKey = (e) => {
       const menuOpen = [...document.querySelectorAll('[role="menu"]')].some((menu) => menu.getClientRects().length);
-      if (e.key === "Escape" && !menuOpen && panelRef.current === [...document.querySelectorAll('[role="dialog"]')].filter((dialog) => dialog.getClientRects().length).at(-1)) closeRef.current();
+      const modalOpen = [...document.querySelectorAll('[aria-modal="true"]')].some((dialog) => dialog.getClientRects().length);
+      if (e.key === "Escape" && !menuOpen && !modalOpen && wrapperRef.current?.dataset.active === "true") {
+        e.preventDefault();
+        closeRef.current();
+      }
     };
 
     document.addEventListener("keydown", onKey);
-    panelRef.current
+    if (wrapperRef.current?.dataset.active === "true") panelRef.current
       ?.querySelector("button, [href], input, select, textarea")
       ?.focus();
 
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  return (
+  return createPortal(
     <div
+      ref={wrapperRef}
       data-closing={closing || undefined}
-      className={`fixed inset-0 z-[70] ${besidePanel ? "hidden lg:flex lg:right-[420px]" : "flex"} ${
-        side === "left" ? "justify-start" : "justify-end"
-      }`}
+      data-side={side}
+      data-beside-panel={besidePanel || undefined}
+      className="workspace-drawer fixed top-14 bottom-0 z-20 flex"
     >
-      <div
-        className="scrim absolute inset-0 bg-[rgb(16_24_40/0.44)]"
-        onClick={requestClose}
-        aria-hidden="true"
-      />
 
       <div
         ref={panelRef}
         role="dialog"
-        aria-modal={!besidePanel}
+        aria-modal="false"
         aria-label={title}
-        style={{ maxWidth: width, "--slide": side === "left" ? -1 : 1 }}
-        className="drawer-panel relative flex h-full w-full flex-col overflow-hidden bg-surface shadow-xl"
+        style={{ "--slide": side === "left" ? -1 : 1 }}
+        className="drawer-panel relative flex h-full min-w-0 w-full flex-col overflow-hidden border-l border-line bg-surface shadow-lg"
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-4">
           <div className="min-w-0">
-            <h2 className="break-words text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+            <h2 className="break-words text-[16px] leading-6 font-semibold tracking-[-0.012em] text-ink">
               {title}
             </h2>
             {description && (
@@ -84,25 +172,28 @@ export default function Drawer({
           </button>
         </div>
 
+        <PaneSwitcher />
+
         {header && (
-          <div className="shrink-0 border-b border-line px-6 py-3">
+          <div className="shrink-0 border-b border-line px-4 py-3">
             {header}
           </div>
         )}
 
         <div
           ref={bodyRef}
-          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 ${bodyClassName}`}
+          className={`drawer-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 ${bodyClassName}`}
         >
           {children}
         </div>
 
         {footer && (
-          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line bg-n-25 px-6 py-3">
+          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line bg-n-25 px-4 py-3">
             {footer}
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

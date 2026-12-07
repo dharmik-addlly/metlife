@@ -39,6 +39,7 @@ import { useToast } from "../ToastNotifications";
 import { getCurrentUserInitials, getCurrentUserLabel } from "../../features/auth/authUtils";
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import Dropdown from "../../util/Dropdown";
+import Drawer from "../../util/Drawer";
 import GlobalSearch from "../../util/GlobalSearch";
 import ThemeToggle from "../../util/ThemeToggle";
 import DevToggle from "../../util/DevToggle";
@@ -146,33 +147,8 @@ function HelpDialog({ title, onClose: close, children }) {
   );
 }
 
-function HelpDrawer({ title, onClose: close, children }) {
-  const [closing, onClose] = useExit(close);
-  useEscape(onClose);
-
-  return (
-    <div
-      data-closing={closing || undefined}
-      className="fixed inset-0 z-[70] flex justify-end"
-    >
-      <div
-        className="scrim absolute inset-0 bg-[rgb(16_24_40/0.44)]"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="drawer-panel relative flex h-full w-full max-w-[440px] flex-col bg-surface shadow-xl"
-      >
-        <DialogHead title={title} onClose={onClose} />
-
-        <div className="flex-1 overflow-auto px-6 py-5">{children}</div>
-      </div>
-    </div>
-  );
+function HelpDrawer({ title, onClose, children }) {
+  return <Drawer title={title} width={440} onClose={onClose}>{children}</Drawer>;
 }
 
 function DialogHead({ title, onClose }) {
@@ -403,8 +379,6 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const dismissSearch = useCallback(() => setSearchOpen(false), []);
   const [panel, setPanel] = useState(null);
-  const accountRef = useRef(null);
-  const helpRef = useRef(null);
   const bellRef = useRef(null);
 
   const userLabel = getCurrentUserLabel(authUser);
@@ -435,24 +409,6 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
     0,
   );
 
-  useEffect(() => {
-    if (!accountOpen) return undefined;
-
-    const onPointerDown = (e) => {
-      if (!accountRef.current?.contains(e.target)) setAccountOpen(false);
-    };
-    const onKey = (e) => {
-      if (e.key === "Escape") setAccountOpen(false);
-    };
-
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [accountOpen]);
 
   useEffect(() => {
     if (!bellOpen) return undefined;
@@ -473,24 +429,6 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
     };
   }, [bellOpen]);
 
-  useEffect(() => {
-    if (!helpOpen) return undefined;
-
-    const onPointerDown = (e) => {
-      if (!helpRef.current?.contains(e.target)) setHelpOpen(false);
-    };
-    const onKey = (e) => {
-      if (e.key === "Escape") setHelpOpen(false);
-    };
-
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [helpOpen]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -704,54 +642,15 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
             )}
           </div>
 
-          <div ref={helpRef} className="relative max-[359px]:hidden">
-            <button
-              type="button"
-              aria-label="Help"
-              aria-haspopup="menu"
-              aria-expanded={helpOpen}
-              onClick={() => setHelpOpen((v) => !v)}
+          <div className="max-[359px]:hidden">
+            <Dropdown iconOnly ariaLabel="Help" align="end" width={264}
+              open={helpOpen} onOpenChange={(next) => setHelpOpen(next)}
               className="icon-btn icon-btn--chrome"
-            >
-              <QuestionMarkCircleIcon
-                className="h-5 w-5"
-                aria-hidden="true"
-                {...ICON}
-              />
-            </button>
-
-            {helpOpen && (
-              <div
-                role="menu"
-                aria-label="Help"
-                className="absolute top-[calc(100%+8px)] right-0 z-50 w-[264px] rounded-card border border-line bg-surface py-1.5 shadow-lg"
-              >
-                <p className="px-3.5 py-2 text-xs leading-4 font-semibold text-ink-2">
-                  AIAE · AI-first Agentic Engineering
-                </p>
-
-                {helpItems.map(({ id, label, icon: Icon, hint }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHelpOpen(false);
-                      setPanel(id);
-                    }}
-                    className="flex h-9 w-full items-center gap-2.5 px-3.5 text-sm text-ink-2 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
-                  >
-                    <Icon
-                      className="h-[18px] w-[18px] shrink-0 text-n-500"
-                      aria-hidden="true"
-                      {...ICON}
-                    />
-                    <span className="flex-1 text-left">{label}</span>
-                    {hint && <span className="text-xs text-ink-3">{hint}</span>}
-                  </button>
-                ))}
-              </div>
-            )}
+              icon={(props) => <QuestionMarkCircleIcon className="h-5 w-5" aria-hidden="true" {...props} />}
+              header={<p className="px-3 py-2 text-xs leading-4 font-semibold text-ink-2">AIAE · AI-first Agentic Engineering</p>}
+              items={helpItems.map(({ id, label, icon, hint }) => ({
+                id, label, icon, detail: hint, onSelect: () => setPanel(id),
+              }))} />
           </div>
 
           {DEV_MODE_AVAILABLE && (
@@ -760,76 +659,29 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
 
           <ThemeToggle variant="chrome" className="max-[399px]:hidden" />
 
-          <div ref={accountRef} className="relative ml-1">
-            <button
-              type="button"
-              aria-label="Account"
-              aria-haspopup="menu"
-              aria-expanded={accountOpen}
-              onClick={() => setAccountOpen((v) => !v)}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full"
-            >
-              <span className="avatar shadow-[0_0_0_2px_var(--chrome-ring)]">
-                {userInitials}
-              </span>
-            </button>
-
-            {accountOpen && (
-              <div
-                role="menu"
-                aria-label="Account"
-                className="absolute top-[calc(100%+8px)] right-0 z-50 w-[290px] overflow-hidden rounded-card border border-line bg-surface shadow-lg"
-              >
-                <div className="flex items-start gap-3 px-4 py-3.5">
-                  <span className="avatar h-10 w-10 shrink-0">
-                    {userInitials}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm leading-5 font-semibold text-ink">
-                      {userLabel}
-                    </p>
-                    <p className="mt-0.5 text-xs leading-4 text-ink-2">
-                      {userRole}
-                    </p>
-                  </div>
+          <div className="ml-1">
+            <Dropdown iconOnly ariaLabel="Account" align="end" width={290} maxHeight={640}
+              open={accountOpen} onOpenChange={(next) => setAccountOpen(next)}
+              className="h-9 w-9 rounded-full border-0 bg-transparent p-0 shadow-none"
+              icon={() => <span className="avatar shadow-[0_0_0_2px_var(--chrome-ring)]">{userInitials}</span>}
+              header={<div className="mb-1.5 flex items-start gap-3 border-b border-line px-3 py-3">
+                <span className="avatar h-10 w-10 shrink-0">{userInitials}</span>
+                <div className="min-w-0">
+                  <p className="text-sm leading-5 font-semibold text-ink">{userLabel}</p>
+                  <p className="mt-0.5 text-xs leading-4 text-ink-2">{userRole}</p>
                 </div>
-
-                <div className="border-t border-line py-1.5">
-                  {accountMenuItems.map((item) => {
-                    const ItemIcon = accountMenuIcons[item.icon];
-                    const to = accountMenuTargets[item.id];
-
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          if (item.id === "theme") {
-                            setThemeOpen((v) => !v);
-                            return;
-                          }
-                          setAccountOpen(false);
-                          if (item.id === "sign-out") {
-                            handleSignOut();
-                            return;
-                          }
-                          if (to) navigate(to);
-                        }}
-                        className="flex h-10 w-full items-center gap-3 px-4 text-sm text-ink-2 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
-                      >
-                        <ItemIcon
-                          className="h-[18px] w-[18px] shrink-0 text-n-500"
-                          aria-hidden="true"
-                          {...ICON}
-                        />
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {themeOpen && (
+              </div>}
+              items={accountMenuItems.map((item) => ({
+                id: item.id, label: item.label, icon: accountMenuIcons[item.icon],
+                closeOnSelect: item.id !== "theme",
+                onSelect: () => {
+                  if (item.id === "theme") { setThemeOpen((value) => !value); return; }
+                  if (item.id === "sign-out") { handleSignOut(); return; }
+                  const to = accountMenuTargets[item.id];
+                  if (to) navigate(to);
+                },
+              }))}
+              footer={<>{themeOpen && (
                   <div className="border-t border-line">
                     <div className="px-4 py-2.5">
                       <p className="text-xs leading-4 font-semibold text-ink-2">
@@ -920,9 +772,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                       </div>
                     </div>
                   </div>
-                )}
-              </div>
-            )}
+                )}</>} />
           </div>
         </div>
 

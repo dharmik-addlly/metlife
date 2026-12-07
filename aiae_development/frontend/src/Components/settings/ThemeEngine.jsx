@@ -9,7 +9,7 @@
    - Overrides are scoped to  :root[data-theme="<id>"]  (light) and
      :root[data-theme="<id>"].dark  (dark), so your existing .dark toggle keeps
      working and every theme ships both modes.
-   - Each theme is a few seed numbers (hue, saturation, neutral tint, AI hue,
+   - Each theme is a few seed numbers (hue, saturation, neutral tint,
      chrome style). Ramps are solved against WCAG contrast targets, so text and
      filled controls stay at 4.5:1 or better whatever hue is chosen.
    - Status colours (success / warning / danger) are fixed on purpose: they must
@@ -109,21 +109,21 @@ const SEMANTIC = {
     "solid-danger-edge": "var(--danger-700)",
   },
   dark: {
-    "success-50": "#10301f",
-    "success-200": "#1f6b41",
-    "success-600": "#3fd489",
-    "success-700": "#6fe3a6",
-    "warning-50": "#33240a",
-    "warning-200": "#64481a",
-    "warning-500": "#e8ae42",
-    "warning-600": "#f2c06a",
-    "warning-700": "#f7d292",
-    "danger-50": "#331413",
-    "danger-200": "#6b2a27",
-    "danger-600": "#fa817b",
-    "danger-700": "#fcaaa4",
-    "solid-success": "#16804a",
-    "solid-success-edge": "#2fb36e",
+    "success-50": "#28382f",
+    "success-200": "#526f5d",
+    "success-600": "#94bda3",
+    "success-700": "#adccb8",
+    "warning-50": "#3a3226",
+    "warning-200": "#79633e",
+    "warning-500": "#c7a56c",
+    "warning-600": "#dbc08e",
+    "warning-700": "#e4cea7",
+    "danger-50": "#402c2d",
+    "danger-200": "#805451",
+    "danger-600": "#d8918b",
+    "danger-700": "#e5ada7",
+    "solid-success": "#3c6b50",
+    "solid-success-edge": "#6b957b",
     "solid-danger": "#d1352b",
     "solid-danger-edge": "#f0675e",
   },
@@ -135,24 +135,22 @@ const SEMANTIC = {
    - Light: white cards on a tinted page; text steps solved to 6:1 / 8.6:1 / 15:1.
    - Dark: surfaces climb in clear lightness steps (page < canvas < card < sidebar
      < well < raised) so a card always reads as its own plane; body copy sits at
-     10:1+ and captions at 7:1+ on the card.
+     8:1+ and captions at 6:1+ on the card.
    - Tints that sit ABOVE a surface (selected rows, hover, soft tags) are lighter
      than the card in dark mode, never darker.
-   - AI tints take their saturation from the theme's neutrals, so a near-grey
-     theme gets a quiet violet, not a loud one.
+   - AI controls share the primary palette rather than a separate accent hue.
    - Primary fills hold 4.7:1+ against white text in both modes. */
 export function buildTokens(t, mode) {
   const dark = mode === "dark";
-  const { h, s, ns, ai } = t;
+  const { h, s, ns } = t;
   /* A theme whose light neutrals are warm paper can give dark mode its own tint
      (`dnh`), so dark surfaces read as deep green or navy, not muddy brown. */
   const nh = dark && t.dnh != null ? t.dnh : t.nh;
   const o = {};
   const set = (k, v) => (o["--" + k] = v);
   const cap = (v) => Math.min(v, 96);
-  /* Dark-mode neutral saturation: lightness is low, so it needs more chroma than
-     light mode to keep a visible tint. */
-  const ds = clamp(ns * 1.4, 8, 36);
+  /* Keep the preset tint in dark mode without colouring every surface. */
+  const ds = clamp(ns * 0.8, 3, 20);
 
   /* Neutral ramp */
   let n;
@@ -173,21 +171,21 @@ export function buildTokens(t, mode) {
       900: H(nh, ns * 0.5, 9.5),
     };
   } else {
-    const card = lum(nh, ds, 0.0165);
+    const card = lum(nh, ds, 0.026);
     n = {
-      0: lum(nh, ds, 0.0055),
+      0: lum(nh, ds, 0.011),
       25: card,
-      50: lum(nh, ds, 0.0235),
-      100: lum(nh, ds, 0.034),
+      50: lum(nh, ds, 0.034),
+      100: lum(nh, ds, 0.045),
       200: lum(nh, ds, 0.075),
       300: lum(nh, ds * 0.95, 0.135),
       400: solve(nh, ds * 0.5, card, 3.6, 1),
       450: solve(nh, ds * 0.5, card, 5.0, 1),
-      500: solve(nh, ds * 0.5, card, 7.7, 1),
-      600: solve(nh, ds * 0.5, card, 10, 1),
-      700: H(nh, ds * 0.5, 88),
-      800: H(nh, ds * 0.5, 93),
-      900: H(nh, ds * 0.45, 97.5),
+      500: solve(nh, ds * 0.5, card, 6.3, 1),
+      600: solve(nh, ds * 0.5, card, 8, 1),
+      700: H(nh, ds * 0.5, 84),
+      800: H(nh, ds * 0.5, 90),
+      900: H(nh, ds * 0.45, 94.5),
     };
   }
   Object.entries(n).forEach(([k, v]) => set("n-" + k, v));
@@ -210,54 +208,31 @@ export function buildTokens(t, mode) {
     };
   } else {
     const card = n[25];
-    const ts = Math.min(s * 0.62, 62);
+    const ts = Math.min(s * 0.45, 40);
     b = {
-      25: lum(h, ts, 0.026),
-      50: lum(h, ts, 0.036),
-      100: lum(h, ts, 0.056),
+      25: lum(h, ts, 0.032),
+      50: lum(h, ts, 0.045),
+      100: lum(h, ts, 0.065),
       200: lum(h, ts, 0.1),
-      300: H(h, s * 0.7, 55),
-      500: solve(h, s * 0.92, card, 5.8, 1),
-      600: solve(h, s * 0.92, card, 7.6, 1),
-      700: solve(h, s * 0.92, card, 9.6, 1),
-      800: solve(h, s * 0.92, card, 12.2, 1),
-      900: solve(h, s * 0.92, card, 15, 1),
+      300: solve(h, Math.min(s * 0.6, 48), card, 3.6, 1),
+      500: solve(h, Math.min(s * 0.65, 52), card, 5.2, 1),
+      600: solve(h, Math.min(s * 0.65, 52), card, 6.6, 1),
+      700: solve(h, Math.min(s * 0.65, 52), card, 8.2, 1),
+      800: solve(h, Math.min(s * 0.65, 52), card, 10.2, 1),
+      900: solve(h, Math.min(s * 0.65, 52), card, 12, 1),
     };
   }
   Object.entries(b).forEach(([k, v]) => set("blue-" + k, v));
 
-  /* AI ramp (the "AI proposes" colour; each theme picks a hue that stays
-     clearly different from its primary) */
-  let a;
-  if (!dark) {
-    a = {
-      25: H(ai, 100, 98.4),
-      50: H(ai, 100, 96),
-      100: H(ai, 90, 92.6),
-      200: H(ai, 90, 86.5),
-      500: solve(ai, 70, "#ffffff", 4.5, -1),
-      600: solve(ai, 62, "#ffffff", 6.1, -1),
-      700: solve(ai, 58, "#ffffff", 7.7, -1),
-    };
-  } else {
-    const card = n[25];
-    const as = clamp(26 + ds * 0.4, 30, 44);
-    a = {
-      25: lum(ai, as, 0.015),
-      50: lum(ai, as, 0.02),
-      100: lum(ai, as, 0.033),
-      200: lum(ai, as, 0.07),
-      500: solve(ai, 85, card, 6.4, 1),
-      600: solve(ai, 85, card, 8.2, 1),
-      700: solve(ai, 85, card, 10.4, 1),
-    };
-  }
-  Object.entries(a).forEach(([k, v]) => set("ai-" + k, v));
+  /* Keep existing component token names on the same primary palette. */
+  [25, 50, 100, 200, 500, 600, 700].forEach((step) =>
+    set("ai-" + step, `var(--blue-${step})`),
+  );
 
   /* Status colours (fixed) */
   Object.entries(SEMANTIC[mode]).forEach(([k, v]) => set(k, v));
-  set("solid-ai", dark ? solve(ai, 58, "#ffffff", 5.4, -1) : "var(--ai-600)");
-  set("solid-ai-edge", dark ? "var(--ai-500)" : "var(--ai-700)");
+  set("solid-ai", "var(--primary)");
+  set("solid-ai-edge", "var(--primary-active)");
 
   /* Roles. Dark steps text one notch brighter than light does, because light
      type on a dark ground reads thinner than its contrast ratio suggests. */
@@ -267,11 +242,11 @@ export function buildTokens(t, mode) {
   set("text-disabled", "var(--n-400)");
   set("text-on-solid", "#ffffff");
   set("bg-surface", dark ? "var(--n-25)" : "var(--n-0)");
-  set("bg-raised", dark ? lum(nh, ds, 0.034) : "var(--n-0)");
+  set("bg-raised", dark ? lum(nh, ds, 0.045) : "var(--n-0)");
   set("bg-subtle", "var(--n-100)");
   set("bg-sidebar", dark ? "var(--n-50)" : "var(--n-25)");
-  set("bg-canvas", dark ? lum(nh, ds, 0.0095) : "var(--n-50)");
-  set("bg-page", dark ? lum(nh, ds * 0.9, 0.0042) : H(nh, ns * 0.85, 91.2));
+  set("bg-canvas", dark ? lum(nh, ds, 0.017) : "var(--n-50)");
+  set("bg-page", dark ? lum(nh, ds * 0.9, 0.011) : H(nh, ns * 0.85, 91.2));
   set("border", "var(--n-200)");
   set("border-strong", "var(--n-300)");
   set("border-input", "var(--n-450)");
@@ -319,8 +294,8 @@ export function buildTokens(t, mode) {
   } else {
     const cs = dark ? Math.min(ds * 1.1, 56) : Math.min(s * 0.7, 70);
     const ch = dark ? nh : h;
-    const bg = dark ? lum(ch, cs, 0.0014) : H(ch, cs, 13);
-    const bg2 = dark ? lum(ch, cs, 0.0045) : H(ch, cs, 17);
+    const bg = dark ? lum(ch, cs, 0.015) : H(ch, cs, 13);
+    const bg2 = dark ? lum(ch, cs, 0.022) : H(ch, cs, 17);
     set("chrome-bg", bg);
     set("chrome-bg-2", bg2);
     set("chrome-text", H(ch, 30, 95));
@@ -394,7 +369,7 @@ export function buildTokens(t, mode) {
     );
     set("sh-xl", "0 28px 64px -12px rgb(0 0 0 / 0.75)");
     set("edge", "inset 0 0 0 1px rgb(255 255 255 / 0.08)");
-    set("input-focus", `0 0 0 3px ${rgba(b[600], 0.35)}`);
+    set("input-focus", `0 0 0 3px ${rgba(b[600], 0.2)}`);
     set("avatar-bg", "var(--blue-200)");
     set("avatar-ink", "var(--blue-900)");
     set("avatar-ring", "rgb(255 255 255 / 0.12)");
@@ -404,7 +379,7 @@ export function buildTokens(t, mode) {
 
 /* ------------------------------------------------------------ themes */
 /* h/s: primary hue + saturation · nh/ns: neutral tint (dnh: optional dark-mode
-   neutral hue) · ai: AI hue ·
+   neutral hue) ·
    chrome: kept for the record — the top bar is light in light mode for every
    palette and only turns dark in dark mode.
    Hues are chosen to stay clear of the status colours: green 142 (success),
@@ -420,7 +395,6 @@ export const THEMES = [
     s: 52,
     nh: 220,
     ns: 6,
-    ai: 250,
   },
   {
     id: "azure",
@@ -444,33 +418,33 @@ export const THEMES = [
         "--primary": "#0b57ae",
         "--blue-50": "#e9f2fd",
         "--primary-ink": "#0b57ae",
-        "--ai-600": "#6e56cf",
-        "--ai-50": "#f5f2fe",
+        "--ai-600": "#0f6bd1",
+        "--ai-50": "#e9f2fd",
         "--success-600": "#177f43",
         "--success-50": "#e7f6ec",
         "--warning-600": "#b5760a",
         "--warning-50": "#fff6e5",
       },
       dark: {
-        "--bg-page": "#0a111c",
-        "--chrome-bg": "#050a12",
-        "--chrome-text": "#e6edf7",
-        "--bg-sidebar": "#1c2c43",
-        "--bg-canvas": "#172438",
-        "--bg-surface": "#172438",
-        "--border": "#384f70",
-        "--border-strong": "#4f698d",
-        "--text": "#f8fafd",
-        "--text-2": "#d9e2ee",
-        "--primary": "#1a72d4",
-        "--blue-50": "#1d3658",
-        "--primary-ink": "#96c6fb",
-        "--ai-600": "#b3a3f8",
-        "--ai-50": "#1e1e41",
-        "--success-600": "#34c77b",
-        "--success-50": "#10301f",
-        "--warning-600": "#f0bc5e",
-        "--warning-50": "#33240a",
+        "--bg-page": "#181b21",
+        "--chrome-bg": "#1b212a",
+        "--chrome-text": "#eef1f6",
+        "--bg-sidebar": "#2c3541",
+        "--bg-canvas": "#1e242c",
+        "--bg-surface": "#262d38",
+        "--border": "#424f61",
+        "--border-strong": "#58687f",
+        "--text": "#f0f1f2",
+        "--text-2": "#d2d5da",
+        "--primary": "#246dc1",
+        "--blue-50": "#293e54",
+        "--primary-ink": "#b2cae5",
+        "--ai-600": "#96b6db",
+        "--ai-50": "#293e54",
+        "--success-600": "#94bda3",
+        "--success-50": "#28382f",
+        "--warning-600": "#dbc08e",
+        "--warning-50": "#3a3226",
       },
     },
   },
@@ -483,7 +457,6 @@ export const THEMES = [
     s: 88,
     nh: 198,
     ns: 28,
-    ai: 262,
   },
   {
     id: "evergreen",
@@ -495,7 +468,6 @@ export const THEMES = [
     nh: 44,
     dnh: 160,
     ns: 20,
-    ai: 214,
   },
   {
     id: "pistachio",
@@ -506,7 +478,6 @@ export const THEMES = [
     s: 46,
     nh: 96,
     ns: 16,
-    ai: 210,
   },
   {
     id: "champagne",
@@ -517,7 +488,6 @@ export const THEMES = [
     s: 58,
     nh: 46,
     ns: 22,
-    ai: 210,
   },
   {
     id: "copper-navy",
@@ -528,19 +498,17 @@ export const THEMES = [
     s: 78,
     nh: 220,
     ns: 34,
-    ai: 198,
   },
   {
     id: "denim",
     name: "Denim",
-    tagline: "Warm paper surfaces with a classic indigo-denim accent.",
+    tagline: "Warm paper surfaces with a classic denim-blue accent.",
     family: "cool",
     h: 214,
     s: 52,
     nh: 40,
     dnh: 218,
     ns: 16,
-    ai: 176,
   },
   {
     id: "terracotta",
@@ -551,7 +519,6 @@ export const THEMES = [
     s: 70,
     nh: 30,
     ns: 24,
-    ai: 262,
   },
   {
     id: "mocha",
@@ -562,7 +529,6 @@ export const THEMES = [
     s: 42,
     nh: 28,
     ns: 12,
-    ai: 262,
   },
   {
     id: "merlot",
@@ -573,18 +539,16 @@ export const THEMES = [
     s: 60,
     nh: 350,
     ns: 16,
-    ai: 214,
   },
   {
     id: "berry-plum",
-    name: "Berry plum",
-    tagline: "Plum-tinted surfaces with a rich magenta accent.",
-    family: "warm",
-    h: 320,
-    s: 62,
-    nh: 322,
-    ns: 18,
-    ai: 262,
+    name: "Blue slate",
+    tagline: "Soft slate surfaces with a restrained blue accent.",
+    family: "cool",
+    h: 212,
+    s: 52,
+    nh: 220,
+    ns: 12,
   },
   {
     id: "storm",
@@ -595,7 +559,6 @@ export const THEMES = [
     s: 36,
     nh: 200,
     ns: 9,
-    ai: 252,
   },
 ];
 export const THEME_MAP = Object.fromEntries(THEMES.map((t) => [t.id, t]));

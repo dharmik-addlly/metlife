@@ -1,8 +1,13 @@
+import { useContext } from "react";
+import { createPortal } from "react-dom";
+import { TabHeaderContext } from "./TabHeaderContext";
+import StatusIndicator from "../../util/StatusIndicator";
+
 const STATUS_TONES = {
-  approved: { label: "Approved", tone: "success" },
-  "in-review": { label: "In review", tone: "warning" },
-  draft: { label: "Draft", tone: "warning" },
-  locked: { label: "Locked", tone: "success" },
+  approved: { label: "Approved" },
+  "in-review": { label: "In review" },
+  draft: { label: "Draft" },
+  locked: { label: "Locked" },
 };
 
 function approvalTime(value, system) {
@@ -41,30 +46,69 @@ export default function PageHeader({
   approvalBy,
   approvalAt,
   system,
+  actions,
   extraActions,
+  children,
   className = "",
+  localControls = false,
 }) {
+  const tabHeaderTargets = useContext(TabHeaderContext);
+  const tabHeaderTarget = tabHeaderTargets?.helper;
   const visibleStats = approvalStatus ? stats.filter((stat) => stat.label !== "Status") : stats;
   const status = STATUS_TONES[approvalStatus] ?? STATUS_TONES.draft;
   const time = approvalTime(approvalAt, system);
   const metadata = [approvalVersion && `Version ${approvalVersion}`, approvalBy, time].filter(Boolean);
+  const showEyebrow = eyebrow && eyebrow.trim().toLowerCase() !== title.trim().toLowerCase();
+
+  if (tabHeaderTarget && localControls) return <>
+    <h2 className="sr-only">{title}</h2>
+    {subtitle && createPortal(<p className="text-[13px] leading-5 text-ink-2">{subtitle}</p>, tabHeaderTarget)}
+    {(actions || children) && <div className="shrink-0 border-b border-line px-5 py-3 sm:px-8">
+      {actions && <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">{actions}</div>}
+      {children}
+    </div>}
+  </>;
+
+  if (tabHeaderTarget) {
+    const hasControls = actions || approvalStatus || extraActions || visibleStats.length > 0;
+    return <>
+      <h2 className="sr-only">{title}</h2>
+      {(subtitle || hasControls) && createPortal(
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-6 gap-y-3">
+          {subtitle && <p className="mr-auto min-w-0 max-w-[680px] flex-1 basis-[300px] text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{subtitle}</p>}
+          {hasControls && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+            {actions}
+            {visibleStats.length > 0 && <dl className="flex flex-wrap gap-3 text-[13px] text-ink-2">
+              {visibleStats.map((stat, index) => <div key={stat.label ?? index} className="flex gap-1.5"><dt>{stat.label}</dt><dd className="font-medium text-ink">{stat.value}</dd></div>)}
+            </dl>}
+            {approvalStatus && <StatusIndicator status={approvalStatus} label={approvalLabel ?? status.label} />}
+            {metadata.length > 0 && <span className="text-[12px] leading-5 text-ink-3">{metadata.join(" · ")}</span>}
+            {extraActions}
+          </div>}
+        </div>, subtitle ? tabHeaderTarget : tabHeaderTargets.controls ?? tabHeaderTarget,
+      )}
+      {children && <div className="border-b border-line px-5 py-4 sm:px-6">{children}</div>}
+    </>;
+  }
 
   return (
     <header className={`@container/page-header border-b border-line ${className}`}>
-      <div className="px-4 py-5 @min-[600px]/page-header:px-6">
-        <div className="grid min-w-0 gap-4 @min-[900px]/page-header:grid-cols-[minmax(0,1fr)_auto] @min-[900px]/page-header:items-center @min-[900px]/page-header:gap-6">
+      <div className="px-5 py-5 @min-[600px]/page-header:px-6">
+        <div className="grid min-w-0 gap-4 @min-[700px]/page-header:grid-cols-[minmax(0,1fr)_auto] @min-[700px]/page-header:items-start @min-[700px]/page-header:gap-6">
           <div className="min-w-0">
-            {eyebrow && (
+            {showEyebrow && (
               <p className="flex items-center gap-1.5 text-[11px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
                 <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-ai-500" />
                 <span className="min-w-0 [overflow-wrap:anywhere]">{eyebrow}</span>
               </p>
             )}
-            <h2 className={`${eyebrow ? "mt-1.5 " : ""}text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink [overflow-wrap:anywhere] @min-[600px]/page-header:text-[24px] @min-[600px]/page-header:leading-8`}>
+            <h2 className={`${showEyebrow ? "mt-1.5 " : ""}text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink [overflow-wrap:anywhere] @min-[600px]/page-header:text-[24px] @min-[600px]/page-header:leading-8`}>
               {title}
             </h2>
             {subtitle && <p className="mt-1.5 max-w-[680px] text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{subtitle}</p>}
           </div>
+
+          {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}
 
           {visibleStats.length > 0 && (
             <dl
@@ -76,11 +120,13 @@ export default function PageHeader({
           )}
         </div>
 
+        {children && <div className="mt-4 border-t border-line pt-3">{children}</div>}
+
         {(approvalStatus || extraActions) && (
           <div className="mt-4 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line pt-3">
             {approvalStatus && (
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-[12px] leading-5 text-ink-3 [overflow-wrap:anywhere]">
-                <span className="tag" data-tone={status.tone}>{approvalLabel ?? status.label}</span>
+                <StatusIndicator status={approvalStatus} label={approvalLabel ?? status.label} />
                 {metadata.length > 0 && <span className="min-w-0">{metadata.join(" · ")}</span>}
               </div>
             )}

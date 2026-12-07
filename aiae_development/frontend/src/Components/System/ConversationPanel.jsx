@@ -3,16 +3,13 @@ import { Link } from "react-router-dom";
 import {
   ArrowRightIcon,
   ArrowUpIcon,
-  ChartBarIcon,
+  ChatBubbleLeftRightIcon,
   StopIcon,
   ClockIcon,
-  FolderOpenIcon,
   DocumentTextIcon,
-  ForwardIcon,
   PaperClipIcon,
   PlusIcon,
   ShieldCheckIcon,
-  UserGroupIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import axiosClient from "../../app/api/axiosClient";
@@ -29,21 +26,15 @@ import {
   useGetBuildDecisionsQuery,
   useAnswerBuildDecisionMutation,
 } from "../../features/context/contextApi";
-import BotIcon from "../../util/BotIcon";
-import ProgressRing from "../../util/ProgressRing";
 import { useExit } from "../../util/useExit";
+import PaneSwitcher from "../../util/PaneSwitcher";
+import { registerDockConversation } from "../../util/dockedPanels";
 import { Spinner } from "../../util/Loader";
 import { GroundedReply } from "./Lifecycle/ReviewDocument";
 import { describeRun, isApproved } from "./Lifecycle/stages";
 import ProjectFileUpload from "./ProjectFileUpload";
 
 const ICON = { strokeWidth: 1.75 };
-const SUGGESTIONS = [
-  ["What should I do next?", ForwardIcon],
-  ["How far along is this system?", ChartBarIcon],
-  ["Where are my documents?", FolderOpenIcon],
-  ["Who approves each stage?", UserGroupIcon],
-];
 const TERMINAL = new Set(["completed", "waiting_human", "failed", "cancelled"]);
 
 function readPointer(key) {
@@ -66,12 +57,8 @@ export default function ConversationPanel({
   system,
   stageKey,
   moduleName,
-  stageOptions,
-  onChangeStage,
   stageIndex,
   stageTotal,
-  overallPercent,
-  next,
   files,
   initialConversationId,
   startNew = false,
@@ -113,7 +100,25 @@ export default function ConversationPanel({
   const decision = decisions.find((item) => item.id === decisionId);
   const [submit, mutation] = useCreateAgentRunMutation();
   const [cancel, stopping] = useCancelAgentRunMutation();
-  const [closing, onClose] = useExit(close);
+  const [closing, onClose] = useExit(close, 0);
+  const paneRef = useRef(null);
+  const paneIsRequest = useRef(Boolean(request));
+  const paneClose = useRef(onClose);
+  useLayoutEffect(() => { paneClose.current = onClose; });
+  useLayoutEffect(() => registerDockConversation(paneRef.current, () => paneClose.current(), paneIsRequest.current), []);
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const blocking = [...document.querySelectorAll('[role="menu"], [aria-modal="true"]')]
+        .some((element) => element.getClientRects().length);
+      if (!blocking) {
+        event.preventDefault();
+        paneClose.current();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   const threadRef = useRef(null);
   const followTail = useRef(true);
   const inputRef = useRef(null);
@@ -290,26 +295,20 @@ export default function ConversationPanel({
 
   return (
     <aside
-      role="dialog"
-      aria-modal="true"
+      ref={paneRef}
+      role="complementary"
       aria-label={`Conversation about ${system.name}`}
       data-closing={closing || undefined}
-      className="drawer-panel fixed inset-y-0 right-0 z-[70] flex w-full max-w-[420px] flex-col overflow-hidden border-l border-line bg-surface shadow-xl"
+      className="conversation-panel fixed top-14 right-0 bottom-0 z-20 flex w-full flex-col overflow-hidden border-l border-line bg-surface shadow-lg lg:w-[420px]"
     >
-      <header className="relative flex shrink-0 items-center gap-3 px-4 py-3.5">
-        <Spinner size={36} className="orb--calm" />
+      <header className="relative flex shrink-0 items-center gap-3 border-b border-line px-4 py-4">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+          <ChatBubbleLeftRightIcon className="h-[18px] w-[18px]" aria-hidden="true" {...ICON} />
+        </span>
         <div className="min-w-0 flex-1">
           <p className="text-[15px] leading-5 font-semibold text-ink">Conversation</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-[12px] leading-4 text-ink-3">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success-600" aria-hidden="true" />
-            {request ? <span>{stageLabel}</span> : <select
-              aria-label="Conversation stage" value={stageKey} onChange={(event) => onChangeStage(event.target.value)}
-              title="Choose any project stage"
-              className="max-w-full cursor-pointer truncate rounded-sm bg-transparent text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-ai-600">
-              {stageOptions.map((stage, index) => (
-                <option key={stage.key} value={stage.key}>{stage.label} · Stage {index + 1} of {stageTotal}</option>
-              ))}
-            </select>}
+          <p className="mt-0.5 flex items-center text-[12px] leading-4 text-ink-3">
+            <span className="truncate" title={stageLabel}>{stageLabel}</span>
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
@@ -327,39 +326,15 @@ export default function ConversationPanel({
           </button>
         </div>
       </header>
+      <PaneSwitcher />
 
       <div ref={threadRef} onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
         followTail.current = scrollHeight - scrollTop - clientHeight < 48;
-      }} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-5">
-        <h2 className="pt-3 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">Hi, I’m AIAE.</h2>
-        <p className="mt-1 text-[14px] leading-6 text-ink-2">Ask about any project stage, your progress or what comes next.</p>
-
-        <div className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
-          <div className="flex items-center gap-4 px-4 py-4">
-            <span className="relative grid shrink-0 place-items-center">
-              <ProgressRing percent={overallPercent} size={60} thickness={5}
-                tone={overallPercent >= 100 ? "success" : "ai"} label={`Overall progress ${overallPercent}%`} />
-              <span className="absolute text-[15px] leading-none font-semibold text-ink tabular-nums">
-                {overallPercent}<span className="text-[10px] font-medium text-ink-3">%</span>
-              </span>
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[14px] leading-5 font-semibold text-ink">{system.name} is {overallPercent}% complete</p>
-              <p className="mt-0.5 text-[12px] leading-4 text-ink-3">{stageLabel}</p>
-            </div>
-          </div>
-          {next && (
-            <Link to={`/systems/${systemId}/${next.path}`} onClick={onClose}
-              className="flex items-center gap-2 border-t border-line bg-ai-25 px-4 py-2.5 text-[13px] leading-5 text-ink-2 hover:bg-ai-50">
-              <ArrowRightIcon className="h-3.5 w-3.5 shrink-0 text-ai-600" aria-hidden="true" {...ICON} />
-              <span><strong className="text-ink">Next up:</strong> {next.label}
-                {next.remaining > 0 && <span className="font-semibold text-ai-700"> · {next.remaining} required {next.remaining === 1 ? "question" : "questions"}</span>}
-              </span>
-            </Link>
-          )}
-        </div>
-
+      }} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5">
+        {!request && !messages?.length && !queuedText && !reply && !loadingThread && !threadError && !busy && !decisions.length && (
+          <p className="py-12 text-center text-[13px] text-ink-3">No messages yet</p>
+        )}
         {inBuild && decisions.length > 0 && <details open={decisionId ? true : undefined}
           className="mt-4 rounded-ctl border border-line px-3 py-2.5 text-[13px]">
           <summary className="cursor-pointer font-semibold">Build decisions · {decisions.filter((item) => !item.answer).length} unanswered</summary>
@@ -377,25 +352,6 @@ export default function ConversationPanel({
         {inBuild && buildDecisions.isError && <p role="alert" className="hint mt-4">
           Could not load Build decisions. <button type="button" className="link" onClick={buildDecisions.refetch}>Retry</button>
         </p>}
-
-        {!request && !decisionId && !messages?.length && !busy && !threadId && (
-          <div className="mt-6">
-            <p className="eyebrow mb-2.5 px-0.5">Try asking</p>
-            <ul className="grid list-none grid-cols-2 gap-2.5 p-0">
-              {SUGGESTIONS.map(([question, Icon]) => (
-                <li key={question}>
-                  <button type="button" onClick={() => send(question)}
-                    className="group flex h-full w-full flex-col items-start gap-3 rounded-2xl border border-line bg-surface p-3.5 text-left shadow-xs transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-ai-200 hover:shadow-md">
-                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-ai-50 text-ai-700 transition-colors duration-200 group-hover:bg-[var(--solid-ai)] group-hover:text-white">
-                      <Icon className="h-4 w-4" aria-hidden="true" {...ICON} />
-                    </span>
-                    <span className="text-[13px] leading-5 font-medium text-ink">{question}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
 
         <div>
           {threadId && !thread && !threadError && <p className="hint mt-4">Loading messages…</p>}
@@ -440,7 +396,7 @@ export default function ConversationPanel({
       {request && <LinkedChangeRequest systemId={systemId} request={request} workflowState={workflowState}
         onView={onClose} onClear={onClearRequest} />}
 
-      {!request && <div className="relative shrink-0 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      {!request && <div className="relative shrink-0 border-t border-line bg-n-25 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {runError && <p role="alert" className="hint mb-2">
           Could not check the reply. <button type="button" className="link" onClick={refetchRun}>Retry</button>
         </p>}
@@ -478,14 +434,14 @@ export default function ConversationPanel({
                 </li>
               ))}
             </ul>}
-            <div className="flex items-end gap-1.5 rounded-3xl border border-line-strong bg-surface p-1.5 shadow-md transition-[border-color,box-shadow] duration-200 focus-within:border-ai-500 focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--ai-500)_18%,transparent),var(--sh-md)]">
+            <div className="flex items-end gap-1.5 rounded-xl border border-line-strong bg-surface p-1.5 shadow-xs transition-[border-color,box-shadow] duration-200 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100">
               {!decisionId && <button type="button" className="icon-btn shrink-0" aria-label="Attach a file" title="Attach a file"
                 onClick={() => pickerRef.current?.click()}>
                 <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
               </button>}
               <textarea ref={inputRef} rows={1} maxLength={decisionId ? 2000 : 10000}
                 className="max-h-[120px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[14px] leading-5 text-ink outline-none placeholder:text-ink-3"
-                placeholder={decisionId ? "Type your answer…" : "Ask about any stage…"} value={draft}
+                placeholder={decisionId ? "Type your answer…" : "Message AIAE…"} value={draft}
                 disabled={savingAnswer.isLoading} onChange={(event) => { setDraft(event.target.value); setAnswerSaved(false); }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -495,18 +451,18 @@ export default function ConversationPanel({
                 }} aria-label={decisionId ? "Answer the Build decision" : "Ask AIAE about this system"} />
               {runId && !decisionId ? <button type="button" onClick={stop} disabled={stopping.isLoading || Boolean(run?.cancel_requested_at)}
                 aria-label="Stop responding" title="Stop responding"
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink text-surface disabled:opacity-40">
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-ink text-surface disabled:opacity-40">
                 <StopIcon className="h-5 w-5" aria-hidden="true" fill="currentColor" />
               </button> : <button type="button" onClick={() => send(draft)} disabled={!draft.trim() || (decisionId
                 ? !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer : busy || loadingThread)}
                 aria-label={decisionId ? "Save answer" : "Send"} title={decisionId ? "Save answer" : "Send"}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-white shadow-sm enabled:hover:bg-primary-hover disabled:opacity-35">
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-white shadow-xs enabled:hover:bg-primary-hover disabled:opacity-35">
                 <ArrowUpIcon className="h-5 w-5" aria-hidden="true" strokeWidth={2.25} />
               </button>}
             </div>
           </>
         )}
-        <p className="mt-2.5 flex items-start justify-center gap-1.5 text-center text-[12px] leading-4 text-ink-3">
+        <p className="mt-2.5 flex items-start justify-center gap-1.5 text-center text-[11px] leading-4 text-ink-3">
           <ShieldCheckIcon className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
           AIAE answers from this system’s documents and decisions. Approvals stay with the assigned reviewers.
         </p>
@@ -760,12 +716,12 @@ function ConversationLinkCard({ title, label, revision, href, onView, children }
     </>
   );
   return (
-    <div className="flex items-center gap-2 rounded-ctl bg-ai-50 px-3 py-2">
-      <DocumentTextIcon className="h-5 w-5 shrink-0 text-ai-700" aria-hidden="true" {...ICON} />
+    <div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2">
+      <DocumentTextIcon className="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" {...ICON} />
       {href ? (
         <Link to={href} onClick={onView} className="flex min-w-0 flex-1 items-center gap-2 hover:underline">
           <span className="min-w-0 flex-1">{caption}</span>
-          {(!children || label === "Discussing") && <ArrowRightIcon className="h-4 w-4 shrink-0 text-ai-700" aria-hidden="true" {...ICON} />}
+          {(!children || label === "Discussing") && <ArrowRightIcon className="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" {...ICON} />}
         </Link>
       ) : <span className="min-w-0 flex-1">{caption}</span>}
       {children}
@@ -775,12 +731,12 @@ function ConversationLinkCard({ title, label, revision, href, onView, children }
 
 function Message({ own, latestReply, children }) {
   return (
-    <div data-latest-reply={latestReply || undefined} className={`mt-4 flex items-start gap-2 ${own ? "justify-end" : ""}`}>
-      {!own && <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ai-50">
-        <BotIcon className="h-5 w-5" />
+    <div data-latest-reply={latestReply || undefined} className={`mb-5 flex items-start gap-2.5 last:mb-0 ${own ? "justify-end" : ""}`}>
+      {!own && <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-blue-100 bg-blue-50 text-blue-700">
+        <ChatBubbleLeftRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
       </span>}
-      <div className={`min-w-0 max-w-[94%] rounded-xl px-3 py-2 text-[13px] leading-5 text-ink ${own ? "bg-blue-50" : "bg-n-50"}`}>
-        {!own && <p className="mb-1 text-xs font-semibold text-ai-700">AIAE</p>}
+      <div className={`min-w-0 text-[14px] leading-6 text-ink ${own ? "max-w-[86%] rounded-2xl rounded-tr-md border border-blue-100 bg-blue-50 px-3.5 py-2.5" : "flex-1 pt-0.5"}`}>
+        {!own && <p className="mb-1 text-[12px] leading-5 font-semibold text-ink">AIAE</p>}
         {children}
       </div>
     </div>
