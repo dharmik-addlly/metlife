@@ -15,7 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -529,16 +533,10 @@ class ContextChatService:
         )
         instruction = load_agent_prompt(AgentPromptName.CONTEXT_CHAT)
         if grounding.project_record is not None:
-            instruction += (
-                "\n\nAnswer project questions at any lifecycle stage. "
-                "Use the project status below as a formal record. Refer to it as "
-                "project status when citing it. Use saved approvals to distinguish "
-                "completed work from work awaiting review. A source labelled as "
-                "a saved deliverable is evidence of its actual contents. "
-                "Answer about any stage the user asks for, even if this thread "
-                "is focused on another stage. Distinguish unavailable outputs "
-                "from saved drafts and approved versions. Open source documents "
-                "with the Files button.\n\n" + grounding.project_record.body
+            instruction += render_prompt(
+                "context/context_chat_service_messages",
+                "answer_project_questions_at_any_lifecycle_stage",
+                project_record_body=grounding.project_record.body,
             )
         require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
         return AIRequest(

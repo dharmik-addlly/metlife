@@ -17,7 +17,11 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from pydantic import BaseModel
 
 from config.v1.build_config import BuildConfig
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -251,27 +255,19 @@ def _task_instruction(
 ) -> str:
     """Render the approved instruction for whole, incremental or correction builds."""
     if task_scope is None:
-        return "Implement all approved tasks."
+        return render_prompt("build/drafting_messages", "task_instruction")
     assert task_metadata is not None
     if task_metadata.mode == "revision":
-        return (
-            "Apply reviewer corrections to this existing feature while preserving all "
-            "completed features and mappings. Run the full regression baseline.\n"
-            + task_scope.task.model_dump_json()
+        return render_prompt(
+            "build/drafting_messages",
+            "task_instruction_2",
+            task_model_dump_json=task_scope.task.model_dump_json(),
         )
-    return (
-        "Implement ONLY this next task; preserve all previously implemented behavior. "
-        "Do not implement pending tasks. Return cumulative source/task mappings for "
-        "completed tasks plus this task. Shared scaffolding must support the approved "
-        "stack without substituting future business features. An active UI case may "
-        "require rendering shared views, input controls and request/error states. "
-        "That does not authorize implementing a pending backend business operation, "
-        "storage workflow or session protocol just to satisfy a UI assertion. "
-        "Keep those operations pending and preserve the approved task boundary. "
-        "Current task:\n"
-        + task_scope.task.model_dump_json()
-        + "\nExecution scope:\n"
-        + task_metadata.model_dump_json()
+    return render_prompt(
+        "build/drafting_messages",
+        "task_instruction_3",
+        task_model_dump_json=task_scope.task.model_dump_json(),
+        task_metadata_model_dump_json=task_metadata.model_dump_json(),
     )
 
 
@@ -520,11 +516,10 @@ def _repository_request(
                 AIMessage(
                     role="user",
                     text=(
-                        "The repository has source. Inspect and adapt it incrementally "
-                        "for this task, preserving existing behavior and files. "
-                        "Existing features predate this task; do not add future "
-                        "task behavior. Verification uses actual public interfaces "
-                        "unless an approved requirement changes them."
+                        render_prompt(
+                            "build/drafting_messages",
+                            "the_repository_has_source_inspect_and_adapt",
+                        )
                     ),
                 ),
             ),
@@ -642,8 +637,11 @@ async def _draft_build(
                 *request.messages,
                 AIMessage(
                     role="user",
-                    text="Reviewed engineering choices and scope dispositions:\n"
-                    + readiness.model_dump_json(),
+                    text=render_prompt(
+                        "build/drafting_messages",
+                        "reviewed_engineering_choices_and_scope_dispositions",
+                        readiness_model_dump_json=readiness.model_dump_json(),
+                    ),
                 ),
             ),
         )
@@ -786,27 +784,35 @@ async def _draft_build(
         )
     request = replace(
         request,
-        system_instruction=load_agent_prompt(AgentPromptName.BUILD)
-        + "\n\n"
-        + instructions
-        + "\n\nController-authorized delivery scope:\n"
-        + task_instruction,
+        system_instruction=render_prompt(
+            "build/drafting_messages",
+            "controller_authorized_delivery_scope",
+            agentpromptname_build=load_agent_prompt(AgentPromptName.BUILD),
+            instructions=instructions,
+            task_instruction=task_instruction,
+        ),
         response_schema=BuildProject,
         messages=(
             AIMessage(
                 role="user",
-                text=task_instruction
-                + "\nFollow this independent verification contract:\n"
-                + coding_verification(verification, active_case_ids).model_dump_json(
-                    exclude={"files"}
+                text=render_prompt(
+                    "build/drafting_messages",
+                    "follow_this_independent_verification_contract",
+                    task_instruction=task_instruction,
+                    exclude_files=coding_verification(
+                        verification, active_case_ids
+                    ).model_dump_json(exclude={"files"}),
                 ),
             ),
             *(
                 (
                     AIMessage(
                         role="user",
-                        text="Reviewed readiness assessment:\n"
-                        + readiness.model_dump_json(),
+                        text=render_prompt(
+                            "build/drafting_messages",
+                            "reviewed_readiness_assessment",
+                            readiness_model_dump_json=readiness.model_dump_json(),
+                        ),
                     ),
                 )
                 if readiness
@@ -816,11 +822,13 @@ async def _draft_build(
                 (
                     AIMessage(
                         role="user",
-                        text="Prior candidate identity; current source and actual "
-                        "diagnostics are provided separately:\n"
-                        + hashlib.sha256(
-                            previous.model_dump_json().encode()
-                        ).hexdigest(),
+                        text=render_prompt(
+                            "build/drafting_messages",
+                            "prior_candidate_identity_current_source_and_actual",
+                            encode_hexdigest=hashlib.sha256(
+                                previous.model_dump_json().encode()
+                            ).hexdigest(),
+                        ),
                     ),
                 )
                 if previous
@@ -926,10 +934,13 @@ async def _draft_build(
         return (
             AIMessage(
                 role="user",
-                text=task_instruction
-                + "\nCurrent independently reviewed verification:\n"
-                + coding_verification(verification, active_case_ids).model_dump_json(
-                    exclude={"files"}
+                text=render_prompt(
+                    "build/drafting_messages",
+                    "current_independently_reviewed_verification",
+                    task_instruction=task_instruction,
+                    exclude_files=coding_verification(
+                        verification, active_case_ids
+                    ).model_dump_json(exclude={"files"}),
                 ),
             ),
             *request.messages[1:],
@@ -973,8 +984,11 @@ async def _draft_build(
                             ),
                             AIMessage(
                                 role="user",
-                                text="Repair source using this evidence; "
-                                "keep verification unchanged:\n" + state.feedback,
+                                text=render_prompt(
+                                    "build/drafting_messages",
+                                    "repair_source_using_this_evidence_keep_verification",
+                                    state_feedback=state.feedback,
+                                ),
                             ),
                         )
                         if state.project and state.feedback
@@ -1089,9 +1103,11 @@ async def _draft_build(
                                         ),
                                         AIMessage(
                                             role="user",
-                                            text="Apply the smallest repair based on "
-                                            "the saved checks and diagnosis.\n"
-                                            + state.feedback,
+                                            text=render_prompt(
+                                                "build/drafting_messages",
+                                                "apply_the_smallest_repair_based_on_the",
+                                                state_feedback=state.feedback,
+                                            ),
                                         ),
                                     ),
                                 ),

@@ -14,6 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.build.schemas import (
     BuildBundle,
     BuildCheck,
@@ -216,9 +217,7 @@ def recover_checkpoint(
         state.verification = None
         state.verification_revisions = []
     state.phase = "coding"
-    state.feedback += (
-        "\nCoding instructions or trusted executor changed. "
-        "Retain source and diagnostics, "
-        "but rerun current developer and independent acceptance checks."
+    state.feedback += render_prompt(
+        "build/checkpoint_messages", "rerun_checks_after_instruction_change"
     )
     return state

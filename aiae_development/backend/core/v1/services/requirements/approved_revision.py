@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -102,20 +103,21 @@ async def generate_requirement_replacement(
     result = await provider.generate(
         AIRequest(
             system_instruction=(
-                "Draft one requirement for human review. The change request "
-                "proposes an amendment to the old rule. Apply the requested "
-                "value consistently to this story's implementation details and "
-                "positive, negative, and boundary scenarios. Preserve every "
-                "unaffected control, the requirement ID, and scenario IDs. Keep "
-                "the original evidence citation and the As/I want/so that format. "
-                "Return one requirement. Preserve every other story."
+                render_prompt(
+                    "requirements/approved_revision_messages",
+                    "draft_one_requirement_for_human_review_the",
+                )
             ),
             messages=(
                 AIMessage(
                     role="user",
                     text=(
-                        f"TARGET REQUIREMENT\n{story}\n\n"
-                        f"PROPOSED CHANGE\n{requested_change}"
+                        render_prompt(
+                            "requirements/approved_revision_messages",
+                            "target_requirement",
+                            story=f"{story}",
+                            requested_change=f"{requested_change}",
+                        )
                     ),
                 ),
             ),

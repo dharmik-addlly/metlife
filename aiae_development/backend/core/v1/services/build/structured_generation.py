@@ -15,6 +15,7 @@ from time import perf_counter
 
 from pydantic import BaseModel
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -46,16 +47,21 @@ async def generate_checked(
         corrections = saved["corrections"]
         current = replace(
             request,
-            system_instruction=request.system_instruction
-            + "\nController validation corrections (all still apply):\n"
-            + "\n".join(corrections),
+            system_instruction=render_prompt(
+                "build/structured_generation_messages",
+                "controller_validation_corrections_all_still_apply",
+                request_system_instruction=request.system_instruction,
+                join_corrections="\n".join(corrections),
+            ),
             messages=(
                 *request.messages,
                 AIMessage(role="assistant", text=json.dumps(saved["candidate"])),
                 AIMessage(
                     role="user",
-                    text="Resume the unfinished draft. Return a complete corrected "
-                    "response satisfying every controller correction above.",
+                    text=render_prompt(
+                        "build/structured_generation_messages",
+                        "resume_the_unfinished_draft_return_a_complete",
+                    ),
                 ),
             ),
         )
@@ -85,10 +91,11 @@ async def generate_checked(
                     *current.messages,
                     AIMessage(
                         role="user",
-                        text="The provider response did not match the required schema. "
-                        "Return a complete structured response that preserves all "
-                        "previous corrections. "
-                        + getattr(error, "detail", error.message),
+                        text=render_prompt(
+                            "build/structured_generation_messages",
+                            "the_provider_response_did_not_match_the",
+                            error_message=getattr(error, "detail", error.message),
+                        ),
                     ),
                 ),
             )
@@ -130,19 +137,22 @@ async def generate_checked(
                 raise ProviderUnavailableError("provider_invalid_response") from error
             current = replace(
                 current,
-                system_instruction=request.system_instruction
-                + "\n\nController validation corrections (all still apply):\n"
-                + "\n".join(corrections),
+                system_instruction=render_prompt(
+                    "build/structured_generation_messages",
+                    "controller_validation_corrections_all_still_apply_2",
+                    request_system_instruction=request.system_instruction,
+                    join_corrections="\n".join(corrections),
+                ),
                 messages=(
                     *request.messages,
                     AIMessage(role="assistant", text=result.output.model_dump_json()),
                     AIMessage(
                         role="user",
-                        text="Return a complete corrected response for the original "
-                        "inputs. Keep valid prior corrections; for incremental "
-                        "edits include their edits again, not only the latest fix. "
-                        "Correct the response contract: "
-                        + getattr(error, "detail", str(error)),
+                        text=render_prompt(
+                            "build/structured_generation_messages",
+                            "return_a_complete_corrected_response_for_the",
+                            str_error=getattr(error, "detail", str(error)),
+                        ),
                     ),
                 ),
             )

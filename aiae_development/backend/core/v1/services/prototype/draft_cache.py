@@ -14,7 +14,11 @@ from inspect import isawaitable
 from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -44,19 +48,20 @@ def _repair_request(
     """Preserve review findings without sending conflicting repair instructions."""
     if isinstance(candidate, PrototypeApplication):
         # revision_request attaches the authoritative HTML once, after this guidance.
-        guidance = (
-            "Fix the latest failed check with targeted edits to the current HTML. "
-            "Only reopen earlier issues that still apply.\nLatest check:\n"
-            + feedback[-1]
-            + "\nEarlier findings to recheck:\n"
-            + "\n".join(dict.fromkeys(feedback[:-1]))
+        guidance = render_prompt(
+            "interactive_prototype/draft_cache_messages",
+            "guidance",
+            feedback=feedback[-1],
+            fromkeys_feedback="\n".join(dict.fromkeys(feedback[:-1])),
         )
         messages = (AIMessage(role="user", text=guidance),)
     else:
         guidance = (
-            "Continue repairing this rejected draft."
+            render_prompt("interactive_prototype/draft_cache_messages", "guidance_when")
             if resumed
-            else "Return a corrected complete replacement."
+            else render_prompt(
+                "interactive_prototype/draft_cache_messages", "guidance_otherwise"
+            )
         )
         messages = (
             *(
@@ -66,9 +71,12 @@ def _repair_request(
             ),
             AIMessage(
                 role="user",
-                text=guidance
-                + " Preserve valid structure and behavior. Verify all prior findings:\n"
-                + "\n".join(dict.fromkeys(feedback)),
+                text=render_prompt(
+                    "interactive_prototype/draft_cache_messages",
+                    "preserve_valid_structure_and_behavior_verify_all",
+                    guidance=guidance,
+                    fromkeys_feedback="\n".join(dict.fromkeys(feedback)),
+                ),
             ),
         )
     return replace(request, messages=(*request.messages, *messages))

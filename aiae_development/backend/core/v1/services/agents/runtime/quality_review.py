@@ -13,6 +13,7 @@ from uuid import NAMESPACE_URL, uuid5
 from pydantic import BaseModel
 
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.prompts.loader import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
@@ -124,7 +125,7 @@ async def review_artifact(
     )
     prompt = load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW)
     if focus:
-        prompt += "\n\nAdditional mandatory coverage review:\n" + focus
+        prompt += render_prompt("shared/quality_review_messages", "prompt", focus=focus)
     review_request = replace(
         request,
         system_instruction=prompt,
@@ -135,8 +136,11 @@ async def review_artifact(
             AIMessage(
                 role="user",
                 text=(
-                    "Review this candidate against the evidence and "
-                    "this generation contract:\n" + request.system_instruction
+                    render_prompt(
+                        "shared/quality_review_messages",
+                        "review_this_candidate_against_the_evidence_and",
+                        request_system_instruction=request.system_instruction,
+                    )
                 ),
             ),
         ),
@@ -179,13 +183,13 @@ async def review_artifact(
                 *review_request.messages,
                 AIMessage(
                     role="user",
-                    text="For each subject, independently judge whether its citations "
-                    "support its status, responsibility or connection. Return exactly "
-                    "one coverage entry with the subject ID followed by a space in "
-                    "evidence. Use the subject ID as candidate_location and focus the "
-                    "explanation on the citations and claim. Leave candidate_quote "
-                    "null for these subjects. Coverage subjects: "
-                    + json.dumps(coverage_subjects, ensure_ascii=False),
+                    text=render_prompt(
+                        "shared/quality_review_messages",
+                        "for_each_subject_independently_judge_whether_its",
+                        ensure_ascii_false=json.dumps(
+                            coverage_subjects, ensure_ascii=False
+                        ),
+                    ),
                 ),
             ),
         )
@@ -196,11 +200,11 @@ async def review_artifact(
                 *review_request.messages,
                 AIMessage(
                     role="user",
-                    text="Provide a distinct coverage.evidence entry for every "
-                    "ID below, prefixed by its ID. Check all required prerequisites "
-                    "and outcomes for each item; do not replace them with category "
-                    "summaries. Required coverage IDs: "
-                    + json.dumps(sorted(required_ids)),
+                    text=render_prompt(
+                        "shared/quality_review_messages",
+                        "provide_a_distinct_coverage_evidence_entry_for",
+                        sorted_required_ids=json.dumps(sorted(required_ids)),
+                    ),
                 ),
             ),
         )
@@ -272,24 +276,19 @@ async def review_artifact(
                 AIMessage(role="assistant", text=review.model_dump_json()),
                 AIMessage(
                     role="user",
-                    text="Correct the REVIEW, not the candidate. "
-                    + (
-                        "Every covered item outside the listed coverage subjects "
-                        "needs candidate_quote copied verbatim "
-                        "from candidate field text. "
-                        if require_candidate_quotes
-                        else ""
-                    )
-                    + "Do not invent a supporting quote or use the source requirement "
-                    "as candidate text. Mark missing operations as missing; a generic "
-                    "screen/category does not implement its operations. Invalid "
-                    "covered evidence items: "
-                    + json.dumps(invalid)
-                    + ". Explicit source need IDs omitted from coverage.evidence: "
-                    + json.dumps(missing_review_ids)
-                    + ". Prefix each applicable evidence field with the original "
-                    "need ID before its quoted clause; IDs in explanations or "
-                    "candidate quotations do not supply that evidence link.",
+                    text=render_prompt(
+                        "shared/quality_review_messages",
+                        "correct_the_review_not_the_candidate",
+                        optional_detail=(
+                            render_prompt(
+                                "shared/quality_review_messages", "optional_detail_when"
+                            )
+                            if require_candidate_quotes
+                            else ""
+                        ),
+                        dumps_invalid=json.dumps(invalid),
+                        dumps_missing_review_ids=json.dumps(missing_review_ids),
+                    ),
                 ),
             ),
         )

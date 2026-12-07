@@ -8,6 +8,7 @@ import hashlib
 import json
 from collections import defaultdict
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.build.coding_contracts import (
     SourceLineEdit,
     SourceRead,
@@ -36,9 +37,8 @@ def tool_context(observations_json: str) -> str:
         execution["output_truncated"] = True
     if len(data.get("tool_error", "")) > 4000:
         data["tool_error"] = data["tool_error"][:4000]
-    data["context_note"] = (
-        "Large tool bodies were cropped for this prompt. Request narrower source "
-        "ranges/searches for omitted evidence. Complete observations remain in QA."
+    data["context_note"] = render_prompt(
+        "build/coding_tools_messages", "cropped_tool_context"
     )
     return json.dumps(data)
 

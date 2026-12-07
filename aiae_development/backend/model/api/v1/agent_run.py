@@ -33,10 +33,8 @@ from model.api.v1.delivery_stage import (
     DecideArchitectureAction,
     DecideFinalTestsAction,
     DecideSyntheticDataAction,
-    DecideUnderstandingAction,
     ReviseArchitectureAction,
     ReviseSyntheticDataAction,
-    ReviseUnderstandingAction,
     StartArchitectureAction,
     StartFinalTestsAction,
     StartSyntheticDataAction,
@@ -69,8 +67,6 @@ DurableAgentRequest = Annotated[
     | DecideSyntheticDataAction
     | StartFinalTestsAction
     | DecideFinalTestsAction
-    | DecideUnderstandingAction
-    | ReviseUnderstandingAction
     | StartContextAction
     | SubmitAnswersAction
     | DecideContextPackageAction

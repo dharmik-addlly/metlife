@@ -8,6 +8,7 @@ normalized drafts for persistence.
 import re
 from collections.abc import Iterable
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.schemas import (
     RequirementsBaselineOutput,
     TestCaseBaselineOutput,
@@ -228,10 +229,8 @@ class RequirementsRenderer:
         value_at = story.find(" so that ")
         if not starts_with_actor or want_at < 0 or value_at <= want_at:
             error = ProviderUnavailableError("provider_invalid_response")
-            error.detail = (
-                "A story description must state its actor, capability and value: "
-                "As <actor>, I want <capability>, so that <value>. "
-                "Correct the description while preserving story IDs and scope."
+            error.detail = render_prompt(
+                "requirements/rendering_messages", "story_format_correction"
             )
             raise error
 

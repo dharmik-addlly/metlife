@@ -159,7 +159,7 @@ class InspectingProvider:
                 for section in output.sections:
                     for statement in section.statements:
                         statement.source_references = [
-                            reference if value == "CURRENT_UNDERSTANDING" else value
+                            reference if value == "CONTEXT_EVIDENCE" else value
                             for value in statement.source_references
                         ]
                 return AIResult(
@@ -349,9 +349,31 @@ class ClarificationServiceTests(
             provider.requests[0].system_instruction,
             load_agent_prompt(AgentPromptName.CLARIFICATION),
         )
-        self.assertEqual(provider.requests[0].prompt_version, "clarification-v5")
+        self.assertEqual(provider.requests[0].prompt_version, "clarification-v7")
         self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertEqual(provider.requests[0].messages[0].role, "user")
+
+    async def test_citations_reference_each_supplied_document_once(self) -> None:
+        source, _ = await self._add_source(b"Section 6: Rules\nTable 2: Roles")
+        question = self._question(
+            "due date exception",
+            "Who can make an exception?",
+            QuestionAnswerMode.FREE_TEXT,
+        )
+        question.source_references = [
+            f"[Section 6 | {source.id}]",
+            f"[Table 2 | {source.id}]",
+            f"[Unknown source | {uuid4()}]",
+        ]
+
+        response = await self._generate(
+            InspectingProvider(self.session, self._result(question))
+        )
+
+        self.assertEqual(
+            response.questions[0].source_references,
+            [f"[requirements.txt | {source.id}]"],
+        )
 
     async def test_generate_empty_batch_allows_understanding(self) -> None:
         response = await self._generate(
@@ -887,6 +909,17 @@ class ClarificationServiceTests(
                 await self._save_answers(request)
 
         self.assertEqual(await self._answer_count(), 0)
+        written_answers = ["CRM only.", "Email and in-app.", "Measure conversions."]
+        saved = await self._save_answers(
+            ClarificationAnswersRequest(
+                question_batch_id=batch.question_batch_id,
+                answers=[
+                    ClarificationAnswerItem(question_id=q.id, custom_answer=answer)
+                    for q, answer in zip(batch.questions, written_answers, strict=True)
+                ],
+            )
+        )
+        self.assertEqual([answer.body for answer in saved.answers], written_answers)
 
     async def test_answers_reject_duplicates_and_roll_back_entire_batch(self) -> None:
         batch = await self._generate_default_batch()

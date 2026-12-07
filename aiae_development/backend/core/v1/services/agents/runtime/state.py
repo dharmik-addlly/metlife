@@ -19,8 +19,6 @@ AgentOperation = Literal[
     "lifecycle",
     "revision",
     "chat",
-    "understanding",
-    "context_package",
     "requirements",
     "requirements_revision",
     "test_cases",
@@ -30,7 +28,6 @@ AgentOperation = Literal[
     "data_mapping_revision",
     "data_flow_revision",
     "data_model_revision",
-    "understanding_revision",
     "final_tests",
     "architecture",
     "architecture_revision",
@@ -49,16 +46,12 @@ AgentPhase = Literal[
     "architecture_revision",
     "waiting_for_synthetic_data_approval",
     "synthetic_data_revision",
-    "waiting_for_understanding_approval",
-    "understanding_revision",
     "waiting_for_final_tests_approval",
     "final_tests_failed",
     "starting",
     "clarification_started",
     "waiting_for_answers",
-    "understanding_started",
-    "understanding_completed",
-    "context_package_started",
+    "context_draft_started",
     "waiting_for_approval",
     "revision_discussion",
     "requirements_started",
@@ -106,11 +99,9 @@ class ContextAgentState(TypedDict, total=False):
     artifact_ids: list[str]
     data_design_source_ids: list[str] | None
     question_batch_id: str
-    answer_message_ids: list[str]
-    understanding_message_id: str
-    understanding_artifact_id: str
-    context_package_message_id: str
     context_package_artifact_id: str
+    replaces_context_package_id: str | None
+    context_package_direct: bool
     requirement_baseline_artifact_id: str
     final_tests_artifact_id: str
     architecture_artifact_id: str

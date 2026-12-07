@@ -47,16 +47,6 @@ class RequirementsLifecycleCase(AgentLifecycleCase):
                 ],
             }
         )
-        understanding_id = self._event_data(answered, "understanding_completed")[
-            "understanding_artifact_id"
-        ]
-        answered = await self._stream(
-            {
-                "action": "decide_understanding",
-                "artifact_id": understanding_id,
-                "decision": "approve",
-            }
-        )
         package_id = UUID(
             str(
                 self._event_data(answered, "context_package_completed")[

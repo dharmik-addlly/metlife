@@ -64,17 +64,3 @@ class DecideFinalTestsAction(RequirementsDecisionRequest):
 
     action: Literal["decide_final_tests"]
     conversation_id: UUID
-
-
-class DecideUnderstandingAction(RequirementsDecisionRequest):
-    """Approve or request changes to source-bound Understanding."""
-
-    action: Literal["decide_understanding"]
-    conversation_id: UUID
-
-
-class ReviseUnderstandingAction(StrictRequest):
-    """Regenerate Understanding using recorded feedback and current answers."""
-
-    action: Literal["revise_understanding"]
-    conversation_id: UUID

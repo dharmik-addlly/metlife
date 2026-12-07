@@ -17,7 +17,6 @@ from core.v1.services.agents.nodes.requirements import (
     requirements_agent,
     test_cases_agent,
 )
-from core.v1.services.agents.nodes.understanding import understanding_agent
 
 __all__ = [
     "clarification_agent",
@@ -29,5 +28,4 @@ __all__ = [
     "data_flow_agent",
     "data_model_agent",
     "test_cases_agent",
-    "understanding_agent",
 ]

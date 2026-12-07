@@ -76,6 +76,9 @@ class AlembicSchemaTests(unittest.TestCase):
             "uq_users_tenant_email",
             "ck_access_assignments_exactly_one_scope",
             "uq_systems_workspace_key",
+            "CREATE UNIQUE INDEX uq_systems_workspace_live_key "
+            "ON systems (workspace_id, system_key) WHERE status <> 'deleted'",
+            "ALTER TABLE systems DROP CONSTRAINT uq_systems_workspace_key",
             "uq_system_versions_system_version",
             "uq_messages_conversation_sequence",
             "uq_work_items_version_type_key_revision",

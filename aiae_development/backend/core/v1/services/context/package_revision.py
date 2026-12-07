@@ -10,7 +10,11 @@ from dataclasses import replace
 
 from pydantic import Field
 
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -19,6 +23,7 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
+    ContextPackageSectionOutput,
     ContextPackageStatementOutput,
     StructuredOutput,
 )
@@ -26,7 +31,7 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class StatementEdit(StructuredOutput):
-    """Append, replace or retract one exact statement in an existing section."""
+    """Append, replace or retract one exact statement under a named topic."""
 
     heading: str
     old_text: str | None
@@ -46,6 +51,13 @@ def apply_revision(
     candidate = package.model_copy(deep=True)
     for edit in revision.edits:
         sections = [s for s in candidate.sections if s.heading == edit.heading]
+        if not sections and edit.old_text is None and edit.statement is not None:
+            candidate.sections.append(
+                ContextPackageSectionOutput(
+                    heading=edit.heading, statements=[edit.statement]
+                )
+            )
+            continue
         if len(sections) != 1:
             raise ValueError("Choose an exact existing section heading.")
         statements = sections[0].statements
@@ -80,21 +92,24 @@ async def revise_package(
         request,
         system_instruction=load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE_REPAIR),
         response_schema=PackageRevision,
-        prompt_version=request.prompt_version + "-statement-repair-v1",
+        prompt_version=request.prompt_version + "-statement-repair-v2",
         messages=(
             *request.messages,
             AIMessage(
                 role="user",
-                text="Current package:\n"
-                + package.model_dump_json()
-                + "\nMaterial review findings:\n"
-                + findings,
+                text=render_prompt(
+                    "context/package_revision_messages",
+                    "current_package",
+                    package_model_dump_json=package.model_dump_json(),
+                    findings=findings,
+                ),
             ),
         ),
     )
     for attempt in range(3):
-        result = await provider.generate(revision_request)
+        result = None
         try:
+            result = await provider.generate(revision_request)
             edits = PackageRevision.model_validate(result.output)
             candidate = apply_revision(package, edits)
             assembled = replace(
@@ -107,17 +122,31 @@ async def revise_package(
             validate(assembled)
             return assembled
         except (ValueError, ProviderUnavailableError) as error:
-            if attempt == 2:
+            if attempt == 2 or (
+                isinstance(error, ProviderUnavailableError)
+                and error.error_code != "provider_invalid_response"
+            ):
                 raise
             revision_request = replace(
                 revision_request,
                 messages=(
                     *revision_request.messages,
-                    AIMessage(role="assistant", text=result.output.model_dump_json()),
+                    *(
+                        (
+                            AIMessage(
+                                role="assistant", text=result.output.model_dump_json()
+                            ),
+                        )
+                        if result is not None
+                        else ()
+                    ),
                     AIMessage(
                         role="user",
-                        text="Correct this rejected edit: "
-                        + getattr(error, "detail", str(error)),
+                        text=render_prompt(
+                            "context/package_revision_messages",
+                            "correct_this_rejected_edit",
+                            str_error=getattr(error, "detail", str(error)),
+                        ),
                     ),
                 ),
             )

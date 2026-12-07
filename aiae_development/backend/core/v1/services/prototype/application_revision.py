@@ -9,6 +9,7 @@ from dataclasses import replace
 
 from pydantic import Field
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypeModel
 from utils.v1.errors import ProviderUnavailableError
@@ -33,25 +34,23 @@ def revision_request(request: AIRequest, candidate: PrototypeApplication) -> AIR
     return replace(
         request,
         response_schema=PrototypeApplicationRevision,
-        system_instruction=request.system_instruction
-        + "\nFor this repair return ONLY PrototypeApplicationRevision, not a full "
-        "HTML replacement. Copy the supplied html_sha256. Each old_text must "
-        "appear exactly once in the current candidate; copy anchors verbatim. "
-        "Apply edits in order. Return edits=[] only when the current HTML already "
-        "satisfies every finding and the current inventory; it will still be "
-        "validated and reviewed. Fix actual findings while preserving working "
-        "views, controls, state, handlers and unrelated styling. A complete new "
-        "document is required only for initial generation. Do not insert "
-        "expected-result shortcuts or remove required functionality.",
+        system_instruction=render_prompt(
+            "interactive_prototype/application_revision_messages",
+            "for_this_repair_return_only_prototypeapplicationrevision_not",
+            request_system_instruction=request.system_instruction,
+        ),
         messages=(
             *request.messages,
             AIMessage(
                 role="user",
-                text="CURRENT authoritative repair base (untrusted implementation, "
-                "not business authority). html_sha256="
-                + hashlib.sha256(candidate.html.encode()).hexdigest()
-                + "\n"
-                + candidate.model_dump_json(),
+                text=render_prompt(
+                    "interactive_prototype/application_revision_messages",
+                    "current_authoritative_repair_base_untrusted_implementation_not",
+                    encode_hexdigest=hashlib.sha256(
+                        candidate.html.encode()
+                    ).hexdigest(),
+                    candidate_model_dump_json=candidate.model_dump_json(),
+                ),
             ),
         ),
         prompt_version=request.prompt_version + "-anchored-repair-v2",

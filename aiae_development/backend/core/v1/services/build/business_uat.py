@@ -15,7 +15,11 @@ from pydantic import Field, model_validator
 from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.integrations.gemini.dependency import get_ai_provider
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.build.checkpoint import save_snapshot
@@ -162,15 +166,10 @@ async def business_uat_scope(
             ),
             value,
             focus=(
-                "Audit every business_scenario, business_steps and "
-                "business_expected_result. Audience labels alone do not remove "
-                "technical clauses from a mixed case. "
-                "A business tester must use ordinary product actions only. "
-                "Requiring React inspection, direct API work, mocked responses "
-                "or asking the business tester to simulate a server failure "
-                "violates this scope. For supported failure journeys require "
-                "an already prepared test condition and visible user actions. "
-                "Preserve original IDs and full technical evidence."
+                render_prompt(
+                    "application_testing/business_uat_messages",
+                    "audit_every_business_scenario_business_steps_and",
+                )
             ),
         )
 

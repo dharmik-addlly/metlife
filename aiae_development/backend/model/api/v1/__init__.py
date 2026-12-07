@@ -19,7 +19,7 @@ DataT = TypeVar("DataT")
 
 
 class APIResponse[DataT](BaseModel):
-    """Describe the API response returned for apiresponse."""
+    """Serialize standard JSON envelopes with the HTTP status code last."""
 
     success: bool
     message: str | None = None

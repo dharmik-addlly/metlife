@@ -22,20 +22,28 @@ class AgentRunQueue:
         session: AsyncSession,
         worker_id: str,
         lease_seconds: int,
+        *,
+        chat_only: bool | None = None,
     ) -> AgentRun | None:
-        """Claim the oldest ready run or one whose worker lease expired."""
+        """Claim the oldest ready or abandoned run in the selected lane."""
         now = datetime.now(UTC)
-        abandoned_cancellation = await session.scalar(
+        candidates = (
             select(AgentRun)
-            .where(
+            .order_by(AgentRun.created_at, AgentRun.id)
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if chat_only is not None:
+            candidates = candidates.where(
+                AgentRun.action == "chat" if chat_only else AgentRun.action != "chat"
+            )
+        abandoned_cancellation = await session.scalar(
+            candidates.where(
                 AgentRun.status == "running",
                 AgentRun.cancel_requested_at.is_not(None),
                 AgentRun.lease_expires_at.is_not(None),
                 AgentRun.lease_expires_at < now,
             )
-            .order_by(AgentRun.created_at, AgentRun.id)
-            .with_for_update(skip_locked=True)
-            .limit(1)
         )
         if abandoned_cancellation is not None:
             await AgentRunStore.append(
@@ -52,8 +60,7 @@ class AgentRunQueue:
             await AgentRunStore.finish(session, abandoned_cancellation, "cancelled")
             return None
         run = await session.scalar(
-            select(AgentRun)
-            .where(
+            candidates.where(
                 or_(
                     AgentRun.status == "queued",
                     (
@@ -64,9 +71,6 @@ class AgentRunQueue:
                     ),
                 )
             )
-            .order_by(AgentRun.created_at, AgentRun.id)
-            .with_for_update(skip_locked=True)
-            .limit(1)
         )
         if run is None:
             await session.rollback()

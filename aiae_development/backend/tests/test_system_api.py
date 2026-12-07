@@ -23,7 +23,12 @@ from model.database.v1 import (
 from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.connections import get_db
 from utils.v1.enum import LifecycleStage, RoleKey, SystemStatus
-from utils.v1.errors import AuthorizationError, BadRequestError, NotFoundError
+from utils.v1.errors import (
+    AuthorizationError,
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+)
 
 
 class ForcedCreationFailure(RuntimeError):
@@ -49,22 +54,44 @@ class SystemServiceTests(
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
 
-    async def test_delete_hides_the_project_and_retains_its_record(self) -> None:
+    async def test_deleting_project_releases_its_name_without_removing_history(
+        self,
+    ) -> None:
         from core.v1.services.system import SystemService
 
+        request = self._create_request(key="reusable-project")
         project = await SystemService.create(
-            self.session, self.principal, self._create_request(), uuid4()
+            self.session, self.principal, request, uuid4()
         )
+        with self.assertRaisesRegex(
+            ConflictError, "A project with this name already exists"
+        ):
+            await SystemService.create(self.session, self.principal, request, uuid4())
+
         await SystemService.delete(self.session, self.principal, project.id, uuid4())
+        recreated = await SystemService.create(
+            self.session, self.principal, request, uuid4()
+        )
+        self.assertNotEqual(recreated.id, project.id)
+        self.assertEqual(recreated.system_key, project.system_key)
         self.assertEqual(
             (await self.session.get(System, project.id)).status, SystemStatus.DELETED
         )
         page = await SystemService.list_visible(
             self.session, self.principal, limit=10, offset=0
         )
-        self.assertEqual(page.total, 0)
+        self.assertEqual([item.id for item in page.items], [recreated.id])
         with self.assertRaises(NotFoundError):
             await SystemService.get_visible(self.session, self.principal, project.id)
+        self.assertEqual(
+            await self.session.scalar(
+                select(AuditEvent.event_type).where(
+                    AuditEvent.system_id == project.id,
+                    AuditEvent.event_type == "system.deleted",
+                )
+            ),
+            "system.deleted",
+        )
 
     async def test_create_writes_complete_governed_system(self) -> None:
         from core.v1.services.system import SystemService

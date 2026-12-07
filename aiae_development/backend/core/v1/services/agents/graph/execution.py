@@ -61,7 +61,6 @@ class AgentGraphExecution(AgentGraphStreaming):
             "revision": "revision_discussion",
             "requirements_revision": "requirements_revision",
             "test_cases_revision": "test_cases_revision",
-            "understanding_revision": "understanding_revision",
             "architecture_revision": "architecture_revision",
             "synthetic_data_revision": "synthetic_data_revision",
             "planning_revision": "planning_revision",

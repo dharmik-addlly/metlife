@@ -1,0 +1,49 @@
+<!-- Purpose: Assembles candidate evidence, explicit coverage subjects, and corrective requests for the shared reviewer. -->
+
+# Quality review prompts
+
+## Prompt
+
+<!-- Purpose: Adds artifact-specific mandatory checks to the shared reviewer instructions. -->
+<!-- prompt: prompt -->
+
+
+Additional mandatory coverage review:
+{focus}
+<!-- /prompt -->
+
+## Review this candidate against the evidence and
+
+<!-- Purpose: Supplies the generation contract against which the current candidate is reviewed. -->
+<!-- prompt: review_this_candidate_against_the_evidence_and -->
+Review this candidate against the evidence and this generation contract:
+{request_system_instruction}
+<!-- /prompt -->
+
+## For each subject independently judge whether its
+
+<!-- Purpose: Requests one evidence verdict per named subject based on its status, responsibility, or connection. -->
+<!-- prompt: for_each_subject_independently_judge_whether_its -->
+For each subject, independently judge whether its citations support its status, responsibility or connection. Return exactly one coverage entry with the subject ID followed by a space in evidence. Use the subject ID as candidate_location and focus the explanation on the citations and claim. Leave candidate_quote null for these subjects. Coverage subjects: {ensure_ascii_false}
+<!-- /prompt -->
+
+## Provide a distinct coverage evidence entry for
+
+<!-- Purpose: Requires separate coverage entries that retain each item's prerequisites and outcomes. -->
+<!-- prompt: provide_a_distinct_coverage_evidence_entry_for -->
+Provide a distinct coverage.evidence entry for every ID below, prefixed by its ID. Check all required prerequisites and outcomes for each item; do not replace them with category summaries. Required coverage IDs: {sorted_required_ids}
+<!-- /prompt -->
+
+## Optional detail when
+
+<!-- Purpose: Requires verbatim candidate quotes for covered items outside the named coverage subjects. -->
+<!-- prompt: optional_detail_when -->
+Every covered item outside the listed coverage subjects needs candidate_quote copied verbatim from candidate field text.<!-- aiae:space -->
+<!-- /prompt -->
+
+## Correct the review not the candidate
+
+<!-- Purpose: Repairs the review findings without editing the candidate or fabricating supporting quotes. -->
+<!-- prompt: correct_the_review_not_the_candidate -->
+Correct the REVIEW, not the candidate. {optional_detail}Do not invent a supporting quote or use the source requirement as candidate text. Mark missing operations as missing; a generic screen/category does not implement its operations. Invalid covered evidence items: {dumps_invalid}. Explicit source need IDs omitted from coverage.evidence: {dumps_missing_review_ids}. Prefix each applicable evidence field with the original need ID before its quoted clause; IDs in explanations or candidate quotations do not supply that evidence link.
+<!-- /prompt -->

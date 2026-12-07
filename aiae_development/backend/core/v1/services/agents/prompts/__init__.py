@@ -5,6 +5,10 @@ names are fixed by an enum so arbitrary paths or unregistered prompt files canno
 loaded.
 """
 
-from core.v1.services.agents.prompts.loader import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts.loader import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 
-__all__ = ["AgentPromptName", "load_agent_prompt"]
+__all__ = ["AgentPromptName", "load_agent_prompt", "render_prompt"]

@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import load_agent_prompt
+from core.v1.services.agents.prompts import load_agent_prompt, render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import review_artifact
@@ -181,9 +181,11 @@ class RequirementsGenerationService:
                     AIMessage(
                         role="user",
                         text=(
-                            "Generate the governed "
-                            f"{spec.kind.replace('_', ' ')}. "
-                            "Use only the supplied evidence."
+                            render_prompt(
+                                "requirements/generation_service_messages",
+                                "generate_the_governed",
+                                replace=f"{spec.kind.replace('_', ' ')}",
+                            )
                         ),
                     ),
                     *evidence.review_messages,
@@ -306,11 +308,11 @@ class RequirementsGenerationService:
                             AIMessage(
                                 role="user",
                                 text=(
-                                    "The previous candidate failed application "
-                                    "validation. Return a complete replacement that "
-                                    "satisfies every format, atomicity, traceability, "
-                                    "and category rule in the system instruction. "
-                                    + getattr(exc, "detail", "")
+                                    render_prompt(
+                                        "requirements/generation_service_messages",
+                                        "the_previous_candidate_failed_application_validation_return",
+                                        exc_detail=getattr(exc, "detail", ""),
+                                    )
                                 ),
                             ),
                         ),
@@ -321,10 +323,11 @@ class RequirementsGenerationService:
                             *review_request.messages,
                             AIMessage(
                                 role="user",
-                                text="Verify these prior findings against the current "
-                                "candidate. Retain unresolved clauses; do not assume "
-                                "a previous failure still exists after a repair:\n"
-                                + getattr(exc, "detail", ""),
+                                text=render_prompt(
+                                    "requirements/generation_service_messages",
+                                    "verify_these_prior_findings_against_the_current",
+                                    exc_detail=getattr(exc, "detail", ""),
+                                ),
                             ),
                         ),
                     )

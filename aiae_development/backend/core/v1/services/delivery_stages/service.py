@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import load_agent_prompt
+from core.v1.services.agents.prompts import load_agent_prompt, render_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -146,7 +146,10 @@ class DeliveryStageService:
             messages=(
                 AIMessage(
                     role="user",
-                    text="Create the complete deliverable from approved evidence.",
+                    text=render_prompt(
+                        "shared/service_messages",
+                        "create_the_complete_deliverable_from_approved_evidence",
+                    ),
                 ),
                 *evidence.review_messages,
             ),

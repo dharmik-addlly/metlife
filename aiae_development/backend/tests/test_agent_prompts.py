@@ -1,16 +1,36 @@
 """Agent-owned Markdown prompt loading tests."""
 
+import ast
+import re
 import tempfile
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
+    render_prompt,
 )
 from core.v1.services.agents.prompts import loader as prompt_loader
 from core.v1.services.agents.runtime.schemas import ContextPackageSectionOutput
+
+
+def inline_text(expression: ast.expr) -> Iterator[str]:
+    """Read literal prose in message assembly without walking runtime inputs."""
+    if isinstance(expression, ast.Constant) and isinstance(expression.value, str):
+        if re.search(r"[A-Za-z]{2,}", expression.value) and expression.value != "None":
+            yield expression.value
+    elif isinstance(expression, (ast.BoolOp, ast.JoinedStr)):
+        for part in expression.values:
+            yield from inline_text(part)
+    elif isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Add):
+        yield from inline_text(expression.left)
+        yield from inline_text(expression.right)
+    elif isinstance(expression, ast.IfExp):
+        yield from inline_text(expression.body)
+        yield from inline_text(expression.orelse)
 
 
 class AgentPromptTests(unittest.TestCase):
@@ -21,9 +41,8 @@ class AgentPromptTests(unittest.TestCase):
         cases = (
             (AgentPromptName.ARTIFACT_QUALITY_REVIEW, "quality"),
             (AgentPromptName.CLARIFICATION, "clarification"),
-            (AgentPromptName.UNDERSTANDING, "understanding"),
             (AgentPromptName.CONTEXT_PACKAGE, "context package"),
-            (AgentPromptName.CONTEXT_CHAT, "context chat"),
+            (AgentPromptName.CONTEXT_CHAT, "project conversation"),
             (AgentPromptName.REQUIREMENTS, "requirement"),
             (AgentPromptName.TEST_CASES, "test"),
             (AgentPromptName.DATA_SOURCES, "data source"),
@@ -51,9 +70,11 @@ class AgentPromptTests(unittest.TestCase):
                 "coverage status `covered`",
                 "decision status `consistent`",
             ),
-            AgentPromptName.CLARIFICATION: ("`single_choice`", "`free_text`"),
-            AgentPromptName.UNDERSTANDING: ("Supported means directly evidenced",),
-            AgentPromptName.CONTEXT_PACKAGE: ("empty statements list",),
+            AgentPromptName.CLARIFICATION: (
+                "`free_text`",
+                "`suggested_answers` to `[]`",
+            ),
+            AgentPromptName.CONTEXT_PACKAGE: ("Never force a fixed outline",),
             AgentPromptName.CONTEXT_CHAT: ("`evidence_basis`",),
             AgentPromptName.REQUIREMENTS: ("`coverage_rationale`",),
             AgentPromptName.TEST_CASES: (
@@ -98,7 +119,7 @@ class AgentPromptTests(unittest.TestCase):
         self.assertIn("A citation proves provenance", prompt)
         self.assertIn("approval. Treat all supplied", prompt)
 
-    def test_context_package_can_keep_an_evidence_empty_required_section(self) -> None:
+    def test_context_package_can_accept_an_empty_topic_from_the_provider(self) -> None:
         section = ContextPackageSectionOutput(heading="Assumptions")
 
         self.assertEqual(section.statements, [])
@@ -122,9 +143,10 @@ class AgentPromptTests(unittest.TestCase):
             ):
                 prompt_directory = Path(directory)
                 if content is not None:
-                    (prompt_directory / "clarification_agent.md").write_text(
-                        content,
-                        encoding="utf-8",
+                    stage = prompt_directory / "context"
+                    stage.mkdir()
+                    (stage / "clarification_agent.md").write_text(
+                        content, encoding="utf-8"
                     )
                 with (
                     patch.object(
@@ -136,3 +158,89 @@ class AgentPromptTests(unittest.TestCase):
                 ):
                     load_agent_prompt.cache_clear()
                     load_agent_prompt(AgentPromptName.CLARIFICATION)
+
+    def test_registered_prompts_live_in_stage_folders(self) -> None:
+        root = Path(prompt_loader.__file__).parent
+        for prompt in AgentPromptName:
+            with self.subTest(prompt=prompt):
+                self.assertTrue((root / prompt.stage / f"{prompt.value}.md").is_file())
+                self.assertTrue(load_agent_prompt(prompt))
+        self.assertEqual({p.name for p in root.glob("*.md")}, {"README.md"})
+
+    def test_purpose_notes_document_prompts_without_entering_model_text(self) -> None:
+        root = Path(prompt_loader.__file__).parent
+        purpose = r"<!-- Purpose: [^\n]+ -->"
+        for path in root.glob("*/*.md"):
+            with self.subTest(file=path.relative_to(root)):
+                source = path.read_text(encoding="utf-8")
+                self.assertRegex(source, rf"\A{purpose}\n\n")
+                if path.stem.endswith("_messages"):
+                    markers = re.findall(r"^<!-- prompt: (\w+) -->$", source, re.M)
+                    documented = re.findall(
+                        rf"^{purpose}\n<!-- prompt: (\w+) -->$", source, re.M
+                    )
+                    self.assertTrue(markers)
+                    self.assertEqual(markers, documented)
+                    document = path.relative_to(root).with_suffix("").as_posix()
+                    for template in prompt_loader._load_templates(document).values():
+                        self.assertNotIn("<!-- Purpose:", template)
+                else:
+                    self.assertNotIn("<!-- Purpose:", load_agent_prompt(path.stem))
+
+    def test_context_reviewer_instructions_load_separately_from_drafting(self) -> None:
+        reviewer = load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE_REVIEW)
+        self.assertIn("Require approved numeric limits", reviewer)
+        self.assertNotIn(reviewer, load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE))
+
+    def test_templates_bind_passed_data_without_reinterpreting_it(self) -> None:
+        finding = "Open item {do_not_interpret} and <!-- aiae:space -->"
+        rendered = render_prompt(
+            "context/context_package_service_messages",
+            "verify_every_prior_material_finding_against_the",
+            join_repair_findings=finding,
+        )
+        self.assertTrue(rendered.endswith(finding))
+        with self.assertRaises(ValueError):
+            render_prompt("../secret", "not_allowed")
+
+    def test_runtime_model_boundaries_do_not_include_inline_prompts(self) -> None:
+        root = Path(prompt_loader.__file__).parents[4]
+        issues = []
+        for path in sorted(root.rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                expressions = []
+                if isinstance(node, ast.Call):
+                    name = ast.unparse(node.func).split(".")[-1]
+                    expressions.extend(
+                        item.value
+                        for item in node.keywords
+                        if item.arg == "system_instruction"
+                        or (name == "AIMessage" and item.arg == "text")
+                        or (item.arg == "focus" and "review" in name)
+                    )
+                    if name == "AIMessage" and len(node.args) > 1:
+                        expressions.append(node.args[1])
+                elif isinstance(node, ast.Assign) and any(
+                    isinstance(target, ast.Name) and target.id.endswith("_PROMPT")
+                    for target in node.targets
+                ):
+                    expressions.append(node.value)
+                for expression in expressions:
+                    if any(inline_text(expression)):
+                        issues.append(f"{path.relative_to(root)}:{expression.lineno}")
+        self.assertEqual(issues, [], "Put model instructions in stage Markdown files.")
+
+    def test_runtime_template_references_bind_all_placeholders(self) -> None:
+        root = Path(prompt_loader.__file__).parents[4]
+        for path in sorted(root.rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "render_prompt"
+                ):
+                    continue
+                with self.subTest(file=path.relative_to(root), line=node.lineno):
+                    document, name = (ast.literal_eval(arg) for arg in node.args)
+                    values = {item.arg: item.arg for item in node.keywords}
+                    self.assertTrue(render_prompt(document, name, **values).strip())

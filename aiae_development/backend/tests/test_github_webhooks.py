@@ -189,3 +189,4 @@ class GitHubWebhookTests(GitHubDatabaseCase):
         headers["X-Hub-Signature-256"] = self.signature(b"{}")
         accepted = await self.browser.post(url, content=b"{}", headers=headers)
         self.assertEqual(accepted.status_code, 202, accepted.text)
+        self.assertEqual(list(accepted.json())[-1], "status_code")

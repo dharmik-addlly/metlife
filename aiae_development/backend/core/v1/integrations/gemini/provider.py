@@ -27,6 +27,7 @@ from pydantic_core import from_json
 from config.v1.metiq_config import GeminiConfig
 from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult, AISource
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
 from utils.v1.constant import MAX_MESSAGE_BODY_LENGTH
@@ -480,11 +481,11 @@ class GeminiAIProvider:
     ) -> ProviderUnavailableError:
         """Give repair loops actionable schema paths without rejected source values."""
         error = ProviderUnavailableError("provider_invalid_response")
-        error.detail = (
-            "Correct the "
-            + schema.__name__
-            + " schema errors: "
-            + json.dumps(
+        error.detail = render_prompt(
+            "shared/provider_messages",
+            "schema_correction",
+            schema=schema.__name__,
+            issues=json.dumps(
                 [
                     {
                         "path": item["loc"],
@@ -497,7 +498,7 @@ class GeminiAIProvider:
                     }
                     for item in cause.errors()
                 ]
-            )
+            ),
         )
         return error
 

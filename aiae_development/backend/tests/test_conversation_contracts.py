@@ -11,7 +11,6 @@ from model.api.v1.context import (
     ContextPackageDecisionRequest,
     ContextPackageGenerateRequest,
     ContextResponseGenerateRequest,
-    UnderstandingGenerateRequest,
 )
 from model.api.v1.conversation import (
     ConversationCreateRequest,
@@ -83,7 +82,6 @@ class ConversationContractTests(unittest.TestCase):
                 answers=[],
                 unexpected=True,
             ),
-            lambda: UnderstandingGenerateRequest(unexpected=True),
             lambda: ContextPackageGenerateRequest(unexpected=True),
             lambda: ContextPackageDecisionRequest(
                 package_artifact_id=uuid4(),

@@ -19,6 +19,7 @@ from core.v1.services.agents.graph.validation import (
     require_phase,
 )
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.lifecycle.evidence_queries import latest_artifact_object
 from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
@@ -34,7 +35,6 @@ from model.api.v1.delivery_stage import (
     DecideArchitectureAction,
     DecideFinalTestsAction,
     DecideSyntheticDataAction,
-    DecideUnderstandingAction,
 )
 from model.api.v1.planning import DecidePlanningAction
 from model.api.v1.prototype import DecidePrototypeAction
@@ -43,7 +43,8 @@ from model.api.v1.requirements import (
     DecideTestCasesAction,
     RequirementsDecisionRequest,
 )
-from model.database.v1 import Execution
+from model.database.v1 import Artifact, Conversation, Execution
+from utils.v1.enum import ContextDecision
 from utils.v1.errors import ConflictError
 
 
@@ -60,7 +61,14 @@ async def prepare_answers_resume(
         expected_state,
         runtime_context,
     )
-    require_phase(checkpoint, "waiting_for_answers")
+    if request.replaces_package_id is not None:
+        require_phase(checkpoint, "waiting_for_approval")
+        if checkpoint.get("context_package_artifact_id") != str(
+            request.replaces_package_id
+        ):
+            raise ConflictError("Edit answers for the current Context Package.")
+    else:
+        require_phase(checkpoint, "waiting_for_answers")
     if checkpoint.get("question_batch_id") != str(request.question_batch_id):
         raise ConflictError("Answers must target the current question batch.")
     return config, _resume_command(request)
@@ -84,6 +92,26 @@ async def prepare_decision_resume(
         request.package_artifact_id
     ):
         raise ConflictError("Decision must target the current Context Package.")
+    # Do not consume the approval interrupt for an already stale draft. The
+    # decision service still rechecks evidence under lock when recording approval.
+    if (
+        checkpoint.get("context_package_direct")
+        and request.decision is ContextDecision.APPROVE
+    ):
+        session = runtime_context.session
+        system_id = UUID(expected_state["system_id"])
+        await ContextApprovalService.require_data_owner(
+            session, runtime_context.principal, system_id
+        )
+        conversation = await session.get(
+            Conversation, UUID(expected_state["conversation_id"])
+        )
+        package = await session.get(Artifact, request.package_artifact_id)
+        if conversation is None or package is None:
+            raise ConflictError("Context Package evidence is incomplete.")
+        await ContextApprovalService.require_fresh_evidence(
+            session, system_id, conversation, package
+        )
     return config, _resume_command(request)
 
 
@@ -97,8 +125,7 @@ async def prepare_requirements_decision_resume(
     | DecideBuildAction
     | DecideArchitectureAction
     | DecideSyntheticDataAction
-    | DecideFinalTestsAction
-    | DecideUnderstandingAction,
+    | DecideFinalTestsAction,
     runtime_context: AgentRuntimeContext,
 ) -> tuple[dict[str, object], Command]:
     """Prepare requirements decision resume for the next backend operation."""
@@ -116,19 +143,13 @@ async def prepare_requirements_decision_resume(
                 DecideBuildAction,
                 DecideArchitectureAction,
                 DecideFinalTestsAction,
-                DecideUnderstandingAction,
                 DecideSyntheticDataAction,
             ),
         ),
     )
-    if isinstance(request, (DecideFinalTestsAction, DecideUnderstandingAction)):
-        stage = (
-            "final_tests"
-            if isinstance(request, DecideFinalTestsAction)
-            else "understanding"
-        )
-        require_phase(checkpoint, "waiting_for_" + stage + "_approval")
-        field = stage + "_artifact_id"
+    if isinstance(request, DecideFinalTestsAction):
+        require_phase(checkpoint, "waiting_for_final_tests_approval")
+        field = "final_tests_artifact_id"
     elif isinstance(request, (DecideArchitectureAction, DecideSyntheticDataAction)):
         stage = (
             "architecture"

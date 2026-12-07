@@ -1,6 +1,7 @@
 """Persist the project name and description entered in the workspace."""
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "20261203_01"
