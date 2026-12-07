@@ -11,9 +11,6 @@ import LifecycleStage from "../System/Lifecycle/LifecycleStage";
 import { backendStages, isActiveRun, isApproved, lifecycleViews, moduleBackendStages, nextConversationStep } from "../System/Lifecycle/stages";
 import { useGetBuildTaskActivityQuery, useGetLifecycleQuery } from "../../features/context/contextApi";
 import { buildTaskPercent } from "../System/Build/buildPresentation";
-import Understanding from "../System/Context/Understanding";
-import ContextPackage from "../System/Context/ContextPackage";
-import { useToast } from "../ToastNotifications";
 import RequirementReview from "../System/Requirement/RequirementReview";
 import useRequirementState, {
 } from "../System/Requirement/useRequirementState";
@@ -33,7 +30,6 @@ import ConversationHistory from "../System/ConversationHistory";
 
 import PageLoader from "../../util/PageLoader";
 import { contextProgress } from "../System/Context/contextProgress";
-import { approveUnderstanding, approvePackage } from "../System/Context/contextSnapshots";
 import { useDevMode } from "../../hooks/useDevMode";
 import BuildPlan, {
   planProgress,
@@ -124,9 +120,15 @@ function SystemLayoutContent() {
     if (buildReached && latestBuildRun?.id) void refetchBuildActivity();
   }, [buildReached, latestBuildRun?.id, latestBuildRun?.status, refetchBuildActivity]);
   const buildAwaitingApproval = liveState?.current_stage === "build" && !isApproved(liveState?.artifacts.build_candidate);
-  const latestContextRun = liveState?.runs.find((run) =>
-    ["start_context", "submit_answers"].includes(run.action));
   const contextReview = contextReviewState(liveState);
+  const contextDraft = liveState?.artifacts.context_package ?? liveState?.artifacts.understanding;
+  const canEditContextAnswers = liveState?.current_stage === "context" &&
+    liveState.artifacts.context_package?.approvals?.some((approval) => approval.status === "pending");
+  const pendingAnswerEdit = canEditContextAnswers && liveState.runs.find((run) =>
+    run.replaces_package_id === contextDraft?.artifact_id && run.action === "submit_answers");
+  const latestContextRun = liveState?.runs.find((run) =>
+    ["start_context", "submit_answers"].includes(run.action) ||
+    (pendingAnswerEdit && run.action === "retry_current_step" && run.conversation_id === contextDraft.conversation_id));
   const contextRun = latestContextRun && isActiveRun(latestContextRun) ? latestContextRun : null;
   const { currentData: artifacts, isLoading: filesLoading, isError: filesError } =
     useGetArtifactsQuery({ systemId }, { skip: !systemId });
@@ -147,7 +149,6 @@ function SystemLayoutContent() {
   const [tabControlsTarget, setTabControlsTarget] = useState(null);
   const tabHeaderTargets = useMemo(() => ({ helper: tabHeaderTarget, controls: tabControlsTarget }), [tabHeaderTarget, tabControlsTarget]);
   const [, setToast] = useState(null);
-  const { notifyScenario } = useToast();
   const { on: devMode } = useDevMode();
   const requirements = useRequirementState(systemId);
   const repository = repositoryProgress.use(systemId);
@@ -171,26 +172,13 @@ function SystemLayoutContent() {
     (linkedNeed === "build" && !baseline.confirmed);
   const linkedLabel = linkedNeed === "build" ? "Build" : "Testing";
 
-  const {
-    finished: finishedViews,
-    approved: contextApproved,
-    answers: clarificationAnswers,
-  } = contextProgress.use(systemId);
+  const { finished: finishedViews } = contextProgress.use(systemId);
   const closeNav = useCallback(() => setNavOpen(false), []);
 
   const openNav = () => {
     setNavRoute(currentRoute);
     setNavOpen(true);
   };
-
-  const answerQuestion = useCallback(
-    (questionKey, option) =>
-      contextProgress.write(systemId, (current) => ({
-        ...current,
-        answers: { ...current.answers, [questionKey]: option },
-      })),
-    [systemId],
-  );
 
   const finishView = useCallback(
     (finishedViewId) =>
@@ -258,15 +246,13 @@ function SystemLayoutContent() {
 
   const rail = collapsed && !drawerOpen;
 
-  const approveContextPackage = useCallback(() => {
-    approvePackage(systemId, currentUser.name);
-    notifyScenario("context_approved", { detail: "Preparing requirements from the approved package…" });
-  }, [systemId, notifyScenario]);
-
   const system = apiSystem;
   if (systemLoading) return <PageLoader fullscreen />;
   if (!system) return <Navigate to="/systems" replace />;
   const onSettings = moduleId === "settings";
+  if (liveState && moduleId === "context" && viewId === "understanding" && !liveState.artifacts.understanding) {
+    return <Navigate to={`/systems/${system.id}/context/package`} replace />;
+  }
   const liveView = lifecycleViews[`${moduleId}/${viewId}`];
   const module = onSettings
     ? null
@@ -350,7 +336,7 @@ function SystemLayoutContent() {
         const details = lifecycleViews[`${item.id}/${id}`];
         const artifact = liveState.artifacts[details?.kind];
         return id === "clarification"
-          ? Boolean(liveState.artifacts.understanding)
+          ? Boolean(contextDraft)
           : isApproved(artifact) || (id === "sources" && Boolean(artifact || activeWorkflow?.action === "start_data_design"));
       });
       doneViewsByModule[item.id] = savedViews.map(({ id }) => id);
@@ -632,11 +618,6 @@ function SystemLayoutContent() {
   ];
 
   const moduleViews = {
-    context: {
-      clarification: ClarificationQuestions,
-      understanding: Understanding,
-      package: ContextPackage,
-    },
     requirements: { review: RequirementReview },
     design: {
       architecture: Architecture,
@@ -867,10 +848,8 @@ function SystemLayoutContent() {
     ) : module?.id === "test" ? (
       moduleViews.test[viewId] ? <ModuleView view={moduleViews.test[viewId]} system={system} requirements={requirements} /> : null
     ) : module?.id === "context" ? (
-        <ContextView
-          view={moduleViews.context[viewId] ?? ClarificationQuestions}
+        <ClarificationQuestions
           system={system}
-          inputFilesCount={inputFiles.length}
           inputFiles={inputFiles}
           activeContextRun={contextRun}
           contextFailure={latestContextRun?.status === "failed" ? latestContextRun.message : null}
@@ -878,38 +857,19 @@ function SystemLayoutContent() {
           workflowFailed={workflow.isError}
           onRetryWorkflow={workflow.refetch}
           onFiles={() => setPanel({ kind: "files" })}
-          understandingId={liveState?.artifacts.understanding?.artifact_id}
-          contextConversationId={liveState?.artifacts.understanding?.conversation_id}
+          contextDraftId={contextDraft?.artifact_id}
+          contextConversationId={contextDraft?.conversation_id}
+          canEditAnswers={canEditContextAnswers}
+          answerEditFailure={pendingAnswerEdit && latestContextRun?.status === "failed" ? latestContextRun.message : null}
           contextReviewAction={liveState ? contextReview : undefined}
           canStart={["intake", "context"].includes(liveState?.current_stage ?? system.currentStage)}
           filesLoading={filesLoading}
           filesError={filesError}
-          answers={clarificationAnswers}
-          onAnswer={answerQuestion}
-          completed={isFinished("clarification")}
           onReopen={() => reopenView("clarification")}
           onContinue={() => {
             if (liveState && contextReview.disabled) return;
             finishView(viewId);
-            navigate(`/systems/${system.id}/context/${liveState ? contextReview.target : "understanding"}`);
-          }}
-          onEditAnswers={() =>
-            navigate(`/systems/${system.id}/${module.id}/clarification`, {
-              state: { editAnswers: true },
-            })
-          }
-          onRequestChanges={() => setPanel({ kind: "chat" })}
-          approved={contextApproved}
-          onApprove={approveContextPackage}
-          onContinueToRequirements={() =>
-            navigate(`/systems/${system.id}/requirements/review`)
-          }
-          onCreatePackage={() => {
-            approveUnderstanding(system.id, currentUser.name);
-            navigate(
-              `/systems/${system.id}/${module.id}/${module.views[2]?.id ?? "package"}`,
-              { state: { redraftContextPackage: true } },
-            );
+            navigate(`/systems/${system.id}/context/${contextReview.target}`);
           }}
         />
       ) : module ? (
@@ -974,7 +934,7 @@ function SystemLayoutContent() {
             doneViewsByModule={doneViewsByModule}
             moduleProgress={effectiveProgressById}
             buildAwaitingApproval={buildAwaitingApproval}
-            contextReviewTarget={liveState ? contextReview.target : undefined}
+            contextReviewTarget={contextReview.target}
             contextPackageApproved={liveState ? contextReview.packageApproved : undefined}
             workingModuleId={activeWorkflow ? conversationModule.id : null}
             openModuleIds={openModuleIds}
@@ -1006,7 +966,7 @@ function SystemLayoutContent() {
             devMode={devMode}
             completedViews={finishedViews}
             doneViews={doneViewsByModule[module?.id] ?? []}
-            contextReviewTarget={liveState ? contextReview.target : undefined}
+            contextReviewTarget={contextReview.target}
             contextPackageApproved={liveState ? contextReview.packageApproved : undefined}
             unlockedModuleIds={Object.keys(openModuleIds)}
             moduleId={module?.id}
@@ -1126,10 +1086,6 @@ function SystemLayoutContent() {
     </div>
     </TabHeaderContext.Provider>
   );
-}
-
-function ContextView({ view: View, system, onContinue, ...rest }) {
-  return <View key={system.id} system={system} onContinue={onContinue} {...rest} />;
 }
 
 /** The stages past Plan have no screens yet, so they say so rather than

@@ -382,7 +382,7 @@ export default function SystemSettings({ system }) {
             {deleting.isLoading ? "Deleting…" : "Delete project"}
           </button>
         </>}>
-        <p className="text-sm leading-6">This removes the project from the workspace for everyone. Its records are retained for audit.</p>
+        <p className="text-sm leading-6">This removes the project from the workspace for everyone. You can reuse its name. Its records are retained for audit.</p>
         {deleteError && <p role="alert" className="mt-3 text-sm text-danger-700">{deleteError}</p>}
       </Dialog>}
     </div>

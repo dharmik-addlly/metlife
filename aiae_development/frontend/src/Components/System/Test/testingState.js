@@ -1,4 +1,5 @@
 import { createSessionStore } from "../../../util/sessionStore";
+import { createUuid } from "../../../util/createUuid";
 import { buildProgress, buildPercent } from "../Build/buildProgress";
 import { buildPlan } from "../../../data/mockData";
 import { testingService } from "./testingService";
@@ -25,7 +26,7 @@ export async function runFinalTests(system) {
   const controller = new AbortController();
   active.set(systemId, controller);
   const signature = buildSignature(build);
-  const id = crypto.randomUUID();
+  const id = createUuid();
   const startedAt = new Date().toISOString();
   testingState.write(systemId, (state) => ({ ...state, run: { id, status: "running", buildSignature: signature, startedAt, scope: "Simulation", results: [] }, evidenceApproval: null, handoverApproval: null }));
   try {

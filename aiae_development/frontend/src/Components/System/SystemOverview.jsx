@@ -62,7 +62,7 @@ export default function SystemOverview({
   const stageTotal = lifecycleModules.length;
   const currentIndex = lifecycleModules.findIndex(({ id }) => id === currentModule.id) + 1;
   const artifacts = artifactEntries.filter(([, view]) => state.artifacts[view.kind]);
-  const clarificationsSaved = Boolean(state.artifacts.understanding);
+  const clarificationsSaved = Boolean(state.artifacts.context_package || state.artifacts.understanding);
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-5">

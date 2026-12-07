@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createUuid } from "../../util/createUuid";
 import { ACCEPT_ATTR, reasonOf, sourceFromUpload, statusOf } from "../../util/intake";
 import { IntakeStatus } from "./Intake/SourceIntake";
 import {
@@ -20,7 +21,7 @@ export default function ProjectFileUpload({ systemId, pickerRef, onUploaded }) {
     const picked = Array.from(event.target.files, (file) => ({
       ...sourceFromUpload(file),
       file,
-      id: crypto.randomUUID(),
+      id: createUuid(),
     }));
     event.target.value = "";
     setPending((current) => [...current, ...picked]);

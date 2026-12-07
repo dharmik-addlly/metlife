@@ -67,24 +67,28 @@ function statementFromLine(line) {
 
 function EvidenceList({ evidence, files = [], onOpenFile, understandingId, understandingPath }) {
   return (
-    <ul className="mt-2 flex list-none flex-wrap gap-2 p-0">
+    <ul className="mt-2 flex min-w-0 max-w-full list-none flex-wrap gap-2 p-0">
       {evidence.map(({ id, name }) => {
         const file = files.find((item) => item.id === id);
-        const className = "inline-flex min-w-0 items-center gap-1.5 break-words rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-[13px] [overflow-wrap:anywhere]";
+        const className = "inline-flex min-w-0 max-w-full items-start gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-[13px] [overflow-wrap:anywhere]";
+        const fileLabel = file && <>
+          <DocumentTextIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{file.name}</span>
+        </>;
         return (
-          <li key={id} className="min-w-0">
+          <li key={id} className="min-w-0 max-w-full">
             {file?.href ? (
               <Link to={file.href} className={`${className} text-primary-ink hover:bg-blue-25`}>
-                <DocumentTextIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> {file.name}
+                {fileLabel}
               </Link>
             ) : file ? (
               <button type="button" onClick={() => onOpenFile(file)} className={`${className} text-primary-ink hover:bg-blue-25`}>
-                <DocumentTextIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> {file.name}
+                {fileLabel}
               </button>
             ) : id === understandingId && understandingPath ? (
               <Link to={understandingPath} className={`${className} text-primary-ink hover:bg-blue-25`}>Reviewed understanding</Link>
             ) : (
-              <span className={className}>{name === "Conversation answer" ? "Clarification answer" : name}</span>
+              <span className={className}><span className="min-w-0">{name === "Conversation answer" ? "Clarification answer" : name}</span></span>
             )}
           </li>
         );
@@ -107,7 +111,7 @@ export function GroundedReply({ body, files, onOpenFile }) {
     else blocks.push(item ? { items: [item[1]] } : { text: line });
   }
   return <>
-    <div className="space-y-2 text-[14px] leading-6 text-ink-2">
+    <div className="space-y-2 text-[14px] leading-6 text-ink-2 [overflow-wrap:anywhere]">
       {blocks.map((block, index) => block.items ? (
         <ul key={index} className="list-disc space-y-2 pl-4">
           {block.items.map((item, itemIndex) => <li key={itemIndex}>{bold(item)}</li>)}
@@ -130,68 +134,70 @@ export function ContextReviewDocument({ value, files, onOpenFile, understandingI
       id: `${anchor}-section-${index + 1}`,
       statements: lines.filter((line) => line.trim()).map(statementFromLine),
     };
-  });
+  }).filter(({ statements }) => statements.length > 0);
   if (!sections.length) {
     return <section className="card p-6"><ReviewDocument value={value} /></section>;
   }
   const evidenceProps = { files, onOpenFile, understandingId, understandingPath };
 
   return (
-    <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[200px_minmax(0,1fr)]">
-      <nav aria-label="On this page" className="card p-4 xl:sticky xl:top-4 xl:max-h-[calc(100dvh-280px)] xl:overflow-y-auto">
-        <p className="eyebrow">On this page</p>
-        <ul className="mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 xl:flex-col xl:gap-1">
-          {sections.map(({ id, heading }) => (
-            <li key={id}>
-              <a href={`#${id}`} className="block rounded-ctl px-2 py-1.5 text-[13px] leading-5 text-ink-2 hover:bg-blue-25 hover:text-primary-ink">
-                {heading === "Source register" ? "Source documents" : heading}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+    <div className="@container min-w-0">
+      <div className="grid min-w-0 items-start gap-5 @min-[48rem]:grid-cols-[minmax(0,200px)_minmax(0,1fr)]">
+        <nav aria-label="On this page" className="card min-w-0 p-4 @min-[48rem]:sticky @min-[48rem]:top-4 @min-[48rem]:max-h-[calc(100dvh-280px)] @min-[48rem]:overflow-y-auto">
+          <p className="eyebrow">On this page</p>
+          <ul className="mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 @min-[48rem]:flex-col @min-[48rem]:gap-1">
+            {sections.map(({ id, heading }) => (
+              <li key={id} className="min-w-0 max-w-full">
+                <a href={`#${id}`} className="block rounded-ctl px-2 py-1.5 text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere] hover:bg-blue-25 hover:text-primary-ink">
+                  {heading === "Source register" ? "Sources and answers" : heading}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
 
-      <div className="min-w-0 space-y-4">
-        {sections.map(({ id, heading, statements }) => {
-          const evidence = [...new Map(statements.flatMap((item) => item.references).map((item) => [item.id, item])).values()];
-          const rows = statements.filter((item) => item.text);
-          const sourceRegister = heading === "Source register";
-          const sharedEvidence = evidence.length === 1;
-          return (
-            <section key={id} id={id} aria-labelledby={`${id}-title`}
-              className="card scroll-mt-4 px-5 py-4 target:border-blue-300 sm:px-6 sm:py-5">
-              <h3 id={`${id}-title`} className="text-[17px] leading-6 font-semibold text-ink">
-                {sourceRegister ? "Source documents" : heading}
-              </h3>
-              {rows.length > 0 && (
-                <ul className="mt-3 list-none divide-y divide-line p-0">
-                  {rows.map((row, index) => (
-                    <li key={index} className="py-3 first:pt-0 last:pb-0">
-                      {row.badge && <span className="tag mb-1.5" data-tone={row.badge.tone}>{row.badge.label}</span>}
-                      <p className="max-w-[80ch] break-words text-[14px] leading-6 text-ink-2">{bold(row.text)}</p>
-                      {!sharedEvidence && row.references.length > 0 && !sourceRegister && (
-                        <details className="mt-1.5 text-[12px] text-ink-3">
-                          <summary className="cursor-pointer">Sources for this point</summary>
-                          <EvidenceList evidence={row.references} {...evidenceProps} />
-                        </details>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {sourceRegister && <EvidenceList evidence={evidence} {...evidenceProps} />}
-              {!sourceRegister && evidence.length > 0 && (
-                <details className="mt-4 border-t border-line pt-3 text-[13px] text-ink-2">
-                  <summary className="cursor-pointer font-medium">
-                    <BookOpenIcon className="mr-1 inline h-4 w-4 text-ink-3" aria-hidden="true" />
-                    {evidence.length} {evidence.length === 1 ? "source" : "sources"}
-                  </summary>
-                  <EvidenceList evidence={evidence} {...evidenceProps} />
-                </details>
-              )}
-            </section>
-          );
-        })}
+        <div className="min-w-0 space-y-4">
+          {sections.map(({ id, heading, statements }) => {
+            const evidence = [...new Map(statements.flatMap((item) => item.references).map((item) => [item.id, item])).values()];
+            const rows = statements.filter((item) => item.text);
+            const sourceRegister = heading === "Source register";
+            const sharedEvidence = evidence.length === 1;
+            return (
+              <section key={id} id={id} aria-labelledby={`${id}-title`}
+                className="card scroll-mt-4 px-5 py-4 target:border-blue-300 sm:px-6 sm:py-5">
+                <h3 id={`${id}-title`} className="text-[17px] leading-6 font-semibold text-ink [overflow-wrap:anywhere]">
+                  {sourceRegister ? "Sources and answers" : heading}
+                </h3>
+                {rows.length > 0 && (
+                  <ul className="mt-3 list-none divide-y divide-line p-0">
+                    {rows.map((row, index) => (
+                      <li key={index} className="py-3 first:pt-0 last:pb-0">
+                        {row.badge && <span className="tag mb-1.5" data-tone={row.badge.tone}>{row.badge.label}</span>}
+                        <p className="max-w-[80ch] break-words text-[14px] leading-6 text-ink-2">{bold(row.text)}</p>
+                        {!sharedEvidence && row.references.length > 0 && !sourceRegister && (
+                          <details className="mt-1.5 text-[12px] text-ink-3">
+                            <summary className="cursor-pointer">Sources for this point</summary>
+                            <EvidenceList evidence={row.references} {...evidenceProps} />
+                          </details>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {sourceRegister && <EvidenceList evidence={evidence} {...evidenceProps} />}
+                {!sourceRegister && evidence.length > 0 && (
+                  <details className="mt-4 border-t border-line pt-3 text-[13px] text-ink-2">
+                    <summary className="cursor-pointer font-medium">
+                      <BookOpenIcon className="mr-1 inline h-4 w-4 text-ink-3" aria-hidden="true" />
+                      {evidence.length} {evidence.length === 1 ? "source" : "sources"}
+                    </summary>
+                    <EvidenceList evidence={evidence} {...evidenceProps} />
+                  </details>
+                )}
+              </section>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
