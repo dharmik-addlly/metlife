@@ -34,6 +34,14 @@ class TaskBuildReader(BuildReader):
     artifact_kind = "task_build_candidate"
 
 
+def delivery_receipt(data: dict) -> dict:
+    """Hide legacy failure messages on successful deliveries without rewriting them."""
+    result = dict(data)
+    if result.get("status") == "merged":
+        result.pop("message", None)
+    return result
+
+
 async def task_bundle_under_lock(
     session: AsyncSession,
     system_id: UUID,
@@ -231,7 +239,7 @@ async def aggregate_task_receipts(
             raise ConflictError(
                 "Task deliveries are not a continuous development chain."
             )
-        receipts.append(row.receipt)
+        receipts.append(delivery_receipt(row.receipt))
         ids.append(item.task_id)
     if len(bundle.task_results) != len(
         {item.artifact_id for item in bundle.task_results}

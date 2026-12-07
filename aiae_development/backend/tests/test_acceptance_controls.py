@@ -31,8 +31,11 @@ class AcceptanceControlTests(unittest.TestCase):
             data.mkdir()
             database = data / "leads.db"
             with closing(sqlite3.connect(database)) as db, db:
-                db.execute("CREATE TABLE leads (email TEXT)")
-                db.execute("INSERT INTO leads VALUES ('akira@example.com')")
+                db.execute("CREATE TABLE leads (email TEXT, internal_note TEXT)")
+                db.execute(
+                    "INSERT INTO leads VALUES ('akira@example.com', 'not requested')"
+                )
+                db.execute("CREATE TABLE unrelated (value TEXT)")
             app_port, control_port = free_port(), free_port()
             script = root / "app.py"
             script.write_text(
@@ -60,40 +63,51 @@ class AcceptanceControlTests(unittest.TestCase):
                     return json.load(response)
 
             try:
+                inspection = "/storage?file=leads.db&table=leads&column=email"
                 for attempt in range(50):
                     try:
-                        snapshot = request("/storage?file=leads.db")
+                        snapshot = request(inspection)
                         break
                     except URLError:
                         if attempt == 49:
                             raise
                         time.sleep(0.05)
-                self.assertEqual(
-                    snapshot["tables"]["leads"], [{"email": "akira@example.com"}]
-                )
+                self.assertEqual(snapshot, {"rows": [{"email": "akira@example.com"}]})
                 original_pid = (root / "pid").read_text()
+                for invalid in (
+                    "/storage?file=leads.db",
+                    inspection.replace("email", "missing"),
+                    inspection.replace("leads.db", "../app.py"),
+                ):
+                    with (
+                        self.subTest(invalid=invalid),
+                        self.assertRaises(HTTPError) as rejected,
+                    ):
+                        request(invalid)
+                    self.assertEqual(rejected.exception.code, 400)
+                    rejected.exception.close()
+                self.assertEqual((root / "pid").read_text(), original_pid)
                 self.assertEqual(
                     request("/restart", "POST"), {"generation": 2, "ready": True}
                 )
                 self.assertNotEqual(original_pid, (root / "pid").read_text())
-                self.assertEqual(request("/storage?file=leads.db"), snapshot)
-                with self.assertRaises(HTTPError) as rejected:
-                    request("/storage?file=../app.py")
-                rejected.exception.close()
+                self.assertEqual(request(inspection), snapshot)
                 request("/storage/lock?file=leads.db", "POST")
                 try:
                     with (
                         closing(sqlite3.connect(database, timeout=0.05)) as db,
                         self.assertRaisesRegex(sqlite3.OperationalError, "locked"),
                     ):
-                        db.execute("INSERT INTO leads VALUES ('blocked@example.com')")
+                        db.execute(
+                            "INSERT INTO leads (email) VALUES ('blocked@example.com')"
+                        )
                 finally:
                     request("/storage/unlock", "POST")
                 with closing(sqlite3.connect(database)) as db, db:
-                    db.execute("INSERT INTO leads VALUES ('recovered@example.com')")
-                self.assertEqual(
-                    len(request("/storage?file=leads.db")["tables"]["leads"]), 2
-                )
+                    db.execute(
+                        "INSERT INTO leads (email) VALUES ('recovered@example.com')"
+                    )
+                self.assertEqual(len(request(inspection)["rows"]), 2)
                 reset = request("/reset", "POST")
                 self.assertTrue(reset["ready"])
                 self.assertEqual(reset["generation"], 3)

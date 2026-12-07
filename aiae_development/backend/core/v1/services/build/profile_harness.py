@@ -21,11 +21,51 @@ from tempfile import TemporaryDirectory
 from time import perf_counter, sleep
 from urllib.parse import parse_qs, urlsplit
 
+ACCEPTANCE_CONTROL_PORT = 8001
+
+
+def _inspect_rows(path: Path, table: str, columns: list[str]) -> list[dict]:
+    """Read only named columns from an explicitly selected application table."""
+    if not table or not columns or table.lower().startswith("sqlite_"):
+        raise ValueError("Supply an application table and at least one column.")
+
+    def quote(name: str) -> str:
+        return '"' + name.replace('"', '""') + '"'
+
+    with closing(
+        sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)
+    ) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?", (table,)
+        ).fetchone():
+            raise ValueError("The acceptance table does not exist.")
+        known = {
+            row[0]
+            for row in db.execute("SELECT name FROM pragma_table_info(?)", (table,))
+        }
+        if set(columns) - known:
+            raise ValueError(
+                "An acceptance column does not exist in the selected table."
+            )
+        db.row_factory = sqlite3.Row
+        fields = ", ".join(quote(name) for name in columns)
+        return [
+            dict(row)
+            for row in db.execute(f"SELECT {fields} FROM {quote(table)} LIMIT 100")
+        ]
+
 
 def serve_controlled_application(
-    command, project, environment, data_directory, *, app_port=8000, control_port=8001
+    command,
+    project,
+    environment,
+    data_directory,
+    *,
+    app_port=8000,
+    control_port=ACCEPTANCE_CONTROL_PORT,
 ):
     """Expose real restart/storage fixtures only inside disposable acceptance QA."""
+    data_directory = data_directory.resolve()
     server_process = None
     storage_lock = None
     generation = 0
@@ -83,10 +123,13 @@ def serve_controlled_application(
                         storage_lock = None
                     result = {"locked": False}
                 elif url.path in {"/storage", "/storage/lock"}:
-                    filename = parse_qs(url.query).get("file", [""])[0]
+                    params = parse_qs(url.query)
+                    filename = params.get("file", [""])[0]
                     path = (data_directory / filename).resolve()
-                    if not filename or not path.is_relative_to(
-                        data_directory.resolve()
+                    if (
+                        not filename
+                        or Path(filename).is_absolute()
+                        or not path.is_relative_to(data_directory)
                     ):
                         raise ValueError(
                             "A relative acceptance database file is required."
@@ -98,42 +141,37 @@ def serve_controlled_application(
                     if self.command == "POST" and url.path == "/storage/lock":
                         if storage_lock is not None:
                             raise ValueError("Storage is already locked.")
-                        connection = sqlite3.connect(path, timeout=1)
+                        connection = sqlite3.connect(
+                            path.as_uri() + "?mode=rw", uri=True, timeout=1
+                        )
                         try:
                             connection.execute("BEGIN EXCLUSIVE")
-                        except Exception:
+                        except sqlite3.Error:
                             connection.close()
                             raise
                         storage_lock = connection
                         result = {"locked": True}
                     elif self.command == "GET" and url.path == "/storage":
-                        with closing(
-                            sqlite3.connect(
-                                path.as_uri() + "?mode=ro", uri=True, timeout=1
+                        result = {
+                            "rows": _inspect_rows(
+                                path,
+                                params.get("table", [""])[0],
+                                params.get("column", []),
                             )
-                        ) as db:
-                            db.row_factory = sqlite3.Row
-                            tables = {}
-                            for row in db.execute(
-                                "SELECT name FROM sqlite_master WHERE type='table' "
-                                "AND name NOT LIKE 'sqlite_%'"
-                            ):
-                                name = row[0]
-                                quoted = '"' + name.replace('"', '""') + '"'
-                                tables[name] = [
-                                    dict(record)
-                                    for record in db.execute(
-                                        f"SELECT * FROM {quoted} LIMIT 1000"
-                                    )
-                                ]
-                        result = {"file": filename, "tables": tables}
+                        }
                     else:
                         raise ValueError("Unsupported control operation.")
                 else:
                     raise ValueError("Unsupported control operation.")
                 payload = json.dumps(result).encode()
                 self.send_response(200)
-            except (ValueError, RuntimeError, OSError, sqlite3.Error) as error:
+            except (
+                ValueError,
+                RuntimeError,
+                OSError,
+                sqlite3.Error,
+                TypeError,
+            ) as error:
                 payload = json.dumps({"error": str(error)}).encode()
                 self.send_response(400)
             self.send_header("Content-Type", "application/json")
@@ -460,7 +498,9 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
         "CI": "true",
     }
     if profile["id"] == "react-fastapi":
-        environment["AIAE_ACCEPTANCE_CONTROL_URL"] = "http://127.0.0.1:8001"
+        environment["AIAE_ACCEPTANCE_CONTROL_URL"] = (
+            f"http://127.0.0.1:{ACCEPTANCE_CONTROL_PORT}"
+        )
     if jwt_secret := profile.get("environment", {}).get("JWT_SECRET"):
         environment["AIAE_ACCEPTANCE_JWT_SECRET"] = jwt_secret
     for setting in (

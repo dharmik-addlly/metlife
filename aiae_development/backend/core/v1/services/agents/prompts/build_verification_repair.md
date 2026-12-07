@@ -27,8 +27,10 @@ execution evidence before selecting the correction.
 In in-process execution, AIAE_PROJECT_DIR is the exact candidate root and
 AIAE_VERIFICATION_DIR identifies the protected test root. In isolated HTTP
 verification, use AIAE_ACCEPTANCE_URL for application requests. The verifier has
-no candidate source, database or AIAE_PROJECT_DIR. Where the original case requires
-a developer storage or internal integration check, retain the real HTTP assertions
+no direct candidate filesystem or AIAE_PROJECT_DIR. Use test controls explicitly
+provided by the selected runtime for the behaviors they support. Where the original
+case requires a developer storage or internal integration check not available through
+those controls, retain the real HTTP assertions
 and read results.json in AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR. It contains the
 controller's projection of native JUnit results as an array of records with report,
 name and passed. Require exactly one passing developer test with the original
