@@ -85,7 +85,7 @@ export default function SystemHeader({
   };
 
   return (
-    <header className="@container/system-header z-20 border-b border-line bg-surface md:sticky md:top-14">
+    <header className="@container/system-header shrink-0 z-20 border-b border-line bg-surface md:sticky md:top-14">
       <h1 className="sr-only">{title}</h1>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 px-5 sm:px-8">
         {systemId && tabs.length > 0 && (

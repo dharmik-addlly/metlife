@@ -7,6 +7,8 @@ import { Background, BaseEdge, Controls, MarkerType, Position, ReactFlow } from 
 import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 import Drawer from "../../../util/Drawer";
+import BoundedTable from "./BoundedTable";
+import LifecycleActions from "./LifecycleActions";
 
 function BypassEdge({ id, sourceX, sourceY, targetX, targetY, data, markerEnd, style }) {
   const path = data.vertical
@@ -174,8 +176,8 @@ export function ArchitectureDiagram({ value }) {
           {item.kind === "ai" ? "AI architecture" : "Infrastructure architecture"}
         </button>)}
       </div>
-      {notes.length > 0 && <button type="button" className="btn btn--secondary btn--sm"
-        onClick={() => setDrawer({ kind: "notes" })}>Design notes</button>}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">{notes.length > 0 && <button type="button" className="btn btn--secondary btn--sm"
+        onClick={() => setDrawer({ kind: "notes" })}>Design notes</button>}<LifecycleActions /></div>
     </div>
     <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
       onSelect={(id) => setDrawer({ kind: "node", id })} vertical={vertical} architecture />
@@ -325,16 +327,16 @@ export function MappingReview({ value, sources = [] }) {
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="hint">{mappings.length} mappings · {unmappedCount} unmapped fields</p>
-      <div className="flex gap-1 rounded-ctl bg-n-100 p-1" role="group" aria-label="Field mapping view">
+      <div className="flex min-w-0 flex-wrap items-center gap-2"><div className="flex gap-1 rounded-ctl bg-n-100 p-1" role="group" aria-label="Field mapping view">
         {["Diagram", "Excel view"].map((name, index) => (
           <button key={name} type="button" aria-pressed={table === Boolean(index)}
             className={`btn btn--sm ${table === Boolean(index) ? "btn--secondary bg-surface" : ""}`}
             onClick={() => setTable(Boolean(index))}>{name}</button>
         ))}
-      </div>
+      </div><LifecycleActions /></div>
     </div>
     {table ? (
-      <div className="card overflow-x-auto">
+      <div className="card"><BoundedTable>
         <table className="w-full text-left text-[13px]">
           <thead className="border-b border-line bg-n-25 text-ink-2">
             <tr>{["Source field", "Transformation", "Target field", "Status"].map((column) =>
@@ -350,7 +352,7 @@ export function MappingReview({ value, sources = [] }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></BoundedTable>
       </div>
     ) : (
       <Diagram label="Field mapping diagram"

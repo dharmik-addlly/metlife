@@ -1,3 +1,5 @@
+import LifecycleActions from "../Lifecycle/LifecycleActions";
+import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ChevronDownIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import { buildActivity, buildTaskPercent, logSeverity, taskPresentation } from "./buildPresentation";
@@ -171,9 +173,9 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
     if (runId && !running) void refetch();
   }, [refetch, runId, runStatus, running]);
   if (!activity.currentData) {
-    return activity.isError ? <p role="alert" className="card p-5 text-sm">
+    return <>{panel === "tasks" && <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="text-[15px] font-semibold">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>}{activity.isError ? <p role="alert" className="card p-5 text-sm">
       Could not load task activity. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
-    </p> : <LoaderStatus title="Loading build tasks…" />;
+    </p> : <LoaderStatus title="Loading build tasks…" />}</>;
   }
   const results = new Map((candidate?.task_results ?? []).map((row) => [row.task_id, row]));
   const tasks = activity.currentData.tasks.map((task) => {
@@ -207,7 +209,8 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
             <span className="build-workspace__percent">{percent}%</span>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
+          <LifecycleActions />
           <StatusIndicator {...overall} />
           <button type="button" className="btn btn--secondary" disabled={!hasSource}
             title={!hasSource ? "Source becomes available after Build saves its first snapshot." : undefined}
@@ -225,7 +228,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
         <div><dt>Next step</dt><dd>{attentionState.deliveryBlocked ? "Retry delivery" : "Review task checks"}</dd></div>
       </dl>}
       {activity.isError && <p className="hint px-5 pb-4" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
-      {tasks.length ? <table className="build-task-table" aria-label="Implementation tasks and delivery status">
+      {tasks.length ? <BoundedTable noun="tasks"><table className="build-task-table" aria-label="Implementation tasks and delivery status">
         <thead><tr><th scope="col">Task</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>
         <tbody>{tasks.map((task) => {
           const presentation = taskPresentation(task, results.get(task.task_id));
@@ -252,7 +255,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
             </div></td>
           </tr>;
         })}</tbody>
-      </table> : <p className="build-workspace__empty">Implementation tasks will appear after the plan is approved.</p>}
+      </table></BoundedTable> : <p className="build-workspace__empty">Implementation tasks will appear after the plan is approved.</p>}
     </div>
     {selected && <BuildTaskDetail key={selected.task_id} systemId={systemId} task={selected} onClose={() => setTaskId(null)} />}
     {source && <SourceBrowser systemId={systemId} source={source} onClose={() => setSource(null)} />}

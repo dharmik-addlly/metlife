@@ -661,7 +661,7 @@ function SystemLayoutContent() {
     },
   };
 
-  const isPackage = module?.id === "context" && viewId === "package";
+  const isLifecyclePage = Boolean(liveView || (module?.id === "context" && viewId === "clarification"));
 
   /* Every system is created new, so the baseline step records Not applicable
      before requirements review opens. */
@@ -676,7 +676,7 @@ function SystemLayoutContent() {
   const body =
     liveView ? (
       workflow.isError ? (
-        <div className="card p-5" role="alert">
+        <div className="card h-full p-5" role="alert">
           Could not load the saved workflow.
           <button type="button" className="btn btn--secondary ml-3" onClick={workflow.refetch}>Retry</button>
         </div>
@@ -990,7 +990,7 @@ function SystemLayoutContent() {
         <SidebarToggle collapsed={collapsed} onToggle={toggleCollapsed} />
 
         <main
-          className={`chat-content dock-content min-w-0 flex-1 ${isPackage ? "flex flex-col lg:h-[calc(100dvh-3.5rem)]" : ""}`}
+          className={`chat-content dock-content min-w-0 flex-1 ${isLifecyclePage ? "flex h-[calc(100dvh-3.5rem)] flex-col" : ""}`}
         >
           <SystemHeader
             onHelperTarget={setTabHeaderTarget}
@@ -1016,8 +1016,8 @@ function SystemLayoutContent() {
 
           <div
             className={
-              isPackage
-                ? "min-h-0 flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:overflow-y-auto lg:px-8 lg:pb-0"
+              isLifecyclePage
+                ? "flex min-h-0 flex-1 flex-col px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
                 : "px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
             }
           >

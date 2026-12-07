@@ -23,7 +23,7 @@ function pageWindow(current, pageCount) {
   }, []);
 }
 
-export function usePagination(count, resetKey) {
+export function usePagination(count, resetKey, maxPageSize = Infinity) {
   const [page, setPage] = useState(0);
   const [pageSize, setSize] = useState(DEFAULT_PAGE_SIZE);
   const [seenKey, setSeenKey] = useState(resetKey);
@@ -33,19 +33,21 @@ export function usePagination(count, resetKey) {
     setPage(0);
   }
 
-  const pageCount = Math.max(1, Math.ceil(count / pageSize));
+  const boundedSize = Math.max(1, Math.min(pageSize, maxPageSize));
+  const pageCount = Math.max(1, Math.ceil(count / boundedSize));
   const current = Math.min(page, pageCount - 1);
 
   return {
     page: current,
     pageCount,
-    pageSize,
+    pageSize: boundedSize,
+    requestedSize: pageSize,
     setPageSize: (size) => {
       setSize(size);
       setPage(0);
     },
-    from: current * pageSize,
-    to: Math.min(count, (current + 1) * pageSize),
+    from: current * boundedSize,
+    to: Math.min(count, (current + 1) * boundedSize),
     setPage,
   };
 }
@@ -88,7 +90,7 @@ export default function Pagination({
         {noun}
       </p>
 
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <Dropdown
           label={`${pageSize}`}
           ariaLabel="Rows per page"

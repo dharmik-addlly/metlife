@@ -488,7 +488,8 @@ function ClarificationQuestionsContent({
 
   if (loading) {
     return (
-      <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
+      <div className="card mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col gap-4">
+        <PageHeader localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
         <LoaderStatus title="Loading clarification questions" />
       </div>
     );
@@ -519,7 +520,8 @@ function ClarificationQuestionsContent({
 
   if (busy) {
     return (
-      <div className="mx-auto w-full max-w-[1500px]">
+      <div className="card mx-auto flex h-full w-full max-w-[1500px] flex-col">
+        <PageHeader localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
         <LoaderStatus
           title={submitting ? "Preparing your Context review" : "Preparing your clarification questions"}
           subtitle={activeContextRun ? describeRun(activeContextRun) : progress || "Analyzing the project inputs."}
@@ -529,7 +531,7 @@ function ClarificationQuestionsContent({
   }
 
   return (
-    <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
+    <div className="mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col gap-4">
       {error && (
         <div role="alert" className="card flex items-start gap-3 border-danger-200 bg-danger-50 px-5 py-4 text-[13px] text-danger-700">
           <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
@@ -560,8 +562,8 @@ function ClarificationQuestionsContent({
           </button>
         </section>
       )}
-      <section className={`card ${noQuestions ? "flex h-[calc(100dvh-220px)] min-h-[360px] flex-col" : ""}`}>
-        <PageHeader title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
+      <section className="card flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PageHeader localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
 
         {noQuestions ? (
           <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-8 gap-y-4 border-b border-line px-5 py-5 sm:px-6">
@@ -571,7 +573,7 @@ function ClarificationQuestionsContent({
             </div>
           </header>
         ) : batch && (
-          <div className="border-b border-line px-5 py-4 sm:px-6">
+          <div className="shrink-0 border-b border-line px-5 py-4 sm:px-6">
             <p className="text-[13px] leading-5 text-ink-2">
               {reviewing ? "Your saved answers informed the Context review." : <>
                 {requiredCount > 0
@@ -583,6 +585,7 @@ function ClarificationQuestionsContent({
           </div>
         )}
 
+        <div data-lifecycle-scroll className="min-h-0 flex-1 overflow-y-auto">
         {!batch && !reviewing && canStart && (
           workflowFailed ? <div className="px-5 py-6 sm:px-6">
             <p role="alert" className="hint">Could not load project progress.</p>
@@ -672,29 +675,30 @@ function ClarificationQuestionsContent({
               })}
             </ol>
 
-            {(batch || reviewing) && !noQuestions && (
-              <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
-                <p aria-live="polite" className="flex flex-wrap items-center gap-3 text-[13px] text-ink-2">
-                  {reviewing && batch && <span className="inline-flex items-center gap-1.5">
-                    <CheckCircleIcon className="h-4 w-4 text-success-600" aria-hidden="true" {...ICON} />
-                    Answers saved
-                  </span>}
-                  {batch && <span>{answeredCount} of {requiredCount} required answered</span>}
-                </p>
-                {reviewing ? (
-                  <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
-                    {contextReviewAction?.label ?? "Review Understanding"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                ) : (
-                  <button type="button" className="btn btn--primary" disabled={sourcesChanged} onClick={submitAnswers}>
-                    Save answers
-                  </button>
-                )}
-              </footer>
-            )}
           </div>
         </div>
-        {noQuestions && <footer className="sticky bottom-0 z-10 flex shrink-0 justify-end rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
+        </div>
+        {(batch || reviewing) && !noQuestions && (
+          <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
+            <p aria-live="polite" className="flex flex-wrap items-center gap-3 text-[13px] text-ink-2">
+              {reviewing && batch && <span className="inline-flex items-center gap-1.5">
+                <CheckCircleIcon className="h-4 w-4 text-success-600" aria-hidden="true" {...ICON} />
+                Answers saved
+              </span>}
+              {batch && <span>{answeredCount} of {requiredCount} required answered</span>}
+            </p>
+            {reviewing ? (
+              <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
+                {contextReviewAction?.label ?? "Review Understanding"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : (
+              <button type="button" className="btn btn--primary" disabled={sourcesChanged} onClick={submitAnswers}>
+                Save answers
+              </button>
+            )}
+          </footer>
+        )}
+        {noQuestions && <footer className="z-10 flex shrink-0 justify-end rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
           <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
             {contextReviewAction?.label ?? "Review Understanding"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
           </button>
