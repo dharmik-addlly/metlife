@@ -22,6 +22,7 @@ from core.v1.services.build.coding_contracts import (
     CodingTurn,
 )
 from core.v1.services.build.coding_tools import (
+    check_changed_python,
     read_source,
     replace_source_lines,
     search_source,
@@ -313,6 +314,8 @@ async def code_with_tools(
                         raise ValueError(
                             "Draft names a task outside the approved scope."
                         )
+                    validate_files(turn.draft.files)
+                    check_changed_python(turn.draft)
                     project = await normalize(turn.draft)
                     validate_files(project.files)
                     commit(project, None)
@@ -344,6 +347,7 @@ async def code_with_tools(
                         protected_paths=protected_paths,
                     )
                     validate_files(candidate.files)
+                    check_changed_python(candidate, project)
                     project = candidate
                     commit(project, None)
                     observed["patch"] = "saved"

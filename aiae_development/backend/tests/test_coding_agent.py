@@ -16,9 +16,15 @@ from core.v1.services.build.coding_contracts import (
     SourceRead,
     SourceSearch,
 )
-from core.v1.services.build.coding_tools import read_source, search_source, tool_context
+from core.v1.services.build.coding_tools import (
+    check_changed_python,
+    read_source,
+    search_source,
+    tool_context,
+)
 from core.v1.services.build.editing import FileEdit, ProjectRepair
 from core.v1.services.build.runtime_selection import initial_request
+from core.v1.services.build.schemas import ProjectFile
 from core.v1.services.build.validation import files_hash
 from model.api.v1.build_runtime import RuntimeCommand
 from tests.agent_stream_results import LifecycleProvider, _agent_result
@@ -525,6 +531,58 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Read its current lines and SHA", first["tool_error"])
         self.assertEqual(value.files[0].content, "mode = 'old'\nmode = 'new'\n")
         self.assertEqual(workspace.execute.await_count, 1)
+
+    async def test_bad_python_line_edit_is_rejected_before_saving_or_running_checks(
+        self,
+    ):
+        source = self.source.files[0]
+        source.content = (
+            "def choose(value):\n    if not value:\n        return 0\n"
+            "    return value\n"
+        )
+        edit = SourceLineEdit(
+            path=source.path,
+            sha256=read_source(self.source, SourceRead(path=source.path))["sha256"],
+            start_line=2,
+            end_line=2,
+            replacement="",
+        )
+        normalize = AsyncMock(side_effect=lambda value: value)
+        value, provider, workspace = await self.run_agent(
+            [
+                self.turn(line_edits=[edit], commands=self.indices),
+                self.turn(
+                    line_edits=[
+                        edit.model_copy(update={"replacement": "    if value is None:"})
+                    ],
+                    commands=self.indices,
+                ).model_copy(update={"decision": "finish"}),
+            ],
+            normalize=normalize,
+        )
+        first = self.saved["observations"][0]
+        self.assertEqual(first["source_sha256"], files_hash(self.source.files))
+        self.assertIn(
+            f"{source.path}:3:", json.loads(first["observations_json"])["tool_error"]
+        )
+        feedback = json.loads(provider.requests[1].messages[-1].text)[
+            "recent_tool_results"
+        ]
+        self.assertIn("Fix Python syntax", feedback[0]["observations_json"])
+        self.assertIn("if value is None:", value.files[0].content)
+        normalize.assert_awaited_once()
+        workspace.execute.assert_awaited_once()
+
+    def test_syntax_check_skips_unchanged_and_non_python_but_checks_new_files(self):
+        self.source.files[0].content = "def broken(:\n"
+        candidate = self.source.model_copy(deep=True)
+        candidate.files.append(
+            ProjectFile(path="frontend/index.js", content="return }")
+        )
+        check_changed_python(candidate, self.source)
+        candidate.files.append(ProjectFile(path="new.py", content="return 1\n"))
+        with self.assertRaisesRegex(ValueError, "new.py:1: 'return' outside function"):
+            check_changed_python(candidate, self.source)
 
     async def test_finish_without_execution_does_not_count_as_success(self):
         with self.assertRaisesRegex(ConflictError, "blocked"):
