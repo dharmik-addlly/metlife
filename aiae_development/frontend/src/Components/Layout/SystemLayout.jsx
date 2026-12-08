@@ -20,7 +20,6 @@ import {
   mappingProgress,
   modelProgress,
 } from "../System/Data/dataProgress";
-import { designProgress } from "../Design/designProgress";
 import SystemOverview from "../System/SystemOverview";
 import SystemSettings from "../System/SystemSettings";
 import FilesPanel from "../System/FilesPanel";
@@ -81,7 +80,6 @@ const DataFlow = lazy(() => import("../System/Data/DataFlow"));
 const ERDiagram = lazy(() => import("../System/Data/ERDiagram"));
 const SyntheticData = lazy(() => import("../System/Data/SyntheticData"));
 /* The legacy Demonstration remains unregistered. */
-const Architecture = lazy(() => import("../System/Design/Architecture"));
 const InteractivePrototype = lazy(() => import("../System/Design/InteractivePrototype"));
 
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
@@ -155,7 +153,6 @@ function SystemLayoutContent() {
   const flowApproved = flowProgress.use(systemId).approved;
   const mapping = mappingProgress.use(systemId);
   const model = modelProgress.use(systemId);
-  const design = designProgress.use(systemId);
   const testCases = testCasesProgress.use(systemId);
   const plan = planProgress.use(systemId);
   const build = buildProgress.use(systemId);
@@ -267,9 +264,6 @@ function SystemLayoutContent() {
      completion — never from where the reader is standing or which view they
      opened first. It therefore reads the same going forwards or back, and in
      dev mode or out of it. */
-  const designDoneViews = [
-    design.approved && "architecture",
-  ].filter(Boolean);
   const doneViewsByModule = {
     context: CONTEXT_VIEWS.filter(isFinished),
     requirements: [requirements.approved && "review"].filter(Boolean),
@@ -279,7 +273,7 @@ function SystemLayoutContent() {
       flowApproved && "flow",
       model.approved && "model",
     ].filter(Boolean),
-    design: designDoneViews,
+    design: [],
     cases: [testCases.locked && "cases"].filter(Boolean),
     "interactive-prototype": [],
     "synthetic-data": [],
@@ -309,13 +303,7 @@ function SystemLayoutContent() {
       ? 100
       : Math.min(requirements.percent, 99),
     data: dataStagePercent(systemId),
-    /* Design is only done once every step has been signed off. */
-    design: Math.round(
-      (designDoneViews.length /
-        (lifecycleModules.find((item) => item.id === "design")?.views.length ||
-          1)) *
-        100,
-    ),
+    design: 0,
     plan: planStagePercent(systemId),
     cases: testCases.locked ? 100 : 0,
     // A real preview must be supplied before this stage can be approved.
@@ -619,9 +607,6 @@ function SystemLayoutContent() {
 
   const moduleViews = {
     requirements: { review: RequirementReview },
-    design: {
-      architecture: Architecture,
-    },
     cases: { cases: TestCases },
     "interactive-prototype": { prototype: InteractivePrototype },
     "synthetic-data": { data: SyntheticData },
@@ -783,39 +768,18 @@ function SystemLayoutContent() {
               text: "Solution Design is next: review infrastructure and AI architecture.",
             });
             setTimeout(() => setToast(null), 6000);
-            navigate(`/systems/${system.id}/design/architecture`, {
-              state: { startArchitecture: true },
-            });
+            navigate(`/systems/${system.id}/design/architecture`);
           }}
           onContinueToDesign={() => {
             if (viewId === "model") {
               finishView("model");
-              navigate(`/systems/${system.id}/design/architecture`, {
-                state: { startArchitecture: true },
-              });
+              navigate(`/systems/${system.id}/design/architecture`);
               return;
             }
 
             navigate(`/systems/${system.id}/plan/plan`, {
               state: { startPlan: true },
             });
-          }}
-        />
-      ) : null
-    ) : module?.id === "design" ? (
-      moduleViews.design[viewId] ? (
-        <ModuleView
-          view={moduleViews.design[viewId]}
-          system={system}
-          approved={design.approved}
-          onRequestChanges={() => setPanel({ kind: "chat" })}
-          onApprove={() => {
-            designProgress.write(system.id, (current) => ({
-              ...current,
-              approved: true,
-              approvedAt: Date.now(),
-            }));
-            finishView("architecture");
           }}
         />
       ) : null

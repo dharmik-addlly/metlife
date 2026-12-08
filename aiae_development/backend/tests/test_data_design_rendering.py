@@ -23,6 +23,8 @@ from tests.test_data_design_lifecycle import (
 from utils.v1.errors import ProviderUnavailableError
 
 _FLOW_DATA_IDS = {"SRC-001", "MAP-001", "ENT-001"}
+_CONSENT_MAPPING = {"MAP-001": ("ENT-001", "consent_status")}
+_LEAD_ID_MAPPING = {"MAP-001": ("ENT-001", "lead_id")}
 
 
 class DataDesignRenderingTests(unittest.TestCase):
@@ -65,7 +67,7 @@ class DataDesignRenderingTests(unittest.TestCase):
         field.primary_key = True
 
         with self.assertRaises(ProviderUnavailableError):
-            DataDesignRenderer.model(output, {"ENT-001"}, {"MAP-001"})
+            DataDesignRenderer.model(output, {"ENT-001"}, _CONSENT_MAPPING)
 
     def test_columns_cannot_be_borrowed_from_another_workbook(self) -> None:
         output = data_sources_result().output.model_copy(deep=True)
@@ -331,7 +333,7 @@ class DataDesignRenderingTests(unittest.TestCase):
             with self.subTest(to_minimum=to_minimum):
                 relation.to_minimum = to_minimum
                 markdown = DataDesignRenderer.model(
-                    output, {"ENT-001", "ENT-002"}, {"MAP-001"}
+                    output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING
                 ).markdown
                 self.assertIn('ENT_001["見込み客"] {', markdown)
                 self.assertIn('ENT_002["連絡履歴"] {', markdown)
@@ -345,18 +347,70 @@ class DataDesignRenderingTests(unittest.TestCase):
         del relation["from_minimum"], relation["to_minimum"]
         restored = type(output).model_validate(payload)
         markdown = DataDesignRenderer.model(
-            restored, {"ENT-001", "ENT-002"}, {"MAP-001"}
+            restored, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING
         ).markdown
         self.assertIn("ENT-002.lead_id per ENT-001.lead_id: unknown to many", markdown)
+        self.assertNotIn('ENT_002 : "REL-001', markdown)
+
+    def test_unresolved_constraints_do_not_render_as_known(self) -> None:
+        output = self._related_model()
+        output.entities[1].fields[0].required = None
+        relation = output.relationships[0]
+        relation.cardinality = "unknown"
+        relation.from_minimum = 1
+        relation.to_minimum = 0
+        with self.assertRaisesRegex(ProviderUnavailableError, "could not be validated"):
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
+
+        relation.status = "proposed"
+        relation.rationale = "Confirm how many leads can be linked to each record."
+        markdown = DataDesignRenderer.model(
+            output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING
+        ).markdown
+        self.assertIn("| lead_id | string | Unknown |", markdown)
+        self.assertIn("ENT-001.lead_id per ENT-002.lead_id: 1 to unknown", markdown)
+        self.assertIn("ENT-002.lead_id per ENT-001.lead_id: 0 to unknown", markdown)
         self.assertNotIn('ENT_002 : "REL-001', markdown)
 
     def test_model_rejects_unknown_mapping_references(self) -> None:
         """Do not publish entity fields linked to nonexistent approved mappings."""
         output = model_result().output.model_copy(deep=True)
-        output.entities[0].fields[0].mapping_ids = ["MAP-999"]
+        output.entities[0].fields[0].mapping_ids.append("MAP-999")
 
-        with self.assertRaises(ProviderUnavailableError):
-            DataDesignRenderer.model(output, {"ENT-001"}, {"MAP-001"})
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            DataDesignRenderer.model(output, {"ENT-001"}, _CONSENT_MAPPING)
+        self.assertIn("unknown mapping MAP-999", failure.exception.detail)
+
+    def test_model_rejects_mapping_ids_on_the_wrong_target(self) -> None:
+        for target in ("ENT-001.other_id", "ENT-002.lead_id"):
+            with self.subTest(target=target):
+                output = self._related_model()
+                correct = output.entities[0].fields[0]
+                correct.mapping_ids = []
+                correct.source_references = ["REQ-001"]
+                if target.startswith("ENT-001"):
+                    output.entities[0].fields.append(
+                        correct.model_copy(
+                            update={"name": "other_id", "mapping_ids": ["MAP-001"]}
+                        )
+                    )
+                else:
+                    output.entities[1].fields[0].mapping_ids = ["MAP-001"]
+                with self.assertRaises(ProviderUnavailableError) as failure:
+                    DataDesignRenderer.model(
+                        output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING
+                    )
+                self.assertIn(
+                    f"MAP-001 belongs on ENT-001.lead_id, not {target}",
+                    failure.exception.detail,
+                )
+
+    def test_model_reports_the_approved_target_for_an_omitted_mapping(self) -> None:
+        output = model_result().output.model_copy(deep=True)
+        output.entities[0].fields[0].mapping_ids.clear()
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            DataDesignRenderer.model(output, {"ENT-001"}, _CONSENT_MAPPING)
+        self.assertIn("MAP-001 on ENT-001.consent_status", failure.exception.detail)
 
     def test_model_rejects_duplicate_relationship_ids(self) -> None:
         """Do not publish relationships with ambiguous stable identities."""
@@ -364,7 +418,7 @@ class DataDesignRenderingTests(unittest.TestCase):
         output.relationships.append(output.relationships[0].model_copy())
 
         with self.assertRaises(ProviderUnavailableError):
-            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, {"MAP-001"})
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
 
     def test_model_rejects_incompatible_relationship_types(self) -> None:
         """Do not join identifiers whose logical data types differ."""
@@ -372,7 +426,7 @@ class DataDesignRenderingTests(unittest.TestCase):
         output.entities[1].fields[0].data_type = "integer"
 
         with self.assertRaises(ProviderUnavailableError):
-            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, {"MAP-001"})
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
 
     def test_one_to_many_requires_unique_parent_field(self) -> None:
         """Do not treat a non-unique value as the parent side of a relationship."""
@@ -381,7 +435,7 @@ class DataDesignRenderingTests(unittest.TestCase):
         output.entities[0].fields[0].unique = False
 
         with self.assertRaises(ProviderUnavailableError):
-            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, {"MAP-001"})
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
 
     @staticmethod
     def _related_model():

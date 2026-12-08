@@ -183,7 +183,7 @@ class EntityField(StructuredOutput):
 
     name: str = Field(min_length=1, max_length=120)
     data_type: str = Field(min_length=1, max_length=80)
-    required: bool
+    required: bool | None
     primary_key: bool
     unique: bool
     mapping_ids: list[str]
@@ -215,7 +215,7 @@ class Relationship(StructuredOutput):
     from_field: str = Field(min_length=1, max_length=120)
     to_entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
     to_field: str = Field(min_length=1, max_length=120)
-    cardinality: Literal["one_to_one", "one_to_many", "many_to_many"]
+    cardinality: Literal["one_to_one", "one_to_many", "many_to_many", "unknown"]
     from_minimum: int | None = Field(
         default=None,
         ge=0,
@@ -235,6 +235,13 @@ class Relationship(StructuredOutput):
     )
 
 
+class MappingBlocker(StructuredOutput):
+    """Identify a flow step whose required entity is absent from approved mapping."""
+
+    flow_step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
+    reason: str = Field(min_length=1, max_length=350)
+
+
 class EntityRelationshipDesign(StructuredOutput):
     """Return the final logical entity model and unresolved design decisions."""
 
@@ -249,6 +256,7 @@ class EntityRelationshipDesign(StructuredOutput):
     relationships: list[Relationship]
     data_controls: list[str]
     unresolved_questions: list[str]
+    mapping_blockers: list[MappingBlocker] = Field(default_factory=list)
 
 
 __all__ = [

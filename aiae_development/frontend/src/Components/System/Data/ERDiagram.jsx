@@ -226,6 +226,7 @@ function RelationEdge({
     const fromMany = data.cardinality === "many_to_many";
     const toMany = data.cardinality !== "one_to_one";
     const marks = (x, y, direction, many, minimum) => {
+      if (data.cardinality === "unknown" || minimum == null) return null;
       const end = x + direction * 4;
       const bar = x + direction * (many ? 16 : 8);
       return (
@@ -575,6 +576,7 @@ export function SavedEntityDiagram({ value }) {
       fields: fields.map((column) => ({
         id: column.name, label: column.name, type: column.data_type, pk: column.primary_key,
         fk: !column.primary_key && connected(id, column.name).some((edge) => {
+          if (edge.status === "proposed") return false;
           const peer = edge.from_entity_id === id ? [edge.to_entity_id, edge.to_field] : [edge.from_entity_id, edge.from_field];
           return byId.get(peer[0])?.fields.some((item) => item.name === peer[1] && (item.primary_key || item.unique));
         }),
@@ -590,7 +592,7 @@ export function SavedEntityDiagram({ value }) {
     const lane = `${sourceX}:${targetX}`;
     const count = lanes.get(lane) ?? 0;
     lanes.set(lane, count + 1);
-    const label = `${relationName(edge)} · ${titleizeKey(edge.cardinality)}`;
+    const label = `${relationName(edge)} · ${titleizeKey(edge.cardinality)}${edge.status === "proposed" ? " · Proposed" : ""}`;
     return [{
       id: edge.relationship_id, type: "relation", source: edge.from_entity_id, target: edge.to_entity_id,
       sourceHandle: sourceX > targetX ? `left:${edge.from_field}` : edge.from_field,
@@ -645,7 +647,7 @@ export function SavedEntityDiagram({ value }) {
         <p className="text-sm leading-6">{field.rationale}</p>
         <dl className="mt-4 grid grid-cols-2 gap-4 text-sm">
           {[["Data type", field.data_type], ["Primary key", field.primary_key ? "Yes" : "No"],
-            ["Required", field.required ? "Yes" : "No"], ["Unique", field.unique ? "Yes" : "No"],
+            ["Required", field.required == null ? "Unknown" : field.required ? "Yes" : "No"], ["Unique", field.unique ? "Yes" : "No"],
             ["Classification", titleizeKey(field.data_classification)], ["Evidence", titleizeKey(field.evidence_status)]].map(([label, item]) =>
             <div key={label}><dt className="hint">{label}</dt><dd className="mt-1 font-medium">{item}</dd></div>
           )}

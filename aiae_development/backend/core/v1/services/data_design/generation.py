@@ -39,9 +39,13 @@ from core.v1.services.data_design.evidence import (
 from core.v1.services.data_design.persistence import DataDesignPersistence
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
+    DataDesignValidationError,
     RenderedDataDesign,
 )
-from core.v1.services.data_design.schemas import DataSourceCatalog
+from core.v1.services.data_design.schemas import (
+    DataSourceCatalog,
+    EntityRelationshipDesign,
+)
 from core.v1.services.data_design.source_inventory import DataDesignSourceInventory
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
 from core.v1.services.data_design.tabular_evidence import prepare_workbooks
@@ -57,7 +61,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.data_design import DataDesignArtifactResponse, DataDesignStep
 from model.database.v1 import WorkItem
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 _MAX_ATTEMPTS = 5
 
@@ -171,15 +175,17 @@ class DataDesignGenerationService:
             prompt_version=spec.prompt_version,
             correlation_id=correlation_id,
         )
-        requirement_ids = set(
-            await session.scalars(
-                select(WorkItem.item_key).where(
-                    WorkItem.system_version_id == evidence.system_version_id,
-                    WorkItem.item_type == "requirement",
-                    WorkItem.status == "approved",
+        requirement_ids: set[str] = set()
+        if step is not DataDesignStep.MODEL:
+            requirement_ids.update(
+                await session.scalars(
+                    select(WorkItem.item_key).where(
+                        WorkItem.system_version_id == evidence.system_version_id,
+                        WorkItem.item_type == "requirement",
+                        WorkItem.status == "approved",
+                    )
                 )
             )
-        )
         await session.commit()
         request = AIRequest(
             system_instruction=load_agent_prompt(spec.prompt),
@@ -283,7 +289,7 @@ class DataDesignGenerationService:
     ) -> tuple[AIResult, RenderedDataDesign]:
         """Draft, check, review and refine a candidate before artifact staging."""
         step = spec.step
-        is_mapping = step is DataDesignStep.MAPPING
+        retry_invalid_review = step in {DataDesignStep.MAPPING, DataDesignStep.MODEL}
         stage = _progress_stage(step)
         report_progress(
             progress,
@@ -302,6 +308,11 @@ class DataDesignGenerationService:
             review_options["focus"] = load_agent_prompt(
                 AgentPromptName.DATA_FLOW_REVIEWER
             )
+        elif step is DataDesignStep.MODEL:
+            review_options["focus"] = render_prompt(
+                "data_design/generation_messages", "data_model_review_focus"
+            )
+        if step in {DataDesignStep.FLOW, DataDesignStep.MODEL}:
             review_options["include_generation_contract"] = False
             review_request = replace(
                 request,
@@ -312,10 +323,6 @@ class DataDesignGenerationService:
                     if evidence.prior is None
                     or source.artifact_id != evidence.prior.artifact_id
                 ),
-            )
-        elif step is DataDesignStep.MODEL:
-            review_options["focus"] = render_prompt(
-                "data_design/generation_messages", "data_model_review_focus"
             )
         result = None
         for attempt in range(_MAX_ATTEMPTS):
@@ -361,8 +368,7 @@ class DataDesignGenerationService:
                     )
                 except ProviderUnavailableError as exc:
                     if (
-                        is_mapping
-                        or step is DataDesignStep.FLOW
+                        step is not DataDesignStep.SOURCES
                         or exc.error_code != "provider_invalid_response"
                     ):
                         raise
@@ -372,7 +378,7 @@ class DataDesignGenerationService:
                         provider,
                         review_request,
                         result.output,
-                        retry_invalid_response=is_mapping,
+                        retry_invalid_response=retry_invalid_review,
                         **review_options,
                     )
                 except QualityReviewError as exc:
@@ -392,6 +398,18 @@ class DataDesignGenerationService:
                     raise RuntimeError(
                         "Data Design review produced no renderable output"
                     )
+                if (
+                    isinstance(result.output, EntityRelationshipDesign)
+                    and result.output.mapping_blockers
+                ):
+                    details = "\n".join(
+                        f"{item.flow_step_id}: {item.reason}"
+                        for item in result.output.mapping_blockers
+                    )
+                    raise ConflictError(
+                        "Update and approve Field Mapping before generating the ER "
+                        f"diagram.\n{details}"
+                    )
                 result = replace(
                     result,
                     input_token_count=(result.input_token_count or 0)
@@ -407,7 +425,10 @@ class DataDesignGenerationService:
                 if (
                     exc.error_code != "provider_invalid_response"
                     or attempt == _MAX_ATTEMPTS - 1
-                    or (is_mapping and isinstance(exc, InvalidReviewResponseError))
+                    or (
+                        retry_invalid_review
+                        and isinstance(exc, InvalidReviewResponseError)
+                    )
                 ):
                     raise
                 correction = ""
@@ -504,12 +525,23 @@ class DataDesignGenerationService:
         """Select the integrity checks for the active Data Design step."""
         if spec.step is DataDesignStep.SOURCES:
             return DataDesignRenderer.sources(output, requirement_ids)
+        categories = {
+            DataDesignStep.MAPPING: {"data_source_catalog"},
+            DataDesignStep.FLOW: {"data_source_catalog", "data_mapping_feasibility"},
+            DataDesignStep.MODEL: {"data_mapping_feasibility"},
+        }[spec.step]
+        blockers = (
+            output.mapping_blockers
+            if isinstance(output, EntityRelationshipDesign)
+            else []
+        )
+        if blockers:
+            categories.add("data_flow_design")
         inputs = {
             item.source.category: json.loads(item.source.content)
             for item in evidence.inputs
             if isinstance(item.source.content, str)
-            and item.source.category
-            in {"data_source_catalog", "data_mapping_feasibility", "data_flow_design"}
+            and item.source.category in categories
         }
         if spec.step is DataDesignStep.MAPPING:
             catalog_sources = inputs["data_source_catalog"]["sources"]
@@ -546,10 +578,23 @@ class DataDesignGenerationService:
             }
             return DataDesignRenderer.flow(output, requirement_ids, data_ids)
         mapping = inputs["data_mapping_feasibility"]
+        if blockers:
+            flow_steps = {
+                item["step_id"] for item in inputs["data_flow_design"]["steps"]
+            }
+            for blocker in blockers:
+                if blocker.flow_step_id not in flow_steps:
+                    raise DataDesignValidationError(
+                        "Each mapping blocker needs an approved flow step ID. "
+                        f"Check {blocker.flow_step_id}."
+                    )
         return DataDesignRenderer.model(
             output,
             {item["entity_id"] for item in mapping["target_entities"]},
-            {item["mapping_id"] for item in mapping["mappings"]},
+            {
+                item["mapping_id"]: (item["target_entity_id"], item["target_field"])
+                for item in mapping["mappings"]
+            },
             {
                 item["entity_id"]: {field["name"] for field in item["fields"]}
                 for item in mapping["target_entities"]

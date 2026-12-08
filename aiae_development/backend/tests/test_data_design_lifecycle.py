@@ -27,6 +27,7 @@ from core.v1.services.data_design.schemas import (
     EntityRelationshipDesign,
     FeatureFeasibility,
     FieldMapping,
+    MappingBlocker,
     MappingFeasibilityDesign,
     SourceField,
     TargetEntity,
@@ -330,6 +331,120 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             )
         )
 
+    async def test_model_stops_if_same_draft_never_gets_a_usable_review(self) -> None:
+        conversation_id = await self._complete_requirements()
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model_result(),
+            ]
+        )
+        started = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "start_data_design",
+                "conversation_id": str(conversation_id),
+            },
+        )
+        mapping = self._event_data(started, "data_mapping_completed")
+        flowed = await self._decide_data(
+            conversation_id, "mapping", mapping["data_design_artifact_id"]
+        )
+        flow = self._event_data(flowed, "data_flow_completed")
+        original_generate = self.provider.generate
+
+        async def generate_without_verdict(request):
+            if request.response_schema is ArtifactQualityReview:
+                raise ProviderUnavailableError("provider_invalid_response")
+            return await original_generate(request)
+
+        with patch.object(
+            self.provider, "generate", side_effect=generate_without_verdict
+        ) as generate:
+            response = await self._decide_data(
+                conversation_id, "flow", flow["data_design_artifact_id"]
+            )
+
+        sent = [call.args[0] for call in generate.call_args_list]
+        self.assertEqual(
+            [request.response_schema for request in sent],
+            [EntityRelationshipDesign, *([ArtifactQualityReview] * 3)],
+        )
+        self.assertEqual(len({request.sources[-1].content for request in sent[1:]}), 1)
+        self.assertEqual(parse_sse(response.text)[-1][0], "workflow_failed")
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Approval.id).where(
+                    Approval.system_id == self.system.id,
+                    Approval.gate_key == "data_model",
+                )
+            )
+        )
+
+    async def test_verified_mapping_blocker_stops_er_generation(self) -> None:
+        conversation_id = await self._complete_requirements()
+        flow = flow_result(self.requirement_baseline_id)
+        flow.output.steps[1].rules.append("Keep a history of all contact decisions.")
+        model = model_result()
+        reason = "Add a separate record for each contact decision."
+        model.output.mapping_blockers = [
+            MappingBlocker(flow_step_id="STEP-002", reason=reason)
+        ]
+        invalid = model_result()
+        invalid.output.mapping_blockers = [
+            MappingBlocker(flow_step_id="STEP-999", reason=reason)
+        ]
+        self.provider = LifecycleProvider(
+            [data_sources_result(), mapping_result(), flow, invalid, model]
+        )
+        started = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "start_data_design",
+                "conversation_id": str(conversation_id),
+            },
+        )
+        mapping = self._event_data(started, "data_mapping_completed")
+        flowed = await self._decide_data(
+            conversation_id, "mapping", mapping["data_design_artifact_id"]
+        )
+        flow_event = self._event_data(flowed, "data_flow_completed")
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            blocked = await self._decide_data(
+                conversation_id, "flow", flow_event["data_design_artifact_id"]
+            )
+
+        sent = [call.args[0] for call in generate.call_args_list]
+        self.assertEqual(
+            [request.response_schema for request in sent],
+            [EntityRelationshipDesign, EntityRelationshipDesign, ArtifactQualityReview],
+        )
+        self.assertIn("Check STEP-999", sent[1].messages[-1].text)
+        failure, data = parse_sse(blocked.text)[-1]
+        self.assertEqual(failure, "workflow_failed")
+        self.assertIn("Update and approve Field Mapping", data["message"])
+        self.assertIn(f"STEP-002: {reason}", data["message"])
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Artifact.id).where(
+                    Artifact.system_id == self.system.id,
+                    Artifact.kind == "entity_relationship_design",
+                )
+            )
+        )
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Approval.id).where(
+                    Approval.system_id == self.system.id,
+                    Approval.gate_key == "data_model",
+                )
+            )
+        )
+
     async def test_repair_receives_integrity_and_quality_findings_together(self):
         await self._complete_requirements()
         invalid = data_sources_result()
@@ -569,11 +684,14 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
 
     async def test_source_inventory_advances_to_three_review_gates(self) -> None:
         await self._complete_requirements()
+        invalid_model = model_result()
+        invalid_model.output.entities[0].entity_id = "ENT-999"
         self.provider = LifecycleProvider(
             [
                 data_sources_result(),
                 mapping_result(),
                 flow_result(self.requirement_baseline_id),
+                invalid_model,
                 model_result(),
                 _agent_result(architecture(), "a"),
                 test_cases_result(),
@@ -639,7 +757,49 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 ]
             )
         )
-        modeled = await self._decide_data(conversation_id, "flow", flow_id)
+        original_generate = self.provider.generate
+        invalid_review = True
+
+        async def generate_with_review_retry(request):
+            nonlocal invalid_review
+            if request.response_schema is ArtifactQualityReview and invalid_review:
+                invalid_review = False
+                raise ProviderUnavailableError("provider_invalid_response")
+            return await original_generate(request)
+
+        with patch.object(
+            self.provider, "generate", side_effect=generate_with_review_retry
+        ) as generate:
+            modeled = await self._decide_data(conversation_id, "flow", flow_id)
+        sent = [call.args[0] for call in generate.call_args_list]
+        self.assertEqual(
+            [request.response_schema for request in sent],
+            [
+                EntityRelationshipDesign,
+                EntityRelationshipDesign,
+                ArtifactQualityReview,
+                ArtifactQualityReview,
+            ],
+        )
+        draft, repaired, first_review, review = sent
+        self.assertEqual(first_review.sources[-1].content, review.sources[-1].content)
+        self.assertIn("ENT-999", repaired.messages[-2].text)
+        self.assertIn(
+            "preserve every approved canonical entity", repaired.messages[-1].text
+        )
+        self.assertIn("endpoint minimum independently", review.system_instruction)
+        self.assertTrue(
+            {"requirement_baseline", "data_flow_design", "data_mapping_feasibility"}
+            <= {source.category for source in review.sources}
+        )
+        self.assertFalse(
+            any(
+                draft.system_instruction in message.text
+                or "Create the governed" in message.text
+                for message in review.messages
+            )
+        )
+        self.assertNotIn("ENT-999", review.sources[-1].content)
         model_id = UUID(
             str(
                 self._event_data(modeled, "data_model_completed")[

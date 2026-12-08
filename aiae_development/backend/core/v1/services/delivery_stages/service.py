@@ -17,7 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import load_agent_prompt, render_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -25,7 +29,6 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter
-from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
@@ -54,7 +57,6 @@ from core.v1.services.prototype.validation import invalid
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
-from utils.v1.errors import AuthorizationError
 
 
 class DeliveryStageService:
@@ -92,16 +94,7 @@ class DeliveryStageService:
                 progress=progress,
             )
         spec = SPECS[stage]
-        scope = await ConversationScopeService.load_visible(
-            session, principal, system_id, conversation_id=conversation_id
-        )
-        roles = set(spec.roles)
-        if not principal.is_workspace_admin and not roles.intersection(
-            scope.system_roles
-        ):
-            raise AuthorizationError(
-                "An assigned reviewer or administrator must start this operation."
-            )
+        is_architecture = stage == "architecture"
         evidence = await ArtifactEvidenceService.load(
             session,
             principal,
@@ -111,6 +104,7 @@ class DeliveryStageService:
             artifact_kind="requirement_baseline",
             output_kind=spec.kind,
             supplemental_kinds=deliverable_inputs(spec.kind),
+            required_start_roles=spec.roles,
         )
         if uploaded is None:
             recovered = await saved_deliverable(
@@ -118,7 +112,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v3" if stage == "architecture" else f"{stage}-v1"
+        prompt_version = "architecture-v4" if is_architecture else f"{stage}-v1"
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -167,7 +161,7 @@ class DeliveryStageService:
 
         def validate(output: ArchitectureDesign | SyntheticDataset) -> None:
             """Enforce schema identities and constraints before persisting output."""
-            if stage == "architecture":
+            if is_architecture:
                 validate_architecture(
                     output,
                     set(
@@ -201,26 +195,19 @@ class DeliveryStageService:
                     request,
                     validate,
                     (
-                        "Trace each approved requirement through the architecture "
-                        "nodes and labeled edges. Check whether citations support the "
-                        "claim and its status, including trade-offs, trust boundaries, "
-                        "write ownership, failure paths and operational controls. "
-                        "For runtime AI check evidence inputs, output contracts, "
-                        "authorization, recovery and evaluation against approved scope."
-                        " Reject unsupported runtime AI, technology, provider and "
-                        "security claims."
-                        if stage == "architecture"
-                        else "Check evidence coverage, correctness and exact schema "
-                        "identities."
+                        load_agent_prompt(AgentPromptName.ARCHITECTURE_REVIEWER)
+                        if is_architecture
+                        else render_prompt("shared/service_messages", "review_evidence")
                     ),
                     usage,
                     progress,
                     storage,
                     stage=stage,
                     coverage_subjects=(
-                        architecture_review_subjects
-                        if stage == "architecture"
-                        else None
+                        architecture_review_subjects if is_architecture else None
+                    ),
+                    review_messages=(
+                        evidence.review_messages if is_architecture else None
                     ),
                 )
             else:

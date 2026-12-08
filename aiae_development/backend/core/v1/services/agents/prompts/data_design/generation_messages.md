@@ -34,7 +34,17 @@ Audit each feature_feasibility data_dependency=none claim against the requiremen
 
 <!-- Purpose: Checks relationship evidence, cardinality, and coverage of persisted decisions and events. -->
 <!-- prompt: data_model_review_focus -->
-Inspect EACH relationship status against source identifier semantics, matching evidence, keys, and cardinality. Check each endpoint minimum against the evidence and flag values filled in by assumption. Identical source and application field names cannot establish a verified join. Check that every distinct persisted decision, hold, attempt, event, and history required by the approved mapping and flow has a sufficient entity. Report material unsupported supported-links and missing lifecycles.
+Review the logical model against the approved mapping and flow. Check that each
+supported relationship has evidence for matching identities, keys, and cardinality.
+Check each endpoint minimum independently. Matching field names alone do not prove
+a join. Flag guessed bounds, requiredness or uniqueness and unsupported controls or
+storage choices. An unknown requiredness or bound is valid when the evidence leaves
+it open. Verify each mapping blocker identifies an approved flow step that needs a
+separate record absent from approved mapping. Accept a verified blocker as the
+correct representation of that gap. If the draft misses such a blocker, request a
+blocker entry, not a new entity. Keep stateless contracts distinct from storage and
+accept an empty model when its rationale accounts for the data needs. Report material
+defects with evidence.
 <!-- /prompt -->
 
 ## Missing source fields

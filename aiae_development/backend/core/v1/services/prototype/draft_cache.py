@@ -26,7 +26,10 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
-from core.v1.services.agents.runtime.quality_review import review_artifact
+from core.v1.services.agents.runtime.quality_review import (
+    InvalidReviewResponseError,
+    review_artifact,
+)
 from core.v1.services.prototype.application_revision import (
     PrototypeApplicationRevision,
     apply_revision,
@@ -96,8 +99,14 @@ async def reviewed_draft(
     initial_candidate: BaseModel | None = None,
     coverage_subjects: Callable[[BaseModel], dict[str, tuple[str, str]]] | None = None,
     recheck_rejected: Callable[[str], bool] | None = None,
+    review_messages: tuple[AIMessage, ...] | None = None,
 ) -> BaseModel:
-    """Reuse or produce one structurally and semantically checked model output."""
+    """Reuse or produce a checked draft, with independent review when requested."""
+    independent_review = (
+        replace(request, messages=review_messages)
+        if review_messages is not None
+        else None
+    )
     identity = json.dumps(
         {
             "contract": "prototype-draft-v4",
@@ -106,6 +115,11 @@ async def reviewed_draft(
             "model": request.model,
             "focus": focus,
             **({"subject_review": "bound-claims-v2"} if coverage_subjects else {}),
+            **(
+                {"independent_review": [(m.role, m.text) for m in review_messages]}
+                if review_messages is not None
+                else {}
+            ),
             "review_model": gemini_config.GEMINI_REVIEW_MODEL,
             "review_prompt": load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW),
             "review_thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
@@ -208,7 +222,13 @@ async def reviewed_draft(
             )
             usage.append(
                 await review_artifact(
-                    provider, current, output, focus=focus, **review_options
+                    provider,
+                    independent_review or current,
+                    output,
+                    focus=focus,
+                    include_generation_contract=independent_review is None,
+                    retry_invalid_response=independent_review is not None,
+                    **review_options,
                 )
             )
             if storage is not None:
@@ -227,7 +247,10 @@ async def reviewed_draft(
                 await storage.delete(repair_key)
             return output
         except ProviderUnavailableError as exc:
-            if exc.error_code != "provider_invalid_response":
+            if exc.error_code != "provider_invalid_response" or (
+                independent_review is not None
+                and isinstance(exc, InvalidReviewResponseError)
+            ):
                 raise
             rejected += 1
             detail = getattr(exc, "detail", "Invalid structured response.")

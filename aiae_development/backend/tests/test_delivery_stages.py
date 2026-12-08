@@ -184,6 +184,15 @@ class DeliveryStageTests(unittest.TestCase):
             len(output.tables[0].rows),
         )
 
+    def test_unresolved_relationship_is_not_an_executable_constraint(self):
+        model, output = er_model(), dataset()
+        output.tables[1].rows[0][1] = 999
+        self.assertFalse(validate_dataset(output, model)["ok"])
+        relation = model.relationships[0]
+        relation.status = "proposed"
+        relation.cardinality = "unknown"
+        self.assertTrue(validate_dataset(output, model)["ok"])
+
     def test_import_normalizes_invalid_formats_and_bounds_table_rows(self):
         model = er_model()
         with self.assertRaisesRegex(ValueError, "CSV is malformed"):

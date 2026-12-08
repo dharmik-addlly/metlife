@@ -39,7 +39,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v7"
     GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v9"
     GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v15"
-    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v8"
+    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v11"
     GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v13"
     GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v22"
     GEMINI_PROTOTYPE_MAX_OUTPUT_TOKENS: int = Field(default=32768, ge=1024, le=65536)

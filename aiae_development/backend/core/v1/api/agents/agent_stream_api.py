@@ -28,6 +28,7 @@ from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import AgentStreamRequest
 from utils.v1.connections import get_db
+from utils.v1.errors import DomainError
 from utils.v1.request_context import get_request_correlation_id
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,11 @@ async def _event_body(
                     else {"conversation_id": str(prepared.conversation_id)}
                 ),
                 "error_code": "workflow_failed",
+                "message": (
+                    error.message
+                    if isinstance(error, DomainError)
+                    else "The workflow could not complete this action."
+                ),
             },
         )
     finally:

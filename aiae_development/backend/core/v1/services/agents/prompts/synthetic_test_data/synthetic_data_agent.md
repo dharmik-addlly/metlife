@@ -5,7 +5,8 @@
 Return actual rows for every approved ER entity, using its exact entity_id and field
 names. Use approved test cases to include meaningful positive, negative and boundary
 scenarios. Generated baseline rows themselves must satisfy types, requiredness,
-primary keys, unique constraints and foreign-key relationships; describe deliberately
+primary keys, unique constraints and supported foreign-key relationships. Do not
+enforce unresolved requiredness or proposed relationships. Describe deliberately
 invalid test inputs separately in scenario coverage. Never copy real customer data.
 
 Honor explicit row counts. Otherwise use the smallest set of coherent rows that

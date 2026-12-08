@@ -63,6 +63,7 @@ class AgentPromptName(StrEnum):
     IMPLEMENTATION_PLAN_REVIEW = "implementation_plan_review", "implementation_plan"
     PLANNING_TEST_DEPENDENCIES = "planning_test_dependencies", "implementation_plan"
     ARCHITECTURE = "architecture_agent", "solution_design"
+    ARCHITECTURE_REVIEWER = "architecture_reviewer_agent", "solution_design"
     SYNTHETIC_DATA = "synthetic_data_agent", "synthetic_test_data"
     PROTOTYPE = "prototype_agent", "interactive_prototype"
     PROTOTYPE_APPLICATION = "prototype_application", "interactive_prototype"

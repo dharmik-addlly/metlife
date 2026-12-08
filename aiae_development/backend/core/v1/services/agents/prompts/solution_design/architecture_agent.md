@@ -10,9 +10,9 @@ an explicit unresolved protocol. Cover each requirement once with node IDs and a
 
 ## Evidence and decisions
 
-For each node and connection, set status to approved, proposed or unresolved.
-Use approved for choices grounded in the approved design inputs. Use deployed
-or runtime-verified only when supplied evidence establishes that state.
+For each node and connection, set status to `approved` for a confirmed design
+choice, `proposed` for a recommendation, or `unresolved` when a material decision
+is open. Design approval is not proof of deployment or runtime verification.
 Use evidence objects with reference_id set to an exact approved REQ ID, or the
 artifact_id of an approved source with a short exact quote from that source.
 Omit quote for REQ IDs. Use the prior draft only as revision context. For a

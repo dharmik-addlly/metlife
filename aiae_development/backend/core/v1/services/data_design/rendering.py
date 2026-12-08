@@ -554,14 +554,14 @@ class DataDesignRenderer:
     def model(
         output: BaseModel,
         approved_entity_ids: set[str],
-        mapping_ids: set[str],
+        mapping_targets: dict[str, tuple[str, str]],
         approved_fields: dict[str, set[str]] | None = None,
     ) -> RenderedDataDesign:
         """Render a logical ER diagram and reject invalid relationship references."""
         value = EntityRelationshipDesign.model_validate(output)
-        if not value.entities and not value.design_rationale.strip():
+        if not value.design_rationale.strip():
             DataDesignRenderer._invalid(
-                "Explain why the approved design needs no entities."
+                "Give an evidence-backed rationale for the approved data design."
             )
         entity_ids = {item.entity_id for item in value.entities}
         DataDesignRenderer._unique(
@@ -592,10 +592,13 @@ class DataDesignRenderer:
             for field in entity.fields
             for mid in field.mapping_ids
         }
-        if mapping_ids - retained_mappings:
+        if missing_mappings := mapping_targets.keys() - retained_mappings:
             DataDesignRenderer._invalid(
                 "Preserve approved mapping IDs: "
-                f"{sorted(mapping_ids - retained_mappings)}"
+                + ", ".join(
+                    f"{mid} on {'.'.join(mapping_targets[mid])}"
+                    for mid in sorted(missing_mappings)
+                )
             )
         for entity in value.entities:
             for field in entity.fields:
@@ -617,9 +620,18 @@ class DataDesignRenderer:
                 [field.name for field in entity.fields], "entity field"
             )
             for field in entity.fields:
-                DataDesignRenderer._subset(
-                    set(field.mapping_ids), mapping_ids, "mapping"
-                )
+                actual = (entity.entity_id, field.name)
+                for mid in field.mapping_ids:
+                    expected = mapping_targets.get(mid)
+                    if expected is None:
+                        DataDesignRenderer._invalid(
+                            f"{'.'.join(actual)} references unknown mapping {mid}."
+                        )
+                    elif actual != expected:
+                        DataDesignRenderer._invalid(
+                            f"{mid} belongs on {'.'.join(expected)}, "
+                            f"not {'.'.join(actual)}."
+                        )
         DataDesignRenderer._unique(
             [item.relationship_id for item in value.relationships], "relationship"
         )
@@ -640,10 +652,14 @@ class DataDesignRenderer:
                 DataDesignRenderer._invalid(
                     "Relationship fields must use the same logical data type."
                 )
-            if relation.status == "proposed" and not relation.rationale:
+            if relation.status == "proposed" and not relation.rationale.strip():
                 DataDesignRenderer._invalid(
                     "Proposed relationships need their unresolved decision in "
                     "rationale."
+                )
+            if relation.status == "supported" and relation.cardinality == "unknown":
+                DataDesignRenderer._invalid(
+                    "A relationship with unknown maximum cardinality must be proposed."
                 )
             if (
                 relation.status == "supported"
@@ -682,7 +698,11 @@ class DataDesignRenderer:
                 )
             lines.append("    }")
         for relation in value.relationships:
-            if relation.from_minimum is None or relation.to_minimum is None:
+            if (
+                relation.cardinality == "unknown"
+                or relation.from_minimum is None
+                or relation.to_minimum is None
+            ):
                 continue
             left_max = "}" if relation.cardinality == "many_to_many" else "|"
             right_max = "|" if relation.cardinality == "one_to_one" else "{"
@@ -711,7 +731,7 @@ class DataDesignRenderer:
                 cells = (
                     field.name,
                     field.data_type,
-                    "Yes" if field.required else "No",
+                    {True: "Yes", False: "No", None: "Unknown"}[field.required],
                     key,
                     ", ".join(field.mapping_ids) or "—",
                     field.evidence_status,
@@ -725,6 +745,8 @@ class DataDesignRenderer:
             right = f"{relation.to_entity_id}.{relation.to_field}"
             from_max = "many" if relation.cardinality == "many_to_many" else "1"
             to_max = "1" if relation.cardinality == "one_to_one" else "many"
+            if relation.cardinality == "unknown":
+                from_max = to_max = "unknown"
             from_min = (
                 "unknown" if relation.from_minimum is None else relation.from_minimum
             )
@@ -738,9 +760,13 @@ class DataDesignRenderer:
                     "",
                 ]
             )
-            if relation.from_minimum is None or relation.to_minimum is None:
+            if (
+                relation.cardinality == "unknown"
+                or relation.from_minimum is None
+                or relation.to_minimum is None
+            ):
                 lines.extend(
-                    ["The diagram omits this connector while a minimum is unknown.", ""]
+                    ["The diagram omits this connector while a bound is unknown.", ""]
                 )
             if relation.rationale:
                 lines.extend([relation.rationale, ""])

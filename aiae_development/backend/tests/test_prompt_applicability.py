@@ -96,7 +96,7 @@ class PromptApplicabilityTests(unittest.TestCase):
             unresolved_questions=[],
         )
         self.assertNotIn(
-            "```mermaid", DataDesignRenderer.model(model, set(), set(), {}).markdown
+            "```mermaid", DataDesignRenderer.model(model, set(), {}, {}).markdown
         )
 
     def test_empty_entity_model_without_reason_is_rejected_at_schema_boundary(self):

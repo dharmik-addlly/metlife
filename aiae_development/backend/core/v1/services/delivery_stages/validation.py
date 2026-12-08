@@ -231,6 +231,8 @@ def _validate_relationships(
     """Enforce the known participation requirements in each direction."""
     checks = 0
     for relation in model.relationships:
+        if relation.status == "proposed" or relation.cardinality == "unknown":
+            continue
         if relation.cardinality == "many_to_many":
             checks += 1
             errors.append(

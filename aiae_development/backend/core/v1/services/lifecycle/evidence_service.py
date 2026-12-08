@@ -27,8 +27,9 @@ from utils.v1.enum import (
     ArtifactClassification,
     ConversationStatus,
     LifecycleStage,
+    RoleKey,
 )
-from utils.v1.errors import ConflictError
+from utils.v1.errors import AuthorizationError, ConflictError
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,11 +75,20 @@ class ArtifactEvidenceService:
         output_kind: str,
         supplemental_kinds: tuple[str, ...] = (),
         allow_closed_review: bool = False,
+        required_start_roles: tuple[RoleKey, ...] = (),
     ) -> ApprovedEvidence:
         """Load approved inputs and relevant review history for generation."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )
+        if (
+            required_start_roles
+            and not principal.is_workspace_admin
+            and scope.system_roles.isdisjoint(required_start_roles)
+        ):
+            raise AuthorizationError(
+                "An assigned reviewer or administrator must start this operation."
+            )
         conversation = scope.conversation
         if conversation is not None:
             if allow_closed_review:

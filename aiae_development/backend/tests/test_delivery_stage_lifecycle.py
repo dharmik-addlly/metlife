@@ -9,7 +9,11 @@ from sqlalchemy import select
 from core.v1.api.agents.delivery_stage_api import router as stage_router
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.api.agents.metrics_api import router as metrics_router
-from core.v1.services.delivery_stages.schemas import ArchitectureEvidence
+from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
+from core.v1.services.delivery_stages.schemas import (
+    ArchitectureDesign,
+    ArchitectureEvidence,
+)
 from core.v1.services.lifecycle.evidence_queries import required_roles
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
@@ -17,6 +21,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 )
 from core.v1.services.prototype.schemas import PrototypeBundle
 from model.database.v1 import AccessAssignment, AgentRun, Approval, Artifact
+from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.delivery_stage_results import architecture, dataset, er_model
 from tests.prototype_fixture import (
@@ -26,7 +31,7 @@ from tests.prototype_fixture import (
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.enum import ArtifactClassification, LifecycleStage, RoleKey
-from utils.v1.errors import ConflictError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
@@ -169,12 +174,7 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         response = await self._stream({"action": "start_architecture"})
         self.assertNotIn(
             "workflow_failed",
-            [
-                n
-                for n, _ in __import__(
-                    "tests.agent_stream_fakes", fromlist=["parse_sse"]
-                ).parse_sse(response.text)
-            ],
+            [name for name, _ in parse_sse(response.text)],
             response.text,
         )
         self.assertIn(
@@ -270,6 +270,61 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
                 comment in message.text
                 for req in self.provider.requests
                 for message in req.messages
+            )
+        )
+
+    async def test_architecture_retries_unusable_review_without_regenerating(self):
+        await self.stage(LifecycleStage.SOLUTION_DESIGN)
+        self.provider = LifecycleProvider([_agent_result(architecture(), "a")])
+        generate = self.provider.generate
+        incomplete = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Unbound verdict",
+                    candidate_location="views",
+                    status="covered",
+                    explanation="Not a verdict on any assigned component.",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        review_attempt = 0
+
+        async def respond(request):
+            nonlocal review_attempt
+            if request.response_schema is not ArtifactQualityReview:
+                return await generate(request)
+            review_attempt += 1
+            if review_attempt == 1:
+                raise ProviderUnavailableError("provider_invalid_response")
+            return _agent_result(incomplete, "b")
+
+        with patch.object(self.provider, "generate", side_effect=respond) as called:
+            response = await self._stream({"action": "start_architecture"})
+
+        draft, *reviews = [call.args[0] for call in called.call_args_list]
+        self.assertIs(draft.response_schema, ArchitectureDesign)
+        self.assertEqual(
+            [request.response_schema for request in reviews],
+            [ArtifactQualityReview] * 3,
+        )
+        self.assertEqual(len({review.sources[-1].content for review in reviews}), 1)
+        self.assertFalse(
+            any(
+                draft.system_instruction in message.text
+                or "Create the complete deliverable" in message.text
+                for review in reviews
+                for message in review.messages
+            )
+        )
+        self.assertEqual(parse_sse(response.text)[-1][0], "workflow_failed")
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Artifact.id).where(
+                    Artifact.system_id == self.system.id,
+                    Artifact.kind == "architecture_design",
+                )
             )
         )
 
