@@ -90,6 +90,12 @@ class LifecycleProvider:
             )
 
             locations = _candidate_locations(candidate)
+            if "sections" in candidate:
+                locations = {
+                    key: value
+                    for key, value in locations.items()
+                    if key.endswith("/text")
+                }
             location, quote = next(
                 (path, value)
                 for path, item in locations.items()

@@ -35,7 +35,7 @@ import DataFlowReview from "./DataFlowReview";
 import { applyReviewAnswers } from "./reviewNoteAnswers";
 import ReviewNotesSummary from "./ReviewNotesSummary";
 import { reviewNoteGroups, supportsReviewNotes } from "./reviewNotes";
-import { backendStages, describeRun, isActiveRun, isApproved } from "./stages";
+import { backendStages, dataDesignRunStep, dataDesignStepActivity, describeRun, isActiveRun, isApproved, lifecycleViews } from "./stages";
 
 const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) => ({ default: module.SavedEntityDiagram })));
 
@@ -131,11 +131,16 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     implementation_plan: "planning",
     build_candidate: "build",
   }[view.kind];
-  const latest = isDataSources ? sourceRun : stageActions
-    ? state.runs.find((run) => ["start", "revise", "decide"].some((action) => run.action === `${action}_${stageActions}`))
-    : state.runs[0];
+  const latest = isDataSources ? sourceRun : view.step
+    ? state.runs.find((run) => dataDesignRunStep(run) === view.step)
+    : stageActions
+      ? state.runs.find((run) => ["start", "revise", "decide"].some((action) => run.action === `${action}_${stageActions}`))
+      : state.runs[0];
   const busy = Boolean(active) || sending;
-  const workingHere = sending || (!isDataSources && Boolean(active) && currentIndex === stageIndex);
+  const activeDataStep = dataDesignRunStep(active);
+  const activeInView = !isDataSources && Boolean(active) && currentIndex === stageIndex &&
+    (!view.step || activeDataStep === view.step);
+  const workingHere = sending || activeInView;
   const failedHere = !historical && !busy && currentIndex === stageIndex && latest?.status === "failed";
   const approved = isApproved(artifact);
   const pending = artifact?.approvals.filter((item) => item.status === "pending") ?? [];
@@ -180,7 +185,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const reviewScreen = isPrototype && saved && visiblePrototypeScreen?.artifactId === artifactId
     ? saved.data?.plan?.screens?.find((screen) => screen.screen_id === visiblePrototypeScreen.screenId)
     : null;
-  const progressSteps = useRunProgress(system.id, !historical && workingHere && !isBuild && !isHandover ? active?.id : undefined);
+  const activity = useRunProgress(system.id, !historical && activeInView && !isBuild && !isHandover ? active?.id : undefined);
+  const progressSteps = view.step ? dataDesignStepActivity(activity, view.step) : activity;
   const processing = !isBuild && !isHandover && !historical && workingHere;
   const loadingDraft = isRequirements && showWorkingDraft && workingDraft.isFetching && !workingDraft.currentData;
   const loadingOutput = !isBuild && !isDataSources && !isHandover && Boolean(artifact) && !saved;
@@ -189,7 +195,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const loaderTitle = processing
     ? view.kind === "final_test_report" ? "Running application tests…" : `${artifact ? "Updating" : "Preparing"} ${view.title.toLowerCase()}…`
     : loadingHistory ? "Loading version history…" : loadingDraft ? "Loading working draft…" : `Loading ${view.title.toLowerCase()}…`;
-  const liveMessage = progressSteps.at(-1)?.message || (active ? describeRun(active) : "Submitting action…");
+  const liveMessage = progressSteps.at(-1)?.message || (activeInView ? describeRun(active) : "Submitting action…");
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
   const reviewContent = isRequirements && showWorkingDraft && workingDraft.currentData?.content
     ? workingDraft.currentData.content : saved?.data;
@@ -219,7 +225,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   useEffect(() => () => onReviewNotes?.(null), [onReviewNotes]);
 
   useEffect(() => {
-    if (approved && !historical && view.next && approvalRun) {
+    const nextStep = lifecycleViews[view.next]?.step;
+    const movedToNext = nextStep && dataDesignRunStep(approvalRun) === nextStep && isActiveRun(approvalRun);
+    if (!historical && view.next && approvalRun && (approved || movedToNext)) {
       navigate(`${base}/${view.next}`);
     }
   }, [approvalRun, approved, base, historical, navigate, view.next]);

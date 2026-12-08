@@ -200,6 +200,12 @@ async def _recent_runs(
             "action": run.action,
             "conversation_id": run.conversation_id,
             "status": run.status,
+            "current_stage": run.current_stage,
+            **(
+                {"data_design_step": run.request_payload.get("step")}
+                if run.action in {"decide_data_design", "revise_data_design"}
+                else {}
+            ),
             "message": run.current_message,
             "error_code": run.error_code,
             **(
