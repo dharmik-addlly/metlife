@@ -8,6 +8,7 @@ from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.data_design.rendering import DataDesignRenderer
 from core.v1.services.data_design.schemas import (
     DataFlowStep,
+    DataFlowTransition,
     Entity,
     EntityField,
     NonDataRequirement,
@@ -211,6 +212,8 @@ class DataDesignRenderingTests(unittest.TestCase):
         output.steps.append(
             DataFlowStep(
                 step_id="STEP-003",
+                kind="outcome",
+                actor=None,
                 name="Disconnected operation",
                 description="This step cannot be reached from the declared start.",
                 input_ids=[],
@@ -219,6 +222,7 @@ class DataDesignRenderingTests(unittest.TestCase):
                 failure_handling=[],
                 transitions=[],
                 requirement_ids=["REQ-001"],
+                evidence=output.steps[0].evidence,
             )
         )
 
@@ -234,6 +238,75 @@ class DataDesignRenderingTests(unittest.TestCase):
         self.assertIn("### Inputs\n\n- MAP-001\n- SRC-001", markdown)
         self.assertIn("### Outputs\n\n- ENT-001", markdown)
         self.assertIn("- STEP-001", markdown)
+        self.assertIn("**Actor:** System", markdown)
+        self.assertIn("· REQ-001", markdown)
+
+    def test_flow_rejects_ambiguous_branch_labels(self) -> None:
+        output = flow_result().output
+        first = output.steps[0]
+        first.kind = "decision"
+        for first_label, second_label, error in (
+            ("No consent", "no  consent.", "duplicate branch"),
+            ("Continue", "Consent is available", "unconditional transition"),
+            ("Yes — contact by email", "Yes — contact by phone", "exactly one of each"),
+        ):
+            with self.subTest(second_label=second_label):
+                first.transitions = [
+                    DataFlowTransition(to_step_id="STEP-002", condition=label)
+                    for label in (first_label, second_label)
+                ]
+                with self.assertRaises(ProviderUnavailableError) as caught:
+                    DataDesignRenderer.flow(output, {"REQ-001"}, _FLOW_DATA_IDS)
+                self.assertIn(error, caught.exception.detail)
+
+    def test_flow_rejects_a_closed_retry_even_when_another_path_ends(self) -> None:
+        output = flow_result().output
+        first = output.steps[0]
+        first.kind = "decision"
+        first.transitions.append(
+            DataFlowTransition(to_step_id="STEP-003", condition="Retry is needed")
+        )
+        retry = first.model_copy(
+            update={
+                "step_id": "STEP-003",
+                "kind": "action",
+                "transitions": [
+                    DataFlowTransition(to_step_id="STEP-003", condition="Continue")
+                ],
+            }
+        )
+        output.steps.append(retry)
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            DataDesignRenderer.flow(output, {"REQ-001"}, _FLOW_DATA_IDS)
+        self.assertIn(
+            "No outcome is reachable from these steps: STEP-003",
+            caught.exception.detail,
+        )
+        retry.transitions = [
+            DataFlowTransition(to_step_id="STEP-001", condition="Continue")
+        ]
+        DataDesignRenderer.flow(output, {"REQ-001"}, _FLOW_DATA_IDS)
+
+    def test_flow_requires_citations_from_evidence_not_a_prior_draft(self) -> None:
+        source_id = uuid4()
+        output = flow_result(source_id).output
+        for category, allowed in (
+            ("data_flow_design", False),
+            ("requirement_baseline", True),
+        ):
+            source = AISource(
+                artifact_id=source_id,
+                category=category,
+                display_name="reference.md",
+                media_type="text/plain",
+                content="REQ-001 Consent based contact",
+            )
+            if allowed:
+                DataDesignRenderer.reference_ids(output, (source,))
+            else:
+                with self.assertRaises(ProviderUnavailableError) as caught:
+                    DataDesignRenderer.reference_ids(output, (source,))
+                self.assertIn("cites unavailable evidence", caught.exception.detail)
 
     def test_flow_rejects_unknown_input_and_output_references(self) -> None:
         for direction in ("input", "output"):

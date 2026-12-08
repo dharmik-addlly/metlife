@@ -13,7 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import load_agent_prompt, render_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -60,46 +64,6 @@ _MAX_ATTEMPTS = 5
 
 def _progress_stage(step: DataDesignStep) -> str:
     return "data_mapping" if step is DataDesignStep.SOURCES else f"data_{step.value}"
-
-
-_FOCUSED_REVIEW = {
-    DataDesignStep.MAPPING: (
-        "Audit each feature_feasibility data_dependency=none claim against the "
-        "requirement's actual reads, writes, authorization checks, returned fields, "
-        "and UI state. Reusing another feature's mapped source does not make the "
-        "requirement data-free. A rationale saying no NEW or UNIQUE data source "
-        "is insufficient. Cite the existing relevant mappings or give a concrete "
-        "reason no operational input, output, or state is involved. "
-        "Focus on application-created records required by the approved stories. "
-        "For EACH distinct contact decision, content review, communication attempt, "
-        "hold and resume, handoff decision, and status history lifecycle, compare "
-        "identity, state, time, and lead association with target_entities. A single "
-        "Lead or MessageDraft text field is not a complete history. Report material "
-        "missing records with exact story evidence; do not invent unsupported ones. "
-        "Inspect every unmapped_fields reason: a field described as copied, retained, "
-        "stored in raw staging, or used is mapped data, not an exclusion."
-    ),
-    DataDesignStep.FLOW: (
-        "Independently trace EACH required source ingress and EACH permitted, denied, "
-        "unknown, held, rejected, failed, retried, resumed, no-recipient, and handoff "
-        "outcome supported by the evidence. Check that distinct paths have labeled "
-        "transitions to reachable steps and that effects follow permission, timing "
-        "and review checks. Flag a serial success chain that describes failure only "
-        "in prose instead of routing it to a visible outcome. A staff registration, "
-        "login, or logout step must not be a mandatory predecessor of uploaded-data "
-        "ingress unless the source states that dependency. Distinct source files "
-        "must enter as independent alternatives, not as one serial dependency."
-    ),
-    DataDesignStep.MODEL: (
-        "Inspect EACH relationship status against source identifier semantics, "
-        "matching evidence, keys, and cardinality. Check each endpoint minimum "
-        "against the evidence and flag values filled in by assumption. Identical "
-        "source and application field names cannot establish a verified join. "
-        "Check that every distinct persisted decision, hold, attempt, event, and "
-        "history required by the approved mapping and flow has a sufficient entity. "
-        "Report material unsupported supported-links and missing lifecycles."
-    ),
-}
 
 
 class DataDesignGenerationService:
@@ -222,20 +186,18 @@ class DataDesignGenerationService:
             messages=(
                 AIMessage(
                     role="user",
-                    text=(
-                        render_prompt(
-                            "data_design/generation_messages",
-                            "create_the_governed",
-                            progress_name=f"{spec.progress_name}",
-                            optional_detail=(
-                                render_prompt(
-                                    "data_design/generation_messages",
-                                    "optional_detail_when",
-                                )
-                                if source_inventory is not None
-                                else ""
-                            ),
-                        )
+                    text=render_prompt(
+                        "data_design/generation_messages",
+                        "create_the_governed",
+                        progress_name=spec.progress_name,
+                        optional_detail=(
+                            render_prompt(
+                                "data_design/generation_messages",
+                                "optional_detail_when",
+                            )
+                            if source_inventory is not None
+                            else ""
+                        ),
                     ),
                 ),
                 *evidence.review_messages,
@@ -329,7 +291,32 @@ class DataDesignGenerationService:
             step="drafting",
             message=f"Creating {spec.progress_name}",
         )
+        generation_messages = request.messages
         review_request = request
+        review_options = {}
+        if step is DataDesignStep.MAPPING:
+            review_options["focus"] = render_prompt(
+                "data_design/generation_messages", "data_mapping_review_focus"
+            )
+        elif step is DataDesignStep.FLOW:
+            review_options["focus"] = load_agent_prompt(
+                AgentPromptName.DATA_FLOW_REVIEWER
+            )
+            review_options["include_generation_contract"] = False
+            review_request = replace(
+                request,
+                messages=evidence.review_messages,
+                sources=tuple(
+                    source
+                    for source in request.sources
+                    if evidence.prior is None
+                    or source.artifact_id != evidence.prior.artifact_id
+                ),
+            )
+        elif step is DataDesignStep.MODEL:
+            review_options["focus"] = render_prompt(
+                "data_design/generation_messages", "data_model_review_focus"
+            )
         result = None
         for attempt in range(_MAX_ATTEMPTS):
             missing_fields: set[str] = set()
@@ -373,13 +360,14 @@ class DataDesignGenerationService:
                         spec, result.output, evidence, requirement_ids
                     )
                 except ProviderUnavailableError as exc:
-                    if is_mapping or exc.error_code != "provider_invalid_response":
+                    if (
+                        is_mapping
+                        or step is DataDesignStep.FLOW
+                        or exc.error_code != "provider_invalid_response"
+                    ):
                         raise
                     validation_error = exc
                 try:
-                    review_options = {}
-                    if focus := _FOCUSED_REVIEW.get(step):
-                        review_options["focus"] = focus
                     review_result = await review_artifact(
                         provider,
                         review_request,
@@ -422,28 +410,28 @@ class DataDesignGenerationService:
                     or (is_mapping and isinstance(exc, InvalidReviewResponseError))
                 ):
                     raise
-                correction = (
-                    " Include every approved requirement ID in at least one "
-                    "reachable flow step; represent unavailable behavior as a "
-                    "decision or stop step rather than as operational."
-                    if spec.step is DataDesignStep.FLOW
-                    else ""
-                )
+                correction = ""
                 if missing_fields:
-                    correction += (
-                        " Preserve these exact source field names: "
-                        + json.dumps(sorted(missing_fields), ensure_ascii=False)
-                        + "."
+                    correction += render_prompt(
+                        "data_design/generation_messages",
+                        "retry_missing_source_fields",
+                        field_names=json.dumps(
+                            sorted(missing_fields), ensure_ascii=False
+                        ),
                     )
                 if status_issue:
                     correction += f" {status_issue}"
                 if detail := getattr(exc, "detail", None):
-                    correction += f" Fix this validation issue: {detail}"
+                    correction += render_prompt(
+                        "data_design/generation_messages",
+                        "retry_validation_issue",
+                        detail=detail,
+                    )
                 request = replace(
                     request,
                     thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
                     messages=(
-                        *review_request.messages,
+                        *generation_messages,
                         *(
                             [
                                 AIMessage(
@@ -456,12 +444,10 @@ class DataDesignGenerationService:
                         ),
                         AIMessage(
                             role="user",
-                            text=(
-                                render_prompt(
-                                    "data_design/generation_messages",
-                                    "the_previous_candidate_had_invalid_or_incomplete",
-                                    correction=f"{correction}",
-                                )
+                            text=render_prompt(
+                                "data_design/generation_messages",
+                                "replace_invalid_candidate",
+                                correction=correction,
                             ),
                         ),
                     ),
@@ -489,9 +475,8 @@ class DataDesignGenerationService:
             for item in candidate.sources
             for field in item.fields
         ):
-            issue = (
-                "Discovery-only fields were marked verified without "
-                "a verified field record."
+            issue = render_prompt(
+                "data_design/generation_messages", "inventory_unverified_fields"
             )
         for label, state in (
             ("existence", "verified"),
@@ -501,9 +486,11 @@ class DataDesignGenerationService:
             if any(
                 getattr(item, label) == state for item in candidate.sources
             ) and not any(item[label] == state for item in inventory):
-                issue = (
-                    f"{label}={state} lacks technical evidence "
-                    "in the reviewed inventory."
+                issue = render_prompt(
+                    "data_design/generation_messages",
+                    "inventory_unsupported_status",
+                    label=label,
+                    state=state,
                 )
         return verified - present, issue
 

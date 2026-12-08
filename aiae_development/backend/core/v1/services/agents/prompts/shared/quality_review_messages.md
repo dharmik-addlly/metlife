@@ -20,6 +20,13 @@ Review this candidate against the evidence and this generation contract:
 {request_system_instruction}
 <!-- /prompt -->
 
+## Review against evidence
+
+<!-- Purpose: Starts a review whose artifact-specific instructions are already in the reviewer prompt. -->
+<!-- prompt: review_candidate_against_evidence -->
+Review the current candidate against the supplied evidence.
+<!-- /prompt -->
+
 ## For each subject independently judge whether its
 
 <!-- Purpose: Requests one evidence verdict per named subject based on its status, responsibility, or connection. -->

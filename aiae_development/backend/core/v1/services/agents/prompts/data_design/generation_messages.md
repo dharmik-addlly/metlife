@@ -16,9 +16,51 @@
 Create the governed {progress_name}. Use only supplied evidence and return the complete response schema.{optional_detail}
 <!-- /prompt -->
 
-## The previous candidate had invalid or incomplete
+## Replace an invalid candidate
 
-<!-- Purpose: Requests a complete replacement after invalid or incomplete references. -->
-<!-- prompt: the_previous_candidate_had_invalid_or_incomplete -->
-The previous candidate had invalid or incomplete references. Return a complete corrected replacement.{correction}
+<!-- Purpose: Requests a full replacement using the actual validation or review finding. -->
+<!-- prompt: replace_invalid_candidate -->
+Return a complete replacement for the previous candidate, which did not pass validation.{correction}
+<!-- /prompt -->
+
+## Field mapping coverage review
+
+<!-- Purpose: Checks data dependencies, persisted application records, and excluded fields against approved requirements. -->
+<!-- prompt: data_mapping_review_focus -->
+Audit each feature_feasibility data_dependency=none claim against the requirement's actual reads, writes, authorization checks, returned fields, and UI state. Reusing another feature's mapped source does not make the requirement data-free. A rationale saying no NEW or UNIQUE data source is insufficient. Cite the existing relevant mappings or give a concrete reason no operational input, output, or state is involved. Focus on application-created records required by the approved stories. For EACH distinct contact decision, content review, communication attempt, hold and resume, handoff decision, and status history lifecycle, compare identity, state, time, and lead association with target_entities. A single Lead or MessageDraft text field is not a complete history. Report material missing records with exact story evidence; do not invent unsupported ones. Inspect every unmapped_fields reason: a field described as copied, retained, stored in raw staging, or used is mapped data, not an exclusion.
+<!-- /prompt -->
+
+## Data model coverage review
+
+<!-- Purpose: Checks relationship evidence, cardinality, and coverage of persisted decisions and events. -->
+<!-- prompt: data_model_review_focus -->
+Inspect EACH relationship status against source identifier semantics, matching evidence, keys, and cardinality. Check each endpoint minimum against the evidence and flag values filled in by assumption. Identical source and application field names cannot establish a verified join. Check that every distinct persisted decision, hold, attempt, event, and history required by the approved mapping and flow has a sufficient entity. Report material unsupported supported-links and missing lifecycles.
+<!-- /prompt -->
+
+## Missing source fields
+
+<!-- Purpose: Carries the exact omitted field names into a retry. -->
+<!-- prompt: retry_missing_source_fields -->
+ Preserve these exact source field names: {field_names}.
+<!-- /prompt -->
+
+## Validation issue
+
+<!-- Purpose: Passes the specific integrity or quality finding to the next attempt. -->
+<!-- prompt: retry_validation_issue -->
+ Fix this validation issue: {detail}
+<!-- /prompt -->
+
+## Unverified source fields
+
+<!-- Purpose: Explains that discovered fields cannot be marked verified without field-level evidence. -->
+<!-- prompt: inventory_unverified_fields -->
+Discovery-only fields were marked verified without a verified field record.
+<!-- /prompt -->
+
+## Unsupported source status
+
+<!-- Purpose: Identifies the source status that lacks technical evidence in the reviewed inventory. -->
+<!-- prompt: inventory_unsupported_status -->
+{label}={state} lacks technical evidence in the reviewed inventory.
 <!-- /prompt -->

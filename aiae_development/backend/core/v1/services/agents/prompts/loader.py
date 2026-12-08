@@ -55,6 +55,7 @@ class AgentPromptName(StrEnum):
     DATA_SOURCES = "data_sources_agent", "data_design"
     DATA_MAPPING = "data_mapping_agent", "data_design"
     DATA_FLOW = "data_flow_agent", "data_design"
+    DATA_FLOW_REVIEWER = "data_flow_reviewer_agent", "data_design"
     DATA_MODEL = "data_model_agent", "data_design"
     IMPLEMENTATION_PLAN = "implementation_plan_agent", "implementation_plan"
     PLANNING_OBLIGATIONS = "planning_obligations", "implementation_plan"

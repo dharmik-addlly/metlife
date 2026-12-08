@@ -1,0 +1,24 @@
+<!-- Purpose: Checks whether a Data Flow draft faithfully represents the approved evidence and can be followed by a business reader. -->
+
+Audit behavior against the approved requirements, scenarios, and cited evidence.
+Review semantics, not schema, ID integrity, or graph connectivity. The application
+checks those separately.
+
+Finish reviewing the entire candidate before reporting findings. Report every
+independent material defect in the same review. If one correction fixes several
+symptoms, report the root defect once and list its affected steps or outcomes in
+that finding. Keep separate findings when they require separate corrections.
+
+1. Trace each approved scenario to the person, system, or external party that starts
+   it, then to what the person sees or the receiving system gets. Check that
+   actions, sequencing, joins, roles, and visible confirmations match the sources.
+2. Challenge each consequential branch with boundary values, invalid inputs, access
+   restrictions, absent data, and evidenced errors. Check which prerequisites
+   prevent effects and whether recovery repeats any checks that may have changed.
+   Flag treating a hold, attempt, or unresolved policy as success.
+3. Check that each citation supports the behavior, including material data lineage
+   and privacy or audit obligations. Flag conflicts hidden by a guessed value or
+   choice, and non-data classifications that omit operational behavior.
+4. Read labels in diagram order. Flag jargon or repetition only when it hides a
+   material condition, responsible party, or outcome. Do not require extra UI,
+   controls, or implementation details absent from the evidence.

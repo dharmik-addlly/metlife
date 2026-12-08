@@ -116,6 +116,7 @@ async def review_artifact(
     output: BaseModel,
     *,
     focus: str | None = None,
+    include_generation_contract: bool = True,
     require_candidate_quotes: bool = False,
     required_coverage_ids: set[str] | None = None,
     enforce_source_inventory: bool = True,
@@ -134,6 +135,17 @@ async def review_artifact(
     prompt = load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW)
     if focus:
         prompt += render_prompt("shared/quality_review_messages", "prompt", focus=focus)
+    review_message = (
+        render_prompt(
+            "shared/quality_review_messages",
+            "review_this_candidate_against_the_evidence_and",
+            request_system_instruction=request.system_instruction,
+        )
+        if include_generation_contract
+        else render_prompt(
+            "shared/quality_review_messages", "review_candidate_against_evidence"
+        )
+    )
     review_request = replace(
         request,
         system_instruction=prompt,
@@ -141,16 +153,7 @@ async def review_artifact(
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
         messages=(
             *(message for message in request.messages if message.role == "user"),
-            AIMessage(
-                role="user",
-                text=(
-                    render_prompt(
-                        "shared/quality_review_messages",
-                        "review_this_candidate_against_the_evidence_and",
-                        request_system_instruction=request.system_instruction,
-                    )
-                ),
-            ),
+            AIMessage(role="user", text=review_message),
         ),
         sources=(
             *(
@@ -179,7 +182,11 @@ async def review_artifact(
             ),
         ),
         response_schema=ArtifactQualityReview,
-        prompt_version="artifact-quality-review-v13" + ("-focused" if focus else ""),
+        prompt_version=(
+            "artifact-quality-review-v13"
+            + ("-focused" if focus else "")
+            + ("-independent" if not include_generation_contract else "")
+        ),
     )
     required_ids = (
         set(inventory) | (required_coverage_ids or set()) | set(coverage_subjects or {})

@@ -38,7 +38,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v13"
     GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v7"
     GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v9"
-    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v9"
+    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v15"
     GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v8"
     GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v13"
     GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v22"

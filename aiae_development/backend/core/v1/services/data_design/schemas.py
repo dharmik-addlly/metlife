@@ -5,6 +5,7 @@ relationships so the frontend can visualize approved designs without parsing pro
 """
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field
 
@@ -144,10 +145,19 @@ class DataFlowTransition(StructuredOutput):
     condition: str = Field(min_length=1, max_length=500)
 
 
+class DataFlowCitation(StructuredOutput):
+    """Locate supporting evidence inside one of the supplied artifacts."""
+
+    artifact_id: UUID
+    locator: str = Field(min_length=1, max_length=240)
+
+
 class DataFlowStep(StructuredOutput):
     """Describe one ordered operation in the end to end data flow."""
 
     step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
+    kind: Literal["router", "action", "decision", "outcome"]
+    actor: str | None = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=160)
     description: str = Field(min_length=1, max_length=800)
     input_ids: list[str]
@@ -156,6 +166,7 @@ class DataFlowStep(StructuredOutput):
     failure_handling: list[str]
     transitions: list[DataFlowTransition]
     requirement_ids: list[str]
+    evidence: list[DataFlowCitation] = Field(min_length=1)
 
 
 class DataFlowDesign(StructuredOutput):

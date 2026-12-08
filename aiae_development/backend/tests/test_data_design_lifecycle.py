@@ -16,6 +16,7 @@ from core.v1.services.agents.runtime.quality_review import (
     review_artifact,
 )
 from core.v1.services.data_design.schemas import (
+    DataFlowCitation,
     DataFlowDesign,
     DataFlowStep,
     DataFlowTransition,
@@ -155,14 +156,19 @@ def mapping_result():
     )
 
 
-def flow_result():
+def flow_result(artifact_id: UUID | None = None):
     """Return a connected start to finish flow covering the requirement."""
+    evidence = [
+        DataFlowCitation(artifact_id=artifact_id or UUID(int=1), locator="REQ-001")
+    ]
     return _agent_result(
         DataFlowDesign(
             start_step_id="STEP-001",
             steps=[
                 DataFlowStep(
                     step_id="STEP-001",
+                    kind="action",
+                    actor="System",
                     name="Read consent",
                     description="Read the mapped consent state for the lead.",
                     input_ids=["MAP-001"],
@@ -176,9 +182,12 @@ def flow_result():
                         )
                     ],
                     requirement_ids=["REQ-001"],
+                    evidence=evidence,
                 ),
                 DataFlowStep(
                     step_id="STEP-002",
+                    kind="outcome",
+                    actor="System",
                     name="Apply contact decision",
                     description="Allow contact only when active consent is available.",
                     input_ids=["ENT-001"],
@@ -187,6 +196,7 @@ def flow_result():
                     failure_handling=["Do not schedule contact when evaluation fails."],
                     transitions=[],
                     requirement_ids=["REQ-001"],
+                    evidence=evidence,
                 ),
             ],
             unresolved_questions=["Confirm the active consent values."],
@@ -426,6 +436,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         requirement = self._event_data(started, "requirements_completed")
         conversation_id = UUID(str(requirement["conversation_id"]))
         requirement_id = UUID(str(requirement["requirement_baseline_artifact_id"]))
+        self.requirement_baseline_id = requirement_id
         if source_ready:
             await self._upload_source_document("excluded.md", "Leave out this source.")
         completed = await self.decide(
@@ -448,7 +459,11 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             "selected.md", "Use this file to identify Lead fields."
         )
         self.provider = LifecycleProvider(
-            [data_sources_result(), mapping_result(), flow_result()]
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+            ]
         )
 
         resumed = await self.client.post(
@@ -558,7 +573,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             [
                 data_sources_result(),
                 mapping_result(),
-                flow_result(),
+                flow_result(self.requirement_baseline_id),
                 model_result(),
                 _agent_result(architecture(), "a"),
                 test_cases_result(),
@@ -589,7 +604,34 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(source_event["approval_ids"], [])
         rejected = await self._decide_data(conversation_id, "sources", source_id)
         self.assertEqual(rejected.status_code, 409, rejected.text)
-        flowed = await self._decide_data(conversation_id, "mapping", mapping_id)
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            flowed = await self._decide_data(conversation_id, "mapping", mapping_id)
+        sent = [call.args[0] for call in generate.call_args_list]
+        draft = next(
+            request for request in sent if request.response_schema is DataFlowDesign
+        )
+        reviews = [
+            request
+            for request in sent
+            if request.response_schema is ArtifactQualityReview
+        ]
+        self.assertEqual(len(reviews), 1)
+        review = reviews[0]
+        self.assertIn(
+            "Finish reviewing the entire candidate", review.system_instruction
+        )
+        self.assertIn("report the root defect once", review.system_instruction)
+        self.assertFalse(
+            any(draft.system_instruction in message.text for message in review.messages)
+        )
+        self.assertTrue(
+            any("Create the governed" in message.text for message in draft.messages)
+        )
+        self.assertFalse(
+            any("Create the governed" in message.text for message in review.messages)
+        )
         flow_id = UUID(
             str(
                 self._event_data(flowed, "data_flow_completed")[

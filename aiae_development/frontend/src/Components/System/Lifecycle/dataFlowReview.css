@@ -1,0 +1,58 @@
+.flow-canvas {
+  position: relative;
+  height: clamp(340px, 64dvh, 700px);
+  overflow: hidden;
+  --xy-controls-button-background-color: var(--bg-surface);
+  --xy-controls-button-background-color-hover: var(--bg-subtle);
+  --xy-controls-button-border-color: var(--border);
+  --xy-controls-button-color: var(--text-2);
+}
+
+[data-lifecycle-scroll] .flow-canvas {
+  flex: 1;
+  min-height: 12rem;
+  height: auto;
+}
+
+.flow-canvas .react-flow__pane.draggable { cursor: grab; }
+.flow-canvas .react-flow__pane.dragging { cursor: grabbing; }
+.flow-canvas .react-flow__handle { opacity: 0; pointer-events: none; }
+.flow-canvas .react-flow__edge-path { stroke: var(--blue-600); stroke-width: 1.4; }
+.flow-canvas .flow-return .react-flow__edge-path { stroke-dasharray: 4 3; }
+.flow-canvas .react-flow__controls { overflow: hidden; border: 1px solid var(--border-strong); border-radius: 8px; }
+.flow-canvas .react-flow__controls-button { width: 40px; height: 40px; }
+.flow-canvas .react-flow__controls-button:focus-visible { outline-offset: -3px; }
+.flow-measure { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; }
+
+.flow-node {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 76px;
+  padding: 8px 12px;
+  border: 1px solid var(--blue-200);
+  border-radius: 10px;
+  background: var(--blue-50);
+  color: var(--text);
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.flow-node[data-decision] { border-color: var(--blue-600); }
+.flow-node-heading { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.flow-node-heading span { min-width: 0; }
+.flow-node-icon { width: 20px; height: 20px; flex: none; }
+.flow-diamond { fill: none; stroke: var(--blue-600); stroke-width: 1.5; }
+.flow-conditions { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.flow-conditions li { padding: 3px 5px; border-radius: 4px; background: var(--bg-surface); color: var(--text-2); font-size: 12px; font-weight: 400; line-height: 16px; }
+.flow-condition-source { display: block; font-weight: 600; }
+.flow-node.flow-outcome { border-color: var(--border); background: var(--bg-surface); }
+.flow-node.flow-success { border-color: var(--success-200); background: var(--success-50); }
+.flow-node.flow-success .flow-node-icon { color: var(--success-700); }
+.flow-node.flow-failure { border-color: var(--danger-200); background: var(--danger-50); }
+.flow-node.flow-failure .flow-node-icon { color: var(--danger-700); }

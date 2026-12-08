@@ -1,7 +1,8 @@
 import { memo, useEffect, useId, useState } from "react";
 import {
-  ArrowPathIcon, BoltIcon, CircleStackIcon, CloudIcon, CodeBracketIcon, ComputerDesktopIcon,
-  CpuChipIcon, EnvelopeIcon, QueueListIcon, ServerStackIcon, ShieldCheckIcon, UserGroupIcon,
+  AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowRightIcon, BoltIcon, CircleStackIcon, CloudIcon,
+  CodeBracketIcon, ComputerDesktopIcon, CpuChipIcon, DocumentTextIcon, EnvelopeIcon,
+  QueueListIcon, ServerStackIcon, ShieldCheckIcon, UserGroupIcon,
 } from "@heroicons/react/24/outline";
 import { Background, BaseEdge, Controls, MarkerType, Position, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -9,8 +10,8 @@ import { titleizeKey } from "../../../features/systems/systemMappers";
 import Drawer from "../../../util/Drawer";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
-import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
-import MappingDetails from "./MappingDetails";
+import { SettingsPanel } from "../../settings/SettingsPanel";
+import { filterMappingRows, groupMappingFields, mappingFieldKey, mappingLimitations, mappingRows } from "./mappingPresentation";
 
 function BypassEdge({ id, sourceX, sourceY, targetX, targetY, data, markerEnd, style }) {
   const path = data.vertical
@@ -78,7 +79,7 @@ function useCompactDiagram() {
   return compact;
 }
 
-function Diagram({ items, links, label, onSelect, vertical = false, architecture = false, fill = false }) {
+function Diagram({ items, links, label, onSelect, vertical = false, architecture = false }) {
   if (!items.length) return <p className="card p-5 text-sm text-ink-2">No connections are defined for this view.</p>;
   const ids = new Set(items.map((item) => item.id));
   const content = ({ icon: Icon, kind, label, detail, tone }) => (
@@ -112,7 +113,7 @@ function Diagram({ items, links, label, onSelect, vertical = false, architecture
     markerEnd: { type: MarkerType.ArrowClosed, ...(onSelect && { color: "var(--ai-600)" }) },
   }));
   return (
-    <div className={`card overflow-hidden ${fill ? "min-h-[180px] flex-1" : architecture ? "h-[min(610px,62dvh)] min-h-[400px]" : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]"}`} aria-label={label}>
+    <div className={`card overflow-hidden ${architecture ? "h-[min(610px,62dvh)] min-h-[400px]" : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]"}`} aria-label={label}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -246,106 +247,133 @@ export function ArchitectureDiagram({ value }) {
   </section>;
 }
 
-const pathLabel = (condition, fallback) => {
-  const action = condition.replace(/\.$/, "").match(/^request action is (.+)$/i)?.[1];
-  return action ? action.charAt(0).toUpperCase() + action.slice(1) : fallback;
-};
+function MappingStatus({ row }) {
+  return <span className="tag" data-tone={row.tone}>{row.label}</span>;
+}
 
-const flowActions = { validation: "Check", verification: "Check", processing: "Handle", persistence: "Save", router: "Route", check: "Check" };
-
-const stepLabel = (name) => name.replace(/\s+Outcome$/i, "").replace(
-  /^(.+) (Validation|Verification|Processing|Persistence|Router|Check)$/i,
-  (_, subject, action) => `${flowActions[action.toLowerCase()]} ${subject.replace(/\b[A-Z][a-z]+\b/g, (word) => word.toLowerCase())}`,
-);
-
-export function DataFlowReview({ value }) {
-  const byId = new Map(value.steps.map((step) => [step.step_id, step]));
-  const start = byId.get(value.start_step_id) ?? value.steps[0];
-  const paths = start?.transitions.filter((edge) => byId.has(edge.to_step_id)) ?? [];
-  const [pathIndex, setPathIndex] = useState(null);
-  const compact = useCompactDiagram();
-  const [selectedId, setSelectedId] = useState(null);
-  if (!start) return <p className="card p-5 text-sm text-ink-2">No data flow steps were saved.</p>;
-
-  const overview = paths.length > 1 && pathIndex === null;
-  const path = paths[pathIndex] ?? paths[0];
-  const transitions = (step) => step === start && path ? [path] : step.transitions;
-  const steps = new Set([start.step_id]);
-  const connections = [];
-  if (!overview) {
-    for (const id of steps) {
-      for (const { to_step_id: target } of transitions(byId.get(id))) {
-        if (!byId.has(target)) continue;
-        steps.add(target);
-        connections.push({ source: id, target });
-      }
-    }
+function MappingFocusDiagram({ rows, focus, setFocus }) {
+  const controlsId = useId();
+  const fields = groupMappingFields(rows);
+  const routes = fields.find(([first]) => mappingFieldKey(first) === focus)
+    ?? fields.find((group) => group.some((row) => row.status === "confirmed"))
+    ?? fields[0];
+  const source = routes?.[0];
+  const bySource = new Map();
+  for (const group of fields) {
+    const id = group[0].source_id;
+    if (!bySource.has(id)) bySource.set(id, []);
+    bySource.get(id).push(group);
   }
+  const arrow = <ArrowRightIcon className="mx-auto my-1.5 h-5 w-5 rotate-90 text-primary-ink" aria-hidden="true" />;
+  const showMeaning = (meaning, label) => meaning && meaning.length <= 120 && meaning.toLowerCase() !== label.toLowerCase();
 
-  const nodes = [...steps].map((id) => {
-    const step = byId.get(id);
-    return { id, label: stepLabel(step.name),
-      kind: step === start ? (pathIndex === null ? "Start" : "All paths")
-        : step.transitions.length === 0 ? "End" : step.transitions.length > 1 ? "Decision" : undefined };
-  });
-  if (overview) paths.forEach((edge, index) => {
-    const id = `path-${index}`;
-    nodes.push({ id, label: pathLabel(edge.condition, stepLabel(byId.get(edge.to_step_id).name)) });
-    connections.push({ source: start.step_id, target: id });
-  });
-  const vertical = compact && !overview;
-  const { items, links } = layoutGraph(nodes, connections, vertical, overview ? 84 : 98);
-  const selected = byId.get(selectedId);
-  const select = (id) => {
-    if (overview && id.startsWith("path-")) setPathIndex(Number(id.slice(5)));
-    else if (id === start.step_id && pathIndex !== null) setPathIndex(null);
-    else setSelectedId(id);
-  };
-
-  return <section className="flex min-h-0 flex-1 flex-col gap-3" aria-label="Application data flow">
-    <Diagram key={`${pathIndex}-${vertical}`} label="Data flow diagram" items={items} links={links} onSelect={select} vertical={vertical} fill />
-
-    {selected && <Drawer title={stepLabel(selected.name)} description={selected.step_id} onClose={() => setSelectedId(null)}>
-      <p className="text-sm leading-6 text-ink-2">{selected.description}</p>
-      {[["Reads", selected.input_ids], ["Writes", selected.output_ids], ["Rules", selected.rules],
-        ["If something goes wrong", selected.failure_handling], ["Requirements", selected.requirement_ids],
-        ["Open questions", selected === start && value.unresolved_questions],
-        ["Outside this flow", selected === start && value.non_data_requirements?.map(({ requirement_id, reason }) => `${requirement_id} · ${reason}`)],
-      ].map(([label, rows]) => rows?.length > 0 && (
-        <section key={label} className="mt-5 border-t border-line pt-4">
-          <h3 className="text-sm font-semibold">{label}</h3>
-          <ul className="ml-5 mt-2 list-disc space-y-1 text-sm leading-6 text-ink-2">
-            {rows.map((row, index) => <li key={index}>{row}</li>)}
-          </ul>
-        </section>
-      ))}
-      {selected.transitions.length > 0 && <section className="mt-5 border-t border-line pt-4">
-        <h3 className="text-sm font-semibold">Next steps</h3>
-        <ul className="mt-2 space-y-2">
-          {selected.transitions.map((edge, index) => <li key={index} className="rounded-ctl border border-line p-3">
-            {byId.has(edge.to_step_id) ? <button className="link text-left font-medium" type="button"
-              onClick={() => setSelectedId(edge.to_step_id)}>{stepLabel(byId.get(edge.to_step_id).name)}</button> : <p>{edge.to_step_id}</p>}
-            <p className="hint mt-1">{edge.condition}</p>
+  return <SettingsPanel title="Follow a value" description="See how one value travels from the original source into the application.">
+    {!source ? <p className="hint p-5">There are no field connections to show for this version. Check Excel view for the fields left out.</p> : <>
+      <div className="border-b border-line px-5 py-4">
+        <label htmlFor={`${controlsId}-field`} className="block text-sm font-medium text-ink">Choose a field</label>
+        <select id={`${controlsId}-field`} className="field mt-1 block w-full max-w-lg"
+          value={mappingFieldKey(source)} onChange={(event) => setFocus(event.target.value)}>
+          {[...bySource].map(([id, groups]) => <optgroup key={id} label={groups[0][0].sourceName}>
+            {groups.map(([row]) => <option key={mappingFieldKey(row)} value={mappingFieldKey(row)}>
+              {row.sourceLabel} · {row.sourceName}
+            </option>)}
+          </optgroup>)}
+        </select>
+      </div>
+      <div className="bg-n-25 p-4 sm:p-6">
+        <div className="mx-auto max-w-xl rounded-card border border-line bg-blue-50 px-4 py-3 [overflow-wrap:anywhere]">
+          <p className="flex items-center gap-2 text-xs font-semibold text-primary-ink"><DocumentTextIcon className="h-4 w-4" aria-hidden="true" /> 1. Comes from</p>
+          <p className="mt-1.5 text-base font-semibold text-ink">{source.sourceLabel}</p>
+          <p className="text-sm text-ink-2">{source.sourceName}</p>
+          {showMeaning(source.sourceMeaning, source.sourceLabel) && <p className="hint mt-1">{source.sourceMeaning}</p>}
+        </div>
+        {routes.length > 1 && <p className="hint mt-2 text-center">This value has {routes.length} destinations.</p>}
+        <ul aria-label="Destinations for the selected field"
+          className={`mx-auto m-0 grid list-none gap-x-5 gap-y-3 p-0 ${routes.length > 1 ? "max-w-4xl lg:grid-cols-2" : "max-w-xl"}`}>
+          {routes.map((row) => <li key={row.mapping_id} className="min-w-0 [overflow-wrap:anywhere]">
+            {arrow}
+            <div className="rounded-card border border-line bg-surface px-4 py-3">
+              <p className="flex items-center gap-2 text-xs font-semibold text-primary-ink"><AdjustmentsHorizontalIcon className="h-4 w-4" aria-hidden="true" /> 2. What happens</p>
+              <p className="mt-1.5 text-sm leading-5 text-ink">{row.rule}</p>
+            </div>
+            {arrow}
+            <div className={`rounded-card border px-4 py-3 ${row.needsDecision ? "border-dashed border-line-strong bg-surface" : "border-line bg-blue-50"}`}>
+              <p className="flex items-center gap-2 text-xs font-semibold text-primary-ink"><CircleStackIcon className="h-4 w-4" aria-hidden="true" /> {row.status === "confirmed" ? "3. Goes to" : "3. Possible destination"}</p>
+              <p className="mt-1.5 text-base font-semibold text-ink">{row.targetLabel}</p>
+              <p className="text-sm text-ink-2">{row.targetName}</p>
+              {showMeaning(row.targetMeaning, row.targetLabel) && <p className="hint mt-1">{row.targetMeaning}</p>}
+              <div className="mt-2 flex flex-wrap items-center gap-2"><MappingStatus row={row} />
+                {row.status !== "confirmed" && row.statusNote && <p className="hint">{row.statusNote}</p>}
+              </div>
+              <MappingLimitations notes={row.limitations} />
+              <MappingRowDetails row={row} />
+            </div>
           </li>)}
         </ul>
-      </section>}
-    </Drawer>}
-  </section>;
+      </div>
+    </>}
+  </SettingsPanel>;
+}
+
+function MappingLimitations({ notes }) {
+  if (!notes.length) return null;
+  return <details className="mt-1.5 text-xs leading-5 text-ink-2">
+    <summary className="w-fit cursor-pointer font-medium text-warning-700">{notes.length === 1 ? "Limitation" : "Limitations"} ({notes.length})</summary>
+    <MappingLimitationList notes={notes} />
+  </details>;
+}
+
+function MappingLimitationList({ notes }) {
+  return <ul className="mt-1.5 list-none space-y-2 border-l border-line pl-2 [overflow-wrap:anywhere]">
+    {notes.map((note) => <li key={note.id}>
+      <p className="font-medium text-ink">{note.label}</p>
+      <ul className="list-disc pl-4">{note.items.map((item) => <li key={item}>{item}</li>)}</ul>
+    </li>)}
+  </ul>;
+}
+
+function MappingRowDetails({ row }) {
+  return <details className="mt-1.5 text-xs leading-5 text-ink-2">
+    <summary className="w-fit cursor-pointer font-medium text-primary-ink">Rules and evidence</summary>
+    <dl className="mt-1.5 space-y-2 border-l border-line pl-2">
+      <div><dt className="font-medium text-ink">Exact field names <span className="font-normal text-ink-3">· {row.mapping_id}</span></dt>
+        <dd><code>{row.source_field}</code> <span aria-hidden="true">→</span><span className="sr-only"> to </span> <code>{row.target_field}</code></dd>
+      </div>
+      {row.sourceMeaning && <div><dt className="font-medium text-ink">What the source field means</dt><dd>{row.sourceMeaning}</dd></div>}
+      {row.targetMeaning && <div><dt className="font-medium text-ink">What the destination field means</dt><dd>{row.targetMeaning}</dd></div>}
+      {row.null_handling && <div><dt className="font-medium text-ink">If the value is missing</dt><dd>{row.null_handling}</dd></div>}
+      {row.requirement_ids?.length > 0 && <div><dt className="font-medium text-ink">Requirements</dt><dd>{row.requirement_ids.join(", ")}</dd></div>}
+      {row.source_references?.length > 0 && <div><dt className="font-medium text-ink">Evidence</dt>
+        <dd><ul className="list-disc pl-4">{row.source_references.map((reference, index) => <li key={index}>{reference}</li>)}</ul></dd>
+      </div>}
+    </dl>
+  </details>;
 }
 
 export const MappingReview = memo(function MappingReview({ value, sources = [] }) {
-  const [tab, setTab] = useState("diagram");
+  const [tab, setTab] = useState(value.mappings.length ? "diagram" : "excel");
+  const [focus, setFocus] = useState("");
+  const [search, setSearch] = useState("");
+  const [source, setSource] = useState("");
+  const [decisionsOnly, setDecisionsOnly] = useState(false);
   const tabsId = useId();
-  const tabs = [{ id: "diagram", label: "Diagram" }, { id: "excel", label: "Excel view" }, { id: "details", label: "Mapping details" }];
-  const mappings = value.mappings;
-  const targets = value.target_entities;
-  const sourceById = new Map(sources.map((source) => [source.source_id, source]));
-  const targetById = new Map(targets.map((target) => [target.entity_id, target]));
-  const sourceKey = (row) => `${row.source_id}.${row.source_field}`;
-  const targetKey = (row) => `${row.target_entity_id}.${row.target_field}`;
-  const sourceFields = new Map(mappings.map((row) => [sourceKey(row), row]));
-  const targetFields = new Map(mappings.map((row) => [targetKey(row), row]));
-  const unmappedCount = value.unmapped_fields?.length ?? 0;
+  const tabs = [{ id: "diagram", label: "Diagram" }, { id: "excel", label: "Excel view" }];
+  const limitations = mappingLimitations(value);
+  const rows = mappingRows(value, sources, limitations.byMapping);
+  const decisionCount = rows.filter((row) => row.needsDecision).length;
+  const questions = [...new Set(value.unresolved_questions ?? [])];
+  const filtered = filterMappingRows(rows, search, decisionsOnly && decisionCount > 0)
+    .filter((row) => !source || row.source_id === source);
+  const unmapped = value.unmapped_fields ?? [];
+  const sourceNames = new Map(sources.map((source) => [source.source_id, source.name]));
+  const sourceOptions = [...new Map(rows.map((row) => [row.source_id, row.sourceName]))]
+    .sort(([, a], [, b]) => a.localeCompare(b));
+  const mobileLabel = "block text-xs font-medium text-ink-3 sm:hidden";
+  const showInDiagram = (row) => {
+    setFocus(mappingFieldKey(row));
+    setTab("diagram");
+    document.getElementById(`${tabsId}-tab-diagram`)?.focus();
+  };
   return <>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
     <div className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Field mapping views"
@@ -364,36 +392,84 @@ export const MappingReview = memo(function MappingReview({ value, sources = [] }
         {item.label}
       </button>)}
     </div>
-    <div className="flex min-w-0 flex-wrap items-center gap-3 pb-2"><p className="hint">{mappings.length} mappings · {unmappedCount} unmapped fields</p><LifecycleActions /></div>
+    <div className="flex min-w-0 flex-wrap items-center gap-3 pb-2"><p className="hint">{rows.length} {rows.length === 1 ? "mapping" : "mappings"}</p><LifecycleActions /></div>
     </div>
     {tabs.filter((item) => item.id !== tab).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
-    <div id={`${tabsId}-panel-${tab}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${tab}`} tabIndex={-1} className="min-w-0">
-    {tab === "details" ? <MappingDetails value={value} /> : tab === "excel" ? (
-      <SettingsPanel title="Field mappings">
-        <BoundedTable noun="mappings"><SettingsTable head={["Source field", "Transformation", "Target field", "Status"]}>
-          {mappings.map((row) => <tr key={row.mapping_id} className="border-b border-line last:border-0 hover:bg-blue-25">
-            <th scope="row" className="px-5 py-3 text-[13px] text-left font-normal"><p className="font-semibold text-ink">{row.source_field}</p><p className="mt-1 text-[12px] text-ink-3">{sourceById.get(row.source_id)?.name ?? row.source_id}</p></th>
-            <td className="px-5 py-3 text-[13px] leading-5 text-ink-2">{row.transformation}</td>
-            <td className="px-5 py-3 text-[13px]"><p className="font-semibold text-ink">{row.target_field}</p><p className="mt-1 text-[12px] text-ink-3">{targetById.get(row.target_entity_id)?.name ?? row.target_entity_id}</p></td>
-            <td className="px-5 py-3 text-[13px]"><span className="tag">{titleizeKey(row.status)}</span></td>
-          </tr>)}
-        </SettingsTable></BoundedTable>
-      </SettingsPanel>
-    ) : (
-      <Diagram label="Field mapping diagram"
-        items={[
-          ...Array.from(sourceFields, ([id, row], index) => ({
-            id, label: row.source_field, detail: sourceById.get(row.source_id)?.name ?? row.source_id,
-            position: { x: 0, y: index * 90 },
-          })),
-          ...Array.from(targetFields, ([id, row], index) => ({
-            id, label: row.target_field, detail: targetById.get(row.target_entity_id)?.name ?? row.target_entity_id,
-            position: { x: 670, y: index * 90 },
-          })),
-        ]}
-        links={mappings.map((row) => ({
-          source: sourceKey(row), target: targetKey(row), label: row.mapping_id,
-        }))} />
+    <div id={`${tabsId}-panel-${tab}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${tab}`} tabIndex={-1} className="min-w-0 pt-4">
+    {tab === "diagram" ? <MappingFocusDiagram rows={rows} focus={focus} setFocus={setFocus} /> : (
+      <div className="space-y-4">
+        <SettingsPanel title="All field connections" description="Compare the source, destination, and rule in each row. Open Rules and evidence for more detail.">
+          {rows.length > 0 && <div className="flex flex-wrap items-end gap-x-4 gap-y-3 border-b border-line px-4 py-3 sm:px-5">
+            <label className="w-full text-xs font-medium text-ink-2 sm:w-60">Find a field
+              <input type="search" className="field mt-1 block w-full" placeholder="Search field, source, or rule" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </label>
+            {sourceOptions.length > 1 && <label className="w-full text-xs font-medium text-ink-2 sm:w-52">Source
+              <select className="field mt-1 block w-full" value={source} onChange={(event) => setSource(event.target.value)} aria-label="Filter by source">
+                <option value="">All sources</option>
+                {sourceOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>}
+            {decisionCount > 0 && <label className="flex min-h-10 cursor-pointer items-center gap-2 text-[13px] font-medium text-ink-2">
+              <input type="checkbox" className="h-4 w-4 accent-primary" checked={decisionsOnly} onChange={(event) => setDecisionsOnly(event.target.checked)} />
+              Only items to review ({decisionCount})
+            </label>}
+          </div>}
+          {filtered.length ? <BoundedTable resetKey={`${source}:${decisionsOnly}:${search}`} noun="mappings" showSinglePage={false} fitToViewport={false}>
+            <table role="table" aria-label="Field mappings" className="block w-full border-collapse text-left text-[13px] sm:table">
+              <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
+                <tr role="row" className="border-b border-line bg-n-25">
+                  {["Comes from", "Destination", "What happens", "Status"].map((label) => <th role="columnheader" key={label} scope="col" className="px-4 py-2.5 font-medium text-ink-3">{label}</th>)}
+                </tr>
+              </thead>
+              <tbody role="rowgroup" className="block sm:table-row-group">
+                {filtered.map((row, index) => {
+                  const previous = filtered[index - 1];
+                  const startsGroup = previous?.source_id !== row.source_id || previous?.needsDecision !== row.needsDecision;
+                  return <tr role="row" key={row.mapping_id} className={`grid gap-2 border-b border-line px-4 py-3 [overflow-wrap:anywhere] sm:table-row sm:p-0 ${index > 0 && startsGroup ? "border-t-2 border-t-line-strong" : ""}`}>
+                    <th role="rowheader" scope="row" className="min-w-0 text-left font-normal sm:w-[24%] sm:px-4 sm:py-3 sm:align-top">
+                      <p aria-hidden="true" className={mobileLabel}>Comes from</p>
+                      <p className="font-semibold text-ink" title={row.source_field}>{row.sourceLabel}</p>
+                      <p className="text-xs text-ink-3">{row.sourceName}</p>
+                    </th>
+                    <td role="cell" className="min-w-0 sm:w-[23%] sm:px-4 sm:py-3 sm:align-top">
+                      <p aria-hidden="true" className={mobileLabel}>Destination</p>
+                      <p className="font-semibold text-ink" title={row.target_field}>{row.targetLabel}</p>
+                      <p className="text-xs text-ink-3">{row.targetName}</p>
+                    </td>
+                    <td role="cell" className="min-w-0 leading-5 text-ink-2 sm:w-[36%] sm:px-4 sm:py-3 sm:align-top">
+                      <span aria-hidden="true" className={mobileLabel}>What happens</span>{row.rule}
+                      <MappingLimitations notes={row.limitations} />
+                      <MappingRowDetails row={row} />
+                    </td>
+                    <td role="cell" className="sm:px-4 sm:py-3 sm:align-top">
+                      <MappingStatus row={row} />
+                      <button type="button" className="link mt-1.5 block min-h-6 whitespace-nowrap text-left text-xs pointer-coarse:min-h-9"
+                        aria-label={`View ${row.sourceName} · ${row.sourceLabel} in diagram`}
+                        onClick={() => showInDiagram(row)}>View in diagram</button>
+                    </td>
+                  </tr>;
+                })}
+              </tbody>
+            </table>
+          </BoundedTable> : <p className="hint px-5 py-4" role="status">{rows.length ? "No mappings match your search or filter." : "No field mappings are recorded for this version."}</p>}
+          {unmapped.length > 0 && <details className="border-t border-line px-5 py-3 text-[13px] text-ink-2">
+            <summary className="w-fit cursor-pointer font-medium text-primary-ink">Fields not mapped ({unmapped.length})</summary>
+            <ul className="mt-2 list-disc space-y-2 pl-5 [overflow-wrap:anywhere]">
+              {unmapped.map((field, index) => <li key={index}>
+                <span className="font-medium text-ink">{sourceNames.get(field.source_id) ?? field.source_id} · {field.source_field}</span>
+                <p>{field.reason}</p>
+              </li>)}
+            </ul>
+          </details>}
+          {(questions.length > 0 || limitations.unlinked.length > 0) && <details className="border-t border-line px-5 py-3 text-[13px] text-ink-2">
+            <summary className="w-fit cursor-pointer font-medium text-primary-ink">{limitations.unlinked.length ? "Open questions and limitations" : "Open questions"} ({questions.length + limitations.unlinked.length})</summary>
+            {questions.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+              {questions.map((question) => <li key={question}>{question}</li>)}
+            </ul>}
+            {limitations.unlinked.length > 0 && <MappingLimitationList notes={limitations.unlinked} />}
+          </details>}
+        </SettingsPanel>
+      </div>
     )}
     </div>
   </>;

@@ -84,6 +84,20 @@ class DataDesignRenderer:
     def reference_ids(output: BaseModel, sources: tuple[AISource, ...]) -> None:
         """Reject invented immutable IDs and filename/ID mismatches in citations."""
         by_id = {str(source.artifact_id): source.display_name for source in sources}
+        if isinstance(output, DataFlowDesign):
+            allowed = {
+                source.artifact_id
+                for source in sources
+                if source.category != "data_flow_design"
+            }
+            for step in output.steps:
+                for cite in step.evidence:
+                    if cite.artifact_id not in allowed:
+                        DataDesignRenderer._invalid(
+                            f"{step.step_id} cites unavailable evidence "
+                            f"{cite.artifact_id}. Use a supplied supporting artifact, "
+                            "not a previous flow draft."
+                        )
         if isinstance(output, DataSourceCatalog):
             authority_issues = []
             for item in output.sources:
@@ -393,7 +407,7 @@ class DataDesignRenderer:
         requirement_ids: set[str],
         data_ids: set[str],
     ) -> RenderedDataDesign:
-        """Render a connected flow and reject dangling or unreachable steps."""
+        """Render a flow after checking its shape, traceability, and reachable exits."""
         value = DataFlowDesign.model_validate(output)
         step_ids = {item.step_id for item in value.steps}
         DataDesignRenderer._unique([item.step_id for item in value.steps], "flow step")
@@ -402,6 +416,9 @@ class DataDesignRenderer:
         elif value.start_step_id is not None:
             DataDesignRenderer._invalid("An empty flow must have start_step_id=null.")
         lineage_ids = data_ids | step_ids
+        outgoing: dict[str, list[str]] = {}
+        incoming: dict[str, list[str]] = {step_id: [] for step_id in step_ids}
+        outcomes = []
         for item in value.steps:
             for direction, references in (
                 ("input", item.input_ids),
@@ -415,9 +432,54 @@ class DataDesignRenderer:
                         + ". Use approved source, mapping or entity IDs, "
                         "or an existing flow step ID."
                     )
-            DataDesignRenderer._subset(
-                {edge.to_step_id for edge in item.transitions}, step_ids, "next step"
-            )
+            targets = [edge.to_step_id for edge in item.transitions]
+            DataDesignRenderer._subset(set(targets), step_ids, "next step")
+            outgoing[item.step_id] = targets
+            for target in targets:
+                incoming[target].append(item.step_id)
+            count = len(targets)
+            if (
+                (item.kind == "outcome" and count)
+                or (item.kind == "action" and count != 1)
+                or (item.kind in {"router", "decision"} and count < 2)
+            ):
+                DataDesignRenderer._invalid(
+                    f"{item.step_id} is a {item.kind} with {count} transitions. "
+                    "Use zero for an outcome, one for an action, and at least "
+                    "two for a router or decision."
+                )
+            if item.kind == "outcome":
+                outcomes.append(item.step_id)
+            if item.kind == "router" and (item.input_ids or item.output_ids):
+                DataDesignRenderer._invalid(
+                    f"{item.step_id} is a router and cannot consume or produce data."
+                )
+            conditions = [
+                " ".join(edge.condition.casefold().split()).rstrip(".!?")
+                for edge in item.transitions
+            ]
+            if len(set(conditions)) != count:
+                DataDesignRenderer._invalid(
+                    f"{item.step_id} has duplicate branch conditions. "
+                    "Give each distinct route a distinct condition."
+                )
+            if count > 1 and set(conditions) & {"always", "continue", "next", "then"}:
+                DataDesignRenderer._invalid(
+                    f"{item.step_id} mixes an unconditional transition with "
+                    "other branches. State when each route applies."
+                )
+            answers = [
+                match[1]
+                for condition in conditions
+                if (match := re.match(r"^(yes|no)(?:$|\s*[:—–,-])", condition))
+            ]
+            if answers and (
+                item.kind != "decision" or count != 2 or set(answers) != {"yes", "no"}
+            ):
+                DataDesignRenderer._invalid(
+                    f"{item.step_id} uses Yes or No without exactly one of each. "
+                    "Use Yes and No together for a binary decision, or name the cases."
+                )
             DataDesignRenderer._subset(
                 set(item.requirement_ids), requirement_ids, "requirement"
             )
@@ -427,9 +489,17 @@ class DataDesignRenderer:
             "non-data requirement",
         )
         DataDesignRenderer._subset(non_data_ids, requirement_ids, "requirement")
-        if DataDesignRenderer._reachable(value) != step_ids:
+        starts = [value.start_step_id] if value.start_step_id is not None else []
+        if DataDesignRenderer._reachable(starts, outgoing) != step_ids:
             DataDesignRenderer._invalid(
                 "Every data flow step must be reachable from the start."
+            )
+        trapped = step_ids - DataDesignRenderer._reachable(outcomes, incoming)
+        if trapped:
+            DataDesignRenderer._invalid(
+                "No outcome is reachable from these steps: "
+                + ", ".join(sorted(trapped))
+                + ". Model an evidenced end state for the path or retry."
             )
         covered = {req for item in value.steps for req in item.requirement_ids}
         if covered & non_data_ids:
@@ -453,7 +523,15 @@ class DataDesignRenderer:
         if value.steps:
             lines.extend(["```", ""])
         for item in value.steps:
-            lines.extend([f"## {item.step_id}: {item.name}", "", item.description, ""])
+            lines.extend([f"## {item.step_id}: {item.name}", ""])
+            if item.actor:
+                lines.extend([f"**Actor:** {item.actor}", ""])
+            lines.extend([item.description, ""])
+            DataDesignRenderer._list(
+                lines,
+                "Evidence",
+                [f"{cite.artifact_id} · {cite.locator}" for cite in item.evidence],
+            )
             DataDesignRenderer._list(lines, "Inputs", item.input_ids)
             DataDesignRenderer._list(lines, "Outputs", item.output_ids)
             DataDesignRenderer._list(lines, "Rules", item.rules)
@@ -673,13 +751,9 @@ class DataDesignRenderer:
         return DataDesignRenderer._finish(value, lines)
 
     @staticmethod
-    def _reachable(value: DataFlowDesign) -> set[str]:
-        """Return all flow steps reachable from the declared starting step."""
-        next_by_id = {
-            item.step_id: [edge.to_step_id for edge in item.transitions]
-            for item in value.steps
-        }
-        pending = [value.start_step_id] if value.start_step_id is not None else []
+    def _reachable(starts: list[str], next_by_id: dict[str, list[str]]) -> set[str]:
+        """Visit all reachable nodes in a forward or reversed flow graph."""
+        pending = starts.copy()
         visited: set[str] = set()
         while pending:
             current = pending.pop()

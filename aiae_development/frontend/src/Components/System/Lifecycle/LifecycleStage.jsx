@@ -30,7 +30,8 @@ import { roleLabel, titleizeKey } from "../../../features/systems/systemMappers"
 import { useGetRepositoryConnectionQuery } from "../../../features/systems/systemsApi";
 import { ContextReviewDocument, ReviewDocument, ReviewTable } from "./ReviewDocument";
 import { DatasetReview, FinalTestReview, SourceSelection, TaskReview } from "./StageReview";
-import { ArchitectureDiagram, DataFlowReview, MappingReview } from "./WorkflowDiagram";
+import { ArchitectureDiagram, MappingReview } from "./WorkflowDiagram";
+import DataFlowReview from "./DataFlowReview";
 import { backendStages, describeRun, isActiveRun, isApproved } from "./stages";
 
 const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) => ({ default: module.SavedEntityDiagram })));
@@ -386,7 +387,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     } else if (typeof data === "string") {
       output = <section className="card px-6 py-5"><ReviewDocument value={data} /></section>;
     } else if (isMapping) {
-      output = <MappingReview value={data} sources={retained.sources} />;
+      output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources} />;
     } else if (view.kind === "data_flow_design") {
       output = <DataFlowReview key={artifactId} value={data} />;
     } else if (view.kind === "entity_relationship_design") {
