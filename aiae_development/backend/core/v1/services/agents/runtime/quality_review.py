@@ -5,6 +5,7 @@ requires actionable, cited findings and prevents an unresolved review from passi
 """
 
 import json
+import logging
 import re
 from dataclasses import replace
 from time import perf_counter
@@ -37,6 +38,8 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseBaselineOutput,
 )
 from utils.v1.errors import ProviderUnavailableError
+
+logger = logging.getLogger(__name__)
 
 
 class InvalidReviewResponseError(ProviderUnavailableError):
@@ -96,7 +99,34 @@ def _candidate_locations(value: object) -> dict[str, object]:
     return locations
 
 
+def _quote_location(
+    location: str,
+    quote: str,
+    locations: dict[str, object],
+    context_statements: dict[str, str] | None,
+) -> str | None:
+    """Bind Context quotes to actual statements even if the label is informal."""
+    needle = " ".join(quote.split())
+    if not needle:
+        return None
+    claimed = locations.get(location)
+    quoted_at_claim = any(
+        needle in " ".join(text.split()) for text in _text_values(claimed)
+    )
+    if context_statements is None:
+        return location if quoted_at_claim else None
+    if claimed is not None and not quoted_at_claim:
+        return None
+    if location in context_statements:
+        return location if needle in context_statements[location] else None
+    matches = [
+        path for path, statement in context_statements.items() if needle in statement
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 _NEED_ID = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]+\b")
+_COVERAGE_ID = re.compile(r"^\s*(?:\*\*|`)?([\w-]+)(?=[\s:`*]|$)")
 
 
 def source_need_inventory(sources: tuple[AISource, ...]) -> dict[str, str]:
@@ -168,8 +198,12 @@ async def review_artifact(
     )
     prompt = review_instruction or artifact_review_prompt(type(output).__name__)
     if require_candidate_quotes:
-        prompt += "\n\n" + render_prompt(
-            "shared/quality_review_messages", "candidate_locations"
+        prompt += "\n\n" + (
+            render_prompt(
+                "shared/quality_review_messages", "context_candidate_locations"
+            )
+            if isinstance(output, ContextPackageOutput)
+            else render_prompt("shared/quality_review_messages", "candidate_locations")
         )
     if focus:
         prompt += render_prompt("shared/quality_review_messages", "prompt", focus=focus)
@@ -234,7 +268,7 @@ async def review_artifact(
         prompt_version=request.prompt_version
         if review_instruction is not None
         else (
-            "artifact-quality-review-v15"
+            "artifact-quality-review-v16"
             + ("-focused" if focus else "")
             + ("-independent" if not include_generation_contract else "")
         ),
@@ -276,6 +310,15 @@ async def review_artifact(
         )
     locations = (
         _candidate_locations(output.model_dump()) if require_candidate_quotes else {}
+    )
+    context_statements = (
+        {
+            f"/sections/{i}/statements/{j}/text": " ".join(statement.text.split())
+            for i, section in enumerate(output.sections)
+            for j, statement in enumerate(section.statements)
+        }
+        if isinstance(output, ContextPackageOutput)
+        else None
     )
     review_results = []
     for attempt in range(3):
@@ -337,29 +380,41 @@ async def review_artifact(
                     invalid.append(
                         f"{key}: cite executable evidence from its own case in {path}"
                     )
-        invalid.extend(
-            check.evidence
-            for index, check in enumerate(review.coverage)
-            if require_candidate_quotes
-            and index not in bound_checks
-            and check.status == "covered"
-            and (
-                not check.candidate_quote
-                or not any(
-                    " ".join(check.candidate_quote.split()) in " ".join(text.split())
-                    for text in _text_values(locations.get(check.candidate_location))
-                )
+        for index, check in enumerate(review.coverage):
+            if (
+                not require_candidate_quotes
+                or index in bound_checks
+                or check.status != "covered"
+            ):
+                continue
+            location = _quote_location(
+                check.candidate_location,
+                check.candidate_quote or "",
+                locations,
+                context_statements,
             )
-        )
+            if location is None:
+                invalid.append(
+                    f"{check.evidence}: cite an exact quote from its candidate location"
+                )
+            else:
+                check.candidate_location = location
         reviewed_ids = {
             match[0]
             for check in review.coverage
-            if (match := re.match(r"[\w-]+", check.evidence.lstrip()))
+            if (match := _COVERAGE_ID.match(check.evidence))
         }
         missing_review_ids = sorted(required_ids - reviewed_ids)
         if not invalid and not missing_review_ids:
             break
         if attempt == 2:
+            logger.warning(
+                "Artifact review rejected: candidate_type=%s invalid_citations=%d "
+                "missing_required_ids=%d",
+                type(output).__name__,
+                len(invalid),
+                len(missing_review_ids),
+            )
             raise InvalidReviewResponseError()
         review_request = replace(
             review_request,

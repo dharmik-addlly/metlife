@@ -62,3 +62,12 @@ set candidate_location to an exact JSON pointer into the candidate, or a unique
 case, scenario or requirement ID. Quote text from that location. For missing
 items, name the expected location and leave candidate_quote null.
 <!-- /prompt -->
+
+<!-- Purpose: Requests one independently verifiable Context statement per covered item. -->
+<!-- prompt: context_candidate_locations -->
+For each covered item, copy a distinctive, contiguous quote from one statement's
+text. In candidate_location give its section heading or JSON pointer, for example
+/sections/0/statements/1/text. If the same text appears more than once, use the
+pointer to the specific statement. Split coverage when separate statements are
+needed. For missing items give the expected location and leave the quote null.
+<!-- /prompt -->

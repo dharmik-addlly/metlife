@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import json
 import unittest
 from datetime import UTC, datetime
 from unittest.mock import patch
@@ -130,15 +131,20 @@ class PackageProvider:
         if request.response_schema is ArtifactQualityReview:
             from tests.agent_stream_results import _agent_result
 
+            statement = next(
+                item["text"]
+                for section in json.loads(request.sources[-1].content)["sections"]
+                for item in section["statements"]
+            )
             return _agent_result(
                 ArtifactQualityReview(
                     decision_checks=[],
                     coverage=[
                         dict(
                             evidence="Fixture evidence",
-                            candidate_location="fixture",
+                            candidate_location="Context package > first review item",
                             status="covered",
-                            candidate_quote=request.sources[-1].content,
+                            candidate_quote=statement,
                             explanation="Fixture covers its evidence",
                         )
                     ],
