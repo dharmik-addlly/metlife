@@ -11,9 +11,9 @@ import { titleizeKey } from "../../../features/systems/systemMappers";
 import { getErrorMessage } from "../../../features/auth/authUtils";
 import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
 
-function Table({ label, columns, rows, noun = "rows" }) {
+function Table({ label, resetKey = label, columns, rows, noun = "rows" }) {
   return (
-    <BoundedTable resetKey={label} noun={noun}>
+    <BoundedTable resetKey={resetKey} noun={noun}>
       <SettingsTable ariaLabel={label} head={columns}>
           {rows.map((row, index) => (
             <tr key={index} className="border-b border-line align-top last:border-0 hover:bg-blue-25">
@@ -91,9 +91,15 @@ export function SourceSelection({ files, loading, initialIds, selectedIds, onSel
   );
 }
 
-export function DatasetReview({ value }) {
+export function DatasetReview({ value, entities = [] }) {
   const [tableId, setTableId] = useState(value.tables[0]?.entity_id ?? "");
-  const table = value.tables.find((item) => item.entity_id === tableId) ?? value.tables[0];
+  const names = new Map(entities.map((entity) => [entity.entity_id, entity.name]));
+  const tables = value.tables.map((item, index) => ({
+    ...item,
+    name: names.get(item.entity_id)?.trim() || `Table ${index + 1}`,
+    recordLabel: `${item.rows.length} ${item.rows.length === 1 ? "record" : "records"}`,
+  }));
+  const table = tables.find((item) => item.entity_id === tableId) ?? tables[0];
   if (!table) return (
     <SettingsPanel title={value.title} description="No stored tables required" actions={<LifecycleActions />}>
       <p className="px-5 py-4 text-sm text-ink-2">The approved data design does not require stored records. Tests may still provide inputs when they run.</p>
@@ -106,12 +112,16 @@ export function DatasetReview({ value }) {
       className="[&>div:first-child>div:last-child]:max-w-full"
       footer={table.record_count_rationale}
       actions={<div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Dropdown field ariaLabel="Dataset entity" selected={table.entity_id}
-            label={`${table.entity_id} · ${table.rows.length} ${table.rows.length === 1 ? "record" : "records"}`}
-            items={value.tables.map((item) => ({ id: item.entity_id, label: `${item.entity_id} · ${item.rows.length} ${item.rows.length === 1 ? "record" : "records"}`,
-              onSelect: () => setTableId(item.entity_id) }))} />
+          <div className="min-w-0 max-w-full">
+            <Dropdown field align="end" width={360} ariaLabel={`Dataset table: ${table.name}, ${table.recordLabel}`}
+              className="h-auto min-h-9 py-1.5 [&>span]:[overflow-wrap:anywhere] [&>span]:whitespace-normal"
+              panelClassName="min-w-0! [&_.truncate]:[overflow-wrap:anywhere] [&_.truncate]:whitespace-normal"
+              selected={table.entity_id} label={`${table.name} · ${table.recordLabel}`}
+              items={tables.map((item) => ({ id: item.entity_id, label: `${item.name} · ${item.recordLabel}`,
+                onSelect: () => setTableId(item.entity_id) }))} />
+          </div>
         <LifecycleActions /></div>}>
-      <Table label={table.entity_id} columns={table.columns} rows={table.rows} noun="records" />
+      <Table label={table.name} resetKey={table.entity_id} columns={table.columns} rows={table.rows} noun="records" />
     </SettingsPanel>
   );
 }

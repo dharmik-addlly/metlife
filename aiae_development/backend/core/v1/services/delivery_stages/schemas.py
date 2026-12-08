@@ -5,14 +5,16 @@ and real table rows. Project evidence determines all domain and technology
 choices.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from core.v1.services.agents.runtime.schemas import StructuredOutput
 
 ArchitectureStatus = Literal["approved", "proposed", "unresolved"]
 MAX_DATASET_ROWS_PER_TABLE = 500
+# Fixture payloads may deliberately include padding or whitespace-only input.
+FixtureText = Annotated[str, StringConstraints(strip_whitespace=False)]
 
 
 class ArchitectureEvidence(StructuredOutput):
@@ -87,7 +89,7 @@ class SyntheticTable(StructuredOutput):
 
     entity_id: str
     columns: list[str] = Field(min_length=1)
-    rows: list[list[str | int | float | bool | None]] = Field(
+    rows: list[list[FixtureText | int | float | bool | None]] = Field(
         max_length=MAX_DATASET_ROWS_PER_TABLE
     )
     record_count_rationale: str
@@ -105,7 +107,7 @@ class CaseFixture(StructuredOutput):
 
     test_id: str = Field(pattern=r"^TC-\d{3,}$")
     rows: list[FixtureRow]
-    execution_input: str | None = None
+    execution_input: FixtureText | None = None
     disposition: Literal["fixture", "blocked", "no_data"] = "fixture"
     reason: str | None = None
 

@@ -178,6 +178,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const build = state.artifacts.build_candidate;
   const sourceArtifactId = view.kind === "data_mapping_feasibility"
     ? state.artifacts.data_source_catalog?.artifact_id : undefined;
+  const datasetDesignId = view.kind === "synthetic_dataset" ? artifact?.entity_design_artifact_id : undefined;
   const isPrototype = view.kind === "html_prototype";
   const saved = document?.artifactId === artifactId ? document : null;
   const retained = saved ?? (!historical && document?.kind === view.kind && document?.systemId === system.id && !document.error ? document : null);
@@ -239,6 +240,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     const sourceRequest = sourceArtifactId
       ? axiosClient.get(`${base}/artifacts/${sourceArtifactId}/content`, options).catch(() => null)
       : Promise.resolve(null);
+    const designRequest = datasetDesignId
+      ? axiosClient.get(`${base}/artifacts/${datasetDesignId}/content`, options).catch(() => null)
+      : Promise.resolve(null);
     const previewRequest = isPrototype
       ? axiosClient.get(`${base}/prototypes/${artifactId}/preview`, options)
       : Promise.resolve(null);
@@ -246,9 +250,11 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       axiosClient.get(`${base}/artifacts/${artifactId}/content`, options),
       sourceRequest,
       previewRequest,
+      designRequest,
     ])
-      .then(([{ data }, sources, preview]) => {
-        setDocument({ artifactId, kind: view.kind, systemId: system.id, data, sources: sources?.data.sources, preview: preview?.data });
+      .then(([{ data }, sources, preview, design]) => {
+        setDocument({ artifactId, kind: view.kind, systemId: system.id, data, sources: sources?.data.sources,
+          preview: preview?.data, entities: design?.data.entities });
       })
       .catch((requestError) => {
         if (!controller.signal.aborted) {
@@ -256,7 +262,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         }
       });
     return () => controller.abort();
-  }, [artifactId, base, isDataSources, isHandover, isPrototype, sourceArtifactId, system.id, view.kind]);
+  }, [artifactId, base, datasetDesignId, isDataSources, isHandover, isPrototype, sourceArtifactId, system.id, view.kind]);
 
   const command = async (payload) => {
     setError("");
@@ -432,7 +438,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     } else if (view.kind === "architecture_design") {
       output = <ArchitectureDiagram key={artifactId} value={data} />;
     } else if (view.kind === "synthetic_dataset") {
-      output = <DatasetReview value={data} />;
+      output = <DatasetReview value={data} entities={retained.entities} />;
     } else if (isPlan) {
       output = <TaskReview tasks={data.plan.tasks} summary={data.plan.summary}
         linkedTaskId={linkedTaskId}

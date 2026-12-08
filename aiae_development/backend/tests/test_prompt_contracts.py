@@ -12,7 +12,11 @@ from core.v1.services.agents.runtime.schemas import TestCaseRetirement
 from core.v1.services.build.handover import dataset_workbook
 from core.v1.services.build.prompt_context import _selected_case_text
 from core.v1.services.build.verification_integrity import case_requirement_links
-from core.v1.services.delivery_stages.schemas import CaseFixture, FixtureRow
+from core.v1.services.delivery_stages.schemas import (
+    CaseFixture,
+    FixtureRow,
+    SyntheticDataset,
+)
 from core.v1.services.delivery_stages.validation import (
     validate_dataset,
     validate_fixture_coverage,
@@ -45,6 +49,40 @@ class PromptContractTests(unittest.TestCase):
         self.assertFalse(validate_dataset(empty, er_model())["ok"])
         workbook = load_workbook(io.BytesIO(dataset_workbook(empty.model_dump_json())))
         self.assertIn("No stored tables", workbook.active["A1"].value)
+
+    def test_synthetic_fixture_values_keep_deliberate_whitespace(self):
+        value = SyntheticDataset.model_validate(
+            dict(
+                title="Boundary fixtures",
+                tables=[
+                    dict(
+                        entity_id=" ENT-001 ",
+                        columns=[" name "],
+                        rows=[[" Ren "], ["  "]],
+                        record_count_rationale="Two name boundary values",
+                    )
+                ],
+                scenario_coverage=[
+                    dict(test_id="TC-001", rows=[dict(entity_id="ENT-001", row=1)]),
+                    dict(test_id="TC-002", rows=[], execution_input="  "),
+                    dict(test_id="TC-003", rows=[], execution_input=""),
+                ],
+                limitations=[],
+            )
+        )
+        saved = SyntheticDataset.model_validate_json(value.model_dump_json())
+        self.assertEqual(saved.tables[0].rows, [[" Ren "], ["  "]])
+        self.assertEqual(saved.tables[0].columns, ["name"])
+        self.assertEqual(saved.tables[0].entity_id, "ENT-001")
+        self.assertEqual(saved.scenario_coverage[1].execution_input, "  ")
+        self.assertEqual(saved.scenario_coverage[2].execution_input, "")
+        validate_fixture_coverage(saved, {"TC-001", "TC-002", "TC-003"})
+        saved.scenario_coverage[2].execution_input = None
+        with self.assertRaises(ProviderUnavailableError):
+            validate_fixture_coverage(saved, {"TC-001", "TC-002", "TC-003"})
+        workbook = load_workbook(io.BytesIO(dataset_workbook(value.model_dump_json())))
+        self.assertEqual(workbook.active["A2"].value, " Ren ")
+        self.assertEqual(workbook.active["A3"].value, "  ")
 
     def test_new_fixture_coverage_cannot_cite_an_invented_case_or_row(self):
         output = dataset()

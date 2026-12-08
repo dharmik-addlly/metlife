@@ -153,12 +153,12 @@ def validate_fixture_coverage(output: SyntheticDataset, tests: set[str]) -> None
         if item.test_id in seen or item.test_id not in tests:
             invalid(f"Use one fixture entry per supplied case, not {item.test_id}.")
         seen.add(item.test_id)
-        execution_input = (item.execution_input or "").strip()
+        has_execution_input = item.execution_input is not None
         if item.disposition != "fixture":
-            if item.rows or execution_input or not (item.reason or "").strip():
+            if item.rows or has_execution_input or not (item.reason or "").strip():
                 invalid(f"{item.test_id} needs only a reason for {item.disposition}.")
             continue
-        if not item.rows and not execution_input:
+        if not item.rows and not has_execution_input:
             invalid(f"{item.test_id} needs a stored row or a concrete execution input.")
         rows = {(row.entity_id, row.row) for row in item.rows}
         if len(rows) != len(item.rows):
