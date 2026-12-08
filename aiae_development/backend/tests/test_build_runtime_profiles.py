@@ -266,7 +266,7 @@ class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ConflictError, "JDK"):
             await select_runtime(
                 provider,
-                initial_request(evidence),
+                initial_request(build_evidence(requirements={"REQ-001": "Use Java."})),
                 BuildConfig(
                     _env_file=None, AIAE_BUILD_PROFILES=[native_profile("node")]
                 ),

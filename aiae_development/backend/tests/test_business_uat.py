@@ -1,6 +1,7 @@
 """Keep business UAT separate while retaining the complete technical evidence."""
 
 import csv
+import json
 import unittest
 from io import StringIO
 from pathlib import Path
@@ -13,10 +14,14 @@ from core.v1.services.build.business_uat import (
     UATCaseScope,
     UATScope,
     business_uat_scope,
+    read_business_uat_scope,
 )
 from core.v1.services.build.handover import case_csv, uat_csv
+from core.v1.services.requirements.test_case_editing import TestCaseEdit, _render_change
+from model.database.v1 import WorkItem
 from tests.agent_stream_results import _agent_result
 from tests.test_build import verification
+from utils.v1.errors import BadRequestError
 
 BASELINE = """## TC-001 · Submit an order
 
@@ -56,6 +61,74 @@ def scope():
 
 
 class BusinessUATTests(unittest.IsolatedAsyncioTestCase):
+    def test_manual_edit_invalidates_only_changed_business_projection(self):
+        view = json.dumps(
+            {
+                "scenario": "Submit an order",
+                "steps": ["Submit"],
+                "expected_result": "Confirmed",
+            }
+        )
+        case = (
+            "## TC-001 · Submit an order\n\n"
+            "- **Audience:** business\n- **Business workflow:** Order entry\n"
+            f"- **Business UAT:** {view}\n"
+            "- **Preconditions:**\n- None recorded\n- **Steps:**\n1. Submit\n"
+            "- **Expected result:** Confirmed\n\n"
+        )
+        rows = [
+            WorkItem(
+                item_key=key,
+                item_type="test_scenario",
+                title="Submit an order",
+                description="Submit an order",
+                acceptance_criteria="Confirmed",
+            )
+            for key in ("TC-001", "TC-002")
+        ]
+        baseline = case + case.replace("TC-001", "TC-002", 1)
+        same = TestCaseEdit(
+            title="Submit an order",
+            preconditions=[],
+            steps=["Submit"],
+            expected_result="Confirmed",
+        )
+        with self.assertRaises(BadRequestError):
+            _render_change(baseline, rows, "TC-001", same)
+        changed = _render_change(
+            baseline,
+            rows,
+            "TC-001",
+            same.model_copy(update={"expected_result": "Confirmation number shown"}),
+        ).markdown
+        first, second = changed.split("## TC-002", 1)
+        self.assertNotIn("**Business UAT:**", first)
+        self.assertIn(view, second)
+
+    def test_approved_projection_is_read_without_a_provider(self):
+        view = json.dumps(
+            {
+                "scenario": "Submit an order",
+                "steps": ["Submit the form"],
+                "expected_result": "A confirmation appears",
+            }
+        )
+        baseline = BASELINE.replace(
+            "## TC-001 · Submit an order\n",
+            (
+                "## TC-001 · Submit an order\n- **Audience:** business\n"
+                f"- **Business workflow:** Order entry\n- **Business UAT:** {view}\n"
+            ),
+        ).replace(
+            "## TC-002 · Inspect database constraints\n",
+            ("## TC-002 · Inspect database constraints\n- **Audience:** technical\n"),
+        )
+        with TemporaryDirectory() as directory:
+            self.assertIsNone(read_business_uat_scope(BASELINE, Path(directory)))
+            prepared = read_business_uat_scope(baseline, Path(directory))
+        self.assertEqual(prepared.cases[0].business_steps, ["Submit the form"])
+        self.assertEqual(prepared.cases[1].audience, "technical")
+
     async def test_legacy_selection_is_model_driven_validated_and_cached(self):
         invalid = UATScope(cases=[scope().cases[0], scope().cases[0]])
         provider = SimpleNamespace(

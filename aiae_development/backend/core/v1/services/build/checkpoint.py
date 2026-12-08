@@ -149,6 +149,7 @@ class BuildCheckpoint(BaseModel):
     reviews: list[BuildReview] = Field(default_factory=list)
     diagnoses: list[BuildDiagnosis] = Field(default_factory=list)
     verification: VerificationSuite | None = None
+    verification_policy_sha256: str | None = None
     verification_revisions: list[VerificationRevision] = Field(default_factory=list)
     feedback: str = ""
     transient_retries: int = 0
@@ -215,6 +216,7 @@ def recover_checkpoint(
     if source_fallback:
         # Keep current selected QA; an older draft must not restore superseded tests.
         state.verification = None
+        state.verification_policy_sha256 = None
         state.verification_revisions = []
     state.phase = "coding"
     state.feedback += render_prompt(

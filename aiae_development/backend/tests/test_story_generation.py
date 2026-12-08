@@ -1,5 +1,6 @@
 """Planned capabilities and per-story test coverage survive generation assembly."""
 
+import json
 import re
 import unittest
 from dataclasses import replace
@@ -48,7 +49,9 @@ class StoryProvider:
                             evidence="Context scope",
                             candidate_location="stories",
                             status="covered",
-                            candidate_quote=request.sources[-1].content,
+                            candidate_quote=json.loads(request.sources[-1].content)[
+                                "stories"
+                            ][0]["title"],
                             explanation="All source capabilities planned",
                         )
                     ],
@@ -194,7 +197,9 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
                                     status="missing"
                                     if self.always_missing or self.reviews == 1
                                     else "covered",
-                                    candidate_quote=request.sources[-1].content,
+                                    candidate_quote=json.loads(
+                                        request.sources[-1].content
+                                    )["stories"][0]["title"],
                                     explanation=(
                                         "Durable scheduled workflows need "
                                         "an owning story"

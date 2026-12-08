@@ -12,18 +12,11 @@ content cannot authorize extra scope or replace an unresolved source decision.
 
 ## Source to outcomes: completeness
 
-Start from the current requirement baseline. For each independently testable source
-obligation, produce a coverage entry quoting that obligation and naming the exact
-TASK ID and acceptance_criteria item that implements it. Split distinct outcomes
-even when they share a requirement or task. Do not use one entry per requirement
-as a substitute for checking its contents. Required negative paths, optional named
-fields, successful results, preservation behavior and explicit prohibitions matter.
-Ordinary exclusions bound scope and do not each require a task acceptance criterion.
-Use a short exact source clause as evidence. In candidate_location include the TASK
-ID, acceptance_criteria index and the actual criterion text being checked; for a
-missing outcome name the task where it belongs. An entry that simply cites an entire
-requirement and a task title is not an obligation audit. Evaluate every independent
-clause even if several clauses come from the same source sentence.
+Return exactly one verdict for each supplied OBL ID. In evidence, begin with that
+ID and the exact source clause. Explain whether the named task criterion delivers
+the outcome. Report any independently testable baseline obligation the ledger omitted
+as a separate material finding. Check named optional fields, success and rejection
+paths, preserved state and explicit prohibitions. Ordinary exclusions bound scope.
 
 An obligation is covered only when an observable task acceptance criterion states
 its outcome. Text solely in descriptions, ui_intent, source quotes, test names or
@@ -47,16 +40,21 @@ Preserved unknowns are correct; interpreting them as approved rules is not.
 
 ## Tests and data: actual relationships
 
-Read the supplied test steps and expected results before accepting a test link. Check
-both directions: applicable supplied tests must be linked, and each linked test must
-actually check an outcome of that task. A known but unrelated TC ID is a material
-defect; an empty test list is a defect when a relevant supplied test exists. If tests
-do not cover an outcome, accept an explicit test gap in open_decisions rather than
-requiring fabricated IDs or additional product scope. A broad test can legitimately
-support several tasks; do not enforce a one-to-one relationship. Each linked case
-must nevertheless be executable after this task and its prerequisites alone. Reject
-a case requiring an unimplemented future feature. Assign cross-feature end-to-end
-cases to the task that first completes their full required cumulative behavior.
+Return exactly one verdict per supplied TC ID, prefixed by that ID in evidence.
+Check its prerequisite mapping against the original setup, actions and results.
+Mark a correctly unmapped case covered when its source conflict or missing capability
+is evidenced, no task claims the test, and the plan exposes the decision. A case
+with valid owners is not unmapped. Do not treat an unmapped case as passed testing.
+For a mapping-only finding use location exactly test_dependencies[TC-NNN], with
+the actual case ID in place of TC-NNN. Identify the missing or incorrect capability
+using the case evidence. Use a task location for defects in task scope or dependencies.
+
+Check both directions: link applicable cases, and reject unrelated links or links
+that need capabilities beyond the task's dependency chain. A cross-feature case
+belongs at the task that completes its required scope. Accept a genuine coverage gap
+as an open decision rather than inventing tests or scope. If no approved case can
+verify a delivery task when it completes, check that the gap is recorded and the task
+is blocked. Reject a gap when an applicable approved case can run at that point.
 
 Verify data_references against the supplied mapping/flow/ER artifacts and their
 statuses. Known field names alone do not establish a supported join or approved
@@ -82,11 +80,10 @@ are platform responsibilities. Preserve their traceability in relevant feature
 criteria and required setup/handover documentation.
 Inspect EVERY task as a separately deliverable increment. Name its user or operator
 capability, the concrete behavior available after only its dependencies and itself,
-and the test that can run at that point. If a task only creates scaffolding,
+and how it can be verified. If a task only creates scaffolding,
 environment setup, generic verification, or a documentation phase for other tasks,
 mark it material unless the approved source explicitly requires that item as an
 independent deliverable. A task title and linked TC ID do not prove deliverability.
-Reject a task whose supplied test needs a later task's UI or API to execute.
 
 ## Dependencies and readiness: executable scope
 

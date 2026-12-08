@@ -1,5 +1,6 @@
 """Verify source-first planning, semantic repair and reuse of fully reviewed drafts."""
 
+import json
 import unittest
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -25,25 +26,25 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
-    @patch(
-        "core.v1.services.planning.drafting.audit_test_dependencies",
-        new_callable=AsyncMock,
-    )
-    async def test_source_ledger_survives_task_repair_and_is_cached_with_evidence(
-        self, audit
-    ):
-        audit.return_value = TestPrerequisites(
-            cases=[
-                TestPrerequisite(
-                    test_id="TC-001",
-                    test_quote="Check permission before contact.",
-                    required_task_ids=["TASK-002"],
-                    reason="Fixture permission guard",
+    @staticmethod
+    def verdict(*ids):
+        return ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence=f"{key} Confirmed consent",
+                    candidate_location=key,
+                    status="covered",
+                    explanation="Required permission outcomes represented",
                 )
-            ]
+                for key in ids
+            ],
+            decision_checks=[],
+            findings=[],
         )
+
+    def evidence(self, test_text="TC-001: Check permission before contact."):
         identifier, test_identifier = uuid4(), uuid4()
-        evidence = ApprovedEvidence(
+        return ApprovedEvidence(
             system_version_id=uuid4(),
             artifact_id=identifier,
             object_id=identifier,
@@ -69,7 +70,7 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
                         "tests.md",
                         "test_case_baseline",
                         "text/markdown",
-                        "TC-001: Check permission before contact.",
+                        test_text,
                     ),
                 ),
             ),
@@ -77,22 +78,30 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
                 AIMessage(role="user", text="Preserve the original scope."),
             ),
         )
+
+    @patch(
+        "core.v1.services.planning.drafting.audit_test_dependencies",
+        new_callable=AsyncMock,
+    )
+    async def test_source_ledger_survives_task_repair_and_is_cached_with_evidence(
+        self, audit
+    ):
+        audit.return_value = TestPrerequisites(
+            cases=[
+                TestPrerequisite(
+                    test_id="TC-001",
+                    test_quote="Check permission before contact.",
+                    required_task_ids=["TASK-002"],
+                    reason="Fixture permission guard",
+                )
+            ]
+        )
+        evidence = self.evidence()
         plan = task_plan()
         ledger = PlanningObligations(
             criteria=[source for task in plan.tasks for source in task.source_criteria]
         )
-        clear = ArtifactQualityReview(
-            coverage=[
-                dict(
-                    evidence="Confirmed consent",
-                    candidate_location="REQ-001",
-                    status="covered",
-                    explanation="Required permission outcomes represented",
-                )
-            ],
-            decision_checks=[],
-            findings=[],
-        )
+        clear = self.verdict("OBL-001", "OBL-002", "TC-001")
         defect = clear.model_copy(deep=True)
         defect.coverage[0].status = "missing"
         defect.coverage[0].explanation = "Clarify the affected permission outcome."
@@ -100,7 +109,7 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         provider = AsyncMock()
         provider.generate.side_effect = [
             _agent_result(ledger, "o"),
-            _agent_result(clear, "r"),
+            _agent_result(self.verdict("REQ-001"), "r"),
             _agent_result(plan, "p"),
             _agent_result(defect, "q"),
             _agent_result(repaired, "s"),
@@ -137,3 +146,194 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProviderUnavailableError):
             await draft_implementation_plan(cached_provider, evidence, storage=storage)
         cached_provider.generate.assert_not_called()
+
+    async def test_five_calls_keep_a_real_test_gap_visible_to_final_review(self):
+        evidence = self.evidence()
+        plan = task_plan()
+        plan.tasks[0].readiness = "ready"
+        ledger = PlanningObligations(
+            criteria=[source for task in plan.tasks for source in task.source_criteria]
+        )
+        prerequisites = TestPrerequisites(
+            cases=[
+                TestPrerequisite(
+                    test_id="TC-001",
+                    test_quote="Check permission before contact.",
+                    required_task_ids=["TASK-001", "TASK-002"],
+                    reason="Both the UI and server guard are exercised.",
+                )
+            ]
+        )
+        clear = self.verdict("OBL-001", "OBL-002", "TC-001")
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(output, "fixture")
+            for output in (ledger, self.verdict("REQ-001"), plan, prerequisites, clear)
+        ]
+        storage = MemoryArtifactStorage()
+        result = await draft_implementation_plan(provider, evidence, storage=storage)
+        requests = [call.args[0] for call in provider.generate.call_args_list]
+        self.assertEqual(
+            [r.response_schema for r in requests],
+            [
+                PlanningObligations,
+                ArtifactQualityReview,
+                TaskPlan,
+                TestPrerequisites,
+                ArtifactQualityReview,
+            ],
+        )
+        self.assertEqual(requests[0].sources, (evidence.source,))
+        self.assertNotIn(
+            "test_case_baseline", [s.category for s in requests[1].sources]
+        )
+        self.assertIn("test_case_baseline", [s.category for s in requests[-1].sources])
+        self.assertIn("Preserve the original scope.", requests[0].messages[-1].text)
+        audit = next(
+            s
+            for s in requests[-1].sources
+            if s.category == "planning_test_prerequisites"
+        )
+        self.assertIn("Both the UI and server guard", audit.content)
+        reviewed = TaskPlan.model_validate_json(requests[-1].sources[-1].content)
+        dependent, blocked = reviewed.tasks
+        self.assertEqual(dependent.test_ids, ["TC-001"])
+        self.assertEqual(dependent.readiness, "proposed")
+        self.assertEqual(blocked.test_ids, [])
+        self.assertEqual(blocked.readiness, "blocked")
+        self.assertIn("No approved acceptance test", blocked.open_decisions[0])
+        self.assertEqual(blocked.blockers, blocked.open_decisions)
+        self.assertEqual(result.output.plan, reviewed)
+
+        cached_provider = AsyncMock()
+        cached = await draft_implementation_plan(
+            cached_provider, evidence, storage=storage
+        )
+        cached_provider.generate.assert_not_called()
+        self.assertEqual(cached.output, result.output)
+
+        # Replacing intermediate evidence cannot silently reuse final review approval.
+        audit_key = next(
+            key for key, raw in storage.values.items() if "cases" in json.loads(raw)
+        )
+        del storage.values[audit_key]
+        prerequisites.cases[0].reason = "Recreated audit still needs both tasks."
+        recovered_provider = AsyncMock()
+        recovered_provider.generate.side_effect = [
+            _agent_result(prerequisites, "audit"),
+            _agent_result(clear, "review"),
+        ]
+        recovered = await draft_implementation_plan(
+            recovered_provider, evidence, storage=storage
+        )
+        self.assertEqual(
+            [
+                call.args[0].response_schema
+                for call in recovered_provider.generate.call_args_list
+            ],
+            [TestPrerequisites, ArtifactQualityReview],
+        )
+        self.assertEqual(recovered.output.test_dependencies, prerequisites.cases)
+
+    async def test_review_omissions_retry_only_the_reviewer_and_wrong_mapping_reaudits(
+        self,
+    ):
+        evidence = self.evidence("TC-001: Send a marketing notice after contact.")
+        plan = task_plan()
+        ledger = PlanningObligations(
+            criteria=[source for task in plan.tasks for source in task.source_criteria]
+        )
+        mapped = TestPrerequisites(
+            cases=[
+                dict(
+                    test_id="TC-001",
+                    test_quote="Send a marketing notice after contact.",
+                    required_task_ids=["TASK-002"],
+                    reason="Incorrectly attributes the acceptance check to the guard.",
+                )
+            ]
+        )
+        unmapped = mapped.model_copy(deep=True)
+        unmapped.cases[0].status = "unmapped"
+        unmapped.cases[0].required_task_ids = []
+        unmapped.cases[
+            0
+        ].reason = "No approved requirement authorizes marketing notices."
+        clear = self.verdict("OBL-001", "OBL-002", "TC-001")
+        defect = clear.model_copy(deep=True)
+        defect.coverage[-1].status = "conflict"
+        defect.coverage[-1].explanation = "TC-001 requires a capability outside scope."
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(output, "fixture")
+            for output in (
+                ledger,
+                self.verdict("REQ-001"),
+                plan,
+                mapped,
+                self.verdict("OBL-001"),
+                self.verdict("OBL-001", "OBL-001", "OBL-002", "TC-001"),
+                defect,
+                unmapped,
+                clear,
+            )
+        ]
+        storage = MemoryArtifactStorage()
+        result = await draft_implementation_plan(provider, evidence, storage=storage)
+        requests = [call.args[0] for call in provider.generate.call_args_list]
+        self.assertEqual(
+            [r.response_schema for r in requests],
+            [
+                PlanningObligations,
+                ArtifactQualityReview,
+                TaskPlan,
+                TestPrerequisites,
+                ArtifactQualityReview,
+                ArtifactQualityReview,
+                ArtifactQualityReview,
+                TestPrerequisites,
+                ArtifactQualityReview,
+            ],
+        )
+        self.assertIn("OBL-002", requests[5].messages[-1].text)
+        self.assertIn("outside scope", requests[7].messages[-1].text)
+        self.assertEqual(result.output.test_dependencies, unmapped.cases)
+        self.assertTrue(all(not task.test_ids for task in result.output.plan.tasks))
+        self.assertIn("TC-001", result.output.plan.open_decisions[0])
+        cached = AsyncMock()
+        self.assertEqual(
+            (await draft_implementation_plan(cached, evidence, storage=storage)).output,
+            result.output,
+        )
+        cached.generate.assert_not_called()
+
+        # If mapping generation is interrupted, resume from the rejected evidence.
+        expected = result.output.model_copy(deep=True)
+        interrupted = AsyncMock()
+        interrupted.generate.side_effect = [
+            *(
+                _agent_result(output, "fixture")
+                for output in (
+                    ledger,
+                    self.verdict("REQ-001"),
+                    task_plan(),
+                    mapped,
+                    defect,
+                )
+            ),
+            ProviderUnavailableError("provider_unavailable"),
+        ]
+        storage = MemoryArtifactStorage()
+        with self.assertRaises(ProviderUnavailableError):
+            await draft_implementation_plan(interrupted, evidence, storage=storage)
+        resumed = AsyncMock()
+        resumed.generate.side_effect = [
+            _agent_result(unmapped, "audit"),
+            _agent_result(clear, "review"),
+        ]
+        restored = await draft_implementation_plan(resumed, evidence, storage=storage)
+        self.assertEqual(restored.output, expected)
+        self.assertEqual(
+            [call.args[0].response_schema for call in resumed.generate.call_args_list],
+            [TestPrerequisites, ArtifactQualityReview],
+        )

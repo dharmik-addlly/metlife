@@ -6,7 +6,7 @@
 
 <!-- Purpose: Checks every recorded decision disposition against the supplied decision and cited evidence. -->
 <!-- prompt: review_scope -->
-For ReadinessAssessment, review each disposition against its supplied decision and cited evidence. Coverage means every decision in readiness_catalog was properly assessed. Requirements and designs constrain the dispositions. They are not separate deliverables of a readiness assessment, so do not mark their implementation or test coverage as missing.
+For ReadinessAssessment, review each disposition against its supplied decision, owning task scope when present, and cited evidence. Prefix each coverage entry with its decision ID. Coverage means the decision itself was properly assessed, not that requirements or designs have already been implemented or tested.
 <!-- /prompt -->
 
 ## Assess every decision in readiness catalog return

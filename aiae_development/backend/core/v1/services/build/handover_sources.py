@@ -30,6 +30,22 @@ async def source_documents(
     storage: ArtifactStorage,
 ) -> list[tuple[str, bytes, bool]]:
     """Export exact approved source documents and any legacy Understanding."""
+    return [
+        (path, await ArtifactEvidenceService.read_verified(storage, obj), False)
+        for path, obj in await source_document_refs(
+            session, principal, system_id, bundle, storage
+        )
+    ]
+
+
+async def source_document_refs(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    bundle: BuildBundle,
+    storage: ArtifactStorage,
+) -> list[tuple[str, ArtifactObject]]:
+    """Validate lineage and visibility without downloading original files."""
     context = next(item for item in bundle.inputs if item.kind == "context_package")
     execution = await session.scalar(
         select(Execution).where(
@@ -83,7 +99,6 @@ async def source_documents(
             )
         )
     }
-    files = []
     selected_files = []
     for used in selected.sources_used:
         identity = used.artifact_id
@@ -102,15 +117,6 @@ async def source_documents(
         if name in {"", ".", ".."}:
             name = "source"
         selected_files.append(("sources/" + str(identity) + "-" + name, obj))
-    await session.commit()
-    for path, obj in selected_files:
-        files.append(
-            (
-                path,
-                await ArtifactEvidenceService.read_verified(storage, obj),
-                False,
-            )
-        )
     if understanding is not None:
         obj = await session.scalar(
             select(ArtifactObject)
@@ -123,16 +129,9 @@ async def source_documents(
         )
         if obj is None:
             raise ConflictError("Reviewed Understanding is unavailable.")
-        await session.commit()
-        files.append(
-            (
-                "documents/understanding.md",
-                await ArtifactEvidenceService.read_verified(storage, obj),
-                False,
-            )
-        )
+        selected_files.append(("documents/understanding.md", obj))
     await ContextApprovalService.require_fresh_evidence(
         session, system_id, conversation, artifact, at_generation=True
     )
     await session.commit()
-    return files
+    return selected_files

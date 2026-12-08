@@ -93,12 +93,29 @@ class SyntheticTable(StructuredOutput):
     record_count_rationale: str
 
 
+class FixtureRow(StructuredOutput):
+    """Point to a one-based row in this immutable dataset revision."""
+
+    entity_id: str
+    row: int = Field(ge=1)
+
+
+class CaseFixture(StructuredOutput):
+    """Distinguish stored records from inputs supplied during execution."""
+
+    test_id: str = Field(pattern=r"^TC-\d{3,}$")
+    rows: list[FixtureRow]
+    execution_input: str | None = None
+    disposition: Literal["fixture", "blocked", "no_data"] = "fixture"
+    reason: str | None = None
+
+
 class SyntheticDataset(StructuredOutput):
     """Synthetic or uploaded data retains exact schema identities and row values."""
 
     title: str
     origin: Literal["generated", "uploaded"] = "generated"
     source_sha256: str | None = None
-    tables: list[SyntheticTable] = Field(min_length=1)
-    scenario_coverage: list[str]
+    tables: list[SyntheticTable]
+    scenario_coverage: list[CaseFixture | str]
     limitations: list[str]

@@ -6,8 +6,9 @@ Requirements govern behavior, approved data design governs fields and relationsh
 and architecture governs system boundaries. Test cases clarify observable outcomes.
 If evidence conflicts or a decision is pending, preserve the uncertainty and block
 only the dependent effect. Prior plans supply revision context. Apply feedback marked
-with a screen ID to that screen and directly affected transitions. Preserve other
-screens, journeys and stable IDs.
+with a screen ID to that screen and directly affected transitions. Preserve the
+screen inventory, unrelated screen definitions and unaffected journeys exactly.
+Adding or removing screens requires prototype-wide feedback.
 
 ## Journeys and screens
 

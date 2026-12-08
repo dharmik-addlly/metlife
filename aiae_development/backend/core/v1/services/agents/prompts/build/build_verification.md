@@ -20,62 +20,26 @@ paths, request/response shapes, status semantics, settings, entrypoints and fixt
 boundaries. For tests generated without a frozen contract, document any minimal
 public interface choices in contract and preserve approved names and behavior.
 
-For data initialization/write/read cases, file existence alone cannot prove the
-expected tables or exact record values. Observe the approved schema through a public
-application interface or an explicitly defined owned-store inspection contract.
-Use ORM reflection when appropriate instead of importing unknown private models.
-For approved physical schema criteria, apply the application's migrations in an
-isolated test database when migrations and the database engine are supported by
-the runtime. Compare the resulting schema with the approved physical contract.
-Where the approved ORM is in scope, check agreement with its metadata. Report
-the exact missing or mismatched tables, columns, types, nullability, keys,
-constraints and required indexes. Limit assertions to applicable criteria and
-use the runtime's test database. Treat a logical ER design as design evidence
-when an exact physical schema has yet to be approved.
-Use actual public entrypoints and external configuration. Keep exact full paths
-and avoid duplicate prefixes. Distinguish an explicit test fixture value from a
-deployed application default.
-For an open policy value, set the contract's fixture in the isolated test environment
-before exercising the real behavior. Keep the full approved assertions.
-Test the approved business rules, UI, identity and
-storage scope without guessing implementation-private variables or modules.
+Use actual public entrypoints and external configuration. For open policy values,
+use the isolated fixture defined by the contract, never a deployed default. Where
+physical schema is approved, apply supported migrations in the runtime's test store
+and compare required objects, attributes and constraints with the physical contract.
+Use public observation or approved reflection, not guessed private models or file
+existence. A logical ER model alone does not fix physical names or types.
 
-For isolated HTTP profiles use AIAE_ACCEPTANCE_URL for application behavior and
-AIAE_VERIFICATION_DIR for frozen tests. Candidate source, modules, processes and
-storage are outside the verifier's direct access. Use only test controls explicitly
-provided by the selected runtime, and assert the actual application outcome through
-its public entrypoint. Use AIAE_PROJECT_DIR
-only when the selected runtime explicitly exposes in-process verification. Preserve
-the configured report filenames and ensure each mapped test_name is exactly the native
-report's executable testcase name. Use only tools actually provisioned by the runtime.
-Resolve third-party imports against the declared runtime dependencies before writing
-tests. A familiar package or a possible transitive dependency is not implicitly
-available; use a provisioned equivalent or the standard library.
+Use public entrypoints and runtime-approved test controls. Use AIAE_PROJECT_DIR only
+for explicit in-process verification. Preserve native report paths and import only
+provisioned dependencies.
 
-Use the actual token format and lifecycle in the approved contract. A test key
-provided by the runtime does not establish that an operation uses JWTs. For
-expiry of stored sessions or single-use links, let the application issue the
-credential and wait for its configured test lifetime. Use a fresh credential
-as a positive control. For an isolated HTTP runtime, the worker starts the
-application before the tests, so use the settings already provisioned there.
-When available, read AIAE_ACCEPTANCE_RESET_TOKEN_TTL_SECONDS,
-AIAE_ACCEPTANCE_VERIFICATION_TOKEN_TTL_SECONDS or AIAE_ACCEPTANCE_SESSION_TTL_SECONDS
-for the whole lifetime of the credential under test. Do not send a TTL override
-to a public operation. Require the expiry fixture for an expiry test and fail
-explicitly when it is missing. An active credential alone cannot prove expiry.
-Assert the required outcome after the lifetime has elapsed.
+Use only the approved credential format. For expiry, obtain a real credential,
+verify it works while active, then exercise its provisioned lifetime or documented
+auth-time fixture. Never override lifetimes through a public operation. Fail explicitly
+if the required fixture is unavailable.
 
-Read the acceptance argv before choosing file paths: a file selected by
-${VERIFICATION}/some-file must be emitted at exactly that relative path in files.
-Do not put it in an additional tests/ directory unless the command selects that
-directory. Use short stable executable names, not entire testcase descriptions.
-Keep explicitly specified example inputs and expected outputs as separate assertions;
-test extra boundaries in additional invocations rather than replacing the example.
-Compute every expected value carefully and verify all expected-result subconditions
-before returning the suite.
-Original TC/REQ identifiers belong in cases metadata. They do not prescribe the
-executable test title unless the approved public test contract explicitly says so.
-Use the exact same short executable name in source, cases and the native report.
+Follow the exact paths selected by the acceptance command. Use one stable named
+test declaration per case with the same executable name in source and reports.
+Keep TC/REQ IDs in metadata. Keep specified examples and all expected results;
+additional boundaries never replace them.
 
 ## Traceability and assertion fidelity
 
@@ -106,27 +70,8 @@ accepting alternative statuses or outputs when the requirement is explicit.
 ## Project-specific behavior
 
 Apply only categories relevant to the approved project:
-- UI: real provisioned browser, associated labels, keyboard/focus, specified viewports,
-  required empty/loading/error states and navigation. Stable accessible locators and
-  real response/event barriers; no blocking sleeps as synchronization.
-  A browser journey must enter through the UI and assert all requested visible outcomes;
-  API checks may supplement it but cannot replace its navigation or display assertions.
-  For approved responsive layout criteria, check the rendered application at the
-  required widths. Assert that essential content and the primary control remain
-  visible and operable, and check for page-wide overflow where relevant. Use browser
-  geometry or computed state; source-only matches and screenshots alone cannot
-  establish usability or accessibility.
-  For keyboard cases, exercise both Tab and Shift+Tab, assert the focused control and
-  its visible focus treatment, and repeat the required navigation after sign-in.
-  Assert the loading indicator while the request is genuinely pending; never guard
-  required assertions with `if locator.is_visible()` or `if os.path.exists(...)`.
-  For pending/duplicate-submit controls, hold a real request open at the network boundary,
-  assert the pending UI, attempt repeated submission and observe the request count,
-  then release/fail that request and verify recovery. Use the browser's provisioned
-  routing/event APIs; do not mock the submit handler or the application's state.
-  A synchronous Playwright route callback must return promptly: do not call
-  `Event.wait()` inside it. Use a nonblocking route barrier or async Playwright API
-  so the test can observe the pending state before releasing the response.
+- UI: exercise approved journeys in a real browser and assert the required navigation,
+  visible states, accessibility and viewport behavior. API checks cannot replace UI assertions.
 - CLI/library: actual invocation, arguments, inputs, outputs, errors and exit/exception
   behavior. Do not replace the implementation with a test double.
 - State/pipelines: actual persisted outputs, atomicity and rollback where required.
@@ -140,14 +85,9 @@ Apply only categories relevant to the approved project:
   persists revocable sessions, test a validly signed token whose session record is
   missing as well as one whose record is revoked; malformed signatures alone do not
   exercise session-store authorization.
-- Independent clocks: when approved requirements isolate business time from session
-  authentication, advancing the business clock MUST NOT expire a real login token.
-  Never use a business-clock endpoint as an authentication-expiry fixture. First
-  prove a genuine active session succeeds; then expire it using a short positive
-  configured TTL and real elapsed time, or a separately documented auth-time seam.
-  A fabricated expired token with unverified identity/session claims can fail for
-  unrelated reasons and does not prove expiry. Keep unrelated claims and persisted
-  session prerequisites valid when isolating an expired-claim fault.
+- Independent clocks: prove advancing business time leaves a real active session
+  valid when required. Keep unrelated claims and stored session prerequisites valid
+  when isolating an authentication-expiry case.
 - Infrastructure/integrations: the provisioned validation tools and actual boundary
   behavior. Missing external services remain explicit blockers; stubs are not proof
   of real integration behavior.

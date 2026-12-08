@@ -32,3 +32,16 @@ For this partition, every original TC means only the selected IDs in the latest 
 This response is ONE PART of a larger suite. Cover ONLY these original TC IDs: {sorted_selected}. Do not include other cases; the host combines every partition. Write complete real tests for this part, never placeholders. Use at most two self-contained test files; do not import support from another part. The runner recursively discovers partition folders. Shared immutable public contract:
 {shared_contract}
 <!-- /prompt -->
+## Isolated HTTP verification
+
+<!-- Purpose: Supplies the HTTP verifier boundary only for provisioned isolated HTTP profiles. -->
+<!-- prompt: isolated_http_verification -->
+Call the running application through AIAE_ACCEPTANCE_URL. Read frozen tests from AIAE_VERIFICATION_DIR. Do not import candidate source, read its private store, or launch another app. For expiry cases use the worker's provisioned AIAE_ACCEPTANCE_RESET_TOKEN_TTL_SECONDS, AIAE_ACCEPTANCE_VERIFICATION_TOKEN_TTL_SECONDS or AIAE_ACCEPTANCE_SESSION_TTL_SECONDS as applicable. Always exercise the actual outcome through the public interface.
+<!-- /prompt -->
+
+## Browser verification
+
+<!-- Purpose: Supplies browser-specific assertion guidance when approved screens are in scope. -->
+<!-- prompt: approved_browser_verification -->
+Use stable accessible locators, real event or response barriers, and the approved viewports. Assert keyboard directions, visible focus, required empty/loading/error states, primary controls, and overflow when in scope. Use geometry or computed state for layout. For pending requests, hold the real request with a nonblocking browser routing barrier, assert the pending state and request count, then release or fail it and verify recovery. Never make a required assertion conditional on visibility or file existence.
+<!-- /prompt -->

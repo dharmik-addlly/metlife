@@ -94,7 +94,11 @@ export function SourceSelection({ files, loading, initialIds, selectedIds, onSel
 export function DatasetReview({ value }) {
   const [tableId, setTableId] = useState(value.tables[0]?.entity_id ?? "");
   const table = value.tables.find((item) => item.entity_id === tableId) ?? value.tables[0];
-  if (!table) return null;
+  if (!table) return (
+    <SettingsPanel title={value.title} description="No stored tables required" actions={<LifecycleActions />}>
+      <p className="px-5 py-4 text-sm text-ink-2">The approved data design does not require stored records. Tests may still provide inputs when they run.</p>
+    </SettingsPanel>
+  );
   const recordCount = value.tables.reduce((total, item) => total + item.rows.length, 0);
   return (
     <SettingsPanel title={value.title}

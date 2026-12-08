@@ -23,3 +23,9 @@ The previous candidate failed application validation. Return a complete replacem
 Verify these prior findings against the current candidate. Retain unresolved clauses; do not assume a previous failure still exists after a repair:
 {exc_detail}
 <!-- /prompt -->
+
+<!-- Purpose: Provides the allocation boundary for a revised test baseline. -->
+<!-- prompt: case_revision_floor -->
+Allocate new case IDs above the stored high-water mark {largest_id} and every case
+in the prior baseline. Use the supplied prior baseline to account for removed cases.
+<!-- /prompt -->

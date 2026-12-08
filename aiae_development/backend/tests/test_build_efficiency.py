@@ -142,49 +142,36 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(revisions, [])
         review.assert_not_awaited()
 
-    async def test_failed_cases_run_first_and_only_full_pass_is_used_for_review(self):
+    async def test_repair_runs_one_regression_and_preserves_active_scope(self):
         suite = verification()
         suite.cases.append(
             suite.cases[0].model_copy(
                 update={"test_id": "TC-002", "test_name": "test_other"}
             )
         )
-        profile = build_test_profile()
-        profile.acceptance_filter_args = ["-k", "${TEST_NAMES}"]
         previous = check(passed=False, names=(suite.cases[0].test_name,))
         state = BuildCheckpoint(
             workspace_key=uuid4().hex, project=profiled_project(), checks=[previous]
         )
-        focused_fail = check(passed=False, names=(suite.cases[0].test_name,))
-        focused_pass = check()
         full_pass = check().model_copy(
             update={"executed_test_ids": ["TC-001", "TC-002"]}
         )
-        runner = SimpleNamespace(
-            check=AsyncMock(side_effect=[focused_fail, focused_pass, full_pass])
-        )
+        runner = SimpleNamespace(check=AsyncMock(return_value=full_pass))
         with TemporaryDirectory() as directory:
             args = (
                 state,
                 runner,
                 suite,
                 Path(directory),
-                None,
-                profile,
+                {"TC-001", "TC-002"},
                 lambda *_: None,
             )
             await _run_build_checks(*args)
-            self.assertIs(state.checks[-1], focused_fail)
-            await _run_build_checks(*args)
+        runner.check.assert_awaited_once()
         self.assertEqual(
-            [call.kwargs for call in runner.check.await_args_list],
-            [
-                {"case_ids": {"TC-001"}, "capture_visuals": False},
-                {"case_ids": {"TC-001"}, "capture_visuals": False},
-                {},
-            ],
+            runner.check.call_args.kwargs, {"case_ids": {"TC-001", "TC-002"}}
         )
-        self.assertEqual(state.checks, [previous, focused_fail, full_pass])
+        self.assertEqual(state.checks, [previous, full_pass])
 
     async def test_rejected_inherited_suite_is_replaced_for_same_baseline_cases(self):
         request = initial_request(build_evidence())
@@ -491,6 +478,10 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             )
         validate.assert_not_awaited()
         sent = provider.generate.call_args.args[0]
+        self.assertIs(sent.response_schema, DiagnosedRepair)
+        self.assertIn("DiagnosedRepair", sent.system_instruction)
+        self.assertNotIn("Return only BuildDiagnosis", sent.system_instruction)
+        self.assertNotIn("return only ProjectRepair", sent.system_instruction)
         self.assertNotIn(verification().files[0].content, sent.messages[-1].text)
 
     async def test_confirmed_playwright_selector_defect_routes_to_qa_repair(self):

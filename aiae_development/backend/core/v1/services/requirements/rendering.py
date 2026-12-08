@@ -140,19 +140,36 @@ class RequirementsRenderer:
             raise ProviderUnavailableError("provider_invalid_response")
         RequirementsRenderer._require_unique(item.case_id for item in output.cases)
         lines = ["# Acceptance Test Case Baseline", ""]
+        if output.retirements:
+            lines.extend(["## Case revisions", ""])
+            for entry in output.retirements:
+                change = (
+                    f"replaced by {entry.replacement_case_id}"
+                    if entry.replacement_case_id
+                    else "retired"
+                )
+                lines.append(
+                    f"- {entry.prior_case_id} {change}. "
+                    + " ".join(entry.reason.split())
+                )
+            lines.append("")
         drafts: list[WorkItemDraft] = []
         referenced_requirement_ids: set[str] = set()
         referenced_scenario_ids: set[str] = set()
         for item in output.cases:
-            if not set(item.requirement_ids).issubset(requirement_ids):
-                raise ProviderUnavailableError("provider_invalid_response")
+            if (
+                len(item.requirement_ids) != 1
+                or item.requirement_ids[0] not in requirement_ids
+            ):
+                error = ProviderUnavailableError("provider_invalid_response")
+                error.detail = (
+                    f"Give {item.case_id} exactly one approved owning requirement."
+                )
+                raise error
             if not set(item.scenario_ids).issubset(scenario_ids):
                 raise ProviderUnavailableError("provider_invalid_response")
             if any(
-                not any(
-                    scenario_id.startswith(f"{requirement_id}-SC-")
-                    for requirement_id in item.requirement_ids
-                )
+                not scenario_id.startswith(f"{item.requirement_ids[0]}-SC-")
                 for scenario_id in item.scenario_ids
             ):
                 raise ProviderUnavailableError("provider_invalid_response")
@@ -177,6 +194,11 @@ class RequirementsRenderer:
                     *(
                         [f"- **Business workflow:** {item.business_workflow}"]
                         if item.audience == "business" and item.business_workflow
+                        else []
+                    ),
+                    *(
+                        [f"- **Business UAT:** {item.business_uat.model_dump_json()}"]
+                        if item.business_uat is not None
                         else []
                     ),
                     "- **Preconditions:**",

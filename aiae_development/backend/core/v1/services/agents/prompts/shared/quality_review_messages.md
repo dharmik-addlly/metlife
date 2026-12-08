@@ -54,3 +54,11 @@ Every covered item outside the listed coverage subjects needs candidate_quote co
 <!-- prompt: correct_the_review_not_the_candidate -->
 Correct the REVIEW, not the candidate. {optional_detail}Do not invent a supporting quote or use the source requirement as candidate text. Mark missing operations as missing; a generic screen/category does not implement its operations. Invalid covered evidence items: {dumps_invalid}. Explicit source need IDs omitted from coverage.evidence: {dumps_missing_review_ids}. Prefix each applicable evidence field with the original need ID before its quoted clause; IDs in explanations or candidate quotations do not supply that evidence link.
 <!-- /prompt -->
+
+<!-- Purpose: Binds covered quotes to their exact structured candidate location. -->
+<!-- prompt: candidate_locations -->
+For a covered item, use the assigned citation format when supplied. Otherwise
+set candidate_location to an exact JSON pointer into the candidate, or a unique
+case, scenario or requirement ID. Quote text from that location. For missing
+items, name the expected location and leave candidate_quote null.
+<!-- /prompt -->

@@ -30,6 +30,14 @@ from core.v1.services.lifecycle.generation_failures import (
     fail_staging,
 )
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.requirements.baseline_contract import (
+    highest_case_number,
+    historical_ids,
+    require_business_views,
+    require_case_revision,
+    require_revision_identity,
+)
+from core.v1.services.requirements.case_baseline import case_sections
 from core.v1.services.requirements.generation_specs import (
     REQUIREMENTS_SPEC,
     TEST_CASES_SPEC,
@@ -160,6 +168,29 @@ class RequirementsGenerationService:
         try:
             requirement_ids = None
             scenario_ids = None
+            retired: set[str] = set()
+            if evidence.prior is not None:
+                retired = historical_ids(
+                    list(
+                        (
+                            await session.execute(
+                                select(
+                                    WorkItem.item_key, WorkItem.acceptance_criteria
+                                ).where(
+                                    WorkItem.system_version_id
+                                    == evidence.system_version_id,
+                                    WorkItem.item_type
+                                    == (
+                                        "requirement"
+                                        if spec.kind == "requirement_baseline"
+                                        else "test_scenario"
+                                    ),
+                                )
+                            )
+                        ).tuples()
+                    )
+                )
+                await session.commit()
             if spec.kind != "requirement_baseline":
                 requirement_ids = set(
                     await session.scalars(
@@ -178,6 +209,15 @@ class RequirementsGenerationService:
                 )
                 if not scenario_ids:
                     raise ProviderUnavailableError("provider_invalid_response")
+            prior_case_revision = (
+                evidence.prior is not None and requirement_ids is not None
+            )
+            previous_cases = (
+                str(evidence.prior.source.content) if prior_case_revision else ""
+            )
+            if prior_case_revision:
+                retired.update(case_sections(previous_cases))
+            high_water = highest_case_number(retired)
             request = AIRequest(
                 system_instruction=load_agent_prompt(spec.prompt),
                 messages=(
@@ -192,6 +232,20 @@ class RequirementsGenerationService:
                         ),
                     ),
                     *evidence.review_messages,
+                    *(
+                        (
+                            AIMessage(
+                                role="user",
+                                text=render_prompt(
+                                    "requirements/generation_service_messages",
+                                    "case_revision_floor",
+                                    largest_id=f"TC-{high_water:03d}",
+                                ),
+                            ),
+                        )
+                        if prior_case_revision
+                        else ()
+                    ),
                 ),
                 sources=(
                     evidence.source,
@@ -254,9 +308,41 @@ class RequirementsGenerationService:
                             scenario_ids or set(),
                         )
                     )
+                    if requirement_ids is not None:
+                        require_business_views(result.output)
+                    if (
+                        evidence.prior is None
+                        and requirement_ids is not None
+                        and result.output.retirements
+                    ):
+                        error = ProviderUnavailableError("provider_invalid_response")
+                        error.detail = "A first test baseline has no retirements."
+                        raise error
+                    if prior_case_revision:
+                        require_case_revision(
+                            previous_cases,
+                            rendered.markdown,
+                            retired,
+                            result.output,
+                        )
+                    if evidence.prior is not None:
+                        require_revision_identity(
+                            str(evidence.prior.source.content),
+                            rendered.markdown,
+                            retired,
+                        )
+                    case_review = review_request
+                    if prior_case_revision:
+                        prior_case_source = replace(
+                            evidence.prior.source, category="revision_reference"
+                        )
+                        case_review = replace(
+                            review_request,
+                            sources=(*review_request.sources, prior_case_source),
+                        )
                     review_result = await review_artifact(
                         provider,
-                        review_request,
+                        case_review,
                         result.output,
                         require_candidate_quotes=True,
                         required_coverage_ids=scenario_ids,
@@ -281,12 +367,14 @@ class RequirementsGenerationService:
                     ):
                         raise
                     scoped_feedback = getattr(exc, "item_reviews", {})
-                    if (
-                        result is not None
-                        and hasattr(result.output, "cases")
-                        and any(
-                            len(case.requirement_ids) != 1
-                            for case in result.output.cases
+                    if requirement_ids is not None and (
+                        evidence.prior is not None
+                        or (
+                            result is not None
+                            and any(
+                                len(case.requirement_ids) != 1
+                                for case in result.output.cases
+                            )
                         )
                     ):
                         scoped_feedback = {}

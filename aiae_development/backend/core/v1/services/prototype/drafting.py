@@ -29,7 +29,13 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.prototype.browser_review import verify_shared_revision
 from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.prototype.revision_scope import (
+    affected_screens,
+    validate_markup_scope,
+    validate_plan_scope,
+)
 from core.v1.services.prototype.schemas import (
     PrototypeApplication,
     PrototypeBundle,
@@ -133,6 +139,8 @@ async def draft_prototype(
         ),
     ]
     prior_application = None
+    previous_plan = None
+    affected = None
     if evidence.prior:
         try:
             prior_bundle = PrototypeBundle.model_validate_json(
@@ -165,6 +173,8 @@ async def draft_prototype(
             )
             if prior_inputs == current_inputs or qa_only_change:
                 prior_application = prior_bundle.application
+                previous_plan = prior_bundle.plan
+                affected = affected_screens(evidence.review_messages, previous_plan)
         except ValidationError:
             pass
 
@@ -202,6 +212,8 @@ async def draft_prototype(
         bind_screen_coverage(value)
         bind_criterion_tasks(value, tasks)
         validate_plan(value, requirement_ids, tasks)
+        if previous_plan is not None and affected is not None:
+            validate_plan_scope(previous_plan, value, affected)
 
     plan = await generate(
         request,
@@ -218,6 +230,17 @@ async def draft_prototype(
     application = None
     if plan.screens:
         plan_json = plan.model_dump_json()
+
+        async def check_application(value: PrototypeApplication) -> None:
+            validate_application(value, plan)
+            if prior_application is not None and affected is not None:
+                screens = [screen.screen_id for screen in plan.screens]
+                protected = set(screens) - affected
+                if validate_markup_scope(prior_application.html, value.html, protected):
+                    await verify_shared_revision(
+                        prior_application.html, value.html, screens, protected
+                    )
+
         application = await generate(
             replace(
                 request,
@@ -237,7 +260,7 @@ async def draft_prototype(
                     ),
                 ),
             ),
-            lambda value: validate_application(value, plan),
+            check_application,
             render_prompt(
                 "interactive_prototype/drafting_messages", "application_review"
             ),

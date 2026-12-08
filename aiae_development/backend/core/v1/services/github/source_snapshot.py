@@ -22,35 +22,48 @@ async def bound_source(
     client: GitHubClient, bound: GitHubConnection, *, require_current: bool = False
 ) -> list[ProjectFile]:
     """Use only the credential and repository already granted to this project."""
-    from core.v1.services.github.pat import stored_token
-
     if bound.base_sha is None:
         return []
-    if bound.auth_type == "pat":
-        token = stored_token(bound, client.settings)
-    else:
-        installed = await client.installation(bound.installation_id)
-        if installed.get("app_id") != bound.app_id:
-            raise ConflictError("GitHub installation changed; reconnect.")
-        token = await client.installation_token(
-            bound.installation_id, bound.repository_id
-        )
-    if require_current:
-        current = await client.request(
-            "GET",
-            "/repos/" + bound.repository_full_name + "/branches/development",
-            token,
-        )
-        if (
-            bound.base_branch != "development"
-            or current.get("commit", {}).get("sha") != bound.base_sha
-        ):
-            raise ConflictError(
-                "Development moved; refresh the pinned build before final tests."
-            )
+    if require_current and bound.base_branch != "development":
+        raise ConflictError("The Build must be pinned to the development branch.")
+    token = await _bound_token(client, bound)
+    # source_snapshot already checks the same branch before and after loading bytes.
     return await source_snapshot(
         client, bound.repository_full_name, token, bound.base_sha
     )
+
+
+async def _bound_token(client: GitHubClient, bound: GitHubConnection) -> str:
+    from core.v1.services.github.pat import stored_token
+
+    if bound.auth_type == "pat":
+        return stored_token(bound, client.settings)
+    installed = await client.installation(bound.installation_id)
+    if installed.get("app_id") != bound.app_id:
+        raise ConflictError("GitHub installation changed; reconnect.")
+    return await client.installation_token(bound.installation_id, bound.repository_id)
+
+
+async def require_development_head(
+    client: GitHubClient, bound: GitHubConnection, expected_sha: str
+) -> None:
+    """Recheck the verified commit without reading its immutable blobs again."""
+    if (
+        bound.status != "connected"
+        or bound.base_branch != "development"
+        or bound.base_sha != expected_sha
+        or not re.fullmatch(
+            r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", bound.repository_full_name or ""
+        )
+    ):
+        raise ConflictError("Development changed during final regression.")
+    current = await client.request(
+        "GET",
+        "/repos/" + bound.repository_full_name + "/branches/development",
+        await _bound_token(client, bound),
+    )
+    if (current.get("commit") or {}).get("sha") != expected_sha:
+        raise ConflictError("Development changed during final regression.")
 
 
 async def source_snapshot(

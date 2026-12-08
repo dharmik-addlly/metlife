@@ -4,6 +4,7 @@ The model selects capabilities, not host execution privileges. Compatible revisi
 reuse their exact runtime and frozen tests; changed runtime policy starts fresh QA.
 """
 
+import hashlib
 import json
 from dataclasses import replace
 
@@ -15,6 +16,7 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.environment_plan import apply_environment_plan
 from core.v1.services.build.native_contract import profile_hash
 from core.v1.services.build.prompt_context import (
@@ -43,7 +45,7 @@ def initial_request(evidence: ApprovedEvidence) -> AIRequest:
         sources=tuple(row.source for row in (evidence, *evidence.additional)),
         response_schema=VerificationSuite,
         model=gemini_config.GEMINI_BUILD_MODEL or gemini_config.GEMINI_MODEL,
-        prompt_version="build-v16-tools",
+        prompt_version="build-v17-tools",
         max_output_tokens=gemini_config.GEMINI_BUILD_MAX_OUTPUT_TOKENS,
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
     )
@@ -108,11 +110,43 @@ async def select_runtime(
                 profiles[selection.profile_id], selection.environment_plan
             )
 
-    selection = await generate_checked(provider, selection_request, check)
+    identity = json.dumps(
+        {
+            "version": "runtime-selection-v1",
+            "prompt": selection_request.system_instruction,
+            "messages": [m.text for m in selection_request.messages],
+            "model": selection_request.model,
+            "thinking": selection_request.thinking_level,
+            "inputs": [
+                (str(s.artifact_id), s.category, str(s.content))
+                for s in selection_request.sources
+            ],
+        },
+        sort_keys=True,
+    )
+    path = (
+        settings.AIAE_BUILD_ROOT
+        / "runtime-selection"
+        / (hashlib.sha256(identity.encode()).hexdigest() + ".json")
+    )
+    selection = None
+    try:
+        cached = BuildRuntimeSelection.model_validate_json(path.read_text())
+        check(cached)
+        if cached.profile_id is not None and not cached.blockers:
+            selection = cached
+    except FileNotFoundError, ValueError:
+        pass
+    fresh = selection is None
+    if selection is None:
+        selection = await generate_checked(provider, selection_request, check)
     if selection.profile_id is None or selection.blockers:
         raise ConflictError(
             "Build environment unavailable: " + "; ".join(selection.blockers)
         )
-    return apply_environment_plan(
+    profile = apply_environment_plan(
         profiles[selection.profile_id], selection.environment_plan
     )
+    if fresh:
+        save_snapshot(path, selection)
+    return profile

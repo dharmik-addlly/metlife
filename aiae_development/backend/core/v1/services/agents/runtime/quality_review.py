@@ -13,8 +13,12 @@ from uuid import NAMESPACE_URL, uuid5
 from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import render_prompt
-from core.v1.services.agents.prompts.loader import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
+from core.v1.services.agents.prompts.loader import artifact_review_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -62,6 +66,34 @@ def _text_values(value: object) -> list[str]:
     if isinstance(value, list):
         return [text for item in value for text in _text_values(item)]
     return []
+
+
+def _candidate_locations(value: object) -> dict[str, object]:
+    """Index exact JSON pointers and stable item IDs for covered evidence."""
+    locations = {}
+    aliases = {}
+
+    def index(item: object, path: str) -> None:
+        locations[path] = item
+        if isinstance(item, dict):
+            for key in ("case_id", "scenario_id", "requirement_id", "heading", "path"):
+                label = item.get(key)
+                if isinstance(label, str):
+                    aliases.setdefault(label, []).append(item)
+            for key, child in item.items():
+                escaped = key.replace("~", "~0").replace("/", "~1")
+                index(child, f"{path}/{escaped}")
+        elif isinstance(item, list):
+            for position, child in enumerate(item):
+                index(child, f"{path}/{position}")
+
+    index(value, "")
+    locations.update(
+        {key: values[0] for key, values in aliases.items() if len(values) == 1}
+    )
+    if isinstance(value, dict):
+        locations.update(value)
+    return locations
 
 
 _NEED_ID = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]+\b")
@@ -117,12 +149,13 @@ async def review_artifact(
     output: BaseModel,
     *,
     focus: str | None = None,
+    review_instruction: str | None = None,
     include_generation_contract: bool = True,
     require_candidate_quotes: bool = False,
     required_coverage_ids: set[str] | None = None,
     enforce_source_inventory: bool = True,
-    candidate_quote_values: list[str] | None = None,
     coverage_subjects: dict[str, tuple[str, str]] | None = None,
+    coverage_citations: dict[str, tuple[str, str]] | None = None,
     retry_invalid_response: bool = False,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
@@ -133,14 +166,23 @@ async def review_artifact(
         if require_candidate_quotes and enforce_source_inventory
         else {}
     )
-    prompt = load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW)
+    prompt = review_instruction or artifact_review_prompt(type(output).__name__)
+    if require_candidate_quotes:
+        prompt += "\n\n" + render_prompt(
+            "shared/quality_review_messages", "candidate_locations"
+        )
     if focus:
         prompt += render_prompt("shared/quality_review_messages", "prompt", focus=focus)
+    generation_contract = request.system_instruction
+    if include_generation_contract:
+        shared = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT) + "\n\n"
+        if prompt.startswith(shared):
+            generation_contract = generation_contract.removeprefix(shared)
     review_message = (
         render_prompt(
             "shared/quality_review_messages",
             "review_this_candidate_against_the_evidence_and",
-            request_system_instruction=request.system_instruction,
+            request_system_instruction=generation_contract,
         )
         if include_generation_contract
         else render_prompt(
@@ -162,17 +204,23 @@ async def review_artifact(
                 for source in request.sources
                 if not source.category.startswith("prior_")
             ),
-            AISource(
-                artifact_id=uuid5(NAMESPACE_URL, type(output).__name__),
-                display_name="candidate-contract.json",
-                category="candidate_contract",
-                media_type="application/json",
-                content=json.dumps(
-                    {
-                        "candidate_type": type(output).__name__,
-                        "schema": type(output).model_json_schema(),
-                    }
-                ),
+            *(
+                (
+                    AISource(
+                        artifact_id=uuid5(NAMESPACE_URL, type(output).__name__),
+                        display_name="candidate-contract.json",
+                        category="candidate_contract",
+                        media_type="application/json",
+                        content=json.dumps(
+                            {
+                                "candidate_type": type(output).__name__,
+                                "schema": type(output).model_json_schema(),
+                            }
+                        ),
+                    ),
+                )
+                if review_instruction is None
+                else ()
             ),
             AISource(
                 artifact_id=uuid5(NAMESPACE_URL, candidate),
@@ -183,8 +231,10 @@ async def review_artifact(
             ),
         ),
         response_schema=ArtifactQualityReview,
-        prompt_version=(
-            "artifact-quality-review-v13"
+        prompt_version=request.prompt_version
+        if review_instruction is not None
+        else (
+            "artifact-quality-review-v15"
             + ("-focused" if focus else "")
             + ("-independent" if not include_generation_contract else "")
         ),
@@ -224,6 +274,9 @@ async def review_artifact(
                 ),
             ),
         )
+    locations = (
+        _candidate_locations(output.model_dump()) if require_candidate_quotes else {}
+    )
     review_results = []
     for attempt in range(3):
         try:
@@ -239,16 +292,16 @@ async def review_artifact(
             if attempt == 2:
                 raise InvalidReviewResponseError() from exc
             continue
-        if not require_candidate_quotes and not required_ids and not coverage_subjects:
+        if not (
+            require_candidate_quotes
+            or required_ids
+            or coverage_subjects
+            or coverage_citations
+        ):
             break
-        candidate_text = (
-            candidate_quote_values
-            if candidate_quote_values is not None
-            else [candidate, *_text_values(output.model_dump())]
-        )
         bound_checks = set()
         invalid = []
-        if coverage_subjects:
+        if coverage_subjects or coverage_citations:
             by_subject = {}
             for index, check in enumerate(review.coverage):
                 key = (
@@ -256,9 +309,8 @@ async def review_artifact(
                     if check.evidence
                     else ""
                 )
-                if key in coverage_subjects:
-                    by_subject.setdefault(key, []).append(index)
-            for key, (location, claim) in coverage_subjects.items():
+                by_subject.setdefault(key, []).append(index)
+            for key, (location, claim) in (coverage_subjects or {}).items():
                 entries = by_subject.get(key, [])
                 if len(entries) != 1:
                     invalid.append(key)
@@ -268,6 +320,23 @@ async def review_artifact(
                 entry = review.coverage[index]
                 entry.candidate_location = location
                 entry.candidate_quote = claim if entry.status == "covered" else None
+            for key, (path, source) in (coverage_citations or {}).items():
+                entries = by_subject.get(key, [])
+                if len(entries) != 1:
+                    invalid.append(key)
+                    continue
+                index = entries[0]
+                bound_checks.add(index)
+                entry = review.coverage[index]
+                quote = " ".join((entry.candidate_quote or "").split())
+                if entry.status == "covered" and (
+                    entry.candidate_location != path
+                    or not quote
+                    or quote not in " ".join(source.split())
+                ):
+                    invalid.append(
+                        f"{key}: cite executable evidence from its own case in {path}"
+                    )
         invalid.extend(
             check.evidence
             for index, check in enumerate(review.coverage)
@@ -278,17 +347,14 @@ async def review_artifact(
                 not check.candidate_quote
                 or not any(
                     " ".join(check.candidate_quote.split()) in " ".join(text.split())
-                    for text in candidate_text
+                    for text in _text_values(locations.get(check.candidate_location))
                 )
             )
         )
-        evidence_text = "\n".join(check.evidence for check in review.coverage)
         reviewed_ids = {
-            identifier
-            for identifier in required_ids
-            if re.search(
-                r"(?<![\w-])" + re.escape(identifier) + r"(?![\w-])", evidence_text
-            )
+            match[0]
+            for check in review.coverage
+            if (match := re.match(r"[\w-]+", check.evidence.lstrip()))
         }
         missing_review_ids = sorted(required_ids - reviewed_ids)
         if not invalid and not missing_review_ids:

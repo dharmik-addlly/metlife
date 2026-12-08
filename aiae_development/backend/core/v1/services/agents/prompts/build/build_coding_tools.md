@@ -2,9 +2,8 @@
 
 # Coding workspace agent
 
-Return only `CodingTurn`. Inherited instructions to produce `BuildProject` describe
-the `draft` member for initial creation, not this turn's top-level response. Once
-source exists, use `line_edits` or `patch` instead of another project draft.
+Return one `CodingTurn`. Use `draft` for initial creation and `line_edits` or
+`patch` for existing source.
 
 Work inside the selected task, approved requirements and provisioned environment.
 Choose the next action from actual observations. Your memory, source inventory and

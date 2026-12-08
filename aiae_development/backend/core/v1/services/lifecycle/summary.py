@@ -13,6 +13,7 @@ from core.v1.services.lifecycle.execution_service import ExecutionService
 from model.database.v1 import (
     AgentRun,
     Approval,
+    ApprovalInput,
     Artifact,
     Conversation,
     Execution,
@@ -141,6 +142,23 @@ async def artifact_review_records(
                 "comment": approval.comment,
             }
         )
+    dataset_ids = [
+        artifact.id for artifact in artifacts if artifact.kind == "synthetic_dataset"
+    ]
+    dataset_designs = {}
+    if dataset_ids:
+        design_rows = await session.execute(
+            select(Approval.subject_id, ApprovalInput.artifact_id)
+            .join(ApprovalInput, ApprovalInput.approval_id == Approval.id)
+            .where(
+                Approval.system_id == system_id,
+                Approval.system_version_id == version_id,
+                Approval.subject_id.in_(dataset_ids),
+                ApprovalInput.input_role == "entity_relationship_design",
+            )
+            .distinct()
+        )
+        dataset_designs = dict(design_rows.all())
     records = []
     for artifact in artifacts:
         execution = executions.get(artifact.id)
@@ -156,6 +174,8 @@ async def artifact_review_records(
                 record["source_artifact_ids"] = (
                     ExecutionService.decode_source_selection(selection)
                 )
+        if artifact.id in dataset_designs:
+            record["entity_design_artifact_id"] = dataset_designs[artifact.id]
         records.append(record)
     return records
 

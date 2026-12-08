@@ -4,11 +4,10 @@
 
 ## Coverage
 
-- Cover every in-scope approved acceptance scenario. In a single-requirement draft or
-  repair, other stories supply dependency context only. List the exact `scenario_ids`
-  each case proves and the owning `requirement_ids`. A case can cover multiple
-  scenarios or requirements only when the same setup, actions and observable result
-  verify each of them independently.
+- Cover every in-scope approved acceptance scenario. Give each case one owning
+  requirement. Other stories supply dependency context only. List the exact
+  `scenario_ids` the case proves for that requirement. Share a case across its
+  scenarios only when the same setup, actions and assertions prove each one.
 - Use the fewest cases that preserve distinct preconditions, actions, and outcomes.
   There is no mandatory category quota. Choose the category for what the case proves.
   Mark checks mandatory when a failure would violate a critical
@@ -48,7 +47,17 @@
 
 ## Output
 
-Use `TC-001` onward for a fresh draft. When revising an existing baseline or case
-group, retain the ID of the same check and give new checks distinct IDs.
+Use `TC-001` onward for a fresh draft and leave retirements empty. In a baseline
+revision, retain IDs, requirement/scenario links and expected results for the same
+proof. Clarifying a title or step can retain its ID. When the proof changes or is
+removed, record its prior_case_id and the reason in retirements. Name the fresh
+replacement_case_id if there is a successor. Never reuse an old ID for new coverage.
 Return only the supplied schema for planned cases. Execution results and approval
 decisions do not belong in this output.
+- For each business case, include a `business_uat` title (`scenario`), numbered
+  actions as a `steps` list and an observable `expected_result` for an ordinary
+  business tester. Preserve the same case's user-visible behavior and describe any
+  technical precondition as a prepared environment state. Do not ask the tester to
+  call APIs, inspect source, mock responses or simulate a server fault. Keep the
+  complete automated steps and expectations separately. Technical cases have no
+  business UAT view. A draft UAT view never claims business sign-off or execution.

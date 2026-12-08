@@ -118,6 +118,14 @@ class RequirementsRenderingTests(unittest.TestCase):
                 output, {"REQ-001"}, {"REQ-001-SC-01", "REQ-001-SC-02"}
             )
 
+    def test_generated_case_cannot_claim_two_approved_owners(self):
+        output = self._baseline(last_requirement_id="REQ-002")
+        output.cases[0].requirement_ids.append("REQ-002")
+        with self.assertRaises(ProviderUnavailableError):
+            RequirementsRenderer.test_cases(
+                output, {"REQ-001", "REQ-002"}, self._scenario_ids("REQ-001", "REQ-002")
+            )
+
     def test_test_case_baseline_rejects_unknown_scenario_reference(self) -> None:
         output = self._baseline(last_requirement_id="REQ-002")
         output.cases[0].scenario_ids = ["REQ-001-SC-99"]

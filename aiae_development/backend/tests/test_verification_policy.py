@@ -11,7 +11,10 @@ from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import input_manifest
-from core.v1.services.build.verification_generation import verification_policy
+from core.v1.services.build.verification_generation import (
+    verification_checkpoint,
+    verification_policy,
+)
 from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import build_test_profile, profiled_project
 from tests.test_build import verification
@@ -24,10 +27,35 @@ class VerificationPolicyTests(unittest.IsolatedAsyncioTestCase):
         request = initial_request(build_evidence())
         suite = verification()
         path = "core.v1.services.build.verification_generation."
-        with patch(path + "generation_policy_identity", return_value="old"):
+        with patch(path + "verification_policy_identity", return_value="old"):
             old = verification_policy(request, suite, None)
-        with patch(path + "generation_policy_identity", return_value="new"):
+        with patch(path + "verification_policy_identity", return_value="new"):
             self.assertNotEqual(old, verification_policy(request, suite, None))
+
+    def test_delivery_changes_invalidate_build_recovery_but_not_qa(self):
+        request = initial_request(build_evidence())
+        suite = verification()
+        root = Path("fixtures")
+        path = (
+            "core.v1.services.build.verification_generation.generation_policy_identity"
+        )
+        with patch(path, return_value="delivery-old"):
+            cached_policy = verification_policy(request, suite, None)
+            cached_suite = verification_checkpoint(request, None, root, "image")
+            saved_build = verification_checkpoint(
+                request, None, root, "image", for_build_recovery=True
+            )
+        with patch(path, return_value="delivery-new"):
+            self.assertEqual(cached_policy, verification_policy(request, suite, None))
+            self.assertEqual(
+                cached_suite, verification_checkpoint(request, None, root, "image")
+            )
+            self.assertNotEqual(
+                saved_build,
+                verification_checkpoint(
+                    request, None, root, "image", for_build_recovery=True
+                ),
+            )
 
     def test_policy_binds_test_bytes_and_ignores_coding_only_messages(self):
         from dataclasses import replace

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.schemas import (
+    BusinessUATView,
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
@@ -83,10 +84,18 @@ class LifecycleProvider:
 
         if request.response_schema is ArtifactQualityReview:
             candidate = json.loads(request.sources[-1].content)
-            quote = (
-                candidate["files"][0]["content"]
-                if isinstance(candidate, dict) and candidate.get("files")
-                else request.sources[-1].content
+            from core.v1.services.agents.runtime.quality_review import (
+                _candidate_locations,
+                _text_values,
+            )
+
+            locations = _candidate_locations(candidate)
+            location, quote = next(
+                (path, value)
+                for path, item in locations.items()
+                if path
+                for value in _text_values(item)
+                if value.strip()
             )
             required = next(
                 (
@@ -108,6 +117,17 @@ class LifecycleProvider:
                 r"\bREQ-\d{3,}-SC-\d{2,}\b", request.messages[-1].text
             )
             review_keys = list(dict.fromkeys([*subjects, *need_ids]))
+            if "Native case paths: " in request.system_instruction:
+                from core.v1.services.build.schemas import VerificationSuite
+                from core.v1.services.build.verification_integrity import (
+                    verification_case_citations,
+                )
+
+                subjects.update(
+                    verification_case_citations(
+                        VerificationSuite.model_validate(candidate), set(need_ids)
+                    )
+                )
             return _agent_result(
                 ArtifactQualityReview(
                     decision_checks=[],
@@ -115,10 +135,10 @@ class LifecycleProvider:
                         dict(
                             evidence=evidence,
                             candidate_location=subjects.get(
-                                evidence, ("fixture", quote)
+                                evidence, (location, quote)
                             )[0],
                             status="covered",
-                            candidate_quote=subjects.get(evidence, ("fixture", quote))[
+                            candidate_quote=subjects.get(evidence, (location, quote))[
                                 1
                             ],
                             explanation="Fixture covers its evidence",
@@ -172,6 +192,39 @@ class LifecycleProvider:
             )
         self.requests.append(request)
         result = self.results.pop(0)
+        from model.api.v1.code_change import BuildOutcomeCheck, CodeReviewAssessment
+
+        if (
+            isinstance(result.output, CodeReviewAssessment)
+            and result.output.verdict == "ready"
+        ):
+            catalog = next(
+                (
+                    m.text.split("Build outcome catalog: ", 1)[1]
+                    for m in request.messages
+                    if "Build outcome catalog: " in m.text
+                ),
+                None,
+            )
+            if catalog and not result.output.outcome_checks:
+                message = request.messages[0].text
+                source = json.JSONDecoder().raw_decode(message[message.index("{") :])[0]
+                files = {f["path"]: f["content"] for f in source["files"]}
+                for key, row in json.loads(catalog).items():
+                    path = next(p for p in row["paths"] if p in files)
+                    result.output.outcome_checks.append(
+                        BuildOutcomeCheck(
+                            outcome_id=key,
+                            status="supported",
+                            path=path,
+                            quote=next(
+                                line
+                                for line in files[path].splitlines()
+                                if line.strip()
+                            ),
+                            rationale="Fixture reviews current source.",
+                        )
+                    )
         from core.v1.services.prototype.application_revision import (
             HtmlEdit,
             PrototypeApplicationRevision,
@@ -354,6 +407,11 @@ def test_cases_result() -> AIResult:
                     mandatory=True,
                     audience="business",
                     business_workflow="Consent workflow",
+                    business_uat=BusinessUATView(
+                        scenario="Schedule a contact without valid consent",
+                        steps=["Attempt to schedule a contact."],
+                        expected_result="No contact is scheduled.",
+                    ),
                 )
                 for index, category in enumerate(categories, 1)
             ]

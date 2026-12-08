@@ -6,7 +6,6 @@ criteria extractor, and both review paths without importing those workflows.
 
 import hashlib
 import json
-import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from inspect import isawaitable
@@ -25,6 +24,7 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.schemas import GenerationFeedback, ModelCall
+from core.v1.services.requirements.case_baseline import case_sections
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -209,7 +209,7 @@ class BuildProvider:
                 key
                 for source in request.sources
                 if source.category == "test_case_baseline"
-                for key in re.findall(r"\bTC-\d{3,}\b", str(source.content))
+                for key in case_sections(str(source.content))
             }
         )
         count = 0 if error is None else None

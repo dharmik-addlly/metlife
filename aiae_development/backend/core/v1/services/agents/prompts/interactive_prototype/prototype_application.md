@@ -5,7 +5,9 @@
 Use the reviewed plan for screens, actions and design. Requirements govern behavior,
 approved mappings govern data, and architecture governs system boundaries. Apply
 screen-prefixed feedback to that screen and directly affected transitions. Preserve
-unrelated behavior, drafts and screen IDs.
+unrelated behavior, drafts and screen IDs. For a screen-specific revision, copy
+unrelated screen containers verbatim. Limit shared script or style changes to
+the selected screen and its directly affected transitions.
 
 ## Observable behavior
 
