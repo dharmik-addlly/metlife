@@ -93,6 +93,9 @@ prerequisites that serialize independent work. Determine readiness for completin
 actual task: implementing a safe disabled action or guard does not require approval
 to execute the effect that it prevents. Separate that implementable work from future
 blocked execution. Preserve concrete blockers only where their resolution is needed.
+Compare each claimed blocker with the mapped test's action and expected result.
+If the test proves that a request is rejected while a sign-off is missing, the
+missing sign-off cannot be a prerequisite to implementing or testing that rejection.
 Do not confuse UI presence, project approval and implementation readiness.
 
 ## Verdict and repair

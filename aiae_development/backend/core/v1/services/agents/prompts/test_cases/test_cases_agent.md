@@ -30,7 +30,9 @@
 - When execution depends on an unresolved decision or unavailable prerequisite, start
   `preconditions` with “Blocked until:” and name the missing input. Keep the intended
   proof conditional. Add a separate case for behavior while the decision is unresolved
-  only when the approved evidence specifies that behavior.
+  only when the approved evidence specifies that behavior. If the expected result is
+  rejection because approval or configuration is missing, its absence is the starting
+  state. Do not mark that rejection case “Blocked until:” the missing input is supplied.
 - Set `audience` to `business` when a business tester can verify the result through
   normal product use. Use a short, consistent `business_workflow` name. Use
   `technical` with a null workflow when proof requires internal inspection or a
