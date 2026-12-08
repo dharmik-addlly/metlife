@@ -167,7 +167,7 @@ export default function PeopleAccess({ people, onPeopleChange }) {
           </>
         }
       >
-        <SettingsTable head={head}>
+        <SettingsTable rowOffset={from} head={head}>
           {rows.length === 0 ? (
             <tr>
               <td

@@ -1884,7 +1884,19 @@ input:checked ~ .pickable .accent-ink {
   }
 }
 
-/* Include page gutters in the overlay while leaving workspace navigation clear. */
+/* Page shells fill the workspace; cards keep their own internal spacing. */
+.workspace-page > * {
+  max-width: none;
+  margin-inline: 0;
+  border-radius: 0;
+}
+
+.workspace-page .card,
+.workspace-page .rounded-card {
+  border-radius: 0;
+}
+
+/* Keep the loading overlay inside the content area, below workspace navigation. */
 [data-content-page] {
   position: relative;
   isolation: isolate;

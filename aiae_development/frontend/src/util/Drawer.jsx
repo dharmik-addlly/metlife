@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useExit } from "./useExit";
 import PaneSwitcher from "./PaneSwitcher";
-import { closeDockConversation, getDockConversation, getDockSnapshot, setDockDetails, showDockPane, subscribeDock } from "./dockedPanels";
+import { getDockConversation, getDockSnapshot, setDockDetails, showDockPane, subscribeDock } from "./dockedPanels";
 
 const ICON = { strokeWidth: 1.75 };
 const panes = new Map();
@@ -73,10 +73,7 @@ export default function Drawer({
   const order = useRef(null);
   if (order.current === null) order.current = ++paneOrder;
   const [closing, closeDrawer] = useExit(onClose, 0);
-  const requestClose = () => {
-    if (closeDockConversation()) return;
-    closeDrawer();
-  };
+  const requestClose = closeDrawer;
 
   // See Dialog: focus once on open, and call the latest close from the handler.
   const closeRef = useRef(requestClose);

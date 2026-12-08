@@ -4,7 +4,7 @@ import {
   CheckCircleIcon,
   DocumentTextIcon,
 } from "@heroicons/react/24/outline";
-import ProgressRing from "../../util/ProgressRing";
+import { Spinner } from "../../util/Loader";
 import { lifecycleModules } from "../../util/Common";
 import {
   describeRun,
@@ -40,8 +40,6 @@ export default function SystemOverview({
   currentModule,
   overallPercent,
   completedStages,
-  filesCount,
-  onViewFiles,
   onRetry,
   error,
 }) {
@@ -64,80 +62,69 @@ export default function SystemOverview({
   const artifacts = artifactEntries.filter(([, view]) => state.artifacts[view.kind]);
   const clarificationsSaved = Boolean(state.artifacts.context_package || state.artifacts.understanding);
 
+  const progress = Math.max(0, Math.min(100, Math.round(overallPercent || 0)));
+  const itemCount = artifacts.length + Number(clarificationsSaved);
+
   return (
-    <div className="mx-auto max-w-[1500px] space-y-5">
-      <section className="card px-5 py-5 sm:px-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h2 className="text-[25px] font-semibold tracking-tight text-ink">Progress so far</h2>
-            {system.description && <p className="mt-2 max-w-[75ch] text-sm leading-6 text-ink-2">{system.description}</p>}
+    <div className="@container/overview mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-y-auto bg-surface">
+      <section aria-label="Project progress" className="shrink-0 border-b border-line">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-4 px-4 py-4">
+          <div className="min-w-0 flex-1 basis-[220px]">
+            <h2 className="text-[22px] font-semibold leading-7 tracking-tight text-ink">Progress so far</h2>
+            {system.description && <p className="mt-1 max-w-[75ch] text-[13px] leading-5 text-ink-2">{system.description}</p>}
           </div>
-          <button type="button" className="btn btn--secondary" onClick={onViewFiles}>
-            <DocumentTextIcon className="h-4 w-4" aria-hidden="true" /> View files
-            <span className="tag">{filesCount}</span>
-          </button>
-        </div>
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
-          <div className="flex items-center gap-3.5">
-            <div className="relative grid shrink-0 place-items-center">
-              <ProgressRing size={56} thickness={4} percent={overallPercent}
-                label={`${overallPercent}% overall progress`} />
-              <span className="absolute text-sm font-semibold tabular-nums" aria-hidden="true">{overallPercent}%</span>
-            </div>
-            <div>
+          <div className="min-w-0 flex-1 basis-[260px] @min-[640px]/overview:max-w-[360px]">
+            <div className="flex items-baseline justify-between gap-3 text-[13px]">
               <p className="font-semibold text-ink">{currentModule.label}</p>
-              <p className="mt-0.5 text-[13px] text-ink-2">
-                Stage {currentIndex} of {stageTotal} · {completedStages} complete
-              </p>
+              <span className="shrink-0 font-semibold tabular-nums text-primary-ink">{progress}%</span>
             </div>
+            <div role="progressbar" aria-label="Overall project progress" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}
+              className="mt-2 h-1.5 overflow-hidden rounded-full bg-n-100">
+              <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
+            </div>
+            <p className="mt-1.5 text-[12px] leading-4 text-ink-3">Stage {currentIndex} of {stageTotal} · {completedStages} complete</p>
           </div>
-          {next && <Link className="btn btn--primary" to={`${base}/${next.path}`}>
+          {next && <Link className="btn btn--primary w-full @min-[640px]/overview:w-auto" to={`${base}/${next.path}`}>
             {next.label}<ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
           </Link>}
         </div>
-        {currentRun && <p role="status" className="mt-4 rounded-ctl bg-ai-25 px-4 py-2.5 text-sm text-ink-2">
-          <span className="mr-2 inline-block h-2 w-2 animate-pulse rounded-full bg-ai-600" aria-hidden="true" />
-          {describeRun(currentRun)}
+        {currentRun && <p role="status" className="flex items-center gap-2 border-t border-line bg-ai-25 px-4 py-3 text-[13px] leading-5 text-ink-2">
+          <Spinner size={14} />{describeRun(currentRun)}
         </p>}
-        {failed && <p role="alert" className="mt-4 rounded-ctl bg-danger-50 px-4 py-2.5 text-sm text-danger-700">
+        {failed && <p role="alert" className="border-t border-line bg-danger-50 px-4 py-3 text-[13px] leading-5 text-danger-700">
           {state.runs[0].message || "The last action needs attention. Open the current stage for details."}
         </p>}
       </section>
 
-      <section className="card" aria-labelledby="saved-work-title">
-        <header className="border-b border-line px-5 py-4 sm:px-6">
-          <h3 id="saved-work-title" className="text-[16px] font-semibold text-ink">Saved work</h3>
+      <section aria-labelledby="saved-work-title">
+        <header className="flex items-center justify-between gap-3 border-b border-line bg-n-25 px-4 py-3">
+          <h3 id="saved-work-title" className="text-[14px] font-semibold text-ink">Saved work</h3>
+          <p className="text-[12px] tabular-nums text-ink-3">{itemCount} {itemCount === 1 ? "item" : "items"}</p>
         </header>
-        {artifacts.length || clarificationsSaved ? (
-          <ul className="divide-y divide-line">
-            {clarificationsSaved && (
-              <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6">
-                <span className="inline-flex items-center gap-2 text-sm font-semibold">
-                  <CheckCircleIcon className="h-4 w-4 text-success-600" aria-hidden="true" /> Clarification answers
-                </span>
-                <Link className="btn btn--secondary btn--sm" to={`${base}/context/clarification`}>View answers</Link>
-              </li>
-            )}
-            {artifacts.map(([path, view]) => {
-              const artifact = state.artifacts[view.kind];
-              return (
-                <li key={path} className="flex flex-wrap items-center gap-3 px-5 py-3 sm:px-6">
-                  <div className="mr-auto min-w-0">
-                    <p className="text-sm font-semibold text-ink">{view.title}</p>
-                    <p className="mt-0.5 text-[12px] text-ink-3">Version {artifact.revision}</p>
-                  </div>
-                  <DeliveryStatus artifact={artifact} view={view} />
-                  <Link className="btn btn--secondary btn--sm" to={`${base}/${path}`}>
-                    Open<span className="sr-only"> {view.title}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="px-5 py-4 text-sm text-ink-2 sm:px-6">Completed reviews and generated deliverables will appear here.</p>
-        )}
+        {itemCount > 0 ? <ul className="divide-y divide-line border-b border-line">
+          {clarificationsSaved && <SavedWorkRow title="Clarification answers" version="Saved answers" href={`${base}/context/clarification`}
+            icon={CheckCircleIcon} status={<span className="tag" data-tone="success">Recorded</span>} />}
+          {artifacts.map(([path, view]) => {
+            const artifact = state.artifacts[view.kind];
+            return <SavedWorkRow key={path} title={view.title} version={`Version ${artifact.revision}`}
+              href={`${base}/${path}`} icon={DocumentTextIcon} status={<DeliveryStatus artifact={artifact} view={view} />} />;
+          })}
+        </ul> : <p className="px-4 py-5 text-[13px] leading-5 text-ink-2">Completed reviews and generated deliverables will appear here.</p>}
       </section>
     </div>
   );
+}
+
+function SavedWorkRow({ title, version, status, href, icon: Icon }) {
+  return <li>
+    <Link to={href} className="group grid grid-cols-[32px_minmax(0,1fr)_16px] items-center gap-3 px-4 py-3 transition-colors hover:bg-blue-25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+      <span className="grid h-8 w-8 place-items-center rounded-ctl bg-blue-50 text-primary-ink"><Icon className="h-4 w-4" aria-hidden="true" /></span>
+      <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 @min-[640px]/overview:grid-cols-[minmax(0,1fr)_100px_180px]">
+        <span className="min-w-0 text-[14px] font-semibold leading-5 text-ink [overflow-wrap:anywhere]"><span className="sr-only">Open </span>{title}</span>
+        <span className="col-start-1 row-start-2 text-[12px] leading-4 text-ink-3 @min-[640px]/overview:col-start-2 @min-[640px]/overview:row-start-1">{version}</span>
+        <span className="col-start-2 row-span-2 row-start-1 justify-self-end text-right @min-[640px]/overview:col-start-3 @min-[640px]/overview:row-span-1 @min-[640px]/overview:justify-self-start">{status}</span>
+      </span>
+      <ArrowRightIcon className="h-4 w-4 text-ink-3 transition-colors group-hover:text-primary-ink" aria-hidden="true" />
+    </Link>
+  </li>;
 }

@@ -1,3 +1,4 @@
+import NumberedTable from "../../../util/NumberedTable";
 import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useState } from "react";
@@ -59,7 +60,7 @@ export default function BuildChecksReview({ value, loading, error, historical = 
       </dl>}
     </header>
     <div className="build-checks__history-heading"><div><h3>Check history</h3><p>{checks.length} recorded {checks.length === 1 ? "run" : "runs"} · Latest first{historical ? ` · Version ${revision}` : ""}</p></div><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>
-    <BoundedTable noun="runs"><table className="build-checks__table" aria-label="Saved check runs">
+    <BoundedTable noun="runs"><NumberedTable className="build-checks__table" aria-label="Saved check runs">
       <thead><tr><th scope="col">Run</th><th scope="col">Result</th><th scope="col">Tests</th><th scope="col">Findings</th><th scope="col">Duration</th><th scope="col">Logs</th></tr></thead>
       <tbody>{checks.map((check, index) => ({ check, index })).toReversed().map(({ check, index }) => {
         const owner = (value?.task_results ?? []).filter((task) => check.project_sha256 && task.source_sha256 === check.project_sha256).map((task) => task.task_id).join(", ");
@@ -68,14 +69,15 @@ export default function BuildChecksReview({ value, loading, error, historical = 
         const key = `${index}:${check.project_sha256}:${check.attempt}`;
         return <CheckRun key={key} check={check} index={index} owner={owner} result={result} open={open} onToggle={() => setExpanded(open ? null : index)} />;
       })}</tbody>
-    </table></BoundedTable>
+    </NumberedTable></BoundedTable>
   </section>;
 }
 
-function CheckRun({ check, index, owner, result, open, onToggle }) {
+function CheckRun({ check, index, owner, result, open, onToggle, rowNumber }) {
   const detailId = `build-check-run-${index}`;
   return <>
     <tr className="build-checks__run">
+      <td data-row-number>{rowNumber}</td>
       <td><strong>Run {index + 1}</strong><p className="build-checks__run-meta">Attempt {Number.isInteger(check.attempt) ? check.attempt + 1 : "—"} · {check.purpose === "negative_control" ? "Negative control" : check.purpose === "baseline" ? "Baseline" : "Purpose not recorded"}</p>{owner && <p className="build-checks__run-meta">{owner}</p>}</td>
       <td><span className="build-checks__mobile-label">Result</span><StatusIndicator {...result} /></td>
       <td><span className="build-checks__mobile-label">Tests</span><span>{check.tests_run ?? "—"} executed</span></td>
@@ -87,7 +89,7 @@ function CheckRun({ check, index, owner, result, open, onToggle }) {
       <td><span className="build-checks__mobile-label">Duration</span>{duration(check.latency_ms)}</td>
       <td><button type="button" className="btn btn--secondary btn--sm" aria-expanded={open} aria-controls={detailId} onClick={onToggle}>{open ? "Hide logs" : "View logs"}<span className="sr-only"> for run {index + 1}</span></button></td>
     </tr>
-    <tr data-table-detail className="build-checks__details" hidden={!open}><td colSpan={6}><div id={detailId}>
+    <tr data-table-detail className="build-checks__details" hidden={!open}><td colSpan={7}><div id={detailId}>
       <h4>Run {index + 1} · Original output</h4>
       <CheckLogOutput check={check} />
       <TechnicalDetails check={check} />

@@ -306,27 +306,19 @@ export default function NewSystem() {
   );
 
   return (
-    <div className="flex flex-col gap-5">
-      <article className="card overflow-hidden px-0 py-0">
-        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex min-h-[calc(100dvh-3.5rem)] min-w-0 flex-col bg-surface">
+      <article className="shrink-0 border-b border-line">
+        <header className="mx-auto flex w-full max-w-[1120px] flex-col gap-4 px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-ai-500"
-              />
-              AIAE Onboarding
-            </p>
-
-            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink">
               New Project
             </h1>
-            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+            <p className="mt-1 max-w-[560px] text-[13px] leading-5 text-ink-2">
               {steps[step].title}
             </p>
           </div>
 
-          <div className="w-full lg:max-w-[520px]">
+          <div className="w-full lg:max-w-[360px]">
             <Stepper current={step + 1} />
           </div>
         </header>
@@ -342,7 +334,8 @@ export default function NewSystem() {
       )}
 
       {step === 0 && (
-        <div className="card px-6 py-6 sm:px-7">
+        <div className="flex-1 px-5 py-5 sm:px-6">
+          <div className="mx-auto w-full max-w-[1072px]">
           <Inputs
             name={name}
             onNameChange={setName}
@@ -361,11 +354,13 @@ export default function NewSystem() {
               </span>
             }
           />
+          </div>
         </div>
       )}
 
       {step === 1 && (
-        <div className="card px-6 py-6 sm:px-7">
+        <div className="flex-1 px-5 py-5 sm:px-6">
+          <div className="mx-auto w-full max-w-[1072px]">
           <Approvers
             approvers={approvers}
             onApproversChange={setApprovers}
@@ -382,10 +377,12 @@ export default function NewSystem() {
               </span>
             }
           />
+          </div>
         </div>
       )}
 
       {step === 2 && (
+        <div className="flex-1 px-5 py-5 sm:px-6"><div className="mx-auto w-full max-w-[1072px]">
         <Repository
           authorizing={creating}
           onConnect={finish}
@@ -396,6 +393,7 @@ export default function NewSystem() {
             </div>
           }
         />
+        </div></div>
       )}
 
       <span className="sr-only" aria-live="polite">

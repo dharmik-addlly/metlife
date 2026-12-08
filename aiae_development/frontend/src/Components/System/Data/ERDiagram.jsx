@@ -637,9 +637,6 @@ export function SavedEntityDiagram({ value }) {
             <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Data controls</h3>
               {value.data_controls?.length ? <ul className="m-0 list-disc space-y-3 pl-5 text-[14px] leading-7 text-ink-2">{value.data_controls.map((item, index) => <li key={index} className="whitespace-pre-wrap">{item}</li>)}</ul> : <p className="text-[14px] text-ink-3">—</p>}
             </section>
-            <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Open questions</h3>
-              {value.unresolved_questions?.length ? <ol className="m-0 list-none space-y-4 p-0">{value.unresolved_questions.map((item, index) => <li key={index} className="flex items-start gap-3"><span className="shrink-0 rounded-ctl bg-blue-25 px-2 py-1 text-[12px] font-semibold text-blue-800">Q{index + 1}</span><p className="min-w-0 whitespace-pre-wrap text-[14px] leading-7 text-ink-2">{item}</p></li>)}</ol> : <p className="text-[14px] text-ink-3">—</p>}
-            </section>
           </div>
         )}
       </div>

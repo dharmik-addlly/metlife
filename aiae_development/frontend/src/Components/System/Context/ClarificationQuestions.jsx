@@ -10,6 +10,7 @@ import {
   ExclamationTriangleIcon,
 } from "@heroicons/react/24/outline";
 import PageHeader from "../../Layout/PageHeader";
+import { SettingsTable } from "../../settings/SettingsPanel";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import useRunProgress from "../../../features/context/useRunProgress";
 import { createUuid } from "../../../util/createUuid";
@@ -500,22 +501,15 @@ function ClarificationQuestionsContent({
         </section>
       )}
       <ContentLoadingBoundary page active={loading || busy || preparingContext}
-        className="card flex min-h-0 flex-1 flex-col overflow-hidden"
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}
         loader={<ContentLoader processing={busy}
           title={busy ? submitting ? "Preparing your Context review" : "Preparing your clarification questions" : "Loading clarification questions…"}
           message={busy ? progressSteps.at(-1)?.message || (activeContextRun ? describeRun(activeContextRun) : progress || "Analyzing the project inputs.") : undefined}
           steps={progressSteps} />}>
-        <PageHeader localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
+        <PageHeader compact localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
 
-        {noQuestions ? (
-          <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-8 gap-y-4 border-b border-line px-5 py-5 sm:px-6">
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-[13px] leading-5 font-medium text-ink-2"><CheckCircleIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />No clarification needed</p>
-              <p className="mt-1.5 text-[13px] leading-5 text-ink-2">{contextReviewAction?.hint ?? "The Context review is available for this project."}</p>
-            </div>
-          </header>
-        ) : batch && (
-          <div className="shrink-0 border-b border-line px-5 py-4 sm:px-6">
+        {!noQuestions && batch && (
+          <div className="shrink-0 border-b border-line px-4 py-3">
             <p className="text-[13px] leading-5 text-ink-2">
               {reviewing ? "Your saved answers informed the Context review." : editing ?
                 "Change only the answers you need to update. Saving creates a new Context Package for approval. To withdraw an answer, write “Not sure”." : <>
@@ -550,18 +544,42 @@ function ClarificationQuestionsContent({
           <p className="px-5 py-6 text-sm text-ink-2">Saved clarification questions could not be located.</p>
         )}
         {noQuestions && (
-          <section className="flex min-h-0 flex-1 flex-col" aria-labelledby="clarification-source-title">
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-n-25 px-5 py-3 sm:px-6">
-              <h4 id="clarification-source-title" className="text-[13px] leading-5 font-semibold text-ink">Sources and inputs</h4>
-              <span className="text-[12px] leading-5 text-ink-3">{files.length} {files.length === 1 ? "document" : "documents"}</span>
-            </div>
-            {files.length ? <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto" tabIndex={0} aria-label="Source documents">
-              {files.map((file) => <li key={file.id}>
-                <SourceReference reference={file.name} file={file} href={sourceLink(file)} row />
-              </li>)}
-            </ul> : <p className="px-5 py-5 text-[13px] leading-5 text-ink-3 sm:px-6">No documents have been added.</p>}
-          </section>
-
+          <div className="space-y-4 px-4 py-3">
+            <section className="flex flex-wrap items-center justify-between gap-4 border border-line bg-surface px-4 py-3" aria-labelledby="clarification-complete-title">
+              <div className="flex min-w-0 flex-1 basis-[240px] items-start gap-3">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-success-50 text-success-700" aria-hidden="true">
+                  <CheckCircleIcon className="h-5 w-5" {...ICON} />
+                </span>
+                <div className="min-w-0">
+                  <h3 id="clarification-complete-title" className="text-[14px] font-semibold leading-5 text-ink">No clarification needed</h3>
+                  <p className="mt-1 text-[13px] leading-5 text-ink-2">{contextReviewAction?.hint ?? "The Context review is available for this project."}</p>
+                </div>
+              </div>
+              <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
+                {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </section>
+            <section className="min-w-0" aria-labelledby="clarification-source-title">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 id="clarification-source-title" className="text-[14px] font-semibold leading-5 text-ink">Sources and inputs</h3>
+                <span className="text-[12px] leading-5 text-ink-3">{files.length} {files.length === 1 ? "document" : "documents"}</span>
+              </div>
+              <div className="overflow-hidden border border-line bg-surface">
+                <SettingsTable ariaLabel="Source documents" head={["Document name", "Category", "Size", ""]} minWidth={480}>
+                  {files.map((file) => <tr key={file.id} className="border-b border-line last:border-0 hover:bg-n-25">
+                    <td className="min-w-[200px]"><SourceReference reference={file.name} file={file} href={sourceLink(file)} row /></td>
+                    <td className="px-4 py-3 text-[13px] leading-5 text-ink-2">{file.sourceType || "—"}</td>
+                    <td className="px-4 py-3 whitespace-nowrap text-[12px] text-ink-3">{file.size || "—"}</td>
+                    <td className="px-3 py-2">{sourceLink(file) && <Link to={sourceLink(file)} aria-label={`Open ${file.name}`} className="icon-btn">
+                      <ArrowRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+                    </Link>}</td>
+                  </tr>)}
+                </SettingsTable>
+                <p className="border-t border-line bg-n-25 px-4 py-2.5 text-[12px] leading-5 text-ink-3">{files.length
+                  ? `Showing ${files.length} of ${files.length} documents` : "No documents have been added."}</p>
+              </div>
+            </section>
+          </div>
         )}
 
         <div>
@@ -575,7 +593,7 @@ function ClarificationQuestionsContent({
                   <li
                     key={item.id}
                     id={id}
-                    className="scroll-mt-20 border-b border-line px-5 py-5 last:border-b-0 sm:px-6 md:scroll-mt-24"
+                    className="scroll-mt-20 border-b border-line px-4 py-4 last:border-b-0 md:scroll-mt-24"
                   >
                     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
                       <span className="grid h-6 w-6 shrink-0 place-items-center rounded-xs bg-n-100 text-[12px] leading-none font-semibold text-ink-2 tabular-nums">
@@ -618,7 +636,7 @@ function ClarificationQuestionsContent({
         </div>
         </div>
         {(batch || reviewing) && !noQuestions && (
-          <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
+          <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
             <p aria-live="polite" className="flex flex-wrap items-center gap-3 text-[13px] text-ink-2">
               {reviewing && batch && <span className="inline-flex items-center gap-1.5">
                 <CheckCircleIcon className="h-4 w-4 text-success-600" aria-hidden="true" {...ICON} />
@@ -641,11 +659,7 @@ function ClarificationQuestionsContent({
             </div>
           </footer>
         )}
-        {noQuestions && <footer className="z-10 flex shrink-0 justify-end rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-6">
-          <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
-            {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </footer>}
+
       </ContentLoadingBoundary>
 
       {previewFile && (
@@ -700,14 +714,13 @@ function SourceReference({ reference, file, href, row = false }) {
   const { Icon } = FILE_KINDS[file?.type] ?? FILE_KINDS.DOCX;
   const label = row ? (
     <>
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-ctl border border-line bg-n-25 text-ink-3" aria-hidden="true">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl border border-line bg-n-25 text-ink-3" aria-hidden="true">
         <Icon className="h-4 w-4" {...ICON} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] leading-5 font-medium text-ink [overflow-wrap:anywhere]">{file?.name ?? reference}</span>
-        <span className="mt-0.5 block text-[12px] leading-5 text-ink-3">{[file?.sourceType, file?.type, file?.size].filter(Boolean).join(" · ")}</span>
+        <span className="mt-0.5 block text-[12px] leading-5 text-ink-3">{file?.type ? `${file.type} file` : "Document"}</span>
       </span>
-      {href && <ArrowRightIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />}
     </>
   ) : (
     <>
@@ -715,7 +728,7 @@ function SourceReference({ reference, file, href, row = false }) {
       <span className="min-w-0 [overflow-wrap:anywhere]">{reference}</span>
     </>
   );
-  const rowClass = "flex w-full items-center gap-3 px-5 py-3.5 text-left sm:px-6";
+  const rowClass = "flex w-full items-center gap-3 px-4 py-2.5 text-left";
 
   if (!href) {
     return <span className={row ? rowClass : "inline-flex max-w-[320px] items-center gap-1.5"}>{label}</span>;

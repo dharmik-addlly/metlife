@@ -15,7 +15,7 @@ import { AZURE_BOARDS_ENABLED } from "../../config/features";
 const ICON = { strokeWidth: 1.75 };
 
 const navItems = [
-  { id: "systems", label: "Systems", to: "/systems", icon: Squares2X2Icon },
+  { id: "systems", label: "Projects", to: "/systems", icon: Squares2X2Icon },
   {
     id: "approvals",
     label: "Approvals",
@@ -165,8 +165,8 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
               <ul className="flex list-none flex-col gap-0.5 p-0">
                 {systems.map((system) => (
                   <li key={system.id}>
-                    <button
-                      type="button"
+                    <NavLink
+                      to={`/systems/${system.id}`}
                       onClick={onClose}
                       className="flex h-10 w-full items-center gap-2 rounded-ctl px-2.5 pointer-fine:md:h-[34px] text-[13px] text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
                     >
@@ -177,10 +177,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
                       <span className="min-w-0 flex-1 truncate text-left">
                         {system.name}
                       </span>
-                      <span className="shrink-0 text-xs text-n-500">
-                        {system.stage}
-                      </span>
-                    </button>
+                    </NavLink>
                   </li>
                 ))}
               </ul>

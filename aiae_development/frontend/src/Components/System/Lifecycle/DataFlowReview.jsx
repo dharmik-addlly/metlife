@@ -1,17 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowsPointingOutIcon, CheckCircleIcon, ExclamationCircleIcon, FlagIcon, PlayIcon } from "@heroicons/react/24/outline";
 import { Background, BaseEdge, ControlButton, Controls, getViewportForBounds, Handle, MarkerType, Position, ReactFlow, useReactFlow, useStore } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { FLOW_NODE_WIDTH, conditionDetailForDisplay, flowCardLabel, flowDecisionLabel, isFlowDecision, layoutFlow, positionFlow, workflowCatalog } from "./flowPresentation";
 import "./dataFlowReview.css";
-
-function DetailsList({ label, items }) {
-  if (!items?.length) return null;
-  return <div>
-    <dt className="font-medium text-ink">{label}</dt>
-    <dd><ul className="list-disc space-y-1 pl-5">{items.map((item, index) => <li key={index}>{item}</li>)}</ul></dd>
-  </div>;
-}
+import Dropdown from "../../../util/Dropdown";
+import DiagramWorkspace from "../../../util/DiagramWorkspace";
 
 function outcomeStyle(label) {
   if (/\b(successful|succeeded)\b[.!]?$/i.test(label) || /^grant\s+(?:application\s+)?access\b/i.test(label)) {
@@ -148,7 +142,7 @@ function FlowCanvas({ graph, firstId, workflows, horizontal }) {
     className: returns ? "flow-return" : undefined,
     markerEnd: { type: MarkerType.ArrowClosed, color: "var(--blue-600)" },
   }));
-  return <div className="flow-canvas rounded-card border border-line bg-n-25" role="region" aria-label="Interactive data flow diagram">
+  return <div className="flow-canvas bg-canvas" role="region" aria-label="Interactive data flow diagram">
     <div ref={measure} className="flow-measure" style={{ width: FLOW_NODE_WIDTH }} aria-hidden="true">
       {[...cards].map(([id, data]) => <div key={id} data-step={id}><FlowCard {...data} /></div>)}
     </div>
@@ -164,7 +158,6 @@ function FlowCanvas({ graph, firstId, workflows, horizontal }) {
 }
 
 export default function DataFlowReview({ value }) {
-  const controlsId = useId();
   const [workflow, setWorkflow] = useState("complete");
   const [direction, setDirection] = useState("vertical");
   const stepsById = new Map(value.steps.map((step) => [step.step_id, step]));
@@ -176,35 +169,27 @@ export default function DataFlowReview({ value }) {
   const graph = layoutFlow(stepsById, firstId, { complete, boundaries });
 
   return <section className="flex min-h-0 w-full flex-1 flex-col gap-3" aria-label="Application data flow">
-    {graph.nodes.length > 0 && <div className="flex shrink-0 flex-wrap items-end gap-3">
-      <div className="w-full max-w-sm sm:w-80">
-        <label htmlFor={`${controlsId}-workflow`} className="block text-sm font-medium text-ink">Workflow</label>
-        <select id={`${controlsId}-workflow`} className="field mt-1 w-full" value={workflow}
-          onChange={(event) => setWorkflow(event.target.value)}>
-          <option value="complete">Complete flow</option>
-          {workflows.length > 1 && workflows.map((item, index) => <option key={index} value={String(index)}>{item.label}</option>)}
-        </select>
-      </div>
-      <div className="w-full max-w-sm sm:w-44">
-        <label htmlFor={`${controlsId}-layout`} className="block text-sm font-medium text-ink">Layout</label>
-        <select id={`${controlsId}-layout`} className="field mt-1 w-full" value={direction}
-          onChange={(event) => setDirection(event.target.value)}>
-          <option value="vertical">Top to bottom</option>
-          <option value="horizontal">Left to right</option>
-        </select>
-      </div>
-      {complete && <p className="hint sm:pb-2">Drag to explore, or use Fit view to see the whole diagram.</p>}
-    </div>}
     {!graph.nodes.length ? <p className="card p-5 text-sm text-ink-2">This version has no data flow steps.</p> :
-      <FlowCanvas key={`${workflow}:${direction}`} graph={graph} firstId={firstId} workflows={workflows}
-        horizontal={horizontal} />}
+      <DiagramWorkspace title="Workflow diagram"
+        canvasClassName="flex overflow-hidden"
+        controls={<>
+          <div className="flex min-w-0 flex-1 basis-[260px] items-center gap-2 sm:max-w-[360px]">
+            <span className="shrink-0 text-[12px] font-medium text-ink-2">Workflow</span>
+            <div className="min-w-0 flex-1"><Dropdown field full ariaLabel="Workflow" selected={workflow}
+              label={complete ? "Complete flow" : workflows[workflow]?.label ?? "Complete flow"}
+              items={[{ id: "complete", label: "Complete flow", onSelect: () => setWorkflow("complete") },
+                ...(workflows.length > 1 ? workflows.map((item, index) => ({ id: String(index), label: item.label, onSelect: () => setWorkflow(String(index)) })) : [])]} /></div>
+          </div>
+          <div className="flex w-full min-w-0 items-center gap-2 sm:w-52">
+            <span className="shrink-0 text-[12px] font-medium text-ink-2">Layout</span>
+            <div className="min-w-0 flex-1"><Dropdown field full ariaLabel="Layout" selected={direction} label={horizontal ? "Left to right" : "Top to bottom"}
+              items={[{ id: "vertical", label: "Top to bottom", onSelect: () => setDirection("vertical") },
+                { id: "horizontal", label: "Left to right", onSelect: () => setDirection("horizontal") }]} /></div>
+          </div>
+
+        </>}>
+        <FlowCanvas key={`${workflow}:${direction}`} graph={graph} firstId={firstId} workflows={workflows} horizontal={horizontal} />
+      </DiagramWorkspace>}
     {graph.missingCount > 0 && <p className="hint">Some connections have no saved destination in this version.</p>}
-    {(value.unresolved_questions?.length > 0 || value.non_data_requirements?.length > 0) && <details className="card shrink-0 p-4 text-sm text-ink-2">
-      <summary className="w-fit cursor-pointer font-medium text-ink">Open questions and scope</summary>
-      <dl className="mt-2 space-y-2">
-        <DetailsList label="Open questions" items={value.unresolved_questions} />
-        <DetailsList label="Not part of this data flow" items={value.non_data_requirements?.map(({ requirement_id, reason }) => `${requirement_id} · ${reason}`)} />
-      </dl>
-    </details>}
   </section>;
 }

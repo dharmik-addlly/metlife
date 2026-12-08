@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowRightIcon,
@@ -16,7 +16,6 @@ import {
   LockClosedIcon,
   MagnifyingGlassIcon,
   MoonIcon,
-  PaintBrushIcon,
   QuestionMarkCircleIcon,
   Squares2X2Icon,
   SunIcon,
@@ -43,18 +42,13 @@ import Drawer from "../../util/Drawer";
 import GlobalSearch from "../../util/GlobalSearch";
 import ThemeToggle from "../../util/ThemeToggle";
 import { useTheme as useLightDark } from "../../hooks/useTheme";
-import {
-  THEMES,
-  previewColors,
-  useTheme as useWorkspaceTheme,
-} from "../settings/ThemeEngine";
+
 import { lifecycleModules } from "../../util/Common";
 
 const ICON = { strokeWidth: 1.75 };
 
 const accountMenuItems = [
   { id: "workspace-settings", label: "Workspace settings", icon: "settings" },
-  { id: "theme", label: "Theme", icon: "theme" },
   { id: "approvals", label: "Approvals", icon: "approvals" },
   { id: "sign-out", label: "Sign out", icon: "sign-out" },
 ];
@@ -75,7 +69,6 @@ const helpItems = [
 
 const accountMenuIcons = {
   settings: Cog6ToothIcon,
-  theme: PaintBrushIcon,
   approvals: ClipboardDocumentCheckIcon,
   "sign-out": ArrowRightOnRectangleIcon,
 };
@@ -85,7 +78,7 @@ const accountMenuTargets = {
   approvals: "/approvals",
 };
 
-/** Light/dark modes shown at the top of the theme popover. */
+/** Appearance modes are independent of the fixed Graphite palette. */
 const APPEARANCE = [
   {
     id: "system",
@@ -165,51 +158,6 @@ function DialogHead({ title, onClose }) {
   );
 }
 
-/** A small light/dark preview of a workspace theme's palette. */
-function ThemeThumb({ theme }) {
-  const light = useMemo(() => previewColors(theme, "light"), [theme]);
-  const dark = useMemo(() => previewColors(theme, "dark"), [theme]);
-
-  return (
-    <span
-      aria-hidden="true"
-      className="flex h-9 w-9 shrink-0 overflow-hidden rounded-ctl border border-line"
-    >
-      <span
-        className="flex flex-1 flex-col justify-between p-1"
-        style={{ background: light.page }}
-      >
-        <span
-          className="block h-2 w-full rounded-[2px]"
-          style={{ background: light.primary }}
-        />
-        <span
-          className="block h-2 w-full rounded-[2px]"
-          style={{
-            background: light.side,
-            boxShadow: `inset 0 0 0 1px ${light.border}`,
-          }}
-        />
-      </span>
-      <span
-        className="flex flex-1 flex-col justify-between p-1"
-        style={{ background: dark.page }}
-      >
-        <span
-          className="block h-2 w-full rounded-[2px]"
-          style={{ background: dark.primary }}
-        />
-        <span
-          className="block h-2 w-full rounded-[2px]"
-          style={{
-            background: dark.side,
-            boxShadow: `inset 0 0 0 1px ${dark.border}`,
-          }}
-        />
-      </span>
-    </span>
-  );
-}
 
 function GettingStarted() {
   const pct = Math.round((gettingStarted.done / gettingStarted.total) * 100);
@@ -336,7 +284,6 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
   const workspace = useWorkspaceInfo();
   const { pathname } = useLocation();
   const { systemId } = useParams();
-  const [workspaceTheme, setWorkspaceTheme] = useWorkspaceTheme();
   const { theme: mode, setTheme: setMode } = useLightDark();
   // On the boards pages the switcher changes the board project instead of
   // pulling the reader into the system, so a system stays in its place there.
@@ -371,7 +318,6 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
-  const [themeOpen, setThemeOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const dismissSearch = useCallback(() => setSearchOpen(false), []);
   const [panel, setPanel] = useState(null);
@@ -660,15 +606,13 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
               </div>}
               items={accountMenuItems.map((item) => ({
                 id: item.id, label: item.label, icon: accountMenuIcons[item.icon],
-                closeOnSelect: item.id !== "theme",
                 onSelect: () => {
-                  if (item.id === "theme") { setThemeOpen((value) => !value); return; }
                   if (item.id === "sign-out") { handleSignOut(); return; }
                   const to = accountMenuTargets[item.id];
                   if (to) navigate(to);
                 },
               }))}
-              footer={<>{themeOpen && (
+              footer={
                   <div className="border-t border-line">
                     <div className="px-4 py-2.5">
                       <p className="text-xs leading-4 font-semibold text-ink-2">
@@ -706,60 +650,8 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                         })}
                       </div>
                     </div>
-
-                    <div className="border-t border-line px-3 py-2.5">
-                      <div className="mb-2 flex items-center justify-between px-1">
-                        <p className="text-xs leading-4 font-semibold text-ink-2">
-                          Colour palette
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAccountOpen(false);
-                            setThemeOpen(false);
-                            navigate("/settings");
-                          }}
-                          className="text-xs leading-4 font-semibold text-primary hover:text-primary-hover"
-                        >
-                          Manage
-                        </button>
-                      </div>
-                      <div className="max-h-[200px] overflow-auto">
-                        {THEMES.map((option) => (
-                          <button
-                            key={option.id}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={workspaceTheme.id === option.id}
-                            onClick={() => setWorkspaceTheme(option.id)}
-                            className="flex w-full items-center gap-2.5 rounded-ctl px-1.5 py-1.5 text-left transition-colors duration-150 hover:bg-n-100"
-                          >
-                            <ThemeThumb theme={option} />
-                            <span className="min-w-0 flex-1">
-                              <span className="flex items-center gap-2">
-                                <span className="truncate text-[13px] leading-5 font-medium text-ink">
-                                  {option.name}
-                                </span>
-                                {option.isDefault && (
-                                  <span className="tag shrink-0" data-tone="info">
-                                    Default
-                                  </span>
-                                )}
-                              </span>
-                            </span>
-                            {workspaceTheme.id === option.id && (
-                              <CheckIcon
-                                className="h-4 w-4 shrink-0 text-primary"
-                                aria-hidden="true"
-                                {...ICON}
-                              />
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
                   </div>
-                )}</>} />
+                } />
           </div>
         </div>
 

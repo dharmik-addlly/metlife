@@ -1,6 +1,8 @@
-import { useEffect, useId, useState } from "react";
-import { BookOpenIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
-import { Link, useNavigate } from "react-router-dom";
+import { detailKey, reviewDetailTabs } from "../../../util/reviewWorkspace";
+import { showDockPane } from "../../../util/dockedPanels";
+import { useCallback, useContext, useEffect, useId, useState } from "react";
+import { EyeIcon, BookOpenIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import RequirementEditor from "./RequirementEditor";
 import TestCaseEditor from "./TestCaseEditor";
 import BoundedTable from "./BoundedTable";
@@ -10,6 +12,7 @@ import Drawer from "../../../util/Drawer";
 import Dropdown from "../../../util/Dropdown";
 import { requirementNotes } from "./requirementNotes";
 import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
+import { TabHeaderContext } from "../../Layout/TabHeaderContext";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 
 const bold = (line) => line.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
@@ -141,8 +144,8 @@ export function ContextReviewDocument({ value, files, onOpenFile, understandingI
 
   return (
     <div className="@container min-w-0">
-      <div className="grid min-w-0 items-start gap-5 @min-[48rem]:grid-cols-[minmax(0,200px)_minmax(0,1fr)]">
-        <nav aria-label="On this page" className="card min-w-0 p-4 @min-[48rem]:sticky @min-[48rem]:top-4 @min-[48rem]:max-h-[calc(100dvh-280px)] @min-[48rem]:overflow-y-auto">
+      <div className="grid min-w-0 items-start gap-4 @min-[48rem]:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
+        <nav aria-label="On this page" className="card min-w-0 p-4 @min-[48rem]:sticky @min-[48rem]:top-0 @min-[48rem]:max-h-[calc(100dvh-180px)] @min-[48rem]:overflow-y-auto">
           <p className="eyebrow">On this page</p>
           <ul className="mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 @min-[48rem]:flex-col @min-[48rem]:gap-1">
             {sections.map(({ id, heading }) => (
@@ -155,7 +158,7 @@ export function ContextReviewDocument({ value, files, onOpenFile, understandingI
           </ul>
         </nav>
 
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-3">
           {sections.map(({ id, heading, statements }) => {
             const evidence = [...new Map(statements.flatMap((item) => item.references).map((item) => [item.id, item])).values()];
             const rows = statements.filter((item) => item.text);
@@ -163,7 +166,7 @@ export function ContextReviewDocument({ value, files, onOpenFile, understandingI
             const sharedEvidence = evidence.length === 1;
             return (
               <section key={id} id={id} aria-labelledby={`${id}-title`}
-                className="card scroll-mt-4 px-5 py-4 target:border-blue-300 sm:px-6 sm:py-5">
+                className="card scroll-mt-3 p-4 target:border-blue-300">
                 <h3 id={`${id}-title`} className="text-[17px] leading-6 font-semibold text-ink [overflow-wrap:anywhere]">
                   {sourceRegister ? "Sources and answers" : heading}
                 </h3>
@@ -222,23 +225,37 @@ function reviewSections(value) {
   });
 }
 
-export function ReviewTable({ value, cases = false, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, files = [], onOpenFile, packageId, packagePath }) {
+export function ReviewTable({ value, cases = false, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, reviewAttachments = [], files = [], onOpenFile, packageId, packagePath }) {
   const navigate = useNavigate();
-  const detailId = linkedRequirementId || linkedId;
-  const [selection, setSelection] = useState(() => detailId ? { id: detailId, editing: false } : null);
+  const tabHeader = useContext(TabHeaderContext);
+  const [searchParams] = useSearchParams();
+  const linkedSupport = searchParams.get("section");
+  const detailId = linkedId || (!linkedSupport ? linkedRequirementId : undefined);
+  const [selection, setDetailSelection] = useState(() => detailId ? { id: detailId, editing: false }
+    : linkedSupport ? { support: linkedSupport } : null);
+  const detailTabs = reviewDetailTabs(reviewAttachments);
+  const setSelection = useCallback((next) => {
+    setDetailSelection(next);
+    showDockPane("details");
+  }, []);
   useEffect(() => {
-    if (!detailId) return;
-    const timer = setTimeout(() => setSelection({ id: detailId, editing: false }), 0);
+    if (!detailId && !linkedSupport) return;
+    const timer = setTimeout(() => setDetailSelection(detailId ? { id: detailId, editing: false } : { support: linkedSupport }), 0);
     return () => clearTimeout(timer);
-  }, [detailId]);
+  }, [detailId, linkedSupport]);
   const sections = reviewSections(value);
   const rows = sections.filter((section) => (cases ? /^TC-\d+$/.test(section.id) : /^REQ-\d+$/.test(section.id)));
   const appendices = sections.filter((section) => !rows.includes(section));
   const selected = rows.find((row) => row.id === selection?.id);
   const noteSections = appendices.filter((section) => /^(assumptions|open questions)$/i.test(section.heading.trim()));
   const sourceSection = appendices.find((section) => /^evidence source$/i.test(section.heading.trim()));
-  const support = noteSections.find((section) => section.heading === selection?.support);
-  const notes = requirementNotes(support?.body);
+  const overviewTitle = cases ? "Test cases" : "Requirements";
+  const repeatsTab = Boolean(tabHeader?.title &&
+    overviewTitle.toLowerCase() === tabHeader.title.trim().toLowerCase());
+  const support = selection?.support === overviewTitle
+    ? { heading: overviewTitle, body: value, overview: true }
+    : noteSections.find((section) => section.heading === selection?.support);
+  const notes = support?.overview ? [] : requirementNotes(support?.body);
   const source = readEvidence(sourceSection?.body ?? "");
   const sourceLabel = source.text.replace(/^(\s*(?:-\s+)?)[[]([^\]]+)\]:/gm, "$1$2:").replace(/^- /gm, "").trim();
   const sourceItems = source.references.map(({ id, name }) => {
@@ -271,7 +288,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
     scenarios: [...row.body.matchAll(/^### (REQ-\d+-SC-\d+) · [^\n]*? · ([^\n]+)\n([\s\S]*?)(?=^### |(?![\s\S]))/gm)]
       .map(readScenario).filter(({ given, when, then }) => given && when && then),
   });
-  if (!rows.length) return <section className="card p-6"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold">{cases ? "Test cases" : "Requirements"}</h3><LifecycleActions /></div><ReviewDocument value={value} /></section>;
+  if (!rows.length) return <section className="card p-6"><div className="mb-4 flex flex-wrap items-center justify-between gap-3 empty:hidden">{!repeatsTab && <h3 className="font-semibold">{overviewTitle}</h3>}<LifecycleActions /></div><ReviewDocument value={value} /></section>;
   const tableRows = rows.map((row) => {
     const type = parseField(row.body, cases ? "Category" : "Type");
     const priority = parseField(row.body, "Priority");
@@ -288,7 +305,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
         {!cases && <td className="px-5 py-3 text-[13px] text-ink-2">{priority ? <span className="tag" data-tone={badge?.tone}>{badge?.label ?? titleizeKey(priority)}</span> : "—"}</td>}
         <td className="px-5 py-3 text-[13px] text-ink-2">{cases ? parseField(row.body, "Requirements") ?? "—" : `${count} ${count === 1 ? "check" : "checks"}`}</td>
         <td className="px-5 py-3 text-[13px] text-ink-2"><div className="flex items-center justify-end gap-1 whitespace-nowrap">
-          <button type="button" className="btn btn--secondary btn--sm" aria-label={`View details for ${row.id}`} onClick={() => select(row)}>View details</button>
+          <button type="button" className="icon-btn" aria-label={`View details for ${row.id}`} onClick={() => select(row)} title="View details"><EyeIcon className="h-4 w-4" aria-hidden="true" /></button>
           {editable(row) && <button type="button" className="icon-btn" aria-label={`Edit ${row.id}`} onClick={() => select(row, true)}
             disabled={caseActionsDisabled} title={caseActionHint}>
             <PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
@@ -302,8 +319,6 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
       {cases ? <SettingsPanel title="Test cases" description={`${rows.length} test cases`} className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full" actions={<LifecycleActions />}>
         <BoundedTable noun="test cases"><SettingsTable head={["Test case", "Type", "Requirements", "Actions"]}>{tableRows}</SettingsTable></BoundedTable>
       </SettingsPanel> : <SettingsPanel title="Requirements" description={`${rows.length} requirements`} className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full" actions={<div className="flex flex-wrap gap-2">
-        {noteSections.map((section) => <button key={section.heading} type="button" className="btn btn--secondary" aria-haspopup="dialog"
-          aria-expanded={support?.heading === section.heading} onClick={() => setSelection({ support: section.heading })}>{section.heading}</button>)}
         {sourceSection && <Dropdown label="Evidence source" className="btn--secondary" align="end" width={300} items={sourceItems}
           header={sourceLabel ? <div className="border-b border-line px-3 py-2 text-[12px] text-ink-3"><p className="whitespace-pre-wrap leading-5">{bold(sourceLabel)}</p></div> : undefined} />}
         <LifecycleActions />
@@ -323,29 +338,39 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
           <div className="mt-2"><ReviewDocument value={section.body} /></div>
         </section>
       ))}
-      {support && <Drawer title={support.heading} onClose={() => setSelection(null)}>
-        {notes.length ? <ol className="m-0 list-none divide-y divide-line p-0">
-          {notes.map((note, index) => <li key={index} className="flex items-start gap-3 py-4 first:pt-0 last:pb-0">
-            <span className="grid h-7 min-w-8 shrink-0 place-items-center rounded-ctl bg-blue-25 px-1.5 text-[12px] font-semibold text-blue-800">{/^open questions$/i.test(support.heading.trim()) ? `Q${index + 1}` : index + 1}</span>
-            <p className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-6 text-ink-2">{bold(note)}</p>
-          </li>)}
-        </ol> : <ReviewDocument value={support.body} />}
-      </Drawer>}
-      {selected && (
-        <Drawer title={selection.deleting ? "Delete test case" : selection.editing
+      {(support || selected) && (
+        <Drawer title={support ? support.heading : selection.deleting ? "Delete test case" : selection.editing
           ? cases ? "Edit test case" : "Edit requirement"
           : cases ? "Test case details" : "Requirement details"}
-          description={selected.id} onClose={() => setSelection(null)}
+          description={selected?.id} onClose={() => setSelection(null)}
           besidePanel={besideConversation}
-          footer={!besideConversation && !editorOpen && (editable(selected) || onRequestChanges || onDelete) ? <>
+          header={detailTabs.length > 0 ? <div role="tablist" aria-label="Review details" className="flex gap-1 overflow-x-auto">
+            {detailTabs.map((tab) => <button key={detailKey(tab)} type="button" role="tab"
+              aria-selected={detailKey(tab) === detailKey(selection)}
+              onClick={() => setSelection({ ...tab, editing: false, deleting: false })}
+              className={`shrink-0 rounded-ctl px-3 py-2 text-[12px] font-medium ${detailKey(tab) === detailKey(selection)
+                ? "bg-blue-25 text-primary-ink" : "text-ink-2 hover:bg-n-25"}`}>
+              {tab.support ?? tab.id}
+            </button>)}
+          </div> : undefined}
+          footer={support ? (onRequestChanges ? <button type="button" className="btn btn--secondary"
+            onClick={() => onRequestChanges({ support: support.heading, onView: () => setSelection({ support: support.heading }) })}>Request changes</button> : undefined) : !editorOpen && (editable(selected) || onRequestChanges || onDelete) ? <>
             {onDelete && <button type="button" className="btn btn--secondary mr-auto text-danger-700"
               disabled={caseActionsDisabled} title={caseActionHint}
               onClick={() => setSelection({ id: selected.id, deleting: true })}>Delete</button>}
             {onRequestChanges && <button type="button" className="btn btn--secondary"
-              onClick={() => onRequestChanges(selected)}>Request changes</button>}
+              onClick={() => onRequestChanges({ ...selected, onView: () => setSelection({ id: selected.id }) })}>Request changes</button>}
             {editable(selected) && <button type="button" className="btn btn--primary" onClick={() => select(selected, true)}
               disabled={caseActionsDisabled} title={caseActionHint}>{cases ? "Edit test case" : "Edit requirement"}</button>}
           </> : undefined}>
+          {support ? <>
+            {notes.length ? <ol className="m-0 list-none divide-y divide-line p-0">
+              {notes.map((note, index) => <li key={index} className="flex items-start gap-3 py-4 first:pt-0 last:pb-0">
+                <span className="grid h-7 min-w-8 shrink-0 place-items-center rounded-ctl bg-blue-25 px-1.5 text-[12px] font-semibold text-blue-800">{/^open questions$/i.test(support.heading.trim()) ? `Q${index + 1}` : index + 1}</span>
+                <p className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-6 text-ink-2">{bold(note)}</p>
+              </li>)}
+            </ol> : <ReviewDocument value={support.body} />}
+          </> : <>
           {editorOpen && cases ? <TestCaseEditor row={selected} deleting={selection.deleting}
             onSave={finishEdit} onCancel={() => select(selected)} />
             : selection.editing && editable(selected) ? <RequirementEditor row={editorRow(editingRow)}
@@ -355,6 +380,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
               <h3 className="mb-4 text-lg font-semibold">{selected.name}</h3>
               <ReviewDocument value={selected.body} />
             </>}
+          </>}
         </Drawer>
       )}
     </>

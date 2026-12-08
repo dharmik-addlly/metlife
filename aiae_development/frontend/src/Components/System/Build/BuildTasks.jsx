@@ -36,7 +36,7 @@ export function CodeReview({ files, onClose, returnFocus }) {
       returnFocus?.focus();
     };
   }, [onClose, returnFocus]);
-  return <Suspense fallback={<PageLoader />}><CodeEditor files={files} onClose={onClose} readOnly enableDiff /></Suspense>;
+  return <Suspense fallback={<PageLoader label="Opening code editor…" />}><CodeEditor files={files} onClose={onClose} readOnly enableDiff /></Suspense>;
 }
 
 export default function BuildTasks({ system }) {

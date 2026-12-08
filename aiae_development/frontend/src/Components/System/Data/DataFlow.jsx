@@ -457,7 +457,9 @@ export default function DataFlow({ system, onRequestChanges, onContinueToModel, 
     () => location.state?.startFlow === true && !tracedSystems.has(system.id),
   );
   const [step, setStep] = useState(0);
-  const [activeStep, setActiveStep] = useState(null);
+  const [selection, setSelection] = useState(null);
+  const activeStep = selection?.systemId === system.id && selection.definition === flowDefinition ? selection.step : null;
+  const setActiveStep = (step) => setSelection(step ? { systemId: system.id, definition: flowDefinition, step } : null);
 
   useEffect(() => {
     if (!tracing) return undefined;
@@ -489,8 +491,6 @@ export default function DataFlow({ system, onRequestChanges, onContinueToModel, 
   const destinationLabel = destination
     ? `${destination.name} (${destination.system})`
     : "the advisor destination";
-
-  useEffect(() => setActiveStep(null), [system.id, flowDefinition]);
 
   const flow = useMemo(
     () =>

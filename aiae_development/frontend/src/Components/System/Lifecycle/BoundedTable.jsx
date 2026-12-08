@@ -39,8 +39,8 @@ export default function BoundedTable({ children, resetKey, noun = "rows", showSi
 
   const visible = rows.slice(pagination.from, pagination.to);
   const content = body
-    ? cloneElement(children, {}, parts.map((part) => part === body ? cloneElement(body, {}, visible) : part))
-    : cloneElement(children, {}, visible);
+    ? cloneElement(children, { rowOffset: pagination.from }, parts.map((part) => part === body ? cloneElement(body, {}, visible) : part))
+    : cloneElement(children, { rowOffset: pagination.from }, visible);
   return <div ref={root} className="flex min-h-0 min-w-0 flex-col" style={fitToViewport ? { maxHeight: height } : undefined}>
     <div className="relative min-h-0 min-w-0 overflow-auto [scrollbar-gutter:stable] [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-[1] [&_thead]:bg-n-25">{content}</div>
     <div data-table-pagination className="shrink-0"><Pagination {...pagination} total={rows.length} noun={noun}

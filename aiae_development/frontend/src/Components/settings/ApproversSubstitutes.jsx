@@ -101,7 +101,7 @@ export default function ApproversSubstitutes({ decisions, people }) {
         />
       }
     >
-      <SettingsTable head={head}>
+      <SettingsTable rowOffset={from} head={head}>
         {current.length === 0 ? (
           <tr>
             <td

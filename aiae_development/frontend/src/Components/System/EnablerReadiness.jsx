@@ -383,7 +383,7 @@ export default function EnablerReadiness({ system }) {
           </>
         }
       >
-        <SettingsTable head={head} minWidth={900}>
+        <SettingsTable rowOffset={from} head={head} minWidth={900}>
           {rows.length === 0 ? (
             <tr>
               <td colSpan={head.length} className="px-5 py-10 text-center text-[13px] text-ink-3">

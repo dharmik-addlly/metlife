@@ -1,3 +1,4 @@
+import NumberedTable from "../../util/NumberedTable";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -30,6 +31,7 @@ import FilterBar from "../../util/FilterBar";
 import Dropdown from "../../util/Dropdown";
 import Drawer from "../../util/Drawer";
 import Dialog from "../../util/Dialog";
+import { useToast } from "../ToastNotifications";
 
 import Backlog from "./Backlog";
 import Sprints from "./Sprints";
@@ -452,7 +454,7 @@ function Boards({ project: projectProp, moduleProgress = {}, systemId }) {
   const [selectedTask, setSelectedTask] = useState(null);
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [draggedTask, setDraggedTask] = useState(null);
-  const [toast, setToast] = useState("");
+  const { notify } = useToast();
   const [userTasks, setUserTasks] = useState([]);
   const [overrides, setOverrides] = useState({});
   const [order, setOrder] = useState(null);
@@ -460,13 +462,8 @@ function Boards({ project: projectProp, moduleProgress = {}, systemId }) {
   const [backlogExtras, setBacklogExtras] = useState([]);
   const [backlogOrder, setBacklogOrder] = useState({});
   const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
-  const toastTimer = useRef(null);
   const taskCounter = useRef(0);
-  const say = (message) => {
-    setToast(message);
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(""), 2600);
-  };
+  const say = (message) => notify({ title: message });
 
   /** The link to the Azure DevOps project, and when it was last read. Both
       come from the connection once the API is wired; until then a refresh just
@@ -757,7 +754,7 @@ function Boards({ project: projectProp, moduleProgress = {}, systemId }) {
         {tab === "board" && view === "list" && (
           <div className="px-5 pb-5 sm:px-6">
             <section className="overflow-hidden rounded-card border border-line">
-              <div className="overflow-x-auto"><table className="w-full min-w-[900px] border-collapse text-left"><thead className="bg-n-25"><tr>{["Work item", "Type", "Status", "Priority", "Assignee", "Sprint", "Due date", "Activity"].map((heading) => <th key={heading} className="border-b border-line px-4 py-3 text-[10px] font-semibold tracking-wide text-ink-3 uppercase">{heading}</th>)}</tr></thead><tbody>{filteredTasks.map((task) => { const member = boardMembers.find((item) => item.id === task.assigneeId); return <tr key={task.key} onClick={() => setSelectedTask(task)} className="cursor-pointer border-b border-line last:border-0 hover:bg-n-25"><td className="px-4 py-3"><span className="block font-mono text-[10px] text-ink-3">{task.key}</span><span className="mt-0.5 block text-[12px] font-semibold text-ink">{task.title}</span></td><td className="px-4 py-3"><TypeChip type={task.type} /></td><td className="px-4 py-3"><span className={`rounded-sm px-2 py-1 text-[10px] font-semibold ${STATUS_TONE[task.status]}`}>{task.status}</span></td><td className="px-4 py-3"><Priority value={task.priority} /></td><td className="px-4 py-3"><span className="flex items-center gap-2 text-[12px] text-ink-2"><Avatar member={member} />{member?.name || task.owner || "Unassigned"}</span></td><td className="px-4 py-3 text-[11px] text-ink-2">{sprintLabel(task.sprintId)}</td><td className={`px-4 py-3 text-[11px] ${task.dueSoon ? "font-semibold text-danger-700" : "text-ink-2"}`}>{task.due}</td><td className="px-4 py-3 text-[11px] text-ink-3">{(task.comments?.length ?? 0) > 0 ? `${task.comments.length} comments · ` : ""}{task.attachments} files</td></tr>; })}</tbody></table></div>
+              <div className="overflow-x-auto"><NumberedTable className="w-full min-w-[900px] border-collapse text-left"><thead className="bg-n-25"><tr>{["Work item", "Type", "Status", "Priority", "Assignee", "Sprint", "Due date", "Activity"].map((heading) => <th key={heading} className="border-b border-line px-4 py-3 text-[10px] font-semibold tracking-wide text-ink-3 uppercase">{heading}</th>)}</tr></thead><tbody>{filteredTasks.map((task) => { const member = boardMembers.find((item) => item.id === task.assigneeId); return <tr key={task.key} onClick={() => setSelectedTask(task)} className="cursor-pointer border-b border-line last:border-0 hover:bg-n-25"><td className="px-4 py-3"><span className="block font-mono text-[10px] text-ink-3">{task.key}</span><span className="mt-0.5 block text-[12px] font-semibold text-ink">{task.title}</span></td><td className="px-4 py-3"><TypeChip type={task.type} /></td><td className="px-4 py-3"><span className={`rounded-sm px-2 py-1 text-[10px] font-semibold ${STATUS_TONE[task.status]}`}>{task.status}</span></td><td className="px-4 py-3"><Priority value={task.priority} /></td><td className="px-4 py-3"><span className="flex items-center gap-2 text-[12px] text-ink-2"><Avatar member={member} />{member?.name || task.owner || "Unassigned"}</span></td><td className="px-4 py-3 text-[11px] text-ink-2">{sprintLabel(task.sprintId)}</td><td className={`px-4 py-3 text-[11px] ${task.dueSoon ? "font-semibold text-danger-700" : "text-ink-2"}`}>{task.due}</td><td className="px-4 py-3 text-[11px] text-ink-3">{(task.comments?.length ?? 0) > 0 ? `${task.comments.length} comments · ` : ""}{task.attachments} files</td></tr>; })}</tbody></NumberedTable></div>
               {!filteredTasks.length && <p className="py-10 text-center text-[13px] text-ink-3">No tasks match these filters.</p>}
             </section>
           </div>

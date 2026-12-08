@@ -27,6 +27,7 @@ import {
 } from "../System/Intake/SourceIntake";
 import Drawer from "../../util/Drawer";
 import PersonPicker from "../../util/PersonPicker";
+import AttachedFilePreview from "./AttachedFilePreview";
 
 const ACCEPT = ACCEPT_ATTR;
 
@@ -300,13 +301,13 @@ function DocumentGroups({
       <input ref={replacementRef} type="file" accept={ACCEPT} onChange={replace}
         aria-label="Replace document" className="sr-only" tabIndex={-1} />
 
-      <div className="mt-3.5 grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
         {groups.map(({ group, docs }) => {
           const GroupIcon = groupIcons[group.icon];
 
           return (
-            <div key={group.id} className="card overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-n-25 px-4 py-3">
+            <div key={group.id} className="overflow-hidden border border-line">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-n-25 px-3 py-3">
                 <span className="flex min-w-0 items-center gap-2.5">
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[7px] bg-blue-50 text-blue-600">
                     <GroupIcon
@@ -315,8 +316,9 @@ function DocumentGroups({
                       {...ICON}
                     />
                   </span>
-                  <span className="text-[13px] font-semibold text-ink">
-                    {group.title}
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-semibold text-ink">{group.title}</span>
+                    {docs.length === 0 && <span className="mt-0.5 block text-[12px] text-ink-3">No files</span>}
                   </span>
 
                   {docs.length > 0 && (
@@ -340,10 +342,8 @@ function DocumentGroups({
                 </button>
               </div>
 
-              {docs.length === 0 ? (
-                <p className="px-4 py-4 text-[13px] text-ink-3">No files</p>
-              ) : (
-                <ul>
+              {docs.length > 0 && (
+                <ul className="border-t border-line">
                   {docs.map((file) => (
                     <FileRow
                       key={file.id}
@@ -368,13 +368,15 @@ function DocumentGroups({
         })}
       </div>
 
-      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-[13px] leading-5 text-ink-3">{documentRules}</p>
         {footer}
       </div>
 
       {preview && (
-        <DocumentDrawer file={preview} onClose={() => setPreview(null)} />
+        preview._file
+          ? <AttachedFilePreview key={preview.id} file={preview} onClose={() => setPreview(null)} />
+          : <DocumentDrawer file={preview} onClose={() => setPreview(null)} />
       )}
     </section>
   );
@@ -428,7 +430,7 @@ export default function Inputs({
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div>
           <label htmlFor="project-name" className="label">
             Project name
@@ -459,22 +461,22 @@ export default function Inputs({
         </div>
       </div>
 
-      <div className="mt-5">
+      <div className="mt-4">
         <label htmlFor="project-description" className="label">
           Description <span className="font-normal text-ink-3">(optional)</span>
         </label>
         <textarea
           id="project-description"
           maxLength={4000}
-          className="field mt-1.5"
-          rows={3}
+          className="field mt-1.5 min-h-[72px]"
+          rows={2}
           value={description}
           onChange={(e) => onDescriptionChange(e.target.value)}
           placeholder="Purpose of this project"
         />
       </div>
 
-      <div className="rule my-6" />
+      <div className="rule my-5" />
 
       <DocumentGroups
         files={Object.fromEntries(Object.entries(files).map(([group, list]) => [

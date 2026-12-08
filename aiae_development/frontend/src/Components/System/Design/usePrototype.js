@@ -13,7 +13,7 @@ async function request(path, options = {}) {
   } catch (error) {
     if (axios.isCancel(error) || !error.response) throw error;
     const message = error.response.data?.message;
-    throw new Error(typeof message === "string" ? message : `Request failed (${error.response.status})`);
+    throw new Error(typeof message === "string" ? message : `Request failed (${error.response.status})`, { cause: error });
   }
 }
 

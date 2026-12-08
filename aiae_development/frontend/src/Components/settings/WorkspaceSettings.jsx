@@ -15,7 +15,6 @@ import WorkspacePeople from "./WorkspacePeople";
 import { useGetWorkspaceMembersQuery } from "../../features/systems/systemsApi";
 import { useWorkspaceInfo } from "../../features/systems/useSystems";
 import Repositories from "./Repositories";
-import ThemePanel from "./ThemePanel";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -28,11 +27,10 @@ const tabs = [
   },
   { id: "repositories", label: "Repositories", Panel: Repositories },
   { id: "region", label: "About this region", Panel: AboutRegion },
-  { id: "theme", label: "Theme", Panel: ThemePanel },
 ];
 
 /**
- * Workspace settings — one page, five tabs.
+ * Workspace settings — one page, four tabs.
  *
  * mockData.js seeds what is shown; the editable parts (people, repository
  * defaults, workspace details) are copied into state here so the dialogs have
@@ -160,7 +158,6 @@ export default function WorkspaceSettings() {
                 excluded={outOfScope}
               />
             )}
-            {tab === "theme" && <ThemePanel />}
           </div>
         </section>
       </article>

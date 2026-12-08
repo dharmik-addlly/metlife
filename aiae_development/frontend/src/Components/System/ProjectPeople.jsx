@@ -1,3 +1,4 @@
+import NumberedTable from "../../util/NumberedTable";
 import StatusIndicator from "../../util/StatusIndicator";
 import { useMemo, useState } from "react";
 import {
@@ -218,7 +219,7 @@ export default function ProjectPeople({ system }) {
         </div>
       ) : (
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[520px] border-collapse text-left">
+          <NumberedTable className="w-full min-w-[520px] border-collapse text-left">
             <thead>
               <tr className="border-b border-line bg-n-25">
                 {["Person", "Role", "Primary", "Status"].map((heading) => (
@@ -270,7 +271,7 @@ export default function ProjectPeople({ system }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </NumberedTable>
         </div>
       )}
 

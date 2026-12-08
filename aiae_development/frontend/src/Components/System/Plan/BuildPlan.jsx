@@ -1,3 +1,4 @@
+import NumberedTable from "../../../util/NumberedTable";
 /* Implementation Plan review; shared legacy progress helpers stay available. */
 /* eslint-disable react-refresh/only-export-components --
    The page shares its progress store and retained run helpers with other screens. */
@@ -695,10 +696,10 @@ function TaskDetails({ task, phase, system, onClose, returnFocus }) {
           <h3 className="eyebrow">Libraries and tools</h3>
           {detail.note && <p className="mt-2 text-[12px] leading-5 text-ink-3">{detail.note}</p>}
           <div className="mt-3 overflow-x-auto rounded-ctl border border-line">
-            <table className="w-full min-w-[440px] text-left text-[13px] leading-6">
+            <NumberedTable className="w-full min-w-[440px] text-left text-[13px] leading-6">
               <thead className="border-b border-line bg-n-25"><tr><th scope="col" className="px-3 py-2 font-semibold text-ink">Library / tool</th><th scope="col" className="px-3 py-2 font-semibold text-ink">Use in this task</th></tr></thead>
               <tbody>{detail.libraries.map((library) => <tr key={library.name} className="border-b border-line last:border-b-0"><th scope="row" className="px-3 py-2 font-medium text-ink">{library.name}{library.source && <span className="block text-[11px] font-normal text-ink-3">{library.source}</span>}</th><td className="px-3 py-2 text-ink-2">{library.purpose}</td></tr>)}</tbody>
-            </table>
+            </NumberedTable>
           </div>
         </section>}
         <DetailList title="Approved data inputs" items={detail?.inputs} />

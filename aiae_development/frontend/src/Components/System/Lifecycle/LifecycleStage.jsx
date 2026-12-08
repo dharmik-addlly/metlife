@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowTopRightOnSquareIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon } from "@heroicons/react/24/outline";
 import axiosClient from "../../../app/api/axiosClient";
@@ -7,7 +8,6 @@ import useRunProgress from "../../../features/context/useRunProgress";
 import { createUuid } from "../../../util/createUuid";
 import PageHeader from "../../Layout/PageHeader";
 import { LifecycleActionsContext } from "../../Layout/TabHeaderContext";
-import LifecycleActions from "./LifecycleActions";
 import StatusIndicator from "../../../util/StatusIndicator";
 import Dropdown from "../../../util/Dropdown";
 import LiveBuildTasks from "../Build/LiveBuildTasks";
@@ -20,6 +20,7 @@ import {
   useCancelAgentRunMutation,
   useGetArtifactChangeRequestsQuery,
   useGetReviewVersionsQuery,
+  useGetReviewAnswersQuery,
   useReviseTestCaseMutation,
   useEditPlanTaskMutation,
   useEditRequirementMutation,
@@ -32,6 +33,9 @@ import { ContextReviewDocument, ReviewDocument, ReviewTable } from "./ReviewDocu
 import { DatasetReview, FinalTestReview, SourceSelection, TaskReview } from "./StageReview";
 import { ArchitectureDiagram, MappingReview } from "./WorkflowDiagram";
 import DataFlowReview from "./DataFlowReview";
+import { applyReviewAnswers } from "./reviewNoteAnswers";
+import ReviewNotesSummary from "./ReviewNotesSummary";
+import { reviewNoteGroups, supportsReviewNotes } from "./reviewNotes";
 import { backendStages, describeRun, isActiveRun, isApproved } from "./stages";
 
 const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) => ({ default: module.SavedEntityDiagram })));
@@ -67,7 +71,7 @@ function SavedContent({ value }) {
   );
 }
 
-export default function LifecycleStage({ system, state, view, files, citationFiles = [], filesLoading, onFiles, onOpenFile, onRequestChanges, linkedRequirement, linkedTaskId }) {
+export default function LifecycleStage({ system, state, view, files, filesLoading, onFiles, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, reviewAttachments = [], linkedRequirement, linkedTaskId }) {
   const latestArtifact = state.artifacts[view.kind];
   const [params, setParams] = useSearchParams();
   const selectedVersion = params.get("version");
@@ -98,7 +102,7 @@ export default function LifecycleStage({ system, state, view, files, citationFil
   const active = state.runs.find(isActiveRun);
   const isDataSources = view.kind === "data_source_catalog";
   const isMapping = view.kind === "data_mapping_feasibility";
-  const fitDiagram = ["data_flow_design", "entity_relationship_design", "architecture_design"].includes(view.kind);
+  const fitDiagram = ["data_flow_design", "entity_relationship_design", "architecture_design", "html_prototype"].includes(view.kind);
   const sourceRun = state.runs.find((run) => run.action === "start_data_design");
   const sourceFiles = files.filter((file) => file.versionId === system.workingVersionId);
   const sourceInitialIds = artifact?.source_artifact_ids ?? sourceRun?.source_artifact_ids;
@@ -183,6 +187,45 @@ export default function LifecycleStage({ system, state, view, files, citationFil
     : loadingHistory ? "Loading version history…" : loadingDraft ? "Loading working draft…" : `Loading ${view.title.toLowerCase()}…`;
   const liveMessage = progressSteps.at(-1)?.message || (active ? describeRun(active) : "Submitting action…");
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
+  const reviewContent = isRequirements && showWorkingDraft && workingDraft.currentData?.content
+    ? workingDraft.currentData.content : saved?.data;
+
+  const reviewAnswers = useGetReviewAnswersQuery({ systemId: system.id, artifactId }, {
+    skip: !artifactId || !supportsReviewNotes(view.kind),
+    pollingInterval: state.runs.some(isActiveRun) ? 1800 : 0,
+    refetchOnMountOrArgChange: true,
+  });
+  const reviewRevision = artifact?.revision;
+  const reviewSources = saved?.sources;
+  const reviewGroups = useMemo(() => reviewContent != null && supportsReviewNotes(view.kind)
+    ? applyReviewAnswers(reviewNoteGroups(reviewContent, view.kind, reviewSources), reviewAnswers.currentData ?? [], {
+      kind: view.kind, title: view.title, revision: reviewRevision, draft: showWorkingDraft,
+    }) : undefined, [reviewContent, view.kind, view.title, reviewSources, reviewAnswers.currentData, reviewRevision, showWorkingDraft]);
+
+  useEffect(() => {
+    if (!supportsReviewNotes(view.kind) || !onReviewNotes) return;
+    onReviewNotes({ systemId: system.id, artifact_id: artifactId, revision: artifact?.revision,
+      kind: view.kind, stage: view.stage, title: view.title,
+      draft: showWorkingDraft,
+      loading: loadingOutput || loadingHistory || loadingDraft,
+      groups: reviewGroups,
+    });
+  }, [onReviewNotes, system.id, artifactId, artifact?.revision, isRequirements, showWorkingDraft,
+    loadingOutput, loadingHistory, loadingDraft, reviewGroups, view.kind, view.stage, view.title]);
+  useEffect(() => () => onReviewNotes?.(null), [onReviewNotes]);
+
+
+  useEffect(() => {
+    if (!showPreview) return;
+    const overflow = window.document.body.style.overflow;
+    window.document.body.style.overflow = "hidden";
+    const onKey = (event) => { if (event.key === "Escape") setShowPreview(false); };
+    window.document.addEventListener("keydown", onKey);
+    return () => {
+      window.document.body.style.overflow = overflow;
+      window.document.removeEventListener("keydown", onKey);
+    };
+  }, [showPreview]);
 
   useEffect(() => {
     if (approved && !historical && view.next && approvalRun) {
@@ -288,6 +331,8 @@ export default function LifecycleStage({ system, state, view, files, citationFil
     const link = new URLSearchParams({ version: artifact.revision });
     if (item?.id) link.set(isTestCases ? "case" : "requirement", item.id);
     if (item?.task_id) link.set("task", item.task_id);
+    if (item?.support) link.set("section", item.support);
+    else if (!item && (isRequirements || isTestCases)) link.set("section", isTestCases ? "Test cases" : "Requirements");
     const subjectHref = `${pathname}?${link}`;
     link.delete("version");
     onRequestChanges({
@@ -299,6 +344,8 @@ export default function LifecycleStage({ system, state, view, files, citationFil
     href: subjectHref,
     revisionHref: link.size ? `${pathname}?${link}` : pathname,
     item: item?.id ? { id: item.id, title: item.name } : undefined,
+    section: item?.support,
+    onView: item?.onView,
     task: item?.task_id ? item : undefined,
     draft,
     feedbackId,
@@ -344,12 +391,11 @@ export default function LifecycleStage({ system, state, view, files, citationFil
       const previewParams = new URLSearchParams(params);
       previewParams.set("preview", "expanded");
       const ExpandIcon = showPreview ? ArrowsPointingInIcon : ArrowsPointingOutIcon;
-      output = (
-        <section className={`card overflow-hidden ${showPreview ? "fixed inset-3 z-[60] flex flex-col shadow-xl sm:inset-8" : ""}`}>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
-            <h3 className="text-[15px] leading-5 font-semibold text-ink">Prototype v{artifact.revision}</h3>
+      const prototype = (
+        <section className={`flex min-h-0 flex-col overflow-hidden border border-line bg-surface ${showPreview ? "fixed inset-0 z-[70]" : "min-h-[280px] flex-1"}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+            <h3 className="sr-only">Prototype preview</h3>
             <div className="flex flex-wrap items-center gap-2">
-              <LifecycleActions />
               <button type="button" className="btn btn--secondary" aria-expanded={showPreview}
                 aria-controls={`prototype-preview-${artifactId}`} onClick={() => setShowPreview((open) => !open)}>
                 <ExpandIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -362,18 +408,20 @@ export default function LifecycleStage({ system, state, view, files, citationFil
             </div>
           </div>
           <iframe id={`prototype-preview-${artifactId}`} title="Interactive prototype" sandbox="allow-scripts allow-forms"
-            className={`w-full bg-surface ${showPreview ? "min-h-0 flex-1" : "h-[65vh]"}`}
+            className="min-h-0 w-full flex-1 bg-surface"
             srcDoc={retained.preview} />
         </section>
       );
+      output = showPreview ? createPortal(prototype, window.document.body) : prototype;
     } else if (isRequirements || isTestCases) {
       const canEdit = isRequirements && !historical && canEditRequirements && !busy &&
         (approved || (currentIndex === stageIndex && (pending.length > 0 || changes)));
       const draftContent = workingDraft.currentData?.content;
-      output = <ReviewTable key={artifactId} value={showWorkingDraft && draftContent ? draftContent : data} cases={isTestCases}
+      output = <ReviewTable key={artifactId} value={isRequirements ? reviewContent ?? data : data} cases={isTestCases}
         draftValue={draftContent} draftChanges={workingChanges} showChanges={showWorkingDraft}
         linkedId={params.get(isTestCases ? "case" : "requirement")}
         linkedRequirementId={linkedRequirement?.artifactId === artifactId ? linkedRequirement.item.id : undefined}
+        reviewAttachments={reviewAttachments.filter((item) => item.artifactId === artifactId && item.revision === artifact.revision)}
         onEdit={canEditCases ? saveCase : canEdit ? saveRequirement : undefined}
         onDelete={canEditCases ? saveCase : undefined}
         files={files} onOpenFile={onOpenFile}
@@ -387,10 +435,7 @@ export default function LifecycleStage({ system, state, view, files, citationFil
     } else if (typeof data === "string") {
       output = <section className="card px-6 py-5"><ReviewDocument value={data} /></section>;
     } else if (isMapping) {
-      output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources}
-        files={[...(files ?? []), ...citationFiles]}
-        supportingIds={historical ? undefined : state.artifacts.data_source_catalog?.source_artifact_ids}
-        onOpenFile={onOpenFile} />;
+      output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources} />;
     } else if (view.kind === "data_flow_design") {
       output = <DataFlowReview key={artifactId} value={data} />;
     } else if (view.kind === "entity_relationship_design") {
@@ -403,7 +448,7 @@ export default function LifecycleStage({ system, state, view, files, citationFil
       output = <DatasetReview value={data} />;
     } else if (isPlan) {
       output = <TaskReview tasks={data.plan.tasks} summary={data.plan.summary}
-        openDecisions={state.current_stage === "build" ? [] : data.plan.open_decisions} linkedTaskId={linkedTaskId}
+        linkedTaskId={linkedTaskId}
         initialTaskId={new URLSearchParams(search).get("task")}
         onEdit={canEditPlan ? (taskId, patch) => editPlanTask({ systemId: system.id, artifactId, taskId, patch }).unwrap() : undefined}
         editDisabled={busy}
@@ -447,22 +492,15 @@ export default function LifecycleStage({ system, state, view, files, citationFil
           {versionQuery.isError && <button type="button" className="link text-sm" onClick={versionQuery.refetch}>Retry version history</button>}
         </div>}
         </>;
-  const nativeToolbar = isDataSources ||
-    (isBuild && buildTab === "tasks" && showBuildTasks) ||
-    (retained && !retained.error && (isRequirements || isTestCases || isPlan || isMapping || view.kind === "entity_relationship_design" ||
-      view.kind === "synthetic_dataset" && retained.data.tables?.length > 0 ||
-      view.kind === "architecture_design" ||
-      isPrototype && retained.preview || view.kind === "final_test_report" && !isHandover ||
-      isBuild && (buildTab === "checks" || buildTab === "tasks")));
 
   return (
-    <LifecycleActionsContext.Provider value={pageActions}>
+    <LifecycleActionsContext.Provider value={null}>
     <ContentLoadingBoundary page active={showLoader}
-      className="card mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col overflow-hidden"
+      className={`mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col overflow-hidden ${isDataSources ? "bg-canvas" : "bg-surface"}`}
       loader={<ContentLoader title={loaderTitle} processing={processing}
         message={processing ? liveMessage : undefined}
         steps={progressSteps} />}>
-        <PageHeader localControls title={view.title} subtitle={isBuild ? buildTab === "activity" ? "Follow recorded build events across all implementation tasks." : buildTab === "checks" ? "Review saved check results, earlier runs and original output." : view.description : view.description}
+        <PageHeader compact localControls actions={pageActions} title={view.title} subtitle={isBuild ? buildTab === "activity" ? "Follow recorded build events across all implementation tasks." : buildTab === "checks" ? "Review saved check results, earlier runs and original output." : view.description : view.description}
           children={(showFailureBanner || error) && <>
           {showFailureBanner && (
             <div className="mt-2 text-[13px]">
@@ -481,14 +519,14 @@ export default function LifecycleStage({ system, state, view, files, citationFil
           </>}
         />
 
+      {!showLoader && <ReviewNotesSummary groups={reviewGroups} onOpen={onOpenReviewNotes ? (group) =>
+        onOpenReviewNotes({ stage: view.stage, artifactId, group }) : undefined} />}
+
       {isBuild && BUILD_TABS.filter((tab) => tab.id !== buildTab).map((tab) => <div key={tab.id} id={`build-panel-${tab.id}`} role="tabpanel" aria-labelledby={`build-tab-${tab.id}`} hidden />)}
-      <div data-lifecycle-scroll className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram ? "flex flex-col gap-5" : "space-y-5"}`}
+      <div data-lifecycle-scroll className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3 ${fitDiagram ? "flex flex-col gap-3" : "space-y-3"}`}
         id={isBuild ? `build-panel-${buildTab}` : undefined} role={isBuild ? "tabpanel" : undefined}
         aria-labelledby={isBuild ? `build-tab-${buildTab}` : undefined} tabIndex={isBuild ? 0 : undefined}>
-      {!nativeToolbar && <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <h3 className="text-[15px] font-semibold text-ink">{view.title}</h3>
-        <div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div>
-      </div>}
+
       {isRequirements && !historical && (workingChanges.length > 0 || showWorkingDraft) && !loadingDraft && (<section className="card flex flex-wrap items-start justify-between gap-3 px-5 py-4" aria-label="Requirements working draft">
           <div>
             <h3 className="text-sm font-semibold">Working draft</h3>
@@ -519,7 +557,10 @@ export default function LifecycleStage({ system, state, view, files, citationFil
       )}
       {isDataSources && <SourceSelection files={sourceFiles}
         loading={filesLoading} initialIds={chosenSourceIds} selectedIds={chosenSourceIds}
-        onSelectionChange={setSourceSelection} editable={sourceEditable} busy={sending} onFiles={onFiles} />}
+        onSelectionChange={setSourceSelection} editable={sourceEditable} busy={sending} onFiles={onFiles} onOpenFile={onOpenFile}
+        actions={sourceEditable ? <button type="button" className="btn btn--primary" disabled={filesLoading || sending || selectedSourceIds.length === 0}
+          onClick={() => startMapping(selectedSourceIds)}>{sending ? "Starting…" : "Start field mapping"}</button>
+          : canOpenMapping ? <Link className="btn btn--primary" to={`${base}/${view.next}`}>Open field mapping</Link> : null} />}
       {historical && !artifact && !versionQuery.isFetching && <p role="status" className="card px-6 py-5">This version is unavailable. Select another version above.</p>}
       {!isDataSources && !isHandover && !historical && !artifact && !workingHere && !failedHere && !repositoryNeeded && !showBuildTasks && (
         <section className="card px-6 py-5">
@@ -561,24 +602,15 @@ export default function LifecycleStage({ system, state, view, files, citationFil
 
       </div>
 
-      {isDataSources && (sourceEditable || canOpenMapping) && (
-        <footer className="z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-8">
-          {sourceEditable ? <>
-            <p className="hint" aria-live="polite">{selectedSourceIds.length} selected</p>
-            <button type="button" className="btn btn--primary" disabled={filesLoading || sending || selectedSourceIds.length === 0}
-              onClick={() => startMapping(selectedSourceIds)}>{sending ? "Starting…" : "Start field mapping"}</button>
-          </> : <Link className="btn btn--primary ml-auto" to={`${base}/${view.next}`}>Open field mapping</Link>}
-        </footer>
-      )}
-      {showWorkingDraft && workingChanges.length > 0 && <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-5 py-4 sm:px-8">
+      {showWorkingDraft && workingChanges.length > 0 && <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
         <p className="hint">Submit these changes together as Version {artifact.revision + 1}.</p>
         {canEditRequirements && <button type="button" className="btn btn--primary" disabled={busy || submittingDraft.isLoading}
           onClick={submitDraft}>{busy || submittingDraft.isLoading ? "Submitting…" : "Submit for review"}</button>}
       </footer>}
       {artifact && !isDataSources && !showWorkingDraft && (artifact.approvals.length > 0 || view.next || isHandover) && (
-        <footer className="shrink-0 z-10 rounded-b-card border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_16px_rgba(12,31,57,0.06)] sm:px-8">
+        <footer className="shrink-0 z-10 rounded-b-card border-t border-line bg-surface px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 space-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <StatusIndicator status={approved ? "approved" : changes ? "changes-requested" : historical ? "draft" : "for-review"}
                 label={approved ? "Approved" : changes ? "Changes requested" : historical ? "Previous draft" : "For review"} />
               {view.action && !isHandover && pending.length > 0 && !hasPriorApproval && !changes && (

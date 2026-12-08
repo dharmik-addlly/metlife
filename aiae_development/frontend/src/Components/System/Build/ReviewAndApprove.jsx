@@ -1,3 +1,4 @@
+import NumberedTable from "../../../util/NumberedTable";
 /* eslint-disable react-refresh/only-export-components --
    The code review is one stage, one screen: the sign-off store and the gate the
    lifecycle rail reads live here beside the view that writes them. */
@@ -853,7 +854,7 @@ function CandidateContextDialog({
             </span>
           </div>
           <div className="mt-2 overflow-x-auto rounded-ctl border border-line">
-            <table className="w-full min-w-[760px] border-collapse text-left text-[12px]">
+            <NumberedTable className="w-full min-w-[760px] border-collapse text-left text-[12px]">
               <thead>
                 <tr className="bg-n-25">
                   {["File", "Change", "Task", "Requirement / cases"].map((label) => (
@@ -893,7 +894,7 @@ function CandidateContextDialog({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </NumberedTable>
           </div>
         </section>
 

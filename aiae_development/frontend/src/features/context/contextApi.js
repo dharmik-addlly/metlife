@@ -1,3 +1,4 @@
+import { reviewNoteGroups } from "../../Components/System/Lifecycle/reviewNotes";
 import { baseApi } from "../../app/api/baseApi";
 import { unwrapApi } from "../auth/authUtils";
 import { fetchAllPages } from "../systems/systemsApi";
@@ -79,6 +80,24 @@ export const contextApi = baseApi.injectEndpoints({
       ] : [],
     }),
 
+    getReviewAnswers: builder.query({
+      query: ({ systemId, artifactId }) => ({
+        url: `/systems/${systemId}/artifacts/${artifactId}/review-answers`, method: "GET",
+      }),
+      providesTags: (result, error, { artifactId, systemId }) => [
+        { type: "Artifact", id: `review-answers:${artifactId}` },
+        { type: "Artifact", id: `review-answers-project:${systemId}` },
+      ],
+    }),
+
+    getReviewNotes: builder.query({
+      query: ({ systemId, artifactId }) => ({
+        url: `/systems/${systemId}/artifacts/${artifactId}/content`, method: "GET",
+      }),
+      transformResponse: (data, meta, { kind }) => reviewNoteGroups(data, kind),
+      providesTags: (result, error, { artifactId }) => [{ type: "Artifact", id: artifactId }],
+    }),
+
     getReviewVersions: builder.query({
       query: ({ systemId, kind }) => ({ url: `/systems/${systemId}/lifecycle/${kind}/versions`, method: "GET" }),
       providesTags: (result, error, { systemId }) => [{ type: "Lifecycle", id: systemId }],
@@ -124,7 +143,7 @@ export const contextApi = baseApi.injectEndpoints({
         data: { id, comment },
       }),
       invalidatesTags: (result, error, { artifactId, systemId }) =>
-        result ? [{ type: "Artifact", id: artifactId }, { type: "Conversation", id: `LIST:${systemId}` }] : [],
+        result ? [{ type: "Artifact", id: artifactId }, { type: "Artifact", id: `review-answers-project:${systemId}` }, { type: "Conversation", id: `LIST:${systemId}` }] : [],
     }),
 
     getRequirementWorkingDraft: builder.query({
@@ -217,6 +236,8 @@ export const {
   useGetBuildTaskEvidenceQuery,
   useAnswerBuildDecisionMutation,
   useGetReviewVersionsQuery,
+  useGetReviewNotesQuery,
+  useGetReviewAnswersQuery,
   useGetProjectChangeRequestsQuery,
   useGetArtifactChangeRequestsQuery,
   useReviseTestCaseMutation,

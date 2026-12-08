@@ -1,3 +1,4 @@
+import NumberedTable from "../../../util/NumberedTable";
 import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
@@ -107,7 +108,7 @@ function SourceBrowser({ systemId, source, onClose }) {
   return <Drawer title="Build source" onClose={onClose}>
     {snapshot.isError || project ? <p className="hint" role={snapshot.isError ? "alert" : "status"}>
       {snapshot.isError ? "Could not load the saved source." : "This snapshot has no text files to preview."}
-    </p> : <LoaderStatus title="Loading saved source…" />}
+    </p> : <LoaderStatus title="Opening code editor…" subtitle="Loading the saved source files." />}
   </Drawer>;
 }
 
@@ -166,6 +167,9 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
   const running = isActiveRun({ status: runStatus });
   const activity = useGetBuildTaskActivityQuery(systemId, {
     pollingInterval: running ? 2500 : 0,
+    skipPollingIfUnfocused: true,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
     refetchOnMountOrArgChange: true,
   });
   const { refetch } = activity;
@@ -228,7 +232,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
         <div><dt>Next step</dt><dd>{attentionState.deliveryBlocked ? "Retry delivery" : "Review task checks"}</dd></div>
       </dl>}
       {activity.isError && <p className="hint px-5 pb-4" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
-      {tasks.length ? <BoundedTable noun="tasks"><table className="build-task-table" aria-label="Implementation tasks and delivery status">
+      {tasks.length ? <BoundedTable noun="tasks"><NumberedTable className="build-task-table" aria-label="Implementation tasks and delivery status">
         <thead><tr><th scope="col">Task</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>
         <tbody>{tasks.map((task) => {
           const presentation = taskPresentation(task, results.get(task.task_id));
@@ -255,7 +259,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
             </div></td>
           </tr>;
         })}</tbody>
-      </table></BoundedTable> : <p className="build-workspace__empty">Implementation tasks will appear after the plan is approved.</p>}
+      </NumberedTable></BoundedTable> : <p className="build-workspace__empty">Implementation tasks will appear after the plan is approved.</p>}
     </div>
     {selected && <BuildTaskDetail key={selected.task_id} systemId={systemId} task={selected} onClose={() => setTaskId(null)} />}
     {source && <SourceBrowser systemId={systemId} source={source} onClose={() => setSource(null)} />}

@@ -1,0 +1,25 @@
+const separator = "\n\nResponse:\n";
+const normalize = (text) => text.replace(/\r\n/g, "\n").trim();
+const header = /(?:^|\n\n| · )(Question|Assumption|Unmapped field|Clarification|Scope note|Decision) \d+ · (Requirements|Field mapping|Data flow|ER diagram|Implementation plan) (?:version|working draft based on version) \d+\n/g;
+
+/** Saved answers follow identical review items across this project's stages. */
+export function applyReviewAnswers(groups, records) {
+  const responses = records.flatMap((record) => {
+    if (typeof record.body !== "string") return [];
+    const body = normalize(record.body);
+    const split = body.indexOf(separator);
+    const answer = split < 0 ? "" : body.slice(split + separator.length).trim();
+    if (!answer) return [];
+    const context = body.slice(0, split);
+    const headers = [...context.matchAll(header)];
+    return headers.map((match, index) => ({
+      ...record, answer, type: match[1],
+      text: normalize(context.slice(match.index + match[0].length, headers[index + 1]?.index ?? context.length)),
+    }));
+  });
+  return groups?.map((group) => ({ ...group, notes: group.notes.map((note) => {
+    const type = note.label.replace(/ \d+$/, "");
+    const response = responses.find((record) => record.type === type && record.text === normalize(note.text));
+    return { ...note, answer: response ? { text: response.answer, savedAt: response.created_at, id: response.id } : undefined };
+  }) }));
+}

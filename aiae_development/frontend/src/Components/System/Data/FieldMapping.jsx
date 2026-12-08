@@ -1,3 +1,4 @@
+import NumberedTable from "../../../util/NumberedTable";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
@@ -909,7 +910,7 @@ function ValueTable({ title, rows, first, second }) {
   return (
     <div>
       <p className="text-[11px] font-semibold text-ink-3 uppercase">{title}</p>
-      <table className="mt-1.5 w-full border-collapse text-left">
+      <NumberedTable className="mt-1.5 w-full border-collapse text-left">
         <thead>
           <tr className="border-b border-line">
             <th
@@ -936,7 +937,7 @@ function ValueTable({ title, rows, first, second }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </NumberedTable>
     </div>
   );
 }

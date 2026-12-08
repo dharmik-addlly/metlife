@@ -1,3 +1,6 @@
+import { useContext } from "react";
+import { TabHeaderContext } from "../Layout/TabHeaderContext";
+import NumberedTable from "../../util/NumberedTable";
 /**
  * Primitives shared by the workspace settings tabs.
  *
@@ -18,26 +21,28 @@ export function SettingsPanel({
   className = "",
   children,
 }) {
+  const tabHeader = useContext(TabHeaderContext);
+  const compact = Boolean(tabHeader?.controls);
+  const repeatsTab = Boolean(tabHeader?.title && typeof title === "string" &&
+    title.trim().toLowerCase() === tabHeader.title.trim().toLowerCase());
   return (
     <section className={`card overflow-hidden ${className}`}>
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line px-5 py-4">
+      <div className={`flex flex-wrap items-start justify-between gap-3 border-b border-line ${compact ? "px-4 py-3" : "px-5 py-4"}`}>
         <div className="flex min-w-0 items-start gap-3">
           {icon && (
             <span
               aria-hidden="true"
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600"
+              className={`grid shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-600 ${compact ? "h-8 w-8" : "h-10 w-10"}`}
             >
               {icon}
             </span>
           )}
 
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h2 className="text-[15px] leading-5 font-semibold text-ink">
-                {title}
-              </h2>
+            {(!repeatsTab || titleAction) && <div className="flex items-center gap-1.5">
+              {!repeatsTab && <h2 className="text-[15px] leading-5 font-semibold text-ink">{title}</h2>}
               {titleAction}
-            </div>
+            </div>}
 
             {badges && (
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -48,7 +53,7 @@ export function SettingsPanel({
             {description && (
               <p
                 className={`max-w-[720px] text-[13px] leading-5 text-ink-3 ${
-                  badges ? "mt-1.5" : "mt-1"
+                  repeatsTab ? "" : badges ? "mt-1.5" : "mt-1"
                 }`}
               >
                 {description}
@@ -58,7 +63,7 @@ export function SettingsPanel({
         </div>
 
         {actions && (
-          <div className="flex shrink-0 items-center gap-2">{actions}</div>
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>
         )}
       </div>
 
@@ -94,10 +99,10 @@ export function FormField({ id, label, hint, children }) {
 }
 
 /** Column headers plus a horizontally scrollable body, as the settings tables share. */
-export function SettingsTable({ head, minWidth = 760, ariaLabel, children }) {
+export function SettingsTable({ head, minWidth = 760, ariaLabel, rowOffset = 0, children }) {
   return (
     <div className="overflow-x-auto">
-      <table aria-label={ariaLabel} className="w-full border-collapse text-left" style={{ minWidth }}>
+      <NumberedTable rowOffset={rowOffset} aria-label={ariaLabel} className="w-full border-collapse text-left" style={{ minWidth }}>
         <thead>
           <tr className="border-b border-line bg-n-25">
             {head.map((h) => (
@@ -113,7 +118,7 @@ export function SettingsTable({ head, minWidth = 760, ariaLabel, children }) {
         </thead>
 
         <tbody>{children}</tbody>
-      </table>
+      </NumberedTable>
     </div>
   );
 }
