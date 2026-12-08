@@ -157,7 +157,7 @@ async function getWsUrl(port) {
         await sleep(100);
       }
       if (!productReady) current.errors.push('Japan product did not finish loading');
-      if (opt.walkTour) { for (let ready = 0; ready < 60; ready++) { try { const result = await send('Runtime.evaluate', { expression: '!!(document.readyState==="complete"&&window.AIAE?.tour?.activeStep()?.id===AIAE.tour.trackSteps()[' + i + ']?.id&&document.querySelector(".s-tour__narration")&&(!document.querySelector("main[data-s1-step]")||(!document.querySelector("dialog[open]")&&document.querySelector(".s-tour-spot")?.hidden===false)))', returnByValue: true }); if (result.result.value) break; } catch (_) { } await sleep(80); } await sleep(120); }
+      if (opt.walkTour) { for (let ready = 0; ready < 60; ready++) { try { const result = await send('Runtime.evaluate', { expression: '!!(document.readyState==="complete"&&!document.querySelector(".jp-loading")&&window.AIAE?.tour?.activeStep()?.id===AIAE.tour.trackSteps()[' + i + ']?.id&&document.querySelector(".s-tour__narration")&&(!document.querySelector("main[data-s1-step]")||(!document.querySelector("dialog[open]")&&document.querySelector(".s-tour-spot")?.hidden===false)))', returnByValue: true }); if (result.result.value) break; } catch (_) { } await sleep(80); } await sleep(120); }
       const evalJson = async expr => {
         const r = await send('Runtime.evaluate', { expression: `(async()=>{try{return JSON.stringify(await (${expr}))}catch(e){return JSON.stringify({evalError:String(e)})}})()`, returnByValue: true, awaitPromise: true });
         try { return JSON.parse(r.result.value); } catch (_) { return r.result.value; }
@@ -174,7 +174,8 @@ async function getWsUrl(port) {
           const sidebar = document.querySelector('.jp-sidebar')?.getBoundingClientRect();
           const [x, y, width, height] = ['--x', '--y', '--w', '--h'].map(prop => parseFloat(spot?.style.getPropertyValue(prop)));
           const sidebarOverlap = sidebar && x < sidebar.right && x + width > sidebar.left && y < sidebar.bottom && y + height > sidebar.top;
-          const scopedSpotlight = targetInContent && !!spot && !spot.hidden && !sidebarOverlap;
+          const navigationStage = expected?.practice?.kind === 'navigate' && !!targets[0]?.closest('.jp-sidebar');
+          const scopedSpotlight = !!spot && !spot.hidden && (navigationStage || targetInContent && !sidebarOverlap);
           const r = targets[0] && targets[0].getBoundingClientRect(), narration = document.querySelector('.s-tour__narration');
           const headers = [...document.querySelectorAll('.s-appbar,.s-sysheader,.s-viewtabs,.s-subhead')].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height && r.top >= 0 && r.top < innerHeight / 2);
           const drawer = targets[0] && targets[0].closest('.p-design-support-drawer');
@@ -184,7 +185,7 @@ async function getWsUrl(port) {
         const walk = entry.walk || {};
         if (!walk.id || walk.id !== walk.expectedId) entry.errors.push('tour: active step does not match expected registry position');
         if (walk.visibleTargets !== 1 || !walk.inViewport) entry.errors.push('tour: highlight must be unique, visible and in the viewport');
-        if (!walk.scopedSpotlight) entry.errors.push('tour: spotlight must stay on the workspace content or account form and exclude the sidebar');
+        if (!walk.scopedSpotlight) entry.errors.push('tour: spotlight must target the current workspace control or guided sidebar item');
         if (!walk.readable) entry.errors.push('tour: narration is clipped or absent');
         if (!walk.readOnly) entry.errors.push('tour: walkthrough left read-only preview');
       }
@@ -210,7 +211,8 @@ async function getWsUrl(port) {
         const clicked = entry.walk.handoff || await evalJson(`(() => { let button;
           const alternate=document.querySelector('#s-tour-panel [data-s1-alternate]');
           if (alternate) alternate.checked=!!AIAE.tour.trackSteps()[${i}+1]?.branch;
-          button = document.querySelector('.s-tour__foot [data-action="${last ? 'tour-close' : 'tour-next'}"]'); if (!button || button.disabled || !button.getClientRects().length) return false; setTimeout(() => button.click(), 30); return button.textContent.trim(); })()`);
+          const selector='.s-tour__foot [data-action="${last ? 'tour-close' : 'tour-next'}"]';
+          button = document.querySelector(selector); if (!button || button.disabled || !button.getClientRects().length) return false; setTimeout(() => document.querySelector(selector)?.click(), 30); return button.textContent.trim(); })()`);
         entry.walk.clickedLabel = clicked;
         entry.walk.clickedAction = entry.walk.handoff ? 'auto-next' : last ? 'tour-close' : 'tour-next';
         if (entry.walk.handoff) {

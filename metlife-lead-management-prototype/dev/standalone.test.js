@@ -11,15 +11,46 @@ function run(args) {
   return JSON.parse(result.stdout);
 }
 
+test('Generate and simulate batches of one to ten leads from the register', () => {
+  const expression = `(async () => {
+    const A=AIAE, J=A.japanPrototype;
+    const login=document.querySelector('form[data-kind=login]');
+    login.elements.email.value='advisor@example.test';
+    login.elements.password.value='Demo123!';
+    login.requestSubmit();await A.productLoading.idle();
+    document.querySelector('.jp-sidebar [data-screen=leads]').click();await A.productLoading.idle();
+    const state=J.state(A.ctx()), initial=state.leads.length, original=JSON.stringify(state.leads);
+    const form=()=>document.querySelector('.jp-page-head form[data-kind=demo-batch]');
+    const options=Array.from(form().elements.count.options, option=>Number(option.value));
+    for(const count of [0,11,1.5]) J.submit(A.ctx(),form(),{count});
+    const rejects=state.leads.length===initial;
+    for(const count of [1,10]){
+      form().elements.count.value=String(count);
+      form().querySelector('button[type=submit]').click();await A.productLoading.idle();
+      if(state.leads.length!==initial+(count===1?1:11))throw Error('Wrong batch size');
+    }
+    const batch=state.leads.slice(0,10), stages=new Set(batch.map(lead=>lead.stage));
+    return {options,rejects,originalIntact:original===JSON.stringify(state.leads.slice(11)),
+      unique:new Set(state.leads.slice(0,11).map(lead=>lead.id)).size===11,
+      sameBatch:batch.every(lead=>lead.demoBatchId===batch[0].demoBatchId&&lead.history.some(e=>e.text.includes(lead.demoBatchId))),
+      newBatch:batch[0].demoBatchId!==state.leads[10].demoBatchId,
+      routed:['Persona review','Content review','Consent hold'].every(stage=>stages.has(stage)),
+      visible:document.querySelector('.jp-register-row').dataset.id===batch[0].id};
+  })()`;
+  const [report]=run(['--port','9861','--eval',expression,'index.html']);
+  assert.equal(report.ok,true,JSON.stringify(report));
+  assert.deepEqual(report.eval,{options:[1,2,3,4,5,6,7,8,9,10],rejects:true,originalIntact:true,unique:true,sameBatch:true,newBatch:true,routed:true,visible:true});
+});
+
 test('Direct sign-in keeps the demo guide closed, including with stale tour parameters', () => {
-  const expression = `(() => {
+  const expression = `(async () => {
     const guide = AIAE.tour;
     const panel = () => document.querySelector('.s-tour__panel');
     const form = document.querySelector('form[data-kind=login]');
     const closedBeforeSignIn = !guide.isOpen() && !guide.activeStep() && !panel();
     form.elements.email.value = 'advisor@example.test';
     form.elements.password.value = 'Demo123!';
-    form.requestSubmit();
+    form.requestSubmit();await AIAE.productLoading.idle();
     const p = AIAE.ctx().params;
     return closedBeforeSignIn && p.jpScreen === 'dashboard' &&
       !p.demo && !p.tourId && !guide.isOpen() && !panel() &&
@@ -35,7 +66,7 @@ test('Direct sign-in keeps the demo guide closed, including with stale tour para
 });
 
 test('Workspace sign-in and assigned reviewer permissions protect decisions', () => {
-  const expression = `(() => {
+  const expression = `(async () => {
     const A = AIAE, J = A.japanPrototype, s = J.state(A.ctx());
     const go = (screen, id) => J.go(A.ctx(), screen, id);
     const reviewForms = () => document.querySelectorAll('form[data-kind=review], form[data-kind=campaign-approve], form[data-kind=allocate]');
@@ -47,34 +78,34 @@ test('Workspace sign-in and assigned reviewer permissions protect decisions', ()
     }
     results.signedOutDirectRoute = !s.signedIn && !!document.querySelector('form[data-kind=login]') &&
       !document.querySelector('.jp-sidebar') && reviewForms().length === 0;
-    const signIn = email => {
+    const signIn = async email => {
       const form = document.querySelector('form[data-kind=login]');
       form.elements.email.value = email;
       form.elements.password.value = 'Demo123!';
-      form.requestSubmit();
+      form.requestSubmit();await AIAE.productLoading.idle();
     };
-    const signOut = () => document.querySelector('.jp-topbar [data-command=signout]').click();
+    const signOut = async () => {document.querySelector('.jp-topbar [data-command=signout]').click();await A.productLoading.idle();};
     const lead = s.leads.find(row => row.id === 'JP-1001');
     const decision = {lead:lead.id, decision:'approve', facts:true, message:'Reviewed sample content', note:'Access regression'};
-    signIn('advisor@example.test');
+    await signIn('advisor@example.test');
     go('reviews', lead.id);
     const validForm = [...document.querySelectorAll('form[data-kind=review]')].find(form => form.elements.lead.value === lead.id);
     results.assignedFormVisible = !!validForm && document.body.textContent.includes('Assigned reviewer · Aiko Tanaka');
-    signOut();
+    await signOut();
     J.submit(A.ctx(), validForm, decision);
     results.signedOutDecisionDenied = lead.stage === 'Content review' && !lead.messages.at(-1).approved;
     for (const [role, email] of [
       ['Viewer', 'viewer@example.test'], ['UnassignedReviewer', 'reviewer@example.test'],
       ['Manager', 'manager@example.test'], ['Admin', 'admin@example.test']
     ]) {
-      signIn(email);
+      await signIn(email);
       go('reviews', lead.id);
       const reviewHidden = reviewForms().length === 0;
       J.submit(A.ctx(), validForm, decision);
       go('handoff', 'JP-1002');
       results[role] = s.signedIn && reviewHidden && reviewForms().length === 0 &&
         lead.stage === 'Content review' && !lead.messages.at(-1).approved;
-      signOut();
+      await signOut();
     }
     go('signup');
     const signup = document.querySelector('form[data-kind=signup]');
@@ -82,24 +113,24 @@ test('Workspace sign-in and assigned reviewer permissions protect decisions', ()
     signup.elements.email.value = 'advisor@example.test';
     signup.elements.password.value = 'Demo123!';
     signup.elements.terms.checked = true;
-    signup.requestSubmit();
+    signup.requestSubmit();await AIAE.productLoading.idle();
     results.assignedAccountProtected = !s.signedIn && !!signup.querySelector('.jp-form-error').textContent;
     signup.elements.email.value = 'signup-check@example.test';
     signup.elements.password.value = 'Demo123!';
-    signup.requestSubmit();
+    signup.requestSubmit();await AIAE.productLoading.idle();
     go('reviews', lead.id);
     results.signupReadOnly = s.signedIn && reviewForms().length === 0;
-    signOut();
-    signIn('advisor@example.test');
+    await signOut();
+    await signIn('advisor@example.test');
     go('reviews', lead.id);
     const approved = [...document.querySelectorAll('form[data-kind=review]')].find(form => form.elements.lead.value === lead.id);
     approved.elements.facts.checked = true;
     approved.elements.message.value = decision.message;
     approved.elements.note.value = decision.note;
-    approved.requestSubmit();
+    approved.requestSubmit();await AIAE.productLoading.idle();
     results.approvalAttributed = lead.messages.at(-1).approved &&
       lead.history.some(row => row.agent === 'G1' && row.actor?.email === 'advisor@example.test');
-    signOut();
+    await signOut();
     go('reviews', lead.id);
     results.signOutRevokesAccess = !s.signedIn && !!document.querySelector('form[data-kind=login]') && reviewForms().length === 0;
     return results;
@@ -189,7 +220,7 @@ for (const width of [1440, 390]) {
   });
 
   test(`S1 action-driven quote journey through G4 acceptance (${width}px)`, () => {
-    const expression = `(() => {
+    const expression = `(async () => {
       const c = AIAE.ctx(), J = AIAE.japanPrototype, workspace = J.state(c), lead = workspace.leads[0];
       const regular = J.state(Object.assign({}, c, {params:{}}));
       return {
@@ -207,8 +238,8 @@ for (const width of [1440, 390]) {
     })()`;
     const reports = run(['--port', String(width === 1440 ? 9897 : 9899), '--width', String(width),
       '--wait', '180', '--walk-tour', '--eval', expression,
-      'index.html?walkthrough=s1&tourId=JP-S1-origin&jpScreen=capture&s1Step=origin&demo=1']);
-    assert.equal(reports.length, 30);
+      'index.html?walkthrough=s1&tourId=JP-S1-origin&jpScreen=dashboard&s1Step=origin&demo=1']);
+    assert.equal(reports.length, 57);
     for (const report of reports) assert.ok(report.ok && report.walk.scopedSpotlight && report.eval.floatingGuide && report.eval.isolated);
     const steps = Object.fromEntries(reports.map(report => [report.eval.id, report.eval]));
     assert.equal(steps.origin.count, 0);
@@ -250,5 +281,65 @@ for (const width of [1440, 390]) {
     assert.equal(steps.accepted.score, .80);
     assert.equal(steps.accepted.sent, 2);
     assert.equal(reports.at(-1).walk.finished, true);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`Lead Journey sidebar actions, form practice and isolated results (${width}px)`, () => {
+    const expression = `(async () => {
+      const A=AIAE,J=A.japanPrototype,tour=A.tour;
+      const wait=async()=>{await A.productLoading.idle();await new Promise(resolve=>setTimeout(resolve,100));};
+      const result={};
+      const current=()=>tour.steps().find(step=>step.id===tour.activeStep()?.id);
+      const clickTarget=async()=>{document.querySelector(tour.activeStep().highlight).click();await wait();};
+      const next=async()=>{tour.next();await wait();};
+      const field=name=>document.querySelector('[data-s1-form] [name="'+name+'"]');
+      const set=(name,value)=>{const input=field(name);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+      const jump=async(id,kind)=>{tour.goto(tour.steps().findIndex(s=>s.params.s1Step===id&&s.practice?.kind===kind));await wait();};
+      const regular=J.state(Object.assign({},A.ctx(),{params:{}}));
+      const original=JSON.stringify(regular);
+      result.sidebar=current().practice.kind==='navigate'&&!!document.querySelector(tour.activeStep().highlight).closest('.jp-sidebar');
+      await clickTarget();
+      result.leadRegister=A.ctx().params.jpScreen==='leads';
+      await clickTarget();
+      await next();
+      result.editable=current().practice.kind==='fill'&&!field('name').closest('[inert]');
+      set('name','');
+      const before=tour.activeStep().id;
+      await next();
+      result.requiredFieldBlocks=tour.activeStep().id===before&&!field('name').checkValidity();
+      set('name','Maya Practice');set('email','maya.practice@example.test');
+      await next();tour.prev();await wait();
+      result.backKeepsEntries=field('name').value==='Maya Practice';
+      await next();await next();
+      set('age','35');const ageStage=tour.activeStep().id;await next();
+      result.routeGuidance=tour.activeStep().id===ageStage&&field('age').validationMessage.includes('28');
+      set('age','28');await next();await next();
+      await clickTarget();
+      let lead=J.state(A.ctx()).leads[0];
+      result.createdFromEntries=lead.name==='Maya Practice'&&lead.email==='maya.practice@example.test'&&!lead.consent;
+      await jump('identity','inspect');
+      result.alternateUsesEnteredIdentity=J.state(A.ctx()).leads[0].stage==='Identity review';
+      await jump('consent-hold','navigate');
+      await clickTarget();await clickTarget();await clickTarget();await next();
+      set('evidence','PRACTICE-CONSENT-01');await next();await clickTarget();
+      lead=J.state(A.ctx()).leads[0];
+      result.savedConsent=lead.consent&&JSON.stringify(lead).includes('PRACTICE-CONSENT-01');
+      await jump('persona','navigate');await clickTarget();await next();
+      set('note','Confirmed the survey during guided practice.');await next();await clickTarget();
+      result.savedReview=J.state(A.ctx()).leads[0].history.some(row=>row.text.includes('Confirmed the survey during guided practice.'));
+      result.workspaceUntouched=JSON.stringify(regular)===original;
+      tour.close();tour.open();await wait();
+      result.resume=current().params.s1Step==='draft';
+      tour.restart();await wait();
+      result.restart=tour.activeStep().id==='JP-S1-origin'&&Object.keys(A.japanS1Tour.entries).length===0;
+      return result;
+    })()`;
+    const reports=run(['--port',String(width===1440?9886:9887),'--width',String(width),'--eval',expression,
+      'index.html?walkthrough=s1&tourId=JP-S1-origin&jpScreen=dashboard&s1Step=origin&demo=1']);
+    assert.equal(reports.length,1);
+    assert.equal(reports[0].ok,true,JSON.stringify(reports[0]));
+    assert.ok(!reports[0].eval.evalError,JSON.stringify(reports[0].eval));
+    for(const [key,value] of Object.entries(reports[0].eval))assert.equal(value,true,key);
   });
 }

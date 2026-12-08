@@ -2,7 +2,7 @@
   "as_of": "2026-12-04",
   "handover": "2027-01-01",
   "second_market": "Second market \u2014 to confirm",
-  "uat_dates": "Proposed for confirmation",
+  "uat_dates": "TBD",
   "workstreams": [
     {
       "name": "BRD review + scope",
@@ -36,13 +36,13 @@
     },
     {
       "name": "Share prototype screenshots",
-      "status": "Pending",
+      "status": "Completed",
       "pic": "Ramtirth",
       "eta": "07 Dec 2026",
-      "completed": "Prototype available.",
-      "remaining": "Ramtirth to share the prototype screenshots by 7 December 2026.",
-      "document": "",
-      "link": ""
+      "completed": "Prototype screenshots link added to the Gantt tracker.",
+      "remaining": "None.",
+      "document": "Screenshots",
+      "link": "https://metlifeeur-my.sharepoint.com/:f:/r/personal/priscilla_huang_metlife_com/Documents/Documents/04%20Agentic/AIAE/Project%20Folder/AIAE_Prototype_Sample_Screenshots?d=w9f8cf35f0f964f4faf21e6701e0b4b74&csf=1&web=1&e=CTmzk6"
     },
     {
       "name": "Market discovery questionnaire preparation",
@@ -178,9 +178,9 @@
       "name": "Second-market test preparation",
       "status": "Planned",
       "pic": "Addlly + second-market business team",
-      "eta": "08 Jan 2027",
+      "eta": "TBD",
       "completed": "Second market to be selected.",
-      "remaining": "Prepare the selected market scenarios and test data, configure the AIAE test workflow and confirm readiness for business UAT on 11 January.",
+      "remaining": "Prepare the selected market scenarios and test data, configure the AIAE test workflow and confirm readiness for business UAT; dates TBD.",
       "document": "",
       "link": ""
     },
@@ -188,7 +188,7 @@
       "name": "Japan business UAT",
       "status": "Planned",
       "pic": "Japan business team + Addlly",
-      "eta": "08 Jan 2027",
+      "eta": "TBD",
       "completed": "Not started.",
       "remaining": "Run business UAT of AIAE using Japan scenarios; log findings daily.",
       "document": "",
@@ -199,9 +199,9 @@
       "name": "Japan UAT feedback due",
       "status": "Planned",
       "pic": "Japan business team",
-      "eta": "08 Jan 2027",
+      "eta": "TBD",
       "completed": "Not started.",
-      "remaining": "Submit consolidated findings, priorities and reproducible examples by 8 January.",
+      "remaining": "Submit consolidated findings, priorities and reproducible examples; deadline TBD.",
       "document": "",
       "link": "",
       "dependency": "Japan business UAT"
@@ -210,7 +210,7 @@
       "name": "Second-market business UAT",
       "status": "Planned",
       "pic": "Second-market business team + Addlly",
-      "eta": "15 Jan 2027",
+      "eta": "TBD",
       "completed": "Not started.",
       "remaining": "Run business UAT of the same AIAE system with the selected market scenarios; log findings daily.",
       "document": "",
@@ -221,9 +221,9 @@
       "name": "Second-market feedback / UAT due",
       "status": "Planned",
       "pic": "Second-market business team",
-      "eta": "15 Jan 2027",
+      "eta": "TBD",
       "completed": "Not started.",
-      "remaining": "Complete UAT and submit consolidated market feedback by 15 January.",
+      "remaining": "Complete UAT and submit consolidated market feedback; deadline TBD.",
       "document": "",
       "link": "",
       "dependency": "Second-market business UAT"
@@ -232,7 +232,7 @@
       "name": "Two-market UAT bug fixes",
       "status": "Planned",
       "pic": "Addlly",
-      "eta": "22 Jan 2027",
+      "eta": "TBD",
       "completed": "Not started.",
       "remaining": "Reserve five working days for agreed fixes. Triage findings daily during UAT; address blockers as they arise.",
       "document": "",
@@ -243,7 +243,7 @@
       "name": "Two-market retest + regression",
       "status": "Planned",
       "pic": "Addlly + both market business teams",
-      "eta": "26 Jan 2027",
+      "eta": "TBD",
       "completed": "Not started.",
       "remaining": "Reserve two working days to retest fixes and confirm no regression across the two markets.",
       "document": "",
@@ -254,7 +254,7 @@
       "name": "Business UAT closure",
       "status": "Planned",
       "pic": "MetLife + both market business teams",
-      "eta": "27 Jan 2027",
+      "eta": "TBD",
       "completed": "Not started.",
       "remaining": "Confirm the UAT outcome and record acceptance or agreed follow-up actions.",
       "document": "",
@@ -328,36 +328,36 @@
       "2027-01-01T00:00:00"
     ],
     "Second-market test preparation": [
-      "2027-01-04T00:00:00",
-      "2027-01-08T00:00:00"
+      null,
+      null
     ],
     "Japan business UAT": [
-      "2027-01-04T00:00:00",
-      "2027-01-08T00:00:00"
+      null,
+      null
     ],
     "Japan UAT feedback due": [
-      "2027-01-08T00:00:00",
-      "2027-01-08T00:00:00"
+      null,
+      null
     ],
     "Second-market business UAT": [
-      "2027-01-11T00:00:00",
-      "2027-01-15T00:00:00"
+      null,
+      null
     ],
     "Second-market feedback / UAT due": [
-      "2027-01-15T00:00:00",
-      "2027-01-15T00:00:00"
+      null,
+      null
     ],
     "Two-market UAT bug fixes": [
-      "2027-01-18T00:00:00",
-      "2027-01-22T00:00:00"
+      null,
+      null
     ],
     "Two-market retest + regression": [
-      "2027-01-25T00:00:00",
-      "2027-01-26T00:00:00"
+      null,
+      null
     ],
     "Business UAT closure": [
-      "2027-01-27T00:00:00",
-      "2027-01-27T00:00:00"
+      null,
+      null
     ]
   }
 }

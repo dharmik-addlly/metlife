@@ -289,7 +289,7 @@
     return title;
   };
   AIAE.documentTitle = function (pageKey, viewKey, sys) {
-    if (pageKey === 'prototype') return 'MetLife Lead Management · Prototype v2';
+    if (pageKey === 'prototype') return 'MetLife Lead Management';
     var parts = [AIAE.routeTitle(pageKey, viewKey, sys)];
     if (sys && sys.shortName) parts.push(sys.shortName);
     parts.push(pageKey === 'index' || pageKey === 'systems' || pageKey === 'new-system' || (pageKey === 'context' && (viewKey === 'conversation' || viewKey === 'analysis' || viewKey === 'package')) ? 'AIAE Lead Management' : 'AIAE Lead Management');

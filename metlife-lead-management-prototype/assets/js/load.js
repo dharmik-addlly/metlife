@@ -5,6 +5,7 @@
   var base = document.currentScript.src.replace(/load\.js(\?.*)?$/, '');
   var files = [
   "core.js",
+  "product-loading.js",
   "a11y.js",
   "widgets/icons.js",
   "data/markets.js",
@@ -67,7 +68,7 @@
     var script=document.createElement('script');
     script.src=base+file+revision; script.async=false;
     script.onload=function(){window.AIAE_LOAD.loaded.push(file);};
-    script.onerror=function(){window.AIAE_LOAD.failed.push(file);console.error('Failed to load '+file);};
+    script.onerror=function(){window.AIAE_LOAD.failed.push(file);console.error('Failed to load '+file);window.metlifeStartupError();};
     document.body.appendChild(script);
   });
 })();

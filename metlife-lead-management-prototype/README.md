@@ -23,10 +23,12 @@ See [data/README.md](data/README.md) for the canonical JSON, CSV tables, source 
 
 ## Guided demo
 
+The product shows a branded startup screen and progress feedback for sign-in, navigation, form saves, workflow actions and exports. Pending operations block repeated clicks; saves wait for browser persistence before returning control. Loading errors release the controls, and startup errors offer Retry. The Lead Journey also shows progress when submitting practice forms. All operations still use local data and simulated external services.
+
 **Demo Tour** offers two walkthroughs.
 
 - **Demo Tour** is the 24-step workspace overview.
-- **Lead Journey** starts with Maya Sato’s sample quote form. Follow the highlighted workspace controls and select Next in the floating guide to move the sample lead through intake, consent, G2 persona review, G1 content and revisions, two email sends, engagement, cadence, supplied-score thresholds, and G4 acceptance and first contact. The workspace shows the agent activity and lead status after each action. Alternate cases return to the main path afterward. The tour uses mock external events and scores and leaves the workspace data intact.
+- **Lead Journey** uses 57 guided stages (including optional alternate cases). Select sidebar sections and lead records, enter enquiry details and consent evidence, complete persona/content reviews, and accept an advisor handoff. Each stage explains where to navigate, what to enter, what to submit and what changed. Forms include suggested sample values; you can edit contact details, evidence, messages and notes. Route-defining answers are validated to keep this sample journey consistent. Click the highlighted navigation or save action, or use Next. Back retains your entries; Restart clears the practice entries. The tour uses isolated records and mock external events/scores, leaving the saved workspace intact.
 
 - **Back / Next** moves between screens with a spotlight and progress indicator. Workspace edits stay intact as you move through the guide and reload the app.
 - The **chapter selector** jumps to a topic. **Tour options** offers restart and spotlight controls.

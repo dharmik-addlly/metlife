@@ -301,8 +301,9 @@
       if (!gate || gate.status !== 'approved') return;
     }
     if (t.track === 's1') {
+      if(!AIAE.japanPrototype.validateS1(step()))return;
       var replay=AIAE.japanPrototype.state(ctx()).s1Replay;
-      if (replay) {
+      if (replay && step().practice.last) {
         var alternate=T.root.querySelector('[data-s1-alternate]')?.checked;
         var destination=alternate && replay.alternateId || replay.nextId;
         n=indexForId('JP-S1-'+destination);
@@ -630,9 +631,9 @@
         var replay = here && t.track === 's1' ? AIAE.japanPrototype.state(c).s1Replay : null;
         var demoActs = (s.actions || []).map(function (a, i) { return R.button({ label: a.label, variant: 'secondary', size: 'sm', icon: a.icon || 'user-check', action: 'tour-run', data: { index: i } }); });
         body = h`<div class="s-tour__body">
-          <p class="s-tour__meta"><span>${s.chapter || 'Tour'}</span><span aria-hidden="true">·</span><span>${replay?.branch ? 'Alternate case' : 'Sample walkthrough'}</span></p>
+          <p class="s-tour__meta"><span>${s.chapter || 'Tour'}</span><span aria-hidden="true">·</span><span>${s.practice ? 'Stage '+s.practice.position+' of '+s.practice.total+' · '+({navigate:'Navigate',inspect:'Inspect',fill:'Enter details',action:'Take action'}[s.practice.kind]) : replay?.branch ? 'Alternate case' : 'Sample walkthrough'}</span></p>
           <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">${L(s.title)}</h2>
-          <p class="s-tour__narration">${L(s.narrationByTrack&&s.narrationByTrack[t.track]||s.narration)}${replay?.nextId ? h`<br><strong>Next</strong> ${replay.branch?'Resume the main journey. ':''}${replay.nextAction} · ${replay.nextAgent}` : ''}</p>${s.explore&&here?h`<div>${R.button({label:'Explore this step',variant:'secondary',size:'sm',icon:'maximize',action:'tour-explore'})}</div>`:''}
+          <p class="s-tour__narration">${L(s.narrationByTrack&&s.narrationByTrack[t.track]||s.narration)}${replay?.nextId && s.practice?.last ? h`<br><strong>Next</strong> ${replay.branch?'Resume the main journey. ':''}${replay.nextAction} · ${replay.nextAgent}` : ''}</p>${s.explore&&here?h`<div>${R.button({label:'Explore this step',variant:'secondary',size:'sm',icon:'maximize',action:'tour-explore'})}</div>`:''}
           ${here ? '' : h`<div class="s-tour__away"><span>This step is on another screen: <strong>${AIAE.routeTitle(pageKey(s.page), (s.params || {}).view || (s.params || {}).step, null)}</strong>.</span><div>${R.button({ label: 'Open this step', variant: 'primary', size: 'sm', iconRight: 'arrow-right', action: 'tour-open-step' })}</div></div>`}
           ${c.params.presenter === '1' && (s.notes || []).length ? h`<div class="s-tour__box"><p class="s-tour__label">Presenter notes</p><ul class="s-tour__notes">${s.notes.map(function (n) { return h`<li>${L(n)}</li>`; })}</ul></div>` : ''}
           ${c.params.presenter === '1' && (s.feedback || []).length ? h`<div><p class="s-tour__label">Feedback this answers</p><div class="s-tour__feedback">${s.feedback.map(function (f) { return h`<span class="s-tour__fb">${icon('check', { size: 12 })}<span>${f}</span></span>`; })}</div></div>` : ''}
@@ -640,7 +641,7 @@
           ${here && T.missing ? h`<p class="s-tour__missing">${icon('info', { size: 12 })}<span>The highlighted area is not on this screen yet, so the spotlight is off for this step.</span></p>` : ''}
         </div>`;
       }
-      if (replay?.alternateId) controls=h`${controls}<label class="s-tour__label"><input type="checkbox" data-s1-alternate> Include alternate case on Next: ${replay.alternateLabel}</label>`;
+      if (replay?.alternateId && s.practice?.last) controls=h`${controls}<label class="s-tour__label"><input type="checkbox" data-s1-alternate> Include alternate case on Next: ${replay.alternateLabel}</label>`;
       var prevIdx = s ? stepFrom(t.index, -1) : -1;
       var nextIdx = s ? stepFrom(t.index, 1) : (list[0] !== undefined ? list[0] : -1);
       var pct = s && pos >= 0 ? Math.round((pos + 1) / list.length * 100) : 0;
@@ -677,7 +678,14 @@
   A['tour-explore'] = function(){var s=step(),el=s&&s.explore&&document.querySelector(s.explore);if(el&&!el.disabled)el.click();};
   A['tour-toggle'] = function () { tour.toggle(); };
   A['tour-close'] = function (c, el) { if (el && el.dataset.finish === '1') tstate().active = false; tour.close(); };
-  A['tour-next'] = function () { tour.next(); };
+  A['tour-next'] = function () {
+    var current=step();
+    if(current?.practice?.kind==='action') {
+      if(!AIAE.japanPrototype.validateS1(current))return;
+      return AIAE.productLoading.run('Processing '+(current.practice.form==='capture'?'enquiry':'decision')+'…',function(){tour.next();});
+    }
+    tour.next();
+  };
   A['tour-prev'] = function () { tour.prev(); };
   A['tour-restart'] = function () { tour.restart(); };
   A['tour-open-step'] = function () { var t = tstate(); tour.goto(t.index); };
@@ -721,6 +729,7 @@
 
   /* ------------------------------------------------------------------ keyboard & listeners */
   function onKey(ev) {
+    if(document.querySelector('.jp-loading'))return;
     var k = ev.key;
     if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
       if (ev.code === 'KeyT' || k === 'T' || k === 't') { ev.preventDefault(); tour.toggle(); return; }
@@ -731,7 +740,7 @@
     if (T.choosing || !t.active) { if (k === 'Escape') { ev.preventDefault(); tour.close(); } return; }
     if (inField(ev.target) || document.querySelector('dialog[open]')) return;
     var inWidget = ev.target && ev.target.closest ? ev.target.closest('[role="tablist"], [role="radiogroup"], [role="menu"], [role="listbox"], [role="slider"], [role="grid"], [role="tree"], .c-popover, .d-canvas') : null;
-    if (k === 'PageDown' || (k === 'ArrowRight' && !inWidget)) { ev.preventDefault(); tour.next(); }
+    if (k === 'PageDown' || (k === 'ArrowRight' && !inWidget)) { ev.preventDefault(); A['tour-next'](); }
     else if (k === 'PageUp' || (k === 'ArrowLeft' && !inWidget)) { ev.preventDefault(); tour.prev(); }
     else if (k === 'Home' && !inWidget) { ev.preventDefault(); tour.restart(); }
     else if (k === 'Escape') { if (document.querySelector('.c-popover, .c-coach')) return; ev.preventDefault(); tour.close(); }

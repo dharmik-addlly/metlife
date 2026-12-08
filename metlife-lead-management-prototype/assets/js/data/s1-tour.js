@@ -6,6 +6,7 @@
   var firstDay = '2026-12-01';
   var secondDay = '2026-12-02';
   var reviewer = { name:'Aiko Tanaka', role:'Reviewer', email:'advisor@example.test' };
+  var entries = {};
 
   function record(workspace, agent, text, time, actor) {
     var item = { lead:leadId, agent:agent, text:text, at:time };
@@ -164,7 +165,7 @@
       var sample = A.util.clone(lead);
       Object.assign(sample,{id:'DEMO-S1-MATCH',name:'Maya Sato (possible match)'});
       workspace.leads = [sample];
-      submit('capture',firstDay+'T09:01:00+09:00',enquiry)(null,workspace,simulate);
+      submit('capture',firstDay+'T09:01:00+09:00',Object.assign({},enquiry,entries.origin))(null,workspace,simulate);
       record(workspace,'A1','Possible duplicate held for human review.',firstDay+'T09:01:00+09:00');
     }],
     'consent-hold':['Run / resume','A1 identity → C1 consent check',run('run',firstDay+'T09:05:00+09:00')],
@@ -228,7 +229,11 @@
     var workspace = A.util.clone(base);
     var start = workspace.events.length;
     var effect = motion[example.id]?.[2] || example.apply;
-    if (effect) effect(workspace.leads[0],workspace,simulate);
+    if (effect) effect(workspace.leads[0],workspace,function(target,payload){
+      // Alternate outcomes keep their own decisions; edits belong to the main action.
+      if(payload.form && !example.branch) payload.values=Object.assign({},payload.values,entries[base.s1Replay?.id]);
+      simulate(target,payload);
+    });
     workspace.s1Replay = {
       id:example.id, branch:!!example.branch, evidence:example.evidence, chapter:example.chapter,
       title:example.title, narration:example.narration, position:index+1, total:cases.length,
@@ -241,7 +246,7 @@
   // Spotlight the workspace evidence produced by the action that just ran.
   var screenTarget = {
     capture:'[name=source]', identity:'.jp-compare', consent:'.jp-dl',
-    reviews:'.jp-draft', lead:'.jp-status-copy', handoff:'.jp-dl'
+    reviews:'.jp-draft-subject', lead:'.jp-status-copy', handoff:'.jp-dl'
   };
   var stepTarget = {
     changes:'.jp-review-note', rejected:'.jp-review-note', capture:'.jp-detail-heading', persona:'.jp-card-head',
@@ -250,19 +255,72 @@
     'cadence-wait':'[data-command=cadence]', 'email2-sent':'.jp-communication',
     assigned:'[data-command=first-contact]', accepted:'[data-screen=applications][data-id]'
   };
+  // Each checkpoint teaches where to go, what to enter, then what the action does.
+  var practice = {
+    origin:{form:'capture', route:'leads', label:'Leads', screen:'dashboard', groups:[
+      ['Contact details', ['name','email','phone'], 'Enter Maya Sato, maya.sato@example.test and 090-0000-0028. These identify the person and contact channels.'],
+      ['Source and needs', ['location','language','product','source','referral','needs'], 'Use Tokyo, English, Life, Quote form and introducing agent AG-JP-002. Describe Maya’s need to compare affordable life insurance.'],
+      ['Qualification answers', ['age','ans3','ans4'], 'Enter age 28, select C · Exploring and No life event. These answers propose the S1 journey.'],
+      ['Permission at intake', ['consent'], 'Leave email consent unchecked: this enquiry has no permission evidence yet. The next stages show how contact is held.']
+    ]},
+    'consent-hold':{form:'consent', route:'leads', label:'Leads', groups:[
+      ['Permission and evidence', ['permission','evidence','marketing','servicing'], 'Select Granted, enter QUOTE-CONSENT-S1-01 and check Enquiry and marketing. Leave Policy servicing unchecked. Permission must match its purpose.']
+    ]},
+    persona:{form:'review',route:'reviews',label:'Reviews',groups:[
+      ['Persona decision', ['scenario','decision','note'], 'Confirm S1, select Approve and explain why the survey supports this persona. This records the assigned reviewer’s G2 decision.']
+    ]},
+    draft:{form:'review',groups:[
+      ['Request a revision', ['message','decision','note'], 'Read the draft, select Request changes and enter: Explain options plainly and use a clear consultation invitation. The email stays unreleased.']
+    ]},
+    revision:{form:'review',groups:[
+      ['Approve the revised content', ['message','facts','decision','note'], 'Read the revised email and disclosure. Confirm product facts, select Approve and enter your review note.']
+    ]},
+    'cadence-due':{form:'review',route:'reviews',label:'Reviews',groups:[
+      ['Review the second email', ['message','facts','decision','note'], 'Review email 2 separately. Confirm product facts, choose Approve and record a note before scheduling it.']
+    ]},
+    threshold:{form:'allocate',route:'handoff',label:'Advisor workspace',groups:[
+      ['Check advisor eligibility', ['advisor','decision','note'], 'Inspect the eligible advisor, choose Hold / escalate and note that Tokyo capacity and skills must be confirmed. A hold does not assign ownership.']
+    ]},
+    'allocation-hold':{form:'allocate',groups:[
+      ['Accept responsibility', ['advisor','decision','note'], 'Select Aiko Tanaka, choose Accept handoff and record that Tokyo, English and Life eligibility are confirmed.']
+    ]}
+  };
+  function stages(example) {
+    var p = practice[example.id], stages = [];
+    if (p?.route) {
+      stages.push({kind:'navigate',screen:p.screen||'lead',selector:'.jp-sidebar [data-screen="'+p.route+'"]',
+        title:'Select '+p.label+' in the sidebar',text:'Use '+p.label+' in the application navigation. On a narrow screen, open More if the section is hidden.',targetScreen:p.route});
+      if (example.id==='origin') stages.push({kind:'navigate',screen:'leads',selector:'.jp-page-head [data-screen=capture]',
+        title:'Start a new enquiry',text:'Select New enquiry above the lead register to open the capture form.',targetScreen:'capture'});
+      if (example.id==='consent-hold') {
+        stages.push({kind:'navigate',screen:'leads',selector:'.jp-lead-card',title:'Open Maya’s lead record',text:'Select Maya Sato in the lead register. The record keeps her source, qualification and permission together.',targetScreen:'lead'});
+        stages.push({kind:'navigate',screen:'lead',selector:'[data-screen=consent]',title:'Open consent and preferences',text:'Select the consent control on Maya’s record to record permission and its evidence.',targetScreen:'consent'});
+      }
+    }
+    stages.push({kind:'inspect',title:example.title,text:example.narration,selector:stepTarget[example.id]||screenTarget[example.screen]});
+    if (p) {
+      p.groups.forEach(function(group){stages.push({kind:'fill',title:group[0],text:group[2],fields:group[1],form:p.form});});
+      stages.push({kind:'action',title:'Save the '+(p.form==='capture'?'enquiry':p.form==='consent'?'preference':'decision'),
+        text:'Check your entries, then select the highlighted action to record them and inspect the result. Next performs the same demo action.',form:p.form,selector:'[data-s1-form] .jp-form-foot button'});
+    }
+    return stages.map(function(stage,index){return Object.assign(stage,{position:index+1,total:stages.length,last:index===stages.length-1});});
+  }
   A.japanS1Tour = {
     enquiry:enquiry,
+    entries:entries,
+    remember:function(id,values){entries[id]=Object.assign(entries[id]||{},values);},
     resumeFrom:function (id) {
+      if(id==='origin') Object.keys(entries).forEach(function(key){delete entries[key];});
       var index = cases.findIndex(function (example) { return example.id===id; });
       if (index!==-1) checkpoints.length=Math.min(checkpoints.length,index);
     },
-    steps:cases.map(function (example) {
-      return {
-        id:'JP-S1-'+example.id, chapter:example.chapter, page:'prototype', track:['s1'],
+    steps:cases.flatMap(function (example) {
+      return stages(example).map(function(stage,index){return {
+        id:'JP-S1-'+example.id+(index?'-stage-'+(index+1):''), chapter:example.chapter, page:'prototype', track:['s1'],
         params:{sys:'jp-newsletter',view:'app',at:'design.done',experience:'japan',
-          jpScreen:example.screen,id:example.id==='origin'?null:leadId,v:'2',s1Step:example.id},
-        branch:!!example.branch,title:example.title,narration:example.narration,highlight:'s1-'+example.id, selector:stepTarget[example.id] || screenTarget[example.screen]
-      };
+          jpScreen:stage.screen||example.screen,id:example.id==='origin'?null:leadId,v:'2',s1Step:example.id},
+        practice:stage, branch:!!example.branch,title:stage.title,narration:stage.text,highlight:'s1-'+example.id+'-'+index, selector:stage.selector
+      };});
     }),
     workspace:function (id, simulate) {
       var index = cases.findIndex(function (example) { return example.id===id; });

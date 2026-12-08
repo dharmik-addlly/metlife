@@ -74,8 +74,8 @@ test('full register pagination, search, persisted edits, export and reset', () =
     }
     if(mode==='reset'){
       J.go(A.ctx(),'settings');
-      document.querySelector('[data-command=reset]').click();
-      document.querySelector('dialog [data-value=primary]').click();
+      document.querySelector('[data-command=reset]').click();await A.productLoading.idle();
+      document.querySelector('dialog [data-value=primary]').click();await A.productLoading.idle();
       const reset=J.state(A.ctx());
       await A.japanStorage.flush();
       return {reset:reset.leads.find(l=>l.id==='Q-003600').consentSource!=='CONSENT-PERSIST-001',count:reset.leads.length===4436};
@@ -83,24 +83,24 @@ test('full register pagination, search, persisted edits, export and reset', () =
     const login=document.querySelector('form[data-kind=login]');
     login.elements.email.value='advisor@example.test';
     login.elements.password.value='Demo123!';
-    login.requestSubmit();
+    login.requestSubmit();await A.productLoading.idle();
     localStorage.setItem('aiae.v3in.state','keep-existing-workspace');
     J.go(A.ctx(),'leads');
     const first=document.querySelector('.jp-lead-card').dataset.id;
     const count=document.querySelectorAll('.jp-lead-card').length===25;
-    document.querySelector('[data-command=page][data-page="1"]').click();
+    document.querySelector('[data-command=page][data-page="1"]').click();await A.productLoading.idle();
     const paged=document.querySelector('.jp-lead-card').dataset.id!==first;
     const input=document.querySelector('[data-action=jp-search]');input.value='Q-003600';input.dispatchEvent(new Event('input',{bubbles:true}));
     const found=document.querySelectorAll('.jp-lead-card').length===1&&document.querySelector('.jp-lead-card').dataset.id==='Q-003600';
-    document.querySelector('.jp-lead-card').click();
+    document.querySelector('.jp-lead-card').click();await A.productLoading.idle();
     const lineage=document.body.textContent.includes('TYecQuoteMst.xlsx')&&document.body.textContent.includes('3601');
     J.go(A.ctx(),'consent','Q-003600');
-    const form=document.querySelector('form[data-kind=consent]');form.elements.permission.value='unknown';form.elements.evidence.value='CONSENT-PERSIST-001';form.requestSubmit();
+    const form=document.querySelector('form[data-kind=consent]');form.elements.permission.value='unknown';form.elements.evidence.value='CONSENT-PERSIST-001';form.requestSubmit();await A.productLoading.idle();
     await A.japanStorage.flush();
     J.go(A.ctx(),'settings');
     let blob,filename;const original=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
     URL.createObjectURL=value=>{blob=value;return original(value);};HTMLAnchorElement.prototype.click=function(){filename=this.download;};
-    document.querySelector('[data-command=export-workspace]').click();
+    document.querySelector('[data-command=export-workspace]').click();await A.productLoading.idle();
     URL.createObjectURL=original;HTMLAnchorElement.prototype.click=click;
     const exported=JSON.parse(await blob.text());
     const fixture=s.leads.find(l=>l.id==='JP-1001');
