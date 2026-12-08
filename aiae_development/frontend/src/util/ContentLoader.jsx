@@ -1,5 +1,4 @@
-import { CheckIcon } from "@heroicons/react/24/outline";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Spinner from "./Spinner";
 
@@ -29,30 +28,36 @@ export function ContentLoadingSkeleton() {
 }
 
 export default function ContentLoader({ title, message, steps = [], processing = false, percent, action }) {
-  const history = steps.slice(-5);
+  const currentStep = steps.at(-1);
+  const currentMessage = currentStep?.message || message;
+  const currentDone = processing && currentStep?.status === "completed";
+  const history = steps.slice(0, -1);
+  const activityList = useRef(null);
+  useEffect(() => {
+    if (activityList.current) activityList.current.scrollTop = activityList.current.scrollHeight;
+  }, [history.length]);
   return <div className="content-loader">
     <div className="flex items-start gap-3.5 px-5 pt-5 pb-4 sm:px-6">
-      <span className="mt-0.5 shrink-0"><Spinner size={32} /></span>
+      <span className="mt-0.5 shrink-0">{currentDone
+        ? <span className="grid h-8 w-8 place-items-center" aria-label="Completed"><span className="h-1.5 w-1.5 rounded-full bg-ink-3" /></span>
+        : <Spinner size={32} />}</span>
       <div className="min-w-0 flex-1" role="status" aria-live="polite" aria-atomic="true">
         <p className="text-[11px] leading-4 font-semibold tracking-[0.07em] text-primary-ink uppercase">{processing ? "AIAE working" : "Loading"}</p>
-        <h3 className="mt-1 text-[16px] leading-6 font-semibold text-ink">{title}</h3>
-        {message && <p className="mt-1 text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{message}</p>}
+        <h3 className="mt-1 text-[16px] leading-6 font-semibold text-ink [overflow-wrap:anywhere]">{processing ? currentMessage || "Waiting for progress…" : title}</h3>
+        {!processing && message && <p className="mt-1 text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{message}</p>}
       </div>
       {Number.isFinite(percent) && <span className="shrink-0 text-sm font-semibold tabular-nums text-ink-2">{Math.max(0, Math.min(100, Math.round(percent)))}%</span>}
     </div>
     {processing && history.length > 0 && <div className="border-t border-line px-5 py-4 sm:px-6">
-      <p className="mb-3 text-[11px] leading-4 font-semibold tracking-[0.06em] text-ink-3 uppercase">Progress</p>
-      <ol className="space-y-3">
-        {history.map((step, index) => <li key={step.id} className="flex items-start gap-2.5 text-[13px] leading-5">
-          <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center" aria-hidden="true">
-            {step.status === "completed" ? <CheckIcon className="h-4 w-4 text-success-700" strokeWidth={2} />
-              : index === history.length - 1 ? <Spinner size={14} />
-                : <span className="h-1.5 w-1.5 rounded-full bg-ink-3" />}
+      <p className="mb-3 text-[11px] leading-4 font-semibold tracking-[0.06em] text-ink-3 uppercase">Activity</p>
+      <ul ref={activityList} tabIndex={0} aria-label="Activity" className="max-h-56 space-y-3 overflow-y-auto pr-2">
+        {history.map((step) => <li key={step.id} className="flex items-start gap-2.5 text-[13px] leading-5">
+          <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center" aria-label={step.status === "completed" ? "Completed" : "In progress"}>
+            {step.status === "completed" ? <span className="h-1.5 w-1.5 rounded-full bg-ink-3" /> : <Spinner size={14} />}
           </span>
-          <span className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${index === history.length - 1 && step.status !== "completed" ? "font-medium text-ink" : "text-ink-2"}`}>{step.message}</span>
-          {step.status === "completed" && <span className="shrink-0 text-[11px] text-success-700">Done</span>}
+          <span className="min-w-0 flex-1 text-ink-2 [overflow-wrap:anywhere]">{step.message}</span>
         </li>)}
-      </ol>
+      </ul>
     </div>}
     {action && <div className="flex justify-end border-t border-line px-5 py-3 sm:px-6">{action}</div>}
   </div>;

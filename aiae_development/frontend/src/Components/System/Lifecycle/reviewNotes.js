@@ -1,0 +1,40 @@
+import { requirementNoteGroups } from "./requirementNotes.js";
+import { mappingOpenItems } from "./mappingPresentation.js";
+
+export const reviewNoteTitles = {
+  requirement_baseline: "Requirements",
+  data_mapping_feasibility: "Field mapping",
+  data_flow_design: "Data flow",
+  entity_relationship_design: "ER diagram",
+  implementation_plan: "Implementation plan",
+};
+
+export const supportsReviewNotes = (kind) => Object.hasOwn(reviewNoteTitles, kind);
+
+function group(title, label, id, texts) {
+  return { title, notes: texts.map((text, index) => ({
+    id: `${id}:${index + 1}`, label: `${label} ${index + 1}`, section: title, text,
+  })) };
+}
+
+export function reviewNoteGroups(value, kind, sources = []) {
+  if (kind === "requirement_baseline") return requirementNoteGroups(value);
+  if (!value || typeof value !== "object") return [];
+  const groups = [group("Open questions", "Question", "question", [...new Set(value.unresolved_questions ?? [])])];
+  if (kind === "data_mapping_feasibility") {
+    const sourceNames = new Map(sources.map((source) => [source.source_id, source.name]));
+    groups.push(group("Fields not mapped", "Unmapped field", "unmapped", (value.unmapped_fields ?? [])
+      .map((field) => `${sourceNames.get(field.source_id) ?? field.source_id} · ${field.source_field}\n${field.reason}`)));
+    groups.push(group("What still needs clarification", "Clarification", "clarification", mappingOpenItems(value)
+      .map((item) => `${item.id} · ${item.label}\n${item.items.join("\n")}`)));
+  }
+  if (kind === "data_flow_design") {
+    groups.push(group("Not part of this data flow", "Scope note", "scope", (value.non_data_requirements ?? [])
+      .map((item) => `${item.requirement_id} · ${item.reason}`)));
+  }
+  if (kind === "implementation_plan") {
+    groups.push(group("Open decisions", "Decision", "decision", value.plan?.open_decisions ?? []));
+  }
+  if (value.assumptions?.length) groups.push(group("Assumptions", "Assumption", "assumption", value.assumptions));
+  return groups;
+}

@@ -1,3 +1,5 @@
+import { attachChangeRequest, combineChangeRequests, removeChangeRequest } from "../../util/reviewWorkspace";
+import { showDockPane } from "../../util/dockedPanels";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import TopNav from "./TopNav";
@@ -9,7 +11,8 @@ import ClarificationQuestions from "../System/Context/ClarificationQuestions";
 import { contextReviewState } from "../System/Context/contextReviewState";
 import LifecycleStage from "../System/Lifecycle/LifecycleStage";
 import { backendStages, isActiveRun, isApproved, lifecycleViews, moduleBackendStages, nextConversationStep } from "../System/Lifecycle/stages";
-import { useGetBuildTaskActivityQuery, useGetLifecycleQuery } from "../../features/context/contextApi";
+import { useGetBuildTaskActivityQuery } from "../../features/context/contextApi";
+import useLifecycle from "../../features/context/useLifecycle";
 import { buildTaskPercent } from "../System/Build/buildPresentation";
 import RequirementReview from "../System/Requirement/RequirementReview";
 import useRequirementState, {
@@ -103,7 +106,7 @@ export default function SystemLayout() {
 function SystemLayoutContent() {
   const { systemId, moduleId, viewId } = useParams();
   const { system: apiSystem, isLoading: systemLoading } = useSystem(systemId);
-  const workflow = useGetLifecycleQuery(systemId, { skip: !systemId, pollingInterval: 2000 });
+  const workflow = useLifecycle(systemId, apiSystem?.status);
   const liveState = workflow.currentData;
   const activeWorkflow = liveState?.runs.find(isActiveRun);
   const latestBuildRun = liveState?.runs.find((run) => ["start_build", "revise_build"].includes(run.action));
@@ -111,6 +114,9 @@ function SystemLayoutContent() {
   const taskActivity = useGetBuildTaskActivityQuery(systemId, {
     skip: !systemId || !buildReached,
     pollingInterval: latestBuildRun && isActiveRun(latestBuildRun) ? 2500 : 0,
+    skipPollingIfUnfocused: true,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
     refetchOnMountOrArgChange: true,
   });
   const { refetch: refetchBuildActivity } = taskActivity;
@@ -143,9 +149,11 @@ function SystemLayoutContent() {
   const drawerOpen = navOpen && navRoute === currentRoute;
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [panel, setPanel] = useState(null);
+  const [reviewNotesSource, setReviewNotesSource] = useState(null);
   const [tabHeaderTarget, setTabHeaderTarget] = useState(null);
   const [tabControlsTarget, setTabControlsTarget] = useState(null);
-  const tabHeaderTargets = useMemo(() => ({ helper: tabHeaderTarget, controls: tabControlsTarget }), [tabHeaderTarget, tabControlsTarget]);
+  const activePageTitle = lifecycleViews[currentRoute]?.title;
+  const tabHeaderTargets = useMemo(() => ({ helper: tabHeaderTarget, controls: tabControlsTarget, title: activePageTitle }), [tabHeaderTarget, tabControlsTarget, activePageTitle]);
   const [, setToast] = useState(null);
   const { on: devMode } = useDevMode();
   const requirements = useRequirementState(systemId);
@@ -508,14 +516,17 @@ function SystemLayoutContent() {
     revision: linkedArtifact?.revision,
   };
 
+  const openChangeRequest = (request, conversationId) => {
+    setPanel((current) => ({ ...attachChangeRequest(current, request),
+      ...(conversationId ? { conversationId } : {}) }));
+    showDockPane("chat");
+  };
+
   const openRequirementProposal = (proposal, conversationId) => {
     const requirementPath = `/systems/${system.id}/requirements/review`;
     const requirement = `requirement=${encodeURIComponent(proposal.requirement_id)}`;
     navigate(requirementPath);
-    setPanel({
-      kind: "chat", stage: "requirements", conversationId,
-      returnTo: { kind: "chat", stage: panelStage, conversationId },
-      request: {
+    openChangeRequest({
         stage: "requirements",
         kind: "requirement_baseline",
         title: "Requirements",
@@ -526,8 +537,7 @@ function SystemLayoutContent() {
         revisionHref: `${requirementPath}?${requirement}`,
         draft: proposal.change,
         canDraftRequirement: system.currentUserRoles.some((role) => role === "business_owner" || role === "technical_owner"),
-      },
-    });
+    }, conversationId);
   };
 
   const stageOptions = countedLifecycleModules.map((item) => ({
@@ -549,7 +559,7 @@ function SystemLayoutContent() {
     const params = new URLSearchParams({ version: entry.revision });
     const itemId = entry.comment.match(/^(REQ-\d+|TC-\d+) · /)?.[1];
     if (itemId) params.set(entry.kind === "test_case_baseline" ? "case" : "requirement", itemId);
-    setPanel({ kind: "chat", stage: entry.stage_key, request: {
+    openChangeRequest({
       artifactId: entry.artifact_id,
       revision: entry.revision,
       kind: entry.kind,
@@ -559,7 +569,7 @@ function SystemLayoutContent() {
       href: `/systems/${system.id}/${path}?${params}`,
       readOnly: true,
       comments: [entry],
-    } });
+    });
   };
 
   const openRepositorySection = () => {
@@ -628,6 +638,7 @@ function SystemLayoutContent() {
   };
 
   const isLifecyclePage = Boolean(liveView || (module?.id === "context" && viewId === "clarification"));
+  const fillsViewport = isLifecyclePage || !moduleId;
 
   /* Every system is created new, so the baseline step records Not applicable
      before requirements review opens. */
@@ -648,9 +659,18 @@ function SystemLayoutContent() {
         </div>
       ) : liveState ? (
         <LifecycleStage key={`${system.id}:${viewId}`} system={system} state={liveState}
-          view={liveView} files={inputFiles} citationFiles={deliverableLinks} filesLoading={filesLoading} onFiles={() => setPanel({ kind: "files" })}
+          view={liveView} files={inputFiles} filesLoading={filesLoading} onFiles={() => setPanel({ kind: "files" })}
           onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })}
-          onRequestChanges={(request) => setPanel({ kind: "chat", request, stage: request.stage })}
+          onRequestChanges={openChangeRequest} onReviewNotes={setReviewNotesSource}
+          onOpenReviewNotes={({ stage, artifactId, group }) => {
+            setPanel((current) => {
+              const existing = current?.kind === "chat" && (!current.stage || current.stage === stage) ? current : {};
+              const compatible = existing.request && existing.request.artifactId !== artifactId ? removeChangeRequest(existing) : existing;
+              return { ...compatible, kind: "chat", stage, reviewNotesTarget: { artifactId, group } };
+            });
+            showDockPane("chat");
+          }}
+          reviewAttachments={panel?.kind === "chat" ? panel.attachments ?? (panel.request ? [panel.request] : []) : []}
           linkedRequirement={panel?.request?.item && panel.request}
           linkedTaskId={panel?.request?.task?.task_id} />
       ) : <PageLoader />
@@ -851,10 +871,8 @@ function SystemLayoutContent() {
           currentModule={conversationModule}
           overallPercent={overallPercent}
           completedStages={completedStages}
-          filesCount={inputFiles.length}
           error={workflow.isError}
           onRetry={workflow.refetch}
-          onViewFiles={() => setPanel({ kind: "files" })}
         />
       );
 
@@ -914,7 +932,7 @@ function SystemLayoutContent() {
         <SidebarToggle collapsed={collapsed} onToggle={toggleCollapsed} />
 
         <main
-          className={`chat-content dock-content min-w-0 flex-1 ${isLifecyclePage ? "flex h-[calc(100dvh-3.5rem)] flex-col" : ""}`}
+          className={`chat-content dock-content min-w-0 flex-1 ${fillsViewport ? "flex h-[calc(100dvh-3.5rem)] flex-col" : ""}`}
         >
           <SystemHeader
             onHelperTarget={setTabHeaderTarget}
@@ -941,9 +959,9 @@ function SystemLayoutContent() {
           <div
             data-content-page
             className={
-              isLifecyclePage
-                ? "flex min-h-0 flex-1 flex-col px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
-                : "px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
+              fillsViewport
+                ? "workspace-page flex min-h-0 min-w-0 flex-1 flex-col"
+                : "workspace-page min-w-0"
             }
           >
             {!liveView && !devMode && linkedPaused ? (
@@ -999,7 +1017,7 @@ function SystemLayoutContent() {
 
       {panel?.kind === "chat" && (
         <ConversationPanel
-          key={`${system.id}:${system.workingVersionId}:${panelStage}:${panel.conversationId ?? ""}:${panel.request?.artifactId ?? ""}:${panel.request?.feedbackId ?? panel.request?.item?.id ?? panel.request?.task?.task_id ?? ""}`}
+          key={`${system.id}:${system.workingVersionId}:${panelStage}:${panel.conversationId ?? ""}`}
           system={system}
           stageKey={panelStage}
           moduleName={panelModule.label}
@@ -1011,10 +1029,12 @@ function SystemLayoutContent() {
           next={nextConversationStep(liveState, conversationModule.id)}
           files={[...inputFiles, ...deliverableLinks]}
           ask={panel?.ask ?? ""}
-          request={panel.request}
+          request={combineChangeRequests(panel.attachments ?? (panel.request ? [panel.request] : []))}
           workflowState={liveState}
+          reviewNotesTarget={panel.reviewNotesTarget}
+          reviewNotesSource={reviewNotesSource?.stage === panelStage && reviewNotesSource?.systemId === system.id ? reviewNotesSource : null}
           linkedContext={linkedContext}
-          onClearRequest={() => setPanel(panel.returnTo ?? { kind: "chat", stage: panelStage })}
+          onClearRequest={(key) => setPanel((current) => removeChangeRequest(current, key))}
           onRequirementProposal={openRequirementProposal}
           initialConversationId={panel.conversationId}
           startNew={panel.startNew}

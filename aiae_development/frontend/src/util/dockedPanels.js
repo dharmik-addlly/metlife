@@ -17,6 +17,7 @@ export const subscribeDock = (listener) => {
 export const getDockSnapshot = () => snapshot;
 export const getDockConversation = () => conversation;
 export const setDockDetails = (hasDetails) => publish({ hasDetails });
+export const setDockChatLabel = (request) => publish({ chatLabel: request ? "Request chat" : "Conversation" });
 export const showDockPane = (front) => publish({ front });
 
 export function registerDockConversation(node, close, request) {

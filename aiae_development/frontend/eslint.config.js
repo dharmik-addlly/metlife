@@ -26,6 +26,7 @@ export default defineConfig([
       "src/util/Pagination.jsx",
       "src/Components/NewSystem/Inputs.jsx",
       "src/Components/NewSystem/Approvers.jsx",
+      "src/Components/ToastNotifications.jsx",
     ],
     rules: {
       "react-refresh/only-export-components": [
@@ -37,6 +38,9 @@ export default defineConfig([
             "PAGE_SIZES",
             "EMPTY_FILES",
             "defaultApprovers",
+            "useToast",
+            "NOTIFICATION_SCENARIOS",
+            "TOAST_SCENARIO_KEYS",
           ],
         },
       ],

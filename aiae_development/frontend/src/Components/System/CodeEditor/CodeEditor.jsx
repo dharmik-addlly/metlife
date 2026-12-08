@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Editor from "@monaco-editor/react";
 import ReadOnlyDiff from "./ReadOnlyDiff";
 import { diffLines } from "diff";
@@ -878,13 +879,13 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
   const language = file ? languageFor(file.name) : "";
   const crumbs = file ? [...file.dir.split("/").filter(Boolean), file.name] : [];
 
-  return (
+  return createPortal(
     <div
       ref={panelRef}
       role="dialog"
       aria-modal="true"
       aria-label={readOnly ? "Code review" : "Edit code"}
-      className="fixed inset-0 z-[80] flex flex-col bg-page"
+      className="fixed inset-x-0 top-14 bottom-0 z-[80] flex flex-col bg-page"
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
         <button
@@ -1331,13 +1332,13 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                   onMount={mount}
                   theme={editorTheme}
                   loading={
-                    <span className="flex items-center gap-2 text-[13px] text-ink-3">
+                    <span role="status" aria-live="polite" className="flex items-center gap-2 text-[13px] text-ink-3">
                       <span
                         aria-hidden="true"
                         className="orb-sm text-primary"
                         style={{ "--orb-size": "16px" }}
                       />
-                      Opening editor…
+                      Opening code editor…
                     </span>
                   }
                   options={{
@@ -1533,6 +1534,7 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
           </button>
         </>
       </footer>}
-    </div>
+    </div>,
+    document.body,
   );
 }

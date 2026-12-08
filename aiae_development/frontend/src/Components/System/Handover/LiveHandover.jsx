@@ -112,9 +112,9 @@ function HandoverPackage({ base, buildId }) {
   </PreviewPanel>;
 
   return <>
-    <ContentLoadingBoundary page active={loading} className="min-h-[360px]"
+    <ContentLoadingBoundary page active={loading} className="@container/handover min-h-[360px]"
       loader={<ContentLoader title="Loading the handover package…" />}>
-    {!index ? <ContentLoadingSkeleton /> : <div className="grid gap-4 lg:grid-cols-2" aria-label="Handover deliverables">
+    {!index ? <ContentLoadingSkeleton /> : <div className="grid auto-rows-fr items-stretch gap-3 @min-[640px]/handover:grid-cols-2 @min-[1100px]/handover:grid-cols-3" aria-label="Handover deliverables">
       {groups.map(({ id, title, icon: Icon, description, prefix, download: primaryFile }) => {
         const files = index.files.filter(({ path: name }) =>
           (name.startsWith(prefix) && (id !== "documents" || !name.startsWith("documents/synthetic_dataset.")))
@@ -127,18 +127,25 @@ function HandoverPackage({ base, buildId }) {
           : hasPrimary ? download(primaryFile)
             : files.length === 1 ? download(files[0]) : null;
         const format = id === "code" ? "ZIP" : (hasPrimary ? primaryFile : first).split(".").at(-1).toUpperCase();
-        return <article key={id} className="card flex min-w-0 flex-col p-5 sm:p-6">
-          <Icon className="h-6 w-6 text-primary" aria-hidden="true" />
-          <h3 className="mt-3 text-base font-semibold">{title}</h3>
-          <p className="hint mt-1 flex-1">{description}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="btn btn--secondary btn--sm" aria-label={`Preview ${title}`}
-              onClick={() => { setPreview({ id, title, files }); setPath(first); }}>
-              <EyeIcon className="h-4 w-4" aria-hidden="true" /> Preview
-            </button>
-            {single && <a className="btn btn--sm" download href={single} aria-label={`Download ${title}`}>
-              <ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" /> Download {format}
-            </a>}
+        return <article key={id} className="card flex min-w-0 flex-col overflow-hidden">
+          <div className="grid flex-1 grid-cols-[32px_minmax(0,1fr)] items-start gap-3 p-4">
+            <span className="grid h-8 w-8 place-items-center rounded-ctl bg-blue-50 text-primary-ink"><Icon className="h-5 w-5" aria-hidden="true" /></span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h3 className="text-[14px] font-semibold leading-5 text-ink">{title}</h3>
+                <p className="shrink-0 text-[12px] leading-5 tabular-nums text-ink-3">{files.length} {files.length === 1 ? "file" : "files"}</p>
+              </div>
+              <p className="mt-1.5 text-[13px] leading-5 text-ink-2">{description}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-n-25 px-4 py-3">
+              <button type="button" className="btn btn--secondary btn--sm" aria-label={`Preview ${title}`}
+                onClick={() => { setPreview({ id, title, files }); setPath(first); }}>
+                <EyeIcon className="h-4 w-4" aria-hidden="true" /> Preview
+              </button>
+              {single && <a className="btn btn--secondary btn--sm" download href={single} aria-label={`Download ${title}`}>
+                <ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" /> Download {format}
+              </a>}
           </div>
         </article>;
       })}

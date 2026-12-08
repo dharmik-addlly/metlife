@@ -1,3 +1,4 @@
+import NumberedTable from "../../util/NumberedTable";
 import { CubeIcon } from "@heroicons/react/24/outline";
 import { candidate } from "../../data/mockData";
 
@@ -54,7 +55,7 @@ export function BuildManifest() {
         </p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px] border-collapse text-left text-[12px] leading-5">
+        <NumberedTable className="w-full min-w-[520px] border-collapse text-left text-[12px] leading-5">
           <thead className="bg-n-25">
             <tr>
               {["File", "Kind", "Hash"].map((head) => (
@@ -71,7 +72,7 @@ export function BuildManifest() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </NumberedTable>
       </div>
       <p className="border-t border-line px-5 py-3 text-[12px] leading-5 text-ink-2">
         <span className="font-semibold text-ink">Dependencies: </span>

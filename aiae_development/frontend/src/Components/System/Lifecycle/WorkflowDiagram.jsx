@@ -1,5 +1,4 @@
-import { memo, useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { memo, useEffect, useId, useState } from "react";
 import {
   ArrowPathIcon, BoltIcon, CircleStackIcon, CloudIcon,
   CodeBracketIcon, ComputerDesktopIcon, CpuChipIcon, EnvelopeIcon,
@@ -9,11 +8,12 @@ import { Background, BaseEdge, Controls, MarkerType, Position, ReactFlow } from 
 import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 import Drawer from "../../../util/Drawer";
+import Dropdown from "../../../util/Dropdown";
 import InfoButton from "../../../util/InfoButton";
+import NumberedTable from "../../../util/NumberedTable";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
-import { SettingsPanel } from "../../settings/SettingsPanel";
-import { filterMappingRows, mappingCitationGroups, mappingOpenItems, mappingRows } from "./mappingPresentation";
+import { filterMappingRows, mappingRows } from "./mappingPresentation";
 
 function BypassEdge({ id, sourceX, sourceY, targetX, targetY, data, markerEnd, style }) {
   const path = data.vertical
@@ -81,7 +81,7 @@ function useCompactDiagram() {
   return compact;
 }
 
-function ArchitectureCanvas({ items, links, label, onSelect, vertical }) {
+function Diagram({ items, links, label, onSelect, vertical = false, architecture = false, fill = false }) {
   if (!items.length) return <p className="card p-5 text-sm text-ink-2">No connections are defined for this view.</p>;
   const ids = new Set(items.map((item) => item.id));
   const content = ({ icon: Icon, kind, label, status, tone }) => (
@@ -115,7 +115,7 @@ function ArchitectureCanvas({ items, links, label, onSelect, vertical }) {
     markerEnd: { type: MarkerType.ArrowClosed, color: "var(--ai-600)" },
   }));
   return (
-    <div className="card h-[min(610px,62dvh)] min-h-[320px] overflow-hidden" role="region" aria-label={label}>
+    <div className={`card overflow-hidden ${fill ? "min-h-[220px] flex-1" : architecture ? "h-[min(610px,62dvh)] min-h-[400px]" : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]"}`} aria-label={label}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -170,7 +170,7 @@ function noRuntimeAi(view) {
 
 function architectureName(view) {
   if (view.kind === "infrastructure") return "Infrastructure";
-  return noRuntimeAi(view) ? "AI not required" : "Runtime AI";
+  return "AI architecture";
 }
 
 function ArchitectureEvidenceList({ items = [] }) {
@@ -254,8 +254,8 @@ export function ArchitectureDiagram({ value }) {
         </div>
       </section> : <>
         <p className="pb-3 text-sm text-ink-3">Select a component to see what it does, what it connects to, and why it’s included.</p>
-        <ArchitectureCanvas key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
-          onSelect={(id) => setDrawer({ kind: "node", id })} vertical={vertical} />
+        <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
+          onSelect={(id) => setDrawer({ kind: "node", id })} vertical={vertical} architecture fill />
       </>}
     </div>
     {selected && <Drawer title={selected.label} description={selected.technology} onClose={() => setDrawer(null)}>
@@ -295,31 +295,6 @@ function MappingStatus({ row }) {
   return <span className="tag" data-tone={row.tone}>{row.label}</span>;
 }
 
-function UnmappedFields({ fields, sourceNames }) {
-  if (!fields.length) return null;
-  return <details className="border-t border-line px-5 py-3 text-[13px] text-ink-2">
-    <summary className="w-fit cursor-pointer font-medium text-primary-ink">Fields not mapped ({fields.length})</summary>
-    <ul className="mt-2 list-disc space-y-2 pl-5 [overflow-wrap:anywhere]">
-      {fields.map((field, index) => <li key={index}>
-        <span className="font-medium text-ink">{sourceNames.get(field.source_id) ?? field.source_id} · {field.source_field}</span>
-        <p>{field.reason}</p>
-      </li>)}
-    </ul>
-  </details>;
-}
-
-function MappingSources({ citations, incomplete, onOpenFile }) {
-  const className = "link text-left underline underline-offset-2 [overflow-wrap:anywhere]";
-  return <>{citations.map((file) => file.href
-    ? <Link className={className} key={file.id} to={file.href}>{file.name}</Link>
-    : onOpenFile
-      ? <button className={className} key={file.id} type="button" onClick={() => onOpenFile(file)}>{file.name}</button>
-      : <span key={file.id}>{file.name}</span>
-  )}
-  {incomplete && <span className="text-ink-3">{citations.length ? "Some sources unavailable" : "Source unavailable"}</span>}
-  </>;
-}
-
 const dataSourceLabel = "Where the app gets the data";
 const mappingColumns = [
   [dataSourceLabel, "The part of the proposed app that supplies the field, such as a user account or a task log. This is separate from the document that describes the requirement."],
@@ -328,56 +303,49 @@ const mappingColumns = [
   ["Status", "How well the sources support this mapping. Supported by sources does not mean the mapping has already been built."],
 ];
 
-export const MappingReview = memo(function MappingReview({ value, sources = [], files = [], supportingIds = [], onOpenFile }) {
+export const MappingReview = memo(function MappingReview({ value, sources = [] }) {
   const [search, setSearch] = useState("");
   const [source, setSource] = useState("");
   const [decisionsOnly, setDecisionsOnly] = useState(false);
   const [showColumnHelp, setShowColumnHelp] = useState(false);
   const citationId = useId();
-  const documentsRef = useRef(null);
   const rows = mappingRows(value, sources);
-  const openItems = mappingOpenItems(value);
   const decisionCount = rows.filter((row) => row.needsDecision).length;
-  const questions = [...new Set(value.unresolved_questions ?? [])];
   const filtered = filterMappingRows(rows, search, decisionsOnly && decisionCount > 0)
     .filter((row) => !source || row.source_id === source);
-  const { groups, byRow } = mappingCitationGroups(filtered, files);
-  const showSourceGroups = groups.length > 1 || byRow.size < filtered.length;
-  const citedIds = new Set(groups.flatMap(({ citations }) => citations.map((file) => file.id)));
-  const projectDocuments = files.filter((file) => file.artifactId && !file.href);
-  const supportingDocuments = projectDocuments.filter((file) => supportingIds?.includes(file.artifactId));
-  const documentLinks = (supportingDocuments.length ? supportingDocuments : projectDocuments.length === 1 ? projectDocuments : [])
-    .filter((file) => !citedIds.has(file.id));
-  const unmapped = value.unmapped_fields ?? [];
-  const sourceNames = new Map(sources.map((source) => [source.source_id, source.name]));
   const sourceOptions = [...new Map(rows.map((row) => [row.source_id, row.sourceDisplayName]))]
     .sort(([, a], [, b]) => a.localeCompare(b));
   const mobileLabel = "block text-xs font-medium text-ink-3 sm:hidden";
-  return <SettingsPanel title="Excel view"
-    titleAction={<InfoButton title="Field mapping"
-      what="The first column shows where the proposed app gets each field, such as a user account or task log. A listed source may not exist yet."
-      actionLabel="Supporting documents"
-      action="Uploaded documents and project records explain the rules. They’re separate from where the app gets its data." />}
-    description="Review where the app gets and saves each field."
-    actions={<>
-      <p className="hint">{rows.length} {rows.length === 1 ? "mapping" : "mappings"}</p>
-      <LifecycleActions />
-    </>}>
-    {rows.length > 0 && <div className="flex flex-wrap items-end gap-x-4 gap-y-3 border-b border-line px-4 py-3 sm:px-5">
-      <label className="w-full text-xs font-medium text-ink-2 sm:w-60">Find a field
-        <input type="search" className="field mt-1 block w-full" placeholder="Search field, source, or rule" value={search} onChange={(event) => setSearch(event.target.value)} />
-      </label>
-      {sourceOptions.length > 1 && <label className="w-full text-xs font-medium text-ink-2 sm:w-52">App data source
-        <select className="field mt-1 block w-full" value={source} onChange={(event) => setSource(event.target.value)} aria-label="Filter by app data source">
-          <option value="">All sources</option>
-          {sourceOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </label>}
-      {decisionCount > 0 && <label className="flex min-h-10 cursor-pointer items-center gap-2 text-[13px] font-medium text-ink-2">
-        <input type="checkbox" className="h-4 w-4 accent-primary" checked={decisionsOnly} onChange={(event) => setDecisionsOnly(event.target.checked)} />
-        Only items to review ({decisionCount})
-      </label>}
-    </div>}
+  return <section className="card overflow-hidden" aria-label="Field mappings review">
+    <div className="flex min-w-0 flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <h3 className="text-[14px] font-semibold leading-5 text-ink">Excel view</h3>
+        <InfoButton title="Field mapping"
+          what="Review where the app gets and saves each field. The first column shows the proposed app data source, such as a user account or task log. A listed source may not exist yet."
+          actionLabel="Questions and review items"
+          action="Open Conversation to review questions, unmapped fields, and clarification items. Select items to attach and discuss them." />
+      </div>
+      {rows.length > 0 && <>
+        <label className="min-w-0 flex-1 basis-[220px] sm:max-w-[320px]">
+          <span className="sr-only">Find a field</span>
+          <input type="search" className="field block w-full" placeholder="Search field, source, or rule" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </label>
+        {sourceOptions.length > 1 && <div className="min-w-0 flex-1 basis-[180px] sm:max-w-[220px]">
+          <Dropdown field full ariaLabel="Filter by app data source" selected={source}
+            label={sourceOptions.find(([id]) => id === source)?.[1] ?? "All sources"}
+            items={[{ id: "", label: "All sources", onSelect: () => setSource("") },
+              ...sourceOptions.map(([id, name]) => ({ id, label: name, onSelect: () => setSource(id) }))]} />
+        </div>}
+        {decisionCount > 0 && <label className="flex min-h-9 cursor-pointer items-center gap-2 text-[13px] font-medium text-ink-2">
+          <input type="checkbox" className="h-4 w-4 accent-primary" checked={decisionsOnly} onChange={(event) => setDecisionsOnly(event.target.checked)} />
+          Only items to review ({decisionCount})
+        </label>}
+      </>}
+      <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
+        <p className="text-[12px] tabular-nums text-ink-3" role="status">{filtered.length === rows.length ? rows.length : `${filtered.length} of ${rows.length}`} {rows.length === 1 ? "mapping" : "mappings"}</p>
+        <LifecycleActions />
+      </div>
+    </div>
     {filtered.length > 0 && <div className="border-b border-line px-5 py-3 text-[13px] text-ink-2 sm:hidden" data-mapping-column-help>
       <button type="button" className="link font-medium" aria-expanded={showColumnHelp}
         aria-controls={`${citationId}-column-help`} onClick={() => setShowColumnHelp((shown) => !shown)}>Column help</button>
@@ -389,7 +357,7 @@ export const MappingReview = memo(function MappingReview({ value, sources = [], 
       </ul>
     </div>}
     {filtered.length ? <BoundedTable resetKey={`${source}:${decisionsOnly}:${search}`} noun="mappings" showSinglePage={false} fitToViewport={false}>
-      <table role="table" aria-label="Field mappings" className="block w-full border-collapse text-left text-[13px] sm:table">
+      <NumberedTable role="table" aria-label="Field mappings" className="block w-full border-collapse text-left text-[13px] sm:table">
         <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
           <tr role="row" className="border-b border-line bg-n-25">
             {mappingColumns.map(([label, explanation]) => <th role="columnheader" key={label} scope="col" aria-label={label} className="px-4 py-2.5 font-medium text-ink-3">
@@ -403,7 +371,6 @@ export const MappingReview = memo(function MappingReview({ value, sources = [], 
         <tbody role="rowgroup" className="block sm:table-row-group">
           {filtered.map((row, index) => {
             const previous = filtered[index - 1];
-            const citationGroup = byRow.get(row.mapping_id);
             const startsGroup = previous?.source_id !== row.source_id || previous?.needsDecision !== row.needsDecision;
             return <tr role="row" key={row.mapping_id} className={`grid gap-2 border-b border-line px-4 py-3 [overflow-wrap:anywhere] sm:table-row sm:p-0 ${index > 0 && startsGroup ? "border-t-2 border-t-line-strong" : ""}`}>
               <th role="rowheader" scope="row" className="min-w-0 text-left font-normal sm:w-[24%] sm:px-4 sm:py-3 sm:align-top">
@@ -419,10 +386,6 @@ export const MappingReview = memo(function MappingReview({ value, sources = [], 
               <td role="cell" className="min-w-0 leading-5 text-ink-2 sm:w-[36%] sm:px-4 sm:py-3 sm:align-top">
                 <span aria-hidden="true" className={mobileLabel}>What happens</span>{row.rule}
                 {row.missingRule && row.missingRule !== row.rule && <p className="mt-1 text-xs"><span className="font-medium text-ink">If missing</span> · {row.missingRule}</p>}
-                {showSourceGroups && citationGroup && <a href={`#${citationId}-source-${citationGroup}`}
-                  aria-label={`Evidence ${citationGroup} for ${row.sourceLabel}`}
-                  onClick={() => { if (documentsRef.current) documentsRef.current.open = true; }}
-                  className="link mt-1 inline-block text-xs">Evidence {citationGroup}</a>}
               </td>
               <td role="cell" className="sm:px-4 sm:py-3 sm:align-top">
                 <MappingStatus row={row} />
@@ -430,38 +393,7 @@ export const MappingReview = memo(function MappingReview({ value, sources = [], 
             </tr>;
           })}
         </tbody>
-      </table>
+      </NumberedTable>
     </BoundedTable> : <p className="hint px-5 py-4" role="status">{rows.length ? "No mappings match your search or filter." : "No field mappings are recorded for this version."}</p>}
-    {(groups.length > 0 || documentLinks.length > 0) && <details ref={documentsRef} className="border-t border-line px-5 py-3 text-[13px] text-ink-2">
-      <summary className="w-fit cursor-pointer font-medium text-primary-ink">Documents and evidence</summary>
-      <div className="mt-2 space-y-2">
-        {documentLinks.length > 0 && <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="font-medium text-ink-2">{supportingDocuments.length
-            ? documentLinks.length === 1 ? "Supporting document" : "Supporting documents"
-            : "Uploaded document"}</span>
-          <MappingSources citations={documentLinks} onOpenFile={onOpenFile} />
-        </div>}
-        {groups.map(({ number, citations, incomplete }) => <div key={number} id={`${citationId}-source-${number}`}
-          className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="font-medium text-ink-2">{showSourceGroups ? `Evidence ${number}` : citations.length > 0 && citations.every((file) => file.artifactId && !file.href)
-            ? citations.length === 1 && !incomplete ? "Supporting document" : "Supporting documents"
-            : "Evidence for these rows"}</span>
-          <MappingSources citations={citations} incomplete={incomplete} onOpenFile={onOpenFile} />
-        </div>)}
-      </div>
-    </details>}
-    <UnmappedFields fields={unmapped} sourceNames={sourceNames} />
-    {(questions.length > 0 || openItems.length > 0) && <details className="border-t border-line px-5 py-3 text-[13px] text-ink-2">
-      <summary className="w-fit cursor-pointer font-medium text-primary-ink">What still needs clarification ({questions.length + openItems.length})</summary>
-      {questions.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
-        {questions.map((question) => <li key={question}>{question}</li>)}
-      </ul>}
-      {openItems.length > 0 && <ul className="mt-2 space-y-2 [overflow-wrap:anywhere]">
-        {openItems.map(({ id, label, items }) => <li key={id}>
-          <p className="font-medium text-ink">{label}</p>
-          <ul className="list-disc pl-5">{items.map((item) => <li key={item}>{item}</li>)}</ul>
-        </li>)}
-      </ul>}
-    </details>}
-  </SettingsPanel>;
+  </section>;
 });

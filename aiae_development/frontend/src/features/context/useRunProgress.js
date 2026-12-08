@@ -10,7 +10,6 @@ export default function useRunProgress(systemId, runId) {
     const stream = new EventSource(`${base}/systems/${systemId}/agent-runs/${runId}/events/stream`, { withCredentials: true });
     const steps = [];
     let disposed = false;
-    stream.onerror = () => { if (!disposed) setSnapshot(null); };
     let sequence = 0;
     stream.addEventListener("workflow_progress", (event) => {
       if (disposed) return;
@@ -19,15 +18,35 @@ export default function useRunProgress(systemId, runId) {
       const { payload, sequence: nextSequence } = entry;
       if (!payload || typeof payload.message !== "string" || !payload.message.trim() || !Number.isFinite(nextSequence) || nextSequence <= sequence) return;
       sequence = nextSequence;
-      const id = `${payload.stage ?? ""}:${payload.step ?? nextSequence}`;
-      const existing = steps.findIndex((step) => step.id === id);
-      if (existing >= 0) steps.splice(existing, 1);
-      // Earlier running steps are recorded activity, not assumed to be complete.
-      steps.push({ id, message: payload.message, status: payload.status });
-      if (steps.length > 5) steps.shift();
+      const message = payload.message.trim();
+      const stage = payload.stage ?? "";
+      const activityKey = JSON.stringify([stage, payload.step, payload.task_id]);
+      const status = payload.status === "completed" ? "completed" : "running";
+      if (status === "completed") {
+        steps.forEach((step, index) => {
+          if (step.activityKey === activityKey || (payload.step === "completed" && step.stage === stage)) {
+            steps[index] = { ...step, status: "completed" };
+          }
+        });
+      }
+      if (status === "completed" && steps.some((step) => step.activityKey === activityKey && step.message === message)) {
+        setSnapshot({ systemId, runId, steps: [...steps] });
+        return;
+      }
+      const previous = steps.at(-1);
+      if (previous?.message === message && previous.activityKey === activityKey && previous.status === status) return;
+      // Every text change is recorded, including changes within the same step.
+      // Keep this history through EventSource's automatic reconnects.
+      steps.push({ id: String(nextSequence), message, stage, activityKey, status });
       setSnapshot({ systemId, runId, steps: [...steps] });
     });
-    for (const event of ["agent_run_completed", "workflow_failed", "agent_run_cancelled"]) {
+    stream.addEventListener("agent_run_completed", () => {
+      if (disposed) return;
+      setSnapshot({ systemId, runId, steps: steps.map((step) => ({ ...step, status: "completed" })) });
+      disposed = true;
+      stream.close();
+    });
+    for (const event of ["workflow_failed", "agent_run_cancelled"]) {
       stream.addEventListener(event, () => stream.close());
     }
     return () => { disposed = true; stream.close(); };

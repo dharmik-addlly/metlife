@@ -1,3 +1,4 @@
+import NumberedTable from "../../util/NumberedTable";
 import { useMemo, useState } from "react";
 import {
   ArrowPathIcon,
@@ -135,7 +136,7 @@ export default function ProjectVersions({ system }) {
         </p>
       ) : (
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[560px] border-collapse text-left">
+          <NumberedTable className="w-full min-w-[560px] border-collapse text-left">
             <thead>
               <tr className="border-b border-line bg-n-25">
                 {["Version", "Status", "Created", ""].map((heading) => (
@@ -192,7 +193,7 @@ export default function ProjectVersions({ system }) {
                 );
               })}
             </tbody>
-          </table>
+          </NumberedTable>
         </div>
       )}
     </div>

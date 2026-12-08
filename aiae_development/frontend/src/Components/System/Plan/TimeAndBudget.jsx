@@ -1,3 +1,4 @@
+import NumberedTable from "../../../util/NumberedTable";
 import { useMemo, useState } from "react";
 import {
   ArrowDownTrayIcon,
@@ -180,7 +181,7 @@ export default function TimeAndBudget({
             />
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] border-collapse text-left">
+            <NumberedTable className="w-full min-w-[560px] border-collapse text-left">
               <thead className="bg-n-25 text-[11px] font-semibold text-ink-3">
                 <tr>
                   <th className="px-4 py-3 font-medium sm:px-5">Task</th>
@@ -198,7 +199,7 @@ export default function TimeAndBudget({
                 </tr>)}
                 {shownTasks.length === 0 && <tr><td colSpan={4} className="px-5 py-10 text-center text-[13px] text-ink-3">No matching tasks.</td></tr>}
               </tbody>
-            </table>
+            </NumberedTable>
           </div>
           {shownTasks.length > 7 && <button type="button" className="flex w-full items-center justify-center gap-2 border-t border-line bg-n-25 px-4 py-3 text-[12px] font-medium text-primary-ink hover:bg-blue-50" onClick={() => setShowAllTasks((v) => !v)}>
             {showAllTasks ? "Show fewer tasks" : `View all ${shownTasks.length} tasks`}
@@ -233,11 +234,11 @@ export default function TimeAndBudget({
 
       <section className="card overflow-hidden">
         <SectionHeading icon={CurrencyRupeeIcon} title="Itemized cost estimate" subtitle="Transparent cost basis, grouped by expected infrastructure and delivery services." right={<span className="tag" data-tone="ai">Estimated · {currency}</span>} />
-        <div className="overflow-x-auto"><table className="w-full min-w-[620px] border-collapse text-left">
+        <div className="overflow-x-auto"><NumberedTable className="w-full min-w-[620px] border-collapse text-left">
           <thead className="bg-n-25 text-[11px] text-ink-3"><tr><th className="px-4 py-3 font-medium sm:px-5">Cost item</th><th className="px-4 py-3 font-medium">Estimate basis</th><th className="px-4 py-3 text-right font-medium sm:pr-5">Range</th></tr></thead>
           <tbody className="divide-y divide-line">{costs.map((cost) => <tr key={cost.id || cost.name} className="hover:bg-n-25"><td className="px-4 py-3 text-[12px] font-medium text-ink sm:px-5">{cost.name}</td><td className="px-4 py-3 text-[12px] leading-5 text-ink-2">{cost.detail}</td><td className="whitespace-nowrap px-4 py-3 text-right text-[12px] font-medium tabular-nums text-ink sm:pr-5">{money(cost.min, currency)}{cost.min !== cost.max ? `–${money(cost.max, currency)}` : ""}</td></tr>)}</tbody>
           <tfoot><tr className="border-t border-line-strong bg-blue-25"><td colSpan={2} className="px-4 py-4 text-[13px] font-semibold text-ink sm:px-5">Estimated total</td><td className="whitespace-nowrap px-4 py-4 text-right text-[17px] font-semibold tabular-nums text-ink sm:pr-5">{money(costMin, currency)}–{money(costMax, currency)}</td></tr></tfoot>
-        </table></div>
+        </NumberedTable></div>
         <button type="button" aria-expanded={expandedAssumptions} className="flex w-full items-center justify-between gap-3 border-t border-line px-4 py-3 text-left text-[12px] font-medium text-primary-ink hover:bg-n-25 sm:px-5" onClick={() => setExpandedAssumptions((v) => !v)}>
           <span className="inline-flex items-center gap-2"><InformationCircleIcon className="h-4 w-4" {...ICON}/> How this estimate was calculated &amp; assumptions</span>
           <ChevronRightIcon className={`h-4 w-4 shrink-0 transition-transform ${expandedAssumptions ? "rotate-90" : ""}`} {...ICON}/>

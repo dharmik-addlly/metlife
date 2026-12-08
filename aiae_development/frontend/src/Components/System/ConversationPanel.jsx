@@ -1,3 +1,4 @@
+import { requestKey, requestLabel } from "../../util/reviewWorkspace";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -28,12 +29,15 @@ import {
 } from "../../features/context/contextApi";
 import { useExit } from "../../util/useExit";
 import PaneSwitcher from "../../util/PaneSwitcher";
-import { registerDockConversation } from "../../util/dockedPanels";
+import { getDockSnapshot, registerDockConversation, setDockChatLabel, showDockPane } from "../../util/dockedPanels";
 import ChatLogo from "../../util/ChatLogo";
 import { Spinner } from "../../util/Loader";
 import { GroundedReply } from "./Lifecycle/ReviewDocument";
 import { describeRun, isApproved } from "./Lifecycle/stages";
 import ProjectFileUpload from "./ProjectFileUpload";
+import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
+import { reviewNoteTitles, supportsReviewNotes } from "./Lifecycle/reviewNotes";
+import { reviewNoteContext } from "./Lifecycle/requirementNotes";
 
 const ICON = { strokeWidth: 1.75 };
 const TERMINAL = new Set(["completed", "waiting_human", "failed", "cancelled"]);
@@ -66,6 +70,8 @@ export default function ConversationPanel({
   ask = "",
   request,
   workflowState,
+  reviewNotesSource,
+  reviewNotesTarget,
   linkedContext,
   onClearRequest,
   onRequirementProposal,
@@ -74,6 +80,11 @@ export default function ConversationPanel({
   onOpenFile,
 }) {
   const systemId = system.id;
+  const attachmentKey = request?.attachments?.map(requestKey).join("|") ?? "";
+  const clearRequest = (key) => {
+    setDismissedContext(contextKey);
+    onClearRequest(key);
+  };
   const [dismissedContext, setDismissedContext] = useState(null);
   const contextKey = linkedContext?.href ?? linkedContext?.title;
   const pointerKey = `aiae-project-conversation:${systemId}:${system.workingVersionId}:${stageKey}`;
@@ -83,13 +94,32 @@ export default function ConversationPanel({
   const [conversationId, setConversationId] = useState(initial.conversationId);
   const [runId, setRunId] = useState(initial.runId);
   const [streamingRunId, setStreamingRunId] = useState(null);
-  const [draft, setDraft] = useState(ask);
+  const [draft, setDraft] = useState(ask || request?.draft || "");
+  useEffect(() => {
+    if (!request?.draft) return;
+    const timer = setTimeout(() => setDraft(request.draft), 0);
+    return () => clearTimeout(timer);
+  }, [request?.draft]);
   const [queuedText, setQueuedText] = useState("");
   const [reply, setReply] = useState("");
   const [messageId, setMessageId] = useState(null);
   const [replyId, setReplyId] = useState(null);
   const [stopped, setStopped] = useState(false);
   const [attached, setAttached] = useState([]);
+  const [attachedNotes, setAttachedNotes] = useState([]);
+  const [noteError, setNoteError] = useState("");
+  const [requestNotesLocked, setRequestNotesLocked] = useState(false);
+  const requestedNotesArtifact = supportsReviewNotes(request?.kind)
+    ? { artifact_id: request.artifactId, revision: request.revision, kind: request.kind, title: reviewNoteTitles[request.kind] } : null;
+  const displayedNotes = reviewNotesSource && (!requestedNotesArtifact ||
+    (requestedNotesArtifact.artifact_id === reviewNotesSource.artifact_id && requestedNotesArtifact.revision === reviewNotesSource.revision))
+    ? reviewNotesSource : null;
+  const notesArtifact = displayedNotes ?? requestedNotesArtifact ?? (stageKey === "requirements" && workflowState?.artifacts.requirement_baseline
+    ? { ...workflowState.artifacts.requirement_baseline, kind: "requirement_baseline", title: "Requirements" } : null);
+  const selectedNotes = attachedNotes.filter((note) => note.artifactId === notesArtifact?.artifact_id &&
+    note.revision === notesArtifact?.revision && Boolean(note.draft) === Boolean(notesArtifact?.draft) &&
+    (!notesArtifact?.groups || notesArtifact.groups.some((group) => group.notes.some((item) => item.id === note.id && item.text === note.text))));
+  const noteContext = reviewNoteContext(selectedNotes);
   const [error, setError] = useState("");
   const [decisionId, setDecisionId] = useState(null);
   const [answerSaved, setAnswerSaved] = useState(false);
@@ -105,12 +135,15 @@ export default function ConversationPanel({
   const [closing, onClose] = useExit(close, 0);
   const paneRef = useRef(null);
   const paneIsRequest = useRef(Boolean(request));
+  useLayoutEffect(() => setDockChatLabel(Boolean(attachmentKey)), [attachmentKey]);
   const paneClose = useRef(onClose);
   useLayoutEffect(() => { paneClose.current = onClose; });
   useLayoutEffect(() => registerDockConversation(paneRef.current, () => paneClose.current(), paneIsRequest.current), []);
   useEffect(() => {
     const onKey = (event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      const dock = getDockSnapshot();
+      if (dock.hasDetails && dock.front !== "chat") return;
       const blocking = [...document.querySelectorAll('[role="menu"], [aria-modal="true"]')]
         .some((element) => element.getClientRects().length);
       if (!blocking) {
@@ -222,6 +255,23 @@ export default function ConversationPanel({
     node.style.height = `${Math.min(node.scrollHeight, 120)}px`;
   }, [draft]);
 
+  const removeNote = (id) => {
+    setAttachedNotes((items) => items.filter((note) => note.id !== id));
+    setNoteError("");
+  };
+  const toggleNote = (note) => {
+    if (requestNotesLocked) return;
+    if (selectedNotes.some((item) => item.id === note.id)) { removeNote(note.id); return; }
+    const next = [...selectedNotes, note];
+    if (reviewNoteContext(next).length > (request ? 3000 : 8000)) {
+      setNoteError("Attach fewer items so there is room for your answer.");
+      return;
+    }
+    setAttachedNotes(next);
+    setNoteError("");
+    (request ? document.getElementById("change-request-note") : inputRef.current)?.focus();
+  };
+
   const reset = () => {
     setConversationId(null);
     setRunId(null);
@@ -233,6 +283,8 @@ export default function ConversationPanel({
     setStopped(false);
     followTail.current = true;
     setAttached([]);
+    setAttachedNotes([]);
+    setNoteError("");
     setError("");
     setDecisionId(null);
     setAnswerSaved(false);
@@ -271,14 +323,14 @@ export default function ConversationPanel({
     followTail.current = true;
     setError("");
     setStopped(false);
-    setQueuedText(message);
+    setQueuedText(noteContext + message);
     try {
       const result = await submit({
         systemId,
         idempotencyKey: createUuid(),
         command: {
           action: "chat",
-          message,
+          message: noteContext + message,
           ...(threadId ? { conversation_id: threadId } : { view_key: "project-conversation", stage_key: stageKey }),
           ...(attached.length > 0 && { artifact_ids: attached.map((file) => file.id) }),
         },
@@ -287,6 +339,8 @@ export default function ConversationPanel({
       writePointer(pointerKey, { conversationId: threadId, runId: result.id });
       setDraft("");
       setAttached([]);
+      setAttachedNotes([]);
+      setNoteError("");
     } catch (requestError) {
       setQueuedText("");
       setError(getErrorMessage(requestError, "Could not send your message."));
@@ -319,7 +373,7 @@ export default function ConversationPanel({
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <button type="button" className="icon-btn" disabled={busy && !runError}
-            onClick={request ? onClearRequest : reset} aria-label="Start a new conversation" title="New conversation">
+            onClick={request ? () => { clearRequest(); setDraft(""); setAttachedNotes([]); } : reset} aria-label="Start a new conversation" title="New conversation">
             <PlusIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
           </button>
           <button type="button" className="icon-btn" onClick={() => onOpenHistory(threadId)}
@@ -333,6 +387,10 @@ export default function ConversationPanel({
         </div>
       </header>
       <PaneSwitcher />
+      {notesArtifact && <ConversationReviewNotes systemId={systemId} artifact={notesArtifact}
+        selected={selectedNotes} onToggle={toggleNote} openTarget={reviewNotesTarget} watching={busy} refreshKey={messageId}
+        disabled={busy || readOnly || requestNotesLocked || Boolean(request?.readOnly)} />}
+      {noteError && <p role="alert" className="shrink-0 px-4 py-2 text-[12px] text-danger-700">{noteError}</p>}
 
       <div ref={threadRef} onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
@@ -399,8 +457,9 @@ export default function ConversationPanel({
           onUploaded={(file) => setAttached((items) => [...items, { id: file.id, name: file.original_filename }])} />
       </div>
 
-      {request && <LinkedChangeRequest systemId={systemId} request={request} workflowState={workflowState}
-        onView={onClose} onClear={onClearRequest} />}
+      {request && <LinkedChangeRequest key={attachmentKey} systemId={systemId} request={request} workflowState={workflowState}
+        draft={draft} setDraft={setDraft} notes={selectedNotes} onRemoveNote={removeNote} onLockNotes={setRequestNotesLocked}
+        onView={() => showDockPane("details")} onClear={clearRequest} />}
 
       {!request && <div className="relative shrink-0 border-t border-line bg-n-25 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {runError && <p role="alert" className="hint mb-2">
@@ -429,6 +488,7 @@ export default function ConversationPanel({
           <button type="button" className="btn btn--secondary w-full" onClick={reset}>Start a new conversation</button>
         ) : (
           <>
+            <ReviewNoteAttachments notes={selectedNotes} onRemove={removeNote} disabled={busy} />
             {!decisionId && attached.length > 0 && <ul className="mb-2 flex flex-wrap gap-2">
               {attached.map((file) => (
                 <li key={file.id} className="tag">
@@ -445,9 +505,9 @@ export default function ConversationPanel({
                 onClick={() => pickerRef.current?.click()}>
                 <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
               </button>}
-              <textarea ref={inputRef} rows={1} maxLength={decisionId ? 2000 : 10000}
+              <textarea ref={inputRef} rows={1} maxLength={decisionId ? 2000 : Math.max(0, 10000 - noteContext.length)}
                 className="max-h-[120px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[14px] leading-5 text-ink outline-none placeholder:text-ink-3"
-                placeholder={decisionId ? "Type your answer…" : "Message AIAE…"} value={draft}
+                placeholder={decisionId ? "Type your answer…" : selectedNotes.length ? "Answer the attached items…" : "Message AIAE…"} value={draft}
                 disabled={savingAnswer.isLoading} onChange={(event) => { setDraft(event.target.value); setAnswerSaved(false); }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -489,9 +549,9 @@ function RequirementProposal({ proposal, current, onOpen }) {
   );
 }
 
-function LinkedChangeRequest({ systemId, request, workflowState, onView, onClear }) {
-  const { artifactId, command, href, revision, item, task, title, revisionCommand } = request;
-  const [draft, setDraft] = useState(request.draft ?? "");
+function LinkedChangeRequest({ systemId, request, workflowState, onView, onClear, draft, setDraft, notes = [], onRemoveNote, onLockNotes }) {
+  const { artifactId, command, href, revision, item, task, revisionCommand } = request;
+  useEffect(() => () => onLockNotes(false), [onLockNotes]);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(null);
   const [submittedId, setSubmittedId] = useState(null);
@@ -516,9 +576,8 @@ function LinkedChangeRequest({ systemId, request, workflowState, onView, onClear
   const waiting = runId && !TERMINAL.has(run?.status);
   const sent = submitted && (!runId || run?.status === "waiting_human" || run?.status === "completed");
   const itemId = item?.id ?? task?.task_id;
-  const itemName = item?.title ?? task?.title;
-  const subject = itemId ? [itemId, itemName].filter(Boolean).join(" · ") : title;
-  const prefix = itemId ? `${itemId} · ` : "";
+  const noteContext = reviewNoteContext(notes);
+  const prefix = request.attachmentPrefix ?? (itemId ? `${itemId} · ` : request.section ? `${request.section} · ` : "");
   const history = (request.readOnly ? request.comments : previous.currentData ?? [])
     .filter((entry) => !prefix || entry.comment.startsWith(prefix));
   const followUpSaved = !command && (sent || history.length > 0);
@@ -593,7 +652,8 @@ function LinkedChangeRequest({ systemId, request, workflowState, onView, onClear
     event.preventDefault();
     const message = draft.trim();
     if (!message || disabled) return;
-    const comment = prefix + message;
+    const comment = prefix + noteContext + message;
+    onLockNotes(true);
     if (key.current?.comment !== comment || failed) key.current = { comment, id: createUuid() };
     setError("");
     try {
@@ -607,21 +667,30 @@ function LinkedChangeRequest({ systemId, request, workflowState, onView, onClear
         setSubmittedId(saved.id);
       }
       setSubmitted(comment);
+      setDraft("");
     } catch (cause) {
+      onLockNotes(false);
       setError(getErrorMessage(cause, "Could not send the change request."));
     }
   };
 
   return (
     <section aria-label="Linked change request" className="shrink-0 border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <ConversationLinkCard title={subject}
-        label={request.readOnly || sent ? "Change request" : "Requesting changes"}
-        revision={revision} href={href} onView={onView}>
-        <button type="button" className="icon-btn" aria-label="Return to conversation" title="Return to conversation"
-          onClick={onClear} disabled={Boolean(waiting)}>
-          <XMarkIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-        </button>
-      </ConversationLinkCard>
+      <ReviewNoteAttachments notes={notes} onRemove={onRemoveNote} disabled={disabled} />
+      <div aria-label="Attached review items" className="max-h-48 space-y-2 overflow-y-auto">
+        {(request.attachments ?? [request]).map((attachment) => <ConversationLinkCard key={requestKey(attachment)}
+          title={requestLabel(attachment)} label={request.readOnly || sent ? "Change request" : "Requesting changes"}
+          revision={attachment.revision} href={attachment.href} onView={(event) => {
+            if (attachment.onView) { event.preventDefault(); attachment.onView(); }
+            onView();
+          }}>
+          <button type="button" className="icon-btn" aria-label={`Remove ${requestLabel(attachment)} attachment`}
+            title="Remove attachment" onClick={() => onClear(requestKey(attachment))}
+            disabled={submitting.isLoading || saving.isLoading || Boolean(waiting)}>
+            <XMarkIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+          </button>
+        </ConversationLinkCard>)}
+      </div>
       <div aria-live="polite" className="max-h-48 overflow-y-auto">
         {previous.isError && <p className="hint mt-2" role="alert">
           Could not load previous requests. <button className="link" type="button" onClick={previous.refetch}>Retry</button>
@@ -701,8 +770,8 @@ function LinkedChangeRequest({ systemId, request, workflowState, onView, onClear
         <div className="flex items-end gap-1.5 rounded-3xl border border-line-strong bg-surface p-1.5 pl-3 shadow-md focus-within:border-ai-500">
           <textarea id="change-request-note" rows={2} autoFocus
             className="max-h-28 min-w-0 flex-1 resize-y bg-transparent py-2 text-sm leading-5 text-ink outline-none placeholder:text-ink-3"
-            value={draft} maxLength={4000 - prefix.length} disabled={disabled} onChange={(event) => setDraft(event.target.value)}
-            placeholder="What should change?" />
+            value={draft} maxLength={Math.max(0, 4000 - prefix.length - noteContext.length)} disabled={disabled} onChange={(event) => setDraft(event.target.value)}
+            placeholder={notes.length ? "Answer the attached items…" : "What should change?"} />
           <button type="submit" disabled={disabled || !draft.trim()} aria-label="Send request" title="Send request"
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-white shadow-sm enabled:hover:bg-primary-hover disabled:opacity-35">
             <ArrowUpIcon className="h-5 w-5" aria-hidden="true" strokeWidth={2.25} />

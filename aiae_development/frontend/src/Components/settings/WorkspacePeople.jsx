@@ -245,7 +245,7 @@ export default function WorkspacePeople() {
         description={`${people.length} ${people.length === 1 ? "person" : "people"} · workspace access is managed by role.`}
         actions={actions}
       >
-        <SettingsTable head={head}>
+        <SettingsTable rowOffset={from} head={head}>
           {rows.length === 0 ? (
             <tr>
               <td

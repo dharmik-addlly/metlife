@@ -2,6 +2,7 @@ import { useContext } from "react";
 import { createPortal } from "react-dom";
 import { TabHeaderContext } from "./TabHeaderContext";
 import StatusIndicator from "../../util/StatusIndicator";
+import InfoButton from "../../util/InfoButton";
 
 const STATUS_TONES = {
   approved: { label: "Approved" },
@@ -51,6 +52,7 @@ export default function PageHeader({
   children,
   className = "",
   localControls = false,
+  compact = false,
 }) {
   const tabHeaderTargets = useContext(TabHeaderContext);
   const tabHeaderTarget = tabHeaderTargets?.helper;
@@ -60,13 +62,30 @@ export default function PageHeader({
   const metadata = [approvalVersion && `Version ${approvalVersion}`, approvalBy, time].filter(Boolean);
   const showEyebrow = eyebrow && eyebrow.trim().toLowerCase() !== title.trim().toLowerCase();
 
+  if (compact && tabHeaderTargets?.controls) return <>
+    <h2 className="sr-only">{title}</h2>
+    {createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">
+      {actions}
+      {visibleStats.length > 0 && <dl className="flex flex-wrap gap-3 text-[12px] text-ink-2">
+        {visibleStats.map((stat, index) => <div key={stat.label ?? index} className="flex gap-1.5"><dt>{stat.label}</dt><dd className="font-medium tabular-nums text-ink">{stat.value}</dd></div>)}
+      </dl>}
+      {approvalStatus && <StatusIndicator status={approvalStatus} label={approvalLabel ?? status.label} />}
+      {metadata.length > 0 && <span className="text-[12px] leading-5 text-ink-3">{metadata.join(" · ")}</span>}
+      {extraActions}
+      {subtitle && <InfoButton title={title} what={subtitle} />}
+    </div>, tabHeaderTargets.controls)}
+    {children && <div className="shrink-0 border-b border-line px-5 py-3 sm:px-8">{children}</div>}
+  </>;
+
   if (tabHeaderTarget && localControls) return <>
     <h2 className="sr-only">{title}</h2>
-    {subtitle && createPortal(<p className="text-[13px] leading-5 text-ink-2">{subtitle}</p>, tabHeaderTarget)}
-    {(actions || children) && <div className="shrink-0 border-b border-line px-5 py-3 sm:px-8">
-      {actions && <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">{actions}</div>}
-      {children}
-    </div>}
+    {(subtitle || actions) && createPortal(
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        {subtitle && <p className="min-w-0 flex-1 basis-[300px] text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{subtitle}</p>}
+        {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">{actions}</div>}
+      </div>, tabHeaderTarget,
+    )}
+    {children && <div className="shrink-0 border-b border-line px-5 py-3 sm:px-8">{children}</div>}
   </>;
 
   if (tabHeaderTarget) {
@@ -85,7 +104,7 @@ export default function PageHeader({
             {metadata.length > 0 && <span className="text-[12px] leading-5 text-ink-3">{metadata.join(" · ")}</span>}
             {extraActions}
           </div>}
-        </div>, subtitle ? tabHeaderTarget : tabHeaderTargets.controls ?? tabHeaderTarget,
+        </div>, tabHeaderTarget,
       )}
       {children && <div className="border-b border-line px-5 py-4 sm:px-6">{children}</div>}
     </>;

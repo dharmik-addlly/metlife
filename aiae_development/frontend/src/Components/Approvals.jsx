@@ -431,9 +431,10 @@ function ActionCell({ row, kind, onOpen }) {
   );
 }
 
-function Row({ row, kind, onOpen }) {
+function Row({ row, kind, onOpen, rowNumber }) {
   return (
     <tr className="border-b border-line last:border-0 hover:bg-blue-25">
+      <td className="px-4 py-3 text-[12px] text-ink-3 tabular-nums">{rowNumber}</td>
       <DecisionCell row={row} />
       <SystemCell row={row} />
 
@@ -635,7 +636,7 @@ export default function Approvals() {
                   />
                 }
               >
-                <SettingsTable head={meta.head} minWidth={880}>
+                <SettingsTable rowOffset={from} head={meta.head} minWidth={880}>
                   {current.length === 0 ? (
                     <tr>
                       <td

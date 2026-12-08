@@ -13,6 +13,7 @@ export function useExit(onClose, ms = 200) {
 
   const requestClose = useCallback(() => {
     if (timer.current) return;
+    if (ms === 0) { onClose(); return; }
     setClosing(true);
     timer.current = setTimeout(onClose, ms);
   }, [onClose, ms]);
