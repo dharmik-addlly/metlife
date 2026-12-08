@@ -17,8 +17,8 @@
       "v": "2"
     },
     "highlight": "jp-auth-controls",
-    "title": "Review application access and account controls",
-    "narration": "Welcome to Japan Lead Management. Follow an enquiry through advisor handoff and its recorded outcome. Sign in as advisor@example.test with Demo123! to record sample decisions, or use Next to view the sample screens.",
+    "title": "Sign in to Lead Management",
+    "narration": "Use the sample account shown to work with leads. Choose Next to look around first.",
     "track": [
       "full"
     ],
@@ -41,8 +41,8 @@
       "v": "2"
     },
     "highlight": "jp-auth-controls",
-    "title": "Create a Japan application account",
-    "narration": "Review the account registration form and its validation. A new demo account receives read-only Viewer access.",
+    "title": "Check account access",
+    "narration": "A new account can view records. Use the sample advisor account when you want to enter data or make decisions.",
     "track": [
       "full"
     ],
@@ -64,9 +64,33 @@
       "id": "JP-1001",
       "v": "2"
     },
-    "highlight": "jp-workspace-content",
-    "title": "Read the Japan operations dashboard",
-    "narration": "See lead volumes, journey stages, pending human reviews and handoff activity. Use the navigation to explore each operating area with the same sample lead.",
+    "highlight": "dashboard-kpis",
+    "title": "Read the dashboard",
+    "narration": "Check how many leads are active, waiting for review, or with an advisor. Select a name under Recently worked leads to open its record.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-JOURNEY",
+    "chapter": "Getting started",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "dashboard",
+      "id": "JP-1001",
+      "v": "2"
+    },
+    "highlight": "dashboard-journey",
+    "title": "Follow the lead journey",
+    "narration": "Read the four milestones. A policy sale is counted when an application has a recorded sale.",
     "track": [
       "full"
     ],
@@ -89,8 +113,8 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Capture an enquiry and retain its source",
-    "narration": "Inspect how a quote, consultation or referred enquiry records contact details, purpose and acquisition source. Source attribution continues through allocation and outcome reporting.",
+    "title": "Capture an enquiry",
+    "narration": "In Leads, choose New enquiry. Select Quote or a consultation, enter contact details and the customer’s question, then record the source and permission.",
     "track": [
       "full"
     ],
@@ -112,9 +136,33 @@
       "id": "JP-1001",
       "v": "2"
     },
-    "highlight": "jp-workspace-content",
-    "title": "Find and prioritize leads",
-    "narration": "Search the lead list and review each lead’s scenario, 0–1 engagement score, permission and current stage. Open a lead to inspect the full operating context.",
+    "highlight": "lead-search",
+    "title": "Find the lead",
+    "narration": "Open Leads in the sidebar. Search by name, email or ID. Use the status filter to find work at a particular stage.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-SIMULATE",
+    "chapter": "Capture and qualify",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "leads",
+      "id": "JP-1001",
+      "v": "2"
+    },
+    "highlight": "lead-simulation",
+    "title": "Create sample leads",
+    "narration": "Choose 1 to 10 under Demo leads, then Create & simulate. Open a new record to see where it stopped and what to do next.",
     "track": [
       "full"
     ],
@@ -136,9 +184,9 @@
       "id": "JP-1001",
       "v": "2"
     },
-    "highlight": "jp-workspace-content",
-    "title": "Inspect a lead and its operating context",
-    "narration": "Review identity, needs, purpose/channel permission, supplied score, engagement and decision history. The next action explains the pending agent or human step. Advisor handoff and policy sale remain distinct.",
+    "highlight": "lead-workflow",
+    "title": "Check the next action",
+    "narration": "Open the lead. Follow its workflow to see which checks passed and which decision is due. Open its history to see why.",
     "track": [
       "full"
     ],
@@ -161,8 +209,8 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Resolve identity and possible duplicates",
-    "narration": "Review duplicate candidates and the evidence linking source records to one person. An uncertain match holds the affected lead instead of silently merging identities.",
+    "title": "Check for an existing person",
+    "narration": "Compare the name, email and enquiry before merging records. Mark a confirmed match as an existing customer. Leave uncertain matches open for review.",
     "track": [
       "full"
     ],
@@ -185,8 +233,8 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Check permission, withdrawal and suppression",
-    "narration": "Inspect permission by purpose and channel. Withdrawal must affect queued and future contact; missing or conflicting permission cannot authorise sending. Check the contact-window and frequency cases before release.",
+    "title": "Check contact permission",
+    "narration": "Choose the lead. Check the channel, permitted purpose and evidence. Record a preference only when you have evidence. Withdrawal stops queued email.",
     "track": [
       "full"
     ],
@@ -208,9 +256,9 @@
       "id": "JP-1001",
       "v": "2"
     },
-    "highlight": "jp-workspace-content",
-    "title": "Review campaigns and communication",
-    "narration": "Inspect campaign journeys and drafted content. Sending remains subject to content review, current permission, quiet hours and contact limits.",
+    "highlight": "campaign-register",
+    "title": "Create and review a campaign",
+    "narration": "Choose New campaign, enter the brief and select Save draft. Open the draft in Saved campaigns to preview eligible leads and submit it for review. Approval lets you start the campaign.",
     "track": [
       "full"
     ],
@@ -220,21 +268,165 @@
     "feedback": []
   },
   {
-    "id": "JP-AGENTS",
-    "chapter": "Campaigns and orchestration",
+    "id": "JP-ROUTE-S1",
+    "chapter": "Lead journeys",
     "page": "prototype",
     "params": {
       "sys": "jp-newsletter",
       "view": "app",
       "at": "design.done",
       "experience": "japan",
-      "jpScreen": "agents",
+      "jpScreen": "campaigns",
       "id": "JP-1001",
       "v": "2"
     },
-    "highlight": "jp-workspace-content",
-    "title": "Review agents and human gates",
-    "narration": "Read what each agent does and which decisions require human review.",
+    "highlight": "route-S1",
+    "title": "Young professional",
+    "narration": "Start with the quote answers. For a younger customer exploring cover, review the first email and wait for their response.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-ROUTE-S2",
+    "chapter": "Lead journeys",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "campaigns",
+      "id": "JP-1001",
+      "v": "2"
+    },
+    "highlight": "route-S2",
+    "title": "Life change",
+    "narration": "Read the life change reported in the quote. Use it to frame the follow-up and confirm the customer’s current need.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-ROUTE-S3",
+    "chapter": "Lead journeys",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "campaigns",
+      "id": "JP-1001",
+      "v": "2"
+    },
+    "highlight": "route-S3",
+    "title": "Later-life enquiry",
+    "narration": "Check the stated goals and budget. Review the proposed message before it goes out.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-ROUTE-S4",
+    "chapter": "Lead journeys",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "campaigns",
+      "id": "JP-1001",
+      "v": "2"
+    },
+    "highlight": "route-S4",
+    "title": "Dormant enquiry",
+    "narration": "Open Follow-up & revival. Record why contact stopped and when to follow up. Submit the restart for review.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-ROUTE-S5",
+    "chapter": "Lead journeys",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "campaigns",
+      "id": "JP-1001",
+      "v": "2"
+    },
+    "highlight": "route-S5",
+    "title": "Active buyer",
+    "narration": "Read which products the customer is comparing. Check the supplied score and prepare a brief when the lead is ready for an advisor.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-ROUTE-S6",
+    "chapter": "Lead journeys",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "campaigns",
+      "id": "JP-1001",
+      "v": "2"
+    },
+    "highlight": "route-S6",
+    "title": "Meeting request",
+    "narration": "Capture a face-to-face consultation. Confirm the request in Reviews and pass the meeting details to an eligible advisor.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-ROUTE-S7",
+    "chapter": "Lead journeys",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "campaigns",
+      "id": "JP-1001",
+      "v": "2"
+    },
+    "highlight": "route-S7",
+    "title": "Callback request",
+    "narration": "Record the phone number and callback permission. Confirm the request, then hand it to an advisor. A callback can proceed without an email address.",
     "track": [
       "full"
     ],
@@ -257,132 +449,12 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Work through the human review queue",
-    "narration": "See the pending review decisions and the lead context behind each one. Approve, request changes, hold or reject within the local sample experience.",
+    "title": "Review a lead or message",
+    "narration": "Open Reviews. Confirm the customer group if asked. Check the message and product facts, then approve it or return it with a note. Approved emails still wait for permission and a suitable contact time.",
     "track": [
       "full"
     ],
     "intro": true,
-    "oldScreens": [],
-    "notes": [],
-    "feedback": []
-  },
-  {
-    "id": "JP-SCOPE",
-    "chapter": "Journeys and human gates",
-    "page": "prototype",
-    "params": {
-      "sys": "jp-newsletter",
-      "view": "app",
-      "at": "design.done",
-      "experience": "japan",
-      "jpScreen": "scope",
-      "id": "JP-1001",
-      "v": "2"
-    },
-    "highlight": "jp-workspace-content",
-    "title": "Review S1–S7 and all four human gates",
-    "narration": "Inspect the journeys and their human gates: G1 content review, G2 uncertain routing, G3 dormant revival and G4 advisor acceptance. Holds and rejection return work for correction. Open individual reviews when more detail is needed.",
-    "track": [
-      "full"
-    ],
-    "intro": true,
-    "oldScreens": [],
-    "notes": [],
-    "feedback": []
-  },
-  {
-    "id": "JP-G1",
-    "chapter": "Journeys and human gates",
-    "page": "prototype",
-    "params": {
-      "sys": "jp-newsletter",
-      "view": "app",
-      "at": "design.done",
-      "experience": "japan",
-      "jpScreen": "scope",
-      "id": "JP-1001",
-      "v": "2"
-    },
-    "highlight": "jp-gate-G1",
-    "title": "G1 · Content compliance before sending",
-    "narration": "G1 reviews every outgoing email. Approval returns it to dispatch checks; edits or rejection return it to content strategy and writing without bypassing permission.",
-    "track": [
-      "full"
-    ],
-    "intro": false,
-    "oldScreens": [],
-    "notes": [],
-    "feedback": []
-  },
-  {
-    "id": "JP-G2",
-    "chapter": "Journeys and human gates",
-    "page": "prototype",
-    "params": {
-      "sys": "jp-newsletter",
-      "view": "app",
-      "at": "design.done",
-      "experience": "japan",
-      "jpScreen": "scope",
-      "id": "JP-1001",
-      "v": "2"
-    },
-    "highlight": "jp-gate-G2",
-    "title": "G2 · Persona and scenario review",
-    "narration": "G2 resolves uncertain classification and the S6/S7 consultation routes. Confirm the scenario or hold the lead; the approved decision determines the next agent path.",
-    "track": [
-      "full"
-    ],
-    "intro": false,
-    "oldScreens": [],
-    "notes": [],
-    "feedback": []
-  },
-  {
-    "id": "JP-G3",
-    "chapter": "Journeys and human gates",
-    "page": "prototype",
-    "params": {
-      "sys": "jp-newsletter",
-      "view": "app",
-      "at": "design.done",
-      "experience": "japan",
-      "jpScreen": "scope",
-      "id": "JP-1001",
-      "v": "2"
-    },
-    "highlight": "jp-gate-G3",
-    "title": "G3 · Approve dormant lead revival",
-    "narration": "G3 reviews the audience and conditions before an S4 revival restarts. A held or rejected campaign leaves the lead dormant without releasing a revival email.",
-    "track": [
-      "full"
-    ],
-    "intro": false,
-    "oldScreens": [],
-    "notes": [],
-    "feedback": []
-  },
-  {
-    "id": "JP-G4",
-    "chapter": "Journeys and human gates",
-    "page": "prototype",
-    "params": {
-      "sys": "jp-newsletter",
-      "view": "app",
-      "at": "design.done",
-      "experience": "japan",
-      "jpScreen": "scope",
-      "id": "JP-1001",
-      "v": "2"
-    },
-    "highlight": "jp-gate-G4",
-    "title": "G4 · Accept an advisor handoff",
-    "narration": "G4 records advisor acceptance with eligibility, capacity and a response deadline. Rejection or hold returns the lead for follow-up or reallocation; handoff is not a sale.",
-    "track": [
-      "full"
-    ],
-    "intro": false,
     "oldScreens": [],
     "notes": [],
     "feedback": []
@@ -401,8 +473,32 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Allocate an eligible advisor",
-    "narration": "Inspect region, language, skill and capacity when assigning an advisor. Track acceptance and follow-up responsibility without treating assignment as an application or sale.",
+    "title": "Assign an advisor",
+    "narration": "In Advisor workspace, read the need and choose an advisor with the right language, skills and capacity. Accept the handoff, or record why it should wait.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-CONTACT",
+    "chapter": "Advisor handoff and outcomes",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "handoff",
+      "id": "JP-1001",
+      "v": "2"
+    },
+    "highlight": "jp-workspace-content",
+    "title": "Record the first conversation",
+    "narration": "Find the assigned lead and its response deadline. Choose Record first contact after the conversation. Then open Track application.",
     "track": [
       "full"
     ],
@@ -425,8 +521,8 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Separate advisor handoff from application and sale",
-    "narration": "Follow application, identity checks, underwriting and authoritative policy outcomes. Retried events must not duplicate sales. After an actual sale, permitted onboarding, renewal and retention journeys continue in Customers.",
+    "title": "Record an application outcome",
+    "narration": "Open Applications and create the application. Enter the identity and underwriting results. For a sale, enter the policy reference. For a decline or withdrawal, record the reason.",
     "track": [
       "full"
     ],
@@ -449,8 +545,8 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Manage follow-up and dormant leads",
-    "narration": "Record why a lead did not convert, then choose follow-up, pause, revival or closure. Revival returns through G3 and the permitted lead management loop.",
+    "title": "Choose what happens after a missed sale",
+    "narration": "Open Follow-up & revival. Choose a follow-up date, pause the lead or close it. Restart contact only after the revival review and permission checks.",
     "track": [
       "full"
     ],
@@ -461,7 +557,7 @@
   },
   {
     "id": "JP-CUSTOMERS",
-    "chapter": "Customer follow-up",
+    "chapter": "Existing customers",
     "page": "prototype",
     "params": {
       "sys": "jp-newsletter",
@@ -469,12 +565,132 @@
       "at": "design.done",
       "experience": "japan",
       "jpScreen": "customers",
-      "id": "JP-1001",
+      "id": "JP-1009",
       "v": "2"
     },
-    "highlight": "jp-workspace-content",
-    "title": "Continue the customer relationship",
-    "narration": "Review onboarding, renewal, retention and additional-needs journeys after an actual sale. Servicing ownership and permitted purposes still govern contact.",
+    "highlight": "customer-picker",
+    "title": "Choose an existing customer",
+    "narration": "Open Customer journeys and choose a customer. This example follows Haruka Ito after a policy sale.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-CUSTOMER-PROFILE",
+    "chapter": "Existing customers",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "customers",
+      "id": "JP-1009",
+      "v": "2"
+    },
+    "highlight": "customer-profile",
+    "title": "Understand the customer",
+    "narration": "Read Haruka’s recorded need, product and servicing owner. Open the lead record for history, or Contact preferences to check permission.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-CUSTOMER-INTENT",
+    "chapter": "Existing customers",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "customers",
+      "id": "JP-1009",
+      "v": "2"
+    },
+    "highlight": "customer-intent",
+    "title": "Identify the opportunity",
+    "narration": "Choose Onboarding for Haruka. In the discussion field, enter “Confirm policy details and agree the next service contact.” Choose Prepare advisor brief.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-CUSTOMER-BRIEF",
+    "chapter": "Existing customers",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "customers",
+      "id": "JP-1009",
+      "v": "2"
+    },
+    "highlight": "customer-brief",
+    "title": "Read the advisor brief",
+    "narration": "Check that the brief explains what Haruka asked for, what to discuss, and which contact is permitted. The advisor receives these details.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-CUSTOMER-HANDOFF",
+    "chapter": "Existing customers",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "customers",
+      "id": "JP-1009",
+      "v": "2"
+    },
+    "highlight": "customer-handoff",
+    "title": "Hand off the customer",
+    "narration": "Choose an available advisor and select Hand off to advisor. The servicing owner stays on the record.",
+    "track": [
+      "full"
+    ],
+    "intro": true,
+    "oldScreens": [],
+    "notes": [],
+    "feedback": []
+  },
+  {
+    "id": "JP-CUSTOMER-INBOX",
+    "chapter": "Existing customers",
+    "page": "prototype",
+    "params": {
+      "sys": "jp-newsletter",
+      "view": "app",
+      "at": "design.done",
+      "experience": "japan",
+      "jpScreen": "handoff",
+      "id": "JP-1009",
+      "v": "2"
+    },
+    "highlight": "customer-inbox",
+    "title": "Record the customer outcome",
+    "narration": "Open Advisor workspace. Read Haruka’s brief, discuss her need, then enter the agreed next step under What happened? and choose Record outcome.",
     "track": [
       "full"
     ],
@@ -497,8 +713,8 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Reconcile lead and business outcomes",
-    "narration": "Follow acquisition source through lead, advisor handoff, application and sale. Counts describe the isolated sample and do not represent live MetLife performance.",
+    "title": "Review outcomes by source",
+    "narration": "Open Analytics and find the source of the enquiry. Compare leads, applications and recorded sales. Use Export report to keep a copy.",
     "track": [
       "full"
     ],
@@ -521,8 +737,8 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Inspect agent and human decision history",
-    "narration": "Review the recorded sequence of actions, decisions and reasons for the sample lead. History explains what happened and which agent or person made the decision.",
+    "title": "Look up a decision",
+    "narration": "Open Activity to see who took each action and when. Use the lead record to read one person’s history.",
     "track": [
       "full"
     ],
@@ -545,8 +761,8 @@
       "v": "2"
     },
     "highlight": "jp-workspace-content",
-    "title": "Review regional operating controls",
-    "narration": "Inspect Japan time, quiet hours, contact caps, priority thresholds and response deadlines. Changed rules must be rechecked before queued work proceeds.",
+    "title": "Set the contact rules",
+    "narration": "Open Settings to review quiet hours, message limits and advisor response times. Change the simulated delivery result to test a failed send.",
     "track": [
       "full"
     ],
@@ -569,8 +785,8 @@
       "v": "2"
     },
     "highlight": "jp-account",
-    "title": "Review account controls and sign-out",
-    "narration": "Use Sign out to return to the application sign-in screen. Finish closes this guide so you can explore freely. Your changes stay saved in this browser. Use Export workspace to keep a test snapshot, or Reset sample workspace in Settings to restore the bundled records.",
+    "title": "Finish the tour",
+    "narration": "Choose Finish to return to the workspace. Your sample changes stay in this browser. Use the Lead Journey tour to practise filling the forms for a new enquiry.",
     "track": [
       "full"
     ],
@@ -582,7 +798,7 @@
 ];
   steps = steps.concat(A.japanS1Tour.steps);
   A.tourTracks = [
-    {key:'full', label:'Demo Tour', description:'Explore the Japan lead management workspace and its main features.'},
+    {key:'full', label:'Demo Tour', description:'Follow a new enquiry and an existing customer through to their outcomes.'},
     {key:'s1', label:'Lead Journey', description:'Submit a quote and move one sample lead through agent checks, reviews, email nurturing and advisor handoff.'}
   ];
   A.tourStepsFor = function (track) {

@@ -122,7 +122,7 @@ test('full register pagination, search, persisted edits, export and reset', () =
     s.ui.filter='Priority review';
     A.japanStorage.save(s);
     await A.japanStorage.flush();
-    return {count,paged,found,lineage,exported:exported.leads.length===4436&&exported.datasetVersion===s.datasetVersion&&exported.leads.find(l=>l.id==='Q-003600').consentSource==='CONSENT-PERSIST-001',filename:filename==='japan-lead-management-workspace.json'};
+    return {count,paged,found,lineage,exported:exported.leads.length===4436&&exported.datasetVersion===s.datasetVersion&&exported.leads.find(l=>l.id==='Q-003600').consentSource==='CONSENT-PERSIST-001',filename:filename==='lead-management-workspace.json'};
   })()`;
   const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9898', '--wait', '1800', '--eval', expression,
     'index.html', 'index.html?reset=1&check=verify', 'index.html?check=reset'],

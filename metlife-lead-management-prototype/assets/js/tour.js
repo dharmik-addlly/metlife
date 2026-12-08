@@ -419,7 +419,7 @@
     if (btn) render();   /* refresh the collapse / expand button */
   }
   function dock(r) {
-    if (!T.root) return;
+    if (!T.root || T.root.hasAttribute('data-positioned')) return;
     var panel = T.root.querySelector('.s-tour__panel');
     var cur = T.root.getAttribute('data-dock') || 'br';
     if (panel && T.root.getAttribute('data-mini') !== '1') T.fullH = panel.offsetHeight;
@@ -443,7 +443,7 @@
     var target = onPage ? findTarget(s.highlight) : null;
     var tr = target ? target.getBoundingClientRect() : null;
     dock(tr && tr.width > 0 && tr.height > 0 ? tr : null);
-    if (tr && s.track.includes('s1')) {
+    if (tr && s.track.includes('s1') && !T.root.hasAttribute('data-positioned')) {
       var xCenter=tr.left+tr.width/2, yCenter=tr.top+tr.height/2;
       if (T.root.contains(document.elementFromPoint(xCenter,yCenter))) {
         var corner=T.root.getAttribute('data-dock')||'br';
@@ -589,6 +589,72 @@
   }
 
   /* ------------------------------------------------------------------ panel */
+  function enableTourMovement(root) {
+    var drag = null, suppressClick = false;
+
+    // Fractions of the available travel keep both the panel and the pill on screen
+    // when a step changes height, the tour closes, or the device rotates.
+    function position(left, top) {
+      var xRange = document.documentElement.clientWidth - root.offsetWidth;
+      var yRange = window.innerHeight - root.offsetHeight;
+      function percent(value, range) {
+        return (range > 0 ? Math.max(0, Math.min(1, value / range)) * 100 : 0) + '%';
+      }
+      root.style.setProperty('--tour-x', percent(left, xRange));
+      root.style.setProperty('--tour-y', percent(top, yRange));
+      root.setAttribute('data-positioned', '');
+    }
+
+    root.addEventListener('pointerdown', function (ev) {
+      if (!ev.isPrimary || ev.button !== 0) return;
+      suppressClick = false;
+      var handle = ev.target.closest('.s-tour__pill,.s-tour__head');
+      if (!handle || (handle.matches('.s-tour__head') && ev.target.closest('button'))) return;
+      var rect = root.getBoundingClientRect();
+      drag = { id:ev.pointerId, x:ev.clientX, y:ev.clientY, left:rect.left, top:rect.top };
+    });
+    document.addEventListener('pointermove', function (ev) {
+      if (!drag || drag.id !== ev.pointerId) return;
+      var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+      if (!root.hasAttribute('data-dragging')) {
+        if (Math.hypot(dx, dy) < 6) return;
+        root.setPointerCapture(ev.pointerId);
+        root.setAttribute('data-dragging', '');
+      }
+      position(drag.left + dx, drag.top + dy);
+    });
+    function endDrag(ev) {
+      if (!drag || drag.id !== ev.pointerId) return;
+      suppressClick = ev.type === 'pointerup' && root.hasAttribute('data-dragging');
+      root.removeAttribute('data-dragging');
+      drag = null;
+    }
+    ['pointerup','pointercancel'].forEach(function (type) {
+      document.addEventListener(type, endDrag);
+    });
+    root.addEventListener('click', function (ev) {
+      if (!suppressClick || !ev.detail) return;
+      suppressClick = false;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }, true);
+    root.addEventListener('keydown', function (ev) {
+      if (!ev.target.matches('.s-tour__pill')) return;
+      var offsets = { ArrowLeft:[-24,0], ArrowRight:[24,0], ArrowUp:[0,-24], ArrowDown:[0,24] };
+      var offset = offsets[ev.key];
+      if (offset) {
+        var rect = root.getBoundingClientRect();
+        position(rect.left + offset[0], rect.top + offset[1]);
+      } else if (ev.key === 'Home') {
+        root.removeAttribute('data-positioned');
+        root.dataset.dock = 'br';
+        schedulePlace();
+      } else return;
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+  }
+
   function render() {
     if (!T.root) return;
     var t = tstate(), s = step(), c = ctx();
@@ -605,7 +671,7 @@
     if (!T.root.getAttribute('data-dock')) T.root.setAttribute('data-dock', 'br');
     var miniNow = t.size === 'mini' || (t.size !== 'full' && !!T.autoMini);
     var pillStep = s ? (pos >= 0 ? (pos + 1) + ' / ' + list.length : 'Step ' + (t.index + 1)) : '';
-    var pill = h`<button type="button" class="s-tour__pill" data-action="tour-toggle" aria-expanded="${t.open ? 'true' : 'false'}" aria-controls="s-tour-panel" title="${t.open ? 'Hide the demo tour panel' : 'Show the demo tour'} (Alt+Shift+T)">${icon('play', { size: 16 })}<span>${s ? trackDef.label : 'Demo Tour'}</span>${pillStep ? h`<span class="s-tour__pillstep">${pillStep}</span>` : ''}</button>`;
+    var pill = h`<button type="button" class="s-tour__pill" data-action="tour-toggle" aria-expanded="${t.open ? 'true' : 'false'}" aria-controls="s-tour-panel" title="${t.open ? 'Hide the demo tour panel' : 'Show the demo tour'} (Alt+Shift+T). Drag or use the arrow keys to move. Home restores automatic placement.">${icon('play', { size: 16 })}<span>${s ? trackDef.label : 'Demo Tour'}</span>${pillStep ? h`<span class="s-tour__pillstep">${pillStep}</span>` : ''}</button>`;
     var panel = h`<div id="s-tour-panel" hidden></div>`;
     if (t.open && !(s && s.handoff)) {
       var chs = chapters();
@@ -651,7 +717,7 @@
         ${R.button({ label: s ? (nextIdx === -1 ? 'Finish' : 'Next') : 'Start the tour', variant: 'primary', size: 'sm', iconRight: nextIdx === -1 && s ? 'check' : 'arrow-right', action: s && nextIdx === -1 ? 'tour-close' : 'tour-next', data:s && nextIdx === -1 ? {finish:'1'} : {} })}
       </div>`;
       panel = h`<section class="s-tour__panel" id="s-tour-panel" role="dialog" aria-modal="false" aria-labelledby="s-tour-title">
-        <div class="s-tour__head">
+        <div class="s-tour__head" title="Drag to move the tour panel">
           <p class="s-tour__brand">${icon('play', { size: 16 })}<span>${s ? trackDef.label : 'Demo Tour'}</span>${s && pos >= 0 ? h`<span class="s-tour__count">· ${pos + 1} of ${list.length}</span>` : ''}</p>
           ${s && !s.handoff ? h`<button type="button" class="s-iconbtn" data-action="tour-size" aria-pressed="${miniNow ? 'true' : 'false'}" aria-label="${miniNow ? 'Show the full tour panel' : 'Make the tour panel smaller'}" title="${miniNow ? 'Expand' : 'Collapse'}">${icon(miniNow ? 'maximize' : 'minimize', { size: 16 })}</button>` : ''}
           ${s ? h`<button type="button" class="s-iconbtn" data-action="tour-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Tour options" title="Tour options">${icon('more-horizontal', { size: 18 })}</button>` : ''}
@@ -797,6 +863,7 @@
     T.spot.setAttribute('aria-hidden', 'true');
     document.body.appendChild(T.spot);
     document.body.appendChild(T.root);
+    enableTourMovement(T.root);
     render();
     if (t.open) applyStepDrawers(ctx());
     showHandoff();
