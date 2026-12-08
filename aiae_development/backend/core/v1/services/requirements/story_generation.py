@@ -7,7 +7,7 @@ combines results; business scope and policy remain evidence-grounded model decis
 import asyncio
 import hashlib
 import json
-from collections.abc import Awaitable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
 from time import perf_counter
 
@@ -82,8 +82,15 @@ async def _all[T](coroutines: Iterable[Awaitable[T]]) -> list[T]:
         raise
 
 
-async def generate_chunk(provider: AIProvider, request: AIRequest) -> AIResult:
-    """Bound one chunk and retry malformed output without repeating other chunks."""
+async def generate_chunk(
+    provider: AIProvider,
+    request: AIRequest,
+    *,
+    validate: Callable[[BaseModel], None] | None = None,
+) -> AIResult:
+    """Retry malformed or incomplete output without repeating other chunks."""
+    started = perf_counter()
+    results = []
     request = replace(
         request,
         max_output_tokens=min(
@@ -93,7 +100,13 @@ async def generate_chunk(provider: AIProvider, request: AIRequest) -> AIResult:
     )
     for attempt in range(3):
         try:
-            return await provider.generate(request)
+            result = await provider.generate(request)
+            results.append(result)
+            if validate is not None:
+                validate(result.output)
+            if len(results) > 1:
+                return _combine(results, result.output, started)
+            return result
         except ProviderUnavailableError as error:
             if error.error_code != "provider_invalid_response" or attempt == 2:
                 raise
@@ -258,6 +271,7 @@ async def generate_cases(
     provider: AIProvider,
     request: AIRequest,
     requirement_ids: set[str],
+    scenario_ids: set[str],
     progress: ProgressReporter | None = None,
 ) -> AIResult:
     """Cover every approved story instead of asking for a representative case sample."""
@@ -267,23 +281,40 @@ async def generate_cases(
     )
     semaphore = asyncio.Semaphore(gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY)
 
+    scenarios_by_requirement: dict[str, set[str]] = {}
+    for scenario_id in scenario_ids:
+        requirement_id, _, _ = scenario_id.partition("-SC-")
+        scenarios_by_requirement.setdefault(requirement_id, set()).add(scenario_id)
+
     completed = 0
 
     async def expand(requirement_id: str) -> AIResult:
         """Generate complete test coverage for one approved requirement."""
         nonlocal completed
+        expected = scenarios_by_requirement.get(requirement_id, set())
+
+        def validate(output: BaseModel) -> None:
+            baseline = TestCaseBaselineOutput.model_validate(output)
+            actual = {
+                scenario for case in baseline.cases for scenario in case.scenario_ids
+            }
+            wrong_requirement = any(
+                set(case.requirement_ids) != {requirement_id} for case in baseline.cases
+            )
+            if wrong_requirement or actual != expected:
+                error = ProviderUnavailableError("provider_invalid_response")
+                error.detail = (
+                    f"Use only {requirement_id}. "
+                    f"Missing approved scenarios: {sorted(expected - actual)}. "
+                    f"Unexpected scenarios: {sorted(actual - expected)}."
+                )
+                raise error
+
         async with semaphore:
             result = await generate_chunk(
                 provider,
                 replace(
                     request,
-                    system_instruction=(
-                        render_prompt(
-                            "test_cases/story_case_messages",
-                            "assigned_requirement_scope",
-                            request_system_instruction=request.system_instruction,
-                        )
-                    ),
                     messages=(
                         *request.messages,
                         AIMessage(
@@ -292,18 +323,15 @@ async def generate_cases(
                                 render_prompt(
                                     "test_cases/story_case_messages",
                                     "draft_assigned_cases",
-                                    requirement_id=f"{requirement_id}",
+                                    requirement_id=requirement_id,
+                                    scenario_ids=", ".join(sorted(expected)),
                                 )
                             ),
                         ),
                     ),
                 ),
+                validate=validate,
             )
-            output = TestCaseBaselineOutput.model_validate(result.output)
-            if any(
-                set(case.requirement_ids) != {requirement_id} for case in output.cases
-            ):
-                raise ProviderUnavailableError("provider_invalid_response")
             completed += 1
             report_progress(
                 progress,
@@ -360,18 +388,13 @@ async def repair_baseline(
                         "requirements/story_generation_messages",
                         "instruction",
                         request_system_instruction=request.system_instruction,
-                        optional_detail=(
-                            render_prompt(
-                                "requirements/story_generation_messages",
-                                "optional_detail_when",
-                            )
-                            if stories
-                            else render_prompt(
-                                "test_cases/story_case_messages",
-                                "repair_assigned_cases",
-                            )
+                        optional_detail=render_prompt(
+                            "requirements/story_generation_messages",
+                            "optional_detail_when",
                         ),
-                    ),
+                    )
+                    if stories
+                    else request.system_instruction,
                     messages=(
                         *(
                             message
@@ -414,12 +437,24 @@ async def repair_baseline(
             }
         )
     else:
-        cases = [case for key in sorted(items) for case in items[key].cases]
-        output = TestCaseBaselineOutput(
-            cases=[
-                case.model_copy(update={"case_id": f"TC-{index:03d}"})
-                for index, case in enumerate(cases, 1)
-            ]
-        )
+        previous = {case.case_id: case for case in baseline.cases}
+        next_id = max(int(key.removeprefix("TC-")) for key in previous) + 1
+        cases = []
+        kept_ids = set()
+        for key in sorted(items):
+            for case in items[key].cases:
+                original = previous.get(case.case_id)
+                if (
+                    original is not None
+                    and original.requirement_ids == case.requirement_ids
+                    and set(original.scenario_ids) == set(case.scenario_ids)
+                    and case.case_id not in kept_ids
+                ):
+                    kept_ids.add(case.case_id)
+                else:
+                    case = case.model_copy(update={"case_id": f"TC-{next_id:03d}"})
+                    next_id += 1
+                cases.append(case)
+        output = TestCaseBaselineOutput(cases=cases)
     result = _combine([prior, *(result for _, result in repaired)], output, started)
     return replace(result, latency_ms=result.latency_ms + prior.latency_ms)

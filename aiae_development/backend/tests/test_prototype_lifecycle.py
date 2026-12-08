@@ -33,6 +33,7 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         self.assertEqual(preview.status_code, 200, preview.text)
         self.assertNotIn('<iframe id="preview"', preview.text)
         self.assertNotIn("allow-same-origin", preview.text)
+        self.assertIn("prototype-screen-changed", preview.text)
         self.assertIn(
             "frame-ancestors 'none'", preview.headers["content-security-policy"]
         )
@@ -68,7 +69,7 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
                 "action": "decide_prototype",
                 "artifact_id": artifact_id,
                 "decision": "request_changes",
-                "comment": "Make the contact permission explanation clearer.",
+                "comment": "SCR-001 · Make the contact permission explanation clearer.",
             }
         )
         self.assertEqual(feedback.status_code, 200, feedback.text)
@@ -87,7 +88,7 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         self.assertEqual([row["revision"] for row in rows], [2, 1])
         self.assertTrue(
             any(
-                "Make the contact" in message.text
+                "SCR-001 · Make the contact" in message.text
                 for request in self.provider.requests
                 for message in request.messages
             )

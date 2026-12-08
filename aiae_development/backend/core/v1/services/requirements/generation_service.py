@@ -229,7 +229,11 @@ class RequirementsGenerationService:
                         result = await generate_stories(provider, request, progress)
                     else:
                         result = await generate_cases(
-                            provider, request, requirement_ids, progress
+                            provider,
+                            request,
+                            requirement_ids,
+                            scenario_ids or set(),
+                            progress,
                         )
                     report_progress(
                         progress,
@@ -256,7 +260,7 @@ class RequirementsGenerationService:
                         result.output,
                         require_candidate_quotes=True,
                         required_coverage_ids=scenario_ids,
-                        retry_invalid_response=stage == "requirements",
+                        retry_invalid_response=True,
                     )
                     result = replace(
                         result,
@@ -273,10 +277,7 @@ class RequirementsGenerationService:
                     if (
                         exc.error_code != "provider_invalid_response"
                         or attempt == _MAX_GENERATION_ATTEMPTS - 1
-                        or (
-                            stage == "requirements"
-                            and isinstance(exc, InvalidReviewResponseError)
-                        )
+                        or isinstance(exc, InvalidReviewResponseError)
                     ):
                         raise
                     scoped_feedback = getattr(exc, "item_reviews", {})

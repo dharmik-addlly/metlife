@@ -90,14 +90,22 @@ class StoryProvider:
             )
             return _agent_result(output, "r")
         requirement_id = re.search(
-            r"ONLY for (REQ-[0-9]+)", request.messages[-1].text
+            r"ONLY for (REQ-[0-9]+)", "\n".join(m.text for m in request.messages)
         ).group(1)
         output = test_cases_result().output
         return _agent_result(
             output.model_copy(
                 update={
                     "cases": [
-                        case.model_copy(update={"requirement_ids": [requirement_id]})
+                        case.model_copy(
+                            update={
+                                "requirement_ids": [requirement_id],
+                                "scenario_ids": [
+                                    identifier.replace("REQ-001", requirement_id, 1)
+                                    for identifier in case.scenario_ids
+                                ],
+                            }
+                        )
                         for case in output.cases
                     ]
                 }
@@ -270,12 +278,82 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repaired.output.requirements[1].requirement_id, "REQ-002")
 
     async def test_cases_cover_each_story_and_receive_unique_ids(self):
+        class MissingScenarioProvider(StoryProvider):
+            async def generate(self, request):
+                result = await super().generate(request)
+                if "ONLY for REQ-002" in request.messages[-1].text:
+                    return replace(
+                        result,
+                        output=result.output.model_copy(
+                            update={"cases": result.output.cases[:3]}
+                        ),
+                    )
+                return result
+
+        provider = MissingScenarioProvider()
         request = replace(self.request(), response_schema=TestCaseBaselineOutput)
-        result = await generate_cases(StoryProvider(), request, {"REQ-002", "REQ-001"})
+        requirements = {"REQ-001", "REQ-002"}
+        scenarios = {
+            identifier.replace("REQ-001", requirement_id, 1)
+            for requirement_id in requirements
+            for case in test_cases_result().output.cases
+            for identifier in case.scenario_ids
+        }
+        result = await generate_cases(provider, request, requirements, scenarios)
         cases = result.output.cases
         self.assertEqual(
             {req for case in cases for req in case.requirement_ids},
-            {"REQ-001", "REQ-002"},
+            requirements,
+        )
+        self.assertEqual(
+            {identifier for case in cases for identifier in case.scenario_ids},
+            scenarios,
         )
         self.assertEqual(len({case.case_id for case in cases}), len(cases))
         self.assertEqual(cases[0].case_id, "TC-001")
+        self.assertEqual(len(provider.requests), 3)
+        self.assertEqual(result.input_token_count, 36)
+        repair = provider.requests[-1]
+        self.assertIn("ONLY for REQ-002", repair.messages[-2].text)
+        self.assertIn("Missing approved scenarios", repair.messages[-1].text)
+
+    async def test_scoped_case_repair_keeps_existing_ids_and_assigns_new_ids(self):
+        sample = test_cases_result().output.cases[0]
+        unrelated = sample.model_copy(
+            update={
+                "case_id": "TC-002",
+                "requirement_ids": ["REQ-002"],
+                "scenario_ids": ["REQ-002-SC-01"],
+            }
+        )
+        prior = _agent_result(TestCaseBaselineOutput(cases=[sample, unrelated]), "t")
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            TestCaseBaselineOutput(
+                cases=[
+                    sample.model_copy(update={"expected_result": "Contact is denied."}),
+                    sample.model_copy(
+                        update={"case_id": "TC-002", "scenario_ids": ["REQ-001-SC-02"]}
+                    ),
+                ]
+            ),
+            "r",
+        )
+        review = ReviewFinding(
+            location="TC-001",
+            issue="An expected result is unclear and a scenario is missing.",
+            evidence="Two distinct consent scenarios",
+            correction="Clarify the result and add the second scenario.",
+            severity="material",
+            confidence="high",
+        )
+
+        result = await repair_baseline(
+            provider, self.request(), prior, {"REQ-001": review}
+        )
+
+        self.assertEqual(
+            [case.case_id for case in result.output.cases],
+            ["TC-001", "TC-003", "TC-002"],
+        )
+        self.assertEqual(result.output.cases[-1], unrelated)

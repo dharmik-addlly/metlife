@@ -151,7 +151,7 @@ async def reviewed_draft(
     rejected = 0
     feedback_history = []
     repair_candidate = initial_candidate
-    recheck_saved = False
+    recheck_candidate = initial_candidate is not None
     repair_key = key + ".repair.json"
     if storage is not None:
         saved = await read_json(storage, repair_key, 5_000_000)
@@ -184,15 +184,15 @@ async def reviewed_draft(
                 current = _repair_request(
                     request, candidate, feedback_history, resumed=True
                 )
-                recheck_saved = recheck_rejected is not None and recheck_rejected(
+                recheck_candidate = recheck_rejected is not None and recheck_rejected(
                     detail
                 )
             except ValidationError, KeyError, ValueError, TypeError:
                 pass
     for attempt in range(max_attempts):
         try:
-            if recheck_saved and repair_candidate is not None:
-                recheck_saved = False
+            if recheck_candidate and repair_candidate is not None:
+                recheck_candidate = False
                 output = repair_candidate
                 current = request
             else:

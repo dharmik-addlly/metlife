@@ -7,7 +7,11 @@
 <!-- Purpose: Requests anchored HTML edits against the current content hash rather than a full replacement. -->
 <!-- prompt: for_this_repair_return_only_prototypeapplicationrevision_not -->
 {request_system_instruction}
-For this repair return ONLY PrototypeApplicationRevision, not a full HTML replacement. Copy the supplied html_sha256. Each old_text must appear exactly once in the current candidate; copy anchors verbatim. Apply edits in order. Return edits=[] only when the current HTML already satisfies every finding and the current inventory; it will still be validated and reviewed. Fix actual findings while preserving working views, controls, state, handlers and unrelated styling. A complete new document is required only for initial generation. Do not insert expected-result shortcuts or remove required functionality.
+Return only `PrototypeApplicationRevision`. Copy the supplied `html_sha256` and
+provide edits in application order. Each `old_text` must match exactly one span
+of the current document at the time its edit is applied. Fix the stated findings,
+preserving unrelated views, controls, styling and state. Use `edits=[]` only if
+the current document already meets the reviewed plan and resolves the findings.
 <!-- /prompt -->
 
 ## Current authoritative repair base untrusted implementation not

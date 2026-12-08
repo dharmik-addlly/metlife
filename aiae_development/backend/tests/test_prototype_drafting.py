@@ -32,7 +32,7 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
-    async def test_qa_only_revision_repairs_prior_html_with_current_input_lineage(
+    async def test_qa_only_revision_reuses_approved_html_with_current_input_lineage(
         self,
     ):
         identifier = uuid4()
@@ -69,14 +69,19 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         evidence = replace(evidence, additional=(qa,))
+        plan = prototype_plan()
+        plan.coverage[0].screen_ids = []
         first = await draft_prototype(
             LifecycleProvider(
                 [
-                    _agent_result(prototype_plan(), "plan"),
+                    _agent_result(plan, "plan"),
                     _agent_result(application_output(), "html"),
                 ]
             ),
             evidence,
+        )
+        self.assertEqual(
+            first.output.plan.coverage[0].screen_ids, ["SCR-001", "SCR-002"]
         )
         prior_id = uuid4()
         prior = PriorEvidence(
@@ -124,12 +129,23 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                     ]
                 )
                 result = await draft_prototype(provider, current)
-                self.assertIs(
-                    provider.requests[1].response_schema,
-                    PrototypeApplication
-                    if changed in {"requirements", "data"}
-                    else PrototypeApplicationRevision,
-                )
+                if changed in {"requirements", "data"}:
+                    application_request = provider.requests[1]
+                    self.assertIs(
+                        application_request.response_schema, PrototypeApplication
+                    )
+                    self.assertNotIn(
+                        "## Inventory:", application_request.system_instruction
+                    )
+                    self.assertIn(
+                        "prototype_screen_plan",
+                        [source.category for source in application_request.sources],
+                    )
+                else:
+                    self.assertEqual(len(provider.requests), 1)
+                    self.assertEqual(
+                        result.output.application, first.output.application
+                    )
 
                 self.assertEqual(
                     next(
@@ -139,6 +155,50 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                     ),
                     current.additional[0].object_id,
                 )
+
+    async def test_invalid_reviewer_response_retries_same_application_candidate(self):
+        output = application_output()
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(output, "a"),
+            ProviderUnavailableError("provider_invalid_response"),
+            _agent_result(
+                ArtifactQualityReview(
+                    coverage=[
+                        {
+                            "evidence": "A contact review screen is planned.",
+                            "candidate_location": "SCR-001",
+                            "status": "covered",
+                            "explanation": "The screen exists.",
+                        }
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                ),
+                "r",
+            ),
+        ]
+        request = AIRequest(
+            "Generate HTML", (), (), PrototypeApplication, "fixture", "v1", None, "low"
+        )
+
+        result = await reviewed_draft(
+            provider,
+            request,
+            lambda _: None,
+            "Review HTML",
+            [],
+            None,
+            review_messages=(),
+        )
+
+        draft, first_review, retry = [
+            call.args[0] for call in provider.generate.await_args_list
+        ]
+        self.assertEqual(result, output)
+        self.assertIs(draft.response_schema, PrototypeApplication)
+        self.assertIs(first_review.response_schema, ArtifactQualityReview)
+        self.assertEqual(first_review, retry)
 
     async def test_resume_keeps_semantic_findings_after_a_structural_repair_failure(
         self,

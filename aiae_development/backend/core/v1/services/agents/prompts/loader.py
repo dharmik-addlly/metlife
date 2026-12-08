@@ -24,6 +24,7 @@ _MODEL_NEUTRAL_PROMPTS = {
     "data_flow_agent",
     "data_model_agent",
     "prototype_agent",
+    "prototype_application",
     "architecture_agent",
     "synthetic_data_agent",
     "implementation_plan_agent",

@@ -145,12 +145,13 @@ def application_output(title="Contact review") -> PrototypeApplication:
         html=f"""<!doctype html><html><head><title>{title}</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:14px system-ui}}[hidden]{{display:none}}</style></head><body>
-<nav><button data-screen-target="SCR-001">Edit</button>
-<button data-screen-target="SCR-002">Review</button></nav>
 <main><section data-screen-id="SCR-001"><h1>{title}</h1>
-<label>Draft<input name="draft"></label></section>
+<label>Draft<input name="draft"></label>
+<button data-screen-target="SCR-002">Review</button></section>
 <section data-screen-id="SCR-002" hidden><h1>Confirmation</h1>
-<output id="draft-summary"></output></section><p id="preview-status">Normal</p></main>
+<output id="draft-summary"></output>
+<button data-screen-target="SCR-001">Edit</button></section>
+<p id="preview-status">Normal</p></main>
 <small>Unapproved prototype</small><div data-preview-tools hidden>{controls}</div>
 <script>(()=>{{let current='SCR-001';
 function navigate(id){{if(!['SCR-001','SCR-002'].includes(id))return;current=id;
