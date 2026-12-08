@@ -31,7 +31,7 @@ Review the current candidate against the supplied evidence.
 
 <!-- Purpose: Requests one evidence verdict per named subject based on its status, responsibility, or connection. -->
 <!-- prompt: for_each_subject_independently_judge_whether_its -->
-For each subject, independently judge whether its citations support its status, responsibility or connection. Return exactly one coverage entry with the subject ID followed by a space in evidence. Use the subject ID as candidate_location and focus the explanation on the citations and claim. Leave candidate_quote null for these subjects. Coverage subjects: {ensure_ascii_false}
+For each subject, independently judge whether its citations support the claim as stated. Return exactly one coverage entry with the subject ID followed by a space in evidence. Use the subject ID as candidate_location and focus the explanation on the citations and claim. Leave candidate_quote null for these subjects. Coverage subjects: {ensure_ascii_false}
 <!-- /prompt -->
 
 ## Provide a distinct coverage evidence entry for

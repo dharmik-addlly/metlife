@@ -28,9 +28,11 @@ export default function InfoButton({
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState(null);
   const panelId = useId();
+  const positioned = Boolean(position);
   const wrapRef = useRef(null);
   const buttonRef = useRef(null);
   const panelRef = useRef(null);
+  const restoreFocus = useRef(false);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -50,6 +52,17 @@ export default function InfoButton({
     return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   }, [open]);
 
+  useEffect(() => {
+    if (open && positioned && !openOnHover) panelRef.current?.focus();
+  }, [open, openOnHover, positioned]);
+
+  useLayoutEffect(() => {
+    if (!open && restoreFocus.current) {
+      restoreFocus.current = false;
+      buttonRef.current?.focus();
+    }
+  }, [open]);
+
   const leave = (event) => {
     const related = event.relatedTarget instanceof Node ? event.relatedTarget : null;
     if (wrapRef.current?.contains(related) || panelRef.current?.contains(related)) return;
@@ -64,18 +77,20 @@ export default function InfoButton({
       if (!wrapRef.current?.contains(event.target) && !panelRef.current?.contains(event.target)) setOpen(false);
     };
     const onKeyDown = (event) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        event.stopPropagation();
+        restoreFocus.current = !openOnHover;
         setOpen(false);
-        if (!openOnHover) buttonRef.current?.focus();
       }
     };
 
     document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
 
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open, openOnHover]);
 
@@ -90,11 +105,12 @@ export default function InfoButton({
         title={openOnHover ? undefined : `About ${title}`}
         aria-haspopup={openOnHover ? undefined : "dialog"}
         aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
         aria-describedby={openOnHover && open ? panelId : undefined}
         onFocus={openOnHover ? (event) => { if (event.currentTarget.matches(":focus-visible")) setOpen(true); } : undefined}
         onBlur={openOnHover ? leave : undefined}
         onClick={() => setOpen((value) => openOnHover ? true : !value)}
-        className={`grid h-6 w-6 place-items-center rounded-sm text-ink-3 transition-colors hover:bg-blue-50 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+        className={`grid h-6 w-6 pointer-coarse:h-11 pointer-coarse:w-11 place-items-center rounded-sm text-ink-3 transition-colors hover:bg-blue-50 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
           open ? "bg-blue-50 text-primary" : ""
         }`}
       >
@@ -106,7 +122,9 @@ export default function InfoButton({
           ref={panelRef}
           id={panelId}
           role={openOnHover ? "tooltip" : "dialog"}
+          tabIndex={openOnHover ? undefined : -1}
           aria-label={`About ${title}`}
+          aria-describedby={!openOnHover && what ? `${panelId}-description` : undefined}
           onMouseEnter={openOnHover ? () => setOpen(true) : undefined}
           onMouseLeave={openOnHover ? leave : undefined}
           className="fixed z-[80] max-h-[calc(100dvh-24px)] w-[min(340px,calc(100vw-24px))] overflow-y-auto rounded-card border border-line bg-raised p-4 text-left shadow-lg [overflow-wrap:anywhere]"
@@ -119,8 +137,8 @@ export default function InfoButton({
             {!openOnHover && <button
               type="button"
               onClick={() => {
+                restoreFocus.current = true;
                 setOpen(false);
-                buttonRef.current?.focus();
               }}
               aria-label="Close explanation"
               className="-mt-1 -mr-1 grid h-7 w-7 shrink-0 place-items-center rounded-sm text-ink-2 transition-colors hover:bg-blue-50 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -136,7 +154,7 @@ export default function InfoButton({
                   {whatLabel}
                 </h4>
               )}
-              <p className="mt-2.5 text-[13px] leading-[1.65] text-ink-2">
+              <p id={`${panelId}-description`} className="mt-2.5 text-[13px] leading-[1.65] text-ink-2">
                 {what}
               </p>
             </>

@@ -30,6 +30,7 @@ def _inspect_rows(path: Path, table: str, columns: list[str]) -> list[dict]:
         raise ValueError("Supply an application table and at least one column.")
 
     def quote(name: str) -> str:
+        """Escape a verified SQLite identifier for use in an inspection query."""
         return '"' + name.replace('"', '""') + '"'
 
     with closing(
@@ -56,21 +57,22 @@ def _inspect_rows(path: Path, table: str, columns: list[str]) -> list[dict]:
 
 
 def serve_controlled_application(
-    command,
-    project,
-    environment,
-    data_directory,
+    command: list[str],
+    project: Path,
+    environment: dict[str, str],
+    data_directory: Path,
     *,
-    app_port=8000,
-    control_port=ACCEPTANCE_CONTROL_PORT,
-):
+    app_port: int = 8000,
+    control_port: int = ACCEPTANCE_CONTROL_PORT,
+) -> None:
     """Expose real restart/storage fixtures only inside disposable acceptance QA."""
     data_directory = data_directory.resolve()
     server_process = None
     storage_lock = None
     generation = 0
 
-    def start():
+    def start() -> None:
+        """Launch the test application and wait for its port to accept connections."""
         nonlocal server_process, generation
         server_process = subprocess.Popen(command, cwd=project, env=environment)
         for _ in range(100):
@@ -84,7 +86,8 @@ def serve_controlled_application(
                 sleep(0.1)
         raise RuntimeError("Acceptance application did not become ready.")
 
-    def stop():
+    def stop() -> None:
+        """Terminate the test process and force exit only if shutdown stalls."""
         if server_process is not None and server_process.poll() is None:
             server_process.terminate()
             try:
@@ -94,16 +97,22 @@ def serve_controlled_application(
                 server_process.wait()
 
     class Control(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        """Handle restart and storage controls inside the disposable test runner."""
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Keep control requests out of the application test logs."""
             pass
 
-        def do_GET(self):
+        def do_GET(self) -> None:
+            """Handle read requests through the shared control dispatcher."""
             self.respond()
 
-        def do_POST(self):
+        def do_POST(self) -> None:
+            """Handle restart and storage actions through the control dispatcher."""
             self.respond()
 
-        def respond(self):
+        def respond(self) -> None:
+            """Run the requested fixture action and return its JSON result or error."""
             nonlocal storage_lock
             try:
                 url = urlsplit(self.path)
@@ -283,9 +292,12 @@ def main() -> None:
         import pytest
 
         class IsolatedApplication:
+            """Provide the optional application reset fixture to the test runner."""
+
             @pytest.fixture(autouse=True)
-            def isolated_application(self):
+            def isolated_application(self) -> None:
                 # Baseline cases are independent, including repeated example data.
+                """Reset the app before each case when control is configured."""
                 if control := os.environ.get("AIAE_ACCEPTANCE_CONTROL_URL"):
                     request = Request(control + "/reset", data=b"", method="POST")
                     with build_opener(ProxyHandler({})).open(

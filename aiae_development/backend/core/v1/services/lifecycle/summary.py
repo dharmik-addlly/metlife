@@ -1,4 +1,8 @@
-"""Read exact-version workflow progress and review records."""
+"""Read exact-version workflow progress and review records.
+
+The module assembles saved revisions, approver decisions and active run metadata
+for the project's lifecycle and version history views.
+"""
 
 from uuid import UUID
 
@@ -15,6 +19,7 @@ from model.database.v1 import (
     Message,
 )
 from utils.v1.enum import MessageKind
+from utils.v1.errors import NotFoundError
 
 REVIEWED_KINDS = (
     "understanding",
@@ -32,6 +37,28 @@ REVIEWED_KINDS = (
     "build_candidate",
     "final_test_report",
 )
+
+
+async def load_review_versions(
+    session: AsyncSession, system_id: UUID, version_id: UUID, kind: str
+) -> list[dict]:
+    """List review records for an artifact kind in the requested project version."""
+    if kind not in REVIEWED_KINDS:
+        raise NotFoundError("Review history not found.")
+    artifacts = list(
+        await session.scalars(
+            select(Artifact)
+            .where(
+                Artifact.system_id == system_id,
+                Artifact.introduced_in_version_id == version_id,
+                Artifact.kind == kind,
+            )
+            .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
+        )
+    )
+    return await artifact_review_records(
+        session, system_id, version_id, artifacts, historical=True
+    )
 
 
 async def load_lifecycle_summary(
@@ -136,6 +163,7 @@ async def artifact_review_records(
 async def _recent_runs(
     session: AsyncSession, system_id: UUID, version_id: UUID
 ) -> list[dict]:
+    """Read the 30 latest non-chat workflow runs for this project version."""
     runs = await session.scalars(
         select(AgentRun)
         .where(
@@ -175,6 +203,7 @@ async def _clarification_counts(
     system_id: UUID,
     version_id: UUID,
 ) -> dict | None:
+    """Count required questions and answers for the active clarification batch."""
     latest = (
         await session.execute(
             select(Message.question_batch_id, Message.conversation_id)

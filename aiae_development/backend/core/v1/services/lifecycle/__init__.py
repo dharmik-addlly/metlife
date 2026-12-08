@@ -4,12 +4,20 @@ The package exposes artifact decisions, review history, and QA reopening. Genera
 stages share the internal execution, evidence, and persistence modules.
 """
 
+from core.v1.services.lifecycle import change_requests
 from core.v1.services.lifecycle.artifact_decision_service import ArtifactDecisionService
 from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
 from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
+from core.v1.services.lifecycle.summary import (
+    load_lifecycle_summary,
+    load_review_versions,
+)
 
 __all__ = [
     "ArtifactDecisionService",
     "ReviewedArtifactReader",
+    "change_requests",
+    "load_lifecycle_summary",
+    "load_review_versions",
     "reopen_artifact_for_qa",
 ]

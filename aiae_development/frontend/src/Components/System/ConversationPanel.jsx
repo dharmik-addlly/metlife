@@ -82,6 +82,7 @@ export default function ConversationPanel({
     : readPointer(pointerKey));
   const [conversationId, setConversationId] = useState(initial.conversationId);
   const [runId, setRunId] = useState(initial.runId);
+  const [streamingRunId, setStreamingRunId] = useState(null);
   const [draft, setDraft] = useState(ask);
   const [queuedText, setQueuedText] = useState("");
   const [reply, setReply] = useState("");
@@ -126,12 +127,12 @@ export default function ConversationPanel({
   const pickerRef = useRef(null);
   const { currentData: run, isError: runError, refetch: refetchRun } = useGetAgentRunQuery(
     { systemId, runId },
-    { skip: !runId, pollingInterval: 1800 },
+    { skip: !runId, pollingInterval: runId === streamingRunId ? 10000 : 1800 },
   );
   const threadId = run?.conversation_id || conversationId;
   const { currentData: thread, isError: threadError, refetch } = useGetConversationQuery(
     { systemId, conversationId: threadId },
-    { skip: !threadId, pollingInterval: runId ? 1800 : 0 },
+    { skip: !threadId },
   );
   const messages = thread?.messages.items;
   const lastMessage = messages?.at(-1);
@@ -155,6 +156,8 @@ export default function ConversationPanel({
     const stream = new EventSource(`${base}/systems/${systemId}/agent-runs/${runId}/events/stream`, {
       withCredentials: true,
     });
+    stream.onopen = () => setStreamingRunId(runId);
+    stream.onerror = () => setStreamingRunId(null);
     stream.addEventListener("message_accepted", (event) => {
       const { message_id, conversation_id } = JSON.parse(event.data).payload;
       setMessageId(message_id);
@@ -168,11 +171,15 @@ export default function ConversationPanel({
     stream.addEventListener("chat_completed", (event) => {
       setReplyId(JSON.parse(event.data).payload.chat_message_id);
     });
-    for (const outcome of ["agent_run_completed", "workflow_failed", "agent_run_cancelled"]) {
-      stream.addEventListener(outcome, () => stream.close());
+    for (const outcome of ["agent_run_completed", "agent_run_waiting", "workflow_failed", "agent_run_cancelled"]) {
+      stream.addEventListener(outcome, () => {
+        stream.close();
+        setStreamingRunId(null);
+        void refetchRun();
+      });
     }
     return () => stream.close();
-  }, [pointerKey, runId, systemId]);
+  }, [pointerKey, refetchRun, runId, systemId]);
 
   useEffect(() => {
     if (!run || !TERMINAL.has(run.status)) return;

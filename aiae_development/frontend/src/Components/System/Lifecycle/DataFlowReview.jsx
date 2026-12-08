@@ -153,6 +153,7 @@ function FlowCanvas({ graph, firstId, workflows, horizontal }) {
       {[...cards].map(([id, data]) => <div key={id} data-step={id}><FlowCard {...data} /></div>)}
     </div>
     {heights.size === nodes.length && <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+      proOptions={{ hideAttribution: true }}
       minZoom={minFlowZoom} maxZoom={2}
       nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} elementsSelectable={false}
       zoomOnScroll={false} zoomOnDoubleClick={false} preventScrolling={false} panOnDrag>

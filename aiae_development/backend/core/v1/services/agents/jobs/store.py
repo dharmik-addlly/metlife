@@ -80,27 +80,35 @@ class AgentRunStore:
         return event
 
     @staticmethod
-    async def events(
+    async def event_page(
         session: AsyncSession,
         principal: CurrentPrincipal,
         system_id: UUID,
         run_id: UUID,
         after: int,
-    ) -> list[AgentRunEventResponse]:
-        """Return up to two hundred immutable events after the supplied cursor."""
-        await AgentRunStore.load_visible(session, principal, system_id, run_id)
+    ) -> tuple[list[AgentRunEventResponse], str, int]:
+        """Authorize one replay page and capture the run state for its cursor."""
+        run = await AgentRunStore.load_visible(session, principal, system_id, run_id)
+        status, sequence = run.status, run.event_sequence
+        if after >= sequence:
+            return [], status, sequence
         rows = (
             await session.scalars(
                 select(AgentRunEvent)
                 .where(
                     AgentRunEvent.run_id == run_id,
                     AgentRunEvent.sequence > after,
+                    AgentRunEvent.sequence <= sequence,
                 )
                 .order_by(AgentRunEvent.sequence)
                 .limit(200)
             )
         ).all()
-        return [AgentRunEventResponse.model_validate(row) for row in rows]
+        return (
+            [AgentRunEventResponse.model_validate(row) for row in rows],
+            status,
+            sequence,
+        )
 
     @staticmethod
     async def finish(

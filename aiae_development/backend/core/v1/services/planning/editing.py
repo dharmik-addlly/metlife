@@ -1,10 +1,15 @@
-"""Create a reviewable Implementation Plan revision from a manual task edit."""
+"""Create a reviewable Implementation Plan revision from a manual task edit.
+
+Allow title and description edits without changing approved input links, dependencies,
+or verification checks.
+"""
 
 from uuid import UUID
 
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.lifecycle.deliverable import RenderedDeliverable
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.lifecycle.manual_revision import save_manual_revision
 from core.v1.services.planning.rendering import render_tasks
@@ -12,6 +17,7 @@ from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import StrictRequest
+from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import Artifact
 from utils.v1.errors import BadRequestError, ConflictError, NotFoundError
 
@@ -32,8 +38,13 @@ async def edit_plan_task(
     edit: PlanTaskEdit,
     storage: ArtifactStorage,
     correlation_id: UUID,
-):
-    async def render(_artifact: Artifact, evidence: ApprovedEvidence):
+) -> RequirementsArtifactResponse:
+    """Save a task wording edit as a new Implementation Plan review revision."""
+
+    async def render(
+        _artifact: Artifact, evidence: ApprovedEvidence
+    ) -> RenderedDeliverable:
+        """Validate the approved inputs and apply the task edit to the saved plan."""
         assert evidence.prior is not None
         bundle = PlanningBundle.model_validate_json(evidence.prior.source.content)
         approved = {

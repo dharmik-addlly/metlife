@@ -66,7 +66,7 @@ async def task_bundle_under_lock(
     if obj is None:
         raise ConflictError("Task predecessor is outside the current version.")
     return TaskBuildReader.schema.model_validate_json(
-        await ArtifactEvidenceService._read(storage, obj)
+        await ArtifactEvidenceService.read_verified(storage, obj)
     )
 
 
@@ -139,7 +139,7 @@ async def qualified_task_build(
     _, plan_obj = await approved_input(
         session, system_id, version_id, "implementation_plan"
     )
-    raw = await ArtifactEvidenceService._read(storage, plan_obj)
+    raw = await ArtifactEvidenceService.read_verified(storage, plan_obj)
     plan = PlanningBundle.model_validate_json(raw)
     tasks = {t.task_id: t for t in plan.plan.tasks}
     approved = tasks.get(task.task_id)

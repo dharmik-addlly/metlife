@@ -62,7 +62,7 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
             patch(
-                "core.v1.services.build.activity.ArtifactEvidenceService._read",
+                "core.v1.services.build.activity.ArtifactEvidenceService.read_verified",
                 new=AsyncMock(return_value=source.content.encode()),
             ),
         ):

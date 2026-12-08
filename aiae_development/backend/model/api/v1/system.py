@@ -72,6 +72,8 @@ class SystemUpdateRequest(StrictRequest):
         """Validate require change before accepting the model."""
         if not self.model_fields_set:
             raise ValueError("At least one system field must be supplied.")
+        if self.status is SystemStatus.DELETED:
+            raise ValueError("Use the project deletion endpoint to delete a system.")
         return self
 
 

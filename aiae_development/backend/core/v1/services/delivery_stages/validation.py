@@ -35,7 +35,21 @@ def validate_architecture(
         invalid("Supply infrastructure and AI views exactly once.")
     all_ids = set()
     for view in output.views:
+        if view.not_applicable is not None:
+            if view.kind != "ai" or (
+                view.nodes or view.edges or view.controls or view.assumptions
+            ):
+                invalid("Only an empty AI view can be marked not applicable.")
+            _validate_architecture_evidence(
+                "No runtime AI",
+                view.not_applicable.evidence,
+                requirement_ids,
+                artifact_text,
+            )
+            continue
         ids = {n.node_id for n in view.nodes}
+        if not ids:
+            invalid("A diagram needs components or an explicit no-AI explanation.")
         if len(ids) != len(view.nodes):
             invalid("Architecture node IDs must be unique within a view.")
         if ids & all_ids:
@@ -92,8 +106,12 @@ def validate_architecture(
     coverage = [r.requirement_id for r in output.coverage]
     if len(set(coverage)) != len(coverage) or set(coverage) != requirement_ids:
         invalid("Account for every approved requirement exactly once.")
-    if any(not r.node_ids or not set(r.node_ids) <= all_ids for r in output.coverage):
-        invalid("Requirement coverage must reference real architecture nodes.")
+    for row in output.coverage:
+        if row.representation == "design_note":
+            if row.node_ids or not row.rationale.strip():
+                invalid(f"{row.requirement_id} needs a design note without node IDs.")
+        elif not row.node_ids or not set(row.node_ids) <= all_ids:
+            invalid(f"{row.requirement_id} must reference real architecture nodes.")
 
 
 def _validate_architecture_evidence(

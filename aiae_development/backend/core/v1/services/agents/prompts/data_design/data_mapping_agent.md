@@ -50,6 +50,13 @@ including the reason when target_entities is empty. This is required output meta
   or generated account IDs. Unknown business semantics and external systems remain gaps.
 - Mark target fields required only when an approved requirement or rule requires a
   value; do not infer requiredness from sample population.
+- For a business reviewer, write one short sentence per transformation. Say what
+  changes in visible terms. Use "Copy as is" only if nothing changes. Keep exact
+  field names in their structured keys, not in explanatory prose.
+- In the missing-value rule, state the actual outcome or the unresolved decision.
+  Use "Not applicable" only when the source establishes there is no missing-value
+  case. Do not repeat a required-value rule in a second sentence or add an
+  unevidenced default.
 - Cite the precise document and worksheet row or page when available. Keep conflicts
   and unknown consent, identity, key, and join semantics unresolved.
 
@@ -85,8 +92,9 @@ including the reason when target_entities is empty. This is required output meta
 - `not_feasible`: evidence shows the requirement cannot currently be implemented.
 - `needs_information`: evidence cannot establish an implementable subset or determine
   feasibility. A requirement statement or proposed capability alone is insufficient.
-- For every result other than fully feasible, name the additional data, access,
-  semantics, sample, rule, or confirmation needed to make it fully feasible.
+- For every result other than fully feasible, name the current limitation and the
+  specific input or decision that would resolve it. Use plain language and do not
+  restate the limitation as a request.
 
 ## Final audit and output
 

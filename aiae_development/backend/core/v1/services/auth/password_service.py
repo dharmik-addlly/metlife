@@ -155,6 +155,7 @@ def _access_token(user: User, session_id: UUID, settings: JWTConfig) -> str:
 
 
 def _refresh_digest(token: str | None) -> str | None:
+    """Derive the stored refresh-token digest without exposing the token."""
     if token is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         return None
     return sha256(token.encode()).hexdigest()

@@ -1,4 +1,8 @@
-"""Record owner replies to open decisions for an exact approved plan and prototype."""
+"""Record owner replies to open decisions for an exact approved plan and prototype.
+
+Keep answers bound to the exact input revisions so they cannot silently carry over to
+an unrelated Build.
+"""
 
 from uuid import UUID
 
@@ -28,12 +32,14 @@ _INPUT_KINDS = ("implementation_plan", "html_prototype")
 
 
 def _view_key(object_ids: tuple[UUID, ...]) -> str:
+    """Give each exact plan and prototype revision pair its own decision thread."""
     return "build-decisions-" + build_decision_id(":".join(map(str, object_ids)))[4:]
 
 
 async def _answer_messages(
     session: AsyncSession, system_id: UUID, version_id: UUID, view_key: str
 ) -> list[Message]:
+    """Load owner replies for the matching Build decision thread in order."""
     return list(
         await session.scalars(
             select(Message)
@@ -101,7 +107,7 @@ async def project_build_decisions(
         for kind in _INPUT_KINDS
     ]
     plan_bytes, prototype_bytes = [
-        await ArtifactEvidenceService._read(storage, item) for item in objects
+        await ArtifactEvidenceService.read_verified(storage, item) for item in objects
     ]
     notes = plan_decisions(
         PlanningBundle.model_validate_json(plan_bytes),

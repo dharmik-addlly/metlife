@@ -326,6 +326,7 @@ async def _draft_verification(
     def assemble(
         suites: list[VerificationSuite], scope: set[str] | frozenset[str]
     ) -> VerificationSuite:
+        """Merge batch suites and include platform cases within scope."""
         return VerificationSuite(
             contract=shared_contract,
             files=[file for suite in suites for file in suite.files],

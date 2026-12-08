@@ -104,6 +104,10 @@ class LifecycleProvider:
                 ),
                 {},
             )
+            need_ids = required or re.findall(
+                r"\bREQ-\d{3,}-SC-\d{2,}\b", request.messages[-1].text
+            )
+            review_keys = list(dict.fromkeys([*subjects, *need_ids]))
             return _agent_result(
                 ArtifactQualityReview(
                     decision_checks=[],
@@ -119,13 +123,7 @@ class LifecycleProvider:
                             ],
                             explanation="Fixture covers its evidence",
                         )
-                        for evidence in (
-                            required
-                            or re.findall(
-                                r"\bREQ-\d{3,}-SC-\d{2,}\b", request.messages[-1].text
-                            )
-                            or ["Fixture evidence"]
-                        )
+                        for evidence in review_keys or ["Fixture evidence"]
                     ],
                     findings=[],
                 ),

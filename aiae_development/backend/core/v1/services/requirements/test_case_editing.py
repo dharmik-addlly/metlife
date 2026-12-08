@@ -1,4 +1,8 @@
-"""Revise one test case while retaining the prior baseline and its evidence."""
+"""Revise one test case while retaining the prior baseline and its evidence.
+
+Check that scoped changes preserve baseline links and required coverage before
+reopening the review.
+"""
 
 import re
 from dataclasses import replace
@@ -36,6 +40,7 @@ class TestCaseEdit(StrictRequest):
 def _render_change(
     markdown: str, rows: list[WorkItem], case_id: str, edit: TestCaseEdit | None
 ) -> RenderedDeliverable:
+    """Apply a scoped edit or deletion and rebuild the test-case deliverable."""
     sections = {match[1]: match for match in _SECTION.finditer(markdown)}
     case = sections.get(case_id)
     if case is None:
@@ -44,6 +49,7 @@ def _render_change(
         raise ConflictError("The saved test cases and their review records differ.")
 
     def links(section: str) -> tuple[str, ...]:
+        """Read the unique requirement IDs from a test-case section."""
         match = re.search(r"^- \*\*Requirements:\*\* (.+)$", section, re.M)
         return (
             tuple(dict.fromkeys(re.findall(r"\bREQ-\d+\b", match[1]))) if match else ()
@@ -67,6 +73,7 @@ def _render_change(
         # Read the requirement/scenario fields only. A mention in a test step does
         # not substitute for a coverage link.
         def coverage(value: str) -> set[str]:
+            """Collect traceability keys used to compare coverage after the edit."""
             return {
                 token
                 for line in re.findall(
@@ -145,6 +152,7 @@ async def revise_test_case(
     async def render(
         artifact: Artifact, evidence: ApprovedEvidence
     ) -> RenderedDeliverable:
+        """Load the exact test baseline and apply the requested case change."""
         assert evidence.prior is not None
         rows = list(
             await session.scalars(

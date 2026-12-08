@@ -788,6 +788,25 @@ class ArtifactReadServiceTests(
             b"".join([chunk async for chunk in download.content]),
             b"# Generated package",
         )
+        with self.assertRaisesRegex(BadRequestError, "project stage"):
+            await ArtifactService.preview_text(
+                self.session, self.principal, self.system.id, artifact.id, self.storage
+            )
+
+    async def test_preview_reads_text_only_from_visible_source_documents(self) -> None:
+        uploaded = await self._upload(
+            filename="requirements.md",
+            content=b"# Approved requirement",
+        )
+        preview = await ArtifactService.preview_text(
+            self.session, self.principal, self.system.id, uploaded.id, self.storage
+        )
+        self.assertEqual(preview, "# Approved requirement")
+
+        with self.assertRaises(NotFoundError):
+            await ArtifactService.preview_text(
+                self.session, self.principal, uuid4(), uploaded.id, self.storage
+            )
 
     async def test_download_streams_original_bytes_and_filename(self) -> None:
         content = b"downloaded in chunks"

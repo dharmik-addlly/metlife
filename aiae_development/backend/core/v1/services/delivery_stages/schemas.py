@@ -44,23 +44,32 @@ class ArchitectureEdge(StructuredOutput):
     evidence: list[ArchitectureEvidence] = Field(default_factory=list)
 
 
+class ArchitectureOmission(StructuredOutput):
+    """Explain with evidence why the application has no runtime AI diagram."""
+
+    reason: str = Field(min_length=1, max_length=500)
+    evidence: list[ArchitectureEvidence] = Field(min_length=1)
+
+
 class ArchitectureView(StructuredOutput):
-    """A connected infrastructure or AI orchestration diagram."""
+    """A connected diagram or an evidence-backed no-AI explanation."""
 
     kind: Literal["infrastructure", "ai"]
     title: str
-    nodes: list[ArchitectureNode] = Field(min_length=1)
+    nodes: list[ArchitectureNode]
     edges: list[ArchitectureEdge]
     controls: list[str]
     assumptions: list[str]
+    not_applicable: ArchitectureOmission | None = None
 
 
 class ArchitectureCoverage(StructuredOutput):
-    """Account for a requirement, including why AI may be inapplicable."""
+    """Trace a requirement to components or explain why it needs none."""
 
     requirement_id: str
     node_ids: list[str]
     rationale: str = Field(min_length=1)
+    representation: Literal["diagram", "design_note"] = "diagram"
 
 
 class ArchitectureDesign(StructuredOutput):

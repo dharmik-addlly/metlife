@@ -1,4 +1,8 @@
-"""Save a manual review revision with the usual exact-input and stage checks."""
+"""Save a manual review revision with the usual exact-input and stage checks.
+
+Validate the base artifact and approved inputs, then persist the edited deliverable
+with fresh review state.
+"""
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -157,6 +161,7 @@ async def save_manual_revision(
         raise
 
     async def prepare_review(system: System, conversation: Conversation) -> None:
+        """Recheck the latest revision and reopen the proper stage before saving."""
         await session.refresh(system, with_for_update=True)
         await session.refresh(conversation, with_for_update=True)
         current = await ConversationScopeService.load_visible(

@@ -39,6 +39,7 @@ class InvalidReviewResponseError(ProviderUnavailableError):
     """The reviewer returned no usable verdict, so there is no finding to repair."""
 
     def __init__(self) -> None:
+        """Use the provider error code for an unusable reviewer response."""
         super().__init__("provider_invalid_response")
 
 
@@ -188,8 +189,8 @@ async def review_artifact(
             + ("-independent" if not include_generation_contract else "")
         ),
     )
-    required_ids = (
-        set(inventory) | (required_coverage_ids or set()) | set(coverage_subjects or {})
+    required_ids = (set(inventory) | (required_coverage_ids or set())) - set(
+        coverage_subjects or ()
     )
     if coverage_subjects:
         review_request = replace(
@@ -238,7 +239,7 @@ async def review_artifact(
             if attempt == 2:
                 raise InvalidReviewResponseError() from exc
             continue
-        if not require_candidate_quotes and not required_ids:
+        if not require_candidate_quotes and not required_ids and not coverage_subjects:
             break
         candidate_text = (
             candidate_quote_values

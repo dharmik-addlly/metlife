@@ -135,5 +135,5 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
         if row is None:
             raise NotFoundError("Reviewed artifact not found.")
         await session.commit()
-        data = await ArtifactEvidenceService._read(storage, row)
+        data = await ArtifactEvidenceService.read_verified(storage, row)
         return cls.schema.model_validate_json(data)

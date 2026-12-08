@@ -1,4 +1,8 @@
-"""Save a human-authored revision of the current Requirements draft."""
+"""Save a human-authored revision of the current Requirements draft.
+
+Apply explicit story and scenario changes while retaining evidence and protecting
+against concurrent review changes.
+"""
 
 import re
 from dataclasses import replace
@@ -56,18 +60,21 @@ class RequirementEdit(StrictRequest):
     @field_validator("scenarios")
     @classmethod
     def unique_scenarios(cls, scenarios: list[ScenarioEdit]) -> list[ScenarioEdit]:
+        """Reject requests that try to edit the same scenario ID twice."""
         if len({scenario.scenario_id for scenario in scenarios}) != len(scenarios):
             raise ValueError("Each acceptance scenario may be edited once.")
         return scenarios
 
 
 def _edit_scenarios(criteria: str, edits: list[ScenarioEdit]) -> str:
+    """Apply each scenario edit to its existing heading and formatted text."""
     for edit in edits:
         pattern = (
             rf"(?m)^### {re.escape(edit.scenario_id)} · [^\n]*\n[\s\S]*?(?=^### |\Z)"
         )
 
         def apply(match: re.Match[str], edit: ScenarioEdit = edit) -> str:
+            """Replace matching scenario fields without moving section boundaries."""
             block = match.group()
             for label in ("Given", "When", "Then"):
                 line = f"- **{label}:** {getattr(edit, label.lower())}"
@@ -92,6 +99,7 @@ def _render_edit(
     target: WorkItemDraft,
     edit: RequirementEdit,
 ) -> RenderedDeliverable:
+    """Replace the selected story and regenerate its structured review item."""
     before, separator, after = target.description.partition(
         "\nImplementation details:\n"
     )
@@ -111,6 +119,7 @@ def _render_edit(
         raise BadRequestError("Change at least one field before saving.")
 
     def update_section(match: re.Match[str]) -> str:
+        """Render the selected requirement with the edited story and scenarios."""
         section = match.group()
         description = re.compile(
             r"(?m)^- \*\*Description:\*\* [\s\S]*?(?=^- \*\*Evidence:\*\*)"
@@ -249,6 +258,7 @@ async def edit_requirement(
 
     async def check_review_state(_artifact_id: UUID) -> None:
         # Persistence holds the same version lock used by approvals.
+        """Recheck the artifact and review state inside the persistence transaction."""
         current = await ConversationScopeService.load_visible(
             session, principal, system_id
         )

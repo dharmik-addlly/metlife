@@ -2,6 +2,29 @@
 
 # Drafting prompts
 
+## Corrections to a verified build
+
+<!-- Purpose: Carries stakeholder comments into a revision of a previously passing build. -->
+<!-- prompt: passing_candidate_corrections -->
+Requested corrections to the previously passing candidate:
+{comments}
+<!-- /prompt -->
+
+## Replace a partial build
+
+<!-- Purpose: Expands a task-scoped draft to cover the complete approved application. -->
+<!-- prompt: replace_partial_build -->
+Complete all approved tasks in this replacement. The current source is a partially implemented draft. Preserve verified working behavior and correct applicable code-review findings. Prior task-only restrictions no longer constrain this complete Build. Run the complete developer and independent acceptance suites.
+<!-- /prompt -->
+
+## Review of a partial build
+
+<!-- Purpose: Supplies the latest review of a partial draft to the replacement build. -->
+<!-- prompt: partial_build_review -->
+Review of the partial draft:
+{assessment}
+<!-- /prompt -->
+
 ## Task instruction
 
 <!-- Purpose: Requests implementation of the full approved task set. -->

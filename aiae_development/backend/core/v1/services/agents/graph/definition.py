@@ -68,6 +68,7 @@ async def _save_answers(
     context: AgentRuntimeContext,
     payload: object,
 ) -> dict[str, object]:
+    """Persist answers and pass the package replacement target to the draft step."""
     request = ClarificationAnswersRequest.model_validate(payload)
     response = await ClarificationService.save_answers(
         context.session,
@@ -131,6 +132,7 @@ def _route_operation(state: ContextAgentState) -> AgentOperation:
 
 
 def _after_context_decision(state: ContextAgentState) -> str:
+    """Choose the next agent only for a decision that starts downstream work."""
     return {
         "requirements_started": "requirements_agent",
         "context_draft_started": "context_package_agent",

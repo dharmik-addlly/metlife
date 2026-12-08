@@ -97,7 +97,7 @@ async def handover_zip(
     )
     if obj is None or obj.checksum_sha256 != source.checksum_sha256:
         raise ConflictError("Approved test baseline is unavailable or changed.")
-    content = await ArtifactEvidenceService._read(storage, obj)
+    content = await ArtifactEvidenceService.read_verified(storage, obj)
     if isinstance(content, bytes):
         content = content.decode()
     delivery = await delivery_status(session, principal, system_id, artifact_id)
@@ -171,7 +171,7 @@ async def handover_zip(
             or document.checksum_sha256 != item.checksum_sha256
         ):
             raise ConflictError("A handover input document is unavailable or changed.")
-        payload = await ArtifactEvidenceService._read(storage, document)
+        payload = await ArtifactEvidenceService.read_verified(storage, document)
         text = payload.decode("utf-8") if isinstance(payload, bytes) else payload
         extension = "json" if text.lstrip().startswith(("{", "[")) else "md"
         files.append(("documents/" + item.kind + "." + extension, text, False))

@@ -76,7 +76,7 @@ async def task_prior(
     if row is None:
         return None, None
     artifact, obj = row
-    content = (await ArtifactEvidenceService._read(storage, obj)).decode()
+    content = (await ArtifactEvidenceService.read_verified(storage, obj)).decode()
     prior = PriorEvidence(
         artifact_id=artifact.id,
         object_id=obj.id,

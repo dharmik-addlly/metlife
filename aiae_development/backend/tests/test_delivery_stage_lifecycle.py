@@ -13,6 +13,7 @@ from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
+    ArchitectureOmission,
 )
 from core.v1.services.lifecycle.evidence_queries import required_roles
 from core.v1.services.lifecycle.generated_artifact_service import (
@@ -195,12 +196,29 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.assertIn("architecture_revision_requested", changed.text)
         revised = architecture()
         revised.decisions = ["Owner identity is checked on every CRUD request."]
+        revised.views[1].nodes = []
+        revised.views[1].not_applicable = ArchitectureOmission(
+            reason="Authentication and record management do not require AI.",
+            evidence=[ArchitectureEvidence(reference_id="REQ-001")],
+        )
         self.provider = LifecycleProvider([_agent_result(revised, "b")])
         response = await self._stream({"action": "revise_architecture"})
         second = self._event_data(response, "architecture_completed")[
             "architecture_artifact_id"
         ]
         self.assertNotEqual(first, second)
+        saved = await self.client.get(
+            f"/systems/{self.system.id}/architectures/{second}"
+        )
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["views"][1]["nodes"], [])
+        self.assertEqual(
+            saved.json()["views"][1]["not_applicable"]["reason"],
+            revised.views[1].not_applicable.reason,
+        )
+        self.assertFalse(
+            any(key.endswith(".feedback.json") for key in self.storage.values)
+        )
         # The live database session disables autoflush during queue admission.
         with self.session.no_autoflush:
             response = await self._stream(

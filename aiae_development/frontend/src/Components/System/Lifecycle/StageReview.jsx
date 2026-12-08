@@ -161,7 +161,7 @@ export function TaskReview({ tasks, summary, openDecisions = [], build = false, 
           </button>
         ))}
       </div> : <SettingsPanel title="Implementation plan" className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full [&>div:first-child>div:last-child]:flex-wrap"
-        description={<span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="inline-flex items-center gap-1.5">{tasks.length} implementation {tasks.length === 1 ? "task" : "tasks"}{summary && <InfoButton title="Implementation plan summary" what={summary} openOnHover />}</span>{reviewStatus}</span>}
+        description={<span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="inline-flex items-center gap-1.5">{tasks.length} implementation {tasks.length === 1 ? "task" : "tasks"}{summary && <InfoButton title="Implementation plan summary" what={summary} />}</span>{reviewStatus}</span>}
         actions={<>{decisionsAction}<LifecycleActions /></>}>
         <BoundedTable noun="tasks"><SettingsTable head={["Task", "Readiness", "Requirements", "Dependencies", "Actions"]}>
           {tasks.map((task) => (

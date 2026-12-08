@@ -7,7 +7,11 @@ from uuid import uuid4
 from openpyxl import Workbook
 
 from core.v1.services.delivery_stages.importing import import_report
-from core.v1.services.delivery_stages.schemas import ArchitectureEvidence
+from core.v1.services.delivery_stages.schemas import (
+    ArchitectureCoverage,
+    ArchitectureEvidence,
+    ArchitectureOmission,
+)
 from core.v1.services.delivery_stages.validation import (
     valid_type,
     validate_architecture,
@@ -84,6 +88,47 @@ class DeliveryStageTests(unittest.TestCase):
         broken.views[0].edges[0].label = " "
         with self.assertRaises(ProviderUnavailableError):
             validate_architecture(broken, {"REQ-001"})
+
+    def test_architecture_design_notes_cover_requirements_without_fake_nodes(self):
+        output = architecture()
+        note = ArchitectureCoverage(
+            requirement_id="REQ-002",
+            node_ids=[],
+            rationale="The handover guide is a document, not a runtime component.",
+            representation="design_note",
+        )
+        output.coverage.append(note)
+        validate_architecture(output, {"REQ-001", "REQ-002"})
+        note.node_ids = ["api"]
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(output, {"REQ-001", "REQ-002"})
+        self.assertIn("without node IDs", failure.exception.detail)
+        note.node_ids = []
+        note.representation = "diagram"
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(output, {"REQ-001", "REQ-002"})
+        self.assertIn("reference real architecture nodes", failure.exception.detail)
+
+    def test_no_ai_view_has_evidence_instead_of_a_placeholder_node(self):
+        output = architecture()
+        ai = output.views[1]
+        ai.not_applicable = ArchitectureOmission(
+            reason="The approved app only authenticates users and manages records.",
+            evidence=[ArchitectureEvidence(reference_id="REQ-001")],
+        )
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(output, {"REQ-001"})
+        self.assertIn("Only an empty AI view", failure.exception.detail)
+        ai.nodes = []
+        validate_architecture(output, {"REQ-001"})
+        ai.not_applicable.evidence[0].reference_id = "REQ-999"
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(output, {"REQ-001"})
+        self.assertIn("cites unapproved evidence", failure.exception.detail)
+        ai.not_applicable = None
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(output, {"REQ-001"})
+        self.assertIn("explicit no-AI explanation", failure.exception.detail)
 
     def test_architecture_evidence_matches_exact_approved_inputs(self):
         artifact_id = str(uuid4())

@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -239,13 +240,24 @@ class DurableAgentRunTests(AgentLifecycleCase):
             [item["sequence"] for item in replay.json()],
             [final_sequence],
         )
-        streamed = await self.client.get(
-            f"/systems/{self.system.id}/agent-runs/{run_id}/events/stream",
-            params={"after": penultimate_sequence},
-        )
+        stream_url = f"/systems/{self.system.id}/agent-runs/{run_id}/events/stream"
+        with patch.object(
+            AgentRunStore, "load_visible", wraps=AgentRunStore.load_visible
+        ) as authorize:
+            streamed = await self.client.get(
+                stream_url,
+                headers={"Last-Event-ID": str(penultimate_sequence)},
+            )
         self.assertEqual(streamed.status_code, 200, streamed.text)
         self.assertIn(f"id: {final_sequence}", streamed.text)
         self.assertIn("event: agent_run_waiting", streamed.text)
+        self.assertEqual(streamed.text.count("event:"), 1)
+        self.assertEqual(authorize.await_count, 2)  # Connection and replay page.
+        resumed = await self.client.get(
+            stream_url, headers={"Last-Event-ID": str(final_sequence)}
+        )
+        self.assertEqual(resumed.status_code, 200, resumed.text)
+        self.assertEqual(resumed.text, "")
 
     async def test_submit_route_returns_accepted_run_immediately(self) -> None:
         """Expose the durable command boundary without invoking the provider."""

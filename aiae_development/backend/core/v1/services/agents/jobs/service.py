@@ -207,18 +207,23 @@ class AgentRunService:
         after: int,
     ) -> list[AgentRunEventResponse]:
         """Return an authorized ordered event page after one sequence."""
-        return await AgentRunStore.events(session, principal, system_id, run_id, after)
+        events, _, _ = await AgentRunStore.event_page(
+            session, principal, system_id, run_id, after
+        )
+        return events
 
     @staticmethod
-    async def cursor_state(
+    async def event_page(
         session: AsyncSession,
         principal: CurrentPrincipal,
         system_id: UUID,
         run_id: UUID,
-    ) -> tuple[str, int]:
-        """Return terminal-state and event cursor values for an authorized stream."""
-        run = await AgentRunStore.load_visible(session, principal, system_id, run_id)
-        return run.status, run.event_sequence
+        after: int,
+    ) -> tuple[list[AgentRunEventResponse], str, int]:
+        """Read events and terminal state together under one visibility check."""
+        return await AgentRunStore.event_page(
+            session, principal, system_id, run_id, after
+        )
 
     @staticmethod
     def _submission(run: AgentRun, *, reused: bool) -> AgentRunSubmissionResponse:

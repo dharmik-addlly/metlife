@@ -648,7 +648,7 @@ function SystemLayoutContent() {
         </div>
       ) : liveState ? (
         <LifecycleStage key={`${system.id}:${viewId}`} system={system} state={liveState}
-          view={liveView} files={inputFiles} filesLoading={filesLoading} onFiles={() => setPanel({ kind: "files" })}
+          view={liveView} files={inputFiles} citationFiles={deliverableLinks} filesLoading={filesLoading} onFiles={() => setPanel({ kind: "files" })}
           onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })}
           onRequestChanges={(request) => setPanel({ kind: "chat", request, stage: request.stage })}
           linkedRequirement={panel?.request?.item && panel.request}

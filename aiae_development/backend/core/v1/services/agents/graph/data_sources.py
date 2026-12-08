@@ -1,4 +1,8 @@
-"""Pause after Requirements so the user can select files for Field Mapping."""
+"""Pause after Requirements so the user can select files for Field Mapping.
+
+Keep the approved baseline intact while the user chooses which source versions feed
+Field Mapping.
+"""
 
 from uuid import UUID
 

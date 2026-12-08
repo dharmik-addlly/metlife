@@ -8,6 +8,7 @@
 
 export function SettingsPanel({
   title,
+  titleAction,
   description,
   icon,
   badges,
@@ -31,9 +32,12 @@ export function SettingsPanel({
           )}
 
           <div className="min-w-0">
-            <h2 className="text-[15px] leading-5 font-semibold text-ink">
-              {title}
-            </h2>
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-[15px] leading-5 font-semibold text-ink">
+                {title}
+              </h2>
+              {titleAction}
+            </div>
 
             {badges && (
               <div className="mt-1.5 flex flex-wrap items-center gap-2">

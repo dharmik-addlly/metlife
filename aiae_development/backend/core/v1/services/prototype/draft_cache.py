@@ -233,17 +233,18 @@ async def reviewed_draft(
             )
             if storage is not None:
                 await save_json(storage, key, output.model_dump(mode="json"))
-                await save_json(
-                    storage,
-                    key + ".feedback.json",
-                    {
-                        "rejected_candidates": rejected,
-                        "status": "reviewed",
-                        "candidate_sha256": hashlib.sha256(
-                            output.model_dump_json().encode()
-                        ).hexdigest(),
-                    },
-                )
+                if stage != "architecture":
+                    await save_json(
+                        storage,
+                        key + ".feedback.json",
+                        {
+                            "rejected_candidates": rejected,
+                            "status": "reviewed",
+                            "candidate_sha256": hashlib.sha256(
+                                output.model_dump_json().encode()
+                            ).hexdigest(),
+                        },
+                    )
                 await storage.delete(repair_key)
             return output
         except ProviderUnavailableError as exc:

@@ -192,6 +192,7 @@ class GeminiAIProvider:
     async def _bounded_generate(
         self, request: AIRequest, on_text: Callable[[str], None] | None = None
     ) -> AIResult:
+        """Apply one request deadline to streamed and non-streamed generation."""
         try:
             async with asyncio.timeout(self._config.GEMINI_REQUEST_TIMEOUT_SECONDS):
                 if on_text is None:
@@ -220,12 +221,14 @@ class GeminiAIProvider:
             emitted = False
 
             def emit(text: str) -> None:
+                """Forward visible text and record that it reached the caller."""
                 nonlocal emitted
                 if on_text is not None:
                     on_text(text)
                     emitted = True
 
             async def send(cached_content: str | None) -> GeminiResponse:
+                """Send only uncached content when a cached prompt prefix exists."""
                 selected = contents[prefix_count:] if cached_content else contents
                 config = types.GenerateContentConfig(
                     system_instruction=None

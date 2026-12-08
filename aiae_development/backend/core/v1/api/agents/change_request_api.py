@@ -1,0 +1,87 @@
+"""Expose post-approval feedback and exact-version revision requests.
+
+Lifecycle services enforce visibility, scope and audit requirements before saving.
+"""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.auth import get_current_principal
+from core.v1.services.lifecycle import change_requests
+from model.api.v1.agent_run import AgentRunSubmissionResponse
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.requirements import ChangeRequestCreate, ChangeRequestResponse
+from utils.v1.connections import get_db
+from utils.v1.request_context import get_request_correlation_id
+
+router = APIRouter()
+Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
+Session = Annotated[AsyncSession, Depends(get_db)]
+_ARTIFACT_REQUESTS = "/{system_id}/artifacts/{artifact_id}/change-requests"
+
+
+@router.get("/{system_id}/change-requests")
+async def list_project_change_requests(
+    system_id: UUID, principal: Principal, session: Session
+) -> list[dict]:
+    """Return saved feedback on the project's deliverables for conversation history."""
+    return await change_requests.list_project_change_requests(
+        session, principal, system_id
+    )
+
+
+@router.get(_ARTIFACT_REQUESTS, response_model=list[ChangeRequestResponse])
+async def list_change_requests(
+    system_id: UUID, artifact_id: UUID, principal: Principal, session: Session
+) -> list[ChangeRequestResponse]:
+    """Read feedback for the visible artifact revision."""
+    return await change_requests.list_change_requests(
+        session, principal, system_id, artifact_id
+    )
+
+
+@router.post(_ARTIFACT_REQUESTS, response_model=ChangeRequestResponse, status_code=201)
+async def request_artifact_changes(
+    system_id: UUID,
+    artifact_id: UUID,
+    payload: ChangeRequestCreate,
+    principal: Principal,
+    session: Session,
+    request: Request,
+) -> ChangeRequestResponse:
+    """Record post-approval feedback for later review."""
+    return await change_requests.request_artifact_changes(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        payload,
+        get_request_correlation_id(request),
+    )
+
+
+@router.post(
+    _ARTIFACT_REQUESTS + "/{request_id}/draft",
+    response_model=AgentRunSubmissionResponse,
+    status_code=202,
+)
+async def draft_saved_requirement_change(
+    system_id: UUID,
+    artifact_id: UUID,
+    request_id: UUID,
+    principal: Principal,
+    session: Session,
+    request: Request,
+) -> AgentRunSubmissionResponse:
+    """Start a reviewable Requirements revision from an exact saved request."""
+    return await change_requests.draft_saved_requirement_change(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        request_id,
+        get_request_correlation_id(request),
+    )

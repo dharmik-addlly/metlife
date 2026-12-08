@@ -20,7 +20,6 @@ class GeminiConfigTests(unittest.TestCase):
         self.assertIsNone(config.GEMINI_REVIEW_MODEL)
         self.assertIsNone(config.GEMINI_BUILD_MODEL)
         self.assertEqual(config.GEMINI_BUILD_MAX_OUTPUT_TOKENS, 65536)
-        self.assertEqual(config.GEMINI_MAX_OUTPUT_TOKENS, 4096)
         self.assertNotIn(
             "GEMINI_REQUIREMENTS_MAX_OUTPUT_TOKENS", type(config).model_fields
         )

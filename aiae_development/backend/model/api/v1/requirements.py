@@ -4,6 +4,7 @@ This module validates HTTP inputs, delegates work to services and converts servi
 results into versioned API responses.
 """
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -24,6 +25,23 @@ class ArtifactQAReopenRequest(StrictRequest):
     """Require concrete QA feedback before reopening an approved artifact."""
 
     comment: str = Field(min_length=10, max_length=4000)
+
+
+class ChangeRequestCreate(StrictRequest):
+    """Submit feedback against the saved revision the stakeholder reviewed."""
+
+    id: UUID
+    comment: str = Field(min_length=1, max_length=4000)
+
+
+class ChangeRequestResponse(StrictResponse):
+    """Return saved feedback and the associated draft run when available."""
+
+    id: UUID
+    comment: str
+    created_at: datetime
+    draft_run_id: UUID | None = None
+    draft_run_status: str | None = None
 
 
 class RequirementsArtifactResponse(StrictResponse):

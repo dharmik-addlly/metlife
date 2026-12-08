@@ -117,9 +117,10 @@ async def stream_agent_run_events(
         cursor = after
         idle_polls = 0
         while not await request.is_disconnected():
-            events = await AgentRunService.events(
+            events, run_status, event_sequence = await AgentRunService.event_page(
                 session, principal, system_id, run_id, cursor
             )
+            await session.rollback()
             for event in events:
                 cursor = event.sequence
                 payload = json.dumps(
@@ -128,12 +129,10 @@ async def stream_agent_run_events(
                 yield (
                     f"id: {cursor}\nevent: {event.event_type}\ndata: {payload}\n\n"
                 ).encode()
-            run_status, event_sequence = await AgentRunService.cursor_state(
-                session, principal, system_id, run_id
-            )
-            await session.rollback()
             if run_status in _TERMINAL and cursor >= event_sequence:
                 break
+            if events and cursor < event_sequence:
+                continue
             idle_polls = idle_polls + 1 if not events else 0
             if idle_polls * poll_interval >= 15:
                 yield b": keepalive\n\n"

@@ -3,10 +3,13 @@
 # Design the project's infrastructure and AI architecture
 
 Read the approved context, requirement stories, mapping, data flow and ER evidence.
-Return exactly two views named infrastructure and AI for the application being
-designed. Use globally unique node IDs and keep shared responsibilities consistent
-across views. Give each connection endpoints, a meaningful label and a protocol or
-an explicit unresolved protocol. Cover each requirement once with node IDs and a rationale.
+Return one `infrastructure` view and one `ai` view for the application being designed.
+Use globally unique node IDs and keep shared responsibilities consistent across views.
+Give each connection endpoints, a meaningful label and a protocol or an explicit
+unresolved protocol. Cover each approved requirement once. Use `representation: diagram`
+with real node IDs for a requirement that shapes a component or connection. Use
+`representation: design_note` with no node IDs for obligations without a diagram
+component, such as documentation or handover. Explain the reason in `rationale`.
 
 ## Evidence and decisions
 
@@ -46,7 +49,8 @@ repeated writes are prevented when a step can be replayed.
 
 For approved AI quality criteria, state the labeled cases, expected outcomes and
 measurement boundary. Distinguish end-to-end latency from model time and human wait.
-Keep unmeasured quality and unknown targets explicit. When the product requires no
-runtime AI, title the view "AI not required" and give a single evidence-backed
-explanation node with no model or tool calls. AIAE's own generation workflow is
-outside the delivered application's scope unless explicitly part of the project.
+Keep unmeasured quality and unknown targets explicit. When the approved scope does
+not require runtime AI, title the view "AI not required", give a `not_applicable`
+reason with evidence, and leave nodes, edges, controls and assumptions empty. Do not
+use this state to hide an unresolved AI scope decision. AIAE's own generation
+workflow is outside the delivered application's scope unless explicitly in scope.

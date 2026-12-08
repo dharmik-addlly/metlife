@@ -18,8 +18,8 @@ from core.v1.services.auth import get_current_principal
 from core.v1.services.build import (
     BuildBundle,
     BuildReader,
+    read_build_task_activity,
 )
-from core.v1.services.build.activity import read_build_task_activity
 from core.v1.services.github import TaskBuildReader, deliver_build, delivery_status
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage

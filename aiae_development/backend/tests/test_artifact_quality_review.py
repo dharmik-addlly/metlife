@@ -67,6 +67,10 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             provider, request, candidate, coverage_subjects=subjects
         )
         self.assertEqual(provider.generate.await_count, 2)
+        initial_review = provider.generate.call_args_list[0].args[0]
+        self.assertEqual(
+            sum(key in message.text for message in initial_review.messages), 1
+        )
         self.assertEqual(result.output, complete)
 
     def test_inventory_uses_explicit_need_tables_and_owning_context_statements(self):

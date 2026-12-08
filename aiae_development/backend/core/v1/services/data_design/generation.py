@@ -67,6 +67,7 @@ _MAX_ATTEMPTS = 5
 
 
 def _progress_stage(step: DataDesignStep) -> str:
+    """Map source feasibility work to the Field Mapping progress stage."""
     return "data_mapping" if step is DataDesignStep.SOURCES else f"data_{step.value}"
 
 
@@ -289,7 +290,7 @@ class DataDesignGenerationService:
     ) -> tuple[AIResult, RenderedDataDesign]:
         """Draft, check, review and refine a candidate before artifact staging."""
         step = spec.step
-        retry_invalid_review = step in {DataDesignStep.MAPPING, DataDesignStep.MODEL}
+        retry_invalid_review = step is not DataDesignStep.SOURCES
         stage = _progress_stage(step)
         report_progress(
             progress,

@@ -1,50 +1,151 @@
 import { titleizeKey } from "../../../features/systems/systemMappers.js";
 
 const statusLabels = {
-  confirmed: { label: "Confirmed", tone: "success", statusNote: "The source and destination are supported by the evidence." },
-  suggested: { label: "Proposed", tone: "info", statusNote: "This destination is suggested and still needs confirmation." },
-  conflict: { label: "Sources disagree", tone: "danger", needsDecision: true, statusNote: "The evidence disagrees. This mapping is not confirmed." },
-  missing: { label: "Information missing", tone: "warning", needsDecision: true, statusNote: "There isn’t enough information to confirm this mapping." },
+  confirmed: { label: "Supported by sources", tone: "success" },
+  suggested: { label: "Proposed", tone: "info" },
+  conflict: { label: "Sources disagree", tone: "danger", needsDecision: true },
+  missing: { label: "Information missing", tone: "warning", needsDecision: true },
 };
 
-const fieldLabel = (name) => titleizeKey(name.replace(/([a-z\d])([A-Z])/g, "$1 $2"));
+const readableName = (name) => name.replace(/([a-z\d])([A-Z])/g, "$1 $2");
+const fieldLabel = (name) => titleizeKey(readableName(name))
+  .replace(/\b(?:Id|Api|Url)\b/g, (word) => word.toUpperCase());
 const ruleLabel = (rule) => /^(identity(?: transform)?|direct copy(?: \(no transformation\))?|copy as is|no change(?:s)?|no transformation)\.?$/i.test(rule.trim())
   ? "Copy as is"
   : rule;
+const displayKey = (text) => text.trim().toLowerCase().replace(/[.!?]$/, "");
+const fieldNames = new Map([["setting_key", "Setting name"], ["is_active", "Account status"]]);
+const recordNames = new Map([
+  ["application system settings store", "App settings"],
+  ["application user store", "User accounts"],
+  ["task audit activity log store", "Task activity log"],
+  ["system setting", "Settings"],
+  ["user", "User account"],
+  ["task audit log", "Task history"],
+]);
+const displayRecord = (name) => recordNames.get(displayKey(readableName(name))) ?? readableName(name);
+
+const directions = new Map([
+  ["direct copy of setting key identifier string", "Keep the setting name."],
+  ["direct copy of setting value string", "Keep the setting value."],
+  ["direct copy after string trimming and lowercasing for authentication index matching", "Remove spaces at the start and end of the email address and make it lowercase."],
+  ["direct copy of boolean active flag", "Keep the account’s active or inactive status."],
+  ["store securely using application password hashing algorithm upon receipt", "Save a version of the password that can be checked but not read back."],
+  ["direct copy of role string (administrator, manager, employee)", "Keep the assigned role: Administrator, Manager, or Employee."],
+  ["direct copy of action string describing task change", "Record what changed on the task."],
+  ["direct copy of system-generated unique log entry identifier", "Keep the unique ID the app gives each log entry."],
+  ["direct copy of affected task id string", "Keep the ID of the task that changed."],
+  ["system timestamp captured when audit record is generated", "Record when the log entry is created."],
+]);
+
+const missingActions = new Map([
+  ["reject nulls; mandatory configuration key", "Every setting needs a name."],
+  ["preserve null or empty string if setting value is cleared", "Keep the value unset or blank when cleared."],
+  ["reject null or empty values; email is required for authentication", "An email address is required for sign-in."],
+  ["reject null or empty password strings during user creation", "A password is required to create an account."],
+  ["reject null values; mandatory for rbac authorization enforcement", "A role is required to control access."],
+  ["reject nulls; mandatory action description", "A change description is required."],
+  ["reject nulls; system-generated key", "The ID is required."],
+  ["reject nulls; mandatory parent task foreign key", "A task is required."],
+  ["reject nulls; system-captured timestamp", "The time is required."],
+]);
+
 const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 
-export function mappingLimitations(value) {
-  const mappingIds = new Set(value.mappings.map((row) => row.mapping_id));
-  const byMapping = new Map();
-  const unlinked = [];
-  for (const feature of value.feature_feasibility ?? []) {
-    if (!["partially_feasible", "not_feasible", "needs_information"].includes(feature.status)) continue;
-    const items = [...new Set([...(feature.limitations ?? []), ...(feature.additional_data_needed ?? [])].filter(Boolean))];
-    if (!items.length) continue;
-    const note = { id: feature.requirement_id, label: feature.feature, items };
-    const ids = [...new Set(feature.mapping_ids ?? [])].filter((id) => mappingIds.has(id));
-    if (!ids.length) unlinked.push(note);
-    for (const id of ids) {
-      if (!byMapping.has(id)) byMapping.set(id, []);
-      byMapping.get(id).push(note);
-    }
+const citationId = /(?:^|\|\s*)([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?![\da-f-])/i;
+const fileId = (file) => (file.artifactId ?? file.id).toLowerCase();
+
+function resolveMappingSources(references, files) {
+  const matches = new Map();
+  let incomplete = false;
+  for (const reference of references ?? []) {
+    const text = reference.trim();
+    const id = text.match(citationId)?.[1].toLowerCase();
+    const candidates = files.filter((file) => id ? fileId(file) === id : file.name.toLowerCase() === text.toLowerCase());
+    if (candidates.length === 1) matches.set(fileId(candidates[0]), candidates[0]);
+    else incomplete = true;
   }
-  return { byMapping, unlinked };
+  return { citations: [...matches.values()], incomplete };
 }
 
-export function mappingRows(value, sources, limitations = mappingLimitations(value).byMapping) {
+export function mappingCitationGroups(rows, files) {
+  const groups = new Map();
+  const byRow = new Map();
+  for (const row of rows) {
+    if (!row.source_references?.length) continue;
+    const { citations, incomplete } = resolveMappingSources(row.source_references, files);
+    const key = JSON.stringify([incomplete, ...citations.map(fileId).sort()]);
+    if (!groups.has(key)) groups.set(key, { number: groups.size + 1, citations, incomplete });
+    byRow.set(row.mapping_id, groups.get(key).number);
+  }
+  return { groups: [...groups.values()], byRow };
+}
+
+const plainText = (text) => text
+  .replace(/\bauthenticated (?=user|member|account)/gi, "signed-in ")
+  .replace(/\bfor workspace data isolation\b/gi, "to keep each member’s data separate");
+
+function displayRule(row, target) {
+  const rule = ruleLabel(row.transformation);
+  if (row.target_field === "owner_id" && /^lead(?:[ _-]*record)?$/i.test(target?.name ?? "") &&
+    /^set to authenticated member account id for workspace data isolation\.?$/i.test(rule.trim())) {
+    return "The signed-in member owns the lead. Their leads stay separate from other members’ leads.";
+  }
+  return directions.get(displayKey(rule)) ?? plainText(rule).replace(/^Set to /i, "Use ");
+}
+
+function missingValueRule(text = "", field) {
+  const rule = plainText(text.trim());
+  const key = displayKey(rule);
+  if (key === "not applicable" || key === "n/a") return "";
+  if (field === "is_active" && key === "default to true upon provisioning if unspecified") {
+    return "New accounts are active by default.";
+  }
+  const action = missingActions.get(key);
+  if (action) return action;
+  const rejected = rule.match(/^reject nulls?\b(?:\s*[;:.]\s*(.*))?$/i);
+  if (!rejected) return rule;
+  const reason = rejected[1]?.trim();
+  if (/^lead(?: record)? must belong to a (?:specific )?member(?: owner)?\.?$/i.test(reason ?? "")) {
+    return "The lead can’t be saved without an owner.";
+  }
+  if (!reason || /^(?:mandatory|required)\.?$/i.test(reason)) return "A value is required.";
+  return `A value is required. ${reason[0].toUpperCase()}${reason.slice(1)}`;
+}
+
+export function mappingOpenItems(value) {
+  const notes = [];
+  for (const feature of value.feature_feasibility ?? []) {
+    if (!["partially_feasible", "not_feasible", "needs_information"].includes(feature.status)) continue;
+    const items = [...new Set([...(feature.limitations ?? []), ...(feature.additional_data_needed ?? [])].map((text) => text.trim()).filter(Boolean))];
+    const leadDetails = items.some((item) => /^specific schema fields and business operations for lead records in the workspace are unknown\.?$/i.test(item));
+    if (leadDetails) {
+      const remaining = items.filter((item) => !/^(specific schema fields and business operations for lead records in the workspace are unknown|specification of lead record fields, data structure, and supported business operations)\.?$/i.test(item));
+      notes.push({
+        id: feature.requirement_id,
+        label: /^workspace authorization and lead isolation$/i.test(feature.feature) ? "Workspace access and lead privacy" : feature.feature,
+        items: ["Decide what information to keep about each lead and what users can do with leads.", ...remaining],
+      });
+    } else if (items.length) notes.push({ id: feature.requirement_id, label: feature.feature, items });
+  }
+  return notes;
+}
+
+export function mappingRows(value, sources) {
   const bySource = new Map(sources.map((source) => [source.source_id, source]));
   const byTarget = new Map(value.target_entities.map((target) => [target.entity_id, target]));
   return value.mappings.map((row) => ({
     ...row,
     sourceName: bySource.get(row.source_id)?.name ?? row.source_id,
-    sourceLabel: fieldLabel(row.source_field),
+    sourceDisplayName: bySource.get(row.source_id)?.name ? displayRecord(bySource.get(row.source_id).name) : "Not specified",
+    sourceLabel: fieldNames.get(row.source_field) ?? fieldLabel(row.source_field),
     sourceMeaning: bySource.get(row.source_id)?.fields?.find((field) => field.name === row.source_field)?.business_meaning,
     targetName: byTarget.get(row.target_entity_id)?.name ?? row.target_entity_id,
-    targetLabel: fieldLabel(row.target_field),
+    targetDisplayName: displayRecord(byTarget.get(row.target_entity_id)?.name ?? row.target_entity_id),
+    targetLabel: fieldNames.get(row.target_field) ?? fieldLabel(row.target_field),
     targetMeaning: byTarget.get(row.target_entity_id)?.fields?.find((field) => field.name === row.target_field)?.business_meaning,
-    limitations: limitations.get(row.mapping_id) ?? [],
-    rule: ruleLabel(row.transformation),
+    rule: displayRule(row, byTarget.get(row.target_entity_id)),
+    missingRule: missingValueRule(row.null_handling, row.target_field),
     ...(Object.hasOwn(statusLabels, row.status)
       ? statusLabels[row.status]
       : { label: titleizeKey(row.status) || "Not recorded" }),
@@ -53,29 +154,16 @@ export function mappingRows(value, sources, limitations = mappingLimitations(val
     || byName(a.sourceLabel, b.sourceLabel) || byName(a.targetLabel, b.targetLabel));
 }
 
-export const mappingFieldKey = (row) => JSON.stringify([row.source_id, row.source_field]);
-
-export function groupMappingFields(rows) {
-  const byField = new Map();
-  for (const row of rows) {
-    const key = mappingFieldKey(row);
-    if (!byField.has(key)) byField.set(key, []);
-    byField.get(key).push(row);
-  }
-  return [...byField.values()].sort(([a], [b]) => byName(a.sourceName, b.sourceName)
-    || byName(a.source_id, b.source_id) || byName(a.sourceLabel, b.sourceLabel));
-}
-
 export function filterMappingRows(rows, search, decisionsOnly) {
   const terms = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return rows.filter((row) => {
     if (decisionsOnly && !row.needsDecision) return false;
     if (!terms.length) return true;
     const words = [
-      row.sourceName, row.source_id, row.sourceLabel, row.source_field,
-      row.targetName, row.target_entity_id, row.targetLabel, row.target_field,
+      row.sourceName, row.sourceDisplayName, row.source_id, row.sourceLabel, fieldLabel(row.source_field), row.source_field,
+      row.targetName, row.targetDisplayName, row.target_entity_id, row.targetLabel, fieldLabel(row.target_field), row.target_field,
       row.sourceMeaning, row.targetMeaning,
-      row.rule, row.transformation, row.label, row.status, row.mapping_id,
+      row.rule, row.transformation, row.missingRule, row.label, row.status, row.mapping_id,
       ...(row.requirement_ids ?? []),
     ].join(" ").toLowerCase().split(/[^\p{L}\p{N}_-]+/u);
     return terms.every((term) => words.some((word) => word.startsWith(term)));

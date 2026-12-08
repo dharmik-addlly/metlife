@@ -112,7 +112,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v4" if is_architecture else f"{stage}-v1"
+        prompt_version = "architecture-v5" if is_architecture else f"{stage}-v1"
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -268,6 +268,11 @@ def architecture_review_subjects(output: BaseModel) -> dict[str, tuple[str, str]
     architecture = ArchitectureDesign.model_validate(output)
     subjects = {}
     for view in architecture.views:
+        if view.not_applicable is not None:
+            subjects["ARCH-AI-NOT-APPLICABLE"] = (
+                "ai.not_applicable.reason",
+                view.not_applicable.reason,
+            )
         for index, node in enumerate(view.nodes, 1):
             key = f"ARCH-{view.kind.upper()}-NODE-{index:03d}"
             subjects[key] = (

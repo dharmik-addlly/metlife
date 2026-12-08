@@ -722,21 +722,27 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(source_event["approval_ids"], [])
         rejected = await self._decide_data(conversation_id, "sources", source_id)
         self.assertEqual(rejected.status_code, 409, rejected.text)
+        original_generate = self.provider.generate
+        invalid_review = True
+
+        async def generate_with_review_retry(request):
+            nonlocal invalid_review
+            if request.response_schema is ArtifactQualityReview and invalid_review:
+                invalid_review = False
+                raise ProviderUnavailableError("provider_invalid_response")
+            return await original_generate(request)
+
         with patch.object(
-            self.provider, "generate", wraps=self.provider.generate
+            self.provider, "generate", side_effect=generate_with_review_retry
         ) as generate:
             flowed = await self._decide_data(conversation_id, "mapping", mapping_id)
         sent = [call.args[0] for call in generate.call_args_list]
-        draft = next(
-            request for request in sent if request.response_schema is DataFlowDesign
+        self.assertEqual(
+            [request.response_schema for request in sent],
+            [DataFlowDesign, ArtifactQualityReview, ArtifactQualityReview],
         )
-        reviews = [
-            request
-            for request in sent
-            if request.response_schema is ArtifactQualityReview
-        ]
-        self.assertEqual(len(reviews), 1)
-        review = reviews[0]
+        draft, first_review, review = sent
+        self.assertEqual(first_review.sources[-1].content, review.sources[-1].content)
         self.assertIn(
             "Finish reviewing the entire candidate", review.system_instruction
         )
@@ -757,16 +763,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 ]
             )
         )
-        original_generate = self.provider.generate
         invalid_review = True
-
-        async def generate_with_review_retry(request):
-            nonlocal invalid_review
-            if request.response_schema is ArtifactQualityReview and invalid_review:
-                invalid_review = False
-                raise ProviderUnavailableError("provider_invalid_response")
-            return await original_generate(request)
-
         with patch.object(
             self.provider, "generate", side_effect=generate_with_review_retry
         ) as generate:

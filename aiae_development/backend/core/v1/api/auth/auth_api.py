@@ -19,8 +19,6 @@ from core.v1.services.auth import (
     check_browser_origin,
     get_current_principal,
     login,
-)
-from core.v1.services.auth.password_service import (
     refresh_access_token,
     revoke_refresh_session,
 )
@@ -41,6 +39,7 @@ REFRESH_PATH = api_config.API_VER_STR_V1.rstrip("/") + "/auth"
 def _set_access_cookie(
     response: Response, token: str, settings: PasswordAuthConfig
 ) -> None:
+    """Set the short-lived access cookie and prevent caching of its response."""
     response.set_cookie(
         SESSION_COOKIE,
         token,

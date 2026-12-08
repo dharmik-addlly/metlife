@@ -400,7 +400,10 @@ class ClarificationService:
                     )
                 ).all()
             )
-            answer_message_ids = await ClarificationService._batch_answer_ids(
+            (
+                latest_sequence,
+                answer_message_ids,
+            ) = await ClarificationService._answer_write_state(
                 session,
                 conversation_id,
                 execution.id,
@@ -452,14 +455,6 @@ class ClarificationService:
                 system_id,
                 conversation.system_version_id,
                 request.answers,
-            )
-            latest_sequence = int(
-                await session.scalar(
-                    select(func.max(Message.sequence_no)).where(
-                        Message.conversation_id == conversation_id
-                    )
-                )
-                or 0
             )
             persisted: list[Message] = []
             artifact_ids_by_message: defaultdict[UUID, list[UUID]] = defaultdict(list)
@@ -589,28 +584,35 @@ class ClarificationService:
         return sorted(recent, key=lambda item: (item.sequence_no, str(item.id)))
 
     @staticmethod
-    async def _batch_answer_ids(
+    async def _answer_write_state(
         session: AsyncSession,
         conversation_id: UUID,
         execution_id: UUID,
-    ) -> list[UUID]:
-        """Return answer IDs linked to questions created by one execution."""
+    ) -> tuple[int, list[UUID]]:
+        """Read the current message sequence and this batch's answer IDs together."""
         produced_question_ids = select(Message.id).where(
             Message.conversation_id == conversation_id,
             Message.generated_by_execution_id == execution_id,
             Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
         )
-        return list(
-            (
-                await session.scalars(
-                    select(Message.id).where(
-                        Message.conversation_id == conversation_id,
-                        Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
-                        Message.reply_to_message_id.in_(produced_question_ids),
-                    )
-                )
-            ).all()
+        latest_sequence = (
+            select(func.max(Message.sequence_no))
+            .where(Message.conversation_id == conversation_id)
+            .scalar_subquery()
         )
+        answers = (
+            select(func.array_agg(Message.id))
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+                Message.reply_to_message_id.in_(produced_question_ids),
+            )
+            .scalar_subquery()
+        )
+        sequence, answer_ids = (
+            await session.execute(select(latest_sequence, answers))
+        ).one()
+        return int(sequence or 0), list(answer_ids or [])
 
     @staticmethod
     async def _load_answered_topics(

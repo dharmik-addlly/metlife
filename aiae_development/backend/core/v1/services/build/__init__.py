@@ -10,6 +10,8 @@ from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle
 
 if TYPE_CHECKING:
+    from core.v1.services.build.activity import read_build_task_activity
+    from core.v1.services.build.decisions import project_build_decisions
     from core.v1.services.build.generation import BuildGenerationService
     from core.v1.services.build.handover import handover_zip
 
@@ -34,6 +36,14 @@ def __getattr__(name: str) -> object:
         from core.v1.services.build.handover import handover_zip
 
         return handover_zip
+    if name == "read_build_task_activity":
+        from core.v1.services.build.activity import read_build_task_activity
+
+        return read_build_task_activity
+    if name == "project_build_decisions":
+        from core.v1.services.build.decisions import project_build_decisions
+
+        return project_build_decisions
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -44,4 +54,6 @@ __all__ = [
     "BuildReader",
     "BuildBundle",
     "handover_zip",
+    "project_build_decisions",
+    "read_build_task_activity",
 ]

@@ -26,7 +26,6 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_CHUNK_MAX_OUTPUT_TOKENS: int = Field(default=16384, ge=4096, le=32768)
     GEMINI_BUILD_MAX_OUTPUT_TOKENS: int = Field(default=65536, ge=4096, le=65536)
     GEMINI_REVIEW_MODEL: str | None = None
-    GEMINI_MAX_OUTPUT_TOKENS: int = Field(default=4096, gt=0)
     GEMINI_CHAT_MAX_OUTPUT_TOKENS: int = Field(default=8192, ge=1024, le=32768)
     GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
     GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = "high"
@@ -37,7 +36,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v14"
     GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v13"
     GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v7"
-    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v9"
+    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v11"
     GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v15"
     GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v11"
     GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v13"

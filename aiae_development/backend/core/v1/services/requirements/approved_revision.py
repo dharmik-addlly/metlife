@@ -1,4 +1,8 @@
-"""Draft a targeted requirement revision from a saved follow-up."""
+"""Draft a targeted requirement revision from a saved follow-up.
+
+Use the selected requirement and its saved feedback to produce a targeted replacement
+without rewriting unrelated stories.
+"""
 
 import re
 from uuid import UUID
@@ -82,6 +86,7 @@ _PROMPT_VERSION = "requirement-change-proposal-v1"
 
 
 def _requested_item(comment: str) -> tuple[str, str]:
+    """Extract the target requirement ID and actionable note from saved feedback."""
     match = re.fullmatch(r"(REQ-[0-9]{3,}) · (.+)", comment, flags=re.DOTALL)
     if match is None:
         raise ConflictError("Select an individual requirement before creating a draft.")
@@ -89,6 +94,7 @@ def _requested_item(comment: str) -> tuple[str, str]:
 
 
 def _story_pattern(requirement_id: str) -> str:
+    """Match one requirement section up to the next requirement heading."""
     return rf"(?m)^## {re.escape(requirement_id)} · [^\n]+\n[\s\S]*?(?=^## |\Z)"
 
 

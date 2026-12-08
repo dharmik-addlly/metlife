@@ -52,6 +52,7 @@ class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
                 POSTGRES_CONNECT_TIMEOUT_SECONDS=8,
                 POSTGRES_COMMAND_TIMEOUT_SECONDS=45,
                 POSTGRES_APPLICATION_NAME="aiae-tests",
+                AIAE_WORKSPACE_KEY="test-workspace",
             ),
             engine_factory=engine_factory,
             session_factory=FakeSessionFactoryBuilder(),
@@ -70,7 +71,7 @@ class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
                 "command_timeout": 45,
                 "server_settings": {
                     "application_name": "aiae-tests",
-                    "aiae.workspace_key": "india",
+                    "aiae.workspace_key": "test-workspace",
                 },
             },
         )

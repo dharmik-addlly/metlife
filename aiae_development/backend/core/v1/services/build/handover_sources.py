@@ -107,7 +107,7 @@ async def source_documents(
         files.append(
             (
                 path,
-                await ArtifactEvidenceService._read(storage, obj),
+                await ArtifactEvidenceService.read_verified(storage, obj),
                 False,
             )
         )
@@ -127,7 +127,7 @@ async def source_documents(
         files.append(
             (
                 "documents/understanding.md",
-                await ArtifactEvidenceService._read(storage, obj),
+                await ArtifactEvidenceService.read_verified(storage, obj),
                 False,
             )
         )

@@ -1,4 +1,8 @@
-"""Stage individual requirement edits and publish them together for review."""
+"""Stage individual requirement edits and publish them together for review.
+
+Store changes separately from the approved artifact and publish one reviewed revision
+against the exact Context version.
+"""
 
 import re
 from dataclasses import asdict
@@ -9,7 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIProvider, AIResult
 from core.v1.services.conversation.conversation_service import ConversationService
-from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.conversation.scope_service import (
+    ConversationScope,
+    ConversationScopeService,
+)
 from core.v1.services.lifecycle.decision_records import latest_artifact
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable, WorkItemDraft
 from core.v1.services.lifecycle.evidence_queries import (
@@ -59,7 +66,16 @@ from utils.v1.enum import LifecycleStage
 from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
 
 
-async def _base(session, principal, system_id, artifact_id, *, write=False, lock=False):
+async def _base(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    *,
+    write: bool = False,
+    lock: bool = False,
+) -> tuple[ConversationScope, Artifact]:
+    """Load the current Requirements baseline and enforce write scope when requested."""
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
     version_id = scope.system.working_version_id
     if lock:
@@ -90,6 +106,7 @@ async def _base(session, principal, system_id, artifact_id, *, write=False, lock
 async def _changes(
     session: AsyncSession, artifact_id: UUID
 ) -> list[RequirementDraftItem]:
+    """Load the latest staged records for the specified baseline in story order."""
     return list(
         await session.scalars(
             select(RequirementDraftItem)
@@ -101,6 +118,7 @@ async def _changes(
 
 
 def _merge_sections(markdown: str, changes: list[RequirementDraftItem]) -> str:
+    """Replace each targeted story once and enforce the final artifact size limit."""
     for change in changes:
         markdown, count = re.subn(
             _story_pattern(change.requirement_id),
@@ -117,6 +135,7 @@ def _merge_sections(markdown: str, changes: list[RequirementDraftItem]) -> str:
 
 
 def _summary(change: RequirementDraftItem) -> dict:
+    """Project a staged change into the summary returned to the editor."""
     return {
         "requirement_id": change.requirement_id,
         "change_id": change.change_id,
@@ -127,6 +146,7 @@ def _summary(change: RequirementDraftItem) -> dict:
 
 
 def _staged_item(change: RequirementDraftItem) -> WorkItemDraft:
+    """Restore the saved structured story for review and persistence."""
     fields = {
         key: tuple(value) if isinstance(value, list) else value
         for key, value in change.item.items()
@@ -135,8 +155,13 @@ def _staged_item(change: RequirementDraftItem) -> WorkItemDraft:
 
 
 async def read_working_draft(
-    session, principal, system_id, artifact_id, storage
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
 ) -> dict:
+    """Return staged changes and a preview of the merged Requirements document."""
     _, artifact = await _base(session, principal, system_id, artifact_id)
     changes = await _changes(session, artifact_id)
     content = None
@@ -148,7 +173,9 @@ async def read_working_draft(
             raise ConflictError("A newer version is available. Open it to continue.")
         await session.commit()
         content = _merge_sections(
-            (await ArtifactEvidenceService._read(storage, row[1])).decode("utf-8"),
+            (await ArtifactEvidenceService.read_verified(storage, row[1])).decode(
+                "utf-8"
+            ),
             changes,
         )
     return {"changes": [_summary(change) for change in changes], "content": content}
@@ -157,6 +184,7 @@ async def read_working_draft(
 async def _baseline_items(
     session: AsyncSession, artifact: Artifact, evidence: ApprovedEvidence
 ) -> dict[str, WorkItemDraft]:
+    """Load structured requirement items for the exact base artifact revision."""
     rows = await session.scalars(
         select(WorkItem)
         .where(
@@ -288,8 +316,13 @@ async def stage_requirement(
 
 
 async def _require_idle(
-    session, system_id, version_id, *, requirements_only=False
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    *,
+    requirements_only: bool = False,
 ) -> None:
+    """Block edits while a conflicting workflow run is queued or running."""
     query = select(AgentRun.id).where(
         AgentRun.system_id == system_id,
         AgentRun.system_version_id == version_id,
@@ -307,7 +340,11 @@ async def _require_idle(
 
 
 async def queue_working_draft_review(
-    session, principal, system_id, artifact_id, correlation_id
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    correlation_id: UUID,
 ) -> AgentRunSubmissionResponse:
     """Queue one reviewable version for all staged edits on the specified base."""
     from core.v1.services.agents.jobs.service import AgentRunService
@@ -444,6 +481,7 @@ async def publish_working_draft(
     submitted_ids = {change.requirement_id: change.change_id for change in changes}
 
     async def check_snapshot(_artifact_id: UUID) -> None:
+        """Reject publishing if staged changes differ from the rendered snapshot."""
         current = await _changes(session, artifact_id)
         if {
             change.requirement_id: change.change_id for change in current

@@ -2,7 +2,8 @@
 
 Trace each approved requirement to a component, connection, or design note that
 explains its architectural consequence. A coverage ID alone is not evidence that the
-design supports the requirement. Judge the design, not a running implementation.
+design supports the requirement. Accept a design note only when the requirement has
+no component or connection to show. Judge the design, not a running implementation.
 
 For each assigned node and connection, check that its citation supports the claim
 at the stated status. Flag unapproved technology, deployment or security claims
@@ -13,5 +14,5 @@ valid when the evidence motivates it and the decision remains open.
 Check runtime AI only where it belongs to the delivered application. Verify its
 evidence boundary, output validation, authorization before side effects, recovery,
 and how approved quality targets would be measured. For a project without runtime
-AI, accept an evidence-backed explanation without a model pipeline. Treat review
+AI, check the `not_applicable` reason against the approved scope. Treat review
 feedback as a request to inspect a change, not as proof of an approved decision.

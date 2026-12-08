@@ -67,7 +67,7 @@ function SavedContent({ value }) {
   );
 }
 
-export default function LifecycleStage({ system, state, view, files, filesLoading, onFiles, onOpenFile, onRequestChanges, linkedRequirement, linkedTaskId }) {
+export default function LifecycleStage({ system, state, view, files, citationFiles = [], filesLoading, onFiles, onOpenFile, onRequestChanges, linkedRequirement, linkedTaskId }) {
   const latestArtifact = state.artifacts[view.kind];
   const [params, setParams] = useSearchParams();
   const selectedVersion = params.get("version");
@@ -387,7 +387,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     } else if (typeof data === "string") {
       output = <section className="card px-6 py-5"><ReviewDocument value={data} /></section>;
     } else if (isMapping) {
-      output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources} />;
+      output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources}
+        files={[...(files ?? []), ...citationFiles]}
+        supportingIds={historical ? undefined : state.artifacts.data_source_catalog?.source_artifact_ids}
+        onOpenFile={onOpenFile} />;
     } else if (view.kind === "data_flow_design") {
       output = <DataFlowReview key={artifactId} value={data} />;
     } else if (view.kind === "entity_relationship_design") {

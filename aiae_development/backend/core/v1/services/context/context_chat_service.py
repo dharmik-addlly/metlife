@@ -800,7 +800,7 @@ async def _lifecycle_sources(
 
     sources = []
     for artifact, stored in snapshots:
-        raw = await ArtifactEvidenceService._read(storage, stored)
+        raw = await ArtifactEvidenceService.read_verified(storage, stored)
         clipped = raw[:per_artifact].decode("utf-8", errors="replace")
         if len(raw) > per_artifact:
             clipped += "\n[Excerpt ends here. Refer to the saved artifact for details.]"

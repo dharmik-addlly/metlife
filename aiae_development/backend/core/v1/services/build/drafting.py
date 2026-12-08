@@ -552,6 +552,7 @@ async def draft_build(
 
 
 async def _stop_verification(task: asyncio.Task[VerificationSuite]) -> None:
+    """Cancel and drain the verification task when the Build cannot continue."""
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
 
@@ -567,6 +568,7 @@ async def _draft_build(
     replacement_base_sha: str | None,
     replacement_seed: BuildBundle | None,
 ) -> AIResult[BuildBundle]:
+    """Draft the complete source tree against approved Build evidence."""
     started = perf_counter()
     usage: list[AIResult] = []
     provider = BuildProvider(
@@ -870,24 +872,24 @@ async def _draft_build(
             not previous.task_execution
             or previous.task_execution.task_id != task_scope.task.task_id
         )
-        else "Requested corrections to the previously passing candidate:\n"
-        + "\n".join(message.text for message in evidence.review_messages)
+        else render_prompt(
+            "build/drafting_messages",
+            "passing_candidate_corrections",
+            comments="\n".join(message.text for message in evidence.review_messages),
+        )
         if previous and previous.status == "checks_passed" and evidence.review_messages
         else ""
     )
     if replacement_base_sha and previous and previous.task_execution:
         reusable_check = None
-        revision_feedback = (
-            "Complete all approved tasks in this replacement. The current source "
-            "is a partially implemented draft. Preserve verified working behavior "
-            "and correct applicable code-review findings. Prior task-only "
-            "restrictions no longer constrain this complete Build. "
-            "Run the complete developer and independent acceptance suites."
+        revision_feedback = render_prompt(
+            "build/drafting_messages", "replace_partial_build"
         )
         if previous.reviews:
-            revision_feedback += (
-                "\nReview of the partial draft:\n"
-                + previous.reviews[-1].assessment.model_dump_json()
+            revision_feedback += "\n" + render_prompt(
+                "build/drafting_messages",
+                "partial_build_review",
+                assessment=previous.reviews[-1].assessment.model_dump_json(),
             )
     state = (
         recovered_state

@@ -135,7 +135,7 @@ class ArtifactEvidenceService:
             output_kind,
         )
         await session.commit()
-        data = await ArtifactEvidenceService._read(storage, artifact_object)
+        data = await ArtifactEvidenceService.read_verified(storage, artifact_object)
         additional_items: list[PriorEvidence] = []
         for item, item_object in additional_rows:
             additional_items.append(
@@ -150,7 +150,9 @@ class ArtifactEvidenceService:
                         category=item.kind,
                         media_type=item.media_type or "application/json",
                         content=(
-                            await ArtifactEvidenceService._read(storage, item_object)
+                            await ArtifactEvidenceService.read_verified(
+                                storage, item_object
+                            )
                         ).decode("utf-8"),
                     ),
                 )
@@ -159,7 +161,9 @@ class ArtifactEvidenceService:
         prior = None
         if prior_row is not None:
             prior_artifact, prior_object = prior_row
-            prior_data = await ArtifactEvidenceService._read(storage, prior_object)
+            prior_data = await ArtifactEvidenceService.read_verified(
+                storage, prior_object
+            )
             prior = PriorEvidence(
                 artifact_id=prior_artifact.id,
                 object_id=prior_object.id,
@@ -224,7 +228,7 @@ class ArtifactEvidenceService:
         )
 
     @staticmethod
-    async def _read(
+    async def read_verified(
         storage: ArtifactStorage,
         artifact_object: ArtifactObject,
     ) -> bytes:

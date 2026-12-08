@@ -67,7 +67,7 @@ async def import_dataset(
         "entity_relationship_design",
     )
     model = EntityRelationshipDesign.model_validate_json(
-        await ArtifactEvidenceService._read(storage, obj)
+        await ArtifactEvidenceService.read_verified(storage, obj)
     )
     try:
         output, report = await asyncio.get_running_loop().run_in_executor(

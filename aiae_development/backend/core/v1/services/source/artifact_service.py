@@ -17,7 +17,12 @@ from sqlalchemy import and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import ScalarSelect
+from starlette.concurrency import run_in_threadpool
 
+from core.v1.services.context.source_extractors import (
+    SourceExtractionError,
+    extract_source,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1 import Page
@@ -38,7 +43,11 @@ from model.database.v1 import (
     System,
     SystemVersion,
 )
-from utils.v1.constant import EVENT_ARTIFACT_SCAN_PASSED, EVENT_ARTIFACT_UPLOADED
+from utils.v1.constant import (
+    DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
+    EVENT_ARTIFACT_SCAN_PASSED,
+    EVENT_ARTIFACT_UPLOADED,
+)
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,
@@ -324,6 +333,57 @@ class ArtifactService:
         if row is None:
             raise NotFoundError("Artifact not found.")
         artifact, _category, artifact_object = row
+        return ArtifactService._download(storage, artifact, artifact_object)
+
+    @staticmethod
+    async def preview_text(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        artifact_id: UUID,
+        storage: ArtifactStorage,
+    ) -> str:
+        """Extract bounded, inert text from an authorized source document."""
+        row = await ArtifactService._visible_artifact_row(
+            session, principal, system_id, artifact_id
+        )
+        if row is None:
+            raise NotFoundError("Artifact not found.")
+        artifact, _category, artifact_object = row
+        if artifact.kind != "source_document":
+            raise BadRequestError("Open this output from its project stage.")
+        if artifact.scan_status != ArtifactScanStatus.CLEAN:
+            raise BadRequestError(
+                "A preview is available once the file passes its document check."
+            )
+        download = ArtifactService._download(storage, artifact, artifact_object)
+        data = bytearray()
+        async for chunk in download.content:
+            if len(data) + len(chunk) > DEFAULT_MAX_ARTIFACT_SIZE_BYTES:
+                raise BadRequestError(
+                    "This file is too large to preview. "
+                    "Download the original to open it."
+                )
+            data.extend(chunk)
+        try:
+            preview = await run_in_threadpool(
+                extract_source,
+                download.filename,
+                bytes(data),
+                max_output_characters=40000,
+                extract_pdf_text=True,
+            )
+        except SourceExtractionError as error:
+            raise BadRequestError(
+                "A text preview is unavailable. Download the original to open it."
+            ) from error
+        return preview if isinstance(preview, str) else ""
+
+    @staticmethod
+    def _download(
+        storage: ArtifactStorage, artifact: Artifact, artifact_object: ArtifactObject
+    ) -> ArtifactDownload:
+        """Stream the available object from an already authorized artifact row."""
         if artifact_object.storage_status != ArtifactStorageStatus.AVAILABLE:
             raise NotFoundError("Artifact content not found.")
         return ArtifactDownload(

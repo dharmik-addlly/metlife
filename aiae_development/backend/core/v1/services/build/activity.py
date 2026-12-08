@@ -1,4 +1,8 @@
-"""Read approved Build tasks and the durable activity viewers can replay."""
+"""Read approved Build tasks and the durable activity viewers can replay.
+
+Project approved task records and saved execution events into the timeline shown to
+Build reviewers.
+"""
 
 import re
 from uuid import UUID
@@ -33,7 +37,7 @@ async def read_build_task_activity(
         session, system_id, version_id, "implementation_plan"
     )
     bundle = PlanningBundle.model_validate_json(
-        await ArtifactEvidenceService._read(storage, obj)
+        await ArtifactEvidenceService.read_verified(storage, obj)
     )
     task_rows = {
         task.task_id: {

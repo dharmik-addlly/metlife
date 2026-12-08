@@ -20,13 +20,8 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.context.source_extractors import (
-    SourceExtractionError,
-    extract_source,
-)
 from core.v1.services.source import ArtifactService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
@@ -34,12 +29,10 @@ from model.api.v1 import APIResponse, ArtifactResponse, Page
 from model.api.v1.auth import CurrentPrincipal
 from utils.v1.connections import get_db
 from utils.v1.constant import (
-    DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
 )
-from utils.v1.enum import ArtifactClassification, ArtifactScanStatus
-from utils.v1.errors import BadRequestError
+from utils.v1.enum import ArtifactClassification
 from utils.v1.request_context import get_request_correlation_id
 
 router = APIRouter()
@@ -112,38 +105,11 @@ async def preview_artifact(
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
 ) -> dict[str, str]:
     """Show bounded, inert text from an uploaded project document."""
-    artifact = await ArtifactService.get_visible(
-        session, principal, system_id, artifact_id
-    )
-    if artifact.kind != "source_document":
-        raise BadRequestError("Open this output from its project stage.")
-    if artifact.scan_status != ArtifactScanStatus.CLEAN:
-        raise BadRequestError(
-            "A preview is available once the file passes its document check."
+    return {
+        "text": await ArtifactService.preview_text(
+            session, principal, system_id, artifact_id, storage
         )
-    download = await ArtifactService.get_content(
-        session, principal, system_id, artifact_id, storage
-    )
-    data = bytearray()
-    async for chunk in download.content:
-        if len(data) + len(chunk) > DEFAULT_MAX_ARTIFACT_SIZE_BYTES:
-            raise BadRequestError(
-                "This file is too large to preview. Download the original to open it."
-            )
-        data.extend(chunk)
-    try:
-        preview = await run_in_threadpool(
-            extract_source,
-            download.filename,
-            bytes(data),
-            max_output_characters=40000,
-            extract_pdf_text=True,
-        )
-    except SourceExtractionError as error:
-        raise BadRequestError(
-            "A text preview is unavailable. Download the original to open it."
-        ) from error
-    return {"text": preview if isinstance(preview, str) else ""}
+    }
 
 
 @router.get(

@@ -14,6 +14,8 @@ from core.v1.services.auth.password_service import (
     check_browser_origin,
     hash_password,
     login,
+    refresh_access_token,
+    revoke_refresh_session,
 )
 
 __all__ = [
@@ -24,4 +26,6 @@ __all__ = [
     "check_browser_origin",
     "hash_password",
     "login",
+    "refresh_access_token",
+    "revoke_refresh_session",
 ]
