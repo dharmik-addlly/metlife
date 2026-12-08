@@ -26,6 +26,7 @@ _SAFE_ERROR_CODES = frozenset(
         "provider_unavailable",
         "large_pdf_requires_text_extraction",
         "persistence_failed",
+        "generation_failed",
         "source_evidence_incomplete",
         "source_evidence_too_dense",
         "stale_input",

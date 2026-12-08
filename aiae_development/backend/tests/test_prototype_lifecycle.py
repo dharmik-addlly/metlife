@@ -1,10 +1,11 @@
 """Exercise generation, stored previews, authorization, revision and stale reviews."""
 
+from unittest.mock import patch
 from uuid import uuid4
 
 from sqlalchemy import select
 
-from model.database.v1 import Approval
+from model.database.v1 import Approval, Execution
 from tests.agent_stream_fakes import parse_sse
 from tests.prototype_fixture import PrototypeLifecycleCase
 from utils.v1.enum import LifecycleStage
@@ -61,6 +62,30 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
             }
         )
         self.assertEqual(replay.status_code, 409)
+
+    async def test_local_generation_failure_is_not_reported_as_provider_outage(self):
+        with (
+            patch(
+                "core.v1.services.prototype.generation.draft_prototype",
+                side_effect=RuntimeError("sensitive diagnostic details"),
+            ),
+            self.assertLogs(
+                "core.v1.services.lifecycle.generation_failures", "ERROR"
+            ) as logs,
+        ):
+            response = await self._stream({"action": "start_prototype"})
+        failure = self._event_data(response, "workflow_failed")
+        self.assertIn("before the deliverable could be saved", failure["message"])
+        self.assertNotIn("sensitive diagnostic details", response.text)
+        self.assertNotIn("sensitive diagnostic details", "\n".join(logs.output))
+        execution = await self.session.scalar(
+            select(Execution).where(
+                Execution.system_id == self.system.id,
+                Execution.run_type == "html_prototype",
+            )
+        )
+        self.assertIsNotNone(execution)
+        self.assertEqual(execution.error_code, "generation_failed")
 
     async def test_feedback_creates_new_revision_and_preserves_old_preview(self):
         _, artifact_id = await self.start_prototype()
