@@ -121,6 +121,7 @@ async def _assess_catalog(
     answers = {
         key: answer for key, answer in evidence.build_decision_answers if key in catalog
     }
+    prior_replies = {str(reply.id): reply for reply in evidence.prior_owner_replies}
     references = {
         "EVI-"
         + hashlib.sha256((str(source.artifact_id) + line).encode()).hexdigest()[:16]: {
@@ -136,6 +137,10 @@ async def _assess_catalog(
         {
             "decisions": catalog,
             "owner_answers": answers,
+            "prior_owner_replies": {
+                key: {"attached_items": reply.context, "answer": reply.answer}
+                for key, reply in prior_replies.items()
+            },
             "task_ids_by_decision": applicable,
             "owning_tasks": [
                 tasks[key].model_dump(mode="json")
@@ -242,11 +247,25 @@ async def _assess_catalog(
             ):
                 raise ValueError("Document the chosen implementation detail.")
             if decision.disposition == "stakeholder_answer":
-                if decision.decision_id not in answers:
+                if decision.decision_id in answers:
+                    decision.implementation_choice = answers[decision.decision_id]
+                    decision.owner_reply_id = None
+                    continue
+                reply = prior_replies.get(decision.owner_reply_id)
+                quote = " ".join(decision.implementation_choice.split())
+                if (
+                    reply is None
+                    or not quote
+                    or quote not in " ".join(reply.answer.split())
+                ):
                     raise ValueError(
-                        "Use stakeholder_answer only for a recorded owner reply."
+                        "For a prior owner reply, provide its ID and a verbatim "
+                        "passage that resolves this decision."
                     )
-                decision.implementation_choice = answers[decision.decision_id]
+            elif decision.owner_reply_id is not None:
+                raise ValueError(
+                    "An owner reply ID requires the stakeholder_answer disposition."
+                )
 
     async def review(value: ReadinessAssessment, current: AIRequest) -> None:
         await review_artifact(

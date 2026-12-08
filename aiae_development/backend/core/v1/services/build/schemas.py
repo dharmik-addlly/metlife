@@ -268,6 +268,7 @@ class ReadinessDecision(BuildModel):
     rationale: str = Field(min_length=1)
     implementation_choice: str = ""
     evidence_id: str | None = None
+    owner_reply_id: str | None = None
     source_artifact_id: str = ""
     source_quote: str = ""
 

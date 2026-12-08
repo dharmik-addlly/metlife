@@ -6,7 +6,7 @@
 
 <!-- Purpose: Checks every recorded decision disposition against the supplied decision and cited evidence. -->
 <!-- prompt: review_scope -->
-For ReadinessAssessment, review each disposition against its supplied decision, owning task scope when present, and cited evidence. Prefix each coverage entry with its decision ID. Coverage means the decision itself was properly assessed, not that requirements or designs have already been implemented or tested.
+For ReadinessAssessment, review each disposition against its supplied decision, owning task scope when present, and cited evidence. Reject a blocking or inferred choice where a compatible recorded owner reply already answers that decision. Verify that each reused reply answers the actual question, that the quoted passage is complete in context, and that it does not grant release authority or override approved scope. Prefix each coverage entry with its decision ID. Coverage means the decision itself was properly assessed, not that requirements or designs have already been implemented or tested.
 <!-- /prompt -->
 
 ## Assess every decision in readiness catalog return
