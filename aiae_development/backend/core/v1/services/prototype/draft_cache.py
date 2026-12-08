@@ -102,6 +102,13 @@ async def reviewed_draft(
     review_messages: tuple[AIMessage, ...] | None = None,
 ) -> BaseModel:
     """Reuse or produce a checked draft, with independent review when requested."""
+
+    def architecture_progress(step, message, status="running"):
+        if stage == "architecture":
+            report_progress(
+                progress, stage=stage, step=step, message=message, status=status
+            )
+
     independent_review = (
         replace(request, messages=review_messages)
         if review_messages is not None
@@ -141,6 +148,11 @@ async def reviewed_draft(
                 checked = check(output)
                 if isawaitable(checked):
                     await checked
+                architecture_progress(
+                    "cached",
+                    "Validated the previously reviewed solution design",
+                    "completed",
+                )
                 return output
             except ValidationError:
                 pass
@@ -201,7 +213,13 @@ async def reviewed_draft(
                     if isinstance(repair_candidate, PrototypeApplication)
                     else current
                 )
+                architecture_progress(
+                    "generating", "Designing the application architecture"
+                )
                 result = await provider.generate(generated_request)
+                architecture_progress(
+                    "generating", "Application architecture drafted", "completed"
+                )
                 usage.append(result)
                 output = (
                     apply_revision(
@@ -212,9 +230,21 @@ async def reviewed_draft(
                     else current.response_schema.model_validate(result.output)
                 )
             repair_candidate = output
+            architecture_progress(
+                "validating",
+                "Checking architecture references and requirements coverage",
+            )
             checked = check(output)
             if isawaitable(checked):
                 await checked
+            architecture_progress(
+                "validating",
+                "Architecture references and coverage checked",
+                "completed",
+            )
+            architecture_progress(
+                "reviewing", "Reviewing the solution design against approved inputs"
+            )
             review_options = (
                 {"coverage_subjects": coverage_subjects(output)}
                 if coverage_subjects is not None
@@ -230,6 +260,9 @@ async def reviewed_draft(
                     retry_invalid_response=independent_review is not None,
                     **review_options,
                 )
+            )
+            architecture_progress(
+                "reviewing", "Solution design review passed", "completed"
             )
             if storage is not None:
                 await save_json(storage, key, output.model_dump(mode="json"))
