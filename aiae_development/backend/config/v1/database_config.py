@@ -28,7 +28,7 @@ class DatabaseConfig(BaseSettingsWrapper):
     POSTGRES_APPLICATION_NAME: str = Field(
         default="aiae-backend", min_length=1, max_length=63
     )
-    AIAE_WORKSPACE_KEY: str = Field(default="india", min_length=1, max_length=80)
+    AIAE_WORKSPACE_KEY: str = Field(default="Regional", min_length=1, max_length=80)
 
     def get_database_url(self) -> URL:
         """Build the SQLAlchemy URL without storing a plain-text DSN."""

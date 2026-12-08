@@ -68,7 +68,7 @@ export default function WorkspaceSettings() {
                 aria-hidden="true"
                 className="h-1.5 w-1.5 rounded-full bg-ai-500"
               />
-              Workspace settings · {workspace.regionName}
+              {workspace.workspaceName}
             </p>
 
             <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
@@ -76,7 +76,7 @@ export default function WorkspaceSettings() {
             </h1>
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
               Manage access, approvers and repository defaults for{" "}
-              {workspace.regionName} · {workspace.workspaceName}.
+              {workspace.workspaceName}.
             </p>
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -86,7 +86,7 @@ export default function WorkspaceSettings() {
                   aria-hidden="true"
                   {...ICON}
                 />
-                {workspace.regionName} workspace · region locked
+                Region locked
               </span>
             </div>
           </div>

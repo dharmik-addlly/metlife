@@ -139,7 +139,7 @@ export default function GlobalSearch({
             </p>
             <p className="mx-auto mt-1 max-w-[380px] text-[13px] leading-5 text-ink-2">
               Search covers systems, AIAE documents and requirements in{" "}
-              {workspace.regionName} · {workspace.workspaceName}.
+              {workspace.workspaceName}.
             </p>
           </div>
         ) : (
@@ -243,7 +243,7 @@ export default function GlobalSearch({
             onFocus={() => setOpen(true)}
             placeholder={
               open
-                ? `Search ${workspace.regionName} · ${workspace.workspaceName}`
+                ? `Search ${workspace.workspaceName}`
                 : "Search systems, documents, requirements"
             }
             className="min-w-0 flex-1 bg-transparent text-sm text-chrome-text outline-none placeholder:text-chrome-text-2 max-lg:text-base"

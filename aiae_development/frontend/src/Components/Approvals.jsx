@@ -618,11 +618,8 @@ export default function Approvals() {
                       aria-hidden="true"
                       className="h-1.5 w-1.5 rounded-full bg-primary"
                     />
-                    <span className="font-bold text-ink">
-                      {workspace.regionCode}
-                    </span>
                     <span className="font-medium text-ink-3">
-                      {workspace.regionName} · {workspace.workspaceName}
+                      {workspace.workspaceName}
                     </span>
                   </span>
                 }

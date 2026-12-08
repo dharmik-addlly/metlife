@@ -251,7 +251,7 @@ function SystemsRegistry() {
           <h1 id="systems-registry" className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink sm:text-[24px] sm:leading-8">Your projects</h1>
           {!isLoading && <p className="mt-1 text-[13px] leading-5 text-ink-3">
             {isError ? "Manage the projects in your workspace." :
-              `${workspace.regionName} · ${workspace.workspaceName} · ${systems.length} ${systems.length === 1 ? "project" : "projects"}`}
+              `${workspace.workspaceName} · ${systems.length} ${systems.length === 1 ? "project" : "projects"}`}
           </p>}
         </div>
         {!isLoading && !isError && <button onClick={() => navigate("/systems/new")} type="button" className="btn btn--primary">

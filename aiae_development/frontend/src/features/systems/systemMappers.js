@@ -4,15 +4,6 @@
  * Older projects fall back to their stable system key for display.
  */
 
-const REGION_NAMES = {
-  IN: "India",
-  JP: "Japan",
-  BD: "Bangladesh",
-  KR: "Korea",
-  APAC: "APAC",
-  GLOBAL: "Global",
-};
-
 export const ROLE_LABELS = {
   workspace_admin: "Workspace Admin",
   business_owner: "Business Owner",
@@ -161,28 +152,16 @@ export function mapApiSystem(system) {
 }
 
 export function mapWorkspace(workspace) {
-  if (!workspace) {
-    return {
-      productName: "AIAE Lead Management",
-      regionCode: "",
-      regionName: "",
-      workspaceName: "",
-      systemLabel: "All projects",
-      raw: null,
-    };
-  }
-
+  const workspaceKey = workspace?.workspace_key ?? "";
+  const regionalName = titleizeKey(workspaceKey);
   return {
     productName: "AIAE Lead Management",
-    regionCode: workspace.region_code,
-    regionName:
-      REGION_NAMES[workspace.region_code] ??
-      titleizeKey(workspace.workspace_key),
-    workspaceName: "Regional workspace",
+    workspaceKey,
+    workspaceName: regionalName ? `${regionalName} Workspace` : "Workspace",
     systemLabel: "All projects",
-    status: workspace.status,
-    currentUserRole: workspace.current_user_role,
-    raw: workspace,
+    status: workspace?.status,
+    currentUserRole: workspace?.current_user_role,
+    raw: workspace ?? null,
   };
 }
 

@@ -42,7 +42,6 @@ import Dropdown from "../../util/Dropdown";
 import Drawer from "../../util/Drawer";
 import GlobalSearch from "../../util/GlobalSearch";
 import ThemeToggle from "../../util/ThemeToggle";
-import DevToggle from "../../util/DevToggle";
 import { useTheme as useLightDark } from "../../hooks/useTheme";
 import {
   THEMES,
@@ -59,9 +58,6 @@ const accountMenuItems = [
   { id: "approvals", label: "Approvals", icon: "approvals" },
   { id: "sign-out", label: "Sign out", icon: "sign-out" },
 ];
-
-/** Dev-only: stripped from the bundle on a production build. */
-const DEV_MODE_AVAILABLE = import.meta.env.DEV;
 
 /** Menu id for the "no system chosen" row, since route params are never empty. */
 const ALL_SYSTEMS = "__all__";
@@ -485,15 +481,10 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
             </span>
           </a>
 
-          <span role="group" aria-label="Workspace" title={workspace.raw?.workspace_key}
-            className="chrome-field shrink-0 gap-1.5 px-2 sm:px-3">
-            {workspace.regionCode && (
-              <span className="grid min-w-5 place-items-center rounded-xs bg-blue-100 px-1 text-[11px] font-semibold text-blue-800">
-                {workspace.regionCode}
-              </span>
-            )}
-            <span className="hidden max-w-[175px] truncate sm:inline">
-              {workspace.regionName ? `${workspace.regionName} · ${workspace.workspaceName}` : "Workspace"}
+          <span role="group" aria-label={`${workspace.workspaceName}, locked`} title={workspace.workspaceKey || undefined}
+            className="inline-flex min-w-0 items-center gap-1.5 px-2 text-[13px] font-medium text-chrome-text">
+            <span className="min-w-0 max-w-20 truncate sm:max-w-[175px]">
+              {workspace.workspaceName}
             </span>
             <LockClosedIcon className="h-3.5 w-3.5 shrink-0 text-chrome-text-2" aria-hidden="true" {...ICON} />
           </span>
@@ -652,10 +643,6 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                 id, label, icon, detail: hint, onSelect: () => setPanel(id),
               }))} />
           </div>
-
-          {/* {DEV_MODE_AVAILABLE && (
-            <DevToggle variant="chrome" className="max-[399px]:hidden" />
-          )} */}
 
           <ThemeToggle variant="chrome" className="max-[399px]:hidden" />
 
