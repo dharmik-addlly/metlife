@@ -14,6 +14,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
             for method, details in methods.items()
         ]
         expected = {
+            ("/api/v1/systems/reference/azure-setup.html", "GET"),
             ("/api/v1/systems/{system_id}/architectures", "GET"),
             ("/api/v1/systems/{system_id}/architectures/{artifact_id}", "GET"),
             ("/api/v1/systems/{system_id}/architectures/{artifact_id}/reopen", "POST"),

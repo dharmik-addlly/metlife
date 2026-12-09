@@ -107,13 +107,15 @@ class ChatChangesTests(RequirementsLifecycleCase):
         await self.approve_context()
         self.grant_roles(RoleKey.BUSINESS_OWNER)
         await self.session.commit()
+        changes = select(ArtifactChangeRequest.id)
+        before = set(await self.session.scalars(changes))
         reply = await self.chat(
             "What if passwords should be 9 characters?",
             output=self.requirement_change(),
         )
         self.assertIsNone(reply.change_run_id)
         self.assertIsNotNone(reply.requirement_change)
-        self.assertIsNone(await self.session.scalar(select(ArtifactChangeRequest.id)))
+        self.assertEqual(set(await self.session.scalars(changes)), before)
 
     async def test_do_it_queues_previous_proposal_once(self):
         await self.approve_context()

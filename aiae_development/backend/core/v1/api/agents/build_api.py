@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.api.agents.build_review_api import router as review_router
@@ -19,7 +19,6 @@ from core.v1.services.build import (
     BuildReader,
     read_build_task_activity,
 )
-from core.v1.services.build.handover import AZURE_SETUP_GUIDE
 from core.v1.services.github import TaskBuildReader, deliver_build, delivery_status
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
@@ -32,12 +31,6 @@ router.include_router(review_router)
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
-
-
-@router.get("/reference/azure-setup.html", response_class=FileResponse)
-async def azure_setup_guide(principal: Principal) -> FileResponse:
-    """Serve the same operator guide that ships in the handover package."""
-    return FileResponse(AZURE_SETUP_GUIDE, media_type="text/html")
 
 
 @router.get("/{system_id}/build/task-activity")

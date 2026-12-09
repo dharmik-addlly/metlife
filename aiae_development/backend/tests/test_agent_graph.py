@@ -38,6 +38,7 @@ from model.api.v1.conversation import MessageResponse
 from model.api.v1.requirements import (
     RequirementsArtifactResponse,
 )
+from model.database.v1 import AccessAssignment, Approval
 from utils.v1.enum import (
     ApprovalStatus,
     ContextDecision,
@@ -48,7 +49,7 @@ from utils.v1.enum import (
     QuestionAnswerMode,
     RoleKey,
 )
-from utils.v1.errors import ConflictError
+from utils.v1.errors import AuthorizationError, ConflictError
 
 
 class FailingCheckpointSaver:
@@ -169,7 +170,6 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(ContextApprovalService, "decide", decide),
-            patch.object(ContextApprovalService, "require_data_owner", AsyncMock()),
             patch.object(ContextApprovalService, "require_fresh_evidence", AsyncMock()),
             patch.object(
                 RequirementsGenerationService,
@@ -355,7 +355,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
         decide = AsyncMock()
         with (
             patch.object(ContextApprovalService, "decide", decide),
-            self.assertRaisesRegex(ConflictError, "checkpoint scope"),
+            self.assertRaisesRegex(AuthorizationError, "assigned to other reviewers"),
         ):
             await self.manager.resume_decision(
                 self._state("lifecycle", actor_id=different_actor_id),
@@ -527,6 +527,23 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 self._runtime(),
             )
+        approval = Approval(
+            id=package.approval_id,
+            subject_id=package.artifact_id,
+            required_role_key=RoleKey.DATA_OWNER,
+            assigned_user_id=self.actor_id,
+            status=ApprovalStatus.PENDING,
+        )
+        self.enterContext(
+            patch.object(
+                ContextApprovalService,
+                "pending_approval",
+                AsyncMock(return_value=approval),
+            )
+        )
+        self.session.scalars.return_value = [
+            AccessAssignment(role_key=RoleKey.DATA_OWNER, user_id=self.actor_id)
+        ]
         return package
 
     def _state(

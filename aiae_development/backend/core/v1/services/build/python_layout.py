@@ -1,4 +1,7 @@
-"""Normalize long Python string literals without changing the executable AST."""
+"""Normalize long Python string literals without changing the executable AST.
+
+Reparse the rewritten module before accepting a layout change.
+"""
 
 import ast
 import io

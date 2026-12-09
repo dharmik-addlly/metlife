@@ -140,15 +140,37 @@ def verification_case_citations(
     return citations
 
 
+def reject_duplicate_keys(files: list[ProjectFile]) -> None:
+    """Catch overwritten fixture values before freezing new tests and helpers."""
+    for file in files:
+        if not file.path.endswith(".py"):
+            continue
+        tree = ast.parse(file.content, filename=file.path)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Dict):
+                continue
+            seen: set[str] = set()
+            for key in node.keys:
+                if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+                    continue
+                if key.value in seen:
+                    raise ValueError(
+                        f"{file.path}:{key.lineno}: duplicate dictionary key {key.value!r} "
+                        "silently drops earlier values. For repeated query parameters, "
+                        "pass key/value pairs to urlencode."
+                    )
+                seen.add(key.value)
+
+
 def reject_placeholder_assertions(files: list[ProjectFile]) -> None:
     """Report all Python tests containing blatant pass-through assertions at once."""
     invalid = []
     for file in files:
-        if not file.path.endswith(".py") or not PurePosixPath(
-            file.path
-        ).name.startswith("test"):
+        if not file.path.endswith(".py"):
             continue
         tree = ast.parse(file.content, filename=file.path)
+        if not PurePosixPath(file.path).name.startswith("test"):
+            continue
         parents = {
             child: parent
             for parent in ast.walk(tree)

@@ -28,6 +28,28 @@ if TYPE_CHECKING:
     from playwright.sync_api import Page
 
 ACCEPTANCE_CONTROL_PORT = 8001
+APP_STARTUP_SECONDS = 20
+
+
+def wait_for_application(
+    port: int,
+    *,
+    process: subprocess.Popen | None = None,
+    timeout: float = APP_STARTUP_SECONDS,
+) -> None:
+    """Return as soon as the candidate listens, or report an exit or timeout."""
+    deadline = perf_counter() + timeout
+    while perf_counter() < deadline:
+        if process is not None and (code := process.poll()) is not None:
+            raise RuntimeError(
+                f"Candidate HTTP server exited during startup (exit {code})."
+            )
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                return
+        except OSError:
+            sleep(0.1)
+    raise RuntimeError(f"The candidate HTTP server did not start within {timeout:g}s.")
 
 
 def _inspect_rows(path: Path, table: str, columns: list[str]) -> list[dict]:
@@ -81,16 +103,8 @@ def serve_controlled_application(
         """Launch the test application and wait for its port to accept connections."""
         nonlocal server_process, generation
         server_process = subprocess.Popen(command, cwd=project, env=environment)
-        for _ in range(100):
-            if server_process.poll() is not None:
-                raise RuntimeError("Acceptance application exited during startup.")
-            try:
-                with socket.create_connection(("127.0.0.1", app_port), timeout=0.1):
-                    generation += 1
-                    return
-            except OSError:
-                sleep(0.1)
-        raise RuntimeError("Acceptance application did not become ready.")
+        wait_for_application(app_port, process=server_process)
+        generation += 1
 
     def stop() -> None:
         """Terminate the test process and force exit only if shutdown stalls."""
@@ -235,16 +249,7 @@ def visual_review(project: Path, environment: dict[str, str], runtime: str) -> N
             stderr=subprocess.DEVNULL,
         )
         try:
-            for _ in range(30):
-                if server.poll() is not None:
-                    raise RuntimeError("Application stopped before visual review.")
-                try:
-                    with socket.create_connection(("127.0.0.1", 8000), timeout=0.1):
-                        break
-                except OSError:
-                    sleep(0.1)
-            else:
-                raise RuntimeError("Application was unavailable for visual review.")
+            wait_for_application(8000, process=server)
             capture_visual(url, prototype)
         finally:
             server.kill()
@@ -318,7 +323,7 @@ def main() -> None:
                 if control := os.environ.get("AIAE_ACCEPTANCE_CONTROL_URL"):
                     request = Request(control + "/reset", data=b"", method="POST")
                     with build_opener(ProxyHandler({})).open(
-                        request, timeout=20
+                        request, timeout=APP_STARTUP_SECONDS + 10
                     ) as response:
                         result = json.load(response)
                     if not result.get("ready"):
@@ -506,14 +511,8 @@ def check_verifier_imports(root: Path) -> None:
 
 def run_verifier(profile: dict, selected: list[str]) -> None:
     """Use immutable tools and QA files in a container with only loopback access."""
-    for _ in range(80):
-        try:
-            with socket.create_connection(("127.0.0.1", 8000), timeout=0.1):
-                break
-        except OSError:
-            sleep(0.1)
-    else:
-        raise RuntimeError("The candidate HTTP server did not start.")
+    # The detached controller also prepares the candidate workspace before launch.
+    wait_for_application(8000, timeout=APP_STARTUP_SECONDS + 10)
     root = Path("/tmp/qa")
     reports = root / "reports"
     reports.mkdir(parents=True)

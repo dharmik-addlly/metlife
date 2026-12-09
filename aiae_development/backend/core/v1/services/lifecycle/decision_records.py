@@ -149,9 +149,11 @@ async def actor_approval(
     actor_id = str(user_id)
 
     def in_scope(item: Approval) -> bool:
+        """Check whether the review is assigned to this actor."""
         return not item.reviewer_ids or actor_id in item.reviewer_ids
 
     def authority(item: Approval) -> AccessAssignment | None:
+        """Find the active assignment that grants this review."""
         if not in_scope(item):
             return None
         return by_role.get(RoleKey(item.required_role_key)) or (

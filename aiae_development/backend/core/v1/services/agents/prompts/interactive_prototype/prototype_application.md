@@ -65,9 +65,12 @@ Use each language's own name in the switch. Do not place translations in
 parentheses throughout the UI. Preserve original source text and email content.
 
 For an operational workspace, prioritize the current queue, record or action.
-Use consistent hierarchy, restrained accents, quiet separators and purposeful
-status colors. Avoid emoji navigation, decorative metric grids, fabricated version
-badges, and long labels in two languages. Label synthetic outcomes honestly without
+Use the approved visual reference across screens. For an AIAE workspace without
+a more specific theme, define one set of CSS variables for white surfaces, the
+#f7f9fc canvas, #16202b text, #0b57ae actions and #0f6bd1 keyboard focus.
+Reuse the same table, toolbar and form styling in list and detail views. Anchor
+the primary action next to the record or decision it affects. Avoid emoji navigation,
+decorative metric grids, fabricated version badges, and long labels in two languages. Label synthetic outcomes honestly without
 giving setup controls or test copy the same prominence as the work.
 Ensure all panels shrink, controls reflow and any wide tables scroll within their
 own labeled container. Render user-entered text as text, never HTML.

@@ -1,4 +1,7 @@
-"""Add or revise one requirement from a saved stakeholder request."""
+"""Add or revise one requirement from a saved stakeholder request.
+
+The change creates a new baseline while retaining the previous version for review.
+"""
 
 import re
 from uuid import UUID

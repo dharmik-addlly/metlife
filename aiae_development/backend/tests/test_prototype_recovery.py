@@ -89,7 +89,16 @@ class PrototypeRecoveryTests(PrototypeLifecycleCase):
         ).json()
         self.assertEqual(
             history[0]["approvals"],
-            [{"role": "technical_owner", "status": "approved", "comment": None}],
+            [
+                {
+                    "role": "technical_owner",
+                    "status": "approved",
+                    "comment": None,
+                    "assigned_user_id": None,
+                    "assigned_user_ids": [],
+                    "approver_id": str(reviewer.id),
+                }
+            ],
         )
 
     async def test_existing_sign_off_completes_a_partially_approved_gate(self):

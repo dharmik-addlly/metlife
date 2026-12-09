@@ -52,7 +52,10 @@ from core.v1.services.build.validation import (
     validate_files,
     validate_suite,
 )
-from core.v1.services.build.verification_integrity import baseline_case_links
+from core.v1.services.build.verification_integrity import (
+    baseline_case_links,
+    reject_duplicate_keys,
+)
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
@@ -200,10 +203,16 @@ async def _draft_verification(
         )
     size = profile.verification_batch_size if profile else 0
     if not size or len(cases) <= size:
+
+        def check_candidate(suite: VerificationSuite) -> None:
+            """Verify the candidate fixtures and their coverage before review."""
+            reject_duplicate_keys(suite.files)
+            validate_suite(suite, cases, requirements, profile)
+
         return await generate_checked(
             provider,
             request,
-            lambda suite: validate_suite(suite, cases, requirements, profile),
+            check_candidate,
             review=lambda suite, current: check_verification(
                 provider, current, suite, cases, requirements, profile
             ),
@@ -318,10 +327,10 @@ async def _draft_verification(
                 if checkpoint
                 else None
             )
-            if path and path.is_file():
-                suite = VerificationSuite.model_validate_json(path.read_text())
-                validate_suite(suite, selected, requirements, profile)
-                return suite
+            if path and (
+                saved := read_reviewed_suite(path, selected, requirements, profile)
+            ):
+                return saved
             current = replace(
                 verification_context(request, selected),
                 system_instruction=render_prompt(
@@ -348,6 +357,7 @@ async def _draft_verification(
 
             async def check_part(value: VerificationSuite) -> None:
                 """Limit partition files before structural and semantic review."""
+                reject_duplicate_keys(value.files)
                 if len(value.files) > 2:
                     raise ValueError(
                         "A partition contains at most two self-contained test files. "
@@ -517,6 +527,7 @@ def read_reviewed_suite(
     """Load exact reviewed cache entries only when they still cover the baseline."""
     try:
         suite = VerificationSuite.model_validate_json(path.read_text())
+        reject_duplicate_keys(suite.files)
         validate_suite(suite, cases, requirements, profile)
         return suite
     except FileNotFoundError, ValueError, SyntaxError:

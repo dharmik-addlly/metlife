@@ -3,10 +3,27 @@
 import unittest
 
 from core.v1.services.build.schemas import ProjectFile
-from core.v1.services.build.verification_integrity import reject_placeholder_assertions
+from core.v1.services.build.verification_integrity import (
+    reject_duplicate_keys,
+    reject_placeholder_assertions,
+)
 
 
 class VerificationIntegrityTests(unittest.TestCase):
+    def test_duplicate_columns_are_rejected_in_checks_and_shared_fixtures(self):
+        for filename in ("test_storage.py", "conftest.py"):
+            with self.subTest(filename=filename):
+                file = ProjectFile(
+                    path=filename,
+                    content="params = {'column': 'id', 'column': 'status'}",
+                )
+                with self.assertRaisesRegex(
+                    ValueError, f"{filename}:1: duplicate dictionary key 'column'"
+                ):
+                    reject_duplicate_keys([file])
+                file.content = "params = [('column', 'id'), ('column', 'status')]"
+                reject_duplicate_keys([file])
+
     def test_literal_payload_encoding_cannot_fail_before_the_request(self):
         for policy in ("strict", "surrogateescape"):
             code = (

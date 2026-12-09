@@ -1,4 +1,7 @@
-"""Resolve and compare saved lifecycle revisions without guessing from chat history."""
+"""Resolve and compare saved lifecycle revisions without guessing from chat history.
+
+Each response identifies the saved versions used for the comparison.
+"""
 
 import json
 import re
@@ -193,6 +196,7 @@ async def compare_saved(
     )
 
     def response(body: str) -> str:
+        """Attach both version references to the comparison."""
         return f"## {label} · v{first} → v{last}\n\n{body}\n\nSources: {citations}"
 
     if any(
@@ -216,6 +220,7 @@ async def compare_saved(
 
 
 def _short(value: object, limit: int = 115) -> str:
+    """Format one value for display on a single line."""
     text = " ".join(str(value).split())
     # A value stays on one line and cannot manufacture a citation or reply block.
     text = text.replace("[", "(").replace("]", ")").replace("`", "'")
@@ -223,6 +228,7 @@ def _short(value: object, limit: int = 115) -> str:
 
 
 def _records(value: list) -> dict | None:
+    """Index records when each row has a unique stable key."""
     for key in _IDENTITIES:
         if all(
             isinstance(row, dict) and isinstance(row.get(key), str) for row in value
@@ -234,6 +240,7 @@ def _records(value: list) -> dict | None:
 
 
 def _describe(before: object, after: object, path: str = "") -> Iterator[str]:
+    """Yield field changes between the two stored values."""
     if before == after:
         return
     if isinstance(before, dict) and isinstance(after, dict):

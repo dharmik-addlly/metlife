@@ -38,7 +38,10 @@ from core.v1.services.build.verification_generation import (
     verification_checkpoint,
     verification_context,
 )
-from core.v1.services.build.verification_integrity import validate_case_links
+from core.v1.services.build.verification_integrity import (
+    reject_duplicate_keys,
+    validate_case_links,
+)
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
@@ -155,6 +158,7 @@ async def revise_verification(
 
     def assemble(value: VerificationFileRepair) -> VerificationSuite:
         """Replace only diagnosed fixtures while retaining untouched suite bytes."""
+        reject_duplicate_keys(value.files)
         changed = {file.path: file for file in value.files}
         if len(changed) != len(value.files) or not changed.keys() <= allowed:
             raise ValueError("Correct only exact diagnosed test files; no new paths.")

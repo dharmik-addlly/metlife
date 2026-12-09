@@ -25,6 +25,7 @@ from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.schemas import GenerationFeedback, ModelCall
 from core.v1.services.requirements.case_baseline import case_sections
+from utils.v1.atomic_files import write_text_atomic
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -124,14 +125,14 @@ async def generate_checked(
             rejected.add(identity)
             corrections.append(detail)
             if repair_checkpoint:
-                repair_checkpoint.parent.mkdir(parents=True, exist_ok=True)
-                repair_checkpoint.write_text(
+                write_text_atomic(
+                    repair_checkpoint,
                     json.dumps(
                         {
                             "candidate": result.output.model_dump(mode="json"),
                             "corrections": corrections,
                         }
-                    )
+                    ),
                 )
             if unchanged_rejection or attempt == attempt_limit - 1:
                 raise ProviderUnavailableError("provider_invalid_response") from error

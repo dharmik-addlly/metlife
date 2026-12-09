@@ -256,6 +256,7 @@ async def review_candidate(
     paths = {f.path for f in project.files}
 
     def check_paths(assessment: CodeReviewAssessment) -> None:
+        """Reject findings about files outside the candidate project."""
         if any(f.path not in paths for f in assessment.findings):
             raise ValueError("Review findings must reference an existing project path.")
 
@@ -313,6 +314,7 @@ async def review_candidate(
         )
 
         def check_corrections(assessment: CorrectiveReview) -> None:
+            """Reconcile corrective findings against the current source."""
             check_paths(assessment)
             reconciled = reconcile_corrections(assessment, criteria, project)
             assessment.verdict = reconciled.verdict
@@ -333,6 +335,7 @@ async def review_candidate(
             ), False
 
     def check_outcomes(assessment: CodeReviewAssessment) -> None:
+        """Verify the evidence for each required task outcome."""
         check_paths(assessment)
         validate_outcome_review(assessment, outcomes, project)
 
