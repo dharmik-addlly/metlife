@@ -1,6 +1,6 @@
 import { useSelector } from "react-redux";
 import { requestKey, requestLabel } from "../../util/reviewWorkspace";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import {
@@ -111,6 +111,8 @@ export default function ConversationPanel({
   const [replyId, setReplyId] = useState(null);
   const [stopped, setStopped] = useState(false);
   const [attached, setAttached] = useState([]);
+  const [attachmentQueue, setAttachmentQueue] = useState({ pending: 0, uploading: false });
+  const reportAttachmentQueue = useCallback((pending, uploading) => setAttachmentQueue({ pending, uploading }), []);
   const [attachedNotes, setAttachedNotes] = useState([]);
   const [noteError, setNoteError] = useState("");
   const [requestNotesLocked, setRequestNotesLocked] = useState(false);
@@ -329,7 +331,7 @@ export default function ConversationPanel({
       }
       return;
     }
-    if (!message || request || busy || readOnly || loadingThread) return;
+    if (!message || request || busy || readOnly || loadingThread || attachmentQueue.pending) return;
     followTail.current = true;
     setError("");
     setStopped(false);
@@ -382,7 +384,7 @@ export default function ConversationPanel({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <button type="button" className="icon-btn" disabled={busy && !runError}
+          <button type="button" className="icon-btn" disabled={(busy && !runError) || attachmentQueue.pending > 0}
             onClick={request ? () => { clearRequest(); setDraft(""); setAttachedNotes([]); } : reset} aria-label="Start a new conversation" title="New conversation">
             <PlusIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
           </button>
@@ -463,7 +465,7 @@ export default function ConversationPanel({
           </p>}
           {stopped && <p role="status" className="hint mt-3">Response stopped.</p>}
         </div>
-        <ProjectFileUpload systemId={systemId} pickerRef={pickerRef}
+        <ProjectFileUpload systemId={systemId} pickerRef={pickerRef} onQueueChange={reportAttachmentQueue}
           onUploaded={(file) => setAttached((items) => [...items, { id: file.id, name: file.original_filename }])} />
       </div>
 
@@ -512,7 +514,7 @@ export default function ConversationPanel({
               ))}
             </ul>}
             <div className="flex items-end gap-1.5 rounded-xl border border-line-strong bg-surface p-1.5 shadow-xs transition-[border-color,box-shadow] duration-200 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100">
-              {!decisionId && <button type="button" className="icon-btn shrink-0" aria-label="Attach a file" title="Attach a file"
+              {!decisionId && <button type="button" className="icon-btn shrink-0" aria-label="Attach a file" title="Attach a file" disabled={attachmentQueue.uploading}
                 onClick={() => pickerRef.current?.click()}>
                 <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
               </button>}
@@ -531,7 +533,7 @@ export default function ConversationPanel({
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-ink text-surface disabled:opacity-40">
                 <StopIcon className="h-5 w-5" aria-hidden="true" fill="currentColor" />
               </button> : <button type="button" onClick={() => send(draft)} disabled={!draft.trim() || (decisionId
-                ? !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer : busy || loadingThread)}
+                ? !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer : busy || loadingThread || attachmentQueue.pending > 0)}
                 aria-label={decisionId ? "Save answer" : "Send"} title={decisionId ? "Save answer" : "Send"}
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-white shadow-xs enabled:hover:bg-primary-hover disabled:opacity-35">
                 <ArrowUpIcon className="h-5 w-5" aria-hidden="true" strokeWidth={2.25} />

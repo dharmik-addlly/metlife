@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckIcon,
+  ChevronDownIcon,
 } from "@heroicons/react/24/outline";
 import PersonPicker from "../../util/PersonPicker";
 import ReviewPolicy from "../System/ReviewPolicy";
@@ -24,7 +25,7 @@ const ICON = { strokeWidth: 1.75 };
 
 const steps = [
   { label: "Details", title: "Project details", description: "Give the project a name and choose its owner." },
-  { label: "Reviewers", title: "Assign reviewers", description: `All ${reviewStages.length} stages require approval. You can assign reviewers here and adjust them later in Project settings.` },
+  { label: "Reviewers", title: "Approvals and reviewers", description: "Choose when the project waits for approval and who reviews each stage." },
   { label: "Repository", title: "Create your project", description: "Start with your project documents. You can connect GitHub now or later." },
 ];
 
@@ -99,18 +100,23 @@ export default function NewSystem() {
   const [owner, setOwner] = useState("");
   const [reviewMode, setReviewMode] = useState("same");
   const [commonReviewer, setCommonReviewer] = useState("");
+  const [gateListOpen, setGateListOpen] = useState(false);
+  const [reviewGates, setReviewGates] = useState({});
   const [repositoryMode, setRepositoryMode] = useState("later");
   const [reviewers, setReviewers] = useState({});
+  const assignByStage = reviewMode === "individual";
   const sharedReviewer = commonReviewer || owner;
   const getStage = (gate) => {
-    const selected = reviewMode === "same" ? sharedReviewer : reviewers[gate] ?? owner;
+    const selected = assignByStage ? reviewers[gate] ?? owner : sharedReviewer;
     return {
-      required: true,
+      required: reviewGates[gate] !== false,
       reviewerId: people.some((person) => person.id === selected) ? selected : "",
       eligible: people,
     };
   };
-  const missingReviewers = reviewStages.filter(([gate]) => !getStage(gate).reviewerId).length;
+  const requiredStages = reviewStages.filter(([gate]) => getStage(gate).required);
+  const missingReviewers = requiredStages.filter(([gate]) => !getStage(gate).reviewerId).length;
+  const approvalCount = `${requiredStages.length} of ${reviewStages.length} stages need approval`;
   const [createdProject, setCreatedProject] = useState(null);
   const [repositoryError, setRepositoryError] = useState(null);
 
@@ -126,7 +132,7 @@ export default function NewSystem() {
     setError("");
     setRepositoryError(null);
     if (!createdProject && missingReviewers) {
-      setError("Choose a reviewer for every required stage.");
+      setError("Choose a reviewer for each stage that needs approval.");
       setStep(1);
       return false;
     }
@@ -143,7 +149,7 @@ export default function NewSystem() {
           lifecycle_template_key: "lead-nurturing",
           owners: [{ user_id: owner, role_key: "business_owner", is_primary: true }],
           review_gates: Object.fromEntries(reviewStages.map(([gate]) => [gate, getStage(gate).required])),
-          review_gate_approvers: Object.fromEntries(reviewStages.map(([gate]) => [gate, getStage(gate).reviewerId])),
+          review_gate_approvers: Object.fromEntries(requiredStages.map(([gate]) => [gate, getStage(gate).reviewerId])),
         }).unwrap();
 
         project = { systemId: unwrapApi(created).id };
@@ -223,21 +229,36 @@ export default function NewSystem() {
                   <fieldset className="grid gap-2 sm:grid-cols-2">
                     <legend className="sr-only">Reviewer assignment</legend>
                     <Choice name="review-mode" value="same" selected={reviewMode === "same"} onChange={setReviewMode}
-                      label="One reviewer for all stages" description="The project owner is selected by default." />
+                      label="Use one reviewer" description="Defaults to the project owner." />
                     <Choice name="review-mode" value="individual" selected={reviewMode === "individual"} onChange={setReviewMode}
                       label="Assign by stage" description="Choose who reviews each stage." />
                   </fieldset>
-                  {reviewMode === "same" ? <div className="max-w-[340px]">
-                    <p className="label mb-1.5">Reviewer for all stages</p>
+                  {!assignByStage && requiredStages.length > 0 && <div className="max-w-[340px]">
+                    <p className="label mb-1.5">Default reviewer</p>
                     <PersonPicker personId={sharedReviewer} onChange={setCommonReviewer} people={people}
-                      placeholder="Choose a reviewer" labelledBy="Reviewer for all stages" />
+                      placeholder="Choose a reviewer" labelledBy="Default reviewer" />
                     {missingReviewers > 0 && <p className="mt-2 text-sm text-danger-700" role="status">
                       Choose an active workspace member to continue.
                     </p>}
-                  </div> : <div className="rounded-ctl border border-line">
-                    <ReviewPolicy getStage={getStage} people={people} missingReviewers={missingReviewers}
-                      requiredOnly onReviewer={(gate, userId) => setReviewers((saved) => ({ ...saved, [gate]: userId }))} />
                   </div>}
+                  <div className="rounded-ctl border border-line">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
+                      <span className="text-sm font-semibold text-ink">Manual approvals</span>
+                      <p className="type-caption" aria-live="polite">{approvalCount}</p>
+                      {!assignByStage && <button type="button" aria-expanded={gateListOpen} aria-controls="project-approval-gates"
+                        onClick={() => setGateListOpen((open) => !open)}
+                        className="btn btn--ghost -mr-2 min-h-9 gap-1 px-2 text-primary-ink">
+                        Edit approvals <ChevronDownIcon aria-hidden="true" {...ICON} className={`size-3.5 ${gateListOpen ? "rotate-180" : ""}`} />
+                      </button>}
+                    </div>
+                    <div id="project-approval-gates" hidden={!assignByStage && !gateListOpen} className="border-t border-line">
+                      <p className="type-caption px-4 pt-3">Stages still run without manual approval. Required answers and automated checks still apply.</p>
+                      <ReviewPolicy getStage={getStage} people={people} missingReviewers={assignByStage ? missingReviewers : undefined}
+                        showHeader={false} showReviewers={assignByStage}
+                        onToggle={(gate, required) => setReviewGates((saved) => ({ ...saved, [gate]: required }))}
+                        onReviewer={(gate, userId) => setReviewers((saved) => ({ ...saved, [gate]: userId }))} />
+                    </div>
+                  </div>
                 </div>}
 
                 {step === 2 && <div className="mt-5 space-y-4">
@@ -267,9 +288,14 @@ export default function NewSystem() {
                   <dl className="mt-3 space-y-3">
                     <div><dt className="type-caption">Project</dt><dd className="mt-0.5 break-words text-sm font-medium text-ink">{name.trim()}</dd></div>
                     <div><dt className="type-caption">Owner</dt><dd className="mt-0.5 break-words text-sm text-ink">{ownerName ?? "Not selected"}</dd></div>
-                    {last && <div><dt className="type-caption">Reviewers</dt>
-                      <dd className="mt-0.5 break-words text-sm text-ink">{reviewMode === "same" ? reviewerName : "Assigned by stage"}</dd>
-                    </div>}
+                    {last && <>
+                      <div><dt className="type-caption">Manual approvals</dt>
+                        <dd className="mt-0.5 text-sm text-ink">{requiredStages.length ? approvalCount : "No manual approvals"}</dd>
+                      </div>
+                      {requiredStages.length > 0 && <div><dt className="type-caption">Reviewers</dt>
+                        <dd className="mt-0.5 break-words text-sm text-ink">{assignByStage ? "Assigned by stage" : reviewerName}</dd>
+                      </div>}
+                    </>}
                   </dl>
                 </>}
               </aside>

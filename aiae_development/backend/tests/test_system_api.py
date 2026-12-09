@@ -684,6 +684,46 @@ class SystemRouteTests(
             )
         )
 
+    async def test_create_project_persists_selected_approval_gates(self) -> None:
+        from core.v1.api.system.system_api import router
+        from core.v1.services.auth import get_current_principal
+
+        app = FastAPI()
+        app.include_router(router, prefix="/api/v1/systems")
+        app.dependency_overrides[get_db] = self.database_override
+        app.dependency_overrides[get_current_principal] = lambda: self.principal
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            for key, required in (
+                ("mixed-gates", {"data_flow"}),
+                ("no-required-gates", set()),
+            ):
+                with self.subTest(project=key):
+                    gates = {gate.value: gate.value in required for gate in ReviewGate}
+                    reviewers = {gate: str(self.principal.user_id) for gate in required}
+                    created = await client.post(
+                        "/api/v1/systems",
+                        json={
+                            "system_key": key,
+                            "market_code": "IN",
+                            "lifecycle_template_key": "lead-nurturing",
+                            "review_gates": gates,
+                            "review_gate_approvers": reviewers,
+                        },
+                    )
+                    self.assertEqual(created.status_code, 201, created.text)
+                    project_id = created.json()["data"]["id"]
+                    reloaded = await client.get(f"/api/v1/systems/{project_id}")
+                    self.assertEqual(reloaded.status_code, 200, reloaded.text)
+                    project = reloaded.json()["data"]
+                    self.assertEqual(project["review_gates"], gates)
+                    self.assertEqual(
+                        project["review_gate_approvers"],
+                        {gate: [user_id] for gate, user_id in reviewers.items()},
+                    )
+
     async def test_prototype_review_can_be_optional_when_all_other_gates_are_off(
         self,
     ) -> None:

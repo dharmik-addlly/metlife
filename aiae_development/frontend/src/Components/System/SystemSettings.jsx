@@ -233,7 +233,7 @@ export default function SystemSettings({ system }) {
           </SettingsPanel>}
 
           {active === "reviews" && <SettingsPanel id="reviews" title="Review policy"
-            description="Choose one reviewer per required stage. Changes apply to new versions."
+            description="Choose which stages wait for approval. Changes apply to new versions."
             meta={<p role="status" className="text-xs leading-6 text-ink-2">
               {savingGate.isLoading ? "Saving…" : policySaved ? "Changes saved" : null}
             </p>}>
