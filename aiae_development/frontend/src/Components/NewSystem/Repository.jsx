@@ -9,6 +9,7 @@ export default function Repository({
   onConnect,
   error,
   footer,
+  formId,
   embedded = false,
 }) {
   const [repository, setRepository] = useState("");
@@ -38,13 +39,13 @@ export default function Repository({
 
   return (
     <section aria-label="Code repository" className={embedded ? "" : "card px-6 py-6"}>
-      <div className="flex items-center gap-2">
+      {!formId && <div className="flex items-center gap-2">
         <ShareIcon className="h-5 w-5 text-primary" aria-hidden="true" />
         <h2 className="type-section-title">GitHub repository</h2>
         <span className="tag ml-auto" data-tone={connection?.connected ? "success" : undefined}>
           {connection?.connected ? "Connected" : "Not connected"}
         </span>
-      </div>
+      </div>}
 
       {connection?.connected && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -66,7 +67,7 @@ export default function Repository({
       {showForm && (disabled ? (
         <p className="hint mt-4">This workspace has GitHub token connections disabled.</p>
       ) : (
-        <form className="mt-4 space-y-4" onSubmit={connect} noValidate>
+        <form id={formId} className={`space-y-4 ${formId ? "" : "mt-4"}`} onSubmit={connect} noValidate>
           {Object.keys(errors).length > 0 && <div role="alert" className="flex items-start gap-2 rounded-ctl border border-line bg-surface px-3 py-3 text-[13px]">
             <ExclamationCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-danger-700" aria-hidden="true" />
             <div><p className="font-semibold text-ink">Repository not connected</p>
@@ -99,9 +100,9 @@ export default function Repository({
             </p>
             <p id="repo-pat-error" className="mt-1 text-[13px] text-danger-700">{errors.token}</p>
           </div>
-          <button type="submit" className="btn btn--primary" disabled={authorizing}>
+          {!formId && <button type="submit" className="btn btn--primary" disabled={authorizing}>
             {authorizing ? "Connecting…" : "Connect with PAT"}
-          </button>
+          </button>}
         </form>
       ))}
       {footer && <div className="mt-6 border-t border-line pt-4">{footer}</div>}
