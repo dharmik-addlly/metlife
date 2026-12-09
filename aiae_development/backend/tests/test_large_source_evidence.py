@@ -331,8 +331,9 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
             content = "A" * 2_000 if source.artifact_id == self.artifact_id else "small"
             return replace(source, content=content)
 
-        async def digest(source, *args):
+        async def digest(source, *args, fallback_target):
             del args
+            self.assertEqual(fallback_target, 550)
             events.append(f"digest:{source.display_name}")
             return "bounded digest"
 
@@ -521,6 +522,33 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 self.config,
             )
         self.assertEqual(raised.exception.error_code, "source_evidence_incomplete")
+
+    async def test_preserves_verified_ledger_without_reduction_when_budget_fits(
+        self,
+    ) -> None:
+        config = self.config.model_copy(
+            update={"GEMINI_MAX_PREPARED_SOURCE_BYTES": 10_000}
+        )
+        provider = EvidenceProvider(empty_reduction_only=True)
+        prepared = await LargeSourceEvidence.prepare(
+            self.context,
+            provider,
+            self.storage,
+            config,
+        )
+        ledger = prepared.sources[0].content
+        self.assertIn("Exact source quote: 'Consent required.'", ledger)
+        self.assertGreater(len(ledger.encode()), config.GEMINI_EVIDENCE_SOURCE_BYTES)
+        self.assertLessEqual(
+            len(ledger.encode()), config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+        )
+        self.assertTrue(provider.requests)
+        self.assertTrue(
+            all(
+                r.system_instruction.startswith("Extract project facts")
+                for r in provider.requests
+            )
+        )
 
     async def test_reuses_completed_chunks_after_a_provider_failure(self) -> None:
         with self.assertRaises(ProviderUnavailableError):

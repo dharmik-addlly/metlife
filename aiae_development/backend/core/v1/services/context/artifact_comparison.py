@@ -1,0 +1,329 @@
+"""Resolve and compare saved lifecycle revisions without guessing from chat history."""
+
+import json
+import re
+from collections.abc import Iterator
+from difflib import SequenceMatcher
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.context.source_references import markdown_reference
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.database.v1 import Artifact, ArtifactObject
+from utils.v1.enum import ArtifactScanStatus, ArtifactStorageStatus
+from utils.v1.errors import ConflictError
+
+# Match user-facing names as well as familiar names used in earlier review screens.
+ARTIFACTS = {
+    "understanding": ("Saved Understanding", "understanding"),
+    "context_package": ("Context review", "context package", "context"),
+    "requirement_baseline": (
+        "Business requirements",
+        "requirements",
+        "requirement baseline",
+    ),
+    "data_source_catalog": ("Data sources", "source catalog", "sources"),
+    "data_mapping_feasibility": ("Field mapping", "data mapping"),
+    "data_flow_design": ("Data flow", "dataflow"),
+    "entity_relationship_design": (
+        "ER diagram",
+        "data model",
+        "erd",
+        "entity relationship",
+    ),
+    "architecture_design": ("Architecture", "solution design", "ai architecture"),
+    "test_case_baseline": ("Test cases", "test case", "test plan"),
+    "html_prototype": ("Interactive prototype", "prototype"),
+    "synthetic_dataset": (
+        "Synthetic test data",
+        "synthetic data",
+        "dataset",
+        "test data",
+    ),
+    "implementation_plan": ("Implementation plan", "build plan", "planning"),
+    "build_candidate": ("Code build", "build candidate", "build", "source code"),
+    "final_test_report": (
+        "Application testing",
+        "final test report",
+        "final tests",
+        "handover",
+    ),
+}
+_STAGE_KIND = {
+    "context": "context_package",
+    "requirements": "requirement_baseline",
+    "solution_design": "architecture_design",
+    "test_cases": "test_case_baseline",
+    "interactive_prototype": "html_prototype",
+    "synthetic_data": "synthetic_dataset",
+    "planning": "implementation_plan",
+    "build": "build_candidate",
+    "test": "final_test_report",
+    "uat": "final_test_report",
+}
+_VERSION = re.compile(
+    r"\b(?:versions?|revisions?|v)\s*\.?\s*([1-9][0-9]{0,8})\b|\b(latest|previous|prior)\b"
+)
+_COMPARES = re.compile(
+    r"\b(?:diff|differen\w*|compar\w*|cmpar\w*|versus|vs|changed|"
+    r"changes (?:in|from|between|since)|new in)\b"
+)
+_MUTATES = re.compile(
+    r"^\s*(?:please\s+)?(?:update|apply|replace|add|remove|create|fix|change|revise|delete)\b"
+)
+_METADATA = {"created_at", "updated_at", "generated_at", "prompt_version", "inputs"}
+_IDENTITIES = (
+    "id",
+    "step_id",
+    "task_id",
+    "screen_id",
+    "test_id",
+    "entity_id",
+    "field_id",
+    "path",
+    "name",
+    "title",
+)
+
+
+def comparison_request(
+    message: str, stage: str
+) -> tuple[list[str], list[int | str]] | None:
+    """Recognize revision questions separately from commands that update artifacts."""
+    text = message.casefold()
+    refs: list[int | str] = [
+        int(match[1]) if match[1] else ("previous" if match[2] == "prior" else match[2])
+        for match in _VERSION.finditer(text)
+    ]
+    if not _COMPARES.search(text) or _MUTATES.match(text):
+        return None
+    named = [
+        (len(alias), kind, match.span())
+        for kind, names in ARTIFACTS.items()
+        for alias in (*names, kind.replace("_", " "))
+        if (match := re.search(r"\b" + re.escape(alias.casefold()) + r"\b", text))
+    ]
+    matches = []
+    for _, kind, (start, end) in sorted(named, reverse=True):
+        if not any(start < stop and first < end for _, first, stop in matches):
+            matches.append((kind, start, end))
+    kinds = list(dict.fromkeys(kind for kind, _, _ in matches))
+    if not refs and not kinds:
+        return None
+    if not refs and not re.search(
+        r"\b(?:versions?|revisions?|diff|comp(?:are|arison))\b", text
+    ):
+        return None
+    if not kinds and stage in _STAGE_KIND:
+        kinds = [_STAGE_KIND[stage]]
+    return kinds, refs
+
+
+async def compare_saved(
+    session: AsyncSession,
+    storage: ArtifactStorage,
+    system_id: UUID,
+    version_id: UUID,
+    kinds: list[str],
+    refs: list[int | str],
+) -> str:
+    """Compare two visible, checksum-verified snapshots scoped to the project."""
+    if len(kinds) != 1 or len(refs) > 2:
+        return (
+            "Name one saved output and up to two versions to compare. "
+            "For example, “Compare Data flow v1 and v3.”"
+        )
+    kind = kinds[0]
+    label = ARTIFACTS[kind][0]
+    latest_object = (
+        select(ArtifactObject.id)
+        .where(ArtifactObject.artifact_id == Artifact.id)
+        .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
+        .limit(1)
+        .correlate(Artifact)
+        .scalar_subquery()
+    )
+    rows = (
+        await session.execute(
+            select(Artifact, ArtifactObject)
+            .outerjoin(ArtifactObject, ArtifactObject.id == latest_object)
+            .where(
+                Artifact.system_id == system_id,
+                Artifact.introduced_in_version_id == version_id,
+                Artifact.kind == kind,
+            )
+            .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
+        )
+    ).all()
+    versions = {}
+    for artifact, stored in rows:
+        versions.setdefault(artifact.artifact_revision, (artifact, stored))
+    if len(versions) < 2:
+        return (
+            f"{label} needs two saved versions to compare. "
+            f"This project has {len(versions)}."
+        )
+    latest, previous = list(versions)[:2]
+    if not refs:
+        refs = [previous, latest]
+    elif len(refs) == 1:
+        target = {"latest": latest, "previous": previous}.get(refs[0], refs[0])
+        prior = next((revision for revision in versions if revision < target), None)
+        refs = [prior, target]
+    resolved = [{"latest": latest, "previous": previous}.get(ref, ref) for ref in refs]
+    if any(revision not in versions for revision in resolved):
+        available = ", ".join(f"v{revision}" for revision in list(versions)[:12])
+        return (
+            f"I can’t compare those {label} revisions. "
+            f"Saved versions in this project: {available}."
+        )
+    if resolved[0] == resolved[1]:
+        return (
+            f"Both references point to {label} v{resolved[0]}. "
+            "Choose two different versions."
+        )
+    first, last = sorted(resolved)
+    selected = [versions[first], versions[last]]
+    citations = " ".join(
+        markdown_reference(f"{label} · Version {revision} | {artifact.id}")
+        for revision, (artifact, _) in zip((first, last), selected, strict=True)
+    )
+
+    def response(body: str) -> str:
+        return f"## {label} · v{first} → v{last}\n\n{body}\n\nSources: {citations}"
+
+    if any(
+        stored is None
+        or artifact.scan_status != ArtifactScanStatus.CLEAN
+        or stored.storage_status != ArtifactStorageStatus.AVAILABLE
+        for artifact, stored in selected
+    ):
+        return response("One version is no longer available to compare.")
+    await session.commit()
+    try:
+        before, after = [
+            (await ArtifactEvidenceService.read_verified(storage, stored)).decode(
+                "utf-8"
+            )
+            for _, stored in selected
+        ]
+    except ConflictError, UnicodeError, FileNotFoundError:
+        return response("One version could not be read and verified.")
+    return response(describe_changes(before, after))
+
+
+def _short(value: object, limit: int = 115) -> str:
+    text = " ".join(str(value).split())
+    # A value stays on one line and cannot manufacture a citation or reply block.
+    text = text.replace("[", "(").replace("]", ")").replace("`", "'")
+    return text[: limit - 1] + "…" if len(text) > limit else text
+
+
+def _records(value: list) -> dict | None:
+    for key in _IDENTITIES:
+        if all(
+            isinstance(row, dict) and isinstance(row.get(key), str) for row in value
+        ):
+            keyed = {row[key]: row for row in value}
+            if len(keyed) == len(value):
+                return keyed
+    return None
+
+
+def _describe(before: object, after: object, path: str = "") -> Iterator[str]:
+    if before == after:
+        return
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in dict.fromkeys((*after, *before)):
+            if not path and key in _METADATA:
+                continue
+            name = (
+                f"{path} · {key.replace('_', ' ')}" if path else key.replace("_", " ")
+            )
+            if key not in before or key not in after:
+                action = "Added" if key in after else "Removed"
+                yield f"{action} {_short(name)}."
+            else:
+                yield from _describe(before[key], after[key], name)
+    elif isinstance(before, list) and isinstance(after, list):
+        left, right = _records(before), _records(after)
+        if left is not None and right is not None:
+            for key in dict.fromkeys((*right, *left)):
+                if key in left and key in right:
+                    continue
+                item = right.get(key) or left[key]
+                name = item.get("name") or item.get("title") or item.get("path") or key
+                yield f"{'Added' if key in right else 'Removed'} {_short(name)}."
+            for key, item in right.items():
+                if key in left:
+                    name = (
+                        item.get("name") or item.get("title") or item.get("path") or key
+                    )
+                    yield from _describe(left[key], item, f"{path} · {name}")
+            if left == right:
+                yield f"Reordered {_short(path)}."
+        elif all(isinstance(item, str) for item in [*before, *after]):
+            if set(before) == set(after):
+                yield f"Changed the order or repetitions in {_short(path)}."
+            else:
+                for item in after:
+                    if item not in before:
+                        yield f"{_short(path)} now includes {_short(item, 180)}"
+                for item in before:
+                    if item not in after:
+                        yield f"{_short(path)} no longer includes {_short(item, 180)}"
+        else:
+            yield f"Updated {_short(path)} ({len(before)} → {len(after)} entries)."
+    elif (
+        isinstance(before, str)
+        and isinstance(after, str)
+        and (max(len(before), len(after)) > 320 or "\n" in before or "\n" in after)
+    ):
+        label = _short(path or "Content")
+        if max(len(before), len(after)) > 30000:
+            yield f"Updated {label}."
+            return
+        words = before.split(), after.split()
+        for action, i, j, k, end in SequenceMatcher(
+            None, *words, autojunk=True
+        ).get_opcodes():
+            if action != "equal":
+                old, new = (
+                    _short(" ".join(words[0][i:j]), 140),
+                    _short(" ".join(words[1][k:end]), 140),
+                )
+                if old and new:
+                    yield f"{label}: {old} → {new}"
+                elif old or new:
+                    yield f"{label}: {'added ' + new if new else 'removed ' + old}"
+        if words[0] == words[1]:
+            yield f"Updated {label} formatting."
+    else:
+        yield f"{_short(path or 'Value')}: {_short(before)} → {_short(after)}."
+
+
+def describe_changes(before: str, after: str) -> str:
+    """Use stable record identifiers and headings rather than dumping raw JSON."""
+    if before == after:
+        return "The saved contents are identical."
+    try:
+        left, right = json.loads(before), json.loads(after)
+    except json.JSONDecodeError:
+        split = re.compile(r"(?m)^(#{1,6} [^\n]+)\n")
+        left_parts, right_parts = split.split(before), split.split(after)
+        if len(left_parts) == len(right_parts) == 1:
+            return "The document text changed. Open both saved versions to inspect it."
+        left = dict(zip(left_parts[1::2], left_parts[2::2], strict=True))
+        right = dict(zip(right_parts[1::2], right_parts[2::2], strict=True))
+        if left_parts[0] != right_parts[0]:
+            left["Introduction"], right["Introduction"] = left_parts[0], right_parts[0]
+    items = []
+    for detail in _describe(left, right):
+        if len(items) == 12:
+            items.append("More changes are available in the linked versions.")
+            break
+        items.append(detail)
+    return "\n".join(f"- {item}" for item in items) or "No content changes were found."

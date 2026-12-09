@@ -1,35 +1,16 @@
 import { useId } from "react";
 import Dropdown from "../../util/Dropdown";
 
-import { reviewGroups, reviewStages } from "./reviewPolicyStages";
+import { reviewGroups } from "./reviewPolicyStages";
 
 const labelOf = (person) => person.name || person.email;
 
 export default function ReviewPolicy({
-  getStage, people, disabled = false, pendingGate, saving = false,
-  error, onToggle, onReviewer, onUseReviewer, missingReviewers, showHeader = true, showReviewers = true,
+  getStage, disabled = false, pendingGate, saving = false,
+  error, onToggle, onReviewer, missingReviewers, showReviewers = true,
 }) {
   const id = useId();
-  const required = reviewStages.filter(([gate]) => getStage(gate).required);
-  const shortcutPeople = onUseReviewer && !disabled && required.length
-    ? people.filter((person) => required.some(([gate]) => getStage(gate).eligible.some(({ id }) => id === person.id)))
-    : [];
   return <div className="@container/review-policy min-w-0">
-    {showHeader && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-      <div aria-live="polite" className="text-sm text-ink-2">
-        <span className="font-semibold tabular-nums text-ink">{required.length} of {reviewStages.length}</span> stages need approval
-      </div>
-      {shortcutPeople.length > 0 && <div className="w-56 min-w-0 max-w-full">
-        <Dropdown field full label="Use one reviewer" ariaLabel="Use one reviewer"
-          ariaDescribedBy={`${id}-shortcut`} disabled={saving || Boolean(pendingGate)}
-          items={shortcutPeople.map((person) => ({ id: person.id, label: labelOf(person),
-            onSelect: () => onUseReviewer(person.id) }))} />
-        <span id={`${id}-shortcut`} className="sr-only">
-          Assigns this reviewer to stages that need approval and that they can review.
-        </span>
-      </div>}
-      {error?.gate === "all" && <p className="w-full text-sm text-danger-700" role="alert">{error.message}</p>}
-    </div>}
     {missingReviewers > 0 && <p className="px-4 pt-3 text-sm text-danger-700" role="status">Choose a reviewer for each stage that needs approval.</p>}
     <div className="divide-y divide-line px-4">
       {reviewGroups.map(([title, stages], index) => <section key={title} className="py-2.5"

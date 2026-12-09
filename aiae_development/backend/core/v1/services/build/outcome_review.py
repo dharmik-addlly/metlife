@@ -13,6 +13,7 @@ from model.api.v1.code_change import CodeReviewAssessment, CodeReviewFinding
 
 class Outcome(TypedDict):
     """Represent one observable build-review criterion and its finding."""
+
     criterion: str
     paths: list[str]
 
@@ -71,18 +72,48 @@ def validate_outcome_review(
             f"unknown: {unknown}; no duplicate IDs."
         )
     sources = {file.path: file.content for file in project.files}
+    invalid: list[str] = []
     for key, item in checks.items():
         paths = outcomes[key]["paths"]
-        if item.status == "supported" and (
-            item.path not in paths
-            or not item.quote
-            or not item.quote.strip()
-            or item.quote not in sources.get(item.path, "")
-        ):
-            raise ValueError(
-                f"{key}: cite verbatim current source from one of {paths}."
-            )
+        source = sources.get(item.path, "")
+        if item.status == "supported":
+            if item.path not in paths or not source:
+                invalid.append(
+                    f"{key}: cite verbatim current source or its numbered line range "
+                    "using a nonempty file from this outcome's allowed paths."
+                )
+                continue
+            if item.line_start is not None or item.line_end is not None:
+                lines = source.splitlines(keepends=True)
+                first, last = item.line_start, item.line_end or item.line_start
+                if (
+                    first is None
+                    or last is None
+                    or not 1 <= first <= last <= len(lines)
+                    or last - first >= 12
+                ):
+                    invalid.append(
+                        f"{key}: {item.path} has {len(lines)} lines. "
+                        "Use a valid inclusive range of 1–12 lines."
+                    )
+                    continue
+                quote = "".join(lines[first - 1 : last]).strip()
+                if not quote or len(quote) > 1200:
+                    invalid.append(
+                        f"{key}: cite 1–1200 characters of code from {item.path}."
+                    )
+                    continue
+                item.quote = quote
+            elif not item.quote or not item.quote.strip() or item.quote not in source:
+                invalid.append(
+                    f"{key}: quote not found in {item.path}. Use its printed line "
+                    "numbers or copy an exact contiguous excerpt without ellipses."
+                )
+    if invalid:
+        raise ValueError("Correct every invalid citation:\n" + "\n".join(invalid))
+    for key, item in checks.items():
         if item.status != "supported" and len(assessment.findings) < 12:
+            paths = outcomes[key]["paths"]
             path = (
                 item.path
                 if item.path in sources

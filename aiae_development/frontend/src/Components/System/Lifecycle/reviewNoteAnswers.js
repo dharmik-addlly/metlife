@@ -1,6 +1,7 @@
 const separator = "\n\nResponse:\n";
 const normalize = (text) => text.replace(/\r\n/g, "\n").trim();
 const header = /(?:^|\n\n| · )(Question|Assumption|Unmapped field|Clarification|Scope note|Decision) \d+ · (Requirements|Field mapping|Data flow|ER diagram|Implementation plan) (?:version|working draft based on version) \d+\n/g;
+const unresolved = /^(?:not sure|unknown|tbd|unresolved|still open|needs confirmation)[.!]?$/i;
 
 /** Saved answers follow identical review items across this project's stages. */
 export function applyReviewAnswers(groups, records) {
@@ -20,6 +21,10 @@ export function applyReviewAnswers(groups, records) {
   return groups?.map((group) => ({ ...group, notes: group.notes.map((note) => {
     const type = note.label.replace(/ \d+$/, "");
     const response = responses.find((record) => record.type === type && record.text === normalize(note.text));
-    return { ...note, answer: response ? { text: response.answer, savedAt: response.created_at, id: response.id } : undefined };
+    const answer = response && !unresolved.test(response.answer) ? {
+      text: response.answer, savedAt: response.created_at, id: response.id,
+      conversationId: response.conversation_id, stage: response.stage_key,
+    } : undefined;
+    return { ...note, answer };
   }) }));
 }

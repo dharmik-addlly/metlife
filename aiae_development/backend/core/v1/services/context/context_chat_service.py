@@ -31,6 +31,10 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from core.v1.services.context.artifact_comparison import (
+    compare_saved,
+    comparison_request,
+)
 from core.v1.services.context.chat_changes import (
     confirms_change,
     may_request_change,
@@ -186,10 +190,20 @@ class ContextChatService:
             raise ConflictError(
                 "Context chat inputs changed before generation. Please try again."
             )
-        can_intend_change = may_request_change(human_turn.body)
+        compare = (
+            comparison_request(human_turn.body, conversation.stage_key)
+            if conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
+            else None
+        )
+        can_intend_change = compare is None and may_request_change(human_turn.body)
         confirmation = (
             conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
             and confirms_change(human_turn.body)
+        )
+        local_model = (
+            "local-artifact-comparison"
+            if compare is not None
+            else ("local-confirmation" if confirmation else None)
         )
         started = perf_counter()
         source_builder = SourceContextBuilder()
@@ -218,16 +232,25 @@ class ContextChatService:
                 request.artifact_ids
             ),
             thread_id=str(conversation_id),
-            model_name="local-confirmation"
-            if confirmation
-            else gemini_config.GEMINI_MODEL,
-            prompt_version="local-confirmation-v1"
-            if confirmation
+            model_name=local_model or gemini_config.GEMINI_MODEL,
+            prompt_version=f"{local_model}-v1"
+            if local_model
             else gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
             correlation_id=correlation_id,
         )
         try:
-            if confirmation:
+            if compare is not None:
+                response_body = await compare_saved(
+                    session,
+                    storage,
+                    system_id,
+                    conversation.system_version_id,
+                    *compare,
+                )
+                output = GroundedChatOutput(
+                    answer=response_body, evidence_basis="conversation"
+                )
+            elif confirmation:
                 output = GroundedChatOutput(
                     answer="Which change should I make?", evidence_basis="conversation"
                 )
@@ -449,11 +472,11 @@ class ContextChatService:
                 else None,
             )
             session.add(message)
-            if confirmation:
+            if local_model:
                 result = AIResult(
                     output=output,
                     provider="aiae",
-                    model="local-confirmation",
+                    model=local_model,
                     input_token_count=0,
                     output_token_count=0,
                     latency_ms=int((perf_counter() - started) * 1000),

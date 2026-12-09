@@ -72,6 +72,8 @@ export default function ConversationPanel({
   stageTotal,
   files,
   initialConversationId,
+  answerTarget,
+  onViewAnswer,
   startNew = false,
   ask = "",
   request,
@@ -256,9 +258,18 @@ export default function ConversationPanel({
     }
   }, [lastMessage, queuedText, reply, busy]);
 
+  useLayoutEffect(() => {
+    if (!answerTarget) return;
+    const target = document.getElementById(`conversation-message-${answerTarget.id}`);
+    if (!target || !threadRef.current?.contains(target)) return;
+    followTail.current = false;
+    target.scrollIntoView({ block: "center" });
+    target.focus({ preventScroll: true });
+  }, [answerTarget, messages]);
+
   useEffect(() => {
-    if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
-  }, []);
+    if (!answerTarget && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
+  }, [answerTarget]);
 
   useEffect(() => {
     const node = inputRef.current;
@@ -401,7 +412,7 @@ export default function ConversationPanel({
       <PaneSwitcher />
       <ContextSyncStatus system={system} state={workflowState} trackedMessages={messages} />
       {notesArtifact && <ConversationReviewNotes systemId={systemId} artifact={notesArtifact}
-        selected={selectedNotes} onToggle={toggleNote} openTarget={reviewNotesTarget} watching={busy} refreshKey={lastMessage?.id ?? messageId}
+        selected={selectedNotes} onToggle={toggleNote} onViewAnswer={onViewAnswer} openTarget={reviewNotesTarget} watching={busy} refreshKey={messageId ?? lastMessage?.id}
         disabled={busy || readOnly || requestNotesLocked || Boolean(request?.readOnly)} />}
       {noteError && <p role="alert" className="shrink-0 px-4 py-2 text-[12px] text-danger-700">{noteError}</p>}
 
@@ -435,6 +446,7 @@ export default function ConversationPanel({
           {threadError && <p className="hint mt-4" role="alert">Could not load this conversation. <button className="link" type="button" onClick={refetch}>Retry</button></p>}
           {messages?.map((message) => (
             <Message key={message.id} own={message.sender_type === "user"}
+              targetId={answerTarget?.id === message.id ? `conversation-message-${message.id}` : undefined}
               latestReply={message === lastMessage && message.sender_type === "agent"}>
               {message.sender_type === "user" ? (
                 <div>
@@ -445,7 +457,8 @@ export default function ConversationPanel({
               ) : activeProposal && message === lastMessage
                 ? <ChangeProposal key={message.id} systemId={systemId} kind={proposalKind}
                   proposal={proposal} artifact={proposalArtifact} body={message.body} files={files} onOpenFile={onOpenFile} />
-                : <GroundedReply body={message.body} files={files} onOpenFile={onOpenFile} />}
+                : <SavedReply message={message} system={system} versionId={thread?.system_version_id}
+                  files={files} onOpenFile={onOpenFile} />}
               {message.change_run_id && <ChatChangeStatus system={system} runId={message.change_run_id} state={workflowState} requirement={message.requirement_change} />}
               {(message.artifact_ids ?? []).map((id) => {
                 const file = files.find((item) => item.id === id);
@@ -548,6 +561,36 @@ export default function ConversationPanel({
       </div>}
     </aside>
   );
+}
+
+function SavedReply({ message, system, versionId, files, onOpenFile }) {
+  const output = message.output;
+  const target = output && Object.entries(lifecycleViews).find(([, view]) =>
+    (view.stage === "data_design" || view.kind === "context_package") && view.kind === output.kind);
+  if (target) {
+    const [path, { title }] = target;
+    const file = {
+      name: `${title} · Version ${output.revision}`,
+      href: `/systems/${system.id}/${path}?${new URLSearchParams({ version: output.revision })}`,
+    };
+    if (versionId === system.workingVersionId) {
+      return <button type="button" onClick={() => onOpenFile(file)}
+        className="group flex w-full min-w-0 items-center gap-2.5 rounded-ctl border border-line bg-n-25 px-3 py-2.5 text-left hover:border-blue-200 hover:bg-blue-25 motion-safe:transition-colors"
+        aria-label={`Open ${title}, version ${output.revision}`}>
+        <DocumentTextIcon className="size-4 shrink-0 text-primary-ink" aria-hidden="true" {...ICON} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm leading-5 font-semibold text-ink">{title}</span>
+          <span className="type-caption block">Version {output.revision}</span>
+        </span>
+        <ArrowRightIcon className="size-4 shrink-0 text-primary-ink" aria-hidden="true" {...ICON} />
+      </button>;
+    }
+    return <details className="rounded-ctl border border-line px-3 py-2.5">
+      <summary className="cursor-pointer text-sm font-semibold text-ink">{file.name}</summary>
+      <div className="mt-2"><GroundedReply body={message.body} files={files} onOpenFile={onOpenFile} /></div>
+    </details>;
+  }
+  return <GroundedReply body={message.body} files={files} onOpenFile={onOpenFile} />;
 }
 
 function ChangeProposal({ systemId, kind, proposal, artifact, body, files, onOpenFile }) {
@@ -887,9 +930,9 @@ function ConversationLinkCard({ title, label, revision, href, onView, children }
   );
 }
 
-function Message({ own, latestReply, children }) {
+function Message({ own, latestReply, targetId, children }) {
   return (
-    <div data-latest-reply={latestReply || undefined} className={`mb-5 flex w-full min-w-0 items-start gap-2.5 last:mb-0 ${own ? "justify-end" : ""}`}>
+    <div id={targetId} tabIndex={targetId ? -1 : undefined} data-latest-reply={latestReply || undefined} className={`mb-5 flex w-full min-w-0 items-start gap-2.5 last:mb-0 ${own ? "justify-end" : ""}`}>
       {!own && <ChatLogo className="mt-0.5 h-7 w-7" />}
       <div className={`min-w-0 text-[14px] leading-6 text-ink [overflow-wrap:anywhere] ${own ? "max-w-[86%] rounded-2xl rounded-tr-md border border-blue-100 bg-blue-50 px-3.5 py-2.5" : "flex-1 pt-0.5"}`}>
         {!own && <p className="mb-1 text-[12px] leading-5 font-semibold text-ink">AIAE</p>}

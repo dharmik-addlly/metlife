@@ -2,12 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { lifecycleSections } from "../src/util/Common.js";
 import { buildPageHref } from "../src/Components/System/Build/buildPresentation.js";
-import { lifecycleNavigation, lifecycleViews, nextConversationStep } from "../src/Components/System/Lifecycle/stages.js";
+import { lifecycleNavigation, lifecycleViews, nextConversationStep, savedRevisionLink } from "../src/Components/System/Lifecycle/stages.js";
 
 const project = (overrides = {}) => lifecycleNavigation({
   state: { current_stage: "intake", artifacts: {}, runs: [] },
   openModuleIds: { context: 0 }, doneViews: {},
   route: "context/inputs", search: "", ...overrides,
+});
+
+test("saved revision citations open the exact output and revision", () => {
+  assert.equal(savedRevisionLink("project", "Data flow · Version 1"), "/systems/project/data/flow?version=1");
+  assert.equal(savedRevisionLink("project", "Interactive prototype · Version 3"), "/systems/project/interactive-prototype/prototype?version=3");
+  assert.equal(savedRevisionLink("project", "Application testing · Version 2"), "/systems/project/test/final?version=2");
+  assert.equal(savedRevisionLink("project", "Unknown · Version 3"), null);
+  assert.equal(savedRevisionLink("project", "Data flow · Version 1?redirect=elsewhere"), null);
 });
 
 test("the five displayed sections present every requested step in order", () => {

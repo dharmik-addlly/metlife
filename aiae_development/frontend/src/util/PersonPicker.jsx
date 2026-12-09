@@ -8,6 +8,7 @@ export default function PersonPicker({
   placeholder = "Choose a person",
   labelledBy,
   width = 320,
+  disabled = false,
   people = directoryUsers,
 }) {
   const options = useMemo(
@@ -33,6 +34,7 @@ export default function PersonPicker({
       )}
       field
       full
+      disabled={disabled}
       width={width}
       items={options}
     />

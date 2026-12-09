@@ -8,15 +8,19 @@ message is committed.
 from collections import defaultdict
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import String, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
-from model.api.v1.conversation import MessageCreateRequest, MessageResponse
-from model.database.v1 import Artifact, AuditEvent, Message
+from model.api.v1.conversation import (
+    MessageCreateRequest,
+    MessageOutput,
+    MessageResponse,
+)
+from model.database.v1 import Artifact, AuditEvent, Execution, Message
 from utils.v1.constant import (
     EVENT_CONVERSATION_MESSAGE_CREATED,
     PROJECT_CONVERSATION_VIEW_KEY,
@@ -168,12 +172,13 @@ class MessageService:
         offset: int,
     ) -> Page[MessageResponse]:
         """Return the visible visible collection."""
-        await ConversationScopeService.load_visible(
+        scope = await ConversationScopeService.load_visible(
             session,
             principal,
             system_id,
             conversation_id=conversation_id,
         )
+        assert scope.conversation is not None
         total = int(
             await session.scalar(
                 select(func.count(Message.id)).where(
@@ -203,9 +208,40 @@ class MessageService:
         artifact_ids: defaultdict[UUID, list[UUID]] = defaultdict(list)
         for message_id, artifact_id in artifact_rows:
             artifact_ids[message_id].append(artifact_id)
+        outputs = {}
+        output_messages = [
+            item.id
+            for item in messages
+            if item.generated_by_execution_id
+            and item.message_kind == MessageKind.AGENT_RESPONSE
+        ]
+        if output_messages:
+            output_rows = await session.execute(
+                select(
+                    Message.id, Artifact.id, Artifact.kind, Artifact.artifact_revision
+                )
+                .join(Execution, Execution.id == Message.generated_by_execution_id)
+                .join(Artifact, Artifact.id == Execution.output_artifact_id)
+                .where(
+                    Message.id.in_(output_messages),
+                    Execution.checkpoint_id == cast(Message.id, String),
+                    Execution.system_id == system_id,
+                    Artifact.system_id == system_id,
+                    Artifact.introduced_in_version_id
+                    == scope.conversation.system_version_id,
+                )
+            )
+            outputs = {
+                message_id: MessageOutput(
+                    artifact_id=artifact_id, kind=kind, revision=revision
+                )
+                for message_id, artifact_id, kind, revision in output_rows
+            }
         return Page(
             items=[
-                MessageService._response(message, artifact_ids[message.id])
+                MessageService._response(
+                    message, artifact_ids[message.id], outputs.get(message.id)
+                )
                 for message in messages
             ],
             total=total,
@@ -242,8 +278,10 @@ class MessageService:
             )
 
     @staticmethod
-    def _response(message: Message, artifact_ids: list[UUID]) -> MessageResponse:
+    def _response(
+        message: Message, artifact_ids: list[UUID], output: MessageOutput | None = None
+    ) -> MessageResponse:
         """Build the API response for message."""
         return MessageResponse.model_validate(message).model_copy(
-            update={"artifact_ids": artifact_ids},
+            update={"artifact_ids": artifact_ids, "output": output},
         )

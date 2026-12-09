@@ -8,7 +8,10 @@ import unittest
 from openpyxl import load_workbook
 
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.agents.runtime.schemas import TestCaseRetirement
+from core.v1.services.agents.runtime.schemas import (
+    TestCaseRetirement,
+    TestCaseRevisionOutput,
+)
 from core.v1.services.build.handover import dataset_workbook
 from core.v1.services.build.prompt_context import _selected_case_text
 from core.v1.services.build.verification_integrity import case_requirement_links
@@ -29,11 +32,14 @@ from core.v1.services.prototype.revision_scope import (
 )
 from core.v1.services.requirements.baseline_contract import (
     historical_ids,
+    merge_case_revision,
     require_business_views,
     require_case_revision,
     require_revision_identity,
+    saved_cases,
 )
 from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.rendering import RequirementsRenderer
 from tests.agent_stream_results import test_cases_result as planned_cases
 from tests.delivery_stage_results import dataset, er_model
 from tests.prototype_fixture import application_output, prototype_plan
@@ -195,6 +201,43 @@ class PromptContractTests(unittest.TestCase):
             case_requirement_links(baseline),
             {"TC-001": {"REQ-001"}, "TC-002": {"REQ-002"}},
         )
+
+    def test_case_revision_preserves_omitted_cases_and_retires_explicit_ids(self):
+        output = planned_cases().output
+        requirements = {key for case in output.cases for key in case.requirement_ids}
+        scenarios = {key for case in output.cases for key in case.scenario_ids}
+        before = RequirementsRenderer.test_cases(
+            output, requirements, scenarios
+        ).markdown
+        saved = saved_cases(before)
+        original = output.cases[0]
+        edit = original.model_copy(
+            update={"case_id": "TC-099", "expected_result": "Visible change."}
+        )
+        revision = TestCaseRevisionOutput(
+            cases=[edit],
+            retirements=[
+                TestCaseRetirement(
+                    prior_case_id=original.case_id,
+                    replacement_case_id=edit.case_id,
+                    reason="New proof.",
+                )
+            ],
+        )
+        merged = merge_case_revision(saved, revision)
+        after = RequirementsRenderer.test_cases(
+            merged, requirements, scenarios
+        ).markdown
+        require_case_revision(before, after, set(saved), merged)
+        require_revision_identity(before, after, set(saved))
+        for key, section in case_sections(before).items():
+            if key != original.case_id:
+                self.assertEqual(case_sections(after)[key].strip(), section.strip())
+        self.assertNotIn(original.case_id, case_sections(after))
+        with self.assertRaisesRegex(ProviderUnavailableError, "AI response"):
+            merge_case_revision(
+                saved, revision.model_copy(update={"cases": [edit, edit]})
+            )
 
     def test_screen_feedback_protects_unrelated_plan_and_markup(self):
         plan = prototype_plan()

@@ -57,7 +57,13 @@ async def list_review_answers(
         return or_(*(column.contains(prefix) for prefix in prefixes))
 
     messages = await session.execute(
-        select(Message.id, Message.body, Message.created_at)
+        select(
+            Message.id,
+            Message.body,
+            Message.created_at,
+            Message.conversation_id,
+            Conversation.stage_key,
+        )
         .join(Conversation, Conversation.id == Message.conversation_id)
         .where(
             Conversation.system_id == system_id,
@@ -91,7 +97,17 @@ async def list_review_answers(
         )
     )
     rows = [
-        {"id": str(row_id), "body": body, "created_at": created_at.isoformat()}
-        for row_id, body, created_at in [*messages, *feedback, *decisions]
+        {
+            "id": str(row_id),
+            "body": body,
+            "created_at": created_at.isoformat(),
+            "conversation_id": str(conversation_id),
+            "stage_key": stage_key,
+        }
+        for row_id, body, created_at, conversation_id, stage_key in messages
     ]
+    rows.extend(
+        {"id": str(row_id), "body": body, "created_at": created_at.isoformat()}
+        for row_id, body, created_at in [*feedback, *decisions]
+    )
     return sorted(rows, key=lambda row: (row["created_at"], row["id"]), reverse=True)

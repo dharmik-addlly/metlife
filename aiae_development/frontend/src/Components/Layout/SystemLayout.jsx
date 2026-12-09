@@ -11,7 +11,7 @@ import ClarificationQuestions from "../System/Context/ClarificationQuestions";
 import ProjectInputs from "../System/ProjectInputs";
 import { contextReviewState } from "../System/Context/contextReviewState";
 import LifecycleStage from "../System/Lifecycle/LifecycleStage";
-import { backendStages, isActiveRun, isApproved, lifecycleNavigation, lifecycleViews, moduleBackendStages, nextConversationStep } from "../System/Lifecycle/stages";
+import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, lifecycleViews, moduleBackendStages, nextConversationStep } from "../System/Lifecycle/stages";
 import { useGetBuildTaskActivityQuery } from "../../features/context/contextApi";
 import useLifecycle from "../../features/context/useLifecycle";
 import { buildTaskPercent } from "../System/Build/buildPresentation";
@@ -110,7 +110,7 @@ function SystemLayoutContent() {
   const workflow = useLifecycle(systemId, apiSystem?.status);
   const liveState = workflow.currentData;
   const activeWorkflow = liveState?.runs.find(isActiveRun);
-  const latestBuildRun = liveState?.runs.find((run) => ["start_build", "revise_build"].includes(run.action));
+  const latestBuildRun = liveState?.runs.find(isBuildExecution);
   const buildReached = Boolean(liveState && backendStages.indexOf(liveState.current_stage) >= backendStages.indexOf("build"));
   const taskActivity = useGetBuildTaskActivityQuery(systemId, {
     skip: !systemId || !buildReached,
@@ -983,6 +983,9 @@ function SystemLayoutContent() {
           workflowState={liveState}
           reviewNotesTarget={panel.reviewNotesTarget}
           reviewNotesSource={reviewNotesSource?.stage === panelStage && reviewNotesSource?.systemId === system.id ? reviewNotesSource : null}
+          answerTarget={panel.answerTarget}
+          onViewAnswer={(answer) => setPanel({ kind: "chat", stage: answer.stage ?? panelStage,
+            conversationId: answer.conversationId, answerTarget: { id: answer.id } })}
           linkedContext={linkedContext}
           onClearRequest={(key) => setPanel((current) => removeChangeRequest(current, key))}
           initialConversationId={panel.conversationId}

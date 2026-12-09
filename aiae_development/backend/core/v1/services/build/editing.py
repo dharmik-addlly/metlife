@@ -291,6 +291,8 @@ async def repair_project(
     current = replace(
         prototype_context(request, include_visual_reference=True),
         response_schema=ProjectRepair,
+        # Leave the response budget for executable edits, not reasoning tokens.
+        thinking_level="low",
         system_instruction=request.system_instruction
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_REPAIR),

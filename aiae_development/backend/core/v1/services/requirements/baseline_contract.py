@@ -6,7 +6,14 @@ downstream stages use its identifiers, section headings, and traceability links.
 import re
 from collections.abc import Iterable
 
-from core.v1.services.agents.runtime.schemas import TestCaseBaselineOutput
+from pydantic import ValidationError
+
+from core.v1.services.agents.runtime.schemas import (
+    BusinessUATView,
+    TestCaseBaselineOutput,
+    TestCaseOutput,
+    TestCaseRevisionOutput,
+)
 from core.v1.services.requirements.case_baseline import case_sections
 from utils.v1.errors import ProviderUnavailableError
 
@@ -15,6 +22,65 @@ _HEADING = re.compile(
     r"(?:[ \t]+·[ \t]+|:[ \t]*)([^\n]+)$"
 )
 _UAT_LINE = re.compile(r"(?m)^- \*\*Business UAT:\*\* [^\n]*\n?")
+_CASE_FIELD = re.compile(r"(?m)^- \*\*([^*]+):\*\*[ \t]*")
+
+
+def saved_cases(markdown: str) -> dict[str, TestCaseOutput]:
+    """Rehydrate the rendered cases so a revision sends only its changes."""
+    parsed = {}
+    try:
+        for key, section in case_sections(markdown).items():
+            heading, _, body = section.partition("\n")
+            fields = _CASE_FIELD.split(body)[1:]
+            values = dict(zip(fields[::2], map(str.strip, fields[1::2]), strict=True))
+            uat = values.get("Business UAT")
+            audience = values["Audience"]
+            if audience == "business" and not uat:
+                return {}  # Older baselines need the existing full-output repair path.
+            parsed[key] = TestCaseOutput(
+                case_id=key,
+                title=heading.split(" · ", 1)[1],
+                requirement_ids=values["Requirements"].split(", "),
+                scenario_ids=values["Scenarios"].split(", "),
+                category=values["Category"],
+                mandatory=values["Mandatory"] == "Yes",
+                audience=audience,
+                business_workflow=values.get("Business workflow"),
+                business_uat=BusinessUATView.model_validate_json(uat) if uat else None,
+                preconditions=(
+                    re.split(r"\n- ", values["Preconditions"].removeprefix("- "))
+                    if values["Preconditions"] != "- None recorded"
+                    else []
+                ),
+                steps=re.split(r"(?m)^\d+\. ", values["Steps"])[1:],
+                expected_result=values["Expected result"],
+            )
+            parsed[key].steps = [step.removesuffix("\n") for step in parsed[key].steps]
+    except KeyError, IndexError, ValidationError, ValueError:
+        return {}
+    return parsed
+
+
+def merge_case_revision(
+    prior: dict[str, TestCaseOutput], edits: TestCaseRevisionOutput
+) -> TestCaseBaselineOutput:
+    """Apply explicit edits, preserving every untouched case verbatim in substance."""
+    changes = {case.case_id: case for case in edits.cases}
+    retired = {entry.prior_case_id for entry in edits.retirements}
+    if len(changes) != len(edits.cases):
+        _invalid("Return each changed or new case ID only once.")
+    if retired & changes.keys():
+        _invalid("A retired case cannot also be returned in cases.")
+    if not changes and not retired:
+        _invalid("Return the requested case changes or retirements.")
+    merged = {
+        key: changes.pop(key, case) for key, case in prior.items() if key not in retired
+    }
+    if not merged and not changes:
+        _invalid("A revised baseline must keep at least one acceptance test.")
+    return TestCaseBaselineOutput(
+        cases=[*merged.values(), *changes.values()], retirements=edits.retirements
+    )
 
 
 def _invalid(detail: str) -> None:

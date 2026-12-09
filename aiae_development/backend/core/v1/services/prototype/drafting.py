@@ -249,6 +249,9 @@ async def draft_prototype(
                     AgentPromptName.PROTOTYPE_APPLICATION
                 ),
                 response_schema=PrototypeApplication,
+                # Planning and independent review still use configured reasoning.
+                # Reserve the HTML response budget for code rather than thinking.
+                thinking_level="low",
                 messages=evidence.review_messages,
                 sources=(
                     *sources,
@@ -266,7 +269,15 @@ async def draft_prototype(
                 "interactive_prototype/drafting_messages", "application_review"
             ),
             max_attempts=5,
-            initial_candidate=prior_application,
+            # A whole-prototype change can span the shared shell, every screen
+            # and app state. Anchored replacements duplicate that source in the
+            # response and can exhaust the token budget before JSON closes.
+            # Keep patching for scoped edits, and recheck unchanged candidates.
+            initial_candidate=(
+                prior_application
+                if affected is not None or not evidence.review_messages
+                else None
+            ),
         )
         assert isinstance(application, PrototypeApplication)
     bundle = PrototypeBundle(

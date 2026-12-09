@@ -110,6 +110,14 @@ class StageChangeProposal(StrictResponse):
     change: str
 
 
+class MessageOutput(StrictResponse):
+    """Identify the exact saved artifact produced by a conversation message."""
+
+    artifact_id: UUID
+    kind: str
+    revision: int
+
+
 class MessageResponse(StrictResponse):
     """Return message data through the API."""
 
@@ -130,6 +138,7 @@ class MessageResponse(StrictResponse):
     suggested_answers_text: str | None
     is_required: bool | None
     artifact_ids: list[UUID] = Field(default_factory=list)
+    output: MessageOutput | None = None
     requirement_change: RequirementChangeProposal | None = None
     stage_change: StageChangeProposal | None = None
     change_run_id: UUID | None = None

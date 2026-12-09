@@ -347,7 +347,12 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         second = ProfiledBuildProvider(
             [
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
                 )
             ]
         )
@@ -515,7 +520,12 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 _agent_result(verification(), "qa"),
                 _agent_result(profiled_project(), "code"),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
                 ),
             ]
         )

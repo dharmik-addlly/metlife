@@ -171,13 +171,18 @@ class RequirementsRenderer:
                     f"Give {item.case_id} exactly one approved owning requirement."
                 )
                 raise error
-            if not set(item.scenario_ids).issubset(scenario_ids):
-                raise ProviderUnavailableError("provider_invalid_response")
-            if any(
-                not scenario_id.startswith(f"{item.requirement_ids[0]}-SC-")
-                for scenario_id in item.scenario_ids
-            ):
-                raise ProviderUnavailableError("provider_invalid_response")
+            valid_scenarios = {
+                key
+                for key in scenario_ids
+                if key.startswith(f"{item.requirement_ids[0]}-SC-")
+            }
+            if not set(item.scenario_ids).issubset(valid_scenarios):
+                error = ProviderUnavailableError("provider_invalid_response")
+                error.detail = (
+                    f"Use only approved scenarios of {item.requirement_ids[0]} "
+                    f"for {item.case_id}: " + ", ".join(sorted(valid_scenarios)) + "."
+                )
+                raise error
             referenced_requirement_ids.update(item.requirement_ids)
             referenced_scenario_ids.update(item.scenario_ids)
             preconditions = "\n".join(f"- {value}" for value in item.preconditions)
@@ -230,10 +235,17 @@ class RequirementsRenderer:
                     dependency_keys=tuple(item.requirement_ids),
                 )
             )
-        if referenced_requirement_ids != requirement_ids:
-            raise ProviderUnavailableError("provider_invalid_response")
-        if referenced_scenario_ids != scenario_ids:
-            raise ProviderUnavailableError("provider_invalid_response")
+        missing_ids = (requirement_ids - referenced_requirement_ids) | (
+            scenario_ids - referenced_scenario_ids
+        )
+        if missing_ids:
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = (
+                "Restore executable coverage for: "
+                + ", ".join(sorted(missing_ids))
+                + "."
+            )
+            raise error
         return RequirementsRenderer._finish(
             lines,
             drafts,

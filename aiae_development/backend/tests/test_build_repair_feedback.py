@@ -13,7 +13,7 @@ from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildCheck
 from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import build_test_profile, profiled_project
-from tests.test_build import project
+from tests.test_build import project, reviewed_outcome
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -217,7 +217,12 @@ class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
                     "diagnosis",
                 ),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
                 ),
             ]
         )
@@ -301,7 +306,12 @@ class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
                     project_repair(profiled_project(501), profiled_project()), "fixed"
                 ),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "r"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "r",
                 ),
             ]
         )

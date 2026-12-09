@@ -4,7 +4,7 @@ import { useGetReviewNotesQuery, useGetReviewAnswersQuery } from "../../features
 import { applyReviewAnswers } from "./Lifecycle/reviewNoteAnswers";
 import { Spinner } from "../../util/Loader";
 
-export default function ConversationReviewNotes({ systemId, artifact, selected, onToggle, disabled, openTarget, watching, refreshKey }) {
+export default function ConversationReviewNotes({ systemId, artifact, selected, onToggle, onViewAnswer, disabled, openTarget, watching, refreshKey }) {
   const { currentData: savedGroups, isFetching, isError, refetch } = useGetReviewNotesQuery(
     { systemId, artifactId: artifact.artifact_id, kind: artifact.kind ?? "requirement_baseline" },
     { skip: artifact.groups !== undefined || artifact.loading || !artifact.artifact_id },
@@ -17,10 +17,7 @@ export default function ConversationReviewNotes({ systemId, artifact, selected, 
     if (refreshKey && artifact.artifact_id) void refreshAnswers();
   }, [refreshKey, artifact.artifact_id, refreshAnswers]);
   const rawGroups = artifact.loading ? undefined : artifact.groups ?? savedGroups;
-  const { title: sourceTitle, kind: sourceKind, revision: sourceRevision, draft: sourceDraft } = artifact;
-  const groups = useMemo(() => applyReviewAnswers(rawGroups, answers ?? [], {
-    title: sourceTitle, kind: sourceKind, revision: sourceRevision, draft: sourceDraft,
-  }), [rawGroups, answers, sourceTitle, sourceKind, sourceRevision, sourceDraft]);
+  const groups = useMemo(() => answers ? applyReviewAnswers(rawGroups, answers) : rawGroups, [rawGroups, answers]);
   const openGroups = groups?.map((group) => ({ ...group, notes: group.notes.filter((note) => !note.answer) })).filter((group) => group.notes.length);
   const answered = groups?.flatMap((group) => group.notes.filter((note) => note.answer)) ?? [];
   const answeredPanel = useRef(null);
@@ -61,6 +58,7 @@ export default function ConversationReviewNotes({ systemId, artifact, selected, 
           {group.notes.map((note) => {
             const attached = selected.some((item) => item.id === note.id);
             const Icon = attached ? CheckIcon : PaperClipIcon;
+            const canAnswer = /^(?:Question|Decision) /.test(note.label);
             return <li key={note.id} className={`flex items-start gap-1 rounded-ctl ${attached ? "bg-blue-50" : ""}`}>
               <details className="group min-w-0 flex-1" name={detailGroup}>
                 <summary className="flex min-h-9 cursor-pointer list-none items-start gap-1.5 py-2 text-[13px] leading-5 text-ink-2 [&::-webkit-details-marker]:hidden">
@@ -68,11 +66,11 @@ export default function ConversationReviewNotes({ systemId, artifact, selected, 
                   <span className="min-w-0 truncate group-open:overflow-visible group-open:whitespace-pre-wrap group-open:[overflow-wrap:anywhere]">{note.text}</span>
                 </summary>
               </details>
-              <button type="button" aria-pressed={attached} aria-label={`${attached ? "Remove" : "Attach"} ${note.label.toLowerCase()}`}
+              <button type="button" aria-pressed={attached} aria-label={`${attached ? "Remove" : canAnswer ? "Answer" : "Attach"} ${note.label.toLowerCase()}`}
                 title={attached ? "Remove from reply" : "Attach to reply"} disabled={disabled || checkingAnswers}
                 onClick={() => onToggle({ ...note, artifactId: artifact.artifact_id, revision: artifact.revision, draft: Boolean(artifact.draft), artifactTitle: artifact.title ?? "Requirements" })}
-                className="icon-btn shrink-0 text-primary-ink">
-                <Icon className="h-4 w-4" aria-hidden="true" />
+                className={canAnswer ? "link min-h-9 shrink-0 px-2 text-xs" : "icon-btn shrink-0 text-primary-ink"}>
+                {canAnswer ? (attached ? "Attached" : "Answer") : <Icon className="h-4 w-4" aria-hidden="true" />}
               </button>
             </li>;
           })}
@@ -85,8 +83,12 @@ export default function ConversationReviewNotes({ systemId, artifact, selected, 
             <details className="group">
               <summary className="cursor-pointer text-ink"><span className="inline-block max-w-full align-top line-clamp-2 break-words group-open:line-clamp-none">{note.text}</span></summary>
               <p className="mt-2 whitespace-pre-wrap break-words text-ink-2">{note.answer.text}</p>
-              <button type="button" className="link mt-2 text-[12px]" disabled={disabled || checkingAnswers}
-                onClick={() => onToggle({ ...note, artifactId: artifact.artifact_id, revision: artifact.revision, draft: Boolean(artifact.draft), artifactTitle: artifact.title ?? "Requirements" })}>Update answer</button>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                {onViewAnswer && note.answer.conversationId && <button type="button" className="link text-xs"
+                  onClick={() => onViewAnswer(note.answer)}>View in conversation</button>}
+                <button type="button" className="link text-xs" disabled={disabled || checkingAnswers}
+                  onClick={() => onToggle({ ...note, artifactId: artifact.artifact_id, revision: artifact.revision, draft: Boolean(artifact.draft), artifactTitle: artifact.title ?? "Requirements" })}>Update answer</button>
+              </div>
             </details>
           </li>)}
         </ul>

@@ -23,6 +23,9 @@ external operation. Explain why beside the dependent action. A supported simulat
 can update local state and show its local result. The preview cannot confirm a real
 write, delivery, approval, authentication or audit event. Keep company credentials,
 service keys, infrastructure setup and developer tests outside the product interface.
+Do not expose database pickers, storage-engine badges, restart buttons, or developer
+diagnostics even behind a disclosure. Demonstrate QA states with fixtures and host
+inspection, keeping operator actions distinct from engineering controls.
 
 The host provides visual inspection states for review. Those overlays do not change
 business state or demonstrate a working outcome. Real error and validation paths
@@ -53,6 +56,21 @@ and desktop, including long labels and invalid states. Use visible focus, reduce
 motion, labelled fields and announced outcomes. Prefer native dialogs with a
 label, Escape, appropriate initial focus and focus return. Closed custom dialogs
 leave the tab order and accessibility tree. Use inline feedback for simple errors.
+
+When a locale switch is requested, keep one application state and one locale
+dictionary for all visible interface text, including dynamic statuses, validation,
+empty states, control labels and dialog actions. Update the document language.
+Keep the current screen, selected record, draft values and decisions intact.
+Use each language's own name in the switch. Do not place translations in
+parentheses throughout the UI. Preserve original source text and email content.
+
+For an operational workspace, prioritize the current queue, record or action.
+Use consistent hierarchy, restrained accents, quiet separators and purposeful
+status colors. Avoid emoji navigation, decorative metric grids, fabricated version
+badges, and long labels in two languages. Label synthetic outcomes honestly without
+giving setup controls or test copy the same prominence as the work.
+Ensure all panels shrink, controls reflow and any wide tables scroll within their
+own labeled container. Render user-entered text as text, never HTML.
 
 Inspect relevant valid, invalid, cancel and retry paths before returning. Trace
 each primary action to its real handler and observable state change. Static

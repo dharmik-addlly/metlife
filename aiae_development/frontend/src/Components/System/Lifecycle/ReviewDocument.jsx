@@ -3,7 +3,7 @@ import { detailKey, reviewDetailTabs } from "../../../util/reviewWorkspace";
 import { showDockPane } from "../../../util/dockedPanels";
 import { useCallback, useContext, useEffect, useId, useState } from "react";
 import { BookOpenIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import RequirementEditor from "./RequirementEditor";
 import TestCaseEditor from "./TestCaseEditor";
 import BoundedTable from "./BoundedTable";
@@ -14,6 +14,8 @@ import { requirementNotes } from "./requirementNotes";
 import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
 import { TabHeaderContext } from "../../Layout/TabHeaderContext";
 import { titleizeKey } from "../../../features/systems/systemMappers";
+import { conversationBlocks } from "./conversationBlocks";
+import { savedRevisionLink } from "./stages";
 
 const bold = (line) => line.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
   part.startsWith("**") ? <strong key={index}>{part.slice(2, -2)}</strong> : part,
@@ -59,7 +61,7 @@ function statementFromLine(line) {
   const statusMatch = body.match(/^\*\*([^*]+):\*\*\s*/);
   const status = statusMatch?.[1].toLowerCase();
   const badge = followUpStatuses[status];
-  const evidenceLabel = ["source:", "reviewed understanding:", "formal answer:"].includes(body.toLowerCase());
+  const evidenceLabel = ["source:", "reviewed understanding:", "formal answer:", "project note:"].includes(body.toLowerCase());
   return {
     text: evidenceLabel && references.length ? "" : badge || status === "supported" ? body.slice(statusMatch[0].length) : body,
     badge,
@@ -100,50 +102,93 @@ function EvidenceList({ evidence, files = [], onOpenFile, understandingId, under
 }
 
 export function GroundedReply({ body, files, onOpenFile, summary, primarySourceId }) {
+  const { systemId } = useParams();
   const { text, references: allReferences } = readEvidence(body);
   const references = summary ? allReferences.filter(({ id }) => id !== primarySourceId) : allReferences;
   const answer = summary ?? (references.length
     ? text.replace(/^\s*\*{0,2}Sources:\*{0,2}\s*$/gim, "").replace(/ +([.,;])/g, "$1").trim()
     : text);
-  const blocks = [];
-  for (const line of answer.replace(/[ \t]*•[ \t]*/g, "\n- ").split("\n")) {
-    if (!line.trim()) continue;
-    const item = line.trim().match(/^[-*] (.+)/);
-    const previous = blocks.at(-1);
-    if (item && previous?.items) previous.items.push(item[1]);
-    else blocks.push(item ? { items: [item[1]] } : { text: line });
-  }
+  const blocks = conversationBlocks(answer);
+  const versionFiles = references.flatMap(({ id, name }) => {
+    const href = savedRevisionLink(systemId, name);
+    return href ? [{ id, name, href }] : [];
+  });
+  const evidenceFiles = [...versionFiles, ...(files ?? [])];
   return <>
     <div className={`space-y-2 leading-6 [overflow-wrap:anywhere] ${summary ? "text-[15px] text-ink" : "text-sm text-ink-2"}`}>
-      {blocks.map((block, index) => block.items ? (
-        <ul key={index} className="list-disc space-y-2 pl-4">
-          {block.items.map((item, itemIndex) => <li key={itemIndex}>{bold(item)}</li>)}
-        </ul>
-      ) : <p key={index}>{bold(block.text)}</p>)}
+      {blocks.map((block, index) => <ReplyBlock key={index} block={block} />)}
     </div>
     {references.length > 0 && (summary ? <details className="text-xs text-ink-2">
       <summary className="w-fit cursor-pointer">Supporting sources ({references.length})</summary>
-      <EvidenceList evidence={references} files={files} onOpenFile={onOpenFile} />
+      <EvidenceList evidence={references} files={evidenceFiles} onOpenFile={onOpenFile} />
     </details> : <div className="mt-3 border-t border-line pt-2">
       <p className="hint font-medium">Sources</p>
-      <EvidenceList evidence={references} files={files} onOpenFile={onOpenFile} />
+      <EvidenceList evidence={references} files={evidenceFiles} onOpenFile={onOpenFile} />
     </div>)}
   </>;
 }
 
-export function ContextReviewDocument({ value, files, onOpenFile, understandingId, understandingPath }) {
+function ReplyBlock({ block }) {
+  if (block.type === "heading") {
+    const Title = block.level <= 2 ? "h3" : "h4";
+    return <Title className="mt-4 text-sm leading-5 font-semibold text-ink first:mt-0">{bold(block.text)}</Title>;
+  }
+  if (block.items) {
+    const List = block.type === "ordered" ? "ol" : "ul";
+    return <List start={List === "ol" ? block.start : undefined}
+      className={`space-y-1 pl-5 ${List === "ol" ? "list-decimal" : "list-disc"}`}>
+      {block.items.map((item, index) => <li key={index}>{bold(item)}</li>)}
+    </List>;
+  }
+  if (block.type === "code") {
+    const label = block.language === "mermaid" ? "Diagram source" : "Code block";
+    const code = <pre className="max-h-64 overflow-auto overscroll-contain rounded-ctl border border-line bg-n-25 p-3 text-xs leading-5"
+      tabIndex={0} aria-label={label}><code>{block.lines}</code></pre>;
+    return block.language === "mermaid" || block.lines.split("\n").length > 8
+      ? <details><summary className="cursor-pointer py-1 font-medium text-primary-ink">{label}</summary>{code}</details>
+      : code;
+  }
+  if (block.type === "table") {
+    const table = <div className="max-h-64 min-w-0 max-w-full overflow-auto overscroll-contain rounded-ctl border border-line"
+      role="region" aria-label="Table in AIAE reply" tabIndex={0}>
+      <table className="w-full border-collapse text-left text-xs leading-5">
+        <thead className="sticky top-0 bg-n-25 text-ink"><tr>
+          {block.header.map((cell, index) => <th scope="col" key={index} className="border-b border-line px-2.5 py-2 font-semibold whitespace-nowrap">{bold(cell)}</th>)}
+        </tr></thead>
+        <tbody className="divide-y divide-line">
+          {block.rows.map((row, rowIndex) => <tr key={rowIndex}>
+            {row.map((cell, colIndex) => <td key={colIndex} className="min-w-20 px-2.5 py-2 align-top">{bold(cell)}</td>)}
+          </tr>)}
+        </tbody>
+      </table>
+    </div>;
+    return block.rows.length > 8 ? <details>
+      <summary className="cursor-pointer py-1 font-medium text-primary-ink">View table · {block.rows.length} rows</summary>{table}
+    </details> : table;
+  }
+  return <p>{bold(block.text)}</p>;
+}
+
+export function ContextReviewDocument({ value, files = [], onOpenFile, understandingId, understandingPath }) {
   const anchor = useId();
-  const sections = value.split(/^##\s+/m).slice(1).map((section, index) => {
+  const openable = new Set(files.filter((file) => file.href || onOpenFile).map((file) => file.id));
+  if (understandingId && understandingPath) openable.add(understandingId);
+  const blocks = value.split(/^##\s+/m).slice(1);
+  const sections = blocks.map((section, index) => {
     const [heading, ...lines] = section.split("\n");
     return {
       heading: heading.trim(),
       id: `${anchor}-section-${index + 1}`,
-      statements: lines.filter((line) => line.trim()).map(statementFromLine),
+      statements: lines.filter((line) => line.trim()).map(statementFromLine).map((row) => ({
+        ...row,
+        references: row.references.filter(({ id }) => openable.has(id)),
+      })).filter((row) => row.text || row.references.length > 0),
     };
   }).filter(({ statements }) => statements.length > 0);
-  if (!sections.length) {
+  if (!blocks.length) {
     return <section className="card p-6"><ReviewDocument value={value} /></section>;
   }
+  if (!sections.length) return null;
   const evidenceProps = { files, onOpenFile, understandingId, understandingPath };
 
   return (
@@ -155,7 +200,7 @@ export function ContextReviewDocument({ value, files, onOpenFile, understandingI
             {sections.map(({ id, heading }) => (
               <li key={id} className="min-w-0 max-w-full">
                 <a href={`#${id}`} className="block rounded-ctl px-2 py-1.5 text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere] hover:bg-blue-25 hover:text-primary-ink">
-                  {heading === "Source register" ? "Sources and answers" : heading}
+                  {heading === "Source register" ? "Sources" : heading}
                 </a>
               </li>
             ))}
@@ -172,7 +217,7 @@ export function ContextReviewDocument({ value, files, onOpenFile, understandingI
               <section key={id} id={id} aria-labelledby={`${id}-title`}
                 className="card scroll-mt-3 p-4 target:border-blue-300">
                 <h3 id={`${id}-title`} className="type-section-title [overflow-wrap:anywhere]">
-                  {sourceRegister ? "Sources and answers" : heading}
+                  {sourceRegister ? "Sources" : heading}
                 </h3>
                 {rows.length > 0 && (
                   <ul className="mt-3 list-none divide-y divide-line p-0">

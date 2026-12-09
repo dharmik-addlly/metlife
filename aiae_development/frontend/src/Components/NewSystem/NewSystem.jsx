@@ -4,12 +4,11 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckIcon,
-  ChevronDownIcon,
 } from "@heroicons/react/24/outline";
-import PersonPicker from "../../util/PersonPicker";
 import ReviewPolicy from "../System/ReviewPolicy";
 import { reviewStages } from "../System/reviewPolicyStages";
 import ProjectDetails from "./ProjectDetails";
+import { DefaultReviewer, ManualApprovals, ReviewerModeChoices, SetupChoice } from "./ProjectApprovalOptions";
 import Repository from "./Repository";
 import {
   connectProjectRepository,
@@ -51,18 +50,6 @@ function Stepper({ current }) {
   </ol>;
 }
 
-function Choice({ name, value, selected, onChange, label, description, disabled }) {
-  return <label className={`flex min-w-0 cursor-pointer items-start gap-2.5 rounded-ctl border px-3 py-3 has-[:disabled]:cursor-default ${selected
-    ? "border-primary bg-blue-25" : "border-line hover:border-ink-3"}`}>
-    <input type="radio" name={name} value={value} checked={selected} disabled={disabled}
-      onChange={() => onChange(value)} className="mt-0.5 size-4 shrink-0 accent-primary" />
-    <span className="min-w-0">
-      <span className="block text-sm font-medium text-ink">{label}</span>
-      <span className="type-caption mt-0.5 block">{description}</span>
-    </span>
-  </label>;
-}
-
 function slugifySystemKey(value) {
   const slug = String(value ?? "")
     .toLowerCase()
@@ -100,7 +87,6 @@ export default function NewSystem() {
   const [owner, setOwner] = useState("");
   const [reviewMode, setReviewMode] = useState("same");
   const [commonReviewer, setCommonReviewer] = useState("");
-  const [gateListOpen, setGateListOpen] = useState(false);
   const [reviewGates, setReviewGates] = useState({});
   const [repositoryMode, setRepositoryMode] = useState("later");
   const [reviewers, setReviewers] = useState({});
@@ -225,40 +211,20 @@ export default function NewSystem() {
                     membersLoading={membersLoading} />
                 </div>}
 
-                {step === 1 && <div className="mt-5 space-y-4">
-                  <fieldset className="grid gap-2 sm:grid-cols-2">
-                    <legend className="sr-only">Reviewer assignment</legend>
-                    <Choice name="review-mode" value="same" selected={reviewMode === "same"} onChange={setReviewMode}
-                      label="Use one reviewer" description="Defaults to the project owner." />
-                    <Choice name="review-mode" value="individual" selected={reviewMode === "individual"} onChange={setReviewMode}
-                      label="Assign by stage" description="Choose who reviews each stage." />
-                  </fieldset>
-                  {!assignByStage && requiredStages.length > 0 && <div className="max-w-[340px]">
-                    <p className="label mb-1.5">Default reviewer</p>
-                    <PersonPicker personId={sharedReviewer} onChange={setCommonReviewer} people={people}
-                      placeholder="Choose a reviewer" labelledBy="Default reviewer" />
+                {step === 1 && <div className="@container/approval-options mt-5 space-y-4">
+                  <ReviewerModeChoices mode={reviewMode} onChange={setReviewMode} />
+                  {!assignByStage && requiredStages.length > 0 && <DefaultReviewer reviewerId={sharedReviewer}
+                    onChange={setCommonReviewer} people={people}>
                     {missingReviewers > 0 && <p className="mt-2 text-sm text-danger-700" role="status">
                       Choose an active workspace member to continue.
                     </p>}
-                  </div>}
-                  <div className="rounded-ctl border border-line">
-                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
-                      <span className="text-sm font-semibold text-ink">Manual approvals</span>
-                      <p className="type-caption" aria-live="polite">{approvalCount}</p>
-                      {!assignByStage && <button type="button" aria-expanded={gateListOpen} aria-controls="project-approval-gates"
-                        onClick={() => setGateListOpen((open) => !open)}
-                        className="btn btn--ghost -mr-2 min-h-9 gap-1 px-2 text-primary-ink">
-                        Edit approvals <ChevronDownIcon aria-hidden="true" {...ICON} className={`size-3.5 ${gateListOpen ? "rotate-180" : ""}`} />
-                      </button>}
-                    </div>
-                    <div id="project-approval-gates" hidden={!assignByStage && !gateListOpen} className="border-t border-line">
-                      <p className="type-caption px-4 pt-3">Stages still run without manual approval. Required answers and automated checks still apply.</p>
-                      <ReviewPolicy getStage={getStage} people={people} missingReviewers={assignByStage ? missingReviewers : undefined}
-                        showHeader={false} showReviewers={assignByStage}
-                        onToggle={(gate, required) => setReviewGates((saved) => ({ ...saved, [gate]: required }))}
-                        onReviewer={(gate, userId) => setReviewers((saved) => ({ ...saved, [gate]: userId }))} />
-                    </div>
-                  </div>
+                  </DefaultReviewer>}
+                  <ManualApprovals count={requiredStages.length} byStage={assignByStage}>
+                    <ReviewPolicy getStage={getStage} missingReviewers={assignByStage ? missingReviewers : undefined}
+                      showReviewers={assignByStage}
+                      onToggle={(gate, required) => setReviewGates((saved) => ({ ...saved, [gate]: required }))}
+                      onReviewer={(gate, userId) => setReviewers((saved) => ({ ...saved, [gate]: userId }))} />
+                  </ManualApprovals>
                 </div>}
 
                 {step === 2 && <div className="mt-5 space-y-4">
@@ -267,9 +233,9 @@ export default function NewSystem() {
                   </p>}
                   <fieldset className="grid gap-2 sm:grid-cols-2">
                     <legend className="sr-only">Repository connection</legend>
-                    <Choice name="repository-mode" value="later" selected={!connectNow} onChange={setRepositoryMode}
+                    <SetupChoice name="repository-mode" value="later" selected={!connectNow} onChange={setRepositoryMode}
                       label="Connect later" description="Add a repository in Project settings." disabled={creating} />
-                    <Choice name="repository-mode" value="connect" selected={connectNow} onChange={setRepositoryMode}
+                    <SetupChoice name="repository-mode" value="connect" selected={connectNow} onChange={setRepositoryMode}
                       label="Connect GitHub now" description="Use an existing development branch." disabled={creating} />
                   </fieldset>
                   {connectNow && <div className="border-t border-line pt-4">

@@ -92,10 +92,6 @@ class ApplicationRouteTests(FoundationApplicationCase):
                 "/api/v1/systems/{system_id}/artifacts/{artifact_id}/content",
                 "GET",
             ),
-            (
-                "/api/v1/systems/{system_id}/artifacts/{artifact_id}/review-answers",
-                "GET",
-            ),
             ("/api/v1/systems/{system_id}/change-requests", "GET"),
             ("/api/v1/systems/{system_id}/lifecycle", "GET"),
             ("/api/v1/systems/{system_id}/lifecycle/{kind}/versions", "GET"),

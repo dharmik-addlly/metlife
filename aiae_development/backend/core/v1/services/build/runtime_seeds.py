@@ -120,7 +120,7 @@ def attach_runtime_seeds(
     )
 
 
-def prompt_project(project: BuildProject) -> str:
+def prompt_project(project: BuildProject, *, number_lines: bool = False) -> str:
     """Keep full lock bytes in source evidence, using hashes in model context."""
     omitted = [
         file
@@ -136,9 +136,20 @@ def prompt_project(project: BuildProject) -> str:
         }
     ]
     hidden = {file.path for file in omitted}
-    source = project.model_copy(
-        update={"files": [file for file in project.files if file.path not in hidden]}
-    )
+    files = [file for file in project.files if file.path not in hidden]
+    if number_lines:
+        files = [
+            file.model_copy(
+                update={
+                    "content": "\n".join(
+                        f"{index}|{line}"
+                        for index, line in enumerate(file.content.splitlines(), 1)
+                    )
+                }
+            )
+            for file in files
+        ]
+    source = project.model_copy(update={"files": files})
     return (
         source.model_dump_json()
         + "\nUnchanged host-preserved assets/locks (do not edit):\n"

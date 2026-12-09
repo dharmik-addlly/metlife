@@ -97,7 +97,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 first.output.model_dump_json(),
             ),
         )
-        for changed in ("none", "qa", "requirements", "data"):
+        for changed in ("none", "qa", "requirements", "data", "whole-prototype"):
             with self.subTest(inputs_changed=changed):
                 current = replace(evidence, prior=prior)
                 if changed == "requirements":
@@ -122,6 +122,15 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                             ),
                         ),
                     )
+                elif changed == "whole-prototype":
+                    current = replace(
+                        current,
+                        review_messages=(
+                            AIMessage(
+                                "user", "Redesign the workspace in both languages."
+                            ),
+                        ),
+                    )
                 provider = LifecycleProvider(
                     [
                         _agent_result(prototype_plan(), "plan"),
@@ -129,11 +138,12 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                     ]
                 )
                 result = await draft_prototype(provider, current)
-                if changed in {"requirements", "data"}:
+                if changed in {"requirements", "data", "whole-prototype"}:
                     application_request = provider.requests[1]
                     self.assertIs(
                         application_request.response_schema, PrototypeApplication
                     )
+                    self.assertEqual(application_request.thinking_level, "low")
                     self.assertNotIn(
                         "## Inventory:", application_request.system_instruction
                     )
@@ -141,6 +151,17 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                         "prototype_screen_plan",
                         [source.category for source in application_request.sources],
                     )
+                    if changed == "whole-prototype":
+                        self.assertIn(
+                            "previous-screen-plan.json",
+                            [
+                                source.display_name
+                                for source in provider.requests[0].sources
+                            ],
+                        )
+                        self.assertEqual(
+                            application_request.messages, current.review_messages
+                        )
                 else:
                     self.assertEqual(len(provider.requests), 1)
                     self.assertEqual(

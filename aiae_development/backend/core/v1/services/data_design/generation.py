@@ -256,7 +256,6 @@ class DataDesignGenerationService:
             system_id,
             conversation_id,
             evidence,
-            rendered,
             staged,
             storage,
             handle,

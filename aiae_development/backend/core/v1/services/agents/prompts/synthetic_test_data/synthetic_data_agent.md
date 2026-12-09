@@ -20,7 +20,9 @@ and preserve unrelated valid rows.
 ## Show how each test gets its data
 
 Give every approved case one `scenario_coverage` entry with its exact `test_id`.
-Choose the disposition from the case's prerequisites.
+Choose the disposition from the case's prerequisites. Seed the state before the
+first action, not the result being tested. Preserve exact named fixture IDs and
+provide every variant when one case explicitly requires several independent runs.
 
 - `fixture`: cite stored records by entity ID and one-based row, or give a concrete
   `execution_input`, or both. Invalid values belong only in execution inputs.
@@ -28,6 +30,8 @@ Choose the disposition from the case's prerequisites.
 - `no_data`: explain why the case needs neither stored records nor runtime input.
 
 For the last two dispositions, leave rows empty and execution input null.
+Missing sign-off is a runnable precondition when the test verifies denial. Provide
+safe local execution input and do not require external calls.
 Keep definitions for credentials or signatures that the app must issue. Omit
 unavailable rows and their dependents. Reserve `limitations` for dataset-wide
 constraints. Never claim tests ran.

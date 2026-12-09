@@ -37,20 +37,26 @@ within the approved scope. In controls record the relevant mechanism and observa
 proof for each material boundary or failure. Refer to secret configuration by name
 only. Ground hosting, redundancy and enabled integrations in project evidence.
 
-## AI view
+## AI architecture and orchestration view
 
-For each approved runtime model step, show its purpose, allowed input evidence,
-output contract and what validates it. Show retrieval and permitted tools where
-applicable. Identify which decisions the model proposes and which application rules
-or people authorize an external action. For required pauses, show the scope of
-persisted state, who can resume it and what must be checked again before effects.
-Record timeout, invalid output and retry behavior where applicable, including how
-repeated writes are prevented when a step can be replayed.
+Show the application's runtime workflow where the evidence requires orchestration,
+even if the model is optional and routing is deterministic. Name the engine when
+specified. Show named business-significant graph nodes as distinct nodes. Label
+model-assisted tasks, deterministic rules, human decisions and external triggers
+separately. Use connections for real order, branch conditions, pause/resume and retry
+paths. Include the persistent checkpoint and identify the thread that resumes.
+Do not create a missing agent or invent a transition from a numbering gap. An engine
+box connected to a generic model box does not describe a required workflow.
+
+For each approved model step show its bounded input, output validation, timeout or
+failure fallback, and who or what authorizes any effects. Show permitted retrieval or
+tools when specified. State what must be rechecked after resume and which writes are
+protected from replay. Do not let a model's prose decide authority or business rules.
 
 For approved AI quality criteria, state the labeled cases, expected outcomes and
 measurement boundary. Distinguish end-to-end latency from model time and human wait.
-Keep unmeasured quality and unknown targets explicit. When the approved scope does
-not require runtime AI, title the view "AI not required", give a `not_applicable`
-reason with evidence, and leave nodes, edges, controls and assumptions empty. Do not
-use this state to hide an unresolved AI scope decision. AIAE's own generation
-workflow is outside the delivered application's scope unless explicitly in scope.
+Keep unmeasured quality and unknown targets explicit. Use `not_applicable` and empty
+nodes, edges, controls and assumptions only when the evidence establishes neither
+runtime AI nor a designed orchestration workflow for this view. Optional model use,
+fixed routing rules and unresolved AI choices do not justify omitting the view.
+AIAE's own generation workflow is not the delivered application's orchestration.

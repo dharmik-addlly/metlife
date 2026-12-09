@@ -153,6 +153,12 @@ const componentTypes = [
 ];
 
 function architectureNode({ node_id, label, technology, status }) {
+  if (/\b(?:human|langgraph)\b.*\b(?:interrupt|review gate)\b/i.test(technology)) {
+    return { id: node_id, label, icon: UserGroupIcon, kind: "Human review", tone: "bg-n-100 text-ink-2", status };
+  }
+  if (/\b(?:llm|model)[ -](?:assistance|assist(?:ant|ed)?|draft assistant|brief assistant)\b/i.test(technology)) {
+    return { id: node_id, label, icon: CpuChipIcon, kind: "Model-assisted", tone: "bg-ai-50 text-ai-700", status };
+  }
   const [, icon, kind, tone] = componentTypes.find(([pattern]) => pattern.test(label)) ??
     componentTypes.find(([pattern]) => pattern.test(technology)) ??
     [null, CodeBracketIcon, undefined, "bg-n-100 text-ink-2"];
@@ -217,7 +223,13 @@ export function ArchitectureDiagram({ value }) {
           {item.label}
         </button>)}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2"><LifecycleActions /></div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2">
+        {nodes.size > 8 && <Dropdown field ariaLabel="Find an architecture node" label="Find a node"
+          className="w-36 max-w-full" width={280} items={[...nodes.values()].map((node) => ({
+            id: node.node_id, label: node.label, onSelect: () => setDrawer({ kind: "node", id: node.node_id }),
+          }))} />}
+        <LifecycleActions />
+      </div>
     </div>
     {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
     <div id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}

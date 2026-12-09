@@ -31,6 +31,12 @@ export const lifecycleViews = {
   "test/handover": review("Handover", "final_test_report", "test", null, null, null, { description: "Download the tested application and the materials for business acceptance.", handover: true }),
 };
 
+export function savedRevisionLink(systemId, label) {
+  const match = /^(.+) · Version ([1-9]\d*)$/.exec(label);
+  const path = match && Object.keys(lifecycleViews).find((key) => lifecycleViews[key].title === match[1]);
+  return systemId && path ? `/systems/${systemId}/${path}?version=${match[2]}` : null;
+}
+
 export const moduleBackendStages = {
   context: "context",
   requirements: "requirements",
@@ -45,6 +51,8 @@ export const moduleBackendStages = {
 };
 
 export const isActiveRun = (run) => (run.status === "queued" && !run.deferred) || run.status === "running";
+export const isBuildExecution = (run) => ["start_build", "revise_build"].includes(run.action) ||
+  (run.action === "retry_current_step" && run.current_stage === "build");
 
 const dataDesignActions = new Set(["start_data_design", "decide_data_design", "revise_data_design"]);
 const dataDesignProgressSteps = {

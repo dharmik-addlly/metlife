@@ -311,6 +311,7 @@ def executor_identity() -> str:
         "native_contract.py",
         "container_process.py",
         "formatting.py",
+        "python_layout.py",
         "runtime_seeds.py",
         "coding_harness.py",
         "coding_workspace.py",

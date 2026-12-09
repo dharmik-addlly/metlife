@@ -43,4 +43,7 @@ Check readable layout, keyboard use and accessible feedback. Evaluate in-memory
 behavior within the preview boundary. Visual probes supply no proof of business
 outcomes. Live backend operations, persistent storage and developer tests belong to
 the build stage. Static review does not establish browser execution.
+When a language switch is requested, check that it covers dynamic actions and
+messages as well as fixed labels, sets document language, and preserves all
+in-progress state and source text. Flag page-wide overflow at narrow widths.
 <!-- /prompt -->

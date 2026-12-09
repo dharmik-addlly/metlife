@@ -228,7 +228,7 @@ async def review_candidate(
                 text=render_prompt(
                     "build/model_generation_messages",
                     "real_checks",
-                    prompt_project_project=prompt_project(project),
+                    prompt_project_project=prompt_project(project, number_lines=True),
                     review_feedback_result=review_feedback(result),
                     exclude_files=coding_verification(
                         verification, active_cases
@@ -289,7 +289,9 @@ async def review_candidate(
                     text=render_prompt(
                         "build/model_generation_messages",
                         "current_source_and_task_mappings_seek_counterexamples",
-                        prompt_project_project=prompt_project(project),
+                        prompt_project_project=prompt_project(
+                            project, number_lines=True
+                        ),
                     ),
                 ),
                 *review_messages,

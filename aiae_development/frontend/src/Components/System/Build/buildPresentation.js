@@ -11,21 +11,21 @@ export function taskPresentation(task, result) {
   const merged = task.status === "completed" && (result?.status === "merged" || messages.some((message) => /tested and merged into development/.test(message)));
   const gitFree = task.status === "completed" && (result?.status === "not_requested" || messages.some((message) => /Git delivery not requested/.test(message)));
   const lastPass = messages.findLastIndex((message) => /Build checks passed|passed checks but its PR did not merge/.test(message));
-  const lastInvalidating = messages.findLastIndex((message) => /Generating application files|Updating application files|Repairing application|Running application and acceptance tests|checks failed|Build stopped/i.test(message));
+  const lastInvalidating = messages.findLastIndex((message) => /^TASK-\d+:|Generating application files|Updating application files|Repairing application|Running application and acceptance tests|checks failed|Build stopped/i.test(message));
   const passed = task.status === "completed" || deliveryBlocked || task.status === "in_progress" && lastPass >= 0 && lastPass > lastInvalidating;
+  const checking = task.status === "in_progress" && /Running application and acceptance tests/i.test(messages[lastInvalidating] ?? "");
+  const delivering = task.status === "in_progress" &&
+    messages.findLastIndex((message) => /Checking delivery to the development repository/.test(message)) > lastInvalidating;
   const checks = passed ? { label: "Passed", status: "passed" }
-    : task.status === "not_started" ? { label: "Not run", status: "not-started", tone: "neutral" }
-      : task.status === "in_progress" ? { label: "In progress", status: "running", tone: "info" }
+    : checking ? { label: "Running", status: "running" }
+      : ["not_started", "in_progress"].includes(task.status) ? { label: "Not run", status: "not-started", tone: "neutral" }
         : { label: "Needs review", status: "needs-attention", tone: "warning" };
   const delivery = merged ? { label: "Merged", status: "completed" }
     : gitFree ? { label: "Not required", status: "not-started", tone: "neutral" }
       : deliveryBlocked ? { label: "Blocked", status: "blocked", tone: "warning" }
-        : task.status === "in_progress" && passed ? { label: "In progress", status: "running", tone: "info" }
+        : delivering ? { label: "In progress", status: "running", tone: "info" }
           : { label: task.status === "completed" ? "Not recorded" : "Waiting", status: "not-started", tone: "neutral" };
-  const causeMarker = "; later tasks remain pending. ";
-  const causeIndex = last.indexOf(causeMarker);
-  const cause = deliveryBlocked && causeIndex >= 0 ? last.slice(causeIndex + causeMarker.length).trim() || last : last;
-  return { checks, delivery, deliveryBlocked, message: last, cause };
+  return { checks, delivery, deliveryBlocked };
 }
 
 export function buildActivity(tasks, logs) {
