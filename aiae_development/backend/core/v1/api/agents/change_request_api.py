@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.lifecycle import change_requests
+from core.v1.services.lifecycle import change_requests, review_answers
 from model.api.v1.agent_run import AgentRunSubmissionResponse
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import ChangeRequestCreate, ChangeRequestResponse
@@ -30,6 +30,16 @@ async def list_project_change_requests(
     """Return saved feedback on the project's deliverables for conversation history."""
     return await change_requests.list_project_change_requests(
         session, principal, system_id
+    )
+
+
+@router.get("/{system_id}/artifacts/{artifact_id}/review-answers")
+async def list_review_answers(
+    system_id: UUID, artifact_id: UUID, principal: Principal, session: Session
+) -> list[dict]:
+    """Read recorded user answers for the exact visible deliverable revision."""
+    return await review_answers.list_review_answers(
+        session, principal, system_id, artifact_id
     )
 
 

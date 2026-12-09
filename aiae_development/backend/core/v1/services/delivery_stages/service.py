@@ -29,7 +29,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
 )
-from core.v1.services.agents.runtime.progress import ProgressReporter
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
@@ -98,6 +98,13 @@ class DeliveryStageService:
             )
         spec = SPECS[stage]
         is_architecture = stage == "architecture"
+        if is_architecture:
+            report_progress(
+                progress,
+                stage=stage,
+                step="inputs",
+                message="Loading approved requirements and data design",
+            )
         evidence = await ArtifactEvidenceService.load(
             session,
             principal,
@@ -109,6 +116,14 @@ class DeliveryStageService:
             supplemental_kinds=deliverable_inputs(spec.kind),
             required_start_roles=spec.roles,
         )
+        if is_architecture:
+            report_progress(
+                progress,
+                stage=stage,
+                step="inputs",
+                status="completed",
+                message="Approved requirements and data design loaded",
+            )
         if uploaded is None:
             recovered = await saved_deliverable(
                 session, system_id, conversation_id, evidence, gate_key=stage
@@ -275,6 +290,13 @@ class DeliveryStageService:
             )
         except BaseException as error:
             await fail_provider(session, handle, error)
+        if is_architecture:
+            report_progress(
+                progress,
+                stage=stage,
+                step="saving",
+                message="Saving the solution design for review",
+            )
         try:
             staged = await GeneratedArtifactService.stage_json(
                 storage, content, session=session, handle=handle
@@ -282,7 +304,7 @@ class DeliveryStageService:
         except BaseException:
             await fail_staging(session, handle)
             raise
-        return await ArtifactPersistence.persist(
+        response = await ArtifactPersistence.persist(
             session,
             principal,
             system_id,
@@ -307,6 +329,15 @@ class DeliveryStageService:
             file_extension=".json",
             before_commit=before_commit,
         )
+        if is_architecture:
+            report_progress(
+                progress,
+                stage=stage,
+                step="saving",
+                status="completed",
+                message="Solution design saved and ready for review",
+            )
+        return response
 
 
 def architecture_review_subjects(output: BaseModel) -> dict[str, tuple[str, str]]:

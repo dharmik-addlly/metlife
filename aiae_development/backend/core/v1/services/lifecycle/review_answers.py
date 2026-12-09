@@ -1,0 +1,92 @@
+"""Read saved user responses to review items without changing artifact approvals."""
+
+from uuid import UUID
+
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.lifecycle.change_requests import _visible_artifact
+from model.api.v1.auth import CurrentPrincipal
+from model.database.v1 import (
+    Approval,
+    Artifact,
+    ArtifactChangeRequest,
+    Conversation,
+    Message,
+)
+
+_TITLES = {
+    "requirement_baseline": "Requirements",
+    "data_mapping_feasibility": "Field mapping",
+    "data_flow_design": "Data flow",
+    "entity_relationship_design": "ER diagram",
+    "implementation_plan": "Implementation plan",
+}
+
+
+async def list_review_answers(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+) -> list[dict]:
+    """Return only persisted human responses for this project's artifact version.
+
+    Chat already stores the selected item text and version with the user's answer.
+    Reading that record also recognizes responses sent before answer-state UI was
+    added. Agent replies and queued turns do not count. Reading human feedback
+    and decision comments does not change the artifact's approval state.
+    """
+    artifact = await _visible_artifact(session, principal, system_id, artifact_id)
+    if artifact.kind not in _TITLES:
+        return []
+    # A question may be repeated in another deliverable or artifact revision.
+    # Read human responses across stages, within the same project version.
+    prefixes = [
+        f" · {title} {variant} "
+        for title in _TITLES.values()
+        for variant in ("version", "working draft based on version")
+    ]
+
+    def has_context(column):
+        return or_(*(column.contains(prefix) for prefix in prefixes))
+
+    messages = await session.execute(
+        select(Message.id, Message.body, Message.created_at)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.system_id == system_id,
+            Conversation.system_version_id == artifact.introduced_in_version_id,
+            Message.sender_type == "user",
+            has_context(Message.body),
+            Message.body.contains("\n\nResponse:\n"),
+        )
+    )
+    feedback = await session.execute(
+        select(
+            ArtifactChangeRequest.id,
+            ArtifactChangeRequest.comment,
+            ArtifactChangeRequest.created_at,
+        )
+        .join(Artifact, Artifact.id == ArtifactChangeRequest.artifact_id)
+        .where(
+            Artifact.system_id == system_id,
+            Artifact.introduced_in_version_id == artifact.introduced_in_version_id,
+            has_context(ArtifactChangeRequest.comment),
+            ArtifactChangeRequest.comment.contains("\n\nResponse:\n"),
+        )
+    )
+    decisions = await session.execute(
+        select(Approval.id, Approval.comment, Approval.decided_at).where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == artifact.introduced_in_version_id,
+            Approval.decided_at.is_not(None),
+            has_context(Approval.comment),
+            Approval.comment.contains("\n\nResponse:\n"),
+        )
+    )
+    rows = [
+        {"id": str(row_id), "body": body, "created_at": created_at.isoformat()}
+        for row_id, body, created_at in [*messages, *feedback, *decisions]
+    ]
+    return sorted(rows, key=lambda row: (row["created_at"], row["id"]), reverse=True)
