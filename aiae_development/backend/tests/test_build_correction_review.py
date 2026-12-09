@@ -187,6 +187,66 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("counterexamples", request.messages[0].text)
 
+    async def test_ready_revision_requires_separate_correction_and_outcome_checks(self):
+        candidate = project()
+        criteria = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id="COR-001",
+                    feedback_quote="Fix the behavior",
+                    obligation="Fix the behavior",
+                )
+            ]
+        )
+        correction = CorrectiveReview(
+            summary="Correction checked",
+            verdict="ready",
+            correction_checks=[
+                CorrectionCheck(
+                    criterion_id="COR-001",
+                    status="resolved",
+                    rationale="Verified current source",
+                    evidence=[CorrectionEvidence(path="app.py", line_start=1)],
+                )
+            ],
+        )
+        outcomes = CodeReviewAssessment(
+            summary="Outcomes checked",
+            verdict="ready",
+            outcome_checks=[reviewed_outcome()],
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                side_effect=[
+                    _agent_result(correction, "correction-review"),
+                    _agent_result(outcomes, "outcome-review"),
+                ]
+            )
+        )
+        with patch(
+            "core.v1.services.build.correction_review.correction_criteria",
+            AsyncMock(return_value=criteria),
+        ):
+            review, ready = await review_candidate(
+                provider,
+                initial_request(build_evidence()),
+                candidate,
+                check(),
+                verification(),
+                review_messages=(AIMessage(role="user", text="Fix the behavior"),),
+            )
+        self.assertTrue(ready)
+        requests = [call.args[0] for call in provider.generate.call_args_list]
+        self.assertEqual(
+            [request.response_schema for request in requests],
+            [CorrectiveReview, CodeReviewAssessment],
+        )
+        self.assertEqual(review.assessment.outcome_checks, [reviewed_outcome()])
+        self.assertEqual(
+            review.correction_checks[0]["evidence"][0]["quote"],
+            candidate.files[0].content.splitlines()[0].strip(),
+        )
+
     async def test_catalog_binds_json_escaped_feedback_to_original_literal_bytes(self):
         detail = 'POST returned {"price":1.0} for a boolean input'
         feedback = (AIMessage(role="user", text=json.dumps({"detail": detail})),)

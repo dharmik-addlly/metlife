@@ -30,6 +30,17 @@ actual pending, error and success states. Preserve valid draft inputs on invalid
 submission. Check narrow and wide views, long content and isolated scrolling for
 wide tables. Keep motion brief and honor reduced motion.
 
+For applications with several screens, extract shared navigation, form controls and
+record tables where real callers repeat them. Keep workflow decisions in services
+and transport handlers thin. For durable relational profiles, deliver versioned
+schema migrations and enforce evidenced references and business uniqueness in the
+database. Exercise migration on an existing database and replay a duplicate write
+through the normal API. Report any gap when the runtime cannot verify it.
+When local verification uses SQLite and the deployment design specifies PostgreSQL,
+identify the database used for each reported check. Supply the configured connection
+path and migration entry point for the target, and record PostgreSQL parity as
+unverified until the same behavior has been exercised against that engine.
+
 For an approved isolated HTTP fixture, enable it only in the disposable acceptance
 runtime with the explicit `AIAE_ISOLATED_ACCEPTANCE=1` flag and loopback requests.
 Limit effects to its disposable datastore. Verify fixture routes are unavailable

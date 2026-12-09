@@ -47,7 +47,11 @@ from core.v1.services.build.coding_agent import (
 )
 from core.v1.services.build.coding_contracts import CodingSession
 from core.v1.services.build.coding_workspace import CodingWorkspace
-from core.v1.services.build.diagnosis import diagnose_failure, source_gate_failure
+from core.v1.services.build.diagnosis import (
+    browser_locator_gaps,
+    diagnose_failure,
+    source_gate_failure,
+)
 from core.v1.services.build.editing import ProjectRepair, apply_repair, repair_project
 from core.v1.services.build.formatting import format_project
 from core.v1.services.build.model_generation import (
@@ -1204,6 +1208,10 @@ async def _draft_build(
                 if ready:
                     break
             else:
+                if locator_gaps := browser_locator_gaps(
+                    result, verification, state.project
+                ):
+                    state.feedback += "\n" + locator_gaps
                 report(
                     "diagnosis",
                     "Identifying the source, test or environment failure",

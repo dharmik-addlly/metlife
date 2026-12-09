@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
 from core.v1.services.prototype import PrototypeReader
-from core.v1.services.prototype.preview import render_preview
+from core.v1.services.prototype.preview import render_preview, render_screen_tour
 from core.v1.services.prototype.reopening import reopen_prototype
 from core.v1.services.prototype.schemas import PrototypeBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -86,13 +86,14 @@ async def preview_prototype(
     principal: Principal,
     session: Session,
     storage: Storage,
+    tour: bool = False,
 ) -> HTMLResponse:
     """Render a trusted navigator with opaque-origin sandboxed business screens."""
     bundle = await PrototypeReader.bundle(
         session, principal, system_id, artifact_id, storage
     )
     return HTMLResponse(
-        render_preview(bundle),
+        render_screen_tour(bundle) if tour else render_preview(bundle),
         headers={
             "Content-Security-Policy": (
                 "default-src 'none'; script-src 'unsafe-inline'; "

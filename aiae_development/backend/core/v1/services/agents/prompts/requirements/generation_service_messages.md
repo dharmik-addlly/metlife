@@ -9,6 +9,7 @@
 Generate the governed {replace}. Use only the supplied evidence.
 <!-- /prompt -->
 
+<!-- Purpose: Defines which saved cases to carry forward, replace or retire during revision. -->
 <!-- prompt: case_revision_delta -->
 For this revision, send only new cases and saved cases with intentionally edited
 fields in `cases`. The app will carry forward omitted cases unchanged. Do not

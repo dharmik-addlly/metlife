@@ -72,8 +72,28 @@ giving setup controls or test copy the same prominence as the work.
 Ensure all panels shrink, controls reflow and any wide tables scroll within their
 own labeled container. Render user-entered text as text, never HTML.
 
+Connect a queue or dashboard count to the same records and filters as its detail
+view. Preserve the selected record on drill-through. When returning from an edit,
+reflect the outcome in the list, its count and its history. Provide an observable
+result for every visible action, or explain why that action is unavailable. Keep
+database selectors, recovery-test controls and deployment settings outside business
+navigation. The review host provides the screen tour.
+
 Inspect relevant valid, invalid, cancel and retry paths before returning. Trace
 each primary action to its real handler and observable state change. Static
 inspection supplies design evidence. A browser execution result requires a browser run.
 
 Use the response schema supplied for the current operation.
+
+## Guided demo journeys
+
+For a connected application, expose `window.prototypeTour.journeys` inside its sandbox.
+Use the approved primary journey and an evidenced recovery branch. A journey has a
+`title` and ordered `steps`. Each step has `title`, `hint`, a stable CSS `target`
+visible after the action, and a `run()` function that drives the same sample controls
+a user operates. Titles and hints use the application's supported languages, keyed by
+language code. Follow one sample record from entry through a decision to its observable
+outcome. Demonstrate the actual validation and corrected retry when applicable.
+The host replays steps from a fresh sample for Back and Retry, so each run must finish
+its state update before returning. Verify the final result against rendered state.
+The host supplies navigation, step count and spotlight. Keep these outside the operator UI.

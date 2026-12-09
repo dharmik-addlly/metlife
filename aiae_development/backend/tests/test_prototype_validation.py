@@ -2,7 +2,7 @@
 
 import unittest
 
-from core.v1.services.prototype.preview import render_preview
+from core.v1.services.prototype.preview import render_preview, render_screen_tour
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypePlan
 from core.v1.services.prototype.validation import (
     validate_application,
@@ -14,6 +14,23 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_tour_uses_saved_inventory_and_escapes_screen_text(self):
+        plan = prototype_plan()
+        plan.screens[0].title = "</script><aside>Review</aside>"
+        bundle = PrototypeBundle(
+            prompt_version="test",
+            inputs=[],
+            plan=plan,
+            application=application_output(),
+        )
+        tour = render_screen_tour(bundle)
+        self.assertIn('sandbox="allow-scripts allow-forms"', tour)
+        self.assertNotIn(plan.screens[0].title, tour)
+        self.assertIn(r"\u003c/script>", tour)
+        for screen in plan.screens:
+            self.assertIn(f'"id": "{screen.screen_id}"', tour)
+        self.assertNotIn("prototype-tour-screen", render_preview(bundle))
+
     def test_sandbox_storage_is_rejected_while_visible_text_remains_allowed(self):
         plan = prototype_plan()
         original = application_output()

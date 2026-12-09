@@ -111,6 +111,72 @@ def _playwright_text_selector_failure(
     )
 
 
+def browser_locator_gaps(
+    result: BuildCheck, verification: VerificationSuite, project: BuildProject
+) -> str:
+    """List literal hooks absent from candidate source in the same failed journey."""
+    if result.acceptance_boundary != "isolated_http" or not any(
+        marker in result.log for marker in ("Locator", "waiting for locator")
+    ):
+        return ""
+    failed = set(result.failed_test_names)
+    ui_source = "\n".join(
+        file.content
+        for file in project.files
+        if file.path.endswith(
+            (".tsx", ".jsx", ".html", ".vue", ".svelte", ".js", ".ts")
+        )
+    )
+    if not failed or not ui_source:
+        return ""
+    missing = set()
+    for file in verification.files:
+        if not file.path.endswith(".py"):
+            continue
+        try:
+            tree = ast.parse(file.content)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if node.name not in failed:
+                continue
+            for call in ast.walk(node):
+                if not (
+                    isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Attribute)
+                    and call.args
+                    and isinstance(call.args[0], ast.Constant)
+                    and isinstance(selector := call.args[0].value, str)
+                ):
+                    continue
+                if call.func.attr in {"locator", "wait_for_selector"}:
+                    match = re.fullmatch(
+                        r"""\[data-testid=(['"])([\w-]+)\1\]""", selector
+                    )
+                    if not match:
+                        continue
+                    selector = match[2]
+                elif call.func.attr != "get_by_test_id":
+                    continue
+                if (
+                    re.fullmatch(r"[\w-]{1,100}", selector)
+                    and selector not in ui_source
+                ):
+                    missing.add(selector)
+    if not missing:
+        return ""
+    return (
+        "The failing browser test stopped at its first unmet assertion. "
+        "These literal UI hooks from that same test are absent as strings in the "
+        "candidate source: " + ", ".join(sorted(missing)[:12]) + ". "
+        "Check the complete user journey and bind the hooks to real visible "
+        "controls or live values. Do not add placeholders, weaken tests, or assume "
+        "a hook is absent at runtime if the UI builds it dynamically."
+    )
+
+
 def _missing_verifier_imports(
     result: BuildCheck, verification: VerificationSuite
 ) -> BuildDiagnosis | None:

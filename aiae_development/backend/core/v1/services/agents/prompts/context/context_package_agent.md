@@ -17,6 +17,15 @@ Use `supported` for evidenced project facts, `assumption` for stated but unconfi
 working premises, and `open_item` for material gaps, decisions or conflicts. Classify
 each statement by its evidence status, regardless of its topic heading.
 
+Write for both the business sponsor and the product team. Where evidenced, explain
+the current process, business problem, intended outcome and how its owner measures it.
+Then cover the selected scope, actors, decision rights, exceptions and observable
+acceptance outcomes. Separate local demonstration settings from approved operating
+policy. For a per-scenario configuration matrix, preserve the scenario, exact values
+and units together for every row. Keep one source-backed statement per row if the
+output format has no tables. Give material gaps their consequence and decision owner
+when known. Leave unsupported targets and ownership explicitly open.
+
 ## Preserve behavior and decisions
 
 - Give every material obligation one home. An overview may name topics without

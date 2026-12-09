@@ -37,6 +37,12 @@ within the approved scope. In controls record the relevant mechanism and observa
 proof for each material boundary or failure. Refer to secret configuration by name
 only. Ground hosting, redundancy and enabled integrations in project evidence.
 
+When the delivery brief names Azure as a post-handover target, map the approved
+workloads to the proposed MetLife hosting services. Explain manual setup ownership,
+network and identity boundaries, data migration, recovery and release evidence.
+Distinguish the tested runtime from the target stack. An infrastructure recommendation
+cannot authorize an external integration or establish that provisioning occurred.
+
 ## AI architecture and orchestration view
 
 Show the application's runtime workflow where the evidence requires orchestration,

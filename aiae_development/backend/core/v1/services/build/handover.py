@@ -51,6 +51,8 @@ from utils.v1.atomic_files import write_bytes_atomic
 from utils.v1.enum import ArtifactStorageStatus
 from utils.v1.errors import ConflictError
 
+AZURE_SETUP_GUIDE = Path(__file__).with_name("azure-setup.html")
+
 _PACKAGE_LOCKS: WeakValueDictionary[Path, asyncio.Lock] = WeakValueDictionary()
 _UAT_PREPARATION_LOCKS: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
@@ -223,7 +225,10 @@ async def handover_package(
             raise ConflictError("Historical task evidence is unavailable.")
     identity = json.dumps(
         {
-            "version": "handover-package-v1",
+            "version": "handover-package-v2.4",
+            "operations_guide": hashlib.sha256(
+                AZURE_SETUP_GUIDE.read_bytes()
+            ).hexdigest(),
             "system": str(system_id),
             "build": str(artifact_id),
             "regression": (str(regression_id), regression_sha),
@@ -360,10 +365,23 @@ async def _assemble_package(
             except ValidationError:
                 pass  # Older packages may lack a structured data design.
         if item.kind == "html_prototype":
+            from core.v1.services.prototype.preview import (
+                render_preview,
+                render_screen_tour,
+            )
             from core.v1.services.prototype.schemas import PrototypeBundle
 
             prototype = PrototypeBundle.model_validate_json(text)
-            files.append(("prototype/index.html", prototype.application.html, False))
+            html = (
+                prototype.application.html
+                if prototype.application
+                else render_preview(prototype)
+            )
+            files.append(("prototype/index.html", html, False))
+            if prototype.plan.screens:
+                files.append(
+                    ("prototype/tour.html", render_screen_tour(prototype), False)
+                )
     if dataset_content is not None:
         workbook = dataset_workbook(dataset_content, entity_names)
         if workbook:
@@ -386,12 +404,16 @@ async def _assemble_package(
                 False,
             ),
             ("qa/uat-scope.json", scope.model_dump_json(indent=2), False),
+            ("operations/azure-setup.html", AZURE_SETUP_GUIDE.read_bytes(), False),
             ("handover-summary.json", json.dumps(summary, indent=2), False),
             (
                 "README.md",
                 "# " + bundle.project.title + "\n\n"
                 "The project folder contains tested source and setup instructions. "
                 "The qa folder contains frozen tests and execution evidence.\n\n"
+                "Open operations/azure-setup.html for the proposed Azure stack and "
+                "MetLife operations responsibilities. For interactive prototypes, "
+                "open prototype/tour.html to walk through the approved screens.\n\n"
                 "uat-sheet.csv contains only business user journeys. "
                 "Complete automated results are in qa/automated-test-results.csv. "
                 "Business UAT is not executed; "

@@ -422,7 +422,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     const { data } = retained;
     if (isPrototype && retained.preview) {
       output = (
-        <PrototypeReview key={retained.artifactId} artifact={artifact} bundle={data} preview={retained.preview}
+        <PrototypeReview systemId={system.id} key={retained.artifactId} artifact={artifact} bundle={data} preview={retained.preview}
           screenId={params.get("screen")}
           expanded={showPreview} onToggleExpanded={() => setShowPreview((open) => !open)}
           onScreenChange={setVisiblePrototypeScreen}
