@@ -11,6 +11,7 @@ import ProjectPeople from "./ProjectPeople";
 import ReviewPolicy from "./ReviewPolicy";
 import { reviewStages } from "./reviewPolicyStages";
 import Dialog from "../../util/Dialog";
+import Dropdown from "../../util/Dropdown";
 import {
   connectProjectRepository,
   useDeleteSystemMutation,
@@ -187,18 +188,18 @@ export default function SystemSettings({ system }) {
     <div className="min-h-[calc(100dvh-7rem)] bg-surface">
     <div className="@container/settings-shell mx-auto w-full max-w-[1120px] px-5 pt-6 pb-10 sm:px-8 sm:pt-8">
       <header className="mb-5 border-b border-line pb-5 sm:mb-6">
-        <h2 className="text-2xl font-semibold tracking-[-0.02em] text-ink sm:text-[28px]">Project settings</h2>
+        <h2 className="type-page-title">Project settings</h2>
         <p className="mt-1.5 break-words text-sm text-ink-2">{system.name}</p>
       </header>
 
       <div className="grid min-w-0 grid-cols-1 gap-5 @min-[780px]/settings-shell:grid-cols-[180px_minmax(0,1fr)] @min-[780px]/settings-shell:gap-7">
         <nav aria-label="Settings sections" className="min-w-0 self-start">
-          <label className="block @min-[780px]/settings-shell:hidden">
-            <span className="sr-only">Settings section</span>
-            <select className="field" value={active} onChange={(event) => navigate(sectionLocation(event.target.value))}>
-              {settingsSections.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-            </select>
-          </label>
+          <div className="block @min-[780px]/settings-shell:hidden">
+            <Dropdown field full ariaLabel="Settings section" selected={active}
+              label={settingsSections.find((section) => section.id === active)?.label ?? "Settings section"}
+              items={settingsSections.map(({ id, label }) => ({ id, label,
+                onSelect: () => navigate(sectionLocation(id)) }))} />
+          </div>
           <ul className="hidden space-y-1 @min-[780px]/settings-shell:block">
             {settingsSections.map(({ id, label }) => <li key={id}>
               <Link to={sectionLocation(id)} aria-current={id === active ? "page" : undefined}
@@ -333,7 +334,7 @@ export default function SystemSettings({ system }) {
               {archiveError}
             </p>
           )}
-          <p className="text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle">
             You can still read its history. To continue work later, ask a
             workspace admin to reactivate it.
           </p>
@@ -362,8 +363,8 @@ function SettingsPanel({ id, title, description, meta, children }) {
     className="@container/settings overflow-hidden rounded-card border border-line bg-surface">
     <header className="flex flex-wrap items-start justify-between gap-2 border-b border-line px-4 py-4 sm:px-5">
       <div>
-        <h3 id={`${panelId}-title`} className="text-lg font-semibold leading-6 text-ink">{title}</h3>
-        <p className="mt-1 max-w-prose text-sm leading-5 text-ink-2">{description}</p>
+        <h3 id={`${panelId}-title`} className="type-section-title">{title}</h3>
+        <p className="type-subtitle mt-1 max-w-prose">{description}</p>
       </div>
       {meta}
     </header>

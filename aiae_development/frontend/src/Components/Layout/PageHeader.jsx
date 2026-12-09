@@ -81,7 +81,7 @@ export default function PageHeader({
     <h2 className="sr-only">{title}</h2>
     {(subtitle || actions) && createPortal(
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        {subtitle && <p className="min-w-0 flex-1 basis-[300px] text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{subtitle}</p>}
+        {subtitle && <p className="min-w-0 flex-1 basis-[300px] type-subtitle [overflow-wrap:anywhere]">{subtitle}</p>}
         {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">{actions}</div>}
       </div>, tabHeaderTarget,
     )}
@@ -94,7 +94,7 @@ export default function PageHeader({
       <h2 className="sr-only">{title}</h2>
       {(subtitle || hasControls) && createPortal(
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-6 gap-y-3">
-          {subtitle && <p className="mr-auto min-w-0 max-w-[680px] flex-1 basis-[300px] text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{subtitle}</p>}
+          {subtitle && <p className="mr-auto min-w-0 max-w-[680px] flex-1 basis-[300px] type-subtitle [overflow-wrap:anywhere]">{subtitle}</p>}
           {hasControls && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
             {actions}
             {visibleStats.length > 0 && <dl className="flex flex-wrap gap-3 text-[13px] text-ink-2">
@@ -121,10 +121,10 @@ export default function PageHeader({
                 <span className="min-w-0 [overflow-wrap:anywhere]">{eyebrow}</span>
               </p>
             )}
-            <h2 className={`${showEyebrow ? "mt-1.5 " : ""}text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink [overflow-wrap:anywhere] @min-[600px]/page-header:text-[24px] @min-[600px]/page-header:leading-8`}>
+            <h2 className={`${showEyebrow ? "mt-1.5 " : ""}type-page-title [overflow-wrap:anywhere]`}>
               {title}
             </h2>
-            {subtitle && <p className="mt-1.5 max-w-[680px] text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere]">{subtitle}</p>}
+            {subtitle && <p className="mt-1.5 max-w-[680px] type-subtitle [overflow-wrap:anywhere]">{subtitle}</p>}
           </div>
 
           {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}

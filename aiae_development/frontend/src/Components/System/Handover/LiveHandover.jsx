@@ -1,6 +1,7 @@
+import PreviewButton from "../../../util/PreviewButton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownTrayIcon, ArrowPathIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, ExclamationCircleIcon, CircleStackIcon, ClipboardDocumentCheckIcon, CodeBracketIcon, DocumentTextIcon, EyeIcon, TableCellsIcon, WindowIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, ArrowPathIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, ExclamationCircleIcon, CircleStackIcon, ClipboardDocumentCheckIcon, CodeBracketIcon, DocumentTextIcon, TableCellsIcon, WindowIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { Link } from "react-router-dom";
 import axiosClient from "../../../app/api/axiosClient";
 import { getErrorMessage } from "../../../features/auth/authUtils";
@@ -58,8 +59,8 @@ function HandoverLoadError({ title, message, onRetry }) {
     <div className="flex items-start gap-3">
       <ExclamationCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-ink-3" aria-hidden="true" />
       <div className="min-w-0">
-        <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
-        <p className="mt-1 break-words text-[13px] leading-5 text-ink-2">{message}</p>
+        <h3 className="type-section-title">{title}</h3>
+        <p className="type-subtitle mt-1 break-words">{message}</p>
         <button type="button" className="btn btn--secondary mt-4" onClick={onRetry}>
           <ArrowPathIcon className="h-4 w-4" aria-hidden="true" /> Retry
         </button>
@@ -110,7 +111,7 @@ function ExpandedPreview({ title, header, footer, onCollapse, onClose, children 
     onCancel={(event) => { event.preventDefault(); onCollapse(); }}
     className="fixed inset-2 m-0 h-auto max-h-none w-auto max-w-none flex-col overflow-hidden rounded-card border border-line bg-surface p-0 text-ink backdrop:bg-black/40 open:flex sm:inset-6">
     <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3">
-      <h2 className="text-[16px] font-semibold">{title}</h2>
+      <h2 className="type-section-title">{title}</h2>
       <button type="button" className="icon-btn" aria-label="Close preview" onClick={onClose}><XMarkIcon className="h-5 w-5" aria-hidden="true" /></button>
     </div>
     <div className="shrink-0 border-b border-line px-4 py-3">{header}</div>
@@ -146,7 +147,7 @@ function HandoverPreview({ preview, url, download, onClose }) {
 
 export default function LiveHandover({ base, buildId, approved }) {
   if (!approved || !buildId) return <section className="card px-6 py-10 text-center">
-    <h3 className="text-base font-semibold">Approve application testing first</h3>
+    <h3 className="type-section-title">Approve application testing first</h3>
     <Link to={`${base}/test/final`} className="btn btn--secondary mt-4">Review application testing</Link>
   </section>;
   return <HandoverPackage key={`${base}/builds/${buildId}`} base={base} buildId={buildId} />;
@@ -177,7 +178,7 @@ function HandoverPackage({ base, buildId }) {
       }
     };
     return <section className="card px-6 py-8">
-      <h3 className="text-base font-semibold">Prepare the business UAT sheet</h3>
+      <h3 className="type-section-title">Prepare the business UAT sheet</h3>
       <p className="mt-2 text-sm text-ink-2">This test baseline doesn’t include business-facing steps. Prepare them once to finish the handover package. Business UAT will remain marked not run.</p>
       {preparationError && <p className="mt-3 text-sm text-danger" role="alert">{preparationError}</p>}
       <button type="button" className="btn btn--primary mt-4" disabled={preparing || loading} onClick={prepare}>
@@ -211,14 +212,11 @@ function HandoverPackage({ base, buildId }) {
                 <h3 className="text-[14px] font-semibold leading-5 text-ink">{title}</h3>
                 <p className="shrink-0 text-[12px] leading-5 tabular-nums text-ink-3">{files.length} {files.length === 1 ? "file" : "files"}</p>
               </div>
-              <p className="mt-1.5 text-[13px] leading-5 text-ink-2">{description}</p>
+              <p className="type-subtitle mt-1.5">{description}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-n-25 px-4 py-3">
-              <button type="button" className="btn btn--secondary btn--sm" aria-label={`Preview ${title}`}
-                onClick={() => setPreview({ id, title, files, first })}>
-                <EyeIcon className="h-4 w-4" aria-hidden="true" /> Preview
-              </button>
+              <PreviewButton name={title} onClick={() => setPreview({ id, title, files, first })} />
               {single && <a className="btn btn--secondary btn--sm" download href={single} aria-label={`Download ${title}`}>
                 <ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" /> Download {format}
               </a>}

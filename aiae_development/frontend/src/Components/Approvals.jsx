@@ -547,10 +547,10 @@ export default function Approvals() {
               AIAE Governance · Decisions
             </p>
 
-            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <h1 className="type-page-title mt-2">
               Approvals
             </h1>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1.5">
               Review decisions across this workspace. Nothing changes until the
               right person approves.
             </p>

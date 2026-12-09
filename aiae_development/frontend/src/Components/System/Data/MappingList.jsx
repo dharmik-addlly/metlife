@@ -141,7 +141,7 @@ export default function MappingList({
   return (
     <div className="px-5 py-5 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-[640px] text-[13px] leading-5 text-ink-3">
+        <p className="type-subtitle max-w-[640px] text-ink-3">
           Every source field, where it lands, and the AI involvement or conversion rules behind it.
         </p>
         <label className="flex cursor-pointer items-center gap-2 text-[13px] leading-5 text-ink-2">
@@ -183,7 +183,7 @@ export default function MappingList({
               </summary>
 
               {group.fields.length === 0 ? (
-                <p className="px-4 py-3 text-[13px] leading-5 text-ink-3">
+                <p className="type-subtitle px-4 py-3 text-ink-3">
                   No fields yet. Add a field sheet on the Sources tab and they will appear here.
                 </p>
               ) : (
@@ -279,7 +279,7 @@ export default function MappingList({
                         <p className="text-[12px] leading-4 text-ink-3">{item.system}</p>
                       </div>
                       <div className="flex min-w-0 flex-col gap-2">
-                        <p className="text-[13px] leading-5 text-ink-2">{item.why}</p>
+                        <p className="type-subtitle">{item.why}</p>
                         {decision ? (
                           <Decision
                             decision={decision}

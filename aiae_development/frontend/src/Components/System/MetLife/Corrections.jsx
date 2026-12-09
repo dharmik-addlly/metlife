@@ -34,8 +34,8 @@ export default function Corrections({ system, viewId }) {
   if (!correction) {
     return (
       <article className="card mx-auto max-w-[760px] px-6 py-8 text-center">
-        <h2 className="text-[18px] leading-6 font-semibold text-ink">No correction in progress</h2>
-        <p className="mx-auto mt-1 max-w-[460px] text-[13px] leading-5 text-ink-2">
+        <h2 className="type-section-title">No correction in progress</h2>
+        <p className="type-subtitle mx-auto mt-1 max-w-[460px]">
           AIAE returns to Build only when MetLife records an applicable POC correction under SIT and QA.
         </p>
         <button type="button" className="btn btn--primary mt-4" onClick={() => navigate(`/systems/${system.id}/metlife/sitqa`)}>
@@ -57,7 +57,7 @@ export default function Corrections({ system, viewId }) {
   let body;
 
   if (locked) {
-    body = <p className="text-[13px] leading-5 text-ink-3">Finish “{CORRECTION_STEPS[correction.step]?.label}” first.</p>;
+    body = <p className="type-subtitle text-ink-3">Finish “{CORRECTION_STEPS[correction.step]?.label}” first.</p>;
   } else if (step.id === "scope") {
     body = (
       <>
@@ -69,7 +69,7 @@ export default function Corrections({ system, viewId }) {
   } else if (step.id === "fix") {
     body = (
       <>
-        <p className="text-[13px] leading-5 text-ink-2">Feature branch <span className="font-mono">{correction.branch}</span>, from development.</p>
+        <p className="type-subtitle">Feature branch <span className="font-mono">{correction.branch}</span>, from development.</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button type="button" className="btn btn--secondary" disabled={correction.checks} onClick={() => set({ checks: true })}>Run PR and CI checks</button>
           <span className="tag" data-tone={correction.checks ? "success" : undefined}>{correction.checks ? "Checks passed" : "Not run"}</span>
@@ -80,7 +80,7 @@ export default function Corrections({ system, viewId }) {
   } else if (step.id === "recheck") {
     body = (
       <>
-        <p className="text-[13px] leading-5 text-ink-2">Impacted cases for {defect?.reqId}, then the regression set.</p>
+        <p className="type-subtitle">Impacted cases for {defect?.reqId}, then the regression set.</p>
         <button type="button" className="btn btn--primary mt-3" onClick={() => { next({ rechecked: true }); go("candidate"); }}>Run development re-check</button>
       </>
     );
@@ -126,8 +126,8 @@ export default function Corrections({ system, viewId }) {
       <article className="card overflow-hidden px-0 py-0">
         <header className="px-5 py-5 sm:px-6">
           <p className="text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">Correction {correction.id} · {defect?.id}</p>
-          <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">{step.label}</h2>
-          <p className="mt-1.5 max-w-[680px] text-[13px] leading-5 text-ink-2">{STEP_BLURB[step.id]}</p>
+          <h2 className="type-page-title mt-2">{step.label}</h2>
+          <p className="type-subtitle mt-1.5 max-w-[680px]">{STEP_BLURB[step.id]}</p>
           {defect && (
             <p className="mt-2 text-[12px] leading-5 text-ink-3">
               {defect.caseId} · {defect.reqId} · {defect.severity}. Actual: {defect.actual}

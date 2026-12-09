@@ -328,14 +328,14 @@ function SourceDetailDrawer({
                     {field.type || "Type not specified"}
                   </span>
                 </div>
-                <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                <p className="type-subtitle mt-1">
                   {field.label || "Meaning not supplied"}
                 </p>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="mt-2 rounded-ctl border border-line bg-n-25 px-3.5 py-3 text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle mt-2 rounded-ctl border border-line bg-n-25 px-3.5 py-3">
             No field definitions supplied for this source.
           </p>
         )}
@@ -672,7 +672,7 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
 
         <section className="px-5 pt-5 pb-5 sm:px-6">
           {locked ? (
-            <p role="status" className="mb-4 flex items-center gap-2 rounded-ctl border border-line bg-n-25 px-3.5 py-2.5 text-[13px] leading-5 text-ink-2">
+            <p role="status" className="type-subtitle mb-4 flex items-center gap-2 rounded-ctl border border-line bg-n-25 px-3.5 py-2.5">
               <LockClosedIcon className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" {...ICON} />
               These systems are locked while Field mapping is under way. Request
               changes to reopen them.
@@ -711,11 +711,11 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="text-[15px] leading-6 font-semibold text-ink">
+              <h3 className="type-section-title">
                 Source systems
                 <span className="ml-2 text-[13px] font-medium text-ink-3 tabular-nums">{total}</span>
               </h3>
-              <p className="text-[13px] leading-5 text-ink-3">
+              <p className="type-subtitle text-ink-3">
                 Select a source to see its fields in a drawer. Uncheck one to
                 leave it out of mapping.
               </p>
@@ -767,7 +767,7 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
         <footer className="flex flex-col gap-3 border-t border-line bg-n-25 px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <p className="text-[13px] leading-5 font-semibold text-ink">Review sources</p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-0.5">
               {selectedIds.length} of {total} selected · Field mapping is next
             </p>
             {!locked && waiting.length > 0 && (

@@ -19,7 +19,7 @@ export default function EvidenceReport({ system, requirements }) {
     {!buildReady(build) ? <TestingGuard system={system} /> : !finished ? <TestingGuard system={system} type="final" /> : <>
       <TestResults system={system} build={build} state={state} requirements={requirements} />
       <ExecutionRecord run={run} />
-      {!ready && <section className="card p-5"><p className="text-[13px] leading-6 text-ink-2">Resolve the failed final checks before approving evidence.</p><Link className="btn btn--primary mt-3" to={`/systems/${system.id}/test/final`}>Retry final tests</Link></section>}
+      {!ready && <section className="card p-5"><p className="type-paragraph">Resolve the failed final checks before approving evidence.</p><Link className="btn btn--primary mt-3" to={`/systems/${system.id}/test/final`}>Retry final tests</Link></section>}
       {approval ? <footer className="card flex justify-end p-4"><Link className="btn btn--primary" to={`/systems/${system.id}/test/handover`}>Open handover pack</Link></footer> : <TestingDecision system={system} kind="evidenceApproval" ready={ready} onApproved={() => navigate(`/systems/${system.id}/test/handover`)} />}
     </>}
   </div>;

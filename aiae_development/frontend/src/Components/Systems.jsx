@@ -92,10 +92,10 @@ function SystemCard({ system, compact = false }) {
       </Link>
       <div className="min-w-0 p-5">
         <div className="flex items-start justify-between gap-3">
-          <h3 className="min-w-0 break-words text-[15px] font-semibold leading-5 tracking-[-0.01em] text-ink">{system.name}</h3>
+          <h3 className="type-section-title min-w-0 break-words tracking-[-0.01em]">{system.name}</h3>
           <span className="tag shrink-0">{system.release}</span>
         </div>
-        <p className="mt-2.5 line-clamp-2 text-[13px] leading-5 text-ink-2">{system.summary}</p>
+        <p className="type-subtitle mt-2.5 line-clamp-2">{system.summary}</p>
         <p className="mt-3 flex items-center gap-2 text-[13px] font-semibold text-ink-2">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-success-600" />
           {system.health} · {system.stage}
@@ -107,7 +107,7 @@ function SystemCard({ system, compact = false }) {
             <p className="text-[24px] font-semibold leading-7 tracking-[-0.02em] text-ink">{system.workingVersionNo ?? 1}</p>
             <p className="mt-0.5 text-[13px] text-ink-3">working version</p>
           </div>
-          <p className="max-w-[160px] break-words text-right text-[13px] leading-5 text-ink-3">{system.note}</p>
+          <p className="type-subtitle max-w-[160px] break-words text-right text-ink-3">{system.note}</p>
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3.5">
           <Link to={`/systems/${system.id}`} className="link-btn relative z-10 text-[13px]" aria-label={`Open project ${system.name}`}>
@@ -248,8 +248,8 @@ function SystemsRegistry() {
     <section aria-labelledby="systems-registry">
       <header className="flex flex-wrap items-center justify-between gap-4 px-5 py-6 sm:px-8 sm:py-7">
         <div>
-          <h1 id="systems-registry" className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink sm:text-[24px] sm:leading-8">Your projects</h1>
-          {!isLoading && <p className="mt-1 text-[13px] leading-5 text-ink-3">
+          <h1 id="systems-registry" className="type-page-title">Your projects</h1>
+          {!isLoading && <p className="type-subtitle mt-1 text-ink-3">
             {isError ? "Manage the projects in your workspace." :
               `${workspace.workspaceName} · ${systems.length} ${systems.length === 1 ? "project" : "projects"}`}
           </p>}
@@ -277,7 +277,7 @@ function SystemsRegistry() {
           </dl>
           <section className="px-5 py-6 sm:px-8" aria-labelledby="projects-list">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 id="projects-list" className="text-[15px] font-semibold leading-5 text-ink">Projects</h2>
+              <h2 id="projects-list" className="type-section-title">Projects</h2>
               <div className="flex flex-wrap items-center gap-2.5">
                 <FilterBar fields={filterFields} value={filters} onChange={setFilter}
                   onClear={() => setFilters(Object.fromEntries(filterFields.map((f) => [f.key, f.defaultValue])))} align="end" width={360} />
@@ -383,13 +383,13 @@ export default function Systems() {
         <h2 id="getting-started" className="eyebrow text-ink-3">Getting started</h2>
 
         <section className="mt-5 border-b border-line pb-7">
-          <h3 className="text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+          <h3 className="type-section-title">
             How AIAE works
           </h3>
           <div className="mt-5 grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
             {steps.map((step) => <StepCard key={step.n} {...step} />)}
           </div>
-          <p className="mt-5 text-[13px] leading-5 text-ink-3">
+          <p className="type-subtitle mt-5 text-ink-3">
             Named people review Context, Requirements, Design and Handover. MetLife owns formal QA, UAT and acceptance after handover.
           </p>
         </section>
@@ -400,10 +400,10 @@ export default function Systems() {
               <ListBulletIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
             </span>
             <div className="min-w-0">
-              <h3 className="text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+              <h3 className="type-section-title">
                 Prepare before you start
               </h3>
-              <p className="mt-1 text-[13px] leading-5 text-ink-3">
+              <p className="type-subtitle mt-1 text-ink-3">
                 Start with the inputs you have. AIAE asks for what is missing; unresolved required information holds the affected work.
               </p>
             </div>

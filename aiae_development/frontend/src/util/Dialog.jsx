@@ -95,11 +95,11 @@ export default function Dialog({
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div className="min-w-0">
-            <h2 className="text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+            <h2 className="type-section-title">
               {title}
             </h2>
             {description && (
-              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+              <p className="mt-1 type-subtitle">
                 {description}
               </p>
             )}

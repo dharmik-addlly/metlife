@@ -131,7 +131,7 @@ export default function InfoButton({
           style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? "visible" : "hidden" }}
         >
           <div className="flex items-start justify-between gap-3">
-            <h3 className="text-sm leading-[1.5] font-semibold text-ink">
+            <h3 className="type-section-title">
               {title}
             </h3>
             {!openOnHover && <button
@@ -154,7 +154,7 @@ export default function InfoButton({
                   {whatLabel}
                 </h4>
               )}
-              <p id={`${panelId}-description`} className="mt-2.5 text-[13px] leading-[1.65] text-ink-2">
+              <p id={`${panelId}-description`} className="mt-2.5 type-subtitle">
                 {what}
               </p>
             </>
@@ -165,7 +165,7 @@ export default function InfoButton({
               <h4 className="mt-3.5 mb-1 text-xs leading-[1.5] font-semibold text-ink">
                 {actionLabel}
               </h4>
-              <p className="text-[13px] leading-[1.65] text-ink-2">{action}</p>
+              <p className="type-subtitle">{action}</p>
             </>
           )}
 
@@ -174,7 +174,7 @@ export default function InfoButton({
               <h4 className="mt-3.5 mb-1 text-xs leading-[1.5] font-semibold text-ink">
                 {nextLabel}
               </h4>
-              <p className="text-[13px] leading-[1.65] text-ink-2">{next}</p>
+              <p className="type-subtitle">{next}</p>
             </>
           )}
         </div>, document.body,

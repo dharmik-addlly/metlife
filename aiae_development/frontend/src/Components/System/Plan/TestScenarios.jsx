@@ -176,7 +176,7 @@ export default function TestScenarios({
             <p className="text-[14px] leading-6 font-semibold text-ink">
               Plan approved
             </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-0.5">
               Approved by {approved.by} · Version {approved.version}. The build is
               ready to start.
             </p>
@@ -194,13 +194,13 @@ export default function TestScenarios({
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h2 className="flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <h2 className="type-page-title flex flex-wrap items-center gap-2">
               Test scenarios
               <span className="tag" data-tone="ai">
                 AI Draft
               </span>
             </h2>
-            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1.5 max-w-[560px]">
               Multiple scenarios for each approved requirement. Every scenario
               has the {CASES_PER_SCENARIO} cases of the locked POC Test
               Specification.
@@ -230,7 +230,7 @@ export default function TestScenarios({
           <h3 className="text-[14px] leading-5 font-semibold text-ink">
             Scenarios by requirement
           </h3>
-          <p className="text-[13px] leading-5 text-ink-3">
+          <p className="type-subtitle text-ink-3">
             Open a requirement to read its scenarios.
           </p>
         </div>

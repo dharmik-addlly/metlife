@@ -1,3 +1,4 @@
+import PreviewButton from "../../../util/PreviewButton";
 import NumberedTable from "../../../util/NumberedTable";
 import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
@@ -99,7 +100,8 @@ function CheckRun({ check, index, owner, result, open, onToggle, rowNumber }) {
         <span data-severity={check.skipped > 0 ? "warning" : undefined}>{check.skipped ?? "—"} skipped</span>
       </div></td>
       <td><span className="build-checks__mobile-label">Duration</span>{duration(check.latency_ms)}</td>
-      <td><button type="button" className="btn btn--secondary btn--sm" aria-expanded={open} aria-controls={detailId} onClick={onToggle}>{open ? "Hide logs" : "View logs"}<span className="sr-only"> for run {index + 1}</span></button></td>
+      <td><PreviewButton label={open ? "Hide logs" : "View logs"} name={`for run ${index + 1}`}
+        aria-expanded={open} aria-controls={detailId} onClick={onToggle} /></td>
     </tr>
     <tr data-table-detail className="build-checks__details" hidden={!open}><td colSpan={7}><div id={detailId}>
       <h4>Run {index + 1} · Original output</h4>

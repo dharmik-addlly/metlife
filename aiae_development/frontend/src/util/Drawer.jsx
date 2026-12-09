@@ -149,11 +149,11 @@ export default function Drawer({
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-4">
           <div className="min-w-0">
-            <h2 className="break-words text-[16px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+            <h2 className="break-words type-section-title">
               {title}
             </h2>
             {description && (
-              <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+              <p className="mt-0.5 type-subtitle">
                 {description}
               </p>
             )}

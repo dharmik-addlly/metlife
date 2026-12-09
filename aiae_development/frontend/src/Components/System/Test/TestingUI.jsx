@@ -10,7 +10,7 @@ export function TestingHeader({ title, subtitle, stats, approval, actions, syste
 }
 
 export function TestingGuard({ system, type = "build" }) {
-  return <section className="card p-6 sm:p-8"><h3 className="text-[18px] font-semibold text-ink">{type === "build" ? "Complete all Build tasks first" : type === "evidence" ? "Approve the test evidence first" : "Preparing test evidence"}</h3><p className="mt-2 text-[13px] leading-6 text-ink-2">{type === "build" ? "Every task must pass its checks before final application testing." : type === "evidence" ? "Review and approve the current final-regression evidence before handover." : "Results become available when final application testing finishes."}</p><Link className="btn btn--primary mt-4" to={`/systems/${system.id}/${type === "build" ? "build/tasks" : type === "evidence" ? "test/evidence" : "test/final"}`}>{type === "build" ? "Open Build" : type === "evidence" ? "Review evidence" : "Open final testing"}</Link></section>;
+  return <section className="card p-6 sm:p-8"><h3 className="type-section-title">{type === "build" ? "Complete all Build tasks first" : type === "evidence" ? "Approve the test evidence first" : "Preparing test evidence"}</h3><p className="type-paragraph mt-2">{type === "build" ? "Every task must pass its checks before final application testing." : type === "evidence" ? "Review and approve the current final-regression evidence before handover." : "Results become available when final application testing finishes."}</p><Link className="btn btn--primary mt-4" to={`/systems/${system.id}/${type === "build" ? "build/tasks" : type === "evidence" ? "test/evidence" : "test/final"}`}>{type === "build" ? "Open Build" : type === "evidence" ? "Review evidence" : "Open final testing"}</Link></section>;
 }
 
 export function ExecutionRecord({ run }) {
@@ -33,7 +33,7 @@ export function TestingDecision({ system, kind, ready, onApproved }) {
       if (decision === "approve") { approveTesting(system.id, kind, currentUser.name); setDecision(null); onApproved?.(); }
       else { requestTestingChanges(system.id, kind, message.trim(), currentUser.name); setMessage(""); setSent(true); setDecision(null); }
     }}>{decision === "approve" ? label : "Send request"}</button></>}>
-      {decision === "approve" ? <p className="text-[14px] leading-6 text-ink-2">{handover ? "Confirm that you have reviewed the available deliverables in this handover pack." : "Confirm that you have reviewed the final simulation results and the checks that have not been run."} This approval does not record production CI or business UAT as passed.</p> : <label className="block"><span className="text-[13px] font-medium text-ink">Changes requested</span><textarea className="field mt-2 min-h-[160px] w-full" rows={6} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Describe what needs to change…" /></label>}
+      {decision === "approve" ? <p className="type-paragraph">{handover ? "Confirm that you have reviewed the available deliverables in this handover pack." : "Confirm that you have reviewed the final simulation results and the checks that have not been run."} This approval does not record production CI or business UAT as passed.</p> : <label className="block"><span className="text-[13px] font-medium text-ink">Changes requested</span><textarea className="field mt-2 min-h-[160px] w-full" rows={6} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Describe what needs to change…" /></label>}
     </TestingDrawer>}
   </>;
 }

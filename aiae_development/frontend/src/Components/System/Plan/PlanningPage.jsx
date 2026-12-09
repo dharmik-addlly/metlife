@@ -32,7 +32,7 @@ function PlanningView({ systemId }) {
     </nav>
     <section className="card p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><h1 className="text-[22px] font-semibold text-ink">Implementation planning</h1>
+        <div><h1 className="type-page-title">Implementation planning</h1>
           <p className="mt-1 text-sm text-ink-2">Requirement-linked tasks derived from approved data design. Approve the plan before prototyping.</p></div>
         {state.versions.length > 0 && <div className="min-w-0"><Dropdown field ariaLabel="Saved version" selected={state.selectedId || ""}
             label={`Version ${selected?.revision ?? state.versions[0].revision}`}
@@ -49,7 +49,7 @@ function PlanningView({ systemId }) {
 
     {plan && <>
       <section className="card p-5 sm:p-6">
-        <h2 className="text-lg font-semibold text-ink">{plan.title}</h2>
+        <h2 className="type-section-title">{plan.title}</h2>
         <p className="mt-1 text-sm text-ink-2">{plan.summary}</p>
         <p className="mt-3 text-sm text-ink-2">{plan.tasks.length} tasks · {plan.coverage.length} requirements · Version {selected.revision}</p>
         <div className="mt-4 flex flex-col gap-3">

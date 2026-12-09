@@ -71,11 +71,11 @@ export default function SignoffGate({
           </p>
           <h2
             id={`${id}-title`}
-            className="mt-1 text-[18px] leading-6 font-semibold text-ink"
+            className="type-section-title mt-1"
           >
             {approved ? approvedTitle : title}
           </h2>
-          <p className="mt-1 max-w-[620px] text-[13px] leading-5 text-ink-3">
+          <p className="type-subtitle mt-1 max-w-[620px] text-ink-3">
             {approved ? approvedIntro : intro}
           </p>
         </div>
@@ -181,7 +181,7 @@ export default function SignoffGate({
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-n-25 px-5 py-3.5 sm:px-6">
         {approved ? (
           <>
-            <p className="text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle">
               Signed by{" "}
               {signers.map((signer) => nameOf(signer.personId)).join(" and ")}. Any
               later change needs a new version and both approvals again.
@@ -226,7 +226,7 @@ export default function SignoffGate({
             </>
           }
         >
-          <p className="text-[14px] leading-6 text-ink-2">{confirmNote}</p>
+          <p className="type-paragraph">{confirmNote}</p>
         </Drawer>
       )}
     </section>

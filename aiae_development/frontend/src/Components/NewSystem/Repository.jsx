@@ -40,7 +40,7 @@ export default function Repository({
     <section aria-label="Code repository" className={embedded ? "" : "card px-6 py-6"}>
       <div className="flex items-center gap-2">
         <ShareIcon className="h-5 w-5 text-primary" aria-hidden="true" />
-        <h2 className="text-[15px] font-semibold text-ink">GitHub repository</h2>
+        <h2 className="type-section-title">GitHub repository</h2>
         <span className="tag ml-auto" data-tone={connection?.connected ? "success" : undefined}>
           {connection?.connected ? "Connected" : "Not connected"}
         </span>

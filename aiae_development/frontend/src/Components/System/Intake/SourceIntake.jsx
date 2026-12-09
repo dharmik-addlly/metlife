@@ -248,7 +248,7 @@ export function ReturnDrawer({ file, onConfirm, onClose }) {
       }
     >
       <div className="space-y-4">
-        <p className="text-[13px] leading-5 text-ink-2">
+        <p className="type-subtitle">
           The submitter gets the file back with this reason. The source stays
           held back from context until a corrected file is added.
         </p>

@@ -225,8 +225,8 @@ export function ArchitectureDiagram({ value }) {
       {aiExplanation ? <section className="card flex items-start gap-4 p-5 sm:p-6">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"><CpuChipIcon className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0">
-          <h3 className="text-base font-semibold text-ink">AI not required</h3>
-          <p className="mt-1 text-sm leading-6 text-ink-2">{aiExplanation.reason}</p>
+          <h3 className="type-section-title">AI not required</h3>
+          <p className="type-paragraph mt-1">{aiExplanation.reason}</p>
           {aiExplanation.evidence?.length > 0 && <details className="mt-3 text-sm text-ink-2">
             <summary className="cursor-pointer font-medium">Supporting evidence</summary>
             <ArchitectureEvidenceList items={aiExplanation.evidence} />
@@ -239,7 +239,7 @@ export function ArchitectureDiagram({ value }) {
       </>}
     </div>
     {selected && <Drawer title={selected.label} description={selected.technology} onClose={() => setDrawer(null)}>
-      <p className="text-sm leading-6 text-ink-2">{selected.responsibility}</p>
+      <p className="type-paragraph">{selected.responsibility}</p>
       {selected.status && <span className="tag mt-3">{titleizeKey(selected.status)}</span>}
       {connections.length > 0 && <section className="mt-5 border-t border-line pt-4">
         <h3 className="text-sm font-semibold">Connections</h3>
@@ -295,11 +295,11 @@ export const MappingReview = memo(function MappingReview({ value, sources = [] }
     .filter((row) => !source || row.source_id === source);
   const sourceOptions = [...new Map(rows.map((row) => [row.source_id, row.sourceDisplayName]))]
     .sort(([, a], [, b]) => a.localeCompare(b));
-  const mobileLabel = "block text-xs font-medium text-ink-3 sm:hidden";
+  const mobileLabel = "type-caption block font-medium sm:hidden";
   return <section className="card overflow-hidden" aria-label="Field mappings review">
     <div className="flex min-w-0 flex-wrap items-center gap-3 border-b border-line px-4 py-3">
       <div className="flex shrink-0 items-center gap-1.5">
-        <h3 className="text-[14px] font-semibold leading-5 text-ink">Excel view</h3>
+        <h3 className="type-section-title">Excel view</h3>
         <InfoButton title="Field mapping"
           what="Review where the app gets and saves each field. The first column shows the proposed app data source, such as a user account or task log. A listed source may not exist yet."
           actionLabel="Questions and review items"
@@ -322,7 +322,7 @@ export const MappingReview = memo(function MappingReview({ value, sources = [] }
         </label>}
       </>}
       <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
-        <p className="text-[12px] tabular-nums text-ink-3" role="status">{filtered.length === rows.length ? rows.length : `${filtered.length} of ${rows.length}`} {rows.length === 1 ? "mapping" : "mappings"}</p>
+        <p className="type-caption tabular-nums" role="status">{filtered.length === rows.length ? rows.length : `${filtered.length} of ${rows.length}`} {rows.length === 1 ? "mapping" : "mappings"}</p>
         <LifecycleActions />
       </div>
     </div>
@@ -337,10 +337,10 @@ export const MappingReview = memo(function MappingReview({ value, sources = [] }
       </ul>
     </div>}
     {filtered.length ? <BoundedTable resetKey={`${source}:${decisionsOnly}:${search}`} noun="mappings" showSinglePage={false} fitToViewport={false}>
-      <NumberedTable role="table" aria-label="Field mappings" className="block w-full border-collapse text-left text-[13px] sm:table">
+      <NumberedTable role="table" aria-label="Field mappings" className="block w-full border-collapse text-left text-ui sm:table">
         <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
           <tr role="row" className="border-b border-line bg-n-25">
-            {mappingColumns.map(([label, explanation]) => <th role="columnheader" key={label} scope="col" aria-label={label} className="px-4 py-2.5 font-medium text-ink-3">
+            {mappingColumns.map(([label, explanation]) => <th role="columnheader" key={label} scope="col" aria-label={label} className="eyebrow whitespace-nowrap px-5 py-2.5">
               <span className="inline-flex items-center gap-1">
                 <span>{label}</span>
                 <span className="hidden sm:inline-flex"><InfoButton title={label} what={explanation} /></span>
@@ -352,22 +352,22 @@ export const MappingReview = memo(function MappingReview({ value, sources = [] }
           {filtered.map((row, index) => {
             const previous = filtered[index - 1];
             const startsGroup = previous?.source_id !== row.source_id || previous?.needsDecision !== row.needsDecision;
-            return <tr role="row" key={row.mapping_id} className={`grid gap-2 border-b border-line px-4 py-3 [overflow-wrap:anywhere] sm:table-row sm:p-0 ${index > 0 && startsGroup ? "border-t-2 border-t-line-strong" : ""}`}>
-              <th role="rowheader" scope="row" className="min-w-0 text-left font-normal sm:w-[24%] sm:px-4 sm:py-3 sm:align-top">
+            return <tr role="row" key={row.mapping_id} className={`grid gap-2 border-b border-line px-4 py-3 hover:bg-blue-25 [overflow-wrap:anywhere] sm:table-row sm:p-0 ${index > 0 && startsGroup ? "border-t-2 border-t-line-strong" : ""}`}>
+              <th role="rowheader" scope="row" className="min-w-0 text-left font-normal sm:w-[24%] sm:px-5 sm:py-3 sm:align-top">
                 <p aria-hidden="true" className={mobileLabel}>{dataSourceLabel}</p>
-                <p className="font-semibold text-ink" title={row.source_field}>{row.sourceLabel}</p>
-                <p className="text-xs text-ink-3" title={row.sourceName}>{row.sourceDisplayName}</p>
+                <p className="text-[14px] leading-5 font-semibold text-ink" title={row.source_field}>{row.sourceLabel}</p>
+                <p className="type-caption mt-1" title={row.sourceName}>{row.sourceDisplayName}</p>
               </th>
-              <td role="cell" className="min-w-0 sm:w-[23%] sm:px-4 sm:py-3 sm:align-top">
+              <td role="cell" className="min-w-0 sm:w-[23%] sm:px-5 sm:py-3 sm:align-top">
                 <p aria-hidden="true" className={mobileLabel}>Destination</p>
-                <p className="font-semibold text-ink" title={row.target_field}>{row.targetLabel}</p>
-                <p className="text-xs text-ink-3" title={row.targetName}>{row.targetDisplayName}</p>
+                <p className="text-[14px] leading-5 font-semibold text-ink" title={row.target_field}>{row.targetLabel}</p>
+                <p className="type-caption mt-1" title={row.targetName}>{row.targetDisplayName}</p>
               </td>
-              <td role="cell" className="min-w-0 leading-5 text-ink-2 sm:w-[36%] sm:px-4 sm:py-3 sm:align-top">
+              <td role="cell" className="min-w-0 text-ui text-ink-2 sm:w-[36%] sm:px-5 sm:py-3 sm:align-top">
                 <span aria-hidden="true" className={mobileLabel}>What happens</span>{row.rule}
-                {row.missingRule && row.missingRule !== row.rule && <p className="mt-1 text-xs"><span className="font-medium text-ink">If missing</span> · {row.missingRule}</p>}
+                {row.missingRule && row.missingRule !== row.rule && <p className="type-caption mt-1"><span className="font-medium text-ink">If missing</span> · {row.missingRule}</p>}
               </td>
-              <td role="cell" className="sm:px-4 sm:py-3 sm:align-top">
+              <td role="cell" className="sm:px-5 sm:py-3 sm:align-top">
                 <MappingStatus row={row} />
               </td>
             </tr>;

@@ -112,6 +112,7 @@ export default function Dropdown({
   label,
   icon,
   ariaLabel,
+  ariaDescribedBy,
   items = [],
   align = "start",
   /** "bottom" opens under the trigger, "top" above it — for triggers that sit
@@ -323,6 +324,7 @@ export default function Dropdown({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={ariaLabel ?? label}
+        aria-describedby={ariaDescribedBy}
         className={triggerClass}
       >
         {icon && <span className="shrink-0">{icon({ ...ICON })}</span>}

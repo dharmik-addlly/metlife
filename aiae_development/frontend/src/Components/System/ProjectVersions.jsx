@@ -87,7 +87,7 @@ export default function ProjectVersions({ system }) {
   return (
     <div className="px-5 py-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[13px] leading-5 text-ink-2">
+        <p className="type-subtitle">
           Working version:{" "}
           <span className="font-semibold text-ink">
             {system.workingVersionNo ? `Version ${system.workingVersionNo}` : "—"}
@@ -127,11 +127,11 @@ export default function ProjectVersions({ system }) {
       {isLoading ? (
         <div className="mt-4 h-24 animate-pulse rounded-ctl bg-n-50" />
       ) : isError ? (
-        <p className="mt-4 text-[13px] leading-5 text-ink-3">
+        <p className="type-subtitle mt-4 text-ink-3">
           Versions could not be loaded.
         </p>
       ) : versions.length === 0 ? (
-        <p className="mt-4 text-[13px] leading-5 text-ink-3">
+        <p className="type-subtitle mt-4 text-ink-3">
           No versions yet.
         </p>
       ) : (

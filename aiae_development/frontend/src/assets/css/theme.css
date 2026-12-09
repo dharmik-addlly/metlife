@@ -94,6 +94,9 @@
   --text-on-solid: #ffffff;
   --bg-page: #e9edf3;
   --bg-surface: var(--n-0);
+  --bg-panel: var(--bg-surface);
+  --bg-review-canvas: #f7f9fc;
+  --bg-section-nav: #ffffff;
   --bg-raised: var(--n-0); /* menus, dialogs, popovers */
   --bg-subtle: var(--n-100);
   --bg-sidebar: var(--n-25);
@@ -182,19 +185,19 @@
   /* Slate inverts: n-900 is the brightest step and carries body text.
      Surfaces climb in clear steps (page < card < sidebar < well) so a card reads
      as a distinct plane, and body and helper text remain readable on the card. */
-  --n-0: #171c22;
-  --n-25: #262d38;
-  --n-50: #2c3541;
-  --n-100: #333c4b;
-  --n-200: #424f61;
-  --n-300: #58687f;
-  --n-400: #798391;
-  --n-450: #959ca7;
-  --n-500: #aab0b8;
-  --n-600: #c1c5cc;
-  --n-700: #d2d5da;
-  --n-800: #e3e5e8;
-  --n-900: #f0f1f2;
+  --n-0: #181818;
+  --n-25: #1f1f1f;
+  --n-50: #252526;
+  --n-100: #313131;
+  --n-200: #3c3c3c;
+  --n-300: #555555;
+  --n-400: #808080;
+  --n-450: #999999;
+  --n-500: #aaaaaa;
+  --n-600: #b5b5b5;
+  --n-700: #cccccc;
+  --n-800: #dddddd;
+  --n-900: #e5e5e5;
 
   --success-50: #28382f;
   --success-200: #526f5d;
@@ -219,12 +222,17 @@
   --text-on-solid: #ffffff;
   --text-2: var(--n-700); /* small body copy and labels */
   --text-3: var(--n-600); /* captions, hints and helper text */
-  --bg-page: #181b21;
+  --bg-page: #181818;
   --bg-surface: var(--n-25);
-  --bg-raised: #333c4b;
+  --bg-panel: #252526;
+  --bg-review-canvas: var(--bg-page);
+  --bg-section-nav: #222222;
+  --bg-raised: #313131;
   --bg-subtle: var(--n-100);
-  --bg-sidebar: var(--n-50);
-  --bg-canvas: #1e242c;
+  --bg-header: var(--n-50);
+  --border-input: var(--n-400);
+  --bg-sidebar: #181818;
+  --bg-canvas: #1f1f1f;
   --primary: #246dc1;
   --primary-ink: var(--blue-700);
   --primary-hover: #1f5da5;
@@ -240,17 +248,17 @@
   --solid-danger-edge: #f0675e;
 
   /* A quiet charcoal bar separates navigation from the work surface. */
-  --chrome-bg: #1b212a;
-  --chrome-bg-2: #222934;
-  --chrome-text: #eef1f6;
-  --chrome-text-2: #aebdd4;
-  --chrome-line: rgb(255 255 255 / 0.16);
-  --chrome-line-hover: rgb(255 255 255 / 0.3);
+  --chrome-bg: #181818;
+  --chrome-bg-2: #181818;
+  --chrome-text: #cccccc;
+  --chrome-text-2: #b5b5b5;
+  --chrome-line: #3c3c3c;
+  --chrome-line-hover: #555555;
   --chrome-rule: rgb(255 255 255 / 0.34);
   --chrome-ring: rgb(255 255 255 / 0.22);
-  --chrome-fill: rgb(255 255 255 / 0.08);
-  --chrome-fill-hover: rgb(255 255 255 / 0.14);
-  --chrome-bar: linear-gradient(180deg, var(--chrome-bg-2) 0%, var(--chrome-bg) 100%);
+  --chrome-fill: #252526;
+  --chrome-fill-hover: #3c3c3c;
+  --chrome-bar: var(--chrome-bg);
   --chrome-bar-blur: none;
   --chrome-shadow: 0 1px 0 rgb(0 0 0 / 0.3), 0 4px 16px -6px rgb(0 0 0 / 0.4);
   --chrome-focus: #6faff7;
@@ -282,6 +290,7 @@
   /* Surfaces and ink */
   --color-page: var(--bg-page);
   --color-surface: var(--bg-surface);
+  --color-panel: var(--bg-panel);
   --color-subtle: var(--bg-subtle);
   --color-sidebar: var(--bg-sidebar);
   --color-canvas: var(--bg-canvas);
@@ -376,6 +385,18 @@
   --color-diff-hover-added: var(--diff-hover-added);
   --color-diff-hover-removed: var(--diff-hover-removed);
 
+  /* Type roles: fixed line heights, with natural wrapping for longer content. */
+  --text-page: 1.25rem;
+  --text-page--line-height: 1.75rem;
+  --text-heading: 1rem;
+  --text-heading--line-height: 1.5rem;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.25rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.5rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+
   /* Radius — one family. Cards 10, controls 6, tags 5. */
   --radius-xs: 3px;
   --radius-sm: 5px;
@@ -409,6 +430,8 @@
   }
 
   body {
+    font-size: var(--text-ui);
+    line-height: var(--text-ui--line-height);
     background: var(--bg-page);
     color: var(--text);
     font-family: var(--font-sans);
@@ -426,6 +449,23 @@
   .dark body {
     /* Light-on-dark type thins out optically, so it gets a little more. */
     font-weight: 500;
+  }
+
+  :where(h1, h2) {
+    font-size: var(--text-page);
+    line-height: var(--text-page--line-height);
+  }
+  :where(h3) {
+    font-size: var(--text-heading);
+    line-height: var(--text-heading--line-height);
+  }
+  :where(h4, h5, h6) {
+    font-size: var(--text-ui);
+    line-height: var(--text-ui--line-height);
+  }
+  :where(p) {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
   }
 
   ::selection {
@@ -471,6 +511,34 @@
    Shared rules. Anything used by more than one component lives here so it is
    written once. Components add their own layout on top via utilities. */
 @layer components {
+  /* Shared typography. Use these roles instead of per-page font sizes. */
+  .type-page-title {
+    font-size: var(--text-page);
+    line-height: var(--text-page--line-height);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .type-section-title {
+    font-size: var(--text-heading);
+    line-height: var(--text-heading--line-height);
+    font-weight: 600;
+  }
+  .type-subtitle {
+    font-size: var(--text-ui);
+    line-height: var(--text-ui--line-height);
+    color: var(--text-2);
+  }
+  .type-paragraph {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--text-2);
+  }
+  .type-caption {
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    color: var(--text-3);
+  }
+
   /* Buttons — one height family, one radius, one focus ring.
      Weight and colour carry hierarchy; the shadow is the only decoration. */
   .btn {
@@ -801,8 +869,8 @@
 
   .hint {
     margin-top: 4px;
-    font-size: 0.75rem;
-    line-height: 16px;
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
     font-weight: 500;
     color: var(--text-3);
   }
@@ -815,13 +883,23 @@
     box-shadow: var(--sh-xs);
   }
 
+  /* Panels have their own opaque surface without recoloring card buttons. */
+  .dark .card:where(:not(button):not(a)) {
+    background: var(--bg-panel);
+  }
+
+  nav.card,
+  .dark nav.card {
+    background: var(--bg-section-nav);
+  }
+
   .card--flush {
     box-shadow: none;
   }
 
   .card__title {
-    font-size: 1rem;
-    line-height: 24px;
+    font-size: var(--text-heading);
+    line-height: var(--text-heading--line-height);
     font-weight: 600;
     letter-spacing: -0.012em;
     color: var(--text);
@@ -1939,4 +2017,16 @@ input:checked ~ .pickable .accent-ink {
 }
 @media (max-width: 639px) {
   .content-loading-boundary__overlay { padding: 16px; }
+}
+
+/* Dark navigation and table headings sit above the content surface. */
+.dark .bg-header,
+.dark .workspace-page header,
+.dark .workspace-page thead th {
+  background-color: var(--bg-header);
+}
+
+/* The page canvas stays behind the panels rather than sharing their fill. */
+[data-lifecycle-scroll] {
+  background-color: var(--bg-review-canvas);
 }

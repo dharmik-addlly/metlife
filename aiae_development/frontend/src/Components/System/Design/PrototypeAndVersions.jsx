@@ -1,3 +1,4 @@
+import PreviewButton from "../../../util/PreviewButton";
 import { useState } from "react";
 import {
   ArrowTopRightOnSquareIcon,
@@ -231,19 +232,7 @@ function ScreenCard({ screen, onRequestChange, onPreview }) {
           Request change
         </button>
 
-        <button
-          type="button"
-          title={`Preview ${screen.title}`}
-          onClick={() => onPreview?.(screen)}
-          className="btn btn--secondary btn--sm"
-        >
-          <ArrowTopRightOnSquareIcon
-            className="h-3.5 w-3.5"
-            aria-hidden="true"
-            {...ICON}
-          />
-          Preview
-        </button>
+        <PreviewButton name={screen.title} onClick={() => onPreview?.(screen)} />
       </footer>
     </article>
   );
@@ -309,13 +298,13 @@ export default function PrototypeAndVersions({
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-4 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h2 className="flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <h2 className="type-page-title flex flex-wrap items-center gap-2">
               Prototype {prototypeScreens.version} screens
               <span className="tag" data-tone="ai">
                 AI Draft
               </span>
             </h2>
-            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1.5 max-w-[560px]">
               Preview every customer, advisor, and manager screen. Request
               changes or approve the complete version below.
             </p>
@@ -373,7 +362,7 @@ export default function PrototypeAndVersions({
                 <p className="text-[14px] leading-6 font-semibold text-ink">
                   Design approved · Phase 4 complete
                 </p>
-                <p className="mt-0.5 max-w-[520px] text-[13px] leading-5 text-ink-3">
+                <p className="type-subtitle mt-0.5 max-w-[520px] text-ink-3">
                   Architecture and Prototype {prototypeScreens.version} are signed
                   off. The Build plan and Test scenarios are being created.
                 </p>
@@ -383,7 +372,7 @@ export default function PrototypeAndVersions({
                 <p className="text-[13px] leading-5 font-semibold text-ink">
                   Review Prototype {prototypeScreens.version}
                 </p>
-                <p className="mt-0.5 max-w-[520px] text-[13px] leading-5 text-ink-3">
+                <p className="type-subtitle mt-0.5 max-w-[520px] text-ink-3">
                   Preview the screens above. Request changes or approve the
                   complete prototype version.
                 </p>
@@ -415,11 +404,11 @@ export default function PrototypeAndVersions({
         <section className="border-t border-line px-5 py-5 sm:px-6">
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_304px]">
             <div className="rounded-card border border-line bg-surface">
-              <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-4"><div><p className="eyebrow">CONNECT THE EXPERIENCE</p><h3 className="mt-1 text-[18px] font-semibold text-ink">Requirement coverage</h3></div><span className="tag">{prototypeScreens.screens.length} linked</span></header>
+              <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-4"><div><p className="eyebrow">CONNECT THE EXPERIENCE</p><h3 className="type-section-title mt-1">Requirement coverage</h3></div><span className="tag">{prototypeScreens.screens.length} linked</span></header>
               <div className="divide-y divide-line px-5">{prototypeScreens.screens.slice(0, 6).map((screen, index) => <div key={screen.id} className="flex flex-wrap items-start justify-between gap-3 py-3"><div><p className="text-[12px] font-semibold text-ai-700">REQ-{String(index + 1).padStart(2, "0")}</p><p className="mt-0.5 text-[13px] font-medium text-ink">{screen.title}</p></div><span className="tag" data-tone="success">Linked</span></div>)}</div>
             </div>
             <aside className="overflow-hidden rounded-card border border-line bg-surface">
-              <header className="bg-n-800 px-5 py-5 text-n-0"><p className="text-[11px] font-semibold tracking-[0.06em] text-n-200 uppercase">LOCAL DESIGN REVIEW</p><h3 className="mt-2 text-[18px] font-semibold">From screens to sign-off</h3><p className="mt-2 text-[12px] leading-5 text-n-200">Review the experience, check coverage, then sign the current Design version.</p></header>
+              <header className="bg-n-800 px-5 py-5 text-n-0"><p className="text-[11px] font-semibold tracking-[0.06em] text-n-200 uppercase">LOCAL DESIGN REVIEW</p><h3 className="type-section-title mt-2">From screens to sign-off</h3><p className="mt-2 text-[12px] leading-5 text-n-200">Review the experience, check coverage, then sign the current Design version.</p></header>
               <div className="px-5">{[["Review component notes","Architecture",RectangleGroupIcon],["Review AI choices","AI architecture",SparklesIcon],["Screen prototype","Interactive preview",ComputerDesktopIcon]].map(([label,detail,Icon]) => <div key={label} className="flex items-center gap-3 border-b border-line py-4"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl bg-ai-50 text-ai-700"><Icon className="h-4 w-4" {...ICON} /></span><div><p className="text-[13px] font-semibold text-ink">{label}</p><p className="mt-0.5 text-[11px] text-ink-3">{detail}</p></div></div>)}</div>
               <div className="border-t border-line bg-n-25 px-5 py-4"><p className="flex items-center gap-2 text-[12px] text-ink-2"><ListBulletIcon className="h-4 w-4" {...ICON} />Requirement coverage</p><p className="mt-1 text-[16px] font-semibold text-ink">Illustrative links</p></div>
             </aside>
@@ -427,7 +416,7 @@ export default function PrototypeAndVersions({
         </section>
 
         <section className="border-t border-line px-5 py-5 sm:px-6">
-          <header className="flex items-center justify-between gap-3"><div><p className="eyebrow">REVIEW FEEDBACK</p><h3 className="mt-1 text-[18px] font-semibold text-ink">Comments &amp; resolutions</h3></div><span className="tag" data-tone={comments.length ? "warning" : undefined}>{comments.length ? `${comments.length} open` : "No open comments"}</span></header>
+          <header className="flex items-center justify-between gap-3"><div><p className="eyebrow">REVIEW FEEDBACK</p><h3 className="type-section-title mt-1">Comments &amp; resolutions</h3></div><span className="tag" data-tone={comments.length ? "warning" : undefined}>{comments.length ? `${comments.length} open` : "No open comments"}</span></header>
           {comments.length === 0 ? <p className="mt-3 text-[13px] text-ink-3">No feedback to resolve. Use the field below to add a mock review comment.</p> : <div className="mt-3 divide-y divide-line">{comments.map((comment,index)=><article key={`${comment.at}-${index}`} className="py-3"><p className="text-[13px] text-ink-2">{comment.text}</p></article>)}</div>}
           <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"><textarea value={feedback} onChange={(event)=>setFeedback(event.target.value)} rows={2} placeholder="Describe what needs to change or be confirmed." className="w-full resize-none rounded-ctl border border-line bg-surface px-3 py-2 text-[13px] text-ink" /><button type="button" onClick={addComment} disabled={!feedback.trim()} className="btn btn--secondary sm:self-end"><ChatBubbleLeftRightIcon className="h-4 w-4" {...ICON} />Add comment</button></div>
         </section>

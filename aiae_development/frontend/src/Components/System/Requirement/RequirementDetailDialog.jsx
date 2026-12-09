@@ -72,7 +72,7 @@ function Dependencies({ item, requirements, onGoto }) {
 
   if (!names?.length) {
     return (
-      <p className="mt-1.5 text-[13px] leading-5 text-ink-3">
+      <p className="type-subtitle mt-1.5 text-ink-3">
         No earlier requirement.
       </p>
     );
@@ -135,19 +135,19 @@ function DecisionBlock({ decision, onOpenChat }) {
           {decision.text}
         </p>
         {answered && (
-          <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle mt-1.5">
             <strong className="font-semibold text-ink">Selected rule:</strong>{" "}
             {decision.answerLabel}
           </p>
         )}
         {decision.why && (
-          <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle mt-1.5">
             <strong className="font-semibold text-ink">Why it is unclear:</strong>{" "}
             {decision.why}
           </p>
         )}
         {decision.impact && (
-          <p className="mt-1 text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle mt-1">
             <strong className="font-semibold text-ink">What this affects:</strong>{" "}
             {decision.impact}
           </p>
@@ -178,7 +178,7 @@ export function RequirementDiff({ before, after }) {
 
   if (!fields.length) {
     return (
-      <p className="m-0 flex items-center gap-1.5 text-[13px] leading-5 text-ink-3">
+      <p className="type-subtitle m-0 flex items-center gap-1.5 text-ink-3">
         <CheckIcon
           className="h-3.5 w-3.5 shrink-0 text-success-600"
           aria-hidden="true"
@@ -576,7 +576,7 @@ export default function RequirementDetailDialog({
           <Detail label="Description">
             <p className="m-0 font-medium text-ink">{item.statement}</p>
             {item.businessReason && (
-              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+              <p className="type-subtitle mt-1">
                 {item.businessReason}
               </p>
             )}
@@ -603,7 +603,7 @@ export default function RequirementDetailDialog({
                   ))}
                 </ul>
               ) : (
-                <p className="m-0 text-[13px] leading-5 text-ink-2">{exclusions}</p>
+                <p className="type-subtitle m-0">{exclusions}</p>
               )}
             </Detail>
           )}

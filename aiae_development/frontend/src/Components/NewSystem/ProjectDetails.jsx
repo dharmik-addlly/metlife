@@ -48,9 +48,10 @@ export default function ProjectDetails({ name, onNameChange, description, onDesc
         />
       </div>
 
-      <div className="rule my-5" />
-
-      {footer}
+      {footer && <>
+        <div className="rule my-5" />
+        {footer}
+      </>}
     </>
   );
 }

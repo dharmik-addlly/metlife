@@ -361,7 +361,7 @@ export default function WorkspacePeople() {
             </>
           }
         >
-          <p className="text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle">
             You can add them again later with the same directory identity.
           </p>
         </Dialog>

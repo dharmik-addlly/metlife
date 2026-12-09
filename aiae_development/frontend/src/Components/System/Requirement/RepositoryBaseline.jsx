@@ -35,7 +35,7 @@ export default function RepositoryBaseline({ system, onVerify }) {
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card overflow-hidden px-0 py-0">
         <header className="border-b border-line px-5 py-5 sm:px-6">
-          <h2 className="flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+          <h2 className="type-page-title flex flex-wrap items-center gap-2">
             {repositoryBaseline.title}
             <span className="tag" data-tone={repo.baselineVerified ? "success" : "warning"}>
               {repo.baselineVerified ? "Not applicable" : "Awaiting record"}
@@ -85,7 +85,7 @@ export default function RepositoryBaseline({ system, onVerify }) {
               <CheckIcon className="h-4 w-4 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
               {gate.summary}
             </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{gate.approvingAs}</p>
+            <p className="type-subtitle mt-0.5 text-ink-3">{gate.approvingAs}</p>
           </div>
           <button
             type="button"

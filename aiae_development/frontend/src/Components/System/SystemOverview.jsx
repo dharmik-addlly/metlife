@@ -70,8 +70,8 @@ export default function SystemOverview({
       <section aria-label="Project progress" className="shrink-0 border-b border-line">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-4 px-4 py-4">
           <div className="min-w-0 flex-1 basis-[220px]">
-            <h2 className="text-[22px] font-semibold leading-7 tracking-tight text-ink">Progress so far</h2>
-            {system.description && <p className="mt-1 max-w-[75ch] text-[13px] leading-5 text-ink-2">{system.description}</p>}
+            <h2 className="type-page-title">Progress so far</h2>
+            {system.description && <p className="type-subtitle mt-1 max-w-[75ch]">{system.description}</p>}
           </div>
           <div className="min-w-0 flex-1 basis-[260px] @min-[640px]/overview:max-w-[360px]">
             <div className="flex items-baseline justify-between gap-3 text-[13px]">
@@ -88,7 +88,7 @@ export default function SystemOverview({
             {next.label}<ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
           </Link>}
         </div>
-        {currentRun && <p role="status" className="flex items-center gap-2 border-t border-line bg-ai-25 px-4 py-3 text-[13px] leading-5 text-ink-2">
+        {currentRun && <p role="status" className="type-subtitle flex items-center gap-2 border-t border-line bg-ai-25 px-4 py-3">
           <Spinner size={14} />{describeRun(currentRun)}
         </p>}
         {failed && <p role="alert" className="border-t border-line bg-danger-50 px-4 py-3 text-[13px] leading-5 text-danger-700">
@@ -109,7 +109,7 @@ export default function SystemOverview({
             return <SavedWorkRow key={path} title={view.title} version={`Version ${artifact.revision}`}
               href={`${base}/${path}`} icon={DocumentTextIcon} status={<DeliveryStatus artifact={artifact} view={view} />} />;
           })}
-        </ul> : <p className="px-4 py-5 text-[13px] leading-5 text-ink-2">Completed reviews and generated deliverables will appear here.</p>}
+        </ul> : <p className="type-subtitle px-4 py-5">Completed reviews and generated deliverables will appear here.</p>}
       </section>
     </div>
   );

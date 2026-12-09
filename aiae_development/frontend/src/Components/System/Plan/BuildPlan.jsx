@@ -282,7 +282,7 @@ export function PlanApprovedBanner({ approved }) {
         <p className="text-[14px] leading-6 font-semibold text-ink">
           Plan approved
         </p>
-        <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+        <p className="type-subtitle mt-0.5">
           Approved by {approved.by} · Version {approved.version}. Build unlocks
           once the plan is approved.
         </p>
@@ -371,7 +371,7 @@ export function PlanGateBar({
                 Approved
                 <span className="font-normal text-ink-2"> · Version 1</span>
               </p>
-              <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+              <p className="type-subtitle mt-0.5">
                 By {state.approvedBy}
                 {state.approvedAt ? ` · ${approvedWhen(state.approvedAt)}` : ""}
               </p>
@@ -501,10 +501,10 @@ export function PlanGateBar({
           <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line bg-n-25 px-4 py-4 sm:px-5">
             <div className="min-w-0">
               <p className="eyebrow">Plan readiness · Approval G7</p>
-              <h3 id="plan-accept-title" className="mt-1 text-[17px] leading-6 font-semibold text-ink">
+              <h3 id="plan-accept-title" className="type-section-title mt-1">
                 Approve the build plan
               </h3>
-              <p className="mt-1 max-w-[670px] text-[13px] leading-5 text-ink-2">
+              <p className="type-subtitle mt-1 max-w-[670px]">
                 The Business Owner and Technical Owner review the tasks, dependencies and test scenarios.
                 Both approvals lock this version of the plan and unlock Build.
               </p>
@@ -690,7 +690,7 @@ function TaskDetails({ task, phase, system, onClose, returnFocus }) {
           <div><dt className="eyebrow">Estimate</dt><dd className="mt-1 font-medium text-ink">{estimateLabel(task.estimate)}</dd></div>
           <div><dt className="eyebrow">Dependencies</dt><dd className="mt-1 text-ink-2">{task.deps?.join(", ") || "No dependencies"}</dd></div>
         </dl>
-        {taskScope(task) && <section><h3 className="eyebrow">What to develop</h3><p className="mt-2 text-[13px] leading-6 text-ink-2">{taskScope(task)}</p>{task.description && task.description !== taskScope(task) && <p className="mt-2 text-[13px] leading-6 text-ink-2">{task.description}</p>}</section>}
+        {taskScope(task) && <section><h3 className="eyebrow">What to develop</h3><p className="type-paragraph mt-2">{taskScope(task)}</p>{task.description && task.description !== taskScope(task) && <p className="type-paragraph mt-2">{task.description}</p>}</section>}
         <DetailList title="How to implement" items={detail?.steps} ordered />
         {detail?.libraries?.length > 0 && <section>
           <h3 className="eyebrow">Libraries and tools</h3>
@@ -714,7 +714,7 @@ function TaskDetails({ task, phase, system, onClose, returnFocus }) {
               const id = task.reqs[index];
               return <div key={id} className="border-t border-line pt-3 first:border-0 first:pt-0">
                 <Link to={`/systems/${system.id}/requirements/review?req=${encodeURIComponent(id)}`} className="text-[13px] leading-6 font-semibold text-blue-700 underline decoration-blue-200 underline-offset-4">{id}{requirement.title ? ` · ${requirement.title}` : ""}</Link>
-                {requirement.statement && <p className="mt-1 text-[13px] leading-6 text-ink-2">{requirement.statement}</p>}
+                {requirement.statement && <p className="type-paragraph mt-1">{requirement.statement}</p>}
                 {requirement.acceptance && <p className="mt-1 text-[12px] leading-5 text-ink-3"><span className="font-medium">Requirement acceptance:</span> {requirement.acceptance}</p>}
               </div>;
             })}
@@ -782,7 +782,7 @@ export default function BuildPlan({ system, approved, onRequestChanges, onApprov
       </section>
       <section className="min-w-0" aria-labelledby="implementation-tasks-title">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="implementation-tasks-title" className="text-[16px] leading-6 font-semibold text-ink">Implementation tasks</h3>
+          <h3 id="implementation-tasks-title" className="type-section-title">Implementation tasks</h3>
           <div className="flex w-full items-center gap-2 sm:w-auto">
             <span className="text-[12px] text-ink-3">Phase</span>
             <div className="min-w-0 flex-1 sm:w-[260px]">

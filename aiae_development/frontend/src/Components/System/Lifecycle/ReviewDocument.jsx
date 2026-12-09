@@ -1,15 +1,15 @@
+import PreviewButton from "../../../util/PreviewButton";
 import { detailKey, reviewDetailTabs } from "../../../util/reviewWorkspace";
 import { showDockPane } from "../../../util/dockedPanels";
 import { useCallback, useContext, useEffect, useId, useState } from "react";
-import { EyeIcon, BookOpenIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { BookOpenIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
+import { Link, useSearchParams } from "react-router-dom";
 import RequirementEditor from "./RequirementEditor";
 import TestCaseEditor from "./TestCaseEditor";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
 import { requirementPriorities } from "./requirementPriorities";
 import Drawer from "../../../util/Drawer";
-import Dropdown from "../../../util/Dropdown";
 import { requirementNotes } from "./requirementNotes";
 import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
 import { TabHeaderContext } from "../../Layout/TabHeaderContext";
@@ -21,10 +21,10 @@ const bold = (line) => line.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
 
 export function ReviewDocument({ value }) {
   return (
-    <div className="space-y-2 break-words text-[14px] leading-6 text-ink-2">
+    <div className="space-y-2 break-words type-paragraph">
       {value.split("\n").filter((line) => line.trim()).map((line, index) => {
-        if (line.startsWith("# ")) return <h3 key={index} className="text-lg font-semibold text-ink">{line.slice(2)}</h3>;
-        if (line.startsWith("## ")) return <h3 key={index} className="border-b border-line pt-4 pb-2 text-base font-semibold text-ink">{line.slice(3)}</h3>;
+        if (line.startsWith("# ")) return <h3 key={index} className="type-section-title">{line.slice(2)}</h3>;
+        if (line.startsWith("## ")) return <h3 key={index} className="border-b border-line pt-4 pb-2 type-section-title">{line.slice(3)}</h3>;
         if (line.startsWith("### ")) return <h4 key={index} className="pt-2 font-semibold text-ink">{line.slice(4)}</h4>;
         if (line.startsWith("- ")) return <p key={index} className="border-l-2 border-line pl-3">{bold(line.slice(2))}</p>;
         return <p key={index}>{bold(line)}</p>;
@@ -171,7 +171,7 @@ export function ContextReviewDocument({ value, files, onOpenFile, understandingI
             return (
               <section key={id} id={id} aria-labelledby={`${id}-title`}
                 className="card scroll-mt-3 p-4 target:border-blue-300">
-                <h3 id={`${id}-title`} className="text-[17px] leading-6 font-semibold text-ink [overflow-wrap:anywhere]">
+                <h3 id={`${id}-title`} className="type-section-title [overflow-wrap:anywhere]">
                   {sourceRegister ? "Sources and answers" : heading}
                 </h3>
                 {rows.length > 0 && (
@@ -179,7 +179,7 @@ export function ContextReviewDocument({ value, files, onOpenFile, understandingI
                     {rows.map((row, index) => (
                       <li key={index} className="py-3 first:pt-0 last:pb-0">
                         {row.badge && <span className="tag mb-1.5" data-tone={row.badge.tone}>{row.badge.label}</span>}
-                        <p className="max-w-[80ch] break-words text-[14px] leading-6 text-ink-2">{bold(row.text)}</p>
+                        <p className="max-w-[80ch] break-words type-paragraph">{bold(row.text)}</p>
                         {!sharedEvidence && row.references.length > 0 && !sourceRegister && (
                           <details className="mt-1.5 text-[12px] text-ink-3">
                             <summary className="cursor-pointer">Sources for this point</summary>
@@ -229,8 +229,7 @@ function reviewSections(value) {
   });
 }
 
-export function ReviewTable({ value, cases = false, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, reviewAttachments = [], files = [], onOpenFile, packageId, packagePath }) {
-  const navigate = useNavigate();
+export function ReviewTable({ value, cases = false, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, reviewAttachments = [] }) {
   const tabHeader = useContext(TabHeaderContext);
   const [searchParams] = useSearchParams();
   const linkedSupport = searchParams.get("section");
@@ -260,16 +259,6 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
     ? { heading: overviewTitle, body: value, overview: true }
     : noteSections.find((section) => section.heading === selection?.support);
   const notes = support?.overview ? [] : requirementNotes(support?.body);
-  const source = readEvidence(sourceSection?.body ?? "");
-  const sourceLabel = source.text.replace(/^(\s*(?:-\s+)?)[[]([^\]]+)\]:/gm, "$1$2:").replace(/^- /gm, "").trim();
-  const sourceItems = source.references.map(({ id, name }) => {
-    const file = files.find((item) => item.id === id);
-    const path = file?.href || (id === packageId ? packagePath : null);
-    return { id, label: file?.name || name, icon: DocumentTextIcon,
-      disabled: !path && !(file && onOpenFile),
-      onSelect: () => path ? navigate(path) : onOpenFile?.(file),
-    };
-  });
   const editingRow = selection?.editing && draftValue
     ? reviewSections(draftValue).find((row) => row.id === selection.id) ?? selected : selected;
   const besideConversation = Boolean(selected && selected.id === linkedRequirementId);
@@ -309,7 +298,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
         {!cases && <td className="px-5 py-3 text-[13px] text-ink-2">{priority ? <span className="tag" data-tone={badge?.tone}>{badge?.label ?? titleizeKey(priority)}</span> : "—"}</td>}
         <td className="px-5 py-3 text-[13px] text-ink-2">{cases ? parseField(row.body, "Requirements") ?? "—" : `${count} ${count === 1 ? "check" : "checks"}`}</td>
         <td className="px-5 py-3 text-[13px] text-ink-2"><div className="flex items-center justify-end gap-1 whitespace-nowrap">
-          <button type="button" className="icon-btn" aria-label={`View details for ${row.id}`} onClick={() => select(row)} title="View details"><EyeIcon className="h-4 w-4" aria-hidden="true" /></button>
+          <PreviewButton label="View details" name={row.id} ariaLabel={`View details for ${row.id}`} onClick={() => select(row)} />
           {editable(row) && <button type="button" className="icon-btn" aria-label={`Edit ${row.id}`} onClick={() => select(row, true)}
             disabled={caseActionsDisabled} title={caseActionHint}>
             <PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
@@ -322,15 +311,14 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
     <>
       {cases ? <SettingsPanel title="Test cases" description={`${rows.length} test cases`} className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full" actions={<LifecycleActions />}>
         <BoundedTable noun="test cases"><SettingsTable head={["Test case", "Type", "Requirements", "Actions"]}>{tableRows}</SettingsTable></BoundedTable>
-      </SettingsPanel> : <SettingsPanel title="Requirements" description={`${rows.length} requirements`} className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full" actions={<div className="flex flex-wrap gap-2">
-        {sourceSection && <Dropdown label="Evidence source" className="btn--secondary" align="end" width={300} items={sourceItems}
-          header={sourceLabel ? <div className="border-b border-line px-3 py-2 text-[12px] text-ink-3"><p className="whitespace-pre-wrap leading-5">{bold(sourceLabel)}</p></div> : undefined} />}
-        <LifecycleActions />
-      </div>}>
-        <BoundedTable noun="requirements"><SettingsTable head={["Requirement", "Type", "Priority", "Acceptance criteria", "Actions"]}>
+      </SettingsPanel> : <section aria-label="Business requirements" className="card overflow-hidden [&_thead_th:last-child]:text-right">
+        <div className="flex flex-wrap justify-end gap-2 border-b border-line px-4 py-3 empty:hidden">
+          <LifecycleActions />
+        </div>
+        <BoundedTable noun="requirements" fillViewport><SettingsTable head={["Requirement", "Type", "Priority", "Acceptance criteria", "Actions"]}>
           {tableRows}
         </SettingsTable></BoundedTable>
-      </SettingsPanel>}
+      </section>}
       {cases ? appendices.map((section) => (
         <details key={section.heading} className="card p-4">
           <summary className="cursor-pointer font-semibold">{section.heading}</summary>
@@ -371,7 +359,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
             {notes.length ? <ol className="m-0 list-none divide-y divide-line p-0">
               {notes.map((note, index) => <li key={index} className="flex items-start gap-3 py-4 first:pt-0 last:pb-0">
                 <span className="grid h-7 min-w-8 shrink-0 place-items-center rounded-ctl bg-blue-25 px-1.5 text-[12px] font-semibold text-blue-800">{/^open questions$/i.test(support.heading.trim()) ? `Q${index + 1}` : index + 1}</span>
-                <p className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-6 text-ink-2">{bold(note)}</p>
+                <p className="min-w-0 whitespace-pre-wrap break-words type-paragraph">{bold(note)}</p>
               </li>)}
             </ol> : <ReviewDocument value={support.body} />}
           </> : <>
@@ -381,7 +369,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
             onSave={finishEdit}
             onCancel={() => select(selected)} />
             : <>
-              <h3 className="mb-4 text-lg font-semibold">{selected.name}</h3>
+              <h3 className="type-section-title mb-4">{selected.name}</h3>
               <ReviewDocument value={selected.body} />
             </>}
           </>}

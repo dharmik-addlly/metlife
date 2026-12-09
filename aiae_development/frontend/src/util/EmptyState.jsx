@@ -23,13 +23,13 @@ export default function EmptyState({
     md: {
       wrap: "h-14 w-14",
       glyph: "h-6 w-6",
-      title: "mt-5 text-[17px] leading-6",
+      title: "mt-5",
       pad: "px-6 py-14",
     },
     sm: {
       wrap: "h-11 w-11",
       glyph: "h-5 w-5",
-      title: "mt-4 text-[15px] leading-5",
+      title: "mt-4",
       pad: "px-5 py-10",
     },
   }[size];
@@ -54,13 +54,13 @@ export default function EmptyState({
       </span>
 
       <h3
-        className={`font-semibold tracking-[-0.012em] text-ink ${dims.title}`}
+        className={`type-section-title ${dims.title}`}
       >
         {title}
       </h3>
 
       {description && (
-        <p className="mt-1.5 max-w-[440px] text-[13px] leading-5 text-ink-2">
+        <p className="mt-1.5 max-w-[440px] type-subtitle">
           {description}
         </p>
       )}

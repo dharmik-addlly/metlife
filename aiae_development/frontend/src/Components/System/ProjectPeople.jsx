@@ -100,7 +100,7 @@ export default function ProjectPeople({ system, canManage }) {
   return (
     <div className="px-5 py-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[13px] leading-5 text-ink-2">
+        <p className="type-subtitle">
           {members.length} {members.length === 1 ? "person" : "people"} hold a
           project role. Roles are additive; a person can hold more than one.
         </p>
@@ -173,7 +173,7 @@ export default function ProjectPeople({ system, canManage }) {
           )}
 
           {candidates.length === 0 && (
-            <p className="mt-3 text-[13px] leading-5 text-ink-3">
+            <p className="type-subtitle mt-3 text-ink-3">
               Everyone in the workspace already holds this role. Choose another
               role or add the person to the workspace first.
             </p>
@@ -202,7 +202,7 @@ export default function ProjectPeople({ system, canManage }) {
       {isLoading ? (
         <div className="mt-4 h-24 animate-pulse rounded-ctl bg-n-50" />
       ) : isError ? (
-        <p className="mt-4 text-[13px] leading-5 text-ink-3">
+        <p className="type-subtitle mt-4 text-ink-3">
           Project people could not be loaded.
         </p>
       ) : members.length === 0 ? (
@@ -212,7 +212,7 @@ export default function ProjectPeople({ system, canManage }) {
             aria-hidden="true"
             {...ICON}
           />
-          <p className="text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle">
             No project roles yet. The creator is added as technical owner when
             the project is created.
           </p>

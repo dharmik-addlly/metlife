@@ -141,7 +141,7 @@ function Dependencies({ item, requirements }) {
           </span>
         )}
 
-        <p className="mt-1 text-[13px] leading-5 text-ink-3">
+        <p className="type-subtitle mt-1 text-ink-3">
           {!names.length
             ? "This requirement can run without another requirement being completed first."
             : names.length === 1
@@ -192,17 +192,17 @@ function DecisionBlock({ decision, onOpenChat }) {
         </p>
 
         {answered && (
-          <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle mt-1.5">
             <strong className="font-semibold text-ink">Selected rule:</strong>{" "}
             {decision.answerLabel}
           </p>
         )}
 
-        <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+        <p className="type-subtitle mt-1.5">
           <strong className="font-semibold text-ink">Why it is unclear:</strong>{" "}
           {decision.why}
         </p>
-        <p className="mt-1 text-[13px] leading-5 text-ink-2">
+        <p className="type-subtitle mt-1">
           <strong className="font-semibold text-ink">What this affects:</strong>{" "}
           {decision.impact}
         </p>
@@ -232,7 +232,7 @@ function Diff({ before, after }) {
 
   if (!fields.length) {
     return (
-      <p className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-3">
+      <p className="type-subtitle flex items-center gap-1.5 text-ink-3">
         <CheckIcon
           className="h-3.5 w-3.5 shrink-0 text-success-600"
           aria-hidden="true"
@@ -475,7 +475,7 @@ export default function RequirementCard({
         </span>
         <h3
           id={`requirement-${item.id}-title`}
-          className="order-last min-w-0 basis-full text-[17px] leading-6 font-semibold text-ink sm:order-none sm:basis-0 sm:flex-1"
+          className="type-section-title order-last min-w-0 basis-full sm:order-none sm:basis-0 sm:flex-1"
         >
           {item.title}
         </h3>
@@ -522,7 +522,7 @@ export default function RequirementCard({
                   <p className="text-[15px] leading-6 font-medium">{item.statement}</p>
                 </Detail>
                 <Detail label="Why it matters">
-                  <p className="text-[13px] leading-5 text-ink-2">{item.businessReason}</p>
+                  <p className="type-subtitle">{item.businessReason}</p>
                 </Detail>
               </div>
 
@@ -584,7 +584,7 @@ export default function RequirementCard({
             {item.notes.map((note) => (
               <p
                 key={note.questionId}
-                className="mt-2 flex items-start gap-1.5 text-[13px] leading-5 text-ink-2"
+                className="type-subtitle mt-2 flex items-start gap-1.5"
               >
                 <ChatBubbleLeftRightIcon
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-3"
@@ -739,7 +739,7 @@ export default function RequirementCard({
             </>
           }
         >
-          <p className="text-[14px] leading-6 text-ink-2">
+          <p className="type-paragraph">
             AIAE keeps the rest of the requirements as they are.
           </p>
         </Dialog>

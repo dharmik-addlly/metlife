@@ -29,8 +29,8 @@ function CaseDetails({ item, system, onClose, returnFocus }) {
       footer={<button type="button" className="btn btn--secondary" onClick={onClose}>Close</button>}>
       <article className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
         <div>
-          <h3 className="text-[18px] leading-6 font-semibold text-ink">{item.scenarioTitle}</h3>
-          <p className="mt-1 text-[13px] leading-5 text-ink-2">{item.title}</p>
+          <h3 className="type-section-title">{item.scenarioTitle}</h3>
+          <p className="type-subtitle mt-1">{item.title}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Link to={`/systems/${system.id}/requirements/review?req=${encodeURIComponent(item.req)}`} className="text-[12px] leading-5 font-medium text-blue-700 underline decoration-blue-200 underline-offset-4">
               {item.req} · {item.reqTitle}
@@ -40,11 +40,11 @@ function CaseDetails({ item, system, onClose, returnFocus }) {
         </div>
         <section>
           <h4 className="eyebrow">Preconditions</h4>
-          <p className="mt-2 text-[13px] leading-6 text-ink-2">{item.preconditions || "Not specified in this version."}</p>
+          <p className="type-paragraph mt-2">{item.preconditions || "Not specified in this version."}</p>
         </section>
         <section>
           <h4 className="eyebrow">Inputs</h4>
-          <p className="mt-2 text-[13px] leading-6 text-ink-2">{item.inputs || "Not specified in this version."}</p>
+          <p className="type-paragraph mt-2">{item.inputs || "Not specified in this version."}</p>
         </section>
         <section>
           <h4 className="eyebrow">Test steps</h4>
@@ -161,7 +161,7 @@ function TestCasesPage({ system, requirements, initialRequirement, onApprove, on
                 </button>
               ))}
               {matching.length === 0 && <div className="px-4 py-12 text-center sm:px-6">
-                <h3 className="text-[15px] font-semibold text-ink">No matching test cases</h3>
+                <h3 className="type-section-title">No matching test cases</h3>
                 <p className="mt-2 text-[13px] text-ink-3">Try another search or clear your filters.</p>
                 <button type="button" onClick={clearFilters} className="btn btn--secondary mt-4">Clear filters</button>
               </div>}
