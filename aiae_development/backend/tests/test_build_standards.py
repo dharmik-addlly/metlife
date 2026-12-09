@@ -66,7 +66,12 @@ class DevelopmentStandardsTests(unittest.TestCase):
             (root / "requirements.txt").unlink()
             self.assertIn("comment-only", "\n".join(check_project(root)))
 
-    def test_coder_and_reviewer_share_the_versioned_markdown_standards(self):
+    def test_editing_receives_the_standards_and_review_uses_its_own_contract(self):
         standards = load_agent_prompt(AgentPromptName.BUILD_STANDARDS)
-        for role in (AgentPromptName.BUILD, AgentPromptName.BUILD_REVIEW):
+        for role in (
+            AgentPromptName.BUILD,
+            AgentPromptName.CODE_CODING,
+            AgentPromptName.CODE_REPAIR,
+        ):
             self.assertIn(standards, load_agent_prompt(role))
+        self.assertNotIn(standards, load_agent_prompt(AgentPromptName.BUILD_REVIEW))

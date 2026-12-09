@@ -9,6 +9,7 @@ without model rewriting.
 import hashlib
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from time import perf_counter
 from uuid import UUID
 
@@ -38,6 +39,7 @@ from core.v1.services.delivery_stages.specs import SPECS
 from core.v1.services.delivery_stages.validation import (
     validate_architecture,
     validate_dataset,
+    validate_fixture_coverage,
 )
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
@@ -54,6 +56,7 @@ from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.services.lifecycle.recovery import saved_deliverable
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.validation import invalid
+from core.v1.services.requirements.case_baseline import case_sections
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -127,7 +130,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v5" if is_architecture else f"{stage}-v1"
+        prompt_version = "architecture-v5" if is_architecture else "synthetic-data-v4"
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -150,6 +153,20 @@ class DeliveryStageService:
             evidence.source,
             *(item.source for item in evidence.additional),
         )
+        generation_inputs = (
+            approved_inputs
+            if is_architecture
+            else tuple(
+                source
+                for source in approved_inputs
+                if source.category
+                in {
+                    "requirement_baseline",
+                    "entity_relationship_design",
+                    "test_case_baseline",
+                }
+            )
+        )
         request = AIRequest(
             system_instruction=load_agent_prompt(spec.prompt),
             messages=(
@@ -163,7 +180,7 @@ class DeliveryStageService:
                 *evidence.review_messages,
             ),
             sources=(
-                *approved_inputs,
+                *generation_inputs,
                 *((evidence.prior.source,) if evidence.prior else ()),
             ),
             response_schema=spec.schema,
@@ -172,6 +189,24 @@ class DeliveryStageService:
             max_output_tokens=32768,
             thinking_level="high",
         )
+        dataset_review = (
+            replace(
+                request,
+                system_instruction=load_agent_prompt(
+                    AgentPromptName.SYNTHETIC_DATA_REVIEWER
+                ),
+                messages=(),
+                sources=tuple(
+                    source
+                    for source in generation_inputs
+                    if source.category == "test_case_baseline"
+                ),
+                prompt_version="synthetic-data-review-v3",
+            )
+            if not is_architecture and uploaded is None
+            else None
+        )
+        expected_cases: set[str] = set()
         usage = []
 
         def validate(output: ArchitectureDesign | SyntheticDataset) -> None:
@@ -202,8 +237,17 @@ class DeliveryStageService:
                 )
                 if not report["ok"]:
                     invalid(str(report["errors"][:30]))
+                if uploaded is None:
+                    validate_fixture_coverage(output, expected_cases)
 
         try:
+            if dataset_review is not None:
+                try:
+                    expected_cases = set(
+                        case_sections(str(dataset_review.sources[0].content))
+                    )
+                except ValueError as error:
+                    invalid(str(error))
             if uploaded is None:
                 output = await reviewed_draft(
                     provider,
@@ -212,7 +256,7 @@ class DeliveryStageService:
                     (
                         load_agent_prompt(AgentPromptName.ARCHITECTURE_REVIEWER)
                         if is_architecture
-                        else render_prompt("shared/service_messages", "review_evidence")
+                        else ""
                     ),
                     usage,
                     progress,
@@ -224,6 +268,8 @@ class DeliveryStageService:
                     review_messages=(
                         evidence.review_messages if is_architecture else None
                     ),
+                    review_request=dataset_review,
+                    required_coverage_ids=expected_cases,
                 )
             else:
                 output = uploaded

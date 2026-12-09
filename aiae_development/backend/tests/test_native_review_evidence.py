@@ -9,13 +9,91 @@ from core.v1.services.agents.runtime.quality_review_models import ArtifactQualit
 from core.v1.services.build.model_generation import check_verification
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import PlatformVerificationCase
+from core.v1.services.build.verification_integrity import verification_case_citations
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
+from tests.native_build_fixture import native_verification
 from tests.test_build import verification
 from utils.v1.errors import ProviderUnavailableError
 
 
 class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    def test_named_node_case_cannot_cite_trailing_helper_or_sibling(self):
+        suite = native_verification("node")
+        suite.files[0].content += "\nfunction unrelated() { assert.equal(2, 9); }\n"
+        first, last = suite.cases
+        citations = verification_case_citations(suite, {first.test_id, last.test_id})
+        self.assertIn("sum(1, 2)", citations[first.test_id][1])
+        self.assertNotIn("sum(0.1, 0.2)", citations[first.test_id][1])
+        self.assertIn("sum(0.1, 0.2)", citations[last.test_id][1])
+        self.assertNotIn("assert.equal(2, 9)", citations[last.test_id][1])
+
+    async def test_merged_and_cross_case_evidence_retry_only_the_reviewer(self):
+        suite = verification()
+        quote_one = "self.assertEqual(status[0],'200 OK')"
+        quote_two = "self.assertEqual(status[0],'404 Not Found')"
+        suite.files[0].content += (
+            " def test_missing(self):\n  status=[]\n"
+            "  list(app.application({'PATH_INFO':'/missing'},"
+            "lambda s,h:status.append(s)))\n"
+            f"  {quote_two}\n"
+        )
+        suite.cases.append(
+            suite.cases[0].model_copy(
+                update={
+                    "test_id": "TC-002",
+                    "test_name": "test_missing",
+                }
+            )
+        )
+
+        def review(entries):
+            return _agent_result(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence=ids,
+                            candidate_location="test_http.py",
+                            status="covered",
+                            explanation="Cited the test's result.",
+                            candidate_quote=quote,
+                        )
+                        for ids, quote in entries
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                ),
+                "review",
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            review([("TC-001 TC-002", quote_one)]),
+            review([("TC-001 response", quote_one), ("TC-002 response", quote_one)]),
+            review([("TC-001 response", quote_one), ("TC-002 response", quote_two)]),
+        ]
+        evidence = build_evidence(
+            cases={
+                "TC-001": "REQ-001: GET / succeeds.",
+                "TC-002": "REQ-001: Missing route returns 404.",
+            }
+        )
+        await check_verification(
+            provider,
+            initial_request(evidence),
+            suite,
+            {"TC-001", "TC-002"},
+            {"REQ-001"},
+        )
+        self.assertEqual(
+            [call.args[0].response_schema for call in provider.generate.call_args_list],
+            [ArtifactQualityReview] * 3,
+        )
+        self.assertIn(
+            "cite executable evidence from its own case",
+            provider.generate.call_args.args[0].messages[-1].text,
+        )
+
     async def test_controller_mapping_does_not_require_native_test_quotes(self):
         suite = verification()
         suite.platform_cases.append(
@@ -101,7 +179,7 @@ class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
             coverage=[
                 dict(
                     evidence="TC-001: GET / succeeds",
-                    candidate_location="files[0]",
+                    candidate_location=suite.files[0].path,
                     status="covered",
                     explanation="Executable assertion",
                     candidate_quote="self.assertEqual(status[0],'200 OK')",

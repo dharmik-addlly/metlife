@@ -15,6 +15,7 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     review_artifact,
 )
+from core.v1.services.agents.runtime.schemas import TestCaseBaselineOutput
 from core.v1.services.data_design.schemas import (
     DataFlowCitation,
     DataFlowDesign,
@@ -812,10 +813,20 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             conversation_id, "decide_architecture", architecture_id
         )
         self.assertNotIn("workflow_failed", response.text, response.text)
-        cases = await self.client.post(
-            f"/systems/{self.system.id}/agent-stream",
-            json={"action": "start_test_cases"},
+        invalid_review = True
+        with patch.object(
+            self.provider, "generate", side_effect=generate_with_review_retry
+        ) as generate:
+            cases = await self.client.post(
+                f"/systems/{self.system.id}/agent-stream",
+                json={"action": "start_test_cases"},
+            )
+        draft, first_review, second_review = (
+            call.args[0] for call in generate.call_args_list
         )
+        self.assertIs(draft.response_schema, TestCaseBaselineOutput)
+        self.assertIs(first_review.response_schema, ArtifactQualityReview)
+        self.assertEqual(first_review, second_review)
         case_event = self._event_data(cases, "test_cases_completed")
         test_id = UUID(str(case_event["test_case_baseline_artifact_id"]))
         conversation_id = UUID(str(case_event["conversation_id"]))

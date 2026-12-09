@@ -61,6 +61,21 @@ const api=window.prototypePreview;
 if(api){
 api.currentScreen=()=>[...document.querySelectorAll('[data-screen-id]')].find(
 element=>!element.hidden&&element.checkVisibility())?.dataset.screenId||null;
+let reportedScreen=null;
+const reportScreen=()=>{
+const screen=api.currentScreen();
+if(screen===reportedScreen)return;
+reportedScreen=screen;
+parent.postMessage({type:'prototype-screen-changed',screen_id:screen},'*');
+};
+window.addEventListener('message',event=>{
+if(event.source===parent&&event.data?.type==='prototype-current-screen'){
+reportedScreen=null;reportScreen();
+}});
+new MutationObserver(reportScreen).observe(document.body,{
+subtree:true,childList:true,attributes:true,attributeFilter:['hidden','style','class']
+});
+reportScreen();
 const applicable=__AIAE_STATES__;
 const probes=['normal','empty','loading','invalid','success','error','denied'];
 let tools=document.querySelector('[data-preview-tools]');
@@ -165,10 +180,15 @@ sandbox="allow-scripts allow-forms"></iframe>
 <script>const screens={payload};const picker=document.getElementById('screens');
 const frame=document.getElementById('preview');
 function show(id){{if(Object.hasOwn(screens,id)){{
-picker.value=id;frame.srcdoc=screens[id];}}}}
+picker.value=id;frame.srcdoc=screens[id];
+parent.postMessage({{type:'prototype-screen-changed',screen_id:id}},'*');}}}}
 picker.addEventListener('change',()=>show(picker.value));
 window.addEventListener('message',event=>{{if(event.source===frame.contentWindow&&
-event.data?.type==='prototype-navigate')show(event.data.screen_id);}});
+event.data?.type==='prototype-navigate')show(event.data.screen_id);
+else if(event.source===parent&&event.data?.type==='prototype-navigate')
+show(event.data.screen_id);
+else if(event.source===parent&&event.data?.type==='prototype-current-screen')
+parent.postMessage({{type:'prototype-screen-changed',screen_id:picker.value}},'*');}});
 document.getElementById('mobile').onclick=()=>frame.style.maxWidth='390px';
 document.getElementById('desktop').onclick=()=>frame.style.maxWidth='100%';
 show(picker.value);

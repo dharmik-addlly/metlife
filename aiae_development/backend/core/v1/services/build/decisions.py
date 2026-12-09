@@ -1,12 +1,9 @@
-"""Record owner replies to open decisions for an exact approved plan and prototype.
+"""Record exact Build replies and retrieve earlier owner review evidence."""
 
-Keep answers bound to the exact input revisions so they cannot silently carry over to
-an unrelated Build.
-"""
-
+import re
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.build.validation import build_decision_id, plan_decisions
@@ -17,6 +14,7 @@ from core.v1.services.lifecycle.evidence_queries import approved_input
 from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
     ArtifactEvidenceService,
+    PriorOwnerReply,
 )
 from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.prototype.schemas import PrototypeBundle
@@ -24,11 +22,31 @@ from core.v1.services.system.version_lock_service import SystemVersionLockServic
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import MessageCreateRequest
-from model.database.v1 import Conversation, Message
-from utils.v1.enum import LifecycleStage, MessageKind, MessageSenderType, RoleKey
+from model.database.v1 import (
+    AccessAssignment,
+    Artifact,
+    ArtifactChangeRequest,
+    Conversation,
+    Message,
+    User,
+)
+from utils.v1.enum import (
+    AssignmentStatus,
+    LifecycleStage,
+    MessageKind,
+    MessageSenderType,
+    RoleKey,
+    UserStatus,
+)
 from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
 
 _INPUT_KINDS = ("implementation_plan", "html_prototype")
+_RESPONSE = "\n\nResponse:\n"
+_REVIEW_HEADER = re.compile(
+    r"^(?:Question|Assumption|Unmapped field|Clarification|Scope note|Decision) \d+ · "
+    r"(?:Requirements|Field mapping|Data flow|ER diagram|Implementation plan) "
+    r"(?:version|working draft based on version) \d+\n"
+)
 
 
 def _view_key(object_ids: tuple[UUID, ...]) -> str:
@@ -72,6 +90,63 @@ async def build_decision_answers(
     return tuple(
         sorted({message.question_topic: message.body for message in messages}.items())
     )
+
+
+async def prior_owner_replies(
+    session: AsyncSession, system_id: UUID, version_id: UUID, workspace_id: UUID
+) -> tuple[PriorOwnerReply, ...]:
+    """Find earlier attached replies by current owners in this exact project version."""
+    owners = (
+        select(AccessAssignment.user_id)
+        .join(User, User.id == AccessAssignment.user_id)
+        .where(
+            User.status == UserStatus.ACTIVE,
+            AccessAssignment.status == AssignmentStatus.ACTIVE,
+            or_(
+                (AccessAssignment.system_id == system_id)
+                & AccessAssignment.role_key.in_(
+                    (RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER)
+                ),
+                (AccessAssignment.workspace_id == workspace_id)
+                & (AccessAssignment.role_key == RoleKey.WORKSPACE_ADMIN),
+            ),
+        )
+    )
+    responses = union_all(
+        select(Message.id, Message.body, Message.created_at)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.system_id == system_id,
+            Conversation.system_version_id == version_id,
+            Conversation.view_key == "project-conversation",
+            Conversation.stage_key != LifecycleStage.BUILD,
+            Message.sender_type == MessageSenderType.USER,
+            Message.message_kind == MessageKind.COMMENT,
+            Message.sender_id.in_(owners),
+            Message.body.contains(_RESPONSE),
+        ),
+        select(
+            ArtifactChangeRequest.id,
+            ArtifactChangeRequest.comment,
+            ArtifactChangeRequest.created_at,
+        )
+        .join(Artifact, Artifact.id == ArtifactChangeRequest.artifact_id)
+        .where(
+            Artifact.system_id == system_id,
+            Artifact.introduced_in_version_id == version_id,
+            ArtifactChangeRequest.requested_by_id.in_(owners),
+            ArtifactChangeRequest.comment.contains(_RESPONSE),
+        ),
+    ).subquery()
+    replies = []
+    for row in await session.execute(
+        select(responses).order_by(responses.c.created_at, responses.c.id)
+    ):
+        context, _, answer = row.body.partition(_RESPONSE)
+        header = _REVIEW_HEADER.match(context)
+        if header and context[header.end() :].strip() and answer.strip():
+            replies.append(PriorOwnerReply(row.id, context, answer.strip()))
+    return tuple(replies)
 
 
 async def project_build_decisions(

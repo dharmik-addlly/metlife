@@ -96,3 +96,18 @@ The isolated HTTP verifier can call the app and read runner-produced developer r
 
 For each platform case, review exactly one deferred controller mapping against the original case. Evidence of execution comes from the controller later. Do not require or quote native test code for a valid deferred case. The host binds the capability to the review. Only native cases require executable quotations.
 <!-- /prompt -->
+
+## Review Build outcomes
+
+<!-- Purpose: Requests exact source evidence for each active implementation outcome. -->
+<!-- prompt: review_build_outcomes -->
+Report one outcome_checks entry per listed ID. For supported, give an allowed path and a short verbatim excerpt from the code that implements the required behavior. Names or comments alone do not prove support. For missing or unsupported, explain the gap and never invent a quote. A ready review requires every outcome to be supported. Report any other material findings separately.
+Build outcome catalog: {outcome_catalog}
+<!-- /prompt -->
+
+## Quote each native case
+
+<!-- Purpose: Binds each native acceptance verdict to its own executable test body. -->
+<!-- prompt: quote_each_native_case -->
+For each listed native case, return exactly one coverage entry starting with its TC ID followed by a space. Use its exact file path as candidate_location. A covered verdict must quote the executable assertions from that test's own body, not another case, a fixture, or metadata. Native case paths: {case_paths}
+<!-- /prompt -->

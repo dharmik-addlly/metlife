@@ -104,6 +104,14 @@ class AgentPromptTests(unittest.TestCase):
                 with self.subTest(name=name, fragment=fragment):
                     self.assertIn(fragment, prompt)
 
+    def test_reviewer_receives_only_the_applicable_checks(self):
+        cases = prompt_loader.artifact_review_prompt("TestCaseBaselineOutput")
+        verification = prompt_loader.artifact_review_prompt("VerificationSuite")
+        self.assertIn("business UAT projection", cases)
+        self.assertNotIn("review TEST CODE ONLY", cases)
+        self.assertIn("review TEST CODE ONLY", verification)
+        self.assertNotIn("business UAT projection", verification)
+
     def test_prompt_content_is_cached(self) -> None:
         load_agent_prompt.cache_clear()
 

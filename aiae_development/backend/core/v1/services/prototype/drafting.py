@@ -9,6 +9,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ValidationError
 
@@ -23,11 +24,18 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.prototype.browser_review import verify_shared_revision
 from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.prototype.revision_scope import (
+    affected_screens,
+    validate_markup_scope,
+    validate_plan_scope,
+)
 from core.v1.services.prototype.schemas import (
     PrototypeApplication,
     PrototypeBundle,
@@ -36,6 +44,7 @@ from core.v1.services.prototype.schemas import (
 )
 from core.v1.services.prototype.validation import (
     bind_criterion_tasks,
+    bind_screen_coverage,
     criterion_catalog,
     invalid,
     validate_application,
@@ -104,7 +113,7 @@ async def draft_prototype(
             ),
             *evidence.review_messages,
         ),
-        sources=(*sources, *((evidence.prior.source,) if evidence.prior else ())),
+        sources=sources,
         response_schema=PrototypePlan,
         model=gemini_config.GEMINI_MODEL,
         prompt_version=gemini_config.GEMINI_PROTOTYPE_PROMPT_VERSION,
@@ -130,10 +139,23 @@ async def draft_prototype(
         ),
     ]
     prior_application = None
+    previous_plan = None
+    affected = None
     if evidence.prior:
         try:
             prior_bundle = PrototypeBundle.model_validate_json(
                 evidence.prior.source.content
+            )
+            request = replace(
+                request,
+                sources=(
+                    *sources,
+                    replace(
+                        evidence.prior.source,
+                        display_name="previous-screen-plan.json",
+                        content=prior_bundle.plan.model_dump_json(),
+                    ),
+                ),
             )
             prior_inputs = {
                 (item.artifact_id, item.object_id, item.kind, item.checksum_sha256)
@@ -151,6 +173,8 @@ async def draft_prototype(
             )
             if prior_inputs == current_inputs or qa_only_change:
                 prior_application = prior_bundle.application
+                previous_plan = prior_bundle.plan
+                affected = affected_screens(evidence.review_messages, previous_plan)
         except ValidationError:
             pass
 
@@ -167,14 +191,13 @@ async def draft_prototype(
             provider,
             current,
             check,
-            focus + " Product states must be task-appropriate. The trusted host "
-            "adds inspection probes; require real task behavior in generated HTML, "
-            "not simulated probe banners or invented features.",
+            focus,
             usage,
             progress,
             storage,
             max_attempts=max_attempts,
             initial_candidate=initial_candidate,
+            review_messages=evidence.review_messages,
         )
 
     report_progress(
@@ -186,24 +209,16 @@ async def draft_prototype(
 
     def check_inventory(value: PrototypePlan) -> None:
         """Derive task links, then verify model-owned inventory and coverage."""
+        bind_screen_coverage(value)
         bind_criterion_tasks(value, tasks)
         validate_plan(value, requirement_ids, tasks)
+        if previous_plan is not None and affected is not None:
+            validate_plan_scope(previous_plan, value, affected)
 
     plan = await generate(
         request,
         check_inventory,
-        "Review the complete UI inventory against every approved requirement. "
-        "Reject missing user journeys, invented policy or UI requirements "
-        "incorrectly marked no_ui. For planned screens, require design guidance "
-        "that describes the primary journey's hierarchy, responsive composition "
-        "and shared component states. Generic visual adjectives are insufficient. "
-        "Check each journey's actor, entry conditions, steps, visible outcome and "
-        "recovery against the product evidence. Flag invented navigation steps or "
-        "outcomes that confuse a pending action with a completed result. "
-        "Check every acceptance criterion and named data attribute, not only IDs. "
-        "Reject omitted required fields and invented schema references when "
-        "approved mappings are unavailable. "
-        "Open decisions must remain blocked or conditional.",
+        render_prompt("interactive_prototype/drafting_messages", "inventory_review"),
     )
     assert isinstance(plan, PrototypePlan)
     report_progress(
@@ -214,46 +229,41 @@ async def draft_prototype(
     )
     application = None
     if plan.screens:
+        plan_json = plan.model_dump_json()
+
+        async def check_application(value: PrototypeApplication) -> None:
+            validate_application(value, plan)
+            if prior_application is not None and affected is not None:
+                screens = [screen.screen_id for screen in plan.screens]
+                protected = set(screens) - affected
+                if validate_markup_scope(prior_application.html, value.html, protected):
+                    await verify_shared_revision(
+                        prior_application.html, value.html, screens, protected
+                    )
+
         application = await generate(
             replace(
                 request,
-                system_instruction=request.system_instruction
-                + "\n\n"
-                + load_agent_prompt(AgentPromptName.PROTOTYPE_APPLICATION),
+                system_instruction=load_agent_prompt(
+                    AgentPromptName.PROTOTYPE_APPLICATION
+                ),
                 response_schema=PrototypeApplication,
-                messages=(
-                    *request.messages,
-                    AIMessage(
-                        role="user",
-                        text=render_prompt(
-                            "interactive_prototype/drafting_messages",
-                            "implement_this_agreed_inventory_as_one_connected",
-                            plan_model_dump_json=plan.model_dump_json(),
-                        ),
+                messages=evidence.review_messages,
+                sources=(
+                    *sources,
+                    AISource(
+                        artifact_id=uuid5(NAMESPACE_URL, plan_json),
+                        display_name="reviewed-screen-plan.json",
+                        category="prototype_screen_plan",
+                        media_type="application/json",
+                        content=plan_json,
                     ),
                 ),
             ),
-            lambda value: validate_application(value, plan),
-            "Review the HTML against what can run in the preview sandbox. "
-            "Scope reload persistence, live backend/API behavior, and developer "
-            "tests to the later build even if the attached acceptance tests "
-            "require them. Their absence from HTML is not a missing coverage "
-            "item or a defect. Check session and draft continuity during "
-            "in-preview interactions and reject actual browser storage or "
-            "claims of operational persistence. Check every planned field, "
-            "actual action and applicable acceptance criterion. "
-            "Trace each approved journey from entry to its visible result, "
-            "including applicable recovery. "
-            "Trace handlers for undefined variables and state loss. Check required "
-            "action gates, cancellation, dialog hiding/focus, injection-safe user "
-            "text and mobile fit. Compare the actual structure and CSS with the "
-            "approved design guidance. Identify unreadable hierarchy, unstyled "
-            "primary controls, inconsistent state styling or material responsive "
-            "omissions with source evidence. Reject fake business results, "
-            "invented scope and metadata clutter. Reject controls that only trigger a "
-            "simulated failure, and claims that the in-memory preview really uses "
-            "backend hashing, tokens, APIs or storage. Inspection banners do not "
-            "prove functionality.",
+            check_application,
+            render_prompt(
+                "interactive_prototype/drafting_messages", "application_review"
+            ),
             max_attempts=5,
             initial_candidate=prior_application,
         )

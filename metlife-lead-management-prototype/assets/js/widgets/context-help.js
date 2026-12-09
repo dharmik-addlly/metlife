@@ -128,7 +128,7 @@
     lead:guide('The selected person’s enquiries, permissions, engagement and progression.','Review the record and its pending actions before progressing contact or handoff.'),
     identity:guide('Possible duplicate or ambiguous identity matches.','Inspect the evidence and confirm the correct match, or hold an uncertain case.','Uncertain identities must not be silently merged.'),
     consent:guide('Contact permission by channel and purpose, with its evidence.','Review the current record, record an evidenced preference or withdraw permission.','Future contact checks the latest permission state.'),
-    campaigns:guide('The sample journeys and customer communications.','Review the intended audience, content and approval state before progressing a message.'),
+    campaigns:guide('Campaigns saved in this workspace, including drafts and approved campaigns.','Choose New campaign to save a brief. Open a saved campaign to check the eligible audience and its review status.'),
     reviews:guide('Customer-impacting work waiting for human review.','Open a pending item, inspect its evidence and record the appropriate decision.','The decision determines whether that workflow progresses, revises or stays on hold.'),
     agents:guide('How the orchestrator, specialist agents and human gates connect.','Follow the connected route and inspect each agent’s responsibility and pause conditions.'),
     handoff:guide('Advisor allocation and the information passed with a lead.','Review the candidate advisor, capacity, lead context and acceptance state.','An accepted handoff records the responsible advisor and follow-up.'),

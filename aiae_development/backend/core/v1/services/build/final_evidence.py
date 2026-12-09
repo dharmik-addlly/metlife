@@ -16,9 +16,10 @@ from core.v1.services.build.validation import files_hash
 from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
 from core.v1.services.lifecycle.decision_records import require_fresh
 from core.v1.services.lifecycle.evidence_queries import approved_input
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
-from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import Approval, Execution
+from utils.v1.enum import ArtifactStorageStatus
 from utils.v1.errors import ConflictError
 
 
@@ -31,19 +32,20 @@ class FinalTestReader(ReviewedArtifactReader[FinalTestReport]):
 
 async def approved_final_report(
     session: AsyncSession,
-    principal: CurrentPrincipal,
     system_id: UUID,
     version_id: UUID,
     build_artifact_id: UUID,
     bundle: BuildBundle,
     storage: ArtifactStorage,
-) -> FinalTestReport:
-    """Require current passing QA-approved evidence on these exact source bytes."""
+) -> tuple[FinalTestReport, tuple[UUID, str]]:
+    """Return exact QA evidence for an already-authorized project version."""
     artifact, obj = await approved_input(
         session, system_id, version_id, "final_test_report"
     )
-    report = await FinalTestReader.bundle(
-        session, principal, system_id, artifact.id, storage
+    if obj.storage_status != ArtifactStorageStatus.AVAILABLE:
+        raise ConflictError("The approved final regression is unavailable.")
+    report = FinalTestReport.model_validate_json(
+        await ArtifactEvidenceService.read_verified(storage, obj)
     )
     approval = await session.scalar(
         select(Approval).where(
@@ -65,6 +67,7 @@ async def approved_final_report(
         or report.build_artifact_id != build_artifact_id
         or report.source_sha256 != files_hash(bundle.project.files)
         or report.check.project_sha256 != report.source_sha256
+        or report.check.verification_sha256 != files_hash(bundle.verification.files)
         or approval is None
         or execution is None
     ):
@@ -72,4 +75,4 @@ async def approved_final_report(
             "Run and approve final regression on the current build before handover."
         )
     await require_fresh(session, artifact, approval, UUID(execution.thread_id))
-    return report
+    return report, (obj.id, obj.checksum_sha256)

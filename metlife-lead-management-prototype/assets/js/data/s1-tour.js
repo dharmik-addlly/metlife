@@ -258,9 +258,9 @@
   // Each checkpoint teaches where to go, what to enter, then what the action does.
   var practice = {
     origin:{form:'capture', route:'leads', label:'Leads', screen:'dashboard', groups:[
-      ['Contact details', ['name','email','phone'], 'Enter Maya Sato, maya.sato@example.test and 090-0000-0028. These identify the person and contact channels.'],
-      ['Source and needs', ['location','language','product','source','referral','needs'], 'Use Tokyo, English, Life, Quote form and introducing agent AG-JP-002. Describe Maya’s need to compare affordable life insurance.'],
-      ['Qualification answers', ['age','ans3','ans4'], 'Enter age 28, select C · Exploring and No life event. These answers propose the S1 journey.'],
+      ['Contact details', ['name','email','phone','location','language'], 'Enter Maya Sato, maya.sato@example.test and 090-0000-0028. Choose Tokyo and English.'],
+      ['Source and needs', ['product','source','referral','needs'], 'Describe Maya’s need to compare affordable life insurance. Choose Life and Quote form. Enter AG-JP-002 as the introducing agent.'],
+      ['Qualification answers', ['age','ans3','ans4'], 'Enter age 28, choose Exploring and select No for a recent life event. These answers propose the S1 journey.'],
       ['Permission at intake', ['consent'], 'Leave email consent unchecked: this enquiry has no permission evidence yet. The next stages show how contact is held.']
     ]},
     'consent-hold':{form:'consent', route:'leads', label:'Leads', groups:[

@@ -16,7 +16,7 @@ from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.build.checkpoint import retire_workspace
-from core.v1.services.build.decisions import build_decision_answers
+from core.v1.services.build.decisions import build_decision_answers, prior_owner_replies
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.task_generation import draft_task_series
@@ -75,6 +75,9 @@ class BuildGenerationService:
             evidence,
             build_decision_answers=await build_decision_answers(
                 session, system_id, evidence
+            ),
+            prior_owner_replies=await prior_owner_replies(
+                session, system_id, evidence.system_version_id, principal.workspace_id
             ),
         )
         if evidence.prior is not None:

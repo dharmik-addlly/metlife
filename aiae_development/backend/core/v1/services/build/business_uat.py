@@ -5,12 +5,12 @@ Technical acceptance evidence remains complete and business results remain unexe
 
 import hashlib
 import re
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
@@ -22,9 +22,21 @@ from core.v1.services.agents.prompts import (
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.agents.runtime.quality_review import review_artifact
+from core.v1.services.agents.runtime.schemas import BusinessUATView
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.schemas import BuildModel
+from core.v1.services.requirements.case_baseline import case_sections
+from utils.v1.errors import ConflictError
+
+
+class BusinessUATPreparationRequired(ConflictError):
+    """A legacy baseline needs an explicit preparation action before export."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Prepare the business UAT sheet before opening this handover package."
+        )
 
 
 class UATCaseScope(BuildModel):
@@ -77,11 +89,65 @@ class UATScope(BuildModel):
 
 def baseline_details(baseline: str) -> dict[str, tuple[str, str]]:
     """Read original rendered case text without rewriting approved scenarios."""
-    blocks = re.split(r"(?m)^## (TC-\d{3,}) · ([^\n]+)\n", baseline)
-    ids = blocks[1::3]
-    if len(ids) != len(set(ids)):
-        raise ValueError("Duplicate case IDs in the approved baseline.")
-    return {blocks[i]: (blocks[i + 1], blocks[i + 2]) for i in range(1, len(blocks), 3)}
+    details = {}
+    for key, section in case_sections(baseline).items():
+        heading, _, body = section.partition("\n")
+        title = heading.split(key, 1)[1].lstrip(" ·:\t")
+        details[key] = (title, body)
+    return details
+
+
+def _baseline_scope(details: dict[str, tuple[str, str]]) -> list[UATCaseScope]:
+    classified = []
+    for test_id, (_, body) in details.items():
+        audience = re.search(r"(?m)^- \*\*Audience:\*\* (business|technical)\s*$", body)
+        workflow = re.search(r"(?m)^- \*\*Business workflow:\*\* ([^\n]+)", body)
+        view = re.search(r"(?m)^- \*\*Business UAT:\*\* ([^\n]+)", body)
+        if audience:
+            data = {}
+            if view and audience[1] == "business":
+                # Incomplete legacy projections still need preparation.
+                with suppress(ValidationError):
+                    data = BusinessUATView.model_validate_json(view[1]).model_dump()
+            classified.append(
+                UATCaseScope(
+                    test_id=test_id,
+                    audience=audience[1],
+                    workflow=workflow[1].strip() if workflow else None,
+                    reason="Classification recorded in the approved test baseline.",
+                    business_scenario=data.get("scenario"),
+                    business_steps=data.get("steps"),
+                    business_expected_result=data.get("expected_result"),
+                )
+            )
+    return classified
+
+
+def _scope_cache(baseline: str, cache_root: Path | None = None) -> Path:
+    prompt = load_agent_prompt(AgentPromptName.BUSINESS_UAT_SCOPE)
+    key = hashlib.sha256(
+        ("reviewed-business-uat-v3\n" + prompt + "\n" + baseline).encode()
+    ).hexdigest()
+    return (cache_root or BuildConfig().AIAE_BUILD_ROOT / "uat-scope") / (key + ".json")
+
+
+def read_business_uat_scope(
+    baseline: str, cache_root: Path | None = None
+) -> UATScope | None:
+    """Read approved business steps or a reviewed snapshot without using AI."""
+    details = baseline_details(baseline)
+    classified = _baseline_scope(details)
+    if len(classified) == len(details) and all(
+        case.audience == "technical" or (case.business_steps and case.business_scenario)
+        for case in classified
+    ):
+        return UATScope(cases=classified)
+    cache = _scope_cache(baseline, cache_root)
+    if cache.is_file():
+        scope = UATScope.model_validate_json(cache.read_text())
+        scope.validate_ids(set(details))
+        return scope
+    return None
 
 
 async def business_uat_scope(
@@ -90,48 +156,24 @@ async def business_uat_scope(
     provider: AIProvider | None = None,
     cache_root: Path | None = None,
 ) -> UATScope:
-    """Preserve approved audiences and review a business-readable projection."""
-    details = baseline_details(baseline)
-    classified = []
-    for test_id, (_, body) in details.items():
-        audience = re.search(r"(?m)^- \*\*Audience:\*\* (business|technical)\s*$", body)
-        workflow = re.search(r"(?m)^- \*\*Business workflow:\*\* ([^\n]+)", body)
-        if audience:
-            classified.append(
-                UATCaseScope(
-                    test_id=test_id,
-                    audience=audience[1],
-                    workflow=workflow[1].strip() if workflow else None,
-                    reason="Classification recorded in the approved test baseline.",
-                )
-            )
-    if len(classified) == len(details) and all(
-        case.audience == "technical" for case in classified
-    ):
-        return UATScope(cases=classified)
-    prompt = load_agent_prompt(AgentPromptName.BUSINESS_UAT_SCOPE)
-    key = hashlib.sha256(
-        ("reviewed-business-uat-v3\n" + prompt + "\n" + baseline).encode()
-    ).hexdigest()
-    cache = (cache_root or BuildConfig().AIAE_BUILD_ROOT / "uat-scope") / (
-        key + ".json"
-    )
-    if cache.is_file():
-        scope = UATScope.model_validate_json(cache.read_text())
-        scope.validate_ids(set(details))
+    """Prepare and cache a reviewed projection for legacy test baselines."""
+    if (scope := read_business_uat_scope(baseline, cache_root)) is not None:
         return scope
+    cache = _scope_cache(baseline, cache_root)
     if provider is None:
         async with aclosing(get_ai_provider()) as stream:
             return await business_uat_scope(
                 baseline, provider=await anext(stream), cache_root=cache.parent
             )
+    details = baseline_details(baseline)
+    classified = _baseline_scope(details)
     request = AIRequest(
-        system_instruction=prompt,
+        system_instruction=load_agent_prompt(AgentPromptName.BUSINESS_UAT_SCOPE),
         messages=(AIMessage(role="user", text=baseline),),
         sources=(),
         response_schema=UATScope,
         model=gemini_config.GEMINI_MODEL,
-        prompt_version="business-uat-v2",
+        prompt_version="business-uat-v3",
         max_output_tokens=12_000,
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
     )
@@ -165,6 +207,7 @@ async def business_uat_scope(
                 max_output_tokens=gemini_config.GEMINI_BUILD_MAX_OUTPUT_TOKENS,
             ),
             value,
+            include_generation_contract=False,
             focus=(
                 render_prompt(
                     "application_testing/business_uat_messages",

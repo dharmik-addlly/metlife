@@ -2,7 +2,6 @@
 
 import base64
 import mimetypes
-from io import BytesIO
 from pathlib import PurePosixPath
 from typing import Annotated
 from urllib.parse import quote
@@ -10,11 +9,15 @@ from uuid import UUID
 from zipfile import ZipFile
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.build import FinalTestReader, FinalTestReport, handover_zip
+from core.v1.services.build import FinalTestReader, FinalTestReport
+from core.v1.services.build.business_uat import BusinessUATPreparationRequired
+from core.v1.services.build.handover import handover_package, prepare_handover_uat
+from core.v1.services.build.handover_preview import spreadsheet_preview
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
@@ -65,11 +68,16 @@ async def preview_handover(
     path: Annotated[str | None, Query(max_length=300)] = None,
     download: bool = False,
 ) -> dict | Response:
-    """Preview archive contents as inert text under the download approval boundary."""
-    archive_bytes = await handover_zip(
-        session, principal, system_id, artifact_id, storage
-    )
-    with ZipFile(BytesIO(archive_bytes)) as archive:
+    """Preview archive contents under the download approval boundary."""
+    try:
+        package = await handover_package(
+            session, principal, system_id, artifact_id, storage
+        )
+    except BusinessUATPreparationRequired:
+        if path is not None:
+            raise
+        return {"preparation_required": True}
+    with ZipFile(package) as archive:
         if path is None:
             return {
                 "files": [
@@ -95,6 +103,9 @@ async def preview_handover(
                 "Download the archive to inspect files larger than 2 MB."
             )
         raw = archive.read(entry)
+        sheets = await run_in_threadpool(spreadsheet_preview, path, raw)
+        if sheets is not None:
+            return {"path": path, "encoding": "table", "sheets": sheets}
         try:
             return {"path": path, "encoding": "utf-8", "content": raw.decode("utf-8")}
         except UnicodeDecodeError:
@@ -107,6 +118,19 @@ async def preview_handover(
             }
 
 
+@router.post("/{system_id}/builds/{artifact_id}/handover/prepare-uat", status_code=204)
+async def prepare_business_uat(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Storage,
+) -> Response:
+    """Prepare a reviewed UAT projection for a legacy baseline."""
+    await prepare_handover_uat(session, principal, system_id, artifact_id, storage)
+    return Response(status_code=204)
+
+
 @router.get("/{system_id}/builds/{artifact_id}/handover.zip")
 async def download_handover(
     system_id: UUID,
@@ -116,8 +140,8 @@ async def download_handover(
     storage: Storage,
 ) -> Response:
     """Download tested source, QA evidence and a draft business UAT sheet."""
-    return Response(
-        await handover_zip(session, principal, system_id, artifact_id, storage),
+    return FileResponse(
+        await handover_package(session, principal, system_id, artifact_id, storage),
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="handover-{artifact_id}.zip"',

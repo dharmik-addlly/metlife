@@ -27,10 +27,16 @@ from core.v1.services.build.schemas import BuildBundle, BuildCheck, BuildModel
 from core.v1.services.build.validation import files_hash
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.github.delivery import delivery_status
-from core.v1.services.github.source_snapshot import bound_source
+from core.v1.services.github.source_snapshot import (
+    bound_source,
+    require_development_head,
+)
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
-from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.evidence_service import (
+    ApprovedEvidence,
+    ArtifactEvidenceService,
+)
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
@@ -38,8 +44,9 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.conversation import MessageResponse
 from model.api.v1.requirements import RequirementsArtifactResponse
-from model.database.v1 import GitHubConnection
+from model.database.v1 import Approval, Execution, GitHubConnection, Message
 from utils.v1.enum import RoleKey
 from utils.v1.errors import AuthorizationError, ConflictError
 
@@ -62,6 +69,79 @@ class FinalTestReport(BuildModel):
     automated_pass_rate: float | None
     business_accuracy: float | None = None
     business_accuracy_basis: str = "not_measured; business UAT required"
+
+
+async def _recover_run(
+    session: AsyncSession,
+    system_id: UUID,
+    conversation_id: UUID,
+    correlation_id: UUID,
+    evidence: ApprovedEvidence,
+    build_id: UUID,
+    sha: str,
+    tests_sha: str,
+    source_kind: str,
+    merge_sha: str | None,
+) -> RequirementsArtifactResponse | None:
+    """Reuse this completed command, never an earlier explicit rerun."""
+    prior = evidence.prior
+    if prior is None:
+        return None
+    execution = await session.scalar(
+        select(Execution).where(
+            Execution.system_id == system_id,
+            Execution.system_version_id == evidence.system_version_id,
+            Execution.thread_id == str(conversation_id),
+            Execution.correlation_id == correlation_id,
+            Execution.run_type == "final_test_report",
+            Execution.input_hash == evidence.fingerprint,
+            Execution.output_artifact_id == prior.artifact_id,
+            Execution.status == "succeeded",
+        )
+    )
+    if not execution or not execution.checkpoint_id:
+        return None
+    report = FinalTestReport.model_validate_json(prior.source.content)
+    if (
+        report.build_artifact_id,
+        report.source_sha256,
+        report.check.project_sha256,
+        report.check.verification_sha256,
+        report.source_kind,
+        report.merge_sha,
+    ) != (
+        build_id,
+        sha,
+        sha,
+        tests_sha,
+        source_kind,
+        merge_sha,
+    ):
+        return None
+    message = await session.get(Message, UUID(execution.checkpoint_id))
+    if message is None or message.conversation_id != conversation_id:
+        return None
+    approvals = list(
+        await session.scalars(
+            select(Approval.id).where(
+                Approval.system_id == system_id,
+                Approval.subject_id == prior.artifact_id,
+                Approval.gate_key == "final_tests",
+                Approval.input_fingerprint == evidence.fingerprint,
+                Approval.subject_hash == prior.checksum_sha256,
+                Approval.superseded_by_id.is_(None),
+            )
+        )
+    )
+    if report.passed and not approvals:
+        return None
+    return RequirementsArtifactResponse(
+        message=MessageResponse.model_validate(message).model_copy(
+            update={"artifact_ids": []}
+        ),
+        artifact_id=prior.artifact_id,
+        approval_ids=approvals,
+    )
 
 
 class FinalTestingService:
@@ -109,6 +189,7 @@ class FinalTestingService:
         if not settings.AIAE_BUILD_ENABLED:
             raise ConflictError("Application testing is disabled on this worker.")
         sha = files_hash(bundle.project.files)
+        tests_sha = files_hash(bundle.verification.files)
         delivery = await delivery_status(session, principal, system_id, row.artifact_id)
         bound = await session.scalar(
             select(GitHubConnection).where(
@@ -117,25 +198,49 @@ class FinalTestingService:
             )
         )
         source_kind, merge_sha = "saved-candidate", None
+        repository = None
         if (
             settings.AIAE_BUILD_TASK_DELIVERY_REQUIRED
             or delivery.get("status") == "merged"
         ):
-            if bound is None or delivery.get("status") != "merged":
+            if (
+                bound is None
+                or not bound.base_sha
+                or delivery.get("status") != "merged"
+            ):
                 raise ConflictError(
                     "Merge the exact tested candidate into development first."
                 )
+            source_kind, merge_sha = "merged-development", bound.base_sha
+            repository = (bound.repository_id, bound.repository_full_name)
+        recovered = await _recover_run(
+            session,
+            system_id,
+            conversation_id,
+            correlation_id,
+            evidence,
+            row.artifact_id,
+            sha,
+            tests_sha,
+            source_kind,
+            merge_sha,
+        )
+        if merge_sha and bound is not None:
             async with httpx.AsyncClient(
                 timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS
             ) as http:
-                source = await bound_source(
-                    GitHubClient(git_settings, http), bound, require_current=True
-                )
-            if files_hash(source) != sha:
-                raise ConflictError(
-                    "Merged development source differs from the approved build."
-                )
-            source_kind, merge_sha = "merged-development", bound.base_sha
+                client = GitHubClient(git_settings, http)
+                if recovered is not None:
+                    await require_development_head(client, bound, merge_sha)
+                else:
+                    source = await bound_source(client, bound, require_current=True)
+                    if files_hash(source) != sha:
+                        raise ConflictError(
+                            "Merged development source differs from the approved build."
+                        )
+        if recovered is not None:
+            await session.commit()
+            return recovered
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -170,23 +275,21 @@ class FinalTestingService:
                 check = await runner.check(
                     bundle.project, bundle.verification, Path(scratch), 0
                 )
-            if check.project_sha256 != sha or check.verification_sha256 != files_hash(
-                bundle.verification.files
-            ):
+            if check.project_sha256 != sha or check.verification_sha256 != tests_sha:
                 raise ConflictError(
                     "Final execution evidence differs from the pinned source or tests."
                 )
             # A moving repository invalidates this regression result.
-            if merge_sha:
+            if merge_sha and bound is not None:
                 await session.refresh(bound)
+                if (bound.repository_id, bound.repository_full_name) != repository:
+                    raise ConflictError("Development changed during final regression.")
                 async with httpx.AsyncClient(
                     timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS
                 ) as http:
-                    source = await bound_source(
-                        GitHubClient(git_settings, http), bound, require_current=True
+                    await require_development_head(
+                        GitHubClient(git_settings, http), bound, merge_sha
                     )
-                if bound.base_sha != merge_sha or files_hash(source) != sha:
-                    raise ConflictError("Development changed during final regression.")
             cases = acceptance_results(
                 bundle.model_copy(update={"checks": [check]}), delivery
             )

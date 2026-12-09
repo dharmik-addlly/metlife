@@ -53,6 +53,16 @@ async def list_change_requests(
     )
 
 
+@router.get("/{system_id}/artifacts/{artifact_id}/review-answers")
+async def list_review_answers(
+    system_id: UUID, artifact_id: UUID, principal: Principal, session: Session
+) -> list[dict]:
+    """Read previously saved answers for the project's visible artifact version."""
+    return await change_requests.list_review_answers(
+        session, principal, system_id, artifact_id
+    )
+
+
 @router.post(_ARTIFACT_REQUESTS, response_model=ChangeRequestResponse, status_code=201)
 async def request_artifact_changes(
     system_id: UUID,

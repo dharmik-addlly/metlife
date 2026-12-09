@@ -44,7 +44,7 @@ from tests.build_runtime_fixture import (
     build_test_profile,
     profiled_project,
 )
-from tests.test_build import project, verification
+from tests.test_build import project, reviewed_outcome, verification
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -334,7 +334,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, candidate)
         self.assertEqual(provider.generate.await_count, 5)
 
-    async def test_interrupted_review_resumes_without_regenerating_source_or_checks(
+    async def test_interrupted_review_reuses_runtime_source_and_checks(
         self,
     ):
         evidence = build_evidence()
@@ -383,7 +383,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(execute.await_count, 1)
             self.assertEqual(
                 [r.response_schema.__name__ for r in second.requests],
-                ["BuildRuntimeSelection", "CodeReviewAssessment"],
+                ["CodeReviewAssessment"],
             )
             self.assertTrue(
                 any(c.status == "failed" for c in result.output.model_requests)
@@ -609,6 +609,7 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
             assessment = CodeReviewAssessment(
                 summary="Reviewed",
                 verdict="ready",
+                outcome_checks=[reviewed_outcome()],
                 findings=[
                     dict(
                         path="app.py",

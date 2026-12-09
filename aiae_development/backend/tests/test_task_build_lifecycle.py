@@ -320,11 +320,19 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
             self.assertEqual(receipt["delivery_mode"], "taskwise")
             self.assertEqual(len(receipt["task_receipts"]), 2)
             self.assertEqual(pushed.await_count, 2)
-            with patch(
-                "core.v1.services.build.final_testing.bound_source",
-                AsyncMock(return_value=self.output.project.files),
+            with (
+                patch(
+                    "core.v1.services.build.final_testing.bound_source",
+                    AsyncMock(return_value=self.output.project.files),
+                ) as snapshot,
+                patch(
+                    "core.v1.services.build.final_testing.require_development_head",
+                    new_callable=AsyncMock,
+                ) as head,
             ):
                 tested = await self._stream({"action": "start_final_tests"})
+            snapshot.assert_awaited_once()
+            head.assert_awaited_once()
             self.assertNotIn("workflow_failed", tested.text, tested.text)
             final_id = self._event_data(tested, "final_tests_completed")[
                 "final_tests_artifact_id"

@@ -1,6 +1,6 @@
-# Japan Lead Management — standalone Prototype V2
+# Lead Management — standalone prototype
 
-The Japan generated-product preview from `metlife-lead-nurture-aiae`, copied into an independent folder. The original AIAE workspace is unchanged. This presents the application AIAE would generate, without its engineering stages or prototype approval screens. The standalone experience is Japan-only.
+This folder contains the standalone Lead Management application generated from the AIAE preview.
 
 ## Open
 
@@ -8,10 +8,14 @@ Double-click **index.html** in Chrome or Edge. No installation, build, server, o
 
 Use the floating **Demo Tour** button to start the guided walkthrough. Sign in and use the application's own navigation to explore independently.
 
-- Japan opens at sign-in. Expand **Demo accounts** for sample Admin, Manager, Reviewer, and Viewer sign-ins. All use the sample password `Demo123!`.
+- The app opens at sign-in. Expand **Demo accounts** for sample Admin, Manager, Reviewer, and Viewer sign-ins. All use the sample password `Demo123!`.
 - Aiko Tanaka (`advisor@example.test`) is the assigned reviewer for the sample decisions. The other Reviewer, Manager, Admin, and Viewer accounts can inspect the queue. Self-created demo accounts get Viewer access. The assigned reviewer also has sample operation and settings permissions for the end-to-end walkthrough.
-- The signed-out Demo Tour shows read-only sample screens. The prototype checks access in the browser and records the signed-in actor with decisions. A connected candidate requires server-side session and permission enforcement.
+- The signed-out Demo Tour shows sample screens. In its Existing customers chapter you can prepare a brief, assign an advisor and enter an outcome using an isolated example. The prototype checks access in the browser and records the signed-in actor with decisions. A connected candidate requires server-side session and permission enforcement.
 - Changes are saved in this browser, independently of the AIAE engineering workspace. Use **Settings → Reset sample workspace** to restore the bundled records, or **Export workspace** to download your edited state for testing.
+
+## Dashboard counts
+
+**Total Leads** counts lead records after duplicate merges. **Active Leads** counts work in progress, including scheduled contact, advisor follow-up and open applications. Leads waiting for review, on hold, suppressed or closed are excluded. **Awaiting review** counts leads at a review step. **Advisor handoffs** counts lead assignments and existing-customer briefs delivered to an advisor. Recording a customer follow-up outcome leaves the policy sales count unchanged.
 
 ## Reusable data
 
@@ -27,7 +31,7 @@ The product shows a branded startup screen and progress feedback for sign-in, na
 
 **Demo Tour** offers two walkthroughs.
 
-- **Demo Tour** is the 24-step workspace overview.
+- **Demo Tour** follows a new enquiry through permission, review, advisor contact, application and outcome. It covers all seven lead journeys and shows how to work with an existing customer, prepare an advisor brief, hand it off and record the outcome. Jump to **Existing customers** in the chapter selector to see that flow.
 - **Lead Journey** uses 57 guided stages (including optional alternate cases). Select sidebar sections and lead records, enter enquiry details and consent evidence, complete persona/content reviews, and accept an advisor handoff. Each stage explains where to navigate, what to enter, what to submit and what changed. Forms include suggested sample values; you can edit contact details, evidence, messages and notes. Route-defining answers are validated to keep this sample journey consistent. Click the highlighted navigation or save action, or use Next. Back retains your entries; Restart clears the practice entries. The tour uses isolated records and mock external events/scores, leaving the saved workspace intact.
 
 - **Back / Next** moves between screens with a spotlight and progress indicator. Workspace edits stay intact as you move through the guide and reload the app.

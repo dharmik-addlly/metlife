@@ -5,6 +5,9 @@ They also remove staged objects so failed generation leaves no orphaned evidence
 """
 
 import asyncio
+import logging
+from pathlib import Path
+from traceback import extract_tb
 from typing import Never
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +17,8 @@ from core.v1.services.lifecycle.execution_service import (
     ExecutionService,
 )
 from utils.v1.errors import DomainError, ProviderUnavailableError
+
+logger = logging.getLogger(__name__)
 
 
 async def fail_provider(
@@ -29,12 +34,26 @@ async def fail_provider(
             while isinstance(first, ExceptionGroup):
                 first = first.exceptions[0]
             exc = first
+    unexpected = isinstance(exc, Exception) and not isinstance(exc, DomainError)
+    if unexpected:
+        frames = " > ".join(
+            f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}"
+            for frame in extract_tb(exc.__traceback__)
+        )
+        logger.error(
+            "Generation failed locally: execution_id=%s error_type=%s path=%s",
+            handle.id,
+            type(exc).__name__,
+            frames,
+        )
     code = (
         exc.error_code
         if isinstance(exc, ProviderUnavailableError)
         else "execution_blocked"
         if isinstance(exc, DomainError)
-        else "provider_unavailable"
+        else "generation_failed"
+        if unexpected
+        else "execution_blocked"
     )
     await asyncio.shield(
         ExecutionService.fail(
@@ -46,8 +65,10 @@ async def fail_provider(
     )
     if isinstance(exc, asyncio.CancelledError | DomainError):
         raise exc
-    if isinstance(exc, Exception):
-        raise ProviderUnavailableError("provider_unavailable") from None
+    if unexpected:
+        raise DomainError(
+            "Generation stopped before the deliverable could be saved. Try again."
+        ) from None
     raise exc
 
 

@@ -7,7 +7,8 @@ current authority.
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import replace
 from inspect import isawaitable
 
@@ -15,21 +16,23 @@ from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
-    AgentPromptName,
-    load_agent_prompt,
     render_prompt,
 )
+from core.v1.services.agents.prompts.loader import artifact_review_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
     AIRequest,
     AIResult,
+    AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
+    QualityReviewError,
     review_artifact,
 )
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.prototype.application_revision import (
     PrototypeApplicationRevision,
     apply_revision,
@@ -89,7 +92,7 @@ async def reviewed_draft(
     provider: AIProvider,
     request: AIRequest,
     check: Callable,
-    focus: str,
+    focus: str | None,
     usage: list[AIResult],
     progress: ProgressReporter | None,
     storage: ArtifactStorage | None = None,
@@ -97,19 +100,18 @@ async def reviewed_draft(
     stage: str = "prototype",
     max_attempts: int = 3,
     initial_candidate: BaseModel | None = None,
+    required_coverage_ids: set[str] | None = None,
     coverage_subjects: Callable[[BaseModel], dict[str, tuple[str, str]]] | None = None,
     recheck_rejected: Callable[[str], bool] | None = None,
     review_messages: tuple[AIMessage, ...] | None = None,
+    review_request: AIRequest | None = None,
+    review_sources: Callable[[], tuple[AISource, ...]] | None = None,
+    repair_review_evidence: Callable[[BaseModel, QualityReviewError], Awaitable[bool]]
+    | None = None,
+    refresh_feedback: str | None = None,
 ) -> BaseModel:
-    """Reuse or produce a checked draft, with independent review when requested."""
-
-    def architecture_progress(step, message, status="running"):
-        if stage == "architecture":
-            report_progress(
-                progress, stage=stage, step=step, message=message, status=status
-            )
-
-    independent_review = (
+    """Reuse a checked draft. Only intermediate evidence can skip its own review."""
+    independent_review = review_request or (
         replace(request, messages=review_messages)
         if review_messages is not None
         else None
@@ -123,12 +125,31 @@ async def reviewed_draft(
             "focus": focus,
             **({"subject_review": "bound-claims-v2"} if coverage_subjects else {}),
             **(
-                {"independent_review": [(m.role, m.text) for m in review_messages]}
-                if review_messages is not None
+                {
+                    "independent_review": [
+                        (m.role, m.text) for m in independent_review.messages
+                    ]
+                }
+                if independent_review is not None
                 else {}
             ),
             "review_model": gemini_config.GEMINI_REVIEW_MODEL,
-            "review_prompt": load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW),
+            "review_prompt": (
+                review_request.system_instruction
+                if review_request is not None
+                else artifact_review_prompt(request.response_schema.__name__)
+            ),
+            **(
+                {
+                    "review_version": review_request.prompt_version,
+                    "review_sources": [
+                        (str(s.artifact_id), s.category, str(s.content))
+                        for s in review_request.sources
+                    ],
+                }
+                if review_request is not None
+                else {}
+            ),
             "review_thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             "schema": request.response_schema.model_json_schema(),
             "messages": [(m.role, m.text) for m in request.messages],
@@ -140,32 +161,39 @@ async def reviewed_draft(
         sort_keys=True,
     )
     key = "prototype-cache/" + hashlib.sha256(identity.encode()).hexdigest() + ".json"
-    if storage is not None:
+    cached_candidate = None
+    if storage is not None and refresh_feedback is None:
         cached = await read_json(storage, key, 5_000_000)
         if cached is not None:
             try:
-                output = request.response_schema.model_validate(cached)
+                output = request.response_schema.model_validate(
+                    cached if review_sources is None else cached["candidate"]
+                )
                 checked = check(output)
                 if isawaitable(checked):
                     await checked
-                architecture_progress(
-                    "cached",
-                    "Validated the previously reviewed solution design",
-                    "completed",
-                )
-                return output
-            except ValidationError:
+                if review_sources is None or cached["review_sources"] == [
+                    str(source.artifact_id) for source in review_sources()
+                ]:
+                    return output
+                cached_candidate = output
+            except ValidationError, KeyError, TypeError:
                 pass
             except ProviderUnavailableError as error:
                 if error.error_code != "provider_invalid_response":
                     raise
-    current = request
+    current = (
+        request
+        if refresh_feedback is None
+        else _repair_request(request, None, [refresh_feedback])
+    )
     rejected = 0
-    feedback_history = []
-    repair_candidate = initial_candidate
-    recheck_saved = False
+    feedback_history = [] if refresh_feedback is None else [refresh_feedback]
+    repair_candidate = cached_candidate or initial_candidate
+    recheck_candidate = repair_candidate is not None
     repair_key = key + ".repair.json"
-    if storage is not None:
+    saved_review = None
+    if storage is not None and refresh_feedback is None:
         saved = await read_json(storage, repair_key, 5_000_000)
         if saved:
             try:
@@ -196,15 +224,27 @@ async def reviewed_draft(
                 current = _repair_request(
                     request, candidate, feedback_history, resumed=True
                 )
-                recheck_saved = recheck_rejected is not None and recheck_rejected(
+                recheck_candidate = recheck_rejected is not None and recheck_rejected(
                     detail
                 )
+                if repair_review_evidence is not None:
+                    with suppress(ValidationError):
+                        saved_review = QualityReviewError(
+                            ArtifactQualityReview.model_validate_json(detail)
+                        )
             except ValidationError, KeyError, ValueError, TypeError:
                 pass
+    if (
+        saved_review is not None
+        and repair_candidate is not None
+        and repair_review_evidence is not None
+        and await repair_review_evidence(repair_candidate, saved_review)
+    ):
+        recheck_candidate = True
     for attempt in range(max_attempts):
         try:
-            if recheck_saved and repair_candidate is not None:
-                recheck_saved = False
+            if recheck_candidate and repair_candidate is not None:
+                recheck_candidate = False
                 output = repair_candidate
                 current = request
             else:
@@ -250,23 +290,41 @@ async def reviewed_draft(
                 if coverage_subjects is not None
                 else {}
             )
-            usage.append(
-                await review_artifact(
-                    provider,
-                    independent_review or current,
-                    output,
-                    focus=focus,
-                    include_generation_contract=independent_review is None,
-                    retry_invalid_response=independent_review is not None,
-                    **review_options,
+            supplemental = review_sources() if review_sources is not None else ()
+            if focus is not None:
+                review_context = independent_review or current
+                if supplemental:
+                    review_context = replace(
+                        review_context,
+                        sources=(*review_context.sources, *supplemental),
+                    )
+                usage.append(
+                    await review_artifact(
+                        provider,
+                        review_context,
+                        output,
+                        focus=focus,
+                        required_coverage_ids=required_coverage_ids,
+                        review_instruction=review_request.system_instruction
+                        if review_request is not None
+                        else None,
+                        include_generation_contract=independent_review is None,
+                        retry_invalid_response=(
+                            independent_review is not None
+                            or coverage_subjects is not None
+                        ),
+                        **review_options,
+                    )
                 )
-            )
-            architecture_progress(
-                "reviewing", "Solution design review passed", "completed"
-            )
             if storage is not None:
-                await save_json(storage, key, output.model_dump(mode="json"))
-                if stage != "architecture":
+                payload = output.model_dump(mode="json")
+                if review_sources is not None:
+                    payload = {
+                        "candidate": payload,
+                        "review_sources": [str(s.artifact_id) for s in supplemental],
+                    }
+                await save_json(storage, key, payload)
+                if stage != "architecture" and focus is not None:
                     await save_json(
                         storage,
                         key + ".feedback.json",
@@ -282,7 +340,7 @@ async def reviewed_draft(
             return output
         except ProviderUnavailableError as exc:
             if exc.error_code != "provider_invalid_response" or (
-                independent_review is not None
+                (independent_review is not None or coverage_subjects is not None)
                 and isinstance(exc, InvalidReviewResponseError)
             ):
                 raise
@@ -308,5 +366,13 @@ async def reviewed_draft(
                 step="refining",
                 message=f"Refining {stage} after validation and review",
             )
-            current = _repair_request(request, repair_candidate, feedback_history)
+            if (
+                repair_review_evidence is not None
+                and repair_candidate is not None
+                and isinstance(exc, QualityReviewError)
+                and await repair_review_evidence(repair_candidate, exc)
+            ):
+                recheck_candidate = True
+            else:
+                current = _repair_request(request, repair_candidate, feedback_history)
     raise AssertionError("Unreachable generation attempt")

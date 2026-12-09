@@ -206,10 +206,10 @@ for (const width of [1440, 390]) {
     }
   });
 
-  test(`all 24 Japan demo steps, highlights and Finish (${width}px)`, () => {
+  test(`all 33 lead management demo steps, highlights and Finish (${width}px)`, () => {
     const reports = run(['--port', String(width === 1440 ? 9892 : 9893), '--width', String(width),
       '--wait', '180', '--walk-tour', 'index.html?tourId=JP-LOGIN&tour=0&jpScreen=login&demo=1']);
-    assert.equal(reports.length, 24);
+    assert.equal(reports.length, 33);
     for (const report of reports) {
       assert.equal(report.ok, true, JSON.stringify(report));
       assert.match(report.walk.id, /^JP-/);
@@ -343,3 +343,31 @@ for (const width of [1440, 390]) {
     for(const [key,value] of Object.entries(reports[0].eval))assert.equal(value,true,key);
   });
 }
+
+test('Existing customer tour carries a practice brief through handoff and outcome', () => {
+  const expression = `(async () => {
+    const A=AIAE, J=A.japanPrototype;
+    const normal=J.state(Object.assign({},A.ctx(),{params:{}}));
+    const before=JSON.stringify(normal.journeys);
+    const submit=async kind=>{
+      document.querySelector('form[data-kind="'+kind+'"]').requestSubmit();
+      await A.productLoading.idle();
+    };
+    const intent=document.querySelector('form[data-kind=customer]');
+    intent.elements.journey.value='Renewal';
+    intent.elements.note.value='Call after work to discuss renewal.';
+    await submit('customer');
+    const brief=A.tour.activeStep().id==='JP-CUSTOMER-BRIEF' &&
+      document.querySelector('[data-tour=customer-brief]').textContent.includes('Call after work');
+    A.tour.next();
+    await submit('customer-handoff');
+    const inbox=document.querySelector('[data-tour=customer-inbox]');
+    const received=A.tour.activeStep().id==='JP-CUSTOMER-INBOX' && inbox.textContent.includes('Call after work');
+    inbox.querySelector('[name=note]').value='Renewal call agreed for Monday.';
+    await submit('customer-outcome');
+    return {brief,received,completed:document.querySelector('[data-tour=customer-inbox]').textContent.includes('Renewal call agreed for Monday.'),isolated:JSON.stringify(normal.journeys)===before};
+  })()`;
+  const [report]=run(['--port','9722','--wait','950','--eval',expression,
+    'index.html?tourId=JP-CUSTOMER-INTENT&jpScreen=customers&demo=1']);
+  assert.deepEqual(report.eval,{brief:true,received:true,completed:true,isolated:true});
+});

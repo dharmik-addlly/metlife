@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from config.v1.build_config import BuildConfig
 from core.v1.api.agents.build_api import router
+from core.v1.api.agents.final_test_api import router as final_test_router
 from core.v1.services.build.schemas import BuildBundle, BuildCheck
 from core.v1.services.build.validation import files_hash
 from core.v1.services.lifecycle.evidence_queries import required_roles
@@ -35,6 +36,7 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
         self.directory = TemporaryDirectory()
         try:
             self.app.include_router(router, prefix="/systems")
+            self.app.include_router(final_test_router, prefix="/systems")
             self.system.current_stage = LifecycleStage.BUILD
             self.conversation.stage_key = LifecycleStage.BUILD
             roles = set(
@@ -162,10 +164,16 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
                 "core.v1.services.build.final_testing.BuildConfig",
                 return_value=self.settings,
             )
+            handover_config = patch(
+                "core.v1.services.build.handover.BuildConfig",
+                return_value=self.settings,
+            )
             graph_config.start()
             final_config.start()
+            handover_config.start()
             self.addCleanup(graph_config.stop)
             self.addCleanup(final_config.stop)
+            self.addCleanup(handover_config.stop)
             self.config_patch = patch(
                 "core.v1.services.build.generation.BuildConfig",
                 return_value=self.settings,

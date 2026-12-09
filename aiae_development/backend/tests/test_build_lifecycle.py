@@ -9,7 +9,14 @@ from sqlalchemy import select
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.build.validation import source_contract
-from model.database.v1 import AgentRun, Approval, Execution, Message
+from model.database.v1 import (
+    AgentRun,
+    Approval,
+    Conversation,
+    Execution,
+    Message,
+    SystemVersion,
+)
 from tests.agent_stream_fakes import parse_sse
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.enum import LifecycleStage
@@ -134,6 +141,68 @@ class BuildLifecycleTests(BuildLifecycleCase):
 
 class BuildDecisionConversationTests(BuildLifecycleCase):
     open_build_question = "What should the application call the home screen?"
+
+    async def test_build_sees_prior_owner_review_reply_only_for_its_project_version(
+        self,
+    ):
+        version = SystemVersion(
+            system_id=self.system.id,
+            created_by_id=self.principal.user_id,
+            version_no=2,
+            status="draft",
+        )
+        self.session.add(version)
+        await self.session.flush()
+        context = (
+            "Question 2 · Data flow version 1\nHow should the home screen be named?"
+        )
+        owner = self.principal.user_id
+        for version_id, body, sender in (
+            (
+                self.system.working_version_id,
+                context + "\n\nResponse:\nLead workspace",
+                owner,
+            ),
+            (version.id, context + "\n\nResponse:\nDifferent version", owner),
+            (
+                self.system.working_version_id,
+                "Regular chat\n\nResponse:\nNot a review reply",
+                owner,
+            ),
+            (
+                self.system.working_version_id,
+                context + "\n\nResponse:\nUnknown author",
+                None,
+            ),
+        ):
+            conversation = Conversation(
+                system_id=self.system.id,
+                system_version_id=version_id,
+                created_by_id=self.principal.user_id,
+                stage_key=LifecycleStage.DATA_DESIGN,
+                view_key="project-conversation",
+                status="open",
+            )
+            self.session.add(conversation)
+            await self.session.flush()
+            self.session.add(
+                Message(
+                    conversation_id=conversation.id,
+                    sender_id=sender,
+                    sender_type="user",
+                    message_kind="comment",
+                    sequence_no=1,
+                    body=body,
+                )
+            )
+        await self.session.commit()
+        await self.start_build()
+        evidence = self.draft.call_args.args[1]
+        self.assertEqual(evidence.build_decision_answers, ())
+        self.assertEqual(
+            [(reply.context, reply.answer) for reply in evidence.prior_owner_replies],
+            [(context, "Lead workspace")],
+        )
 
     async def test_owner_reply_is_saved_and_reaches_build_for_a_proposed_task(self):
         self.app.include_router(lifecycle_router, prefix="/systems")

@@ -388,7 +388,7 @@ export default function ConversationPanel({
       </header>
       <PaneSwitcher />
       {notesArtifact && <ConversationReviewNotes systemId={systemId} artifact={notesArtifact}
-        selected={selectedNotes} onToggle={toggleNote} openTarget={reviewNotesTarget} watching={busy} refreshKey={messageId}
+        selected={selectedNotes} onToggle={toggleNote} openTarget={reviewNotesTarget} watching={busy} refreshKey={lastMessage?.id ?? messageId}
         disabled={busy || readOnly || requestNotesLocked || Boolean(request?.readOnly)} />}
       {noteError && <p role="alert" className="shrink-0 px-4 py-2 text-[12px] text-danger-700">{noteError}</p>}
 

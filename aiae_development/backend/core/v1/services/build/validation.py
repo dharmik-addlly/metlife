@@ -24,6 +24,7 @@ from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import ImplementationTask, PlanningBundle
 from core.v1.services.prototype.preview import render_preview
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypeInput
+from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
@@ -39,6 +40,7 @@ def generation_policy_identity() -> str:
         "drafting.py",
         "editing.py",
         "model_generation.py",
+        "outcome_review.py",
         "prompt_context.py",
         "runtime_selection.py",
         "structured_generation.py",
@@ -109,13 +111,23 @@ def source_contract(
         categories = {"requirement_baseline", *deliverable_inputs(kind)}
         if expected != {i for i in actual if i[2] in categories}:
             raise ConflictError("Build inputs differ from the approved plan/prototype.")
+    if unmapped := sorted(
+        case.test_id for case in plan.test_dependencies if case.status == "unmapped"
+    ):
+        raise ConflictError(
+            "Reconcile unmapped approved acceptance tests before Build: "
+            + ", ".join(unmapped)
+        )
     if (
         open_build_decisions(evidence) - resolved_decisions
         or any(not task_is_runnable(t) for t in plan.plan.tasks)
         or any(c.disposition == "blocked" for c in prototype.plan.coverage)
     ):
         raise ConflictError("Resolve approved-plan/prototype blockers before Build.")
-    cases = set(re.findall(r"\bTC-[0-9]{3,}\b", sources["test_case_baseline"]))
+    try:
+        cases = set(case_sections(sources["test_case_baseline"]))
+    except ValueError as error:
+        raise ConflictError(str(error)) from error
     if not cases:
         raise ConflictError("Build requires identifiable baseline test cases.")
     if plan.test_dependencies:

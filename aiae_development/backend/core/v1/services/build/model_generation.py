@@ -26,6 +26,10 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AISource,
 )
+from core.v1.services.build.outcome_review import (
+    build_review_outcomes,
+    validate_outcome_review,
+)
 from core.v1.services.build.prompt_context import (
     runtime_instruction,
     verification_context,
@@ -43,7 +47,10 @@ from core.v1.services.build.structured_generation import (
     generate_checked as generate_checked,
 )
 from core.v1.services.build.task_scope import coding_verification
-from core.v1.services.build.verification_integrity import validate_case_links
+from core.v1.services.build.verification_integrity import (
+    validate_case_links,
+    verification_case_citations,
+)
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from model.api.v1.code_change import CodeReviewAssessment
 
@@ -181,6 +188,7 @@ async def review_candidate(
         None,
     )
     scope = TaskBuildExecution.model_validate_json(task_scope) if task_scope else None
+    outcomes = build_review_outcomes(request, project, scope)
     active_cases = set(scope.active_test_ids) if scope else None
     audit_corrections = bool(review_messages) and (
         scope is None or scope.mode == "revision"
@@ -295,6 +303,20 @@ async def review_candidate(
                 ),
             ),
         )
+    review_request = replace(
+        review_request,
+        messages=(
+            *review_request.messages,
+            AIMessage(
+                role="user",
+                text=render_prompt(
+                    "build/model_generation_messages",
+                    "review_build_outcomes",
+                    outcome_catalog=json.dumps(outcomes, ensure_ascii=False),
+                ),
+            ),
+        ),
+    )
     paths = {f.path for f in project.files}
 
     def check(assessment: CodeReviewAssessment) -> None:
@@ -302,7 +324,12 @@ async def review_candidate(
         if any(f.path not in paths for f in assessment.findings):
             raise ValueError("Review findings must reference an existing project path.")
         if criteria is not None:
-            reconcile_corrections(assessment, criteria, project)
+            reconciled = reconcile_corrections(assessment, criteria, project)
+            validate_outcome_review(reconciled, outcomes, project)
+            assessment.verdict = reconciled.verdict
+            assessment.findings = reconciled.findings
+        else:
+            validate_outcome_review(assessment, outcomes, project)
 
     raw_assessment = await generate_checked(provider, review_request, check)
     checks = (
@@ -311,12 +338,18 @@ async def review_candidate(
         else []
     )
     assessment = (
-        reconcile_corrections(raw_assessment, criteria, project)
+        CodeReviewAssessment.model_validate(
+            raw_assessment.model_dump(exclude={"correction_checks"})
+        )
         if criteria is not None
         else raw_assessment
     )
-    ready = assessment.verdict == "ready" and not any(
-        finding.severity in {"high", "medium"} for finding in assessment.findings
+    ready = (
+        result.passed
+        and assessment.verdict == "ready"
+        and not any(
+            finding.severity in {"high", "medium"} for finding in assessment.findings
+        )
     )
     return BuildReview(
         attempt=result.attempt,
@@ -370,17 +403,27 @@ async def check_verification(
             "build/model_generation_messages",
             "for_each_platform_case_review_exactly_one",
         )
+    required_cases = (review_case_ids or set()) if partitions_reviewed else cases
+    citations = verification_case_citations(suite, required_cases)
+    if citations:
+        focus += render_prompt(
+            "build/model_generation_messages",
+            "quote_each_native_case",
+            case_paths=json.dumps({key: path for key, (path, _) in citations.items()}),
+        )
     await review_artifact(
         provider,
         request,
         suite,
         focus=focus,
+        include_generation_contract=False,
         require_candidate_quotes=True,
-        required_coverage_ids=review_case_ids if partitions_reviewed else cases,
+        required_coverage_ids=required_cases,
         enforce_source_inventory=False,
-        candidate_quote_values=[file.content for file in suite.files],
         coverage_subjects={
             case.test_id: (f"platform_cases.{case.test_id}", case.capability)
             for case in suite.platform_cases
         },
+        coverage_citations=citations,
+        retry_invalid_response=True,
     )

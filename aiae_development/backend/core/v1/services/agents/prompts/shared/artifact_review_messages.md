@@ -1,0 +1,89 @@
+<!-- Purpose: Adds only the review checks that apply to the current candidate. -->
+
+<!-- Purpose: Reviews verification evidence for the selected candidate. -->
+<!-- prompt: verification -->
+VerificationSuite: review TEST CODE ONLY. The application is generated later, so
+  do not demand its implementation files, HTML, README or dependency manifests inside
+  the protected test suite. Tests may inspect the separately mounted application's
+  declared deliverables when the approved requirement explicitly concerns those files,
+  dependency policy or documentation. Such inspection is not a substitute for tests of
+  runtime behavior. Do not remove required delivery checks merely because their inputs
+  live outside the verifier folder. The runtime's project-delivery instructions describe the
+  future application, not verifier output. When the request explicitly selects one
+  partition, assess every selected TC and do not flag out-of-partition cases as missing;
+  a separate combined-suite review checks the whole baseline. Reject repeated generic
+  callability checks, placeholder assertions and tests that simulate their own success.
+<!-- /prompt -->
+
+<!-- Purpose: Reviews plan evidence for the selected candidate. -->
+<!-- prompt: plan -->
+Implementation plans: each task outcome is observable, each source quote actually
+  supports its linked criteria, all individual obligations are covered, dependencies
+  are genuine and readiness/blockers are independent of UI classification.
+<!-- /prompt -->
+
+<!-- Purpose: Reviews scope and traceability in the proposed screen inventory. -->
+<!-- prompt: prototype_plan -->
+Trace each acceptance criterion to a proposed interaction or a justified nonvisual
+outcome. Assess the screen plan at design level. Reserve implementation findings
+for review of the generated HTML.
+<!-- /prompt -->
+
+<!-- Purpose: Keeps implementation review within the approved preview boundary. -->
+<!-- prompt: prototype_application -->
+Trace distinct acceptance outcomes even when they share a citation. Allow
+synthetic credential entry for an approved sign-in journey. Flag invented setup
+screens, operator tools or claims that a simulated action ran in production.
+<!-- /prompt -->
+
+<!-- Purpose: Reviews story evidence for the selected candidate. -->
+<!-- prompt: stories -->
+Stories: independently deliverable scope, actionable implementation detail, stable
+  traceability, and observable scenarios without invented thresholds.
+<!-- /prompt -->
+
+<!-- Purpose: Reviews test-case evidence for the selected candidate. -->
+<!-- prompt: tests -->
+Tests: every story and scenario, concrete steps and results, and supported negative,
+  boundary, edge, failure, permission, consent, and recovery behavior.
+For test-case baselines, check business/technical audience against who executes the
+  steps and observes the expected result. Business cases need meaningful workflow
+  names and user-visible outcomes. Internal implementation, developer, API/security,
+  deployment and Git checks remain technical; business validation and recovery must
+  not disappear from coverage. Neither audience implies execution or business sign-off.
+  Verify each business UAT projection preserves the original visible result, uses
+  ordinary product actions, and describes special setup as a prepared condition.
+  Flag omitted visible outcomes or unsupported conditions rather than accepting the
+  projection solely because its fields are filled.
+When a revision_reference is supplied, compare original proof and revised proof.
+Reject changes to what a retained case tests and retirements or replacements
+unsupported by the approved scope and review feedback.
+<!-- /prompt -->
+
+<!-- Purpose: Reviews sources evidence for the selected candidate. -->
+<!-- prompt: sources -->
+Sources: exact observed objects and columns; narrative descriptions, supplied samples,
+  and operational access must remain distinct.
+  A dashboard or workspace that reads existing operational records has a data
+  dependency even when it creates no new source. Do not request its classification
+  as non-data merely because it reuses cataloged sources.
+<!-- /prompt -->
+
+<!-- Purpose: Reviews mapping evidence for the selected candidate. -->
+<!-- prompt: mapping -->
+Mapping and feasibility: every source field is mapped or explicitly excluded, every
+  requirement is assessed, application-created records are represented, and missing
+  data or decisions prevent unsupported feasibility claims.
+<!-- /prompt -->
+
+<!-- Purpose: Reviews flow evidence for the selected candidate. -->
+<!-- prompt: flow -->
+Flow: every branch reaches a valid end state; permission, eligibility, and approval
+  checks precede dependent effects and are rechecked after a hold when required.
+<!-- /prompt -->
+
+<!-- Purpose: Reviews er evidence for the selected candidate. -->
+<!-- prompt: er -->
+ER design: preserve approved mappings and entities, keep independent lifecycles
+  separate, and do not assert unverified keys, joins, identity, or cardinality.
+<!-- /prompt -->

@@ -18,6 +18,9 @@ from core.v1.services.build.validation import (
     validate_project,
     validate_suite,
 )
+from core.v1.services.planning.schemas import TestPrerequisite
+from core.v1.services.planning.test_dependencies import repair_test_placement
+from model.api.v1.code_change import BuildOutcomeCheck
 from tests.build_fixture import build_evidence
 from utils.v1.errors import ConflictError
 
@@ -69,6 +72,19 @@ def project(status=200):
     )
 
 
+def reviewed_outcome():
+    """Provide source-bound evidence for the fixture's single approved outcome."""
+    return BuildOutcomeCheck(
+        outcome_id="TASK-001-OUT-001",
+        status="supported",
+        path="app.py",
+        quote=next(
+            line for line in project().files[0].content.splitlines() if "start(" in line
+        ),
+        rationale="The public entrypoint sends the success response.",
+    )
+
+
 def verification(content=None):
     return VerificationSuite(
         contract="GET / succeeds",
@@ -116,7 +132,9 @@ class BuildContractTests(unittest.TestCase):
         changed[0] = replace(changed[0], object_id=uuid4())
         with self.assertRaises(ConflictError):
             source_contract(replace(evidence, additional=tuple(changed)))
-        plan.plan.tasks[0].readiness = "blocked"
+        task = plan.plan.tasks[0]
+        task.test_ids = []
+        repair_test_placement(plan.plan, [])
         row = next(
             r for r in evidence.additional if r.source.category == "implementation_plan"
         )
@@ -127,7 +145,9 @@ class BuildContractTests(unittest.TestCase):
             for r in evidence.additional
         )
         with self.assertRaisesRegex(ConflictError, "blockers"):
-            source_contract(replace(evidence, additional=changed))
+            source_contract(
+                replace(evidence, additional=changed), set(task.open_decisions)
+            )
 
     def test_missing_task_and_assertion_free_verification_fail(self):
         plan, _ = source_contract(build_evidence())
@@ -141,6 +161,44 @@ class BuildContractTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             validate_suite(no_assert, {"TC-001"}, {"REQ-001"})
+
+    def test_answering_unmapped_test_note_cannot_unlock_build(self):
+        evidence = build_evidence(
+            cases={
+                "TC-001": "REQ-001: GET / succeeds with status 200.",
+                "TC-002": "REQ-001: Send an unapproved notification.",
+            }
+        )
+        plan, _ = source_contract(evidence)
+        plan.test_dependencies = [
+            TestPrerequisite(
+                test_id="TC-001",
+                test_quote="GET / succeeds with status 200.",
+                required_task_ids=["TASK-001"],
+                reason="The app serves the endpoint.",
+            ),
+            TestPrerequisite(
+                test_id="TC-002",
+                test_quote="Send an unapproved notification.",
+                required_task_ids=[],
+                status="unmapped",
+                reason="Notifications are outside approved scope.",
+            ),
+        ]
+        repair_test_placement(plan.plan, plan.test_dependencies)
+        self.assertEqual(plan.plan.tasks[0].test_ids, ["TC-001"])
+        self.assertEqual(plan.plan.tasks[0].readiness, "ready")
+        revised = replace(
+            evidence,
+            additional=tuple(
+                replace(row, source=replace(row.source, content=plan.model_dump_json()))
+                if row.source.category == "implementation_plan"
+                else row
+                for row in evidence.additional
+            ),
+        )
+        with self.assertRaisesRegex(ConflictError, "unmapped.*TC-002"):
+            source_contract(revised, set(plan.plan.open_decisions))
 
     def test_zero_tests_skips_and_timeout_cannot_pass(self):
         data = dict(

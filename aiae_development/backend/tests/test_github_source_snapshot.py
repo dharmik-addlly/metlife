@@ -3,13 +3,39 @@
 import base64
 import hashlib
 import unittest
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
-from core.v1.services.github.source_snapshot import source_snapshot
+from core.v1.services.github.source_snapshot import (
+    require_development_head,
+    source_snapshot,
+)
 from utils.v1.errors import ConflictError
 
 
 class SourceSnapshotTests(unittest.IsolatedAsyncioTestCase):
+    async def test_post_regression_uses_only_head_and_detects_drift(self):
+        client = AsyncMock()
+        base = "a" * 40
+        bound = SimpleNamespace(
+            status="connected",
+            base_branch="development",
+            base_sha=base,
+            repository_full_name="owner/project",
+        )
+        with patch(
+            "core.v1.services.github.source_snapshot._bound_token",
+            AsyncMock(return_value="fixture"),
+        ):
+            client.request.return_value = {"commit": {"sha": base}}
+            await require_development_head(client, bound, base)
+            client.request.assert_awaited_once_with(
+                "GET", "/repos/owner/project/branches/development", "fixture"
+            )
+            client.request.return_value = {"commit": {"sha": "b" * 40}}
+            with self.assertRaisesRegex(ConflictError, "Development changed"):
+                await require_development_head(client, bound, base)
+
     def client(self, content=b"print('existing source')\n", path="app.py"):
         base, tree = "a" * 40, "b" * 40
         blob = hashlib.sha1(

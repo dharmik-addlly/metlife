@@ -6,6 +6,7 @@ No generated command ever executes in the backend's host process environment.
 
 import asyncio
 from contextlib import suppress
+from typing import BinaryIO
 
 
 async def remove_container(name: str) -> None:
@@ -26,11 +27,17 @@ async def remove_container(name: str) -> None:
 
 
 async def run_container(
-    command: list[str], name: str, timeout: float, *, cleanup: bool = True
+    command: list[str],
+    name: str,
+    timeout: float,
+    *,
+    cleanup: bool = True,
+    stdin: BinaryIO | None = None,
 ) -> tuple[int, bool, str]:
     """Return actual exit code, timeout and output under one bounded policy."""
     process = await asyncio.create_subprocess_exec(
         *command,
+        stdin=stdin,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         start_new_session=True,

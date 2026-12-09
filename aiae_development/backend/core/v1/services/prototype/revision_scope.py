@@ -1,0 +1,131 @@
+"""Preserve unrelated planned screens and their markup during targeted revisions."""
+
+import re
+from html.parser import HTMLParser
+
+from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.prototype.schemas import PrototypePlan
+from core.v1.services.prototype.validation import _VOID_ELEMENTS, invalid
+
+_TARGET = re.compile(r"^(SCR-\d{3,}) · ")
+
+
+def affected_screens(
+    messages: tuple[AIMessage, ...], previous: PrototypePlan
+) -> set[str] | None:
+    """A whole-prototype review has no screen restriction."""
+    if not messages:
+        return None
+    known = {screen.screen_id for screen in previous.screens}
+    selected = set()
+    for message in messages:
+        body = re.sub(r"^REVIEW COMMENT \[[^\n]+\]\n", "", message.text)
+        match = _TARGET.match(body)
+        if not match:
+            return None
+        if match[1] not in known:
+            invalid(
+                f"The requested screen {match[1]} is not in the previous prototype."
+            )
+        selected.add(match[1])
+    related = {
+        endpoint
+        for screen in previous.screens
+        for action in screen.interactions
+        if action.target_screen_id
+        and {screen.screen_id, action.target_screen_id} & selected
+        for endpoint in (screen.screen_id, action.target_screen_id)
+    }
+    return selected | related
+
+
+def validate_plan_scope(
+    previous: PrototypePlan, current: PrototypePlan, affected: set[str]
+) -> None:
+    """Preserve the inventory and unrelated screens during a targeted edit."""
+    old = {item.screen_id: item for item in previous.screens}
+    new = {item.screen_id: item for item in current.screens}
+    if old.keys() != new.keys():
+        invalid(
+            "A screen-specific revision must retain the screen inventory. "
+            "Request changes to the prototype to add or remove screens."
+        )
+    changed = sorted(key for key in old.keys() - affected if old[key] != new[key])
+    if changed:
+        invalid(
+            f"Preserve the existing plan for unrelated screens: {', '.join(changed)}."
+        )
+
+    def untouched(plan: PrototypePlan) -> list:
+        return [
+            journey
+            for journey in plan.journeys
+            if not affected.intersection(journey.screen_ids)
+        ]
+
+    if untouched(previous) != untouched(current):
+        invalid("Preserve journeys that do not include affected screens.")
+
+
+class _ScreenMarkup(HTMLParser):
+    """Capture literal screen containers without executing their JavaScript."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.html = html
+        self.lines = [0, *(match.end() for match in re.finditer(r"\n", html))]
+        self.stack: list[tuple[str, str | None, int]] = []
+        self.screens: dict[str, str] = {}
+        self.spans: list[tuple[int, int]] = []
+        self.executable: list[str] = []
+        self.feed(html)
+
+    def _index(self) -> int:
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag not in _VOID_ELEMENTS:
+            self.stack.append((tag, dict(attrs).get("data-screen-id"), self._index()))
+
+    def handle_endtag(self, tag: str) -> None:
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] != tag:
+                continue
+            _, screen, start = self.stack[i]
+            del self.stack[i:]
+            end = self.html.index(">", self._index()) + 1
+            if tag in {"script", "style"}:
+                self.executable.append(self.html[start:end])
+            if screen:
+                self.spans.append((start, end))
+                self.screens[screen] = self.html[start:end]
+            break
+
+    def shared_content(self) -> tuple[list[str], list[str]]:
+        outside = []
+        cursor = 0
+        for start, end in self.spans:
+            outside.append(self.html[cursor:start])
+            cursor = end
+        outside.append(self.html[cursor:])
+        return outside, self.executable
+
+
+def validate_markup_scope(previous: str, current: str, unaffected: set[str]) -> bool:
+    """Check protected containers and report whether shared code needs a browser run."""
+    if not unaffected or previous == current:
+        return False
+    old, new = _ScreenMarkup(previous), _ScreenMarkup(current)
+    changed = sorted(
+        key
+        for key in unaffected
+        if key not in old.screens or old.screens[key] != new.screens.get(key)
+    )
+    if changed:
+        invalid(
+            "Preserve the exact HTML containers for unrelated screens: "
+            + ", ".join(changed)
+            + "."
+        )
+    return old.shared_content() != new.shared_content()

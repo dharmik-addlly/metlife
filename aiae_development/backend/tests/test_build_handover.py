@@ -21,6 +21,7 @@ from core.v1.services.build.handover import (
     dataset_workbook,
     uat_csv,
 )
+from core.v1.services.build.handover_preview import spreadsheet_preview
 from core.v1.services.build.model_generation import BuildProvider, generate_checked
 from core.v1.services.build.runtime_selection import initial_request
 from tests.agent_stream_results import _agent_result
@@ -51,7 +52,22 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(workbook["leads"]["A2"].value, 1)
         self.assertEqual(workbook["leads"]["B2"].value, "=1+1")
         self.assertEqual(workbook["leads"]["B2"].data_type, "s")
+        named = dataset_workbook(content, {"leads": "Lead records"})
+        [sheet] = spreadsheet_preview("dataset/test-data.xlsx", named)
+        self.assertEqual(sheet["name"], "Lead records")
+        self.assertEqual(sheet["columns"], ["id", "label"])
+        self.assertEqual(sheet["rows"], [[1, "=1+1"]])
         self.assertIsNone(dataset_workbook("Older dataset brief"))
+
+    def test_csv_preview_preserves_commas_and_newlines_inside_cells(self):
+        [sheet] = spreadsheet_preview(
+            "uat-sheet.csv",
+            b'ID,Notes\r\nTC-001,"Step one, then step two\r\nExpected result"\r\n',
+        )
+        self.assertEqual(sheet["columns"], ["ID", "Notes"])
+        self.assertEqual(
+            sheet["rows"], [["TC-001", "Step one, then step two\r\nExpected result"]]
+        )
 
     def test_platform_case_requires_matching_executed_delivery_evidence(self):
         from core.v1.services.build.schemas import PlatformVerificationCase

@@ -271,16 +271,27 @@ def capture_visual(url: str, prototype: str) -> None:
                     if not page.url.startswith(url + "/"):
                         raise RuntimeError("The app left its local review boundary.")
                     pair["application_path"] = urlsplit(page.url).path
-                image = page.screenshot(
-                    type="jpeg", quality=48, animations="disabled", timeout=4000
-                )
-                if len(image) > 65_000:
-                    raise RuntimeError("Visual review image exceeds its limit.")
+                image = capture_review_image(page, f"{subject} at {width}×{height}")
                 pair[subject] = base64.b64encode(image).decode("ascii")
                 page.context.close()
             pairs.append(pair)
         browser.close()
     print(json.dumps(pairs), flush=True)
+
+
+def capture_review_image(page, label: str) -> bytes:
+    """Keep the viewport and try more compression within one capture budget."""
+    deadline = perf_counter() + 4
+    for quality in (48, 36, 24, 12, 4):
+        remaining_ms = int((deadline - perf_counter()) * 1000)
+        if remaining_ms <= 0:
+            break
+        image = page.screenshot(
+            type="jpeg", quality=quality, animations="disabled", timeout=remaining_ms
+        )
+        if len(image) <= 65_000:
+            return image
+    raise RuntimeError(f"Visual review image for {label} exceeds 65,000 bytes.")
 
 
 def main() -> None:

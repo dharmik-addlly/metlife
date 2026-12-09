@@ -5,6 +5,7 @@ links and dependency integrity while the Markdown prompt owns task decomposition
 """
 
 import hashlib
+import json
 import re
 from dataclasses import replace
 from uuid import NAMESPACE_URL, uuid5
@@ -23,16 +24,21 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import (
     PlanningBundle,
     PlanningInput,
     PlanningObligations,
     TaskPlan,
+    TestPrerequisite,
+    TestPrerequisites,
 )
 from core.v1.services.planning.test_dependencies import (
     TEST_PLACEMENT_FEEDBACK,
     audit_test_dependencies,
+    case_sections,
     repair_test_placement,
     validate_test_placement,
 )
@@ -42,6 +48,18 @@ from core.v1.services.planning.validation import (
 )
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.storage.artifact_storage import ArtifactStorage
+
+
+def _ledger_review_subjects(value: PlanningObligations) -> dict[str, tuple[str, str]]:
+    grouped: dict[str, list[str]] = {}
+    for criterion in value.criteria:
+        grouped.setdefault(criterion.requirement_id, []).extend(
+            criterion.acceptance_criteria
+        )
+    return {
+        key: (f"planning_obligations[{key}]", "\n".join(outcomes))
+        for key, outcomes in grouped.items()
+    }
 
 
 async def draft_implementation_plan(
@@ -57,7 +75,7 @@ async def draft_implementation_plan(
         re.findall(r"\bREQ-[0-9]{3,}\b", str(evidence.source.content))
     )
     tests = next(s for s in sources if s.category == "test_case_baseline")
-    test_ids = set(re.findall(r"\bTC-[0-9]{3,}\b", str(tests.content)))
+    test_ids = set(case_sections(str(tests.content)))
     if not requirement_ids:
         from core.v1.services.prototype.validation import invalid
 
@@ -74,7 +92,7 @@ async def draft_implementation_plan(
             ),
             *evidence.review_messages,
         ),
-        sources=sources,
+        sources=(evidence.source,),
         response_schema=PlanningObligations,
         model=gemini_config.GEMINI_MODEL,
         prompt_version=gemini_config.GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION
@@ -101,6 +119,7 @@ async def draft_implementation_plan(
         storage,
         stage="planning",
         max_attempts=5,
+        coverage_subjects=_ledger_review_subjects,
     )
     ledger = obligations.model_dump_json()
     request = replace(
@@ -137,11 +156,15 @@ async def draft_implementation_plan(
         step="tasks",
         message="Deriving requirement-linked implementation tasks",
     )
-    test_dependencies = []
+    test_dependencies: list[TestPrerequisite] = []
+    repaired_audit: TestPrerequisites | None = None
 
     async def validate_plan(value: TaskPlan) -> None:
         """Check executable prerequisites before accepting candidate test links."""
-        nonlocal test_dependencies
+        nonlocal test_dependencies, repaired_audit
+        # Placement is owned by the prerequisite audit, not the task writer.
+        for task in value.tasks:
+            task.test_ids = []
         validate_task_plan(
             value,
             requirement_ids,
@@ -155,20 +178,94 @@ async def draft_implementation_plan(
             step="test_prerequisites",
             message="Checking which tasks each test needs",
         )
-        audited = await audit_test_dependencies(
-            provider, request, value, usage, storage
+        audited = repaired_audit or await audit_test_dependencies(
+            provider, request, value, usage, storage, review_with_plan=True
         )
+        repaired_audit = None
         repaired = repair_test_placement(value, audited.cases)
-        validate_test_placement(value, audited.cases)
+        validate_test_placement(value, audited.cases, allow_unmapped=True)
         if repaired:
             report_progress(
                 progress,
                 stage="planning",
                 step="test_placement",
-                message="Moved tests after their required tasks",
+                message="Updated acceptance test assignments",
                 status="completed",
             )
         test_dependencies = audited.cases
+
+    def plan_review_subjects(value: TaskPlan) -> dict[str, tuple[str, str]]:
+        owners: dict[tuple[str, str, str], list[str]] = {}
+        for task in value.tasks:
+            for criterion in task.source_criteria:
+                for outcome in criterion.acceptance_criteria:
+                    key = (criterion.requirement_id, criterion.source_quote, outcome)
+                    owners.setdefault(key, []).append(task.task_id)
+        expected = dict.fromkeys(
+            (criterion.requirement_id, criterion.source_quote, outcome)
+            for criterion in obligations.criteria
+            for outcome in criterion.acceptance_criteria
+        )
+        return {
+            **{
+                f"OBL-{index:03}": (
+                    ", ".join(owners[(req, quote, outcome)]),
+                    f'{req} · Source: "{quote}" · Task criterion: {outcome}',
+                )
+                for index, (req, quote, outcome) in enumerate(expected, start=1)
+            },
+            **{
+                case.test_id: (
+                    f"test_dependencies[{case.test_id}]",
+                    case.model_dump_json(),
+                )
+                for case in test_dependencies
+            },
+        }
+
+    async def repair_prerequisites(value: TaskPlan, error: QualityReviewError) -> bool:
+        nonlocal repaired_audit
+        review = ArtifactQualityReview.model_validate_json(error.detail)
+        locations = {f"test_dependencies[{test_id}]" for test_id in test_ids}
+        if not review.findings or any(
+            f.location not in locations for f in review.findings
+        ):
+            return False
+        report_progress(
+            progress,
+            stage="planning",
+            step="test_prerequisites",
+            message="Correcting test prerequisites without redrafting tasks",
+        )
+        repaired_audit = await audit_test_dependencies(
+            provider,
+            request,
+            value,
+            usage,
+            storage,
+            review_with_plan=True,
+            refresh_feedback=json.dumps(
+                {
+                    "previous_mapping": [
+                        case.model_dump() for case in test_dependencies
+                    ],
+                    "findings": [finding.model_dump() for finding in review.findings],
+                }
+            ),
+        )
+        return True
+
+    def prerequisite_source() -> tuple[AISource, ...]:
+        content = json.dumps([case.model_dump() for case in test_dependencies])
+        return (
+            AISource(
+                uuid5(NAMESPACE_URL, content),
+                "test-prerequisites.json",
+                "planning_test_prerequisites",
+                "application/json",
+                content,
+            ),
+        )
 
     plan = await reviewed_draft(
         provider,
@@ -181,6 +278,9 @@ async def draft_implementation_plan(
         stage="planning",
         max_attempts=5,
         recheck_rejected=lambda detail: detail.endswith(TEST_PLACEMENT_FEEDBACK),
+        review_sources=prerequisite_source,
+        coverage_subjects=plan_review_subjects,
+        repair_review_evidence=repair_prerequisites,
     )
     bundle = PlanningBundle(
         prompt_version=request.prompt_version,

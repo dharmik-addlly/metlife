@@ -267,6 +267,12 @@ connected HTML application with shared navigation, design and in-memory drafts.
 The Markdown prompt derives the layout and views for each domain; CRM components
 are not defaults. Completed reviewed drafts are cached by exact
 prompt/model/evidence/feedback identity; fresh authority is checked again when saving.
+For a screen-specific revision, the backend checks unrelated screen markup.
+When a change to shared code could reach those screens, the worker compares the
+previous and revised previews in Chromium at mobile and desktop widths. This
+uses Docker and the existing `aiae-python-browser:build` image under the configured
+image provisioning policy. A failed comparison keeps the previous version available.
+
 The primary visual reference is `docs/aiae/india_prototype/MetLife-India-Lead-Nurturing.html`:
 a self-contained application with a shared blue/white shell, task-based navigation,
 compact controls and working local interactions. The lead-nurturing React UI is a

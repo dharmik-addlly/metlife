@@ -17,10 +17,30 @@ Approved criterion catalog: return each criterion_id once with requirement_id, A
 {tasks_items}
 <!-- /prompt -->
 
-## Implement this agreed inventory as one connected
+## Screen plan review
 
-<!-- Purpose: Builds one connected HTML application and implements the actual planned user actions. -->
-<!-- prompt: implement_this_agreed_inventory_as_one_connected -->
-Implement this agreed inventory as one connected HTML application. Inspect every real action, not only probe banners.
-{plan_model_dump_json}
+<!-- Purpose: Checks that the inventory covers approved work and preserves open decisions. -->
+<!-- prompt: inventory_review -->
+Compare the plan with the approved evidence. For each material journey, check the
+entry actor, data, actions, visible outcome and applicable recovery. Reject missing
+required work, premature success, unsupported fields or navigation, and incorrect
+nonvisual coverage. Check that design guidance specifies hierarchy, responsive layout
+and feedback that serve the work. Report conflicting evidence and unresolved decisions.
+<!-- /prompt -->
+
+## HTML review
+
+<!-- Purpose: Checks real preview behavior against the plan and exact review feedback. -->
+<!-- prompt: application_review -->
+Review the actual HTML against the reviewed plan and evidence. For each primary
+action, trace the control on its originating screen to its handler, guard, state
+change and visible result. Check applicable invalid, blocked, retry and cancel paths,
+including preservation of drafts. For screen-specific feedback, verify the requested
+screen and affected transitions and flag unrelated behavior changes when the evidence
+supports that finding. Cite the relevant control or handler for each defect.
+
+Check readable layout, keyboard use and accessible feedback. Evaluate in-memory
+behavior within the preview boundary. Visual probes supply no proof of business
+outcomes. Live backend operations, persistent storage and developer tests belong to
+the build stage. Static review does not establish browser execution.
 <!-- /prompt -->

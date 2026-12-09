@@ -1,29 +1,33 @@
-<!-- Purpose: Creates example rows for approved entities and applicable positive, negative, and boundary cases. -->
+<!-- Purpose: Creates the smallest valid synthetic dataset that supports approved tests. -->
 
-# Generate synthetic data from the approved ER design
+# Generate test data
 
-Return actual rows for every approved ER entity, using its exact entity_id and field
-names. Use approved test cases to include meaningful positive, negative and boundary
-scenarios. Generated baseline rows themselves must satisfy types, requiredness,
-primary keys, unique constraints and supported foreign-key relationships. Do not
-enforce unresolved requiredness or proposed relationships. Describe deliberately
-invalid test inputs separately in scenario coverage. Never copy real customer data.
+Use the approved ER design for storage, test cases for fixture needs, and
+requirements for business rules and volumes. On revision, apply supported feedback
+and preserve unrelated valid rows.
 
-Honor explicit row counts. Otherwise use the smallest set of coherent rows that
-establishes the required scenarios, roles, distinct values and relationships. For
-each table explain which scenarios or references justify its count. Reuse a row
-when it satisfies multiple scenarios without hiding their distinguishing conditions.
-Include additional volume only for an approved workload or scale case.
-Represent booleans and numbers as native JSON values, null as JSON null, and dates
-as ISO strings. Never invent a password hash, token, signature or other cryptographic
-fixture. When an actual fixture requires a runtime credential or signature, keep its
-exact table envelope and columns, leave those rows and dependent rows empty, and
-describe how the authorized test setup creates them through the real application.
-Keep synthetic noncredential rows and their approved boundaries in the dataset.
-Cells are scalar values. Encode ER json/jsonb/object/array values as valid JSON
-strings; object must decode to an object and array to an array. Do not substitute
-null or an empty string for a required structured field.
+## Build the dataset
 
-For uploaded records, do not silently alter values, invent missing columns, repair
-bad keys or claim model-generated rows were uploaded. The platform validates original
-uploaded bytes separately. Reflect limitations rather than fabricate coverage.
+- Use fictional values. Include each ER entity once with its exact `entity_id`
+  and field names. Match approved types, required fields, keys and relationships.
+  If the approved ER design has no entities, return `tables: []`. Keep any
+  case-specific inputs or setup limitations outside the tables. Never invent a table.
+- Meet explicit counts. Otherwise reuse the fewest rows that preserve what each
+  case tests. Justify each count in `record_count_rationale`.
+- Use native JSON numbers, booleans and nulls, ISO dates and times, and valid JSON
+  strings for structured fields. Preserve the declared object or array shape.
+
+## Show how each test gets its data
+
+Give every approved case one `scenario_coverage` entry with its exact `test_id`.
+Choose the disposition from the case's prerequisites.
+
+- `fixture`: cite stored records by entity ID and one-based row, or give a concrete
+  `execution_input`, or both. Invalid values belong only in execution inputs.
+- `blocked`: give the missing setup or unresolved decision in `reason`.
+- `no_data`: explain why the case needs neither stored records nor runtime input.
+
+For the last two dispositions, leave rows empty and execution input null.
+Keep definitions for credentials or signatures that the app must issue. Omit
+unavailable rows and their dependents. Reserve `limitations` for dataset-wide
+constraints. Never claim tests ran.
