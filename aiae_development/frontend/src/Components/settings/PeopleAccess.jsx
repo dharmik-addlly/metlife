@@ -289,7 +289,7 @@ export default function PeopleAccess({ people, onPeopleChange }) {
             </>
           }
         >
-          <p className="text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle">
             Approvers and substitutes that point at this person show as
             unassigned until you choose someone else.
           </p>

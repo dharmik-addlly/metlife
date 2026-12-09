@@ -99,14 +99,14 @@ export default function ModelProtection({
     <section aria-labelledby="protection-title" className="border-t border-line px-5 py-5 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-[1_1_24rem]">
-          <h3 id="protection-title" className="flex flex-wrap items-center gap-2 text-[15px] leading-6 font-semibold text-ink">
+          <h3 id="protection-title" className="type-section-title flex flex-wrap items-center gap-2">
             Data protection
             <span className="text-[12px] font-medium text-ink-3">
               {confirmedCount} of {items.length} confirmed
               {heldCount > 0 ? ` · ${heldCount} held` : ""}
             </span>
           </h3>
-          <p className="mt-0.5 max-w-[640px] text-[13px] leading-5 text-ink-3">
+          <p className="type-subtitle mt-0.5 max-w-[640px] text-ink-3">
             These are policy statements, so {modelGate.compliance.name} (
             {modelGate.compliance.role}) confirms them. The Data Owner and the
             Technical Owner cannot approve the model until Compliance has.
@@ -222,7 +222,7 @@ export default function ModelProtection({
             </>
           }
         >
-          <p className="text-[14px] leading-6 text-ink-2">
+          <p className="type-paragraph">
             This records who confirmed the items and when. Items you have held
             are not part of it.
           </p>

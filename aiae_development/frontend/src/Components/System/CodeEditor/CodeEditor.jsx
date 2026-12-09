@@ -1417,7 +1417,7 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                 <p className="mt-3 text-[14px] leading-5 font-semibold text-ink">
                   No file open
                 </p>
-                <p className="mt-1 text-[13px] leading-5 text-ink-3">
+                <p className="type-subtitle mt-1 text-ink-3">
                   {files.length ? `Pick a file from the explorer to ${readOnly ? "review" : "read or edit"} it.` : "No code is available for this task yet."}
                 </p>
               </div>
@@ -1475,7 +1475,7 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
             </>
           }
         >
-          <p className="text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle">
             {deleting.kind === "folder"
               ? `${deleting.folder.path} is taken out of this review.`
               : `${deleting.file.dir

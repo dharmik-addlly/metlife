@@ -1,3 +1,4 @@
+import PreviewButton from "../../../util/PreviewButton";
 import NumberedTable from "../../../util/NumberedTable";
 import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
@@ -64,7 +65,7 @@ function BuildTaskDetail({ systemId, task, onClose }) {
   const checks = evidence.currentData?.checks ?? [];
   const state = statuses[task.status];
   return <Drawer title={task.title} description={`${task.task_id} · ${state.label}`} onClose={onClose}>
-    <p className="whitespace-pre-wrap text-sm leading-6 text-ink-2">{task.description}</p>
+    <p className="type-paragraph whitespace-pre-wrap">{task.description}</p>
     <h3 className="mt-5 text-sm font-semibold">Task activity</h3>
     <div className="mt-2">
       <ActivityLog logs={task.logs} empty="Activity will appear when this task starts." />
@@ -175,7 +176,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
     if (runId && !running) void refetch();
   }, [refetch, runId, runStatus, running]);
   if (!activity.currentData) {
-    return <><div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="text-[15px] font-semibold">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
+    return <><div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="type-section-title">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
       Could not load task activity. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
     </p> : <LoaderStatus title="Loading build tasks…" />}</>;
   }
@@ -250,9 +251,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
                 onClick={(event) => setSource({ artifactId: task.artifact_id, taskId: task.task_id, trigger: event.currentTarget })}>
                 <CodeBracketIcon className="h-4 w-4" aria-hidden="true" />
               </button>}
-              <button type="button" className="btn btn--secondary btn--sm" onClick={() => setTaskId(task.task_id)}>
-                View checks<span className="sr-only"> and logs for {task.task_id}</span>
-              </button>
+              <PreviewButton label="View checks" name={task.task_id} onClick={() => setTaskId(task.task_id)} />
             </div></td>
           </tr>;
         })}</tbody>

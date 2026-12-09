@@ -40,7 +40,7 @@ export function SettingsPanel({
 
           <div className="min-w-0">
             {(!repeatsTab || titleAction) && <div className="flex items-center gap-1.5">
-              {!repeatsTab && <h2 className="text-[15px] leading-5 font-semibold text-ink">{title}</h2>}
+              {!repeatsTab && <h2 className="type-section-title">{title}</h2>}
               {titleAction}
             </div>}
 
@@ -52,7 +52,7 @@ export function SettingsPanel({
 
             {description && (
               <p
-                className={`max-w-[720px] text-[13px] leading-5 text-ink-3 ${
+                className={`type-subtitle max-w-[720px] ${
                   repeatsTab ? "" : badges ? "mt-1.5" : "mt-1"
                 }`}
               >

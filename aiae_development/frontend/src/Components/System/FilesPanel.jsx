@@ -1,6 +1,7 @@
 import { useId, useRef } from "react";
 import { ArrowUpTrayIcon, DocumentIcon } from "@heroicons/react/24/outline";
 import Drawer from "../../util/Drawer";
+import PreviewButton from "../../util/PreviewButton";
 import ProjectFileUpload from "./ProjectFileUpload";
 import { groupInputFiles, inputGroups } from "./Intake/inputGroups";
 
@@ -12,7 +13,7 @@ export default function FilesPanel({ system, files, loading, error, onClose, onP
   return (
     <Drawer width={500} title="Files" description={system.name} onClose={onClose}>
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <h3 className="text-sm font-semibold text-ink">Input documents</h3>
+        <h3 className="type-section-title">Input documents</h3>
         <button type="button" onClick={() => pickerRef.current?.click()} className="btn btn--secondary btn--sm min-h-9">
           <ArrowUpTrayIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Add documents
         </button>
@@ -37,12 +38,10 @@ export default function FilesPanel({ system, files, loading, error, onClose, onP
               {entries.map((file) => <li key={file.id} className="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-2 py-2.5 last:pb-1">
                 <DocumentIcon className="h-4 w-4 text-ink-3" aria-hidden="true" />
                 <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <p className="text-[13px] font-medium text-ink">{file.name}</p>
+                  <p className="type-subtitle font-medium text-ink">{file.name}</p>
                   <p className="hint">{id === "other" ? [file.sourceType, file.size].filter(Boolean).join(" · ") : file.size}</p>
                 </div>
-                <button type="button" className="btn btn--secondary btn--sm" onClick={() => onPreview(file)}>
-                  Preview<span className="sr-only"> {file.name}</span>
-                </button>
+                <PreviewButton name={file.name} onClick={() => onPreview(file)} />
               </li>)}
             </ul>
           </section>;

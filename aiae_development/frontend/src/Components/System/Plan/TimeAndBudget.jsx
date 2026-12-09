@@ -103,13 +103,13 @@ export default function TimeAndBudget({
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h2 className="flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <h2 className="type-page-title flex flex-wrap items-center gap-2">
               Time and budget
               <span className="tag" data-tone={isApproved ? "success" : "ai"}>
                 {isApproved ? "Approved" : "AI Draft"}
               </span>
             </h2>
-            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1.5 max-w-[560px]">
               AI-generated estimates for project effort, delivery resources and costs. Review the assumptions before approving.
             </p>
           </div>

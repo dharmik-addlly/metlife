@@ -307,7 +307,7 @@ function ApplicationFlow({ flow, selectedSources, onOpenStep }) {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="eyebrow">{flow.eyebrow}</p>
-            <h3 className="mt-1 text-[18px] leading-6 font-semibold tracking-[-0.02em] text-ink">
+            <h3 className="type-section-title mt-1">
               {flow.title}
             </h3>
             <p className="mt-1 text-[12px] leading-5 text-ink-2">{flow.intro}</p>
@@ -571,7 +571,7 @@ export default function DataFlow({ system, onRequestChanges, onContinueToModel, 
             <p className="text-[13px] leading-5 font-semibold text-ink">
               {approved ? "Data flow approved" : "Review data flow"}
             </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">{NEXT_STAGE} is next</p>
+            <p className="type-subtitle mt-0.5">{NEXT_STAGE} is next</p>
             {!approved && blockers.length > 0 && (
               <p className="mt-1 max-w-[560px] text-[12px] leading-5 text-warning-700">
                 {blockers[0]}

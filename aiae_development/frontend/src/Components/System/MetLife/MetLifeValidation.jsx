@@ -141,7 +141,7 @@ function PullRequest({ system, state }) {
         <h3 className="text-[14px] leading-5 font-semibold text-ink">Development → main pull request</h3>
         <span className="tag" data-tone={pr.decision === "Merged" ? "success" : pr.decision === "Declined" ? "danger" : "info"}>{pr.decision ?? candidate.pullRequest.status}</span>
       </div>
-      <p className="mt-1 text-[13px] leading-5 text-ink-2">
+      <p className="type-subtitle mt-1">
         <span className="font-mono">{candidate.pullRequest.reference}</span> was opened by AIAE and is unmerged. MetLife merges or declines it; AIAE records the decision.
       </p>
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[180px_minmax(0,1fr)]">
@@ -368,8 +368,8 @@ export default function MetLifeValidation({ system, viewId }) {
             <LockClosedIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
             MetLife validation · {meta.stage}
           </p>
-          <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">{meta.title}</h2>
-          <p className="mt-1.5 max-w-[680px] text-[13px] leading-5 text-ink-2">{meta.blurb}</p>
+          <h2 className="type-page-title mt-2">{meta.title}</h2>
+          <p className="type-subtitle mt-1.5 max-w-[680px]">{meta.blurb}</p>
           <div className="banner mt-3" data-tone="info"><p className="text-[12px] leading-5 text-ink-2">{metlifeValidation.banner}</p></div>
         </header>
 

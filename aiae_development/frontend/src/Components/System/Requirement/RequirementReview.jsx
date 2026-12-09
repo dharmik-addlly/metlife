@@ -330,10 +330,10 @@ export default function RequirementReview({
         <div className="px-5 py-5 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-[20px] leading-7 font-semibold text-ink">
+              <h2 className="type-page-title">
                 {counts.total} requirements
               </h2>
-              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+              <p className="type-subtitle mt-1">
                 Review each requirement’s description, business rules and
                 acceptance criteria.
               </p>
@@ -369,7 +369,7 @@ export default function RequirementReview({
               <p className="text-[15px] leading-6 font-semibold text-ink">
                 No requirements in this version
               </p>
-              <p className="mt-1 text-[13px] leading-5 text-ink-3">
+              <p className="type-subtitle mt-1 text-ink-3">
                 Request changes to add the capabilities you need.
               </p>
               <button
@@ -391,7 +391,7 @@ export default function RequirementReview({
             <p className="text-[14px] leading-5 font-semibold text-ink">
               {approved ? "Requirements approved" : "Review and approve"}
             </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-0.5">
               Version {requirementDetails.version} · {counts.total} requirements
               {approved ? ` · Approved by ${approved.by}` : ""}
             </p>
@@ -473,7 +473,7 @@ export default function RequirementReview({
             </>
           }
         >
-          <p className="text-[14px] leading-6 text-ink-2">
+          <p className="type-paragraph">
             Confirm that these {items.length} requirements and their acceptance criteria are ready.
             Approval locks this version. {requirementDetails.approvesUnlock}
           </p>
@@ -562,7 +562,7 @@ export default function RequirementReview({
             setRequestText("");
           }}
         >
-          <p className="m-0 text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle m-0">
             Describe the affected requirement and the correction. AIAE revises
             only the impacted requirements and preserves their IDs and history.
           </p>

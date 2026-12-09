@@ -10,7 +10,7 @@ import {
   ExclamationTriangleIcon,
 } from "@heroicons/react/24/outline";
 import PageHeader from "../../Layout/PageHeader";
-import { SettingsTable } from "../../settings/SettingsPanel";
+import EmptyState from "../../../util/EmptyState";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import useRunProgress from "../../../features/context/useRunProgress";
 import { createUuid } from "../../../util/createUuid";
@@ -509,8 +509,8 @@ function ClarificationQuestionsContent({
         <PageHeader compact localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
 
         {!noQuestions && batch && (
-          <div className="shrink-0 border-b border-line px-4 py-3">
-            <p className="text-[13px] leading-5 text-ink-2">
+          <div className="shrink-0 border-b border-line bg-panel px-4 py-3">
+            <p className="type-subtitle">
               {reviewing ? "Your saved answers informed the Context review." : editing ?
                 "Change only the answers you need to update. Saving creates a new Context Package for approval. To withdraw an answer, write “Not sure”." : <>
                 {requiredCount > 0
@@ -522,7 +522,7 @@ function ClarificationQuestionsContent({
           </div>
         )}
 
-        <div data-lifecycle-scroll className="min-h-0 flex-1 overflow-y-auto">
+        <div data-lifecycle-scroll className={`min-h-0 flex-1 overflow-y-auto ${noQuestions ? "flex flex-col" : ""}`}>
         {loading && !batch && !canStart && <div className="p-5"><ContentLoadingSkeleton /></div>}
         {!batch && !reviewing && canStart && (
           workflowFailed ? <div className="px-5 py-6 sm:px-6">
@@ -544,47 +544,16 @@ function ClarificationQuestionsContent({
           <p className="px-5 py-6 text-sm text-ink-2">Saved clarification questions could not be located.</p>
         )}
         {noQuestions && (
-          <div className="space-y-4 px-4 py-3">
-            <section className="flex flex-wrap items-center justify-between gap-4 border border-line bg-surface px-4 py-3" aria-labelledby="clarification-complete-title">
-              <div className="flex min-w-0 flex-1 basis-[240px] items-start gap-3">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-success-50 text-success-700" aria-hidden="true">
-                  <CheckCircleIcon className="h-5 w-5" {...ICON} />
-                </span>
-                <div className="min-w-0">
-                  <h3 id="clarification-complete-title" className="text-[14px] font-semibold leading-5 text-ink">No clarification needed</h3>
-                  <p className="mt-1 text-[13px] leading-5 text-ink-2">{contextReviewAction?.hint ?? "The Context review is available for this project."}</p>
-                </div>
-              </div>
-              <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
-                {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </section>
-            <section className="min-w-0" aria-labelledby="clarification-source-title">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h3 id="clarification-source-title" className="text-[14px] font-semibold leading-5 text-ink">Sources and inputs</h3>
-                <span className="text-[12px] leading-5 text-ink-3">{files.length} {files.length === 1 ? "document" : "documents"}</span>
-              </div>
-              <div className="overflow-hidden border border-line bg-surface">
-                <SettingsTable ariaLabel="Source documents" head={["Document name", "Category", "Size", ""]} minWidth={480}>
-                  {files.map((file) => <tr key={file.id} className="border-b border-line last:border-0 hover:bg-n-25">
-                    <td className="min-w-[200px]"><SourceReference reference={file.name} file={file} href={sourceLink(file)} row /></td>
-                    <td className="px-4 py-3 text-[13px] leading-5 text-ink-2">{file.sourceType || "—"}</td>
-                    <td className="px-4 py-3 whitespace-nowrap text-[12px] text-ink-3">{file.size || "—"}</td>
-                    <td className="px-3 py-2">{sourceLink(file) && <Link to={sourceLink(file)} aria-label={`Open ${file.name}`} className="icon-btn">
-                      <ArrowRightIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-                    </Link>}</td>
-                  </tr>)}
-                </SettingsTable>
-                <p className="border-t border-line bg-n-25 px-4 py-2.5 text-[12px] leading-5 text-ink-3">{files.length
-                  ? `Showing ${files.length} of ${files.length} documents` : "No documents have been added."}</p>
-              </div>
-            </section>
+          <div className="flex grow items-center justify-center px-4 py-6">
+            <EmptyState icon={CheckCircleIcon} tone="positive" size="sm" className="w-full max-w-xl"
+              title="No clarification needed"
+              description="Your project inputs provide enough information to prepare the context review. No additional answers are needed." />
           </div>
         )}
 
         <div>
           <div className="min-w-0">
-            <ol className="m-0 list-none p-0">
+            <ol aria-label="Clarification questions" className={`m-0 list-none ${activeQuestions.length ? "flex flex-col gap-3 px-4 py-3" : "p-0"}`}>
               {activeQuestions.map((item, index) => {
                 const id = `cq-${item.id}`;
                 const citedFiles = clarificationSourceFiles(item.sourceReferences, files, item.createdAt);
@@ -593,16 +562,20 @@ function ClarificationQuestionsContent({
                   <li
                     key={item.id}
                     id={id}
-                    className="scroll-mt-20 border-b border-line px-4 py-4 last:border-b-0 md:scroll-mt-24"
+                    aria-labelledby={`${id}-title`}
+                    className="scroll-mt-3 border border-line bg-panel p-4"
                   >
                     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
-                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-xs bg-n-100 text-[12px] leading-none font-semibold text-ink-2 tabular-nums">
+                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-ctl bg-ai-50 text-[12px] font-semibold accent-ink tabular-nums" aria-hidden="true">
                         {index + 1}
                       </span>
 
                       <div className="min-w-0">
-                        {item.topic && <p className="mb-1 text-[12px] font-medium text-ink-3">{item.topic}</p>}
-                        <h3 id={`${id}-title`} className="text-[15px] leading-6 font-semibold text-ink">
+                        {(item.topic || !item.required) && <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                          {item.topic && <p className="type-caption font-medium">{item.topic}</p>}
+                          {!item.required && <span className="type-caption">Optional</span>}
+                        </div>}
+                        <h3 id={`${id}-title`} className="type-section-title">
                           {item.question}
                           {item.required && <span className="ml-1 text-danger-600" aria-hidden="true">*</span>}
                         </h3>
@@ -617,9 +590,9 @@ function ClarificationQuestionsContent({
                           reviewing={reviewing}
                         />
                         {(item.reason || citedFiles.length > 0) && (
-                          <details className="mt-3 text-[13px] leading-5 text-ink-3">
+                          <details className="mt-3 border-t border-line pt-3 text-ui text-ink-2">
                             <summary className="cursor-pointer font-medium">Why we’re asking</summary>
-                            {item.reason && <p className="mt-2 max-w-[78ch]">{item.reason}</p>}
+                            {item.reason && <p className="type-paragraph mt-2 max-w-[90ch]">{item.reason}</p>}
                             {citedFiles.length > 0 && <div className="mt-2 flex flex-wrap gap-2">
                               {citedFiles.map((file) => <SourceReference key={file.artifactId} reference={file.name} file={file} href={sourceLink(file)} />)}
                             </div>}
@@ -635,6 +608,13 @@ function ClarificationQuestionsContent({
           </div>
         </div>
         </div>
+        {noQuestions && (
+          <footer className="z-10 flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-line bg-surface px-4 py-3">
+            <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
+              {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </footer>
+        )}
         {(batch || reviewing) && !noQuestions && (
           <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
             <p aria-live="polite" className="flex flex-wrap items-center gap-3 text-[13px] text-ink-2">
@@ -674,14 +654,14 @@ function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, r
   return (
     <div className="mt-3">
       {reviewing ? (
-        <p className="rounded-ctl border border-line bg-n-25 px-3 py-2.5 text-[14px] leading-6 whitespace-pre-wrap text-ink">
+        <p className="type-paragraph rounded-ctl border border-line bg-surface px-3 py-2.5 whitespace-pre-wrap text-ink">
           {draft || "Left blank"}
         </p>
       ) : (
         <textarea
           id={`cq-${name}-detail`}
           rows={2}
-          className="field w-full max-w-2xl resize-y"
+          className="field w-full resize-y"
           placeholder="Enter your answer"
           value={draft ?? ""}
           onChange={(event) => onChange(event.target.value)}
@@ -740,7 +720,7 @@ function SourceReference({ reference, file, href, row = false }) {
       title={`Open ${file.name}`}
       className={row
         ? `${rowClass} hover:bg-n-25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`
-        : "inline-flex max-w-full items-start gap-1.5 text-primary-ink underline underline-offset-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600"}
+        : "inline-flex max-w-full items-center gap-1.5 text-primary-ink underline underline-offset-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600"}
     >
       {label}
     </Link>

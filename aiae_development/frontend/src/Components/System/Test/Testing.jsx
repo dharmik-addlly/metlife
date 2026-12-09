@@ -1,3 +1,4 @@
+import PreviewButton from "../../../util/PreviewButton";
 /* eslint-disable react-refresh/only-export-components --
    The test run is one screen: the store the lifecycle rail reads lives here
    beside the view that writes it. */
@@ -14,7 +15,6 @@ import {
   ChevronDownIcon,
   CircleStackIcon,
   CodeBracketIcon,
-  EyeIcon,
   FlagIcon,
   MinusCircleIcon,
   PlayIcon,
@@ -238,7 +238,7 @@ function ScenarioRow({ scenario, status, onOpenEvidence }) {
         <ChevronDownIcon className="h-4 w-4 shrink-0 text-ink-3 transition-transform group-open/scenario:rotate-180" aria-hidden="true" {...ICON} />
       </summary>
       <div className="border-t border-line bg-n-25 px-4 py-4 sm:px-5">
-        <p className="mb-3 text-[13px] leading-5 text-ink-2">
+        <p className="type-subtitle mb-3">
           <span className="eyebrow mr-2">Question</span>
           Does &ldquo;{scenario.then}&rdquo; hold for {scenario.given} when {scenario.when}?
         </p>
@@ -266,7 +266,7 @@ function ScenarioRow({ scenario, status, onOpenEvidence }) {
                       </div>
                       <div>
                         <h4 className="eyebrow mb-1">Expected result</h4>
-                        <p className="text-[13px] leading-5 text-ink-2">{testCase.expected}</p>
+                        <p className="type-subtitle">{testCase.expected}</p>
                       </div>
                     </div>
                     {(status === "passed" || status === "failed") && (
@@ -286,9 +286,7 @@ function ScenarioRow({ scenario, status, onOpenEvidence }) {
         {(status === "passed" || status === "failed") && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[12px] text-ink-3">{counterOf(scenario, failed)}</p>
-            <button type="button" onClick={() => onOpenEvidence(scenario)} className="btn btn--secondary btn--sm">
-              <EyeIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} /> View evidence
-            </button>
+            <PreviewButton label="View evidence" name={scenario.id} onClick={() => onOpenEvidence(scenario)} />
           </div>
         )}
       </div>
@@ -359,11 +357,11 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="tag">{issue.id}</span>
-              <h2 className="text-[18px] leading-7 font-semibold tracking-[-0.02em] text-ink">
+              <h2 className="type-section-title">
                 {issue.title}
               </h2>
             </div>
-            <p className="mt-1 max-w-[640px] text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1 max-w-[640px]">
               {isResolved
                 ? `Fixed and verified across all ${TOTAL_SCENARIOS} scenarios. Added to the audit trail for ${testingRun.versionLabel}.`
                 : isAccepted
@@ -425,7 +423,7 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
           <h3 className="text-[14px] leading-5 font-semibold text-ink">
             What happened
           </h3>
-          <p className="m-0 text-[13px] leading-5 text-ink-2">{issue.happened}</p>
+          <p className="type-subtitle m-0">{issue.happened}</p>
         </section>
 
         <section className="flex flex-col gap-2 rounded-ctl border border-line bg-n-25 px-4 py-3">
@@ -438,7 +436,7 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
               Root cause found by AIAE
             </span>
           </div>
-          <p className="m-0 text-[13px] leading-5 text-ink-2">{issue.why}</p>
+          <p className="type-subtitle m-0">{issue.why}</p>
         </section>
       </div>
 
@@ -460,11 +458,11 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
           </span>
         </header>
 
-        <p className="border-b border-line px-4 py-3 text-[13px] leading-5 text-ink-2">
+        <p className="type-subtitle border-b border-line px-4 py-3">
           {issue.fix}
         </p>
 
-        <div className="overflow-x-auto bg-[#0d1526]">
+        <div className="overflow-x-auto bg-canvas">
           <table className="w-full border-collapse font-mono text-[12px] leading-5">
             <tbody>
               {issue.diff.map(([op, text], index) => (
@@ -472,13 +470,13 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
                   key={`${issue.id}-diff-${index}`}
                   className={
                     op === "+"
-                      ? "bg-[#0f2b1c] text-[#b8e6c9]"
+                      ? "bg-success-50 text-success-700"
                       : op === "-"
-                        ? "bg-[#2b1215] text-[#f3b5b0]"
-                        : "text-[#d7e0ee]"
+                        ? "bg-danger-50 text-danger-700"
+                        : "text-ink-2"
                   }
                 >
-                  <td className="w-8 px-2 text-right text-[#5b6b85] select-none">
+                  <td className="w-8 px-2 text-right text-ink-3 select-none">
                     {index + 1}
                   </td>
                   <td className="w-6 px-1 text-center select-none">{op}</td>
@@ -543,7 +541,7 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
            <p className="text-[14px] leading-6 font-semibold text-ink">
              Your decision
            </p>
-           <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+           <p className="type-subtitle mt-0.5 text-ink-3">
              Approving applies the fix and re-runs every scenario. Nothing
              changes until you decide.
            </p>
@@ -582,7 +580,7 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
       )}
 
       {isAccepted && state.issue?.acceptReason && (
-        <p className="border-t border-line px-5 py-3 text-[13px] leading-5 text-ink-2 sm:px-6">
+        <p className="type-subtitle border-t border-line px-5 py-3 sm:px-6">
           <span className="eyebrow mr-2">Your reason</span>
           {state.issue.acceptReason}
         </p>
@@ -681,7 +679,7 @@ export function EvidenceDrawer({ scenario, failed, onClose }) {
                     </li>
                   ))}
                 </ol>
-                <p className="m-0 text-[13px] leading-5 text-ink-2">
+                <p className="type-subtitle m-0">
                   <span className="eyebrow mr-2">Expected</span>
                   {testCase.expected}
                 </p>
@@ -741,8 +739,8 @@ export function EvidenceDrawer({ scenario, failed, onClose }) {
 
         <section className="flex flex-col gap-2">
           <h3 className="eyebrow">Development execution log</h3>
-          <div className="overflow-x-auto rounded-ctl bg-[#0d1526] px-3 py-2.5">
-            <code className="block font-mono text-[12px] leading-5 whitespace-pre text-[#d7e0ee]">
+          <div className="overflow-x-auto rounded-ctl bg-canvas px-3 py-2.5">
+            <code className="block font-mono text-[12px] leading-5 whitespace-pre text-ink-2">
               {[
                 `09:12:04  run 1  ${scenario.id}  start  leads=${testingRun.leads}  candidate=${candidate.version}  commit=${candidate.commit}`,
                 `09:12:05  ${scenario.id}  plan_scenario=${scenario.title}`,
@@ -928,7 +926,7 @@ export default function Testing({
           <p className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
             Testing was cancelled
           </p>
-          <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle mt-1.5">
             Nothing from that run was recorded. Start again when you are ready.
           </p>
           <button
@@ -1019,10 +1017,10 @@ export default function Testing({
                 </span>
               </div>
 
-              <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              <h2 className="type-page-title mt-2">
                 Ready to test {testingRun.versionLabel.split(" · ")[0]}
               </h2>
-              <p className="mt-1.5 max-w-[640px] text-[13px] leading-5 text-ink-2">
+              <p className="type-subtitle mt-1.5 max-w-[640px]">
                 AIAE runs all {TOTAL_SCENARIOS} test scenarios ({TOTAL_CASES}{" "}
                 test cases from the locked POC Test Specification) from the
                 approved plan on {testingRun.leads}{" "}
@@ -1071,10 +1069,10 @@ export default function Testing({
 
         <article className="card overflow-hidden px-0 py-0">
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4 sm:px-6">
-            <h2 className="text-[15px] leading-5 font-semibold text-ink">
+            <h2 className="type-section-title">
               Scenarios to run
             </h2>
-            <p className="text-[13px] leading-5 text-ink-3">
+            <p className="type-subtitle text-ink-3">
               {TOTAL_SCENARIOS} scenarios · {TOTAL_CASES} test cases ·{" "}
               {requirements.length} requirements
             </p>
@@ -1104,8 +1102,8 @@ export default function Testing({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="eyebrow text-ai-700">AIAE Test · Development validation — not SIT, QA or UAT</p>
-              <h2 className="mt-2 text-[22px] leading-7 font-semibold text-ink">Test execution results</h2>
-              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+              <h2 className="type-page-title mt-2">Test execution results</h2>
+              <p className="type-subtitle mt-1">
                 Run 1 · {testingRun.leads} {testingRun.datasetLabel} · No customer data · Nothing sent
               </p>
             </div>
@@ -1135,7 +1133,7 @@ export default function Testing({
             <div className="h-full rounded-full bg-success-600" style={{width:`${(passedCount / TOTAL_SCENARIOS) * 100}%`}} />
           </div>
           {evidenceReady ? (
-            <p className="flex items-start gap-2 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle flex items-start gap-2">
               <CheckCircleIcon className="h-4 w-4 shrink-0 text-success-600" aria-hidden="true" {...ICON} />
               {state.issue?.status === "accepted"
                 ? `${testingRun.issue.id} was accepted without a fix; the reason remains in the test report.`
@@ -1166,10 +1164,10 @@ export default function Testing({
 
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4 sm:px-6">
-          <h2 className="text-[15px] leading-5 font-semibold text-ink">
+          <h2 className="type-section-title">
             Scenarios from the approved plan
           </h2>
-          <p className="text-[13px] leading-5 text-ink-3">
+          <p className="type-subtitle text-ink-3">
             {TOTAL_SCENARIOS} scenarios · {TOTAL_CASES} test cases · latest run
           </p>
         </header>
@@ -1192,7 +1190,7 @@ export default function Testing({
                   ? `Task tests recorded · ${testingRun.versionLabel}`
                   : "All safety checks passed"}
               </p>
-              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+              <p className="type-subtitle mt-0.5 text-ink-3">
                 {evidenceReady
                   ? "Every approved scenario is recorded. Next, check the whole candidate together."
                   : "Resolve the failed case before continuing to final system testing."}

@@ -844,7 +844,7 @@ function SystemLayoutContent() {
       );
 
   return (
-    <TabHeaderContext.Provider value={liveView || (module?.id === "context" && viewId === "clarification") ? tabHeaderTargets : null}>
+    <TabHeaderContext.Provider value={onInputs || liveView || (module?.id === "context" && viewId === "clarification") ? tabHeaderTargets : null}>
     <div className="chat-layout min-h-dvh bg-page">
       <TopNav navOpen={drawerOpen} onMenuClick={openNav} />
       <div
@@ -1030,10 +1030,10 @@ function StagePlaceholder({ module, viewId }) {
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card px-5 py-6 sm:px-6">
-        <h2 className="text-[20px] leading-7 font-semibold tracking-[-0.02em] text-ink">
+        <h2 className="type-page-title">
           {view?.label ?? module.label}
         </h2>
-        <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+        <p className="type-subtitle mt-1.5 max-w-[560px]">
           This stage opens once {module.gate ?? "the stage before it"} is
           approved. Nothing to review here yet.
         </p>

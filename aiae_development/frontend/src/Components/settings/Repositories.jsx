@@ -54,7 +54,7 @@ export default function Repositories({ connection, onConnectionChange }) {
         }
       >
         <div className="space-y-4 px-5 py-4">
-          <p className="text-[13px] leading-5 text-ink-3">
+          <p className="type-subtitle text-ink-3">
             Organisation{" "}
             <span className="font-semibold text-ink-2">
               {connection.organisation}
@@ -64,7 +64,7 @@ export default function Repositories({ connection, onConnectionChange }) {
           </p>
 
           {connection.note && (
-            <p className="max-w-[560px] text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle max-w-[560px]">
               {connection.note}
             </p>
           )}
@@ -75,7 +75,7 @@ export default function Repositories({ connection, onConnectionChange }) {
             </h3>
 
             {repositories.length === 0 ? (
-              <p className="mt-3 text-[13px] leading-5 text-ink-3">
+              <p className="type-subtitle mt-3 text-ink-3">
                 No repositories connected yet. A repository appears here once a
                 system in this workspace links one.
               </p>

@@ -105,7 +105,7 @@ export default function FilePreview({ file, onClose, onBack }) {
             {facts} key facts extracted by AIAE into its knowledge graph
           </p>
           {file.summary && (
-            <p className="mt-1 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1">
               {file.summary}
             </p>
           )}
@@ -124,7 +124,7 @@ export default function FilePreview({ file, onClose, onBack }) {
             <h3 className="text-[14px] leading-5 font-semibold text-ink">
               {index + 1}. {section.title}
             </h3>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1.5">
               {section.body}
             </p>
           </section>

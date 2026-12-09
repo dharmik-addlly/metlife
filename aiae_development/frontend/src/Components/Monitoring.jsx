@@ -218,10 +218,10 @@ export default function Monitoring() {
               AIAE Monitoring
             </p>
 
-            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <h1 className="type-page-title mt-2">
               Monitoring
             </h1>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1.5">
               Systems in this workspace. Only this workspace is shown.
             </p>
           </div>
@@ -248,7 +248,7 @@ export default function Monitoring() {
                   {inUse.length}
                 </span>
               </div>
-              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+              <p className="type-subtitle mt-1">
                 Connect evidence sources separately for each system.
               </p>
             </div>

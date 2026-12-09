@@ -63,7 +63,7 @@ export default function Sprints({ tasks, members, onOpen }) {
     <div className="px-5 pb-5 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
         <div>
-          <h2 className="text-[15px] leading-6 font-semibold text-ink">{sprint.name}</h2>
+          <h2 className="type-section-title">{sprint.name}</h2>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 text-ink-3">
             <span className="inline-flex items-center gap-1">
               <CalendarDaysIcon className="h-3.5 w-3.5" {...ICON} />

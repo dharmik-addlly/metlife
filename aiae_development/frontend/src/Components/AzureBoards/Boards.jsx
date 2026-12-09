@@ -316,7 +316,7 @@ function EnablerItemDrawer({ task, onClose, systemId }) {
         <div className="banner" data-tone="info">
           <p className="text-[12px] leading-5 text-ink-2">{task.activity}</p>
         </div>
-        <p className="text-[13px] leading-5 text-ink-2">{record.summary}</p>
+        <p className="type-subtitle">{record.summary}</p>
         <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
           {rows.map(([label, value]) => (
             <div key={label} className="min-w-0">
@@ -650,10 +650,10 @@ function Boards({ project: projectProp, moduleProgress = {}, systemId }) {
             <div className="flex flex-wrap items-center gap-2 text-[12px] leading-4 text-ink-3"><span>Project</span><span aria-hidden="true">/</span><span className="text-ink-2">{project.name}</span></div>
             <div className="mt-2 flex flex-wrap items-center gap-2.5">
               <span className="grid h-9 w-9 place-items-center rounded-ctl bg-blue-50 text-blue-700"><Squares2X2Icon className="h-5 w-5" {...ICON} /></span>
-              <h1 className="text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">{project.name}</h1>
+              <h1 className="type-page-title">{project.name}</h1>
               <span className="tag" data-tone="success"><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-success-600" />Active</span>
             </div>
-            <p className="mt-1.5 max-w-2xl text-[13px] leading-5 text-ink-2">{project.description}</p>
+            <p className="type-subtitle mt-1.5 max-w-2xl">{project.description}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex -space-x-2">{boardMembers.slice(0, 4).map((member) => <span key={member.id} className="rounded-full ring-2 ring-surface"><Avatar member={member} size="lg" /></span>)}<button type="button" title="Invite team member" className="grid h-9 w-9 place-items-center rounded-full border border-dashed border-line-strong bg-n-25 text-ink-2 hover:bg-blue-50 hover:text-blue-700"><UserPlusIcon className="h-4 w-4" {...ICON} /></button></div>
@@ -724,8 +724,8 @@ function Boards({ project: projectProp, moduleProgress = {}, systemId }) {
 
         {!tasks.length && tab === "board" && (
           <div className="mx-5 mb-5 rounded-card border border-dashed border-line-strong bg-n-25 px-6 py-8 text-center sm:mx-6">
-            <h2 className="text-[15px] leading-6 font-semibold text-ink">No work items yet</h2>
-            <p className="mx-auto mt-1 max-w-md text-[13px] leading-5 text-ink-2">
+            <h2 className="type-section-title">No work items yet</h2>
+            <p className="type-subtitle mx-auto mt-1 max-w-md">
               AIAE creates work items automatically as the lifecycle moves forward —
               finishing a stage like Context or Requirements adds its items to this
               board. Anything added with "New task" shows up right away.

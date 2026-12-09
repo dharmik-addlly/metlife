@@ -2,7 +2,7 @@ import { Children, cloneElement, useLayoutEffect, useRef, useState } from "react
 import Pagination, { usePagination } from "../../../util/Pagination";
 
 /** Keep table pages within the review body, including when a drawer wraps rows. */
-export default function BoundedTable({ children, resetKey, noun = "rows", showSinglePage = true, fitToViewport = true }) {
+export default function BoundedTable({ children, resetKey, noun = "rows", showSinglePage = true, fitToViewport = true, fillViewport = false, footer }) {
   const root = useRef(null);
   const [height, setHeight] = useState(480);
   const parts = Children.toArray(children.props.children);
@@ -24,8 +24,20 @@ export default function BoundedTable({ children, resetKey, noun = "rows", showSi
     if (!table) return;
     const measure = () => {
       const bounds = node.getBoundingClientRect();
-      const bottom = viewport?.getBoundingClientRect().bottom ?? window.innerHeight;
-      const available = Math.max(180, bottom - Math.max(bounds.top, viewport?.getBoundingClientRect().top ?? 0) - 16);
+      let top = bounds.top;
+      let bottom = window.innerHeight - 16;
+      if (viewport) {
+        const viewportStyle = getComputedStyle(viewport);
+        bottom = viewport.getBoundingClientRect().top + viewport.clientTop + viewport.clientHeight
+          - (parseFloat(viewportStyle.paddingBottom) || 0);
+        // Keep measurements stable when the outer region has already scrolled.
+        top += viewport.scrollTop;
+        for (let parent = node.parentElement; parent && parent !== viewport; parent = parent.parentElement) {
+          const style = getComputedStyle(parent);
+          bottom -= (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+        }
+      }
+      const available = Math.max(180, Math.floor(bottom - top));
       setHeight((current) => current === available ? current : available);
     };
     measure();
@@ -33,6 +45,7 @@ export default function BoundedTable({ children, resetKey, noun = "rows", showSi
     observer.observe(table);
     if (viewport) observer.observe(viewport);
     observer.observe(node);
+    if (node.parentElement) observer.observe(node.parentElement);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [fitToViewport, key, rows.length]);
@@ -41,9 +54,10 @@ export default function BoundedTable({ children, resetKey, noun = "rows", showSi
   const content = body
     ? cloneElement(children, { rowOffset: pagination.from }, parts.map((part) => part === body ? cloneElement(body, {}, visible) : part))
     : cloneElement(children, { rowOffset: pagination.from }, visible);
-  return <div ref={root} className="flex min-h-0 min-w-0 flex-col" style={fitToViewport ? { maxHeight: height } : undefined}>
-    <div className="relative min-h-0 min-w-0 overflow-auto [scrollbar-gutter:stable] [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-[1] [&_thead]:bg-n-25">{content}</div>
+  return <div ref={root} className="flex min-h-0 min-w-0 flex-col" style={fitToViewport ? { [fillViewport ? "height" : "maxHeight"]: height } : undefined}>
+    <div className={`relative min-h-0 min-w-0 ${fillViewport ? "flex-1" : ""} overflow-auto [scrollbar-gutter:stable] [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-[1] [&_thead]:bg-n-25`}>{content}</div>
     <div data-table-pagination className="shrink-0"><Pagination {...pagination} total={rows.length} noun={noun}
       showSinglePage={showSinglePage} onPage={pagination.setPage} onPageSize={pagination.setPageSize} /></div>
+    {footer && <div className="shrink-0">{footer}</div>}
   </div>;
 }

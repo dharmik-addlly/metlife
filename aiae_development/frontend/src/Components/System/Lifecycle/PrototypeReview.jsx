@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowTopRightOnSquareIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
+import { ArrowTopRightOnSquareIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon } from "@heroicons/react/24/outline";
 import Dropdown from "../../../util/Dropdown";
 import LifecycleActions from "./LifecycleActions";
+import { openPrototypeWindow } from "./prototypeWindow";
 
 export function PrototypeFeedbackActions({ screen, onRequest }) {
-  return <Dropdown label="Request changes" align="end" width={272} items={[
+  return <Dropdown label="Request changes" className="btn--secondary" align="end" width={272} items={[
     ...(screen ? [{
       id: "screen", label: "This screen", detail: screen.title, onSelect: () => onRequest(screen),
     }] : []),
@@ -14,7 +14,7 @@ export function PrototypeFeedbackActions({ screen, onRequest }) {
 }
 
 export default function PrototypeReview({
-  artifact, bundle, preview, href, screenId, expanded, onToggleExpanded, onScreenChange, onRequest,
+  artifact, bundle, preview, screenId, expanded, onToggleExpanded, onScreenChange, onRequest,
 }) {
   const dialog = useRef(null);
   const expandButton = useRef(null);
@@ -27,8 +27,6 @@ export default function PrototypeReview({
   const screenPickerId = `${previewId}-screen`;
   const ExpandIcon = expanded ? ArrowsPointingInIcon : ArrowsPointingOutIcon;
   const expandLabel = expanded ? "Exit preview" : "Expand preview";
-  const newTabParams = new URLSearchParams(href.search);
-  if (screen) newTabParams.set("screen", screen.screen_id);
 
   const navigateScreen = (id) => {
     frame.current?.contentWindow?.postMessage({ type: "prototype-navigate", screen_id: id }, "*");
@@ -71,18 +69,16 @@ export default function PrototypeReview({
     }} className={`m-0 min-w-0 flex-col overflow-hidden p-0 open:flex ${expanded
       ? "fixed inset-3 h-auto max-h-none w-auto max-w-none rounded-card border border-line bg-surface shadow-xl backdrop:bg-black/40 sm:inset-8"
       : "relative min-h-80 w-full flex-1 border-0 bg-transparent"}`}>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5 sm:px-5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-panel px-4 py-2.5 sm:px-5">
         {screens.length > 0 && (
           <div className="flex min-w-0 max-w-full items-center gap-2.5">
             <label htmlFor={screenPickerId} className="shrink-0 text-sm font-medium text-ink-2">Screen</label>
-            <div className="relative min-w-0">
-              <select id={screenPickerId}
-                className="block min-h-10 w-56 max-w-full appearance-none truncate rounded-ctl border border-line bg-surface py-1 pl-3 pr-9 text-sm text-ink hover:border-line-strong"
-                value={screen?.screen_id ?? ""} onChange={(event) => navigateScreen(event.target.value)}>
-                {!screen && <option value="" disabled>Select a screen</option>}
-                {screens.map((item) => <option key={item.screen_id} value={item.screen_id}>{item.title}</option>)}
-              </select>
-              <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-ink-2" aria-hidden="true" />
+            <div className="w-56 min-w-0 max-w-full">
+              <Dropdown id={screenPickerId} field full ariaLabel="Screen"
+                label={screen?.title ?? requested?.title ?? "Select a screen"}
+                selected={screen?.screen_id ?? requested?.screen_id}
+                items={screens.map((item) => ({ id: item.screen_id, label: item.title,
+                  onSelect: () => navigateScreen(item.screen_id) }))} />
             </div>
           </div>
         )}
@@ -90,15 +86,16 @@ export default function PrototypeReview({
           {expanded && onRequest && <PrototypeFeedbackActions screen={screen} onRequest={onRequest} />}
           <LifecycleActions />
           <div className="flex shrink-0 items-center gap-1 border-l border-line pl-1.5">
-            <button ref={expandButton} type="button" className={expanded ? "btn h-10 gap-1.5 px-2.5 sm:px-3" : "icon-btn h-10 w-10"} aria-expanded={expanded}
+            <button ref={expandButton} type="button" className={expanded ? "btn btn--secondary h-10 gap-1.5 px-2.5 sm:px-3" : "icon-btn h-10 w-10"} aria-expanded={expanded}
               aria-label={expandLabel} title={expandLabel} aria-controls={previewId} onClick={onToggleExpanded}>
               <ExpandIcon className="h-4 w-4" aria-hidden="true" />
               {expanded && <span aria-hidden="true">Exit<span className="hidden sm:inline"> preview</span></span>}
             </button>
-            <Link to={{ ...href, search: newTabParams.toString() }} target="_blank" rel="noopener noreferrer"
+            <button type="button" onClick={() => openPrototypeWindow(preview,
+              screen?.screen_id ?? requested?.screen_id, bundle.plan?.title)}
               aria-label="Open in new tab" title="Open in new tab" className="icon-btn h-10 w-10">
               <ArrowTopRightOnSquareIcon className="h-4 w-4" aria-hidden="true" />
-            </Link>
+            </button>
           </div>
         </div>
       </div>

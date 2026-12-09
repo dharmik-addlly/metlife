@@ -143,7 +143,7 @@ function HelpDrawer({ title, onClose, children }) {
 function DialogHead({ title, onClose }) {
   return (
     <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-6 py-4">
-      <h2 className="text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+      <h2 className="type-section-title">
         {title}
       </h2>
       <button
@@ -164,7 +164,7 @@ function GettingStarted() {
 
   return (
     <>
-      <p className="text-[13px] leading-5 text-ink-2">
+      <p className="type-subtitle">
         <span className="font-semibold text-ink">
           {gettingStarted.done} of {gettingStarted.total} done.
         </span>{" "}
@@ -197,7 +197,7 @@ function GettingStarted() {
               <p className="text-sm leading-5 font-semibold text-ink">
                 {title}
               </p>
-              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{note}</p>
+              <p className="type-subtitle mt-0.5 text-ink-3">{note}</p>
             </div>
           </li>
         ))}
@@ -513,7 +513,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                   </p>
 
                   {waitingCount === 0 ? (
-                    <p className="mt-3 flex items-start gap-2.5 text-[13px] leading-5 text-ink-2">
+                    <p className="type-subtitle mt-3 flex items-start gap-2.5">
                       <CheckCircleIcon
                         className="mt-0.5 h-[18px] w-[18px] shrink-0 text-success-600"
                         aria-hidden="true"

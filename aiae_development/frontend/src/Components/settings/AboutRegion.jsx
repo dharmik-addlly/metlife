@@ -21,7 +21,7 @@ function DetailRow({ label, children }) {
 
 function NothingYet({ children }) {
   return (
-    <p className="px-5 py-6 text-center text-[13px] leading-5 text-ink-3">
+    <p className="type-subtitle px-5 py-6 text-center text-ink-3">
       {children}
     </p>
   );
@@ -89,7 +89,7 @@ export default function AboutRegion({
         {residency && (
           <SettingsPanel title="Data stays in the region">
             <div className="px-5 py-4">
-              <p className="text-[13px] leading-5 text-ink-2">
+              <p className="type-subtitle">
                 {residency.blurb}
               </p>
 

@@ -1214,7 +1214,7 @@ export default function ReviewAndApprove({
             <p className="text-[14px] leading-6 font-semibold text-ink">
               Code changes approved
             </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-0.5">
               Approved by {approved.by} · {approved.when}. Next, check the task
               pipeline, then create the development environment.
             </p>
@@ -1240,7 +1240,7 @@ export default function ReviewAndApprove({
       >
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h2 className="flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <h2 className="type-page-title flex flex-wrap items-center gap-2">
               {approved
                 ? "Code changes approved · Version v1 signed off"
                 : "Review code changes · Version v1"}
@@ -1254,7 +1254,7 @@ export default function ReviewAndApprove({
                 </span>
               )}
             </h2>
-            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1.5 max-w-[560px]">
               {approved
                 ? "Approved by the AIAE Technical Reviewer. Next, check the task pipeline, then create the development environment."
                 : `${files.length} files changed. Review code diffs and sign off to move on to the task pipeline.`}

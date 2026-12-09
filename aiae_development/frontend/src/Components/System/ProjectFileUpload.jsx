@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Dropdown from "../../util/Dropdown";
 import { createUuid } from "../../util/createUuid";
 import { ACCEPT_ATTR, reasonOf, sourceFromUpload, statusOf } from "../../util/intake";
 import { IntakeStatus } from "./Intake/SourceIntake";
@@ -88,15 +89,17 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
                     : !categoryKeys ? <p className="hint mt-1">{reasonOf(source)}</p> : null}
               {options.length > 1 && <div className="mt-2 max-w-xs">
                 <label htmlFor={`source-type-${source.id}`} className="text-xs font-medium text-ink-2">Document type</label>
-                <select id={`source-type-${source.id}`} className="field mt-1 block w-full" disabled={busy}
-                  value={selected?.category} onChange={(event) => {
-                    const category = event.target.value;
-                    setPending((current) => current.map((item) => item.id === source.id ? { ...item, category } : item));
-                  }}>
-                  {options.map(({ category_key, label }) => <option key={category_key} value={category_key}>
-                    {label ?? category_key.replaceAll("_", " ")}
-                  </option>)}
-                </select>
+                <div className="mt-1">
+                  <Dropdown id={`source-type-${source.id}`} field full disabled={busy}
+                    ariaLabel={`Document type for ${source.name}`} selected={selected?.category}
+                    label={options.find((item) => item.category_key === selected?.category)?.label
+                      ?? selected?.category?.replaceAll("_", " ") ?? "Document type"}
+                    items={options.map(({ category_key, label }) => ({ id: category_key,
+                      label: label ?? category_key.replaceAll("_", " "),
+                      onSelect: () => setPending((current) => current.map((item) => item.id === source.id
+                        ? { ...item, category: category_key } : item)),
+                    }))} />
+                </div>
               </div>}
             </div>
             <div className="flex flex-wrap items-center gap-2">

@@ -73,7 +73,7 @@ function SavedContent({ value }) {
   );
 }
 
-export default function LifecycleStage({ system, state, view, files, filesLoading, onFiles, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, reviewAttachments = [], linkedRequirement, linkedTaskId }) {
+export default function LifecycleStage({ system, state, view, files, filesLoading, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, reviewAttachments = [], linkedRequirement, linkedTaskId }) {
   const userId = useSelector(selectAuthUser)?.user_id;
   const latestArtifact = state.artifacts[view.kind];
   const [params, setParams] = useSearchParams();
@@ -405,17 +405,18 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     }
   };
 
+  const reviewNotesSummary = !showLoader && <ReviewNotesSummary groups={reviewGroups}
+    onOpen={onOpenReviewNotes ? (group) => onOpenReviewNotes({ stage: view.stage, artifactId, group }) : undefined} />;
+
   let output;
   if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} />;
   else if (saved?.error) output = <p role="alert" className="card p-5">{saved.error}</p>;
   else if (retained) {
     const { data } = retained;
     if (isPrototype && retained.preview) {
-      const previewParams = new URLSearchParams(params);
-      previewParams.set("preview", "expanded");
       output = (
         <PrototypeReview key={retained.artifactId} artifact={artifact} bundle={data} preview={retained.preview}
-          href={{ pathname, search: previewParams.toString() }} screenId={params.get("screen")}
+          screenId={params.get("screen")}
           expanded={showPreview} onToggleExpanded={() => setShowPreview((open) => !open)}
           onScreenChange={setVisiblePrototypeScreen}
           onRequest={saved && canRequestChanges && !busy ? requestPrototypeChanges : undefined} />
@@ -431,8 +432,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         reviewAttachments={reviewAttachments.filter((item) => item.artifactId === artifactId && item.revision === artifact.revision)}
         onEdit={canEditCases ? saveCase : canEdit ? saveRequirement : undefined}
         onDelete={canEditCases ? saveCase : undefined}
-        files={files} onOpenFile={onOpenFile}
-        packageId={state.artifacts.context_package?.artifact_id} packagePath={`${base}/context/package`}
         caseActionsDisabled={isTestCases && busy}
         onRequestChanges={!showWorkingDraft && canRequestChanges ? openFeedback : undefined} />;
     } else if (typeof data === "string" && view.stage === "context") {
@@ -528,12 +527,13 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           </>}
         />
 
-      {!showLoader && <ReviewNotesSummary groups={reviewGroups} onOpen={onOpenReviewNotes ? (group) =>
-        onOpenReviewNotes({ stage: view.stage, artifactId, group }) : undefined} />}
+      {reviewNotesSummary}
 
-      <div data-lifecycle-scroll className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${hasPrototypePreview
-        ? "flex flex-col"
-        : `px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram ? "flex flex-col gap-5" : "space-y-5"}`}`}>
+      <div data-lifecycle-scroll={isDataSources ? undefined : ""} className={isDataSources
+        ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        : `min-h-0 min-w-0 flex-1 overflow-y-auto ${hasPrototypePreview
+          ? "flex flex-col"
+          : `px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram ? "flex flex-col gap-5" : "space-y-5"}`}`}>
 
       {isRequirements && !historical && (workingChanges.length > 0 || showWorkingDraft) && !loadingDraft && (<section className="card flex flex-wrap items-start justify-between gap-3 px-5 py-4" aria-label="Requirements working draft">
           <div>
@@ -563,7 +563,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               </span>
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-primary-ink">Setup required</p>
-                <h3 id="build-repository-heading" className="mt-1 text-base font-semibold">Connect a repository to start building</h3>
+                <h3 id="build-repository-heading" className="type-section-title mt-1">Connect a repository to start building</h3>
                 <p className="hint mt-1">Choose the GitHub repository where AIAE will implement your approved tasks.</p>
               </div>
             </div>
@@ -579,7 +579,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       )}
       {isDataSources && <SourceSelection files={sourceFiles}
         loading={filesLoading} initialIds={chosenSourceIds} selectedIds={chosenSourceIds}
-        onSelectionChange={setSourceSelection} editable={sourceEditable} busy={sending} onFiles={onFiles} onOpenFile={onOpenFile}
+        onSelectionChange={setSourceSelection} editable={sourceEditable} busy={sending} onOpenFile={onOpenFile}
         actions={sourceEditable ? <button type="button" className="btn btn--primary" disabled={filesLoading || sending || selectedSourceIds.length === 0}
           onClick={() => startMapping(selectedSourceIds)}>{sending ? "Starting…" : "Start field mapping"}</button>
           : canOpenMapping ? <Link className="btn btn--primary" to={`${base}/${view.next}`}>Open field mapping</Link> : null} />}
@@ -610,7 +610,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
 
       {acceptsFeedback && !showWorkingDraft && (changeRequests.length > 0 || requestsError) && (
         <section className="card px-5 py-4">
-          <h3 className="text-[15px] font-semibold">Change requests</h3>
+          <h3 className="type-section-title">Change requests</h3>
           <p className="hint mt-1">Feedback on Version {artifact.revision}</p>
           {requestsError && <p className="hint mt-2" role="alert">
             Could not load saved requests. <button type="button" className="link" onClick={refreshRequests}>Retry</button>

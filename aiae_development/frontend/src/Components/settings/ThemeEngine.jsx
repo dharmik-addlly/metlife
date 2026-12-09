@@ -123,50 +123,48 @@ const SEMANTIC = {
    - Primary fills hold 4.7:1+ against white text in both modes. */
 export function buildTokens(t, mode) {
   const dark = mode === "dark";
-  const { h, s, ns } = t;
+  const { h, s } = t;
   /* A theme whose light neutrals are warm paper can give dark mode its own tint
      (`dnh`), so dark surfaces read as deep green or navy, not muddy brown. */
   const nh = dark && t.dnh != null ? t.dnh : t.nh;
   const o = {};
   const set = (k, v) => (o["--" + k] = v);
   const cap = (v) => Math.min(v, 96);
-  /* Keep the preset tint in dark mode without colouring every surface. */
-  const ds = clamp(ns * 0.8, 3, 20);
 
-  /* Neutral ramp */
+  /* Light neutrals are achromatic; only accents and statuses carry hue. */
   let n;
   if (!dark) {
     n = {
       0: "#ffffff",
-      25: H(nh, ns, 98.6),
-      50: H(nh, ns, 96.2),
-      100: H(nh, ns, 93.2),
-      200: H(nh, ns * 0.9, 86),
-      300: H(nh, ns * 0.8, 77),
-      400: solve(nh, ns * 0.4, "#ffffff", 3.4, -1),
-      450: solve(nh, ns * 0.4, "#ffffff", 4.7, -1),
-      500: solve(nh, ns * 0.4, "#ffffff", 6.3, -1),
-      600: solve(nh, ns * 0.42, "#ffffff", 8.6, -1),
-      700: H(nh, ns * 0.42, 24),
-      800: H(nh, ns * 0.45, 15.5),
-      900: H(nh, ns * 0.5, 9.5),
+      25: H(nh, 0, 98.8),
+      50: H(nh, 0, 98),
+      100: H(nh, 0, 96),
+      200: H(nh, 0, 81),
+      300: H(nh, 0, 77),
+      400: solve(nh, 0, "#ffffff", 3.4, -1),
+      450: solve(nh, 0, "#ffffff", 4.7, -1),
+      500: solve(nh, 0, "#ffffff", 6.3, -1),
+      600: solve(nh, 0, "#ffffff", 8.6, -1),
+      700: H(nh, 0, 24),
+      800: H(nh, 0, 15.5),
+      900: H(nh, 0, 9.5),
     };
   } else {
-    const card = lum(nh, ds, 0.026);
+    // Neutral charcoal surfaces follow the supplied VS Code dark reference.
     n = {
-      0: lum(nh, ds, 0.011),
-      25: card,
-      50: lum(nh, ds, 0.034),
-      100: lum(nh, ds, 0.045),
-      200: lum(nh, ds, 0.075),
-      300: lum(nh, ds * 0.95, 0.135),
-      400: solve(nh, ds * 0.5, card, 3.6, 1),
-      450: solve(nh, ds * 0.5, card, 5.0, 1),
-      500: solve(nh, ds * 0.5, card, 6.3, 1),
-      600: solve(nh, ds * 0.5, card, 8, 1),
-      700: H(nh, ds * 0.5, 84),
-      800: H(nh, ds * 0.5, 90),
-      900: H(nh, ds * 0.45, 94.5),
+      0: "#181818",
+      25: "#1f1f1f",
+      50: "#252526",
+      100: "#313131",
+      200: "#3c3c3c",
+      300: "#555555",
+      400: "#808080",
+      450: "#999999",
+      500: "#aaaaaa",
+      600: "#b5b5b5",
+      700: "#cccccc",
+      800: "#dddddd",
+      900: "#e5e5e5",
     };
   }
   Object.entries(n).forEach(([k, v]) => set("n-" + k, v));
@@ -188,7 +186,8 @@ export function buildTokens(t, mode) {
       900: solve(h, s, "#ffffff", 12.5, -1),
     };
   } else {
-    const card = n[25];
+    // Preserve the original accent colors independently of workspace surfaces.
+    const card = lum(nh, clamp(t.ns * 0.8, 3, 20), 0.026);
     const ts = Math.min(s * 0.45, 40);
     b = {
       25: lum(h, ts, 0.032),
@@ -223,14 +222,15 @@ export function buildTokens(t, mode) {
   set("text-disabled", "var(--n-400)");
   set("text-on-solid", "#ffffff");
   set("bg-surface", dark ? "var(--n-25)" : "var(--n-0)");
-  set("bg-raised", dark ? lum(nh, ds, 0.045) : "var(--n-0)");
+  set("bg-raised", dark ? "var(--n-100)" : "var(--n-0)");
   set("bg-subtle", "var(--n-100)");
-  set("bg-sidebar", dark ? "var(--n-50)" : "var(--n-25)");
-  set("bg-canvas", dark ? lum(nh, ds, 0.017) : "var(--n-50)");
-  set("bg-page", dark ? lum(nh, ds * 0.9, 0.011) : H(nh, ns * 0.85, 91.2));
+  set("bg-sidebar", dark ? "#181818" : "var(--n-25)");
+  set("bg-header", dark ? "var(--n-50)" : "var(--n-25)");
+  set("bg-canvas", dark ? "#1f1f1f" : "var(--n-0)");
+  set("bg-page", dark ? "var(--n-0)" : "#ffffff");
   set("border", "var(--n-200)");
   set("border-strong", "var(--n-300)");
-  set("border-input", "var(--n-450)");
+  set("border-input", dark ? "var(--n-400)" : "var(--n-450)");
 
   if (!dark) {
     /* Filled buttons sit at 5.4:1 against white text (a livelier fill than the
@@ -259,7 +259,7 @@ export function buildTokens(t, mode) {
   const deepBar = dark;
   if (!deepBar) {
     set("chrome-bg", "var(--n-0)");
-    set("chrome-bg-2", "var(--n-0)");
+    set("chrome-bg-2", "var(--n-25)");
     set("chrome-text", "var(--n-900)");
     set("chrome-text-2", "var(--n-600)");
     set("chrome-line", "rgb(16 24 40 / 0.12)");
@@ -268,35 +268,32 @@ export function buildTokens(t, mode) {
     set("chrome-ring", "rgb(255 255 255 / 0.9)");
     set("chrome-fill", "rgb(16 24 40 / 0.05)");
     set("chrome-fill-hover", "rgb(16 24 40 / 0.09)");
-    set("chrome-bar", "rgb(255 255 255 / 0.88)");
-    set("chrome-bar-blur", "saturate(180%) blur(14px)");
+    set("chrome-bar", "var(--chrome-bg)");
+    set("chrome-bar-blur", "none");
     set("chrome-shadow", "0 1px 0 rgb(16 24 40 / 0.05)");
     set("chrome-focus", "var(--blue-600)");
   } else {
-    const cs = dark ? Math.min(ds * 1.1, 56) : Math.min(s * 0.7, 70);
-    const ch = dark ? nh : h;
-    const bg = dark ? lum(ch, cs, 0.015) : H(ch, cs, 13);
-    const bg2 = dark ? lum(ch, cs, 0.022) : H(ch, cs, 17);
+    const bg = "#181818";
     set("chrome-bg", bg);
-    set("chrome-bg-2", bg2);
-    set("chrome-text", H(ch, 30, 95));
-    set("chrome-text-2", solve(ch, 30, bg, 8.5, 1));
-    set("chrome-line", "rgb(255 255 255 / 0.16)");
-    set("chrome-line-hover", "rgb(255 255 255 / 0.3)");
+    set("chrome-bg-2", "#181818");
+    set("chrome-text", "#cccccc");
+    set("chrome-text-2", "#b5b5b5");
+    set("chrome-line", "#3c3c3c");
+    set("chrome-line-hover", "#555555");
     set("chrome-rule", "rgb(255 255 255 / 0.34)");
     set("chrome-ring", "rgb(255 255 255 / 0.22)");
-    set("chrome-fill", "rgb(255 255 255 / 0.08)");
-    set("chrome-fill-hover", "rgb(255 255 255 / 0.14)");
+    set("chrome-fill", "#252526");
+    set("chrome-fill-hover", "#3c3c3c");
     set(
       "chrome-bar",
-      "linear-gradient(180deg, var(--chrome-bg-2) 0%, var(--chrome-bg) 100%)",
+      "var(--chrome-bg)",
     );
     set("chrome-bar-blur", "none");
     set(
       "chrome-shadow",
       "0 1px 0 rgb(0 0 0 / 0.3), 0 4px 16px -6px rgb(0 0 0 / 0.4)",
     );
-    set("chrome-focus", solve(h, 90, bg, 7, 1));
+    set("chrome-focus", "#75beff");
   }
 
   /* App-bar thread: the theme's primary into its AI accent. */

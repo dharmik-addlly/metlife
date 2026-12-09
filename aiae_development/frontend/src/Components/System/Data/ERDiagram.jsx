@@ -633,8 +633,8 @@ export function SavedEntityDiagram({ value }) {
           minimumZoom={0.72} legend interactive={false} compact={compact}
           className="card relative min-h-[220px] flex-1 overflow-hidden" /> : <p className="card p-5 text-sm leading-7 text-ink-2">{value.design_rationale || "—"}</p> : (
           <div className="mx-auto w-full min-w-0 max-w-[900px] space-y-4 pb-1">
-            <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Design rationale</h3><p className="whitespace-pre-wrap text-[14px] leading-7 text-ink-2">{value.design_rationale || "—"}</p></section>
-            <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Data controls</h3>
+            <section className="card px-5 py-5 sm:px-6"><h3 className="type-section-title mb-3">Design rationale</h3><p className="whitespace-pre-wrap text-[14px] leading-7 text-ink-2">{value.design_rationale || "—"}</p></section>
+            <section className="card px-5 py-5 sm:px-6"><h3 className="type-section-title mb-3">Data controls</h3>
               {value.data_controls?.length ? <ul className="m-0 list-disc space-y-3 pl-5 text-[14px] leading-7 text-ink-2">{value.data_controls.map((item, index) => <li key={index} className="whitespace-pre-wrap">{item}</li>)}</ul> : <p className="text-[14px] text-ink-3">—</p>}
             </section>
           </div>
@@ -896,7 +896,7 @@ export default function ERDiagram({
                     {dataModel.entities.length} tables
                   </span>
                 </h3>
-                <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+                <p className="type-subtitle mt-0.5 text-ink-3">
                   Visual schema canvas showing primary/foreign keys and table
                   relationships.
                 </p>
@@ -968,8 +968,8 @@ export default function ERDiagram({
         ) : (
           <section aria-label="Tables and relationships" className="bg-n-25 px-4 py-5 sm:px-6">
             <div className="mb-4">
-              <h3 className="text-[15px] font-semibold text-ink">Data model overview</h3>
-              <p className="mt-1 text-[13px] leading-5 text-ink-3">Review the tables, their fields and how records are connected.</p>
+              <h3 className="type-section-title">Data model overview</h3>
+              <p className="type-subtitle mt-1 text-ink-3">Review the tables, their fields and how records are connected.</p>
             </div>
             <div className="grid min-w-0 gap-4 xl:grid-cols-2">
               <section className="card min-w-0 overflow-hidden">
@@ -1042,7 +1042,7 @@ export default function ERDiagram({
         <footer id="model-signoff" aria-label="Data model approval" className="flex flex-col gap-3 border-t border-line bg-n-25 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-ink">{approved ? "Data model approved" : "Review data model"}</p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">{modelGate.unlocks} is next</p>
+            <p className="type-subtitle mt-0.5">{modelGate.unlocks} is next</p>
             {!approved && blockers.map((blocker) => (
               <p key={blocker} className="mt-1 text-[12px] leading-5 text-warning-700">{blocker}</p>
             ))}

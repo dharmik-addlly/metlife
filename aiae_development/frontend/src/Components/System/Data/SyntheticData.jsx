@@ -91,8 +91,8 @@ export default function SyntheticData({ system }) {
             <header className="flex flex-col gap-4 border-b border-line px-4 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-ink-3"><span className="tag" data-tone="info">AIAE generated</span><span>Sample dataset · {total} records</span></div>
-                <h3 id="synthetic-preview-title" className="mt-3 text-[17px] leading-6 font-semibold text-ink">Data preview</h3>
-                <p className="mt-1 text-[13px] leading-5 text-ink-3">{rows.length} records in {selected?.title ?? "the selected table"} · Rows {rows.length ? start + 1 : 0}–{end}</p>
+                <h3 id="synthetic-preview-title" className="type-section-title mt-3">Data preview</h3>
+                <p className="type-subtitle mt-1 text-ink-3">{rows.length} records in {selected?.title ?? "the selected table"} · Rows {rows.length ? start + 1 : 0}–{end}</p>
               </div>
               <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end">
                 <button type="button" disabled title={PREPARATION_NOTE} aria-describedby="synthetic-preparation-note" className="btn btn--secondary min-h-10">
@@ -133,7 +133,7 @@ export default function SyntheticData({ system }) {
           </>
         ) : (
           <>
-            <header className="border-b border-line px-4 py-5 sm:px-6"><h3 id="synthetic-preview-title" className="text-[17px] leading-6 font-semibold text-ink">Upload and use existing</h3><p className="mt-1 text-[13px] leading-5 text-ink-3">Use ER table and column names. For a workbook, use one worksheet per table.</p></header>
+            <header className="border-b border-line px-4 py-5 sm:px-6"><h3 id="synthetic-preview-title" className="type-section-title">Upload and use existing</h3><p className="type-subtitle mt-1 text-ink-3">Use ER table and column names. For a workbook, use one worksheet per table.</p></header>
             <div className="grid min-w-0 gap-4 px-4 py-5 sm:px-6 lg:grid-cols-2">
               <div className="min-w-0"><p className="label mb-2">Table for a CSV or JSON array</p><Dropdown field full ariaLabel="Upload ER table" label={selected?.title ?? "No tables"} selected={selected?.id} items={tableItems.map((item) => ({ ...item, label: tables.find((table) => table.id === item.id).title }))} disabled={!tables.length} /></div>
               <div className="min-w-0"><label htmlFor="synthetic-upload-file" className="label mb-2 block">Dataset file</label><input id="synthetic-upload-file" type="file" accept=".xlsx,.xls,.csv,.json" disabled aria-describedby="synthetic-preparation-note synthetic-upload-formats" className="field w-full min-w-0 text-[12px] file:mr-3 file:rounded-ctl file:border-0 file:bg-n-100 file:px-3 file:py-1 file:text-[12px] file:font-medium file:text-ink-2" /></div>

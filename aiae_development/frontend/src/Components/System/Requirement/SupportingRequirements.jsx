@@ -78,13 +78,13 @@ export default function SupportingRequirements() {
         return (
           <section key={section.id} aria-label={section.title}>
             <div className="border-t border-line px-5 py-4 sm:px-6">
-              <h3 className="flex items-baseline gap-2 text-[15px] leading-6 font-semibold text-ink">
+              <h3 className="type-section-title flex items-baseline gap-2">
                 {section.title}
                 <span className="text-[13px] leading-5 font-medium text-ink-3 tabular-nums">
                   {entries.length}
                 </span>
               </h3>
-              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+              <p className="type-subtitle mt-0.5 text-ink-3">
                 {section.intro}
               </p>
             </div>
@@ -109,7 +109,7 @@ export default function SupportingRequirements() {
                         </span>
                       </div>
 
-                      <p className="mt-0.5 text-[14px] leading-6 text-ink-2">
+                      <p className="type-paragraph mt-0.5">
                         {entry.text}
                       </p>
 

@@ -29,7 +29,7 @@ const steps = [
   {
     id: "approvers",
     label: "Review policy",
-    title: "Choose which stages need approval and who reviews them.",
+    title: "Choose who reviews each required stage.",
   },
   {
     id: "repository",
@@ -41,7 +41,7 @@ const steps = [
 
 function Stepper({ current }) {
   return (
-    <ol aria-label="Project setup steps" className="grid grid-cols-3 gap-3 sm:gap-5">
+    <ol aria-label="Project setup steps" className="grid grid-cols-3 divide-x divide-line">
       {steps.map((step, index) => {
         const number = index + 1;
         const selected = number === current;
@@ -51,9 +51,8 @@ function Stepper({ current }) {
           <li
             key={step.id}
             aria-current={selected ? "step" : undefined}
-            className={`flex min-w-0 flex-col items-start gap-2 border-t-2 pt-3 text-xs font-medium sm:flex-row sm:items-center sm:gap-2.5 sm:text-sm ${
-              selected ? "border-primary font-semibold text-ink"
-                : completed ? "border-primary/40 text-ink-2" : "border-line text-ink-3"
+            className={`flex min-w-0 flex-col items-start gap-2 px-3 first:pl-0 last:pr-0 sm:flex-row sm:items-center sm:gap-3 sm:px-5 ${
+              selected ? "font-semibold text-ink" : completed ? "text-ink-2" : "text-ink-3"
             }`}
           >
             <span
@@ -67,7 +66,7 @@ function Stepper({ current }) {
                 <CheckIcon className="size-3.5" aria-hidden="true" {...ICON} />
               </> : number}
             </span>
-            <span className="min-w-0 leading-tight">{step.label}</span>
+            <span className="min-w-0 text-ui">{step.label}</span>
           </li>
         );
       })}
@@ -106,17 +105,17 @@ export default function NewSystem() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [owner, setOwner] = useState("");
-  const [reviewGates, setReviewGates] = useState({});
+  const [commonReviewer, setCommonReviewer] = useState("");
   const [reviewers, setReviewers] = useState({});
   const getStage = (gate) => {
-    const selected = reviewers[gate] ?? owner;
+    const selected = commonReviewer || (reviewers[gate] ?? owner);
     return {
-      required: reviewGates[gate] ?? (gate === "context" || gate === "requirements"),
+      required: true,
       reviewerId: people.some((person) => person.id === selected) ? selected : "",
       eligible: people,
     };
   };
-  const requiredReviews = reviewStages.filter(([gate]) => getStage(gate).required);
+  const requiredReviews = reviewStages;
   const missingReviewers = requiredReviews.filter(([gate]) => !getStage(gate).reviewerId).length;
   const [createdProject, setCreatedProject] = useState(null);
   const [repositoryError, setRepositoryError] = useState(null);
@@ -235,66 +234,57 @@ export default function NewSystem() {
   );
 
   return (
-    <div className="min-h-[calc(100dvh-3.5rem)] bg-surface">
-      <article className="mx-auto w-full max-w-[900px] px-5 pb-8 pt-6 sm:px-8 sm:pt-10">
-        <header className="border-b border-line pb-4">
-          <h1 className="text-2xl font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[28px]">
-            New Project
-          </h1>
-          <p className="mt-2 max-w-prose text-sm leading-5 text-ink-2">
-            {steps[step].title}
-          </p>
-          <div className="mt-6 sm:mt-7">
-            <Stepper current={step + 1} />
-          </div>
-        </header>
-
-        {(error || membersError) && (
-          <div
-            role="alert"
-            className="mt-4 rounded-ctl border border-danger-200 bg-danger-50 px-4 py-3 text-sm leading-5 text-danger-700"
-          >
-            {error || "Could not load the workspace members."}
-          </div>
-        )}
-
-        <div className="pt-5 sm:pt-6">
-          {step === 0 && <ProjectDetails
-            name={name}
-            onNameChange={setName}
-            description={description}
-            onDescriptionChange={setDescription}
-            owner={owner}
-            onOwnerChange={setOwner}
-            people={people}
-            footer={footer}
-          />}
-
-          {step === 1 && <>
-            <p className="hint mb-3">Context and Business requirements need approval by default. Turn on other approvals if your team needs them. Build and test checks still run.</p>
-            <div className="overflow-hidden rounded-card border border-line">
-              <ReviewPolicy getStage={getStage} people={people} missingReviewers={missingReviewers}
-                onToggle={(gate, required) => setReviewGates((saved) => ({ ...saved, [gate]: required }))}
-                onReviewer={(gate, userId) => setReviewers((saved) => ({ ...saved, [gate]: userId }))}
-                onUseReviewer={(userId) => setReviewers((saved) => ({
-                  ...saved, ...Object.fromEntries(requiredReviews.map(([gate]) => [gate, userId])),
-                }))} />
-            </div>
-            <div className="mt-5">{footer}</div>
-          </>}
-
-          {step === 2 && <Repository
-            error={repositoryError}
-            authorizing={creating}
-            onConnect={finish}
-            footer={footer}
-          />}
+    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col bg-[var(--bg-review-canvas)]">
+      <header className="shrink-0 border-b border-line bg-panel px-5 py-4 sm:px-8">
+        <div className="mx-auto w-full max-w-[1040px]">
+          <h1 className="type-page-title">New project</h1>
+          <p className="type-subtitle mt-1">{steps[step].title}</p>
         </div>
-      </article>
+      </header>
 
-      <span className="sr-only" aria-live="polite">
-        Step {step + 1} of {steps.length}: {steps[step].label}
-      </span>
+      <div key={step} className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8">
+        <article className="mx-auto w-full max-w-[1040px] space-y-4">
+          <nav aria-label="Project setup" className="border border-line bg-panel px-5 py-4">
+            <Stepper current={step + 1} />
+          </nav>
+
+          {(error || membersError) && (
+            <div role="alert" className="rounded-ctl border border-danger-200 bg-danger-50 px-4 py-3 text-ui text-danger-700">
+              {error || "Could not load the workspace members."}
+            </div>
+          )}
+
+          <section aria-labelledby="project-setup-title" className="border border-line bg-panel">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+              <h2 id="project-setup-title" className="type-section-title">{steps[step].label}</h2>
+              <p className="type-caption shrink-0">Step {step + 1} of {steps.length}</p>
+            </div>
+
+            {step === 0 && <div className="p-5">
+              <ProjectDetails name={name} onNameChange={setName}
+                description={description} onDescriptionChange={setDescription}
+                owner={owner} onOwnerChange={setOwner} people={people} />
+            </div>}
+
+            {step === 1 && <>
+              <p className="type-subtitle border-b border-line px-5 py-3">All stages require approval. Choose one reviewer for all stages, or assign reviewers individually.</p>
+              <ReviewPolicy getStage={getStage} people={people} missingReviewers={missingReviewers}
+                requiredOnly commonReviewerId={commonReviewer}
+                onReviewer={(gate, userId) => setReviewers((saved) => ({ ...saved, [gate]: userId }))}
+                onUseReviewer={setCommonReviewer} />
+            </>}
+
+            {step === 2 && <div className="p-5">
+              <Repository embedded error={repositoryError} authorizing={creating} onConnect={finish} />
+            </div>}
+          </section>
+        </article>
+      </div>
+
+      <footer aria-label="Project setup actions" className="shrink-0 border-t border-line bg-panel px-5 py-3 sm:px-8">
+        <div className="mx-auto w-full max-w-[1040px]">{footer}</div>
+      </footer>
+      <span className="sr-only" aria-live="polite">Step {step + 1} of {steps.length}: {steps[step].label}</span>
     </div>
   );
 }

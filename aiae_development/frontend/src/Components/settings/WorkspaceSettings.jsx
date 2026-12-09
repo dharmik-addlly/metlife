@@ -69,10 +69,10 @@ export default function WorkspaceSettings() {
               {workspace.workspaceName}
             </p>
 
-            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <h1 className="type-page-title mt-2">
               Workspace settings
             </h1>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-1.5">
               Manage access, approvers and repository defaults for{" "}
               {workspace.workspaceName}.
             </p>

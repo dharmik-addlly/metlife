@@ -73,11 +73,11 @@ export default function Demonstration({ system, onReady }) {
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
             AIAE Test · Demonstration
           </p>
-          <h2 className="mt-2 flex flex-wrap items-center gap-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+          <h2 className="type-page-title mt-2 flex flex-wrap items-center gap-2">
             POC demonstration
             <span className="tag" data-tone={ready ? "success" : "ai"}>{ready ? "Cleared to package" : "In review"}</span>
           </h2>
-          <p className="mt-1.5 max-w-[640px] text-[13px] leading-5 text-ink-2">
+          <p className="type-subtitle mt-1.5 max-w-[640px]">
             Show the candidate against business scenarios, with its architecture, traceability, evidence and limitations. Feedback is classified and routed by impact. This is not SIT, QA or UAT.
           </p>
         </header>

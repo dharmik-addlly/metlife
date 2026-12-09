@@ -1,3 +1,4 @@
+import PreviewButton from "../../util/PreviewButton";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -6,7 +7,6 @@ import {
   CheckBadgeIcon,
   ClipboardDocumentIcon,
   ExclamationTriangleIcon,
-  EyeIcon,
   TicketIcon,
 } from "@heroicons/react/24/outline";
 
@@ -155,7 +155,7 @@ function RecordDrawer({ record, onClose }) {
           <p className="mt-1 text-[14px] leading-5 font-semibold text-ink">
             {record.team}
           </p>
-          <p className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-ink-2">
+          <p className="type-paragraph mt-2 whitespace-pre-wrap">
             {record.message}
           </p>
           <button type="button" onClick={copy} className="btn btn--secondary btn--sm mt-3">
@@ -259,7 +259,7 @@ export default function EnablerReadiness({ system }) {
             <h1 className="mt-1.5 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink">
               Enabler readiness
             </h1>
-            <p className="mt-2 max-w-[680px] text-[13px] leading-6 text-ink-2">
+            <p className="type-paragraph mt-2 max-w-[680px]">
               MetLife raises and owns every ticket here. AIAE tracks them so nothing stalls unseen. Only the work an item is needed before pauses while it is open.
             </p>
             <p className="mt-2 max-w-[680px] text-[12px] leading-5 text-ink-3">
@@ -447,17 +447,10 @@ export default function EnablerReadiness({ system }) {
 
                   <td className="px-5 py-3">
                     <span className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        aria-label={`View ${record.id}`}
-                        className="icon-btn"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setDetailsId(record.id);
-                        }}
-                      >
-                        <EyeIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-                      </button>
+                      <PreviewButton label="View" name={record.id} onClick={(event) => {
+                        event.stopPropagation();
+                        setDetailsId(record.id);
+                      }} />
                     </span>
                   </td>
                 </tr>

@@ -60,10 +60,10 @@ const NODE_ICON = {
 };
 
 const EDGE_STROKE = {
-  confirmed: "#0f9d58",
+  confirmed: "var(--success-600)",
   suggested: "var(--blue-600)",
-  review: "#d97706",
-  conflict: "#dc2626",
+  review: "var(--warning-600)",
+  conflict: "var(--danger-600)",
 };
 
 const mappedSystems = new Set();
@@ -83,7 +83,7 @@ const TypeChip = ({ type }) => (
 
 const PiiMark = () => (
   <span
-    className="text-ink-300"
+    className="text-ink-3"
     title="Personal data"
     aria-label="Personal data"
   >
@@ -373,10 +373,10 @@ const TG_X = TR_X + TR_W + 240;
 
 const portTone = (status) =>
   ({
-    confirmed: "#0f9d58",
+    confirmed: "var(--success-600)",
     suggested: "var(--blue-600)",
-    conflict: "#dc2626",
-  })[status] ?? "#c8cdd6";
+    conflict: "var(--danger-600)",
+  })[status] ?? "var(--border-strong)";
 
 
 function repaint(nodes, edges, focus) {
@@ -1455,7 +1455,7 @@ export default function FieldMapping({
             <p className="text-[13px] leading-5 font-semibold text-ink">
               {approved ? "Field mapping approved" : "Review mapping"}
             </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+            <p className="type-subtitle mt-0.5">
               {mappingGate.unlocks} is next
             </p>
             {!approved && blockers.length > 0 && (
