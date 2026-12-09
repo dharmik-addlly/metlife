@@ -79,6 +79,21 @@ class PrototypeValidationTests(unittest.TestCase):
         self.assertIn("[data-preview-tools]:not([hidden])", html)
         self.assertIn("'submit',event=>event.preventDefault()", html)
 
+    def test_connected_application_needs_navigation_on_the_originating_screen(self):
+        application = application_output()
+        review = '<button data-screen-target="SCR-002">Review</button>'
+        application.html = application.html.replace(review, "")
+        application.html = application.html.replace(
+            'data-screen-id="SCR-002" hidden><h1>Confirmation</h1>',
+            f'data-screen-id="SCR-002" hidden><h1>Confirmation</h1>{review}',
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_application(application, prototype_plan())
+        self.assertIn(
+            "SCR-001 (Contact review), action 'Review'", caught.exception.detail
+        )
+        self.assertIn('data-screen-target="SCR-002"', caught.exception.detail)
+
     def test_complete_project_specific_inventory_and_documents_pass(self):
         plan = prototype_plan("Different project journey")
         validate_plan(plan, {"REQ-001"})

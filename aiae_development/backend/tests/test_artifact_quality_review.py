@@ -101,6 +101,102 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             set(source_need_inventory(sources)), {"NEED-101", "NEED-102", "NEED-103"}
         )
 
+    async def test_context_quote_is_rebound_only_to_a_real_unambiguous_statement(self):
+        candidate = ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(
+                    heading=heading,
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text=statement, classification="supported"
+                        )
+                    ],
+                )
+                for heading, statement in (
+                    ("Scope", "Users can save a draft."),
+                    ("Review", "A reviewer decides when to approve."),
+                )
+            ]
+        )
+        request = AIRequest(
+            "Review Context", (), (), type(candidate), "test", "v1", None, "low"
+        )
+        provider = AsyncMock()
+
+        def result(location, quote):
+            return AIResult(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="Draft retention",
+                            candidate_location=location,
+                            candidate_quote=quote,
+                            status="covered",
+                            explanation="Present",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                ),
+                "fake",
+                "test",
+                1,
+                1,
+                1,
+                "a" * 64,
+            )
+
+        provider.generate.side_effect = [
+            result("Context Package > draft", "The draft is always retained."),
+            result("Review", "Users can save a draft."),
+            result("Context Package > draft", "Users can save a draft."),
+        ]
+        review = await review_artifact(
+            provider, request, candidate, require_candidate_quotes=True
+        )
+        self.assertEqual(provider.generate.await_count, 3)
+        self.assertEqual(
+            review.output.coverage[0].candidate_location,
+            "/sections/0/statements/0/text",
+        )
+        self.assertIn(
+            "copy a distinctive",
+            provider.generate.call_args_list[0].args[0].system_instruction,
+        )
+
+    async def test_covered_quote_must_come_from_the_named_candidate_field(self):
+        candidate = GroundedChatOutput(answer="Saved draft", evidence_basis="documents")
+        provider = AsyncMock()
+        request = AIRequest(
+            "Describe the draft", (), (), type(candidate), "test", "v1", None, "low"
+        )
+        wrong = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Draft retention",
+                    candidate_location="/evidence_basis",
+                    candidate_quote="Saved draft",
+                    status="covered",
+                    explanation="Present",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        correct = wrong.model_copy(deep=True)
+        correct.coverage[0].candidate_location = "/answer"
+        provider.generate.side_effect = [
+            AIResult(value, "fake", "test", 1, 1, 1, "a" * 64)
+            for value in (wrong, correct)
+        ]
+        await review_artifact(
+            provider, request, candidate, require_candidate_quotes=True
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(
+            provider.generate.call_args.args[0].response_schema, ArtifactQualityReview
+        )
+
     async def test_required_scenario_coverage_retries_review_without_editing_candidate(
         self,
     ):
@@ -127,6 +223,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         complete.coverage.append(
             complete.coverage[0].model_copy(update={"evidence": "REQ-001-SC-02"})
         )
+        incomplete.coverage[0].evidence += " mentions REQ-001-SC-02 elsewhere"
         provider = AsyncMock()
         provider.generate.side_effect = [
             AIResult(incomplete, "fake", "test", 1, 1, 1, "a" * 64),
@@ -306,7 +403,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
 
         provider = AsyncMock()
         missing = result(None)
-        fabricated = result("Runtime settings persist after editing")
+        fabricated = result("Inspect workflow state")  # Exact quote, invented location.
         valid = result(None)
         valid.output.coverage[0].status = "missing"
         valid.output.coverage[0].explanation = "Candidate lacks editable settings"
@@ -423,7 +520,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             await review_artifact(provider, request, candidate)
         self.assertEqual(provider.generate.call_count, 1)
         sent = provider.generate.call_args.args[0]
-        self.assertEqual(sent.prompt_version, "artifact-quality-review-v13")
+        self.assertEqual(sent.prompt_version, "artifact-quality-review-v16")
         self.assertIn("Decisions and behavioral correctness", sent.system_instruction)
         self.assertIn('"requirement_id"', sent.sources[-1].content)
         self.assertEqual(set(caught.exception.item_reviews), {"REQ-001"})
@@ -635,4 +732,4 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
 
         sent = provider.generate.call_args.args[0]
         self.assertIn("Inspect each contact decision record", sent.system_instruction)
-        self.assertEqual(sent.prompt_version, "artifact-quality-review-v13-focused")
+        self.assertEqual(sent.prompt_version, "artifact-quality-review-v16-focused")

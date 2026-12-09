@@ -63,7 +63,7 @@ class PrototypeCoverage(PrototypeModel):
 
     requirement_id: str
     disposition: Literal["screens", "no_ui", "blocked"]
-    screen_ids: list[str]
+    screen_ids: list[str] = Field(default_factory=list)
     rationale: str = Field(min_length=1)
 
 

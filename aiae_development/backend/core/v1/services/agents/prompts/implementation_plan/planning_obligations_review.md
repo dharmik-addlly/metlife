@@ -3,10 +3,13 @@
 # Source-first outcome review
 
 Independently compare every baseline clause to the source-first outcome ledger.
+Return one verdict per supplied REQ ID, prefixed by that ID in evidence. Name each
+missing or unsupported clause separately in findings. A requirement ID appearing
+in the ledger is not sufficient for a covered verdict.
 Check optional attributes, successful and rejected actions, unchanged state, explicit
 prohibitions and unresolved decisions. The quote alone is not coverage: its required
 behavior must be in acceptance_criteria. Reject missing or invented outcomes before
-task planning. Data design and test cases do not add requirement scope. Do not demand
+task planning. Reviewer comments do not add requirement scope. Do not demand
 tasks or screens in this source-first extraction; those belong to the next step.
 For stories with Description and Acceptance criteria sections, audit both separately.
 A ledger that merely copies the existing acceptance bullets misses any capabilities,

@@ -27,6 +27,10 @@ class ApplicationRouteTests(FoundationApplicationCase):
                 "/api/v1/systems/{system_id}/builds/{artifact_id}/handover-preview",
                 "GET",
             ),
+            (
+                "/api/v1/systems/{system_id}/builds/{artifact_id}/handover/prepare-uat",
+                "POST",
+            ),
             ("/api/v1/systems/{system_id}/build-tasks", "GET"),
             ("/api/v1/systems/{system_id}/build-tasks/{artifact_id}", "GET"),
             ("/api/v1/systems/{system_id}/build-tasks/{artifact_id}/delivery", "POST"),
@@ -65,6 +69,10 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/systems", "GET"),
             ("/api/v1/systems", "POST"),
             ("/api/v1/systems/{system_id}/artifacts/{artifact_id}/preview", "GET"),
+            (
+                "/api/v1/systems/{system_id}/artifacts/{artifact_id}/review-answers",
+                "GET",
+            ),
             (
                 "/api/v1/systems/{system_id}/artifacts/{artifact_id}/change-requests",
                 "GET",

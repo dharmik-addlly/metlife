@@ -25,7 +25,7 @@ from core.v1.services.build.schemas import TaskBuildExecution
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
-from tests.test_build import project, verification
+from tests.test_build import project, reviewed_outcome, verification
 from tests.test_build_resilience import check
 
 
@@ -64,7 +64,10 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
             generate=AsyncMock(
                 return_value=_agent_result(
                     CodeReviewAssessment(
-                        summary="Reviewed", verdict="ready", findings=[]
+                        summary="Reviewed",
+                        verdict="ready",
+                        findings=[],
+                        outcome_checks=[reviewed_outcome()],
                     ),
                     "scope-review",
                 )

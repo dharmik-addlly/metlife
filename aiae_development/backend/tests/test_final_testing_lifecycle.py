@@ -1,8 +1,16 @@
 """Exercise executed final evidence, explicit QA review and artifact preview."""
 
 from unittest.mock import AsyncMock, patch
+from uuid import UUID, uuid4
 
+from sqlalchemy import select
+
+from core.v1.services.build import handover
+from core.v1.services.build.business_uat import UATCaseScope, UATScope
+from core.v1.services.build.final_testing import FinalTestingService
+from model.database.v1 import Execution
 from tests.build_lifecycle_fixture import BuildLifecycleCase
+from utils.v1.errors import ConflictError
 
 
 class FinalTestingLifecycleTests(BuildLifecycleCase):
@@ -16,6 +24,106 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
             "final_tests_artifact_id"
         ]
         return build_id, final_id
+
+    async def test_recovery_does_not_rerun_but_a_new_command_does(self):
+        _, final_id = await self.completed_build()
+        execution = await self.session.scalar(
+            select(Execution).where(Execution.output_artifact_id == UUID(final_id))
+        )
+        runner = AsyncMock(
+            return_value=self.output.checks[-1].model_copy(
+                update={
+                    "test_reports": {
+                        "acceptance/report.xml": (
+                            '<testsuite><testcase name="test_home"/></testsuite>'
+                        )
+                    },
+                }
+            )
+        )
+        with patch(
+            "core.v1.services.build.final_testing.DockerBuildRunner.check", runner
+        ):
+
+            async def run(correlation_id):
+                return await FinalTestingService.generate(
+                    self.session,
+                    self.principal,
+                    self.system.id,
+                    UUID(execution.thread_id),
+                    self.storage,
+                    correlation_id,
+                )
+
+            recovered = await run(execution.correlation_id)
+            self.assertEqual(str(recovered.artifact_id), final_id)
+            runner.assert_not_awaited()
+            rerun = await run(uuid4())
+            self.assertNotEqual(rerun.artifact_id, recovered.artifact_id)
+            runner.assert_awaited_once()
+
+    async def test_legacy_uat_is_explicit_and_previews_reuse_one_qualified_package(
+        self,
+    ):
+        build_id, final_id = await self.completed_build()
+        accepted = await self._stream(
+            dict(action="decide_final_tests", artifact_id=final_id, decision="approve")
+        )
+        self.assertNotIn("workflow_failed", accepted.text, accepted.text)
+        build = f"/systems/{self.system.id}/builds/{build_id}"
+        scope = UATScope(
+            cases=[
+                UATCaseScope(
+                    test_id="TC-001",
+                    audience="technical",
+                    workflow=None,
+                    reason="Technical fixture.",
+                )
+            ]
+        )
+        with (
+            patch.object(
+                handover, "read_business_uat_scope", side_effect=[None, scope]
+            ),
+            patch.object(
+                handover, "business_uat_scope", AsyncMock(return_value=scope)
+            ) as prepare,
+            patch.object(
+                handover, "_assemble_package", wraps=handover._assemble_package
+            ) as assemble,
+        ):
+            cold = await self.client.get(build + "/handover-preview")
+            self.assertEqual(cold.json(), {"preparation_required": True})
+            prepare.assert_not_awaited()
+            self.assertEqual(
+                (await self.client.post(build + "/handover/prepare-uat")).status_code,
+                204,
+            )
+            prepare.assert_awaited_once()
+            index = await self.client.get(build + "/handover-preview")
+            self.assertEqual(index.status_code, 200, index.text)
+            self.assertEqual(
+                (
+                    await self.client.get(
+                        build + "/handover-preview", params={"path": "uat-sheet.csv"}
+                    )
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                (await self.client.get(build + "/handover.zip")).status_code, 200
+            )
+            self.assertEqual(
+                assemble.await_count, 2
+            )  # One unprepared response, one completed ZIP.
+            with patch(
+                "core.v1.services.build.final_evidence.approved_final_report",
+                AsyncMock(side_effect=ConflictError("Approval is no longer current.")),
+            ):
+                self.assertEqual(
+                    (await self.client.get(build + "/handover-preview")).status_code,
+                    409,
+                )
 
     async def test_final_execution_then_qa_approval_unlocks_full_handover_preview(self):
         build_id, final_id = await self.completed_build()

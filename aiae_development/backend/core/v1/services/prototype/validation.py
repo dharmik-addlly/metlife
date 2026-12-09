@@ -24,6 +24,22 @@ from core.v1.services.prototype.schemas import (
 from utils.v1.errors import ProviderUnavailableError
 
 STATES = {"normal", "empty", "loading", "invalid", "success", "error", "denied"}
+_VOID_ELEMENTS = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+}
 PREVIEW_CSP = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
     "img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; "
@@ -96,6 +112,18 @@ def bind_criterion_tasks(plan: PrototypePlan, tasks: TaskPlan | None) -> None:
                 and item.requirement_id in screen.requirement_ids
             ):
                 screen.task_ids = sorted(set(screen.task_ids) | linked)
+
+
+def bind_screen_coverage(plan: PrototypePlan) -> None:
+    """Derive the review index from the inventory's requirement links."""
+    screens_by_requirement: dict[str, list[str]] = {}
+    for screen in plan.screens:
+        for requirement_id in dict.fromkeys(screen.requirement_ids):
+            screens_by_requirement.setdefault(requirement_id, []).append(
+                screen.screen_id
+            )
+    for item in plan.coverage:
+        item.screen_ids = screens_by_requirement.get(item.requirement_id, [])
 
 
 def validate_plan(
@@ -296,6 +324,8 @@ class PreviewDocument(HTMLParser):
         self.tags: set[str] = set()
         self.states: set[str] = set()
         self.targets: set[str] = set()
+        self.screen_targets: dict[str, set[str]] = {}
+        self.elements: list[tuple[str, str | None]] = []
         self.screen_ids: list[str] = []
         self.initial_screen_ids: list[str] = []
         self.review_hidden = False
@@ -311,6 +341,10 @@ class PreviewDocument(HTMLParser):
         """Stop collecting script text when its element closes."""
         if tag == "script":
             self.in_script = False
+        for index in range(len(self.elements) - 1, -1, -1):
+            if self.elements[index][0] == tag:
+                del self.elements[index:]
+                break
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         """Reject embeds and external resources while collecting preview links."""
@@ -351,10 +385,17 @@ class PreviewDocument(HTMLParser):
                 invalid("Preview resources and links must be self-contained.")
         if "data-preview-tools" in values and "hidden" in values:
             self.review_hidden = True
-        if value := values.get("data-screen-id"):
-            self.screen_ids.append(value)
+        screen = values.get("data-screen-id")
+        parent_screen = self.elements[-1][1] if self.elements else None
+        if screen:
+            if parent_screen or tag in _VOID_ELEMENTS:
+                invalid(f"Use a non-nested content container for {screen}.")
+            self.screen_ids.append(screen)
             if "hidden" not in values:
-                self.initial_screen_ids.append(value)
+                self.initial_screen_ids.append(screen)
+        owner = screen or parent_screen
+        if tag not in _VOID_ELEMENTS:
+            self.elements.append((tag, owner))
         if value := values.get("data-preview-state"):
             self.states.add(value)
         if value := values.get("data-screen-target"):
@@ -368,6 +409,8 @@ class PreviewDocument(HTMLParser):
                     )
                 )
             self.targets.add(value)
+            if owner:
+                self.screen_targets.setdefault(owner, set()).add(value)
 
 
 def validate_document(
@@ -486,7 +529,8 @@ def validate_application(
         f'data-screen-target="{action.target_screen_id}"'
         for spec in plan.screens
         for action in spec.interactions
-        if action.target_screen_id and action.target_screen_id not in parser.targets
+        if action.target_screen_id
+        and action.target_screen_id not in parser.screen_targets.get(spec.screen_id, ())
     ]
     if missing_controls:
         invalid(

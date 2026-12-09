@@ -16,6 +16,7 @@ from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
+    CaseFixture,
     SyntheticDataset,
     SyntheticTable,
 )
@@ -138,6 +139,38 @@ def _validate_architecture_evidence(
         )
         if not quote or quote not in artifacts[reference_id]:
             invalid(f"{label} needs an exact quote from artifact {reference_id}.")
+
+
+def validate_fixture_coverage(output: SyntheticDataset, tests: set[str]) -> None:
+    """Bind each generated disposition to the approved cases and actual rows."""
+    tables = {table.entity_id: len(table.rows) for table in output.tables}
+    seen = set()
+    if output.origin != "generated" or output.source_sha256 is not None:
+        invalid("Generated fixtures must not claim an upload or upload checksum.")
+    for item in output.scenario_coverage:
+        if not isinstance(item, CaseFixture):
+            invalid("Use test_id, rows and execution_input in scenario_coverage.")
+        if item.test_id in seen or item.test_id not in tests:
+            invalid(f"Use one fixture entry per supplied case, not {item.test_id}.")
+        seen.add(item.test_id)
+        has_execution_input = item.execution_input is not None
+        if item.disposition != "fixture":
+            if item.rows or has_execution_input or not (item.reason or "").strip():
+                invalid(f"{item.test_id} needs only a reason for {item.disposition}.")
+            continue
+        if not item.rows and not has_execution_input:
+            invalid(f"{item.test_id} needs a stored row or a concrete execution input.")
+        rows = {(row.entity_id, row.row) for row in item.rows}
+        if len(rows) != len(item.rows):
+            invalid(f"{item.test_id} cites the same fixture row more than once.")
+        for entity, row in rows:
+            if row > tables.get(entity, 0):
+                invalid(
+                    f"{item.test_id} cites unavailable fixture row {entity} #{row}."
+                )
+
+    if missing := sorted(tests - seen):
+        invalid("Missing fixture dispositions for " + ", ".join(missing) + ".")
 
 
 def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) -> dict:

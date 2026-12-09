@@ -24,6 +24,7 @@ _MODEL_NEUTRAL_PROMPTS = {
     "data_flow_agent",
     "data_model_agent",
     "prototype_agent",
+    "prototype_application",
     "architecture_agent",
     "synthetic_data_agent",
     "implementation_plan_agent",
@@ -65,6 +66,7 @@ class AgentPromptName(StrEnum):
     ARCHITECTURE = "architecture_agent", "solution_design"
     ARCHITECTURE_REVIEWER = "architecture_reviewer_agent", "solution_design"
     SYNTHETIC_DATA = "synthetic_data_agent", "synthetic_test_data"
+    SYNTHETIC_DATA_REVIEWER = "synthetic_data_reviewer", "synthetic_test_data"
     PROTOTYPE = "prototype_agent", "interactive_prototype"
     PROTOTYPE_APPLICATION = "prototype_application", "interactive_prototype"
     BUILD_TASK_REVISION = "build_task_revision", "build"
@@ -118,7 +120,6 @@ def load_agent_prompt(name: AgentPromptName | str) -> str:
         raise RuntimeError(f"The {prompt_name.value} prompt is empty.")
     if prompt_name in {
         AgentPromptName.BUILD,
-        AgentPromptName.BUILD_REVIEW,
         AgentPromptName.CODE_CODING,
         AgentPromptName.CODE_REPAIR,
     }:
@@ -127,6 +128,26 @@ def load_agent_prompt(name: AgentPromptName | str) -> str:
         contract = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
         return f"{contract}\n\n{content}"
     return content
+
+
+def artifact_review_prompt(candidate_type: str) -> str:
+    """Select the checks applicable to this response schema."""
+    base = load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW)
+    section = {
+        "VerificationSuite": "verification",
+        "TaskPlan": "plan",
+        "PrototypePlan": "prototype_plan",
+        "PrototypeApplication": "prototype_application",
+        "RequirementsBaselineOutput": "stories",
+        "TestCaseBaselineOutput": "tests",
+        "DataSourceCatalog": "sources",
+        "MappingFeasibilityDesign": "mapping",
+        "DataFlowDesign": "flow",
+        "EntityRelationshipDesign": "er",
+    }.get(candidate_type)
+    if section is None:
+        return base
+    return base + "\n\n" + _load_templates("shared/artifact_review_messages")[section]
 
 
 @cache

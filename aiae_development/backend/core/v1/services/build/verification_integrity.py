@@ -10,6 +10,26 @@ from pathlib import PurePosixPath
 
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.build.schemas import ProjectFile, VerificationSuite
+from core.v1.services.requirements.case_baseline import case_sections
+
+_CALL_TOKENS = re.compile(
+    r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'"
+    r"|`(?:\\.|[^`\\])*`|[()]",
+    re.S,
+)
+
+
+def _native_test_call_end(source: str, start: int, stop: int) -> int | None:
+    """Close a named test() call without reading trailing helpers or sibling tests."""
+    depth = 1  # The test declaration already consumed the call opener and title.
+    for token in _CALL_TOKENS.finditer(source, start, stop):
+        if token[0] == "(":
+            depth += 1
+        elif token[0] == ")":
+            depth -= 1
+            if depth == 0:
+                return token.start()
+    return None
 
 
 def baseline_case_links(sources: tuple[AISource, ...]) -> dict[str, set[str]]:
@@ -29,8 +49,8 @@ def baseline_case_links(sources: tuple[AISource, ...]) -> dict[str, set[str]]:
 def case_requirement_links(baseline: str) -> dict[str, set[str]]:
     """Parse ownership from rendered Markdown or the compact import format."""
     expected = {}
-    blocks = re.split(r"(?m)^(?:#{1,6}\s+)?(TC-\d{3,})\b", baseline)
-    for key, block in zip(blocks[1::2], blocks[2::2], strict=True):
+    for key, section in case_sections(baseline).items():
+        block = section.split(key, 1)[1]
         line = re.search(r"(?m)^- \*\*Requirements:\*\*\s*(.*)$", block)
         compact = re.match(r":\s*(REQ-\d{3,}(?:\s*,\s*REQ-\d{3,})*)\s*:", block)
         ownership = line[1] if line else compact[1] if compact else ""
@@ -58,6 +78,65 @@ def validate_case_links(
         raise ValueError(
             "Preserve exact baseline case requirement links: " + ", ".join(mismatches)
         )
+
+
+def verification_case_citations(
+    suite: VerificationSuite, case_ids: set[str]
+) -> dict[str, tuple[str, str]]:
+    """Find the exact named case body, never a comment or another test's assertions."""
+    names = {
+        case.test_name: case.test_id for case in suite.cases if case.test_id in case_ids
+    }
+    citations = {}
+
+    def add(name: str, path: str, content: str) -> None:
+        if name not in names:
+            return
+        case_id = names[name]
+        if case_id in citations:
+            raise ValueError(f"{case_id}: test declaration {name!r} is ambiguous.")
+        citations[case_id] = (path, content)
+
+    for file in suite.files:
+        if not any(name in file.content for name in names):
+            continue
+        if file.path.endswith(".py"):
+            lines = file.content.splitlines()
+            for node in ast.walk(ast.parse(file.content, filename=file.path)):
+                if (
+                    isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and node.name in names
+                ):
+                    add(
+                        node.name,
+                        file.path,
+                        "\n".join(lines[node.body[0].lineno - 1 : node.end_lineno]),
+                    )
+        else:
+            # Stable literal test titles in native test()/it() runners. Bound each
+            # span by the next declaration so one case cannot cite its neighbor.
+            declarations = list(
+                re.finditer(
+                    r"(?m)^[ \t]*(?:[\w.]+\.)?(?:test|it)\s*\(\s*"
+                    r"(['\"])([^\n]*?)\1\s*,",
+                    file.content,
+                )
+            )
+            for index, match in enumerate(declarations):
+                stop = (
+                    declarations[index + 1].start()
+                    if index + 1 < len(declarations)
+                    else len(file.content)
+                )
+                end = _native_test_call_end(file.content, match.end(), stop)
+                if end is not None:
+                    add(match[2], file.path, file.content[match.end() : end])
+    if missing := set(names.values()) - citations.keys():
+        raise ValueError(
+            "Use unique named native test declarations for "
+            + ", ".join(sorted(missing))
+        )
+    return citations
 
 
 def reject_placeholder_assertions(files: list[ProjectFile]) -> None:

@@ -1,0 +1,113 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowTopRightOnSquareIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
+import Dropdown from "../../../util/Dropdown";
+import LifecycleActions from "./LifecycleActions";
+
+export function PrototypeFeedbackActions({ screen, onRequest }) {
+  return <Dropdown label="Request changes" align="end" width={272} items={[
+    ...(screen ? [{
+      id: "screen", label: "This screen", detail: screen.title, onSelect: () => onRequest(screen),
+    }] : []),
+    { id: "prototype", label: "Entire prototype", onSelect: () => onRequest() },
+  ]} />;
+}
+
+export default function PrototypeReview({
+  artifact, bundle, preview, href, screenId, expanded, onToggleExpanded, onScreenChange, onRequest,
+}) {
+  const dialog = useRef(null);
+  const expandButton = useRef(null);
+  const frame = useRef(null);
+  const [visibleId, setVisibleId] = useState(null);
+  const screens = bundle.plan?.screens ?? [];
+  const screen = screens.find((item) => item.screen_id === visibleId);
+  const requested = screens.find((item) => item.screen_id === screenId);
+  const previewId = `prototype-preview-${artifact.artifact_id}`;
+  const screenPickerId = `${previewId}-screen`;
+  const ExpandIcon = expanded ? ArrowsPointingInIcon : ArrowsPointingOutIcon;
+  const expandLabel = expanded ? "Exit preview" : "Expand preview";
+  const newTabParams = new URLSearchParams(href.search);
+  if (screen) newTabParams.set("screen", screen.screen_id);
+
+  const navigateScreen = (id) => {
+    frame.current?.contentWindow?.postMessage({ type: "prototype-navigate", screen_id: id }, "*");
+  };
+
+  useEffect(() => {
+    const receive = (event) => {
+      if (event.source === frame.current?.contentWindow && event.data?.type === "prototype-screen-changed") {
+        setVisibleId(event.data.screen_id);
+        onScreenChange?.({ artifactId: artifact.artifact_id, screenId: event.data.screen_id });
+      }
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [artifact.artifact_id, onScreenChange]);
+
+  useEffect(() => {
+    if (requested) navigateScreen(requested.screen_id);
+  }, [requested]);
+
+  // Promote the existing preview to the browser's top layer without reloading the iframe.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    const modal = element.matches(":modal");
+    if (expanded && !modal) {
+      element.removeAttribute("open");
+      element.showModal();
+      expandButton.current?.focus({ preventScroll: true });
+    } else if (!expanded) {
+      if (modal) element.close();
+      element.setAttribute("open", "");
+      if (modal) expandButton.current?.focus({ preventScroll: true });
+    }
+  }, [expanded]);
+
+  return (
+    <dialog ref={dialog} aria-label="Prototype preview" onCancel={(event) => {
+      event.preventDefault();
+      if (expanded) onToggleExpanded();
+    }} className={`m-0 min-w-0 flex-col overflow-hidden p-0 open:flex ${expanded
+      ? "fixed inset-3 h-auto max-h-none w-auto max-w-none rounded-card border border-line bg-surface shadow-xl backdrop:bg-black/40 sm:inset-8"
+      : "relative min-h-80 w-full flex-1 border-0 bg-transparent"}`}>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5 sm:px-5">
+        {screens.length > 0 && (
+          <div className="flex min-w-0 max-w-full items-center gap-2.5">
+            <label htmlFor={screenPickerId} className="shrink-0 text-sm font-medium text-ink-2">Screen</label>
+            <div className="relative min-w-0">
+              <select id={screenPickerId}
+                className="block min-h-10 w-56 max-w-full appearance-none truncate rounded-ctl border border-line bg-surface py-1 pl-3 pr-9 text-sm text-ink hover:border-line-strong"
+                value={screen?.screen_id ?? ""} onChange={(event) => navigateScreen(event.target.value)}>
+                {!screen && <option value="" disabled>Select a screen</option>}
+                {screens.map((item) => <option key={item.screen_id} value={item.screen_id}>{item.title}</option>)}
+              </select>
+              <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-ink-2" aria-hidden="true" />
+            </div>
+          </div>
+        )}
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
+          {expanded && onRequest && <PrototypeFeedbackActions screen={screen} onRequest={onRequest} />}
+          <LifecycleActions />
+          <div className="flex shrink-0 items-center gap-1 border-l border-line pl-1.5">
+            <button ref={expandButton} type="button" className={expanded ? "btn h-10 gap-1.5 px-2.5 sm:px-3" : "icon-btn h-10 w-10"} aria-expanded={expanded}
+              aria-label={expandLabel} title={expandLabel} aria-controls={previewId} onClick={onToggleExpanded}>
+              <ExpandIcon className="h-4 w-4" aria-hidden="true" />
+              {expanded && <span aria-hidden="true">Exit<span className="hidden sm:inline"> preview</span></span>}
+            </button>
+            <Link to={{ ...href, search: newTabParams.toString() }} target="_blank" rel="noopener noreferrer"
+              aria-label="Open in new tab" title="Open in new tab" className="icon-btn h-10 w-10">
+              <ArrowTopRightOnSquareIcon className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </div>
+      <iframe ref={frame} id={previewId} title="Interactive prototype" sandbox="allow-scripts allow-forms"
+        className="block min-h-0 w-full flex-1 bg-surface"
+        srcDoc={preview} onLoad={() => {
+          if (requested) navigateScreen(requested.screen_id);
+          frame.current?.contentWindow?.postMessage({ type: "prototype-current-screen" }, "*");
+        }} />
+    </dialog>
+  );
+}

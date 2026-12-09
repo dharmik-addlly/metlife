@@ -12,7 +12,6 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.api.agents.build_review_api import router as review_router
-from core.v1.api.agents.final_test_api import router as final_router
 from core.v1.integrations.github.client import GitHubClient, get_github_client
 from core.v1.services.auth import get_current_principal
 from core.v1.services.build import (
@@ -29,7 +28,6 @@ from utils.v1.request_context import get_request_correlation_id
 
 router = APIRouter()
 router.include_router(review_router)
-router.include_router(final_router)
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]

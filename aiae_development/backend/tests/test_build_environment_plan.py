@@ -16,7 +16,8 @@ from core.v1.services.build import BuildReader
 from core.v1.services.build.environment_plan import apply_environment_plan
 from core.v1.services.build.runtime_selection import initial_request, select_runtime
 from core.v1.services.build.schemas import BuildBundle, BuildCheck, ProjectFile
-from model.api.v1.build_runtime import ProjectEnvironmentPlan
+from model.api.v1.build_runtime import BuildRuntimeSelection, ProjectEnvironmentPlan
+from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.native_build_fixture import (
     environment_plan,
@@ -27,6 +28,37 @@ from tests.native_build_fixture import (
 
 
 class ProjectEnvironmentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_runtime_selection_reuses_exact_inputs_and_rechecks_profile_updates(
+        self,
+    ):
+        profile = native_profile("node")
+        request = initial_request(build_evidence())
+        selection = BuildRuntimeSelection(
+            profile_id=profile.id,
+            rationale="Compatible Node toolchain",
+            blockers=[],
+            environment_plan=environment_plan(profile),
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(selection, "runtime"))
+        )
+        with TemporaryDirectory() as tmp:
+            settings = BuildConfig(
+                _env_file=None, AIAE_BUILD_ROOT=Path(tmp), AIAE_BUILD_PROFILES=[profile]
+            )
+            first = await select_runtime(provider, request, settings, None)
+            resumed = await select_runtime(provider, request, settings, None)
+            self.assertEqual(first, resumed)
+            provider.generate.assert_awaited_once()
+
+            # The approved provisioning catalogue is part of the cache identity.
+            settings.AIAE_BUILD_PROFILES = [
+                profile.model_copy(update={"image": "new-fixture:latest"})
+            ]
+            changed = await select_runtime(provider, request, settings, None)
+            self.assertNotEqual(changed.image, first.image)
+            self.assertEqual(provider.generate.await_count, 2)
+
     async def test_relative_native_report_destinations_are_rejected_before_execution(
         self,
     ):

@@ -9,6 +9,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import replace
+from inspect import getsource
 from pathlib import Path
 from typing import Literal
 
@@ -20,6 +21,7 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
+from core.v1.services.agents.prompts.loader import artifact_review_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
@@ -45,7 +47,11 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from core.v1.services.build.structured_generation import generate_checked
-from core.v1.services.build.validation import generation_policy_identity, validate_suite
+from core.v1.services.build.validation import (
+    generation_policy_identity,
+    validate_files,
+    validate_suite,
+)
 from core.v1.services.build.verification_integrity import baseline_case_links
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
@@ -87,13 +93,48 @@ class VerificationContract(BuildModel):
     platform_cases: list[PlatformVerificationCase] = Field(default_factory=list)
 
 
+_QA_POLICY_FUNCTIONS = (
+    validate_suite,
+    validate_files,
+    check_verification,
+    verification_context,
+    prototype_context,
+)
+
+
+def verification_policy_identity() -> str:
+    """Invalidate QA when its validators or review change, not for delivery edits."""
+    root = Path(__file__).parent
+    digest = hashlib.sha256()
+    for name in (
+        "verification_generation.py",
+        "verification_integrity.py",
+        "native_contract.py",
+        "../agents/runtime/quality_review.py",
+        "../agents/runtime/quality_review_models.py",
+        "../agents/prompts/build/verification_generation_messages.md",
+        "../agents/prompts/shared/quality_review_messages.md",
+    ):
+        digest.update(name.encode() + b"\0" + (root / name).read_bytes())
+    for function in _QA_POLICY_FUNCTIONS:
+        digest.update(getsource(function).encode())
+    for schema in (VerificationContract, VerificationSuite):
+        digest.update(json.dumps(schema.model_json_schema(), sort_keys=True).encode())
+    digest.update(
+        render_prompt(
+            "build/model_generation_messages", "quote_each_native_case", case_paths="{}"
+        ).encode()
+    )
+    return digest.hexdigest()
+
+
 def verification_policy(
     request: AIRequest, suite: VerificationSuite, profile: BuildRuntimeProfile | None
 ) -> str:
     """Bind inherited QA to current evidence, review rules, model and runtime."""
     data = {
-        "version": "native-review-evidence-v2",
-        "policy": generation_policy_identity(),
+        "version": "native-review-evidence-v3",
+        "policy": verification_policy_identity(),
         "suite": suite.model_dump(mode="json"),
         "sources": [
             (str(s.artifact_id), s.category, str(s.content))
@@ -103,10 +144,10 @@ def verification_policy(
         "review_model": gemini_config.GEMINI_REVIEW_MODEL or request.model,
         "review_thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         "runtime": profile.model_dump(mode="json") if profile else None,
-        "prompts": [
+        "prompts": [artifact_review_prompt("VerificationSuite")]
+        + [
             load_agent_prompt(name)
             for name in (
-                AgentPromptName.ARTIFACT_QUALITY_REVIEW,
                 AgentPromptName.BUILD_VERIFICATION_REVIEW,
                 AgentPromptName.BUILD_VERIFICATION_CONTRACT,
                 AgentPromptName.BUILD_VERIFICATION,
@@ -129,6 +170,34 @@ async def _draft_verification(
 ) -> VerificationSuite:
     """Use optional operator-enabled batching for recursive native test runners."""
     request = verification_context(request)
+    guidance = []
+    if profile and profile.acceptance_server:
+        guidance.append(
+            render_prompt(
+                "build/verification_generation_messages", "isolated_http_verification"
+            )
+        )
+    if any(
+        json.loads(source.content)["plan"].get("screens")
+        for source in request.sources
+        if source.category == "html_prototype"
+    ):
+        guidance.append(
+            render_prompt(
+                "build/verification_generation_messages",
+                "approved_browser_verification",
+            )
+        )
+    if guidance:
+        request = replace(
+            request,
+            system_instruction="\n\n".join(
+                (
+                    request.system_instruction,
+                    *guidance,
+                )
+            ),
+        )
     size = profile.verification_batch_size if profile else 0
     if not size or len(cases) <= size:
         return await generate_checked(
@@ -403,18 +472,24 @@ def verification_checkpoint(
     profile: BuildRuntimeProfile | None,
     root: Path,
     image_id: str,
+    *,
+    for_build_recovery: bool = False,
 ) -> Path:
     """Bind a reviewed suite to exact inputs, prompt, model and runtime image."""
     from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 
     identity = json.dumps(
         {
-            "version": "reviewed-verification-v10",
-            "policy": generation_policy_identity(),
+            "version": "reviewed-verification-v10"
+            if for_build_recovery
+            else "reviewed-verification-v11",
+            "policy": generation_policy_identity()
+            if for_build_recovery
+            else verification_policy_identity(),
             "model": request.model,
             "prompt": request.system_instruction,
             "thinking": request.thinking_level,
-            "review": load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW),
+            "review": artifact_review_prompt("VerificationSuite"),
             "review_focus": load_agent_prompt(
                 AgentPromptName.BUILD_VERIFICATION_REVIEW
             ),

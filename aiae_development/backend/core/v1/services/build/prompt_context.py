@@ -15,6 +15,7 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
@@ -100,15 +101,10 @@ def prototype_context(
 
 def _selected_case_text(content: str, selected: set[str]) -> str:
     """Keep the original text and order of exactly the selected acceptance cases."""
-    blocks = re.split(r"(?m)^(?=(?:#{1,6}\s+)?TC-\d{3,}\b)", content)
-    scoped = "\n".join(
-        block
-        for block in blocks
-        if (match := re.search(r"\bTC-\d{3,}\b", block)) and match[0] in selected
-    )
-    if set(re.findall(r"(?m)^(?:#{1,6}\s+)?(TC-\d{3,})\b", scoped)) != selected:
+    sections = case_sections(content)
+    if not selected <= sections.keys():
         raise ValueError("Cannot scope the exact selected baseline cases.")
-    return scoped
+    return "\n".join(body for key, body in sections.items() if key in selected)
 
 
 def verification_context(

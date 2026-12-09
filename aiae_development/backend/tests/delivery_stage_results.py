@@ -144,8 +144,11 @@ def dataset():
             ),
         ],
         scenario_coverage=[
-            "Valid auth and owner isolation",
-            "Create/read/update/delete",
+            dict(
+                test_id="TC-001",
+                rows=[],
+                execution_input="Use a contact without confirmed consent.",
+            ),
         ],
         limitations=[],
     )

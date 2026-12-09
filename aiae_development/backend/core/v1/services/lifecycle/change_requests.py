@@ -6,7 +6,7 @@ records. API routes only pass the request and present the results.
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation.scope_service import ConversationScopeService
@@ -25,8 +25,10 @@ from model.database.v1 import (
     ArtifactChangeRequest,
     AuditEvent,
     Conversation,
+    Message,
 )
 from utils.v1.constant import REQUIREMENT_CHANGE_VIEW_PREFIX
+from utils.v1.enum import MessageSenderType
 from utils.v1.errors import ConflictError, NotFoundError
 
 
@@ -116,6 +118,43 @@ async def list_change_requests(
         )
         for item in requests
     ]
+
+
+async def list_review_answers(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+) -> list[dict]:
+    """Read saved responses from the requested artifact's project version."""
+    artifact = await _visible_artifact(session, principal, system_id, artifact_id)
+    version_id = artifact.introduced_in_version_id
+    separator = "\n\nResponse:\n"
+    responses = union_all(
+        select(Message.id, Message.body, Message.created_at)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.system_id == system_id,
+            Conversation.system_version_id == version_id,
+            Message.sender_type == MessageSenderType.USER,
+            Message.body.contains(separator),
+        ),
+        select(
+            ArtifactChangeRequest.id,
+            ArtifactChangeRequest.comment.label("body"),
+            ArtifactChangeRequest.created_at,
+        )
+        .join(Artifact, Artifact.id == ArtifactChangeRequest.artifact_id)
+        .where(
+            Artifact.system_id == system_id,
+            Artifact.introduced_in_version_id == version_id,
+            ArtifactChangeRequest.comment.contains(separator),
+        ),
+    ).subquery()
+    rows = await session.execute(
+        select(responses).order_by(responses.c.created_at.desc(), responses.c.id.desc())
+    )
+    return [dict(row) for row in rows.mappings()]
 
 
 async def request_artifact_changes(

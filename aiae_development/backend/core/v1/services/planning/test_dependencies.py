@@ -5,7 +5,6 @@ before their required capabilities exist in the task's dependency scope.
 """
 
 import json
-import re
 from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
 from uuid import NAMESPACE_URL, uuid5
@@ -30,23 +29,14 @@ from core.v1.services.planning.schemas import (
 )
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.validation import invalid
+from core.v1.services.requirements.case_baseline import case_sections as case_sections
 from core.v1.storage.artifact_storage import ArtifactStorage
 
 TEST_PLACEMENT_FEEDBACK = (
     "Move each integration case to the task that completes its required capabilities "
     "or repair the dependency graph. Preserve its business assertions."
 )
-
-
-def case_sections(text: str) -> dict[str, str]:
-    """Keep quotes within an original TC's own Markdown/plain-text boundary."""
-    matches = list(re.finditer(r"(?m)^(?:#{1,6}\s+)?(TC-\d{3,})\b[^\n]*", text))
-    if len({m[1] for m in matches}) != len(matches):
-        invalid("Acceptance case headings must be unique before prerequisite audit.")
-    return {
-        m[1]: text[m.start() : matches[i + 1].start() if i + 1 < len(matches) else None]
-        for i, m in enumerate(matches)
-    }
+UNMAPPED_TEST_NOTE = " · Approved acceptance test has no supported task mapping. "
 
 
 def validate_prerequisites(value: TestPrerequisites, plan: TaskPlan, text: str) -> None:
@@ -57,6 +47,13 @@ def validate_prerequisites(value: TestPrerequisites, plan: TaskPlan, text: str) 
     if len(keys) != len(set(keys)) or set(keys) != set(sections):
         invalid("Audit every original TC exactly once: " + ", ".join(sorted(sections)))
     for case in value.cases:
+        if bool(case.required_task_ids) != (case.status == "mapped"):
+            invalid(
+                case.test_id
+                + ": map to at least one task or mark unmapped with no IDs."
+            )
+        if not case.reason.strip():
+            invalid(case.test_id + ": explain the mapped capabilities or coverage gap.")
         if (
             len(case.required_task_ids) != len(set(case.required_task_ids))
             or not set(case.required_task_ids) <= tasks
@@ -92,13 +89,21 @@ def _task_scopes(plan: TaskPlan) -> dict[str, set[str]]:
 def repair_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> bool:
     """Move early or unassigned tests without changing task scope or dependencies."""
     scopes = _task_scopes(plan)
-    prerequisites = {case.test_id: set(case.required_task_ids) for case in cases}
+    prerequisites = {
+        case.test_id: set(case.required_task_ids)
+        for case in cases
+        if case.status == "mapped"
+    }
+    unmapped = {case.test_id for case in cases if case.status == "unmapped"}
     assignments = {
         task.task_id: [
             test_id
             for test_id in task.test_ids
-            if test_id not in prerequisites
-            or prerequisites[test_id] <= scopes[task.task_id]
+            if test_id not in unmapped
+            and (
+                test_id not in prerequisites
+                or prerequisites[test_id] <= scopes[task.task_id]
+            )
         ]
         for task in plan.tasks
     }
@@ -115,6 +120,7 @@ def repair_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> bool
         if destination is None:
             return False
         assignments[destination].append(test_id)
+    gaps = set()
     for task_id, task_tests in assignments.items():
         if task_tests:
             continue
@@ -123,25 +129,56 @@ def repair_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> bool
             for test_id, required in prerequisites.items()
             if task_id in required and required <= scopes[task_id]
         )
-        if not eligible:
-            invalid(
-                f"{task_id} has no original acceptance case that exercises its work "
-                "after all prerequisites complete. Adjust the task breakdown so each "
-                "delivery task has an executable acceptance case."
-            )
-        task_tests.append(eligible[0])
+        if eligible:
+            task_tests.append(eligible[0])
+        else:
+            gaps.add(task_id)
     changed = any(task.test_ids != assignments[task.task_id] for task in plan.tasks)
-    if changed:
-        for task in plan.tasks:
-            task.test_ids = assignments[task.task_id]
+    plan.open_decisions = [
+        note for note in plan.open_decisions if UNMAPPED_TEST_NOTE not in note
+    ] + [
+        f"{case.test_id}{UNMAPPED_TEST_NOTE}{case.reason} Reconcile the approved "
+        "requirements and test baseline, then regenerate the plan before Build."
+        for case in cases
+        if case.status == "unmapped"
+    ]
+    for task in plan.tasks:
+        task.test_ids = assignments[task.task_id]
+        gap = (
+            f"{task.task_id} · No approved acceptance test verifies this task "
+            "when it completes. Add coverage to the test case baseline and "
+            "regenerate the implementation plan before Build."
+        )
+        if task.task_id in gaps:
+            task.readiness = "blocked"
+            if gap not in task.blockers:
+                task.blockers.append(gap)
+            if gap not in task.open_decisions:
+                task.open_decisions.append(gap)
+        else:
+            if gap in task.blockers:
+                task.blockers.remove(gap)
+                if not task.blockers:
+                    task.readiness = "proposed"
+            if gap in task.open_decisions:
+                task.open_decisions.remove(gap)
+            if task.readiness == "ready" and gaps & scopes[task.task_id]:
+                task.readiness = "proposed"
     return changed
 
 
-def validate_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> None:
+def validate_test_placement(
+    plan: TaskPlan, cases: list[TestPrerequisite], *, allow_unmapped: bool = False
+) -> None:
     """Require each assigned test's prerequisites in that task's transitive scope."""
     scopes = _task_scopes(plan)
-    prerequisites = {c.test_id: set(c.required_task_ids) for c in cases}
+    prerequisites = {
+        c.test_id: set(c.required_task_ids) for c in cases if c.status == "mapped"
+    }
+    unmapped = {c.test_id for c in cases if c.status == "unmapped"}
     issues = []
+    if unmapped and not allow_unmapped:
+        invalid("Unmapped approved acceptance tests: " + ", ".join(sorted(unmapped)))
     unassigned = prerequisites.keys() - {
         key for task in plan.tasks for key in task.test_ids
     }
@@ -152,7 +189,9 @@ def validate_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> No
     for task in plan.tasks:
         available = scopes[task.task_id]
         for test_id in task.test_ids:
-            if test_id not in prerequisites:
+            if test_id in unmapped:
+                issues.append(task.task_id + ": cannot assign unmapped test " + test_id)
+            elif test_id not in prerequisites:
                 issues.append(
                     task.task_id + ": missing prerequisite audit for " + test_id
                 )
@@ -174,12 +213,15 @@ async def audit_test_dependencies(
     plan: TaskPlan,
     usage: list[AIResult],
     storage: ArtifactStorage | None = None,
+    *,
+    review_with_plan: bool = False,
+    refresh_feedback: str | None = None,
 ) -> TestPrerequisites:
-    """Cache a reviewed audit keyed to outcomes and tests, excluding claimed links."""
+    """Map prerequisites blind to test assignments, with review here or in planning."""
     baseline = next(s for s in request.sources if s.category == "test_case_baseline")
     text = str(baseline.content)
     sections = case_sections(text)
-    if len(plan.tasks) == 1:
+    if len(plan.tasks) == 1 and not review_with_plan:
         return TestPrerequisites(
             cases=[
                 TestPrerequisite(
@@ -237,7 +279,7 @@ async def audit_test_dependencies(
             ),
         ),
         response_schema=TestPrerequisites,
-        prompt_version=request.prompt_version + "-test-prerequisites-v1",
+        prompt_version=request.prompt_version + "-test-prerequisites-v2",
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
@@ -245,12 +287,17 @@ async def audit_test_dependencies(
         provider,
         audit_request,
         lambda v: validate_prerequisites(v, plan, text),
-        "Check every original case's prerequisite against its actual setup, "
-        "actions and positive outcomes. Validate quoted evidence and task capability "
-        "ownership. Do not infer prerequisites from titles alone.",
+        None
+        if review_with_plan
+        else (
+            "Check every original case's prerequisite against its actual setup, "
+            "actions and positive outcomes. Validate quoted evidence and task "
+            "capability ownership. Do not infer prerequisites from titles alone."
+        ),
         usage,
         None,
         storage,
         stage="planning",
         max_attempts=3,
+        refresh_feedback=refresh_feedback,
     )

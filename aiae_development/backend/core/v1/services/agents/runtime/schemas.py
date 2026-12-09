@@ -139,6 +139,25 @@ class RequirementsBaselineOutput(StructuredOutput):
     open_questions: list[str] = Field(default_factory=list)
 
 
+class BusinessUATView(StructuredOutput):
+    """A business tester's view of an original acceptance case."""
+
+    scenario: str = Field(min_length=1)
+    steps: list[str] = Field(min_length=1)
+    expected_result: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def require_nonblank_projection(self) -> BusinessUATView:
+        if not all(
+            value.strip()
+            for value in (self.scenario, *self.steps, self.expected_result)
+        ):
+            raise ValueError(
+                "Business UAT requires nonblank steps and an observable result."
+            )
+        return self
+
+
 class TestCaseOutput(StructuredOutput):
     """Validate the model output for test case."""
 
@@ -162,18 +181,32 @@ class TestCaseOutput(StructuredOutput):
     mandatory: bool
     audience: Literal["business", "technical"]
     business_workflow: str | None
+    business_uat: BusinessUATView | None = None
 
     @model_validator(mode="after")
     def validate_business_workflow(self) -> TestCaseOutput:
         """Keep dedicated technical checks outside business workflow groups."""
         if self.audience == "business" and not self.business_workflow:
             raise ValueError("Business cases require a workflow name.")
-        if self.audience == "technical" and self.business_workflow is not None:
-            raise ValueError("Technical cases cannot have a business workflow.")
+        if self.audience == "technical" and (
+            self.business_workflow is not None or self.business_uat is not None
+        ):
+            raise ValueError(
+                "Technical cases cannot have a business workflow or UAT view."
+            )
         return self
+
+
+class TestCaseRetirement(StructuredOutput):
+    """Explain where a removed proof went during a baseline revision."""
+
+    prior_case_id: str = Field(pattern=r"^TC-[0-9]{3,}$")
+    replacement_case_id: str | None = Field(default=None, pattern=r"^TC-[0-9]{3,}$")
+    reason: str = Field(min_length=1)
 
 
 class TestCaseBaselineOutput(StructuredOutput):
     """Validate the model output for test case baseline."""
 
     cases: list[TestCaseOutput] = Field(min_length=1)
+    retirements: list[TestCaseRetirement] = Field(default_factory=list)

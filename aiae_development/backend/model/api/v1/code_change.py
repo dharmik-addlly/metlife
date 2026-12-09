@@ -78,6 +78,18 @@ class CodeReviewFinding(BaseModel):
     recommendation: str = Field(min_length=1, max_length=1200)
 
 
+class BuildOutcomeCheck(BaseModel):
+    """Bind one implementation outcome to the exact candidate source under review."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    outcome_id: str
+    status: Literal["supported", "missing", "unsupported"]
+    path: str | None = None
+    quote: str | None = Field(default=None, max_length=1200)
+    rationale: str = Field(min_length=1, max_length=1200)
+
+
 class CodeReviewAssessment(BaseModel):
     """Define the data and behavior for code review assessment."""
 
@@ -87,11 +99,14 @@ class CodeReviewAssessment(BaseModel):
     verdict: Literal["ready", "needs_attention"]
     findings: list[CodeReviewFinding] = Field(default_factory=list, max_length=12)
     limitations: list[str] = Field(default_factory=list, max_length=10)
+    outcome_checks: list[BuildOutcomeCheck] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def reconcile_verdict(self) -> CodeReviewAssessment:
         """Prevent a ready verdict from contradicting a material review finding."""
-        if any(finding.severity in {"high", "medium"} for finding in self.findings):
+        if any(
+            finding.severity in {"high", "medium"} for finding in self.findings
+        ) or any(check.status != "supported" for check in self.outcome_checks):
             self.verdict = "needs_attention"
         return self
 

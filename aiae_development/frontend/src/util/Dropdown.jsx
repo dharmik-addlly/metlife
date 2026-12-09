@@ -144,13 +144,17 @@ export default function Dropdown({
   const positioned = anchor !== null;
   const rootRef = useRef(null);
   const panelRef = useRef(null);
+  const [portalRoot, setPortalRoot] = useState(null);
+  const attachRoot = useCallback((element) => {
+    rootRef.current = element;
+    setPortalRoot(element?.closest("dialog") ?? null);
+  }, []);
   const setOpen = useCallback((next) => {
     setInternalOpen(next);
     onOpenChange?.(next, rootRef.current);
   }, [onOpenChange]);
 
-  // The menu is portalled to the body and pinned to the viewport, so no
-  // ancestor can clip it or make it look like part of the panel it opened from.
+  // Pin the portal to the viewport. Keep it inside a modal's top layer when applicable.
   // Placing it before paint keeps it from flashing at the wrong spot.
   useLayoutEffect(() => {
     if (!open) return undefined;
@@ -229,6 +233,7 @@ export default function Dropdown({
     };
     const onKey = (e) => {
       if (e.key === "Escape") {
+        if (rootRef.current?.closest("dialog:modal")) e.preventDefault();
         close();
         rootRef.current?.querySelector("button")?.focus();
       }
@@ -258,7 +263,8 @@ export default function Dropdown({
 
   const navigateMenu = (event) => {
     if (event.key === "Tab") {
-      const controls = [...document.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')]
+      const scope = portalRoot?.matches(":modal") ? portalRoot : document;
+      const controls = [...scope.querySelectorAll('button, a[href], input, select, textarea, iframe, [tabindex]')]
         .filter((node) => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length
           && !node.closest('[data-dropdown-menu], [inert]'));
       const index = controls.indexOf(rootRef.current?.querySelector("button"));
@@ -295,7 +301,7 @@ export default function Dropdown({
 
   return (
     <div
-      ref={rootRef}
+      ref={attachRoot}
       className={
         full
           ? "relative block w-full text-left"
@@ -408,7 +414,7 @@ export default function Dropdown({
 
             {footer}
           </div>,
-          document.body,
+          portalRoot ?? document.body,
         )}
     </div>
   );

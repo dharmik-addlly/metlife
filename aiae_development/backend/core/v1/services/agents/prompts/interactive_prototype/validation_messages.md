@@ -90,6 +90,6 @@ Implement every planned cross-screen navigation control.
 
 <!-- Purpose: Adds literal screen targets to missing navigation controls while preserving inputs and validation. -->
 <!-- prompt: add_the_missing_literal_data_screen_target -->
-Add the missing literal data-screen-target attributes to the real buttons or links for these planned actions in the initial HTML. Keep their existing inputs and validation connected.
+Put the real button or link for each listed action inside its originating screen in the initial HTML, with the listed literal data-screen-target. Keep its inputs and validation connected.
 {join_missing_controls}
 <!-- /prompt -->

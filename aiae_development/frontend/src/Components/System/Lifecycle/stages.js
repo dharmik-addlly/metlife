@@ -44,6 +44,23 @@ export const moduleBackendStages = {
 
 export const isActiveRun = (run) => run.status === "queued" || run.status === "running";
 
+const dataDesignActions = new Set(["start_data_design", "decide_data_design", "revise_data_design"]);
+const dataDesignProgressSteps = {
+  data_mapping: "mapping",
+  data_flow: "flow",
+  data_model: "model",
+};
+
+export function dataDesignRunStep(run) {
+  if (!dataDesignActions.has(run?.action)) return null;
+  const requested = run.action === "start_data_design" ? "mapping" : run.data_design_step;
+  return dataDesignProgressSteps[run.current_stage] ?? dataDesignProgressSteps[`data_${requested}`] ?? null;
+}
+
+export function dataDesignStepActivity(activity, step) {
+  return activity.filter((entry) => dataDesignProgressSteps[entry.stage] === step);
+}
+
 export function describeRun(run) {
   if (!run) return "";
   if (run.message === "Model request started" || run.message === "Model request measured") {
@@ -62,11 +79,13 @@ export const isApproved = (artifact) =>
 export function nextConversationStep(state, moduleId) {
   if (!state) return null;
   const { artifacts, clarification } = state;
-  if (moduleId === "data" && state.current_stage === "data_design" && !artifacts.data_mapping_feasibility) {
-    if (state.runs.some((run) => run.action === "start_data_design" && isActiveRun(run))) {
-      return { path: "data/mapping", label: "View field mapping progress" };
+  if (moduleId === "data" && state.current_stage === "data_design") {
+    const step = dataDesignRunStep(state.runs.find((run) => isActiveRun(run) && dataDesignRunStep(run)));
+    if (step) {
+      const path = `data/${step}`;
+      return { path, label: `View ${lifecycleViews[path].title.toLowerCase()} progress` };
     }
-    return { path: "data/sources", label: "Choose source files" };
+    if (!artifacts.data_mapping_feasibility) return { path: "data/sources", label: "Choose source files" };
   }
   const working = state.runs.some(isActiveRun);
   if (moduleId === "context" && artifacts.context_package) {

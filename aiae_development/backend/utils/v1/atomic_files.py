@@ -6,12 +6,16 @@ from tempfile import NamedTemporaryFile
 
 def write_text_atomic(path: Path, content: str) -> None:
     """Write UTF-8 beside the destination and publish it with an atomic rename."""
+    write_bytes_atomic(path, content.encode("utf-8"))
+
+
+def write_bytes_atomic(path: Path, content: bytes) -> None:
+    """Publish a complete binary snapshot beside its destination."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
         with NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
+            mode="wb",
             dir=path.parent,
             prefix=f".{path.name}.",
             suffix=".tmp",

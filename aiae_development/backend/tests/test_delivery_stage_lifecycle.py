@@ -21,7 +21,14 @@ from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
 )
 from core.v1.services.prototype.schemas import PrototypeBundle
-from model.database.v1 import AccessAssignment, AgentRun, Approval, Artifact
+from model.database.v1 import (
+    AccessAssignment,
+    AgentRun,
+    Approval,
+    Artifact,
+    ArtifactChangeRequest,
+    Message,
+)
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.delivery_stage_results import architecture, dataset, er_model
@@ -31,7 +38,13 @@ from tests.prototype_fixture import (
     prototype_plan,
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
-from utils.v1.enum import ArtifactClassification, LifecycleStage, RoleKey
+from utils.v1.enum import (
+    ArtifactClassification,
+    LifecycleStage,
+    MessageKind,
+    MessageSenderType,
+    RoleKey,
+)
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
@@ -346,10 +359,60 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             )
         )
 
+    async def test_review_answers_read_saved_responses_from_chat_and_changes(self):
+        artifact = self.input_artifacts[0]
+        answer = (
+            "Question 1 · Requirements version 1\nWhat is the limit?"
+            "\n\nResponse:\nThree days."
+        )
+        change = (
+            "Question 2 · Requirements version 1\nWho approves it?"
+            "\n\nResponse:\nA manager."
+        )
+        for sequence, sender, body in (
+            (2, MessageSenderType.USER, answer),
+            (3, MessageSenderType.USER, "An unrelated question"),
+            (4, MessageSenderType.AGENT, answer + " This is not a user response."),
+        ):
+            self.session.add(
+                Message(
+                    conversation_id=self.conversation.id,
+                    sender_id=self.principal.user_id
+                    if sender == MessageSenderType.USER
+                    else None,
+                    sender_type=sender,
+                    message_kind=MessageKind.COMMENT
+                    if sender == MessageSenderType.USER
+                    else MessageKind.AGENT_RESPONSE,
+                    sequence_no=sequence,
+                    body=body,
+                )
+            )
+        self.session.add(
+            ArtifactChangeRequest(
+                id=uuid4(),
+                artifact_id=artifact.id,
+                requested_by_id=self.principal.user_id,
+                comment=change,
+            )
+        )
+        await self.session.commit()
+        response = await self.client.get(
+            f"/systems/{self.system.id}/artifacts/{artifact.id}/review-answers"
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertCountEqual(
+            [item["body"] for item in response.json()], [answer, change]
+        )
+        missing = await self.client.get(
+            f"/systems/{self.system.id}/artifacts/{uuid4()}/review-answers"
+        )
+        self.assertEqual(missing.status_code, 404)
+
     async def test_generated_and_uploaded_auth_crud_data_are_validated_and_approved(
         self,
     ):
-        await self.artifact("entity_relationship_design", er_model())
+        design = await self.artifact("entity_relationship_design", er_model())
         await self.artifact("architecture_design", architecture())
         await self.artifact(
             "html_prototype",
@@ -363,8 +426,29 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         await self.stage(LifecycleStage.SYNTHETIC_DATA)
         self.provider = LifecycleProvider([_agent_result(dataset(), "d")])
-        response = await self._stream({"action": "start_synthetic_data"})
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            response = await self._stream({"action": "start_synthetic_data"})
         self.assertNotIn("workflow_failed", response.text, response.text)
+        draft, review = [call.args[0] for call in generate.call_args_list]
+        self.assertEqual(
+            {source.category for source in draft.sources},
+            {
+                "requirement_baseline",
+                "entity_relationship_design",
+                "test_case_baseline",
+            },
+        )
+        self.assertIs(review.response_schema, ArtifactQualityReview)
+        self.assertEqual(
+            [source.category for source in review.sources],
+            ["test_case_baseline", "candidate_for_review"],
+        )
+        self.assertIn("Review test-data coverage", review.system_instruction)
+        self.assertFalse(
+            any(draft.system_instruction in message.text for message in review.messages)
+        )
         identity = self._event_data(response, "synthetic_data_completed")[
             "synthetic_data_artifact_id"
         ]
@@ -417,14 +501,22 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
                 )
             )
         )
-        saved = await self.client.post(endpoint, data=save_data, files=files)
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as upload_generate:
+            saved = await self.client.post(endpoint, data=save_data, files=files)
+        upload_generate.assert_not_called()
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertTrue(saved.json()["run_id"])
         await self.session.refresh(self.system)
         await self.session.refresh(self.conversation)
         identity = saved.json()["artifact_id"]
         # The queued start only adopts the pending uploaded artifact; no model request.
-        adopted = await self._stream({"action": "start_synthetic_data"})
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as adopt_generate:
+            adopted = await self._stream({"action": "start_synthetic_data"})
+        adopt_generate.assert_not_called()
         self.assertNotIn("workflow_failed", adopted.text, adopted.text)
         self.assertEqual(
             self._event_data(adopted, "synthetic_data_completed")[
@@ -442,3 +534,13 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.PLANNING)
+        newer_design = await self.artifact("entity_relationship_design", er_model())
+        self.assertNotEqual(design.id, newer_design.id)
+        history = await self.client.get(
+            f"/systems/{system_id}/lifecycle/synthetic_dataset/versions"
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual(
+            [item["entity_design_artifact_id"] for item in history.json()],
+            [str(design.id), str(design.id)],
+        )

@@ -138,6 +138,7 @@ def _recover_build_attempt(
             profile,
             resume_root,
             image_id,
+            for_build_recovery=True,
         )
 
     resume_path = checkpoint_path(executor_sha)
@@ -196,10 +197,9 @@ async def _run_build_checks(
     verification: VerificationSuite,
     workspace: Path,
     active_case_ids: set[str] | None,
-    profile: BuildRuntimeProfile | None,
     report: Callable[[str, str], None],
 ) -> None:
-    """Check a known failure quickly before rerunning the required regression."""
+    """Run the required regression once on each candidate, including repairs."""
     assert state.project is not None
     # An interrupted Docker attempt may already own its directory.
     indices = [
@@ -208,35 +208,6 @@ async def _run_build_checks(
         if p.name.removeprefix("attempt-").isdigit()
     ]
     run_index = max([c.attempt for c in state.checks] + indices, default=-1) + 1
-    if state.checks and profile and profile.acceptance_filter_args:
-        previous = state.checks[-1]
-        scope = (
-            active_case_ids
-            if active_case_ids is not None
-            else {case.test_id for case in verification.cases}
-        )
-        failed_names = set(previous.failed_test_names)
-        failed_cases = {
-            case.test_id
-            for case in verification.cases
-            if case.test_id in scope and case.test_name in failed_names
-        }
-        if not previous.timed_out and failed_cases and failed_cases < scope:
-            report("checks", "Rechecking previously failed acceptance cases")
-            focused = await runner.check(
-                state.project,
-                verification,
-                workspace,
-                run_index,
-                case_ids=failed_cases,
-                capture_visuals=False,
-            )
-            save_snapshot(workspace / f"check-{run_index}.json", focused)
-            if not focused.passed:
-                state.checks.append(focused)
-                return
-            # Only the required regression may supply passing Build evidence.
-            run_index += 1
     report(
         "checks", "Running application and acceptance tests in an isolated container"
     )
@@ -445,6 +416,7 @@ async def _review_build_attempt(
             == result.project_sha256
             == files_hash(state.project.files)
             and r.assessment.verdict == "ready"
+            and r.assessment.outcome_checks
             and not any(f.severity in {"high", "medium"} for f in r.assessment.findings)
         ),
         None,
@@ -602,31 +574,33 @@ async def _draft_build(
         )
 
     report("readiness", "Assessing unresolved notes against the approved scope")
+    # Check hard blockers once before assessing notes. Task-owned notes are assessed
+    # only for this task's dependency chain by the readiness step.
+    plan, case_ids = source_contract(evidence, open_build_decisions(evidence))
     readiness = await assess_readiness(
         provider,
         request,
         evidence,
         settings.AIAE_BUILD_ROOT,
         task=task_scope.task if task_scope else None,
-    )
-    plan, case_ids = source_contract(
-        evidence, open_build_decisions(evidence) if readiness else set()
+        approved_plan=plan,
+        completed_task_ids=task_scope.completed_task_ids if task_scope else (),
     )
     if readiness:
-        accepted_answers = {
+        reviewed_choices = {
             decision.decision_id: decision.implementation_choice
             for decision in readiness.decisions
-            if decision.disposition == "stakeholder_answer"
+            if decision.disposition in {"stakeholder_answer", "engineering_choice"}
         }
-        if accepted_answers:
-            answers = json.dumps(accepted_answers, sort_keys=True)
+        if reviewed_choices:
+            answers = json.dumps(reviewed_choices, sort_keys=True)
             request = replace(
                 request,
                 sources=(
                     *request.sources,
                     AISource(
                         artifact_id=uuid5(NAMESPACE_URL, answers),
-                        display_name="reviewed-build-decision-answers.json",
+                        display_name="reviewed-build-decisions.json",
                         category="build_decision_answers",
                         media_type="application/json",
                         content=answers,
@@ -915,13 +889,23 @@ async def _draft_build(
             state.project, seeds, repository_files=baseline_project.files
         )
     if state.verification is not None:
+        reviewed_suite = verification
         if verification_job is not None:
-            await verification_job
+            reviewed_suite = await verification_job
             verification_job = None
         verification = state.verification
         verification_revisions = state.verification_revisions
         validate_suite(verification, case_ids, requirements, profile)
         validate_case_links(verification, request.sources)
+        policy = verification_policy(request, verification, profile)
+        if (
+            verification != reviewed_suite
+            and state.verification_policy_sha256 != policy
+        ):
+            await check_verification(
+                provider, request, verification, case_ids, requirements, profile
+            )
+        state.verification_policy_sha256 = policy
     workspace = settings.AIAE_BUILD_ROOT.resolve() / state.workspace_key
     workspace.mkdir(parents=True, exist_ok=True)
     runner = DockerBuildRunner(settings, image_id, profile, visual_review=True)
@@ -956,6 +940,13 @@ async def _draft_build(
     def save() -> None:
         """Retain source and outcomes before the next fallible external operation."""
         if verification_job is None:
+            if (
+                state.verification is not verification
+                or not state.verification_policy_sha256
+            ):
+                state.verification_policy_sha256 = verification_policy(
+                    request, verification, profile
+                )
             state.verification = verification
         state.verification_revisions = verification_revisions
         save_snapshot(workspace / "checkpoint.json", state)
@@ -1175,7 +1166,6 @@ async def _draft_build(
                     verification,
                     workspace,
                     active_case_ids,
-                    profile,
                     report,
                 )
                 state.phase = "assessment"

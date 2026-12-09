@@ -178,6 +178,56 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
                 TestPrerequisites(cases=self.cases[:1]), self.plan, self.text
             )
 
+    def test_only_explicitly_unmapped_cases_may_have_no_task_owners(self):
+        unmapped = self.cases[1].model_copy(
+            update={"status": "unmapped", "required_task_ids": []}
+        )
+        cases = [self.cases[0], unmapped]
+        validate_prerequisites(TestPrerequisites(cases=cases), self.plan, self.text)
+        repair_test_placement(self.plan, cases)
+        validate_test_placement(self.plan, cases, allow_unmapped=True)
+        with self.assertRaises(ProviderUnavailableError):
+            validate_test_placement(self.plan, cases)
+        with self.assertRaises(ProviderUnavailableError):
+            validate_prerequisites(
+                TestPrerequisites(
+                    cases=[cases[0], unmapped.model_copy(update={"status": "mapped"})]
+                ),
+                self.plan,
+                self.text,
+            )
+
+    async def test_one_task_planning_still_checks_for_unmapped_cases(self):
+        plan = self.plan.model_copy(update={"tasks": [self.plan.tasks[1]]})
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", self.text
+        )
+        request = AIRequest(
+            system_instruction="Plan",
+            messages=(),
+            sources=(source,),
+            response_schema=type(plan),
+            model="fixture",
+            prompt_version="fixture",
+            thinking_level="low",
+            max_output_tokens=None,
+        )
+        cases = [
+            self.cases[0].model_copy(
+                update={"status": "unmapped", "required_task_ids": []}
+            ),
+            self.cases[1],
+        ]
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            TestPrerequisites(cases=cases), "audit"
+        )
+        result = await audit_test_dependencies(
+            provider, request, plan, [], review_with_plan=True
+        )
+        provider.generate.assert_awaited_once()
+        self.assertEqual(result.cases, cases)
+
     async def test_audit_excludes_assignments_and_reuses_only_matching_outcomes(self):
         source = AISource(
             uuid4(), "cases.md", "test_case_baseline", "text/markdown", self.text

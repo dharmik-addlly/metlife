@@ -1,23 +1,186 @@
 """Keep delegated choices distinct from authority to bypass blocked tasks."""
 
 import hashlib
+import json
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 from core.v1.services.build.readiness import assess_readiness
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import ReadinessAssessment
-from core.v1.services.build.validation import source_contract
+from core.v1.services.build.validation import build_decision_id, source_contract
+from core.v1.services.lifecycle.evidence_service import PriorOwnerReply
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from utils.v1.errors import ConflictError
 
 
 class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_prior_reply_requires_exact_quote_and_direct_reply_wins(self):
+        evidence = build_evidence()
+        plan, _ = source_contract(evidence)
+        note = "Reviewer identity for audit entries remains open."
+        plan.plan.open_decisions = [note]
+        reply = PriorOwnerReply(
+            uuid4(), "How should reviewers sign in?", "Record the session user ID."
+        )
+        evidence = replace(
+            evidence,
+            prior_owner_replies=(reply,),
+            additional=tuple(
+                replace(row, source=replace(row.source, content=plan.model_dump_json()))
+                if row.source.category == "implementation_plan"
+                else row
+                for row in evidence.additional
+            ),
+        )
+        decision_id = build_decision_id(note)
+        real = ReadinessAssessment(
+            decisions=[
+                dict(
+                    decision_id=decision_id,
+                    disposition="stakeholder_answer",
+                    rationale=note,
+                    owner_reply_id=str(reply.id),
+                    implementation_choice=reply.answer,
+                    source_artifact_id=str(evidence.source.artifact_id),
+                    source_quote=evidence.source.content,
+                )
+            ]
+        )
+        invented = real.model_copy(deep=True)
+        invented.decisions[
+            0
+        ].implementation_choice = "Production single sign-on is approved."
+
+        async def generate(_provider, request, check, *, review):
+            catalog = json.loads(request.sources[-1].content)
+            self.assertEqual(
+                catalog["prior_owner_replies"][str(reply.id)]["answer"], reply.answer
+            )
+            value = real.model_copy(deep=True)
+            if not catalog["owner_answers"]:
+                with self.assertRaisesRegex(ValueError, "verbatim"):
+                    check(invented)
+            check(value)
+            return value
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.readiness.generate_checked",
+                side_effect=generate,
+            ),
+        ):
+            result = await assess_readiness(
+                None, initial_request(evidence), evidence, Path(tmp)
+            )
+            self.assertEqual(result.decisions[0].implementation_choice, reply.answer)
+            self.assertEqual(result.decisions[0].owner_reply_id, str(reply.id))
+            direct = replace(
+                evidence, build_decision_answers=((decision_id, "Use a test account."),)
+            )
+            result = await assess_readiness(
+                None, initial_request(direct), direct, Path(tmp)
+            )
+            self.assertEqual(
+                result.decisions[0].implementation_choice, "Use a test account."
+            )
+            self.assertIsNone(result.decisions[0].owner_reply_id)
+
+    async def test_shared_review_is_reused_and_later_task_blocker_stays_scoped(self):
+        evidence = build_evidence(
+            requirements={
+                "REQ-001": "Serve a working application.",
+                "REQ-002": "Support the approved reporting workflow.",
+                "REQ-003": "Show the approved report summary.",
+            }
+        )
+        plan, _ = source_contract(evidence)
+        shared, later = (
+            "Business UAT happens after testing.",
+            "Choose the report approval owner.",
+        )
+        plan.plan.open_decisions = [shared]
+        plan.plan.tasks[1].open_decisions = [later]
+        evidence = replace(
+            evidence,
+            additional=tuple(
+                replace(r, source=replace(r.source, content=plan.model_dump_json()))
+                if r.source.category == "implementation_plan"
+                else r
+                for r in evidence.additional
+            ),
+        )
+        seen = []
+
+        async def generate(request):
+            catalog = json.loads(request.sources[-1].content)
+            seen.append(catalog)
+            value = ReadinessAssessment(
+                decisions=[
+                    dict(
+                        decision_id=key,
+                        disposition=(
+                            "stakeholder_answer"
+                            if key in catalog["owner_answers"]
+                            else "blocking"
+                            if note == later
+                            else "deferred"
+                        ),
+                        rationale=note,
+                        source_artifact_id=str(evidence.source.artifact_id),
+                        source_quote="Serve a working application.",
+                    )
+                    for key, note in catalog["decisions"].items()
+                ]
+            )
+            return _agent_result(value, "scope")
+
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.readiness.review_artifact",
+                new_callable=AsyncMock,
+            ) as review,
+        ):
+            request = initial_request(evidence)
+            first = await assess_readiness(
+                provider, request, evidence, Path(tmp), task=plan.plan.tasks[0]
+            )
+            self.assertEqual(len(first.decisions), 1)
+            with self.assertRaisesRegex(ConflictError, "TASK-002.*approval owner"):
+                await assess_readiness(
+                    provider, request, evidence, Path(tmp), task=plan.plan.tasks[1]
+                )
+            answer = "The reporting manager owns approval."
+            answered = replace(
+                evidence, build_decision_answers=((build_decision_id(later), answer),)
+            )
+            await assess_readiness(
+                provider, request, answered, Path(tmp), task=plan.plan.tasks[1]
+            )
+            cumulative = await assess_readiness(
+                provider,
+                request,
+                answered,
+                Path(tmp),
+                task=plan.plan.tasks[2],
+                completed_task_ids=("TASK-001", "TASK-002"),
+            )
+            self.assertEqual(cumulative.decisions[-1].implementation_choice, answer)
+        self.assertEqual(
+            [list(c["decisions"].values()) for c in seen], [[shared], [later], [later]]
+        )
+        self.assertEqual(list(seen[1]["task_ids_by_decision"].values()), [["TASK-002"]])
+        self.assertEqual(review.await_count, 3)
+
     async def test_reviewed_scope_note_is_reused_but_blocked_tasks_still_stop(self):
         evidence = build_evidence()
         plan, _ = source_contract(evidence)

@@ -88,8 +88,9 @@ class TestPrerequisite(PlanModel):
 
     test_id: str = Field(pattern=r"^TC-[0-9]{3,}$")
     test_quote: str = Field(min_length=1)
-    required_task_ids: list[str] = Field(min_length=1)
+    required_task_ids: list[str]
     reason: str = Field(min_length=1)
+    status: Literal["mapped", "unmapped"] = "mapped"
 
 
 class TestPrerequisites(PlanModel):

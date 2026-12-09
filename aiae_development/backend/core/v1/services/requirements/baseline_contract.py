@@ -1,0 +1,167 @@
+"""Enforce invariants on newly generated baselines without migrating saved artifacts."""
+
+import re
+from collections.abc import Iterable
+
+from core.v1.services.agents.runtime.schemas import TestCaseBaselineOutput
+from core.v1.services.requirements.case_baseline import case_sections
+from utils.v1.errors import ProviderUnavailableError
+
+_HEADING = re.compile(
+    r"(?m)^(?:#{2,3}[ \t]+)?((?:TC|REQ)-\d{3,}(?:-SC-\d{2,})?)"
+    r"(?:[ \t]+·[ \t]+|:[ \t]*)([^\n]+)$"
+)
+_UAT_LINE = re.compile(r"(?m)^- \*\*Business UAT:\*\* [^\n]*\n?")
+
+
+def _invalid(detail: str) -> None:
+    error = ProviderUnavailableError("provider_invalid_response")
+    error.detail = detail
+    raise error
+
+
+def require_business_views(output: TestCaseBaselineOutput) -> None:
+    """Reject new AI-authored business cases without executable UAT instructions."""
+    missing = [
+        case.case_id
+        for case in output.cases
+        if case.audience == "business" and not case.business_uat
+    ]
+    if missing:
+        _invalid(
+            "Supply a business_uat projection for every business case: "
+            + ", ".join(missing)
+            + "."
+        )
+
+
+def historical_ids(rows: list[tuple[str, str | None]]) -> set[str]:
+    """Retain the identities present in stored work-item revisions."""
+    return {key for key, _ in rows} | {
+        match[1]
+        for key, criteria in rows
+        if key.startswith("REQ-")
+        for match in _HEADING.finditer(criteria or "")
+        if "-SC-" in match[1]
+    }
+
+
+def _sections(markdown: str) -> dict[str, tuple[str, str]]:
+    matches = list(_HEADING.finditer(markdown))
+    return {
+        match[1]: (
+            match[2],
+            markdown[
+                match.end() : matches[i + 1].start() if i + 1 < len(matches) else None
+            ],
+        )
+        for i, match in enumerate(matches)
+    }
+
+
+def _identity(key: str, section: tuple[str, str]) -> tuple[str, ...]:
+    title, text = section
+    if not key.startswith("TC-"):
+        # Titles can stay the same during refinements and identify an unchanged
+        # proof even when an optional field or the order of sections changes.
+        owner = key.partition("-SC-")[0] if "-SC-" in key else "REQ"
+        return owner, " ".join(title.casefold().split())
+    facts = re.split(
+        r"(?m)^- \*\*(?:Preconditions|Steps|Expected result):\*\*",
+        _UAT_LINE.sub("", text),
+    )
+    if len(facts) == 1:
+        return "legacy TC", " ".join(title.casefold().split()), " ".join(text.split())
+    links = _links(text)
+    return (
+        key[:2],
+        *links,
+        *(" ".join(part.split()) for part in facts[1:]),
+    )
+
+
+def _links(text: str) -> tuple[str, ...]:
+    lines = re.findall(r"(?m)^- \*\*(?:Requirements|Scenarios):\*\* ([^\n]+)", text)
+    return tuple(
+        sorted(
+            {
+                key
+                for line in lines
+                for key in re.findall(r"\bREQ-\d{3,}(?:-SC-\d{2,})?\b", line)
+            }
+        )
+    )
+
+
+def require_revision_identity(previous: str, current: str, retired: set[str]) -> None:
+    """Protect carried-forward identities and disallow reassigning old case links."""
+    prior, draft = _sections(previous), _sections(current)
+    old_by_identity: dict[tuple[str, ...], list[str]] = {}
+    for key, section in prior.items():
+        old_by_identity.setdefault(_identity(key, section), []).append(key)
+    problems = []
+    for key, section in draft.items():
+        prior_keys = old_by_identity.get(_identity(key, section), [])
+        if len(prior_keys) == 1 and key not in prior_keys:
+            problems.append(
+                f"Keep {prior_keys[0]} for its unchanged proof or story, not {key}."
+            )
+        if key in retired and key not in prior:
+            problems.append(
+                f"{key} was retired. Assign a new ID above the historical IDs."
+            )
+        if key.startswith("TC-") and key in prior:
+            old_links, new_links = _links(prior[key][1]), _links(section[1])
+            if old_links and old_links != new_links:
+                problems.append(
+                    f"{key} belongs to {', '.join(old_links)}. "
+                    "A case with different coverage needs a new ID."
+                )
+    if problems:
+        _invalid(" ".join(problems))
+
+
+def highest_case_number(keys: Iterable[str]) -> int:
+    """Return the allocation floor for the supplied acceptance inventory."""
+    return max((int(key[3:]) for key in keys if key.startswith("TC-")), default=0)
+
+
+def require_case_revision(
+    previous: str, current: str, history: set[str], output: TestCaseBaselineOutput
+) -> None:
+    """Account for every old ID and reserve retained IDs for the same outcome."""
+    before, after = case_sections(previous), case_sections(current)
+    removed = before.keys() - after.keys()
+    additions = after.keys() - before.keys()
+    retired_ids = [entry.prior_case_id for entry in output.retirements]
+    if len(retired_ids) != len(set(retired_ids)) or set(retired_ids) != removed:
+        _invalid(
+            "Account for exactly these removed case IDs in retirements: "
+            + (", ".join(sorted(removed)) or "none")
+            + "."
+        )
+    high_water = highest_case_number(set(before) | history)
+    if any(int(key[3:]) <= high_water for key in additions):
+        _invalid(f"New case IDs must be above TC-{high_water:03d}.")
+    for entry in output.retirements:
+        if not entry.reason.strip():
+            _invalid(f"Explain the change to {entry.prior_case_id}.")
+        if entry.replacement_case_id:
+            if entry.replacement_case_id not in additions:
+                _invalid(f"{entry.prior_case_id} must point to a new replacement ID.")
+        elif any(
+            _links(before[entry.prior_case_id]) == _links(after[key])
+            for key in additions
+        ):
+            _invalid(f"Link the replacement for {entry.prior_case_id} explicitly.")
+    for key in before.keys() & after.keys():
+        original = re.split(r"(?m)^- \*\*Expected result:\*\*", before[key], maxsplit=1)
+        revised = re.split(r"(?m)^- \*\*Expected result:\*\*", after[key], maxsplit=1)
+        if (
+            len(original) == len(revised) == 2
+            and original[1].split() != revised[1].split()
+        ):
+            _invalid(
+                f"Keep the approved expected result for {key} "
+                "or replace it with a new ID."
+            )

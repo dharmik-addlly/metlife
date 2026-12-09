@@ -15,6 +15,7 @@ from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.agents.workflow import AgentWorkflowService
+from core.v1.services.lifecycle import load_lifecycle_summary
 from model.api.v1.context import ChatAction, StartContextAction
 from model.database.v1 import AgentRun, AgentRunEvent
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
@@ -112,6 +113,14 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertEqual(run.current_step, "checking")
         self.assertEqual(run.current_message, "Checking inputs")
         self.assertEqual(observation.sequence, run.event_sequence)
+        await self.session.flush()
+        summary = await load_lifecycle_summary(
+            self.session,
+            run.system_id,
+            run.system_version_id,
+            self.system.current_stage,
+        )
+        self.assertEqual(summary["runs"][0]["current_stage"], "clarification")
 
     async def test_existing_conversation_keeps_source_preparation_session_clean(
         self,

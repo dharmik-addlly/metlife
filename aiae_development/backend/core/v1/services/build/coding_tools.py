@@ -60,6 +60,23 @@ def source_inventory(project: BuildProject | None) -> list[dict]:
     )
 
 
+def check_changed_python(
+    candidate: BuildProject, previous: BuildProject | None = None
+) -> None:
+    """Reject invalid Python edits without executing source or starting a runner."""
+    originals = {file.path: file.content for file in previous.files} if previous else {}
+    errors = []
+    for file in candidate.files:
+        if not file.path.endswith(".py") or originals.get(file.path) == file.content:
+            continue
+        try:
+            compile(file.content, file.path, "exec", dont_inherit=True)
+        except SyntaxError as error:
+            errors.append(f"{file.path}:{error.lineno or 1}: {error.msg}")
+    if errors:
+        raise ValueError("Source not saved. Fix Python syntax:\n" + "\n".join(errors))
+
+
 def read_source(project: BuildProject, request: SourceRead) -> dict:
     """Return numbered, bounded lines and explicit truncation information."""
     file = next((f for f in project.files if f.path == request.path), None)

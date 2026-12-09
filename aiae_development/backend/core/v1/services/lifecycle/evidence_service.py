@@ -33,6 +33,15 @@ from utils.v1.errors import AuthorizationError, ConflictError
 
 
 @dataclass(frozen=True, slots=True)
+class PriorOwnerReply:
+    """Keep the original review context and text separate from an approved decision."""
+
+    id: UUID
+    context: str
+    answer: str
+
+
+@dataclass(frozen=True, slots=True)
 class ApprovedEvidence:
     """Define the data and behavior for approved evidence."""
 
@@ -47,6 +56,7 @@ class ApprovedEvidence:
     prior: PriorEvidence | None
     additional: tuple[PriorEvidence, ...] = ()
     build_decision_answers: tuple[tuple[str, str], ...] = ()
+    prior_owner_replies: tuple[PriorOwnerReply, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,6 +5,7 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 from pydantic import ValidationError
 
@@ -12,6 +13,7 @@ from config.v1.build_config import BuildConfig
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.build.model_generation import visual_review_sources
 from core.v1.services.build.native_contract import native_evidence
+from core.v1.services.build.profile_harness import capture_review_image
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.runtime_selection import (
     initial_request,
@@ -38,6 +40,28 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_visual_capture_retries_only_until_image_fits(self):
+        page = Mock()
+        fits = b"x" * 65_000
+        page.screenshot.side_effect = [b"x" * 65_001, fits, b"unexpected"]
+        self.assertEqual(capture_review_image(page, "prototype at 1200×800"), fits)
+        self.assertEqual(
+            [call.kwargs["quality"] for call in page.screenshot.call_args_list],
+            [48, 36],
+        )
+        page.reset_mock(side_effect=True)
+        page.screenshot.return_value = fits
+        self.assertEqual(capture_review_image(page, "application at 390×844"), fits)
+        page.screenshot.assert_called_once()
+        self.assertEqual(page.screenshot.call_args.kwargs["quality"], 48)
+
+    def test_visual_capture_reports_which_image_stayed_oversized(self):
+        page = Mock()
+        page.screenshot.return_value = b"x" * 65_001
+        with self.assertRaisesRegex(RuntimeError, "application at 390×844.*65,000"):
+            capture_review_image(page, "application at 390×844")
+        self.assertEqual(page.screenshot.call_count, 5)
+
     def test_visual_sources_require_both_pairs_and_exact_candidate(self):
         image = base64.b64encode(b"\xff\xd8\xfffixture").decode()
         pairs = [
@@ -266,7 +290,7 @@ class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ConflictError, "JDK"):
             await select_runtime(
                 provider,
-                initial_request(evidence),
+                initial_request(build_evidence(requirements={"REQ-001": "Use Java."})),
                 BuildConfig(
                     _env_file=None, AIAE_BUILD_PROFILES=[native_profile("node")]
                 ),

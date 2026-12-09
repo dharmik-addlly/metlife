@@ -25,6 +25,7 @@ from utils.v1.errors import BadRequestError, ConflictError, NotFoundError
 
 _SECTION = re.compile(r"^## (TC-\d+) · .+\n[\s\S]*?(?=^## |\Z)", re.M)
 _CASE_DETAILS = re.compile(r"^- \*\*Preconditions:\*\*\n[\s\S]*?(?=^## |\Z)", re.M)
+_BUSINESS_UAT = re.compile(r"^- \*\*Business UAT:\*\* [^\n]+\n?", re.M)
 CaseLine = Annotated[str, Field(min_length=1, max_length=4000, pattern=r"^[^\r\n]+$")]
 
 
@@ -104,7 +105,8 @@ def _render_change(
         markdown = remaining
         summary = f"Deleted {case_id} from the new review version."
     else:
-        original = case.group()
+        # A changed test case needs a refreshed business projection, not stale steps.
+        original = _BUSINESS_UAT.sub("", case.group())
         details = _CASE_DETAILS.search(original)
         if details is None:
             raise ConflictError("This test case uses an unsupported format.")
