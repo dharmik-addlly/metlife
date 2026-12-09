@@ -171,7 +171,6 @@ function SignIn() {
             <summary>Need help signing in?</summary>
             <p>If you need access or have forgotten your password, contact your workspace administrator.</p>
           </details>
-          <footer>Demo environment · Use sample data only</footer>
         </div>
       </div>
     </section>

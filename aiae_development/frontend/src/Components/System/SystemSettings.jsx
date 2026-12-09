@@ -89,7 +89,7 @@ export default function SystemSettings({ system }) {
       await repositoryQuery.refetch();
       return true;
     } catch (error) {
-      setRepositoryError(getErrorMessage(error, "Could not connect the repository."));
+      setRepositoryError(error);
       return false;
     } finally {
       setConnecting(false);
@@ -280,8 +280,8 @@ export default function SystemSettings({ system }) {
               {repositoryQuery.isError && (
                 <button className="btn btn--secondary" onClick={repositoryQuery.refetch}>Retry loading repository</button>
               )}
-              {repositoryError && <p role="alert" className="mb-3 text-danger-700">{repositoryError}</p>}
               {connection && <Repository
+                error={repositoryError}
                 connection={connection}
                 disabled={!connection.pat_enabled}
                 authorizing={connecting}

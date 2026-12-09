@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowRightIcon, CodeBracketIcon } from "@heroicons/react/24/outline";
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import useRunProgress from "../../../features/context/useRunProgress";
@@ -542,12 +543,26 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       </p>}
 
       {repositoryNeeded && (
-        <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <div>
-            <h3 className="text-sm font-semibold">Development repository</h3>
-            <p className="hint mt-1">Build starts automatically once the project’s GitHub repository is connected.</p>
+        <section className="card p-5" aria-labelledby="build-repository-heading">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-ctl bg-blue-25 text-primary-ink">
+                <CodeBracketIcon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-primary-ink">Setup required</p>
+                <h3 id="build-repository-heading" className="mt-1 text-base font-semibold">Connect a repository to start building</h3>
+                <p className="hint mt-1">Choose the GitHub repository where AIAE will implement your approved tasks.</p>
+              </div>
+            </div>
+            <Link className="btn btn--primary shrink-0" to={`${base}/settings#system-settings-repository`}>
+              Connect repository <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+            </Link>
           </div>
-          <Link className="btn btn--secondary" to={`${base}/settings#system-settings-repository`}>Repository settings</Link>
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3">
+            {isApproved(state.artifacts.implementation_plan) && <StatusIndicator status="approved" label="Implementation plan approved" />}
+            <p className="hint">Build starts automatically after connection.</p>
+          </div>
         </section>
       )}
       {isDataSources && <SourceSelection files={sourceFiles}

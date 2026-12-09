@@ -147,6 +147,7 @@ export default function NewSystem() {
   const [approvalMode, setApprovalMode] = useState("roles");
   const [singleApprover, setSingleApprover] = useState("");
   const [createdProject, setCreatedProject] = useState(null);
+  const [repositoryError, setRepositoryError] = useState(null);
 
   const last = step === steps.length - 1;
 
@@ -154,6 +155,7 @@ export default function NewSystem() {
   const finish = async (repository, token) => {
     if (creating) return false;
     setError("");
+    setRepositoryError(null);
     if (!createdProject && approvalMode === "single" && !people.some((person) => person.id === singleApprover)) {
       setError("Choose an active workspace member as the approver for all four roles.");
       setStep(1);
@@ -233,7 +235,14 @@ export default function NewSystem() {
         setCreatedProject(project);
       }
 
-      if (repository) await connectProjectRepository(project.systemId, repository, token);
+      if (repository) {
+        try {
+          await connectProjectRepository(project.systemId, repository, token);
+        } catch (connectionError) {
+          setRepositoryError(connectionError);
+          return false;
+        }
+      }
       navigate(`/systems/${project.systemId}/context/clarification${project.startContext ? "?creating=1" : ""}`);
       return true;
     } catch (requestError) {
@@ -384,6 +393,7 @@ export default function NewSystem() {
       {step === 2 && (
         <div className="flex-1 px-5 py-5 sm:px-6"><div className="mx-auto w-full max-w-[1072px]">
         <Repository
+          error={repositoryError}
           authorizing={creating}
           onConnect={finish}
           footer={
