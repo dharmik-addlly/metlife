@@ -3,13 +3,14 @@
 import hashlib
 import json
 from datetime import UTC, datetime
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
 from config.v1.metiq_config import gemini_config
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
+from core.v1.services.agents.jobs import AgentRunWorker
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -64,6 +65,7 @@ from tests.agent_stream_results import (
 )
 from tests.delivery_stage_results import architecture
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
+from utils.v1.connections import database
 from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import (
     ArtifactClassification,
@@ -885,18 +887,29 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             }
         )
         self.provider = LifecycleProvider([_agent_result(new_story, "n")])
-        added = await self.client.post(stream, json=run.request_payload)
-        self.assertEqual(
-            parse_sse(added.text)[-1][0],
-            "waiting_for_requirements_approval",
-            added.text,
+        self.assertEqual(run.status, "queued")
+        worker = AgentRunWorker(
+            database,
+            self.graph,
+            lambda: None,
+            self.storage,
+            worker_id="test-add-requirement",
+            lease_seconds=120,
+            poll_seconds=1,
         )
+        with (
+            patch.object(worker, "_record_event", new_callable=AsyncMock) as emit,
+            patch.object(worker, "_complete", new_callable=AsyncMock) as complete,
+        ):
+            await worker.execute_claimed(self.session, run, admin, self.provider)
+        events = {call.args[1]: call.args[2] for call in emit.await_args_list}
+        self.assertNotIn("workflow_failed", events, events)
+        self.assertIn("waiting_for_requirements_approval", events)
+        complete.assert_awaited_once_with(run.id, waiting=True)
         self.assertEqual(len(self.provider.requests), 1)
         self.assertIn("REQ-002", self.provider.requests[0].messages[-1].text)
         revised = UUID(
-            self._event_data(added, "requirements_completed")[
-                "requirement_baseline_artifact_id"
-            ]
+            events["requirements_completed"]["requirement_baseline_artifact_id"]
         )
 
         async def saved_text(artifact_id):
