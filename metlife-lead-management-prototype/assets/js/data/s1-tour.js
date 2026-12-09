@@ -197,10 +197,10 @@
     'email2-sent':['Release permitted contact','A6 delivery → A8 uses supplied score',run('send',thirdDay+'T08:10:00+09:00')],
     below:['Supply score 0.79','Upstream feed → A8 threshold check',score(.79,'S1-SCORE-v2',thirdDay+'T08:12:00+09:00')],
     cap:['Test contact cap in alternate case','A11 → G1 review → A6 → A10 dormancy',function (lead,workspace,simulate) {
-      run('cadence','2026-12-04T08:05:00+09:00')(lead,workspace,simulate);
-      submit('review','2026-12-04T08:08:00+09:00',reviewEmail,reviewer)(lead,workspace,simulate);
-      run('send','2026-12-04T08:10:00+09:00')(lead,workspace,simulate);
-      record(workspace,'A10','Contact cap reached. A fourth email is blocked.','2026-12-04T08:10:00+09:00');
+      run('cadence','2026-12-04T08:10:00+09:00')(lead,workspace,simulate);
+      submit('review','2026-12-04T08:12:00+09:00',reviewEmail,reviewer)(lead,workspace,simulate);
+      run('send','2026-12-04T08:15:00+09:00')(lead,workspace,simulate);
+      record(workspace,'A10','Contact cap reached. A fourth email is blocked.','2026-12-04T08:15:00+09:00');
     }],
     threshold:['Supply score 0.80','Upstream feed → A8 → A9 advisor brief → G4',
       score(.80,'S1-SCORE-v3',thirdDay+'T08:20:00+09:00','Brief ready. Waiting for G4 advisor acceptance.')],
@@ -214,12 +214,12 @@
       {decision:'accept',advisor:'advisor-tokyo',note:'Tokyo · English · Life match confirmed.'},reviewer)],
     accepted:['Record first contact','Aiko Tanaka → Advisor workspace',run('first-contact',thirdDay+'T09:00:00+09:00',{actor:reviewer})]
   };
-  var checkpoints = [];
+  var checkpoints = [], stakeholderCheckpoints = [];
 
-  function workspaceAt(index, simulate) {
-    if (checkpoints[index]) return checkpoints[index];
+  function workspaceAt(index, simulate, snapshots, practiceEntries) {
+    if (snapshots[index]) return snapshots[index];
     var sample = window.AIAE_JAPAN_DATASET;
-    var base = index ? workspaceAt(index-1,simulate).main : {
+    var base = index ? workspaceAt(index-1,simulate,snapshots,practiceEntries).main : {
       signedIn:false, account:null, leads:[], campaigns:[], applications:[], journeys:[], events:[],
       rules:Object.assign({},sample.rules,{now:'09:00',threshold:.8,limit:3,sla:24}),
       ui:{q:'',filter:'All',lead:leadId,theme:'light',pages:{}}, metadata:sample.metadata, visited:[]
@@ -231,7 +231,7 @@
     var effect = motion[example.id]?.[2] || example.apply;
     if (effect) effect(workspace.leads[0],workspace,function(target,payload){
       // Alternate outcomes keep their own decisions; edits belong to the main action.
-      if(payload.form && !example.branch) payload.values=Object.assign({},payload.values,entries[base.s1Replay?.id]);
+      if(payload.form && !example.branch) payload.values=Object.assign({},payload.values,practiceEntries[base.s1Replay?.id]);
       simulate(target,payload);
     });
     workspace.s1Replay = {
@@ -241,7 +241,7 @@
       alternateLabel:alternate && motion[alternate.id][0], nextAction:next && motion[next.id]?.[0],
       nextAgent:next && motion[next.id]?.[1], activity:workspace.events.slice(0,workspace.events.length-start)
     };
-    return checkpoints[index] = {view:workspace,main:example.branch?base:workspace};
+    return snapshots[index] = {view:workspace,main:example.branch?base:workspace};
   }
   // Spotlight the workspace evidence produced by the action that just ran.
   var screenTarget = {
@@ -288,8 +288,8 @@
   function stages(example) {
     var p = practice[example.id], stages = [];
     if (p?.route) {
-      stages.push({kind:'navigate',screen:p.screen||'lead',selector:'.jp-sidebar [data-screen="'+p.route+'"]',
-        title:'Select '+p.label+' in the sidebar',text:'Use '+p.label+' in the application navigation. On a narrow screen, open More if the section is hidden.',targetScreen:p.route});
+      stages.push({kind:'navigate',screen:p.screen||'lead',selector:p.route==='handoff'?'main [data-screen="handoff"]':'.jp-sidebar [data-screen="'+p.route+'"]',
+        title:'Open '+p.label,text:'Select '+p.label+' to continue the journey.',targetScreen:p.route});
       if (example.id==='origin') stages.push({kind:'navigate',screen:'leads',selector:'.jp-page-head [data-screen=capture]',
         title:'Start a new enquiry',text:'Select New enquiry above the lead register to open the capture form.',targetScreen:'capture'});
       if (example.id==='consent-hold') {
@@ -322,9 +322,9 @@
         practice:stage, branch:!!example.branch,title:stage.title,narration:stage.text,highlight:'s1-'+example.id+'-'+index, selector:stage.selector
       };});
     }),
-    workspace:function (id, simulate) {
+    workspace:function (id, simulate, stakeholder) {
       var index = cases.findIndex(function (example) { return example.id===id; });
-      return index===-1?null:workspaceAt(index,simulate).view;
+      return index===-1?null:workspaceAt(index,simulate,stakeholder?stakeholderCheckpoints:checkpoints,stakeholder?{}:entries).view;
     }
   };
 })();

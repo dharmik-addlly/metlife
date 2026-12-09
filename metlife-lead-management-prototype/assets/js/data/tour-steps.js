@@ -570,7 +570,7 @@
     },
     "highlight": "customer-picker",
     "title": "Choose an existing customer",
-    "narration": "Open Customer journeys and choose a customer. This example follows Haruka Ito after a policy sale.",
+    "narration": "Open Haruka Ito’s lead and choose Customer needs & advisor brief to review her needs after a policy sale.",
     "track": [
       "full"
     ],
@@ -618,7 +618,7 @@
     },
     "highlight": "customer-intent",
     "title": "Identify the opportunity",
-    "narration": "Choose Onboarding for Haruka. In the discussion field, enter “Confirm policy details and agree the next service contact.” Choose Prepare advisor brief.",
+    "narration": "Haruka reported a premium affordability concern. Review the servicing note and permission, confirm Retention or choose another need, then prepare the advisor brief.",
     "track": [
       "full"
     ],
@@ -642,7 +642,7 @@
     },
     "highlight": "customer-brief",
     "title": "Read the advisor brief",
-    "narration": "Check that the brief explains what Haruka asked for, what to discuss, and which contact is permitted. The advisor receives these details.",
+    "narration": "Check the recorded enquiry, the opportunity you selected, the talking point and the permission evidence. The advisor receives these details.",
     "track": [
       "full"
     ],
@@ -666,7 +666,7 @@
     },
     "highlight": "customer-handoff",
     "title": "Hand off the customer",
-    "narration": "Choose an available advisor and select Hand off to advisor. The servicing owner stays on the record.",
+    "narration": "At G4, check the advisor match and servicing permission. Accept the handoff or record what needs clarification. The servicing owner stays on the record.",
     "track": [
       "full"
     ],
@@ -796,10 +796,65 @@
     "feedback": []
   }
 ];
+  steps.filter(function(step){return step.chapter==='Existing customers';}).forEach(function(step){step.track.push('stakeholder');});
   steps = steps.concat(A.japanS1Tour.steps);
+  A.blueprintReferralTour=[
+    ['capture','lead','Receive an advisor referral','Yuna’s quote retains her introducing agent and marketing permission. The missing source score pauses qualification.','.jp-journey-checkpoint'],
+    ['verify','review-detail','Verify the missing score against the extract','The test extract supplies 0.82. Aiko checks the source and row before accepting the result.','[data-score-evidence]'],
+    ['persona','review-detail','Confirm the proposed persona','The reviewer accepted the supplied score unchanged. The persona still needs confirmation before handoff.','.jp-card'],
+    ['return','handoff','Return the lead to its introducing agent','The 0.82 result meets the 0.80 threshold. G4 checks that the Tokyo sharing agent is eligible and has capacity.','.jp-dl'],
+    ['assigned','handoff','Inspect the accepted handoff','The sharing advisor accepts responsibility, records first contact and opens the application. Underwriting is pending.','.jp-two'],
+    ['delayed','applications','Identify the stalled application','Three days later, underwriting is still pending. The two-day demo threshold makes a follow-up due.','[data-application-followup]'],
+    ['task','applications','Assign the next action','The application records the advisor, due date and request for the outstanding underwriting requirement.','[data-application-followup]'],
+    ['complete','applications','Record the follow-up result','The advisor records which document is needed. The follow-up is complete and the application remains pending.','[data-application-followup]']
+  ];
+  A.blueprintReferralTour.forEach(function(row){
+    steps.push({id:'JP-BRD-'+row[0],chapter:'Agent referral · Yuna',page:'prototype',track:['stakeholder'],
+      params:{sys:'jp-newsletter',view:'app',at:'design.done',experience:'japan',jpScreen:row[1],id:'DEMO-REF-001',v:'2'},
+      title:row[2],narration:row[3],selector:row[4],highlight:'brd-ref-'+row[0]});
+  });
+  A.japanYoungTour=[
+    ['origin','capture','Start with Maya’s quote','Maya is 28 and wants affordable life cover after starting her first full-time job. Her survey records that she is exploring options.','.jp-intake-sheet'],
+    ['capture','lead','Inspect the incoming enquiry','The lead carries the quote source, introducing agent and customer need. Email contact is held until the operator records permission.','.jp-journey-checkpoint'],
+    ['persona','lead','Inspect the persona decision','Maya has supplied both her age and survey answer. A2 assigns S1 at 92% confidence and starts at 0.40. With permission recorded, the writer prepares the first email for G1.','.jp-journey-checkpoint'],
+    ['draft','review-detail','Inspect the first email','After classification, the writer selects a matching template. Check the recipient, source copy and proposed wording at G1.','.jp-draft-subject'],
+    ['changes','review-detail','Request a clearer invitation','Aiko returns the wording with feedback. The first email stays in review.','.jp-review-note'],
+    ['approval','lead','Approve the revised first email','The reviewed copy enters the outbox. Release checks permission, the contact limit and Japan quiet hours.','.jp-communication'],
+    ['send','lead','Deliver email one','The successful simulated send adds 0.05 to the 0.40 persona baseline. The three-day follow-up interval starts now.','.jp-journey-checkpoint'],
+    ['click','lead','Record product interest','Maya clicks the product link. A8 adds 0.20 to reach 0.65. Her next email is still due three days after the first delivery.','.jp-journey-checkpoint'],
+    ['cadence-due','review-detail','Review email two','Three days have elapsed. The follow-up has its own subject, copy and G1 decision.','.jp-draft-subject'],
+    ['email2-approved','lead','Check the second approval','Aiko approves the follow-up. The first delivery and its engagement remain visible on the same lead.','.jp-communication'],
+    ['email2-sent','lead','See the borderline score','The second delivery adds 0.05. At 0.70, Maya enters the G5 band below the S1 handoff threshold of 0.80.','.jp-journey-checkpoint'],
+    ['edge','review-detail','Decide whether an advisor should follow up','G5 shows the score, threshold and latest signal. The reviewer can promote this lead or continue nurturing.','.jp-card'],
+    ['threshold','handoff','Review the advisor brief','Aiko promotes Maya at 0.70. G4 now checks the need, contact permission, location, language, product and advisor capacity.','.jp-dl'],
+    ['assigned','handoff','Confirm ownership and response time','Aiko accepts the handoff. The advisor workspace records the owner and deadline for first contact.','.jp-two']
+  ];
+  A.japanYoungTour.forEach(function(row){
+    steps.push({id:'JP-WALK-S1-'+row[0],chapter:'Young professional · Maya',page:'prototype',track:['stakeholder'],
+      params:{sys:'jp-newsletter',view:'app',at:'design.done',experience:'japan',jpScreen:row[1],id:'DEMO-S1-001',v:'2'},
+      title:row[2],narration:row[3],selector:row[4],highlight:'exec-s1-'+row[0]});
+  });
+  A.japanRevivalTour=[
+    ['intake','revival','Check Keiko’s eligibility for revival','Keiko asked to revisit affordability. Inspect the quote intake fallback, the sample inactivity cutoff, the supplied P2 segment and current email permission. A segment alone cannot establish a website visit.','.jp-revival-facts'],
+    ['request','review-detail','Decide whether contact may restart','G3 reviews the dormant cohort and restart conditions. The reviewer can approve, return or hold this request. Keiko has received zero revival emails.','.jp-revival-facts'],
+    ['content','review-detail','Review the product illustration invitation','G3 has approved the P2 revival. G1 now checks the individual draft, product facts, invitation and disclosure before release.','.jp-draft-subject'],
+    ['scheduled','lead','Inspect the approved message','Aiko has approved the copy. The outbox holds one scheduled email. Delivery rechecks permission, quiet hours and the contact limit.','.jp-communication'],
+    ['sent','lead','Check the result of simulated delivery','One reviewed email has been delivered in the demo. The send raises the imported 0.41 score to 0.46, below the S4 threshold of 0.75. Keiko remains eligible for follow-up within the contact limit.','.jp-communication'],
+    ['booking','handoff','Review the consultation request','Keiko now requests a consultation. G4 sees the booking, the updated 1.01 score and the advisor match before deciding who takes responsibility.','.jp-dl'],
+    ['assigned','handoff','Confirm the advisor receipt','Aiko accepts the handoff. The workspace records the sharing owner, assignment and first-contact deadline. The application outcome remains open.','.jp-two'],
+    ['contact','handoff','Record first contact','The advisor records first contact. An application can now be opened, and any eventual policy outcome is tracked separately.','[data-screen=applications][data-id]'],
+    ['application','applications','Open the application','The consultation has led to an application. Identity checks and underwriting have their own statuses. The advisor records a separate outcome reference.','.jp-card'],
+    ['outcome','applications','Record Keiko’s decision','Keiko wants more time to review affordability. The advisor records Not ready, the reason and the outcome reference. Her original source stays on the application, and the demo records zero policy sales.','.jp-dl']
+  ];
+  A.japanRevivalTour.forEach(function(row){
+    steps.push({id:'JP-S4-'+row[0],chapter:'Dormant revival · Keiko',page:'prototype',track:['stakeholder'],
+      params:{sys:'jp-newsletter',view:'app',at:'design.done',experience:'japan',jpScreen:row[1],id:'JP-1004',v:'2'},
+      title:row[2],narration:row[3],selector:row[4],highlight:'exec-s4-'+row[0]});
+  });
   A.tourTracks = [
+    {key:'stakeholder',label:'Stakeholder walkthrough',description:'Review an existing customer and an agent referral, then compare the Japan young-professional and revival journeys.'},
     {key:'full', label:'Demo Tour', description:'Follow a new enquiry and an existing customer through to their outcomes.'},
-    {key:'s1', label:'Lead Journey', description:'Submit a quote and move one sample lead through agent checks, reviews, email nurturing and advisor handoff.'}
+    {key:'s1', label:'Lead Journey', description:'Practise the supplied-score integration. Submit a quote and move one sample lead through agent checks, reviews, email nurturing and advisor handoff.'}
   ];
   A.tourStepsFor = function (track) {
     return steps.filter(function (step) { return step.track.includes(track || 'full'); });

@@ -112,6 +112,7 @@ test('Workspace sign-in and assigned reviewer permissions protect decisions', ()
     signup.elements.name.value = 'Demo signup';
     signup.elements.email.value = 'advisor@example.test';
     signup.elements.password.value = 'Demo123!';
+    signup.elements.confirmPassword.value = 'Demo123!';
     signup.elements.terms.checked = true;
     signup.requestSubmit();await AIAE.productLoading.idle();
     results.assignedAccountProtected = !s.signedIn && !!signup.querySelector('.jp-form-error').textContent;
@@ -370,4 +371,119 @@ test('Existing customer tour carries a practice brief through handoff and outcom
   const [report]=run(['--port','9722','--wait','950','--eval',expression,
     'index.html?tourId=JP-CUSTOMER-INTENT&jpScreen=customers&demo=1']);
   assert.deepEqual(report.eval,{brief:true,received:true,completed:true,isolated:true});
+});
+
+for (const width of [1440,390]) {
+  test(`Stakeholder walkthrough preserves evidence through all four cases (${width}px)`, () => {
+    const expression = `(() => {
+      const A=AIAE, c=A.ctx(), workspace=A.japanPrototype.state(c), l=workspace.leads[0];
+      const ordinary=A.japanPrototype.state(Object.assign({},c,{params:{}}));
+      return {stage:l?.stage,score:l?.score,sent:l?.sent,advisor:l?.advisor,
+        source:l?.source,approval:l?.revivalApproved,segment:l?.revivalSegment,
+        gates:l?.history.filter(e=>/^G[1-4]/.test(e.agent)).map(e=>[e.agent,e.actor?.name]),
+        outcome:workspace.applications.at(-1)?.outcome,
+        untouched:ordinary.leads.find(row=>row.id==='JP-1004').stage==='Dormant'};
+    })()`;
+    const reports=run(['--port',width===1440?'9821':'9822','--width',String(width),
+      '--wait','950','--walk-tour','--eval',expression,
+      'index.html?walkthrough=stakeholder&tourId=JP-CUSTOMERS&jpScreen=customers&demo=1']);
+    assert.equal(reports.length,38);
+    assert.ok(reports.every(r=>r.ok && r.walk.scopedSpotlight && r.eval.untouched));
+    const at=Object.fromEntries(reports.map(r=>[r.walk.id,r.eval]));
+    assert.equal(at['JP-BRD-return'].score,.82);
+    assert.equal(at['JP-BRD-return'].stage,'Handoff review');
+    assert.equal(at['JP-BRD-assigned'].advisor,'advisor-tokyo');
+    assert.equal(at['JP-BRD-complete'].outcome,'Pending');
+    assert.equal(at['JP-WALK-S1-assigned'].advisor,'advisor-tokyo');
+    assert.equal(at['JP-S4-request'].stage,'Revival review');
+    assert.equal(at['JP-S4-content'].stage,'Content review');
+    assert.equal(at['JP-S4-scheduled'].sent,0);
+    assert.equal(at['JP-S4-sent'].sent,1);
+    assert.equal(at['JP-S4-booking'].stage,'Handoff review');
+    assert.equal(at['JP-S4-booking'].score,1.01);
+    assert.equal(at['JP-WALK-S1-click'].score,.65);
+    assert.equal(at['JP-WALK-S1-email2-sent'].stage,'Score review');
+    assert.equal(at['JP-WALK-S1-threshold'].score,.70);
+    assert.equal(at['JP-S4-assigned'].advisor,'advisor-tokyo');
+    const result=at['JP-S4-outcome'];
+    assert.equal(result.outcome,'Not ready');
+    assert.equal(result.segment,'P2');
+    assert.deepEqual(result.gates,[['G4 / LM1','Aiko Tanaka'],['G1','Aiko Tanaka'],['G3','Aiko Tanaka']]);
+    assert.equal(reports.at(-1).walk.finished,true);
+  });
+}
+
+test('Revival rechecks eligibility at request, review and delivery', () => {
+  const expression=`(async()=>{
+    const A=AIAE,J=A.japanPrototype,login=document.querySelector('form[data-kind=login]');
+    login.elements.email.value='advisor@example.test';login.elements.password.value='Demo123!';
+    login.requestSubmit();await A.productLoading.idle();
+    const s=J.state(A.ctx()),l=s.leads.find(row=>row.id==='JP-1004');
+    function form(kind){return [...document.querySelectorAll('form[data-kind="'+kind+'"]')].find(f=>f.elements.lead?.value===l.id);}
+    function submit(f,values){
+      for(const [key,value] of Object.entries(values)){
+        const el=f.elements.namedItem(key);
+        if(el){if(el.type==='checkbox')el.checked=!!value;else el.value=value;}
+      }
+      return J.submit(A.ctx(),f,{...Object.fromEntries(new FormData(f)),...values});
+    }
+    function attempt(){
+      J.go(A.ctx(),'revival',l.id);
+      const f=form('revival');
+      submit(f,{lead:l.id,next:'nurture',date:'',reason:'Customer asked to revisit the illustration.',segment:'P2'});
+      return f.querySelector('.jp-form-error').textContent;
+    }
+    const reasons=[];
+    l.cooldown_flag=true;reasons.push(attempt());l.cooldown_flag=false;
+    l.lastActiveAt=new Date().toISOString();reasons.push(attempt());
+    l.lastActiveAt=new Date(Date.now()-180*86400000).toISOString();
+    l.events=[{type:'consultation_booked',at:l.lastActiveAt}];reasons.push(attempt());l.events=[];
+    l.suppressed=true;reasons.push(attempt());l.suppressed=false;
+    const untouched=l.stage==='Dormant' && l.messages.length===0;
+    attempt();J.go(A.ctx(),'review-detail',l.id);
+    const stage=l.stage,review={lead:l.id,decision:'approve',note:'Checked source and permission.'};
+    l.cooldown_flag=true;const before=form('review');submit(before,review);
+    const reviewBlocked=before.querySelector('.jp-form-error').textContent.includes('cooldown')&&!l.revivalApproved;
+    l.cooldown_flag=false;submit(form('review'),review);
+    const g1=form('review'),original=l.messages.at(-1).subject;
+    submit(g1,{...review,facts:true,subject:'Your requested illustration',message:'May we review the options with you?'});
+    const m=l.messages.at(-1),edited=m.subject==='Your requested illustration'&&m.originalSubject===original&&m.approved;
+    l.cooldown_flag=true;J.go(A.ctx(),'lead',l.id);J.action(A.ctx(),{dataset:{command:'send',id:l.id}});
+    return {reasons,untouched,stage,reviewBlocked,edited,releaseBlocked:m.status==='Stopped'&&l.sent===0};
+  })()`;
+  const [report]=run(['--port','9823','--wait','950','--eval',expression,'index.html']);
+  const result=report.eval;
+  assert.deepEqual(result.reasons.map((reason,i)=>reason.includes(['cooldown','inactivity','consultation','suppressed'][i])),[true,true,true,true]);
+  assert.equal(result.stage,'Revival review');
+  assert.ok(result.untouched && result.reviewBlocked && result.edited && result.releaseBlocked,JSON.stringify(result));
+});
+
+test('Japan register selection and gate filters operate on the displayed records', () => {
+  const expression=`(async()=>{
+    const A=AIAE,J=A.japanPrototype,login=document.querySelector('form[data-kind=login]');
+    login.elements.email.value='advisor@example.test';login.elements.password.value='Demo123!';
+    login.requestSubmit();await A.productLoading.idle();
+    J.go(A.ctx(),'leads');
+    const s=J.state(A.ctx());
+    document.querySelector('[data-command=register-group][data-id=Dormant]').click();await A.productLoading.idle();
+    const search=document.querySelector('[data-action=jp-search]');
+    search.value='JP-1004';search.dispatchEvent(new Event('input',{bubbles:true}));
+    const filtered=document.querySelectorAll('.jp-register-row').length===1&&document.querySelector('.jp-register-row').dataset.id==='JP-1004';
+    document.querySelector('[data-register-select="JP-1004"]').click();await A.productLoading.idle();
+    const run=document.querySelector('[data-command=run-selected]'),selected=!run.disabled&&run.textContent.includes('(1)');
+    run.click();await A.productLoading.idle();
+    const cleared=s.ui.batchSelection.length===0&&document.querySelector('[data-command=run-selected]').disabled;
+    J.go(A.ctx(),'reviews');
+    const button=(cmd,id)=>document.querySelector('[data-command="'+cmd+'"][data-id="'+id+'"]');
+    button('review-gate','G3').click();await A.productLoading.idle();
+    const pending=[...document.querySelectorAll('.jp-queue-gate')].map(el=>el.textContent);
+    button('review-queue','resolved').click();await A.productLoading.idle();
+    button('review-gate','G1').click();await A.productLoading.idle();
+    const recorded=[...document.querySelectorAll('.jp-list-row strong')].map(el=>el.textContent);
+    return {filtered,selected,cleared,gates:pending.length>0&&pending.every(g=>g==='G3'),
+      decisions:recorded.length>0&&recorded.every(g=>g.startsWith('G1')),
+      active:button('review-gate','G1').getAttribute('aria-pressed')==='true'};
+  })()`;
+  const [report]=run(['--port','9834','--wait','950','--eval',expression,'index.html']);
+  assert.deepEqual(report.eval,{filtered:true,selected:true,cleared:true,gates:true,decisions:true,active:true});
 });

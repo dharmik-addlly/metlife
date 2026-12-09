@@ -62,7 +62,7 @@ test('full register pagination, search, persisted edits, export and reset', () =
         suppliedScoreRestored:fixture.score===supplied.score&&fixture.scoreSource===supplied.scoreSource&&fixture.scoreDate===supplied.scoreDate,
         simulatedScoreRemoved:pending.score===null&&pending.stage==='Awaiting score'&&
           pending.messages[0].status==='Stopped'&&!pending.messages[0].approved,
-        priorityReviewsMigrated:formerReview.stage==='Contacted'&&formerReview.score===0.75&&
+        priorityReviewsMigrated:formerReview.stage==='Score review'&&formerReview.score===0.75&&
           formerOverride.stage==='Contacted'&&formerOverride.score===0.55&&
           !Object.hasOwn(formerOverride,'handoffOverride')&&!Object.hasOwn(formerOverride,'priorityDecision')&&s.ui.filter==='All',
         englishLocale:s.ui.language==='en'&&fixture.name===supplied.name&&fixture.language==='English'&&
@@ -116,6 +116,7 @@ test('full register pagination, search, persisted edits, export and reset', () =
     s.leads.push({...fixture,id:'LEGACY-SCORE-TEST',stage:'Scheduled',score:0,
       scoreSource:'Japan POC event baseline · sample configuration',
       messages:[{status:'Scheduled',approved:true}]});
+    s.rules.scoringPolicy='engagement';
     s.rules.scoreMode='events';
     s.leads.find(l=>l.id==='JP-1013').stage='Priority review';
     Object.assign(s.leads.find(l=>l.id==='JP-1022'),{stage:'Handoff review',handoffOverride:true,priorityDecision:'handoff'});

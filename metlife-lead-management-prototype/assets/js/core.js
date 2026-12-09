@@ -13,28 +13,9 @@
   SafeHTML.prototype.valueOf = function () { return this.__html; };
 
   var ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  // Display terminology consistently while keeping saved answers and route identifiers intact.
-  function brandText(value) {
-    var text = String(value);
-    // Structured approval bases and action options must round-trip without display edits.
-    if (/^[{\[]/.test(text.trim())) { try { JSON.parse(text); return text; } catch (e) { /* Display text, not JSON. */ } }
-    // Remove the market name from standalone display copy while preserving internal identifiers.
-    text = text.replace(/\bJapan-(approved|specific|only)\b/gi, 'local-$1')
-      .replace(/\s+[·–—-]\s+Japan\b(?![\w/._-])/gi, '')
-      .replace(/(?<![\w/._-])Japan\s+POC\b/gi, 'prototype')
-      .replace(/(?<![\w/._-])Japan\b(?![\w/_-]|\.[a-z]{2,4}\b)\s*/gi, function (word) {
-        return word.trim().length === text.trim().length ? 'Lead Management' : '';
-      });
-    // Keep route IDs, source filenames and stored record keys unchanged.
-    if (!/\s/.test(text) && text === text.toLowerCase()) return text;
-    return text.replace(/(?<![a-z0-9_\/-])(?:lead[ \t-]+)?nurtur(?:ing|es|ed|e)(?![a-z0-9_\/-])/gi, function(word, offset) {
-      var replacement = /es$/i.test(word) ? 'manages' : /ed$/i.test(word) ? 'managed' : /^nurture$/i.test(word) && /^\s+(?:them|leads|consented|senior|newsletter|customers)\b/i.test(text.slice(offset + word.length)) ? 'manage' : 'lead management';
-      return word === word.toUpperCase() ? replacement.toUpperCase() : /^[A-Z]/.test(word) ? replacement.replace(/\b[a-z]/g,function(letter){return letter.toUpperCase();}) : replacement;
-    });
-  }
   function esc(v) {
     if (v === null || v === undefined) return '';
-    return brandText(v).replace(/[&<>"']/g, function (c) { return ESC[c]; });
+    return String(v).replace(/[&<>"']/g, function (c) { return ESC[c]; });
   }
   function interp(v) {
     if (v === null || v === undefined || v === false || v === true) return '';
@@ -293,7 +274,7 @@
     var parts = [AIAE.routeTitle(pageKey, viewKey, sys)];
     if (sys && sys.shortName) parts.push(sys.shortName);
     parts.push(pageKey === 'index' || pageKey === 'systems' || pageKey === 'new-system' || (pageKey === 'context' && (viewKey === 'conversation' || viewKey === 'analysis' || viewKey === 'package')) ? 'AIAE Lead Management' : 'AIAE Lead Management');
-    return brandText(parts.join(' · '));
+    return parts.join(' · ');
   };
 
   /* ---------------------------------------------------------------- 5. store, nav, actions, boot, selftest

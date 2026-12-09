@@ -58,6 +58,8 @@
   "shell.js",
   "tour.js",
   "data/japan-dataset.js",
+  "data/japan-email-catalog.js",
+  "data/japan-interface-labels.js",
   "widgets/japan-storage.js",
   "widgets/japan-prototype.js",
   "pages/prototype.js",

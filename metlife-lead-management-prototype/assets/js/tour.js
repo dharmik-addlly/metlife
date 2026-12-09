@@ -287,9 +287,20 @@
     locate(true);
     focusPanel();
   };
-  tour.next = function () {
+  tour.next = function (submitted) {
     var t = tstate();
     if (!t.active) { tour.choose(); return; }
+    if(t.track==='stakeholder' && submitted!==true){
+      var forms={'JP-CUSTOMER-INTENT':'customer','JP-CUSTOMER-HANDOFF':'customer-handoff','JP-CUSTOMER-INBOX':'customer-outcome'};
+      var kind=forms[step()?.id], form=kind && document.querySelector('main form[data-kind="'+kind+'"]');
+      if(form){
+        form.requestSubmit();
+        if(kind==='customer-outcome')AIAE.productLoading.idle().then(function(){
+          if(step()?.id==='JP-CUSTOMER-INBOX' && !document.querySelector('main form[data-kind="customer-outcome"]'))tour.next(true);
+        });
+        return;
+      }
+    }
     var n = stepFrom(t.index, 1);
     if (n === -1) { if (ui().toast) ui().toast({ tone: 'success', text: 'That was the last step of the demo tour.' }); return; }
     if (steps()[n].afterApproval) {
@@ -341,7 +352,7 @@
     AIAE.rerender(); render();
   };
   tour.choose = function () {
-    var t = tstate(), c = ctx(), wasReplay = t.track === 's1' && c.params.s1Step;
+    var t = tstate(), c = ctx(), wasReplay = ['s1','stakeholder'].includes(t.track) && c.params.demo==='1';
     t.active = false;
     t.open = T.choosing = true;
     if (c.params.demo === '1') {
@@ -358,7 +369,7 @@
   tour.open = function () {
     var t = tstate();
     if (!t.active) { tour.choose(); return; }
-    if (t.track === 's1') { tour.goto(t.index); return; }
+    if (['s1','stakeholder'].includes(t.track)) { tour.goto(t.index); return; }
     t.open = true;
     save();
     if (onStepPage(step(), ctx())) AIAE.nav.setView(null, { demo: '1' });
@@ -375,7 +386,7 @@
     T.choosing = false;
     save();
     var params = t.active ? { demo:null } : { demo:null, tour:null, tourId:null };
-    if (t.track === 's1') Object.assign(params,{ jpScreen:'dashboard', id:null, s1Step:null });
+    if (['s1','stakeholder'].includes(t.track)) Object.assign(params,{ jpScreen:'dashboard', id:null, s1Step:null });
     AIAE.nav.setView(null, params);
     render();
     placeSpot();
@@ -503,7 +514,10 @@
           if (step() && step().id === s.id) {
             var current = findTarget(s.highlight);
             if (!current) return;
-            if (s.track.includes('s1')) current.scrollIntoView({block:'center',behavior:'instant'});
+            if(t.track==='stakeholder' && window.matchMedia('(max-width:640px)').matches){
+              current.scrollIntoView({block:'start',behavior:'instant'});
+              window.scrollBy({top:current.getBoundingClientRect().top-68,behavior:'instant'});
+            }else if (s.track.includes('s1') || t.track==='stakeholder') current.scrollIntoView({block:'center',behavior:'instant'});
             else scrollToTarget(current);
             schedulePlace();
           }
@@ -662,6 +676,7 @@
     var pos = s ? list.indexOf(t.index) : -1;
     var R = ui(),trackDef=AIAE.tourTracks.find(function(item){return item.key===t.track;});
     var hadFocus = T.root.contains(document.activeElement) ? (document.activeElement.getAttribute('data-action') || document.activeElement.id || null) : null;
+    T.root.dataset.track=t.track;
     T.root.setAttribute('data-open', t.open ? '1' : '0');
     Array.prototype.forEach.call(document.querySelectorAll('.s-tour-mobile'), function (button) {
       button.setAttribute('aria-expanded', t.open ? 'true' : 'false');

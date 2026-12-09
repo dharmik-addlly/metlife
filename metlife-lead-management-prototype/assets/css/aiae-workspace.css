@@ -554,3 +554,23 @@ body[data-page="prototype"], .jp-product, .jp-app {background:var(--bg-page); co
   .jp-lockup strong {display:none;}
   .jp-lockup span {border:0; padding:0;}
 }
+
+/* Progress is also expressed in text for keyboard and screen-reader navigation. */
+.jp-customer-progress {display:flex;flex-wrap:wrap;list-style:none;gap:5px 14px;padding:0;margin:0 0 22px;}
+.jp-customer-progress li {border-top:3px solid var(--border,#c5d2db);padding:8px 0 2px;flex:1 1 115px;font-size:.83rem;line-height:1.35;}
+.jp-customer-progress li.is-reached {border-color:#0085aa;font-weight:650;}
+.jp-revival-facts {margin:14px 0;padding:12px 16px;border-inline-start:3px solid #0097ae;background:var(--surface-2,rgba(0,130,155,.06));}
+.jp-revival-facts p {margin:8px 0 0;}
+.jp-demo-context {font-size:.85rem;font-weight:600;margin:0 0 12px;}
+
+@media (max-width:640px) {
+  #s-tour[data-track="stakeholder"][data-open="1"]:not([data-positioned]) {inset:auto 8px 8px;align-items:stretch;}
+  #s-tour[data-track="stakeholder"][data-open="1"] .s-tour__pill {display:none;}
+  #s-tour[data-track="stakeholder"] .s-tour__panel {width:100%;max-height:46dvh;}
+  body:has(#s-tour[data-track="stakeholder"][data-open="1"]) .jp-content {padding-bottom:48dvh;}
+}
+
+.jp-review-toolbar {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:0 0 16px;}
+.jp-review-toolbar [aria-pressed="true"] {color:var(--primary-ink);border-color:var(--primary);background:var(--blue-50);}
+.jp-review-toolbar label {display:flex;align-items:center;gap:8px;font-size:.85rem;}
+.jp-review-toolbar select {max-width:100%;color:var(--text);background:var(--bg-surface);border:1px solid var(--border);border-radius:6px;padding:7px;}
