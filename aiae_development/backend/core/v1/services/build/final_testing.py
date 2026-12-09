@@ -157,6 +157,7 @@ class FinalTestingService:
         correlation_id: UUID,
         *,
         progress: ProgressReporter | None = None,
+        after_build_approval: bool = False,
     ) -> RequirementsArtifactResponse:
         """Pin the current approved build and revalidate source before/after
         execution.
@@ -165,8 +166,10 @@ class FinalTestingService:
             session, principal, system_id, conversation_id=conversation_id
         )
         roles = {RoleKey.TECHNICAL_OWNER, RoleKey.QA_LEAD}
-        if not principal.is_workspace_admin and not roles.intersection(
-            scope.system_roles
+        if (
+            not after_build_approval
+            and not principal.is_workspace_admin
+            and not roles.intersection(scope.system_roles)
         ):
             raise AuthorizationError(
                 "An assigned reviewer or administrator must start this operation."

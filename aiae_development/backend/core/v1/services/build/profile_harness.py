@@ -4,6 +4,8 @@ This trusted Python controller does not prescribe the application's language. It
 executes configured tools directly, then emits bounded native JUnit test evidence.
 """
 
+from __future__ import annotations
+
 import ast
 import base64
 import importlib.util
@@ -19,7 +21,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter, sleep
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
 
 ACCEPTANCE_CONTROL_PORT = 8001
 
@@ -279,7 +285,7 @@ def capture_visual(url: str, prototype: str) -> None:
     print(json.dumps(pairs), flush=True)
 
 
-def capture_review_image(page, label: str) -> bytes:
+def capture_review_image(page: Page, label: str) -> bytes:
     """Keep the viewport and try more compression within one capture budget."""
     deadline = perf_counter() + 4
     for quality in (48, 36, 24, 12, 4):

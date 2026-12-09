@@ -133,6 +133,23 @@ class ApprovalStatus(StrEnum):
     INVALIDATED = "invalidated"
 
 
+class ReviewGate(StrEnum):
+    """Identify the independently configurable human reviews in the lifecycle."""
+
+    CONTEXT = "context"
+    REQUIREMENTS = "requirements"
+    DATA_MAPPING = "data_mapping"
+    DATA_FLOW = "data_flow"
+    DATA_MODEL = "data_model"
+    ARCHITECTURE = "architecture"
+    TEST_CASES = "test_cases"
+    PROTOTYPE = "prototype"
+    SYNTHETIC_DATA = "synthetic_data"
+    IMPLEMENTATION_PLANNING = "implementation_planning"
+    BUILD = "build"
+    FINAL_TESTS = "final_tests"
+
+
 class ContextDecision(StrEnum):
     """List the supported values for context decision."""
 

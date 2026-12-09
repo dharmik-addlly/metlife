@@ -19,6 +19,7 @@ from utils.v1.errors import ConflictError
 
 
 def _text(content: str | bytes | None) -> str | None:
+    """Decode a text entry while leaving existing strings unchanged."""
     return content.decode("utf-8") if isinstance(content, bytes) else content
 
 
@@ -58,6 +59,7 @@ def qualify_handover_entries(
         raise ConflictError("Duplicate handover archive entries.")
 
     def required(path: str) -> str:
+        """Require a named evidence file before validating its contents."""
         if path not in indexed:
             raise ConflictError("Missing handover evidence: " + path)
         return _text(indexed[path][0]) or ""

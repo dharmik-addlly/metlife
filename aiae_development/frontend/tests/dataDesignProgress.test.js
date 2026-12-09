@@ -23,6 +23,9 @@ test("Data Design routes queued starts and revisions to their own step", () => {
   assert.equal(dataDesignRunStep({ action: "start_data_design", status: "queued" }), "mapping");
   assert.equal(dataDesignRunStep({ action: "revise_data_design", data_design_step: "flow" }), "flow");
   assert.equal(dataDesignRunStep({ action: "start_build", current_stage: "data_flow" }), null);
+  assert.equal(dataDesignRunStep({ action: "decide_requirements", current_stage: "data_mapping" }), "mapping");
+  assert.equal(dataDesignRunStep({ action: "decide_requirements", current_stage: "requirements" }), null);
+  assert.equal(dataDesignRunStep({ action: "refresh_context", current_stage: "data_mapping" }), "mapping");
 });
 
 test("progress history contains only activity belonging to the selected step", () => {

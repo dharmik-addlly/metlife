@@ -20,6 +20,7 @@ from core.v1.services.agents.graph.validation import (
 )
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.context.context_approval_service import ContextApprovalService
+from core.v1.services.lifecycle.decision_records import actor_approval
 from core.v1.services.lifecycle.evidence_queries import latest_artifact_object
 from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
@@ -86,23 +87,33 @@ async def prepare_decision_resume(
         graph,
         expected_state,
         runtime_context,
+        allow_actor_change=True,
     )
     require_phase(checkpoint, "waiting_for_approval")
     if checkpoint.get("context_package_artifact_id") != str(
         request.package_artifact_id
     ):
         raise ConflictError("Decision must target the current Context Package.")
-    # Do not consume the approval interrupt for an already stale draft. The
-    # decision service still rechecks evidence under lock when recording approval.
+    # Check authority before resuming the interrupt, and again under lock on write.
+    session = runtime_context.session
+    system_id = UUID(expected_state["system_id"])
+    approval = await ContextApprovalService.pending_approval(
+        session,
+        system_id,
+        UUID(expected_state["system_version_id"]),
+        request.package_artifact_id,
+    )
+    await actor_approval(
+        session,
+        runtime_context.principal.user_id,
+        system_id,
+        [approval],
+        request.decision,
+    )
     if (
         checkpoint.get("context_package_direct")
         and request.decision is ContextDecision.APPROVE
     ):
-        session = runtime_context.session
-        system_id = UUID(expected_state["system_id"])
-        await ContextApprovalService.require_data_owner(
-            session, runtime_context.principal, system_id
-        )
         conversation = await session.get(
             Conversation, UUID(expected_state["conversation_id"])
         )

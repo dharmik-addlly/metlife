@@ -25,6 +25,8 @@ async def context_package_agent(
     selected = state.get("artifact_ids")
     artifact_ids = None if selected is None else [UUID(value) for value in selected]
     revision = state["operation"] == "revision"
+    refresh_base = state.get("refresh_base_artifact_id")
+    refresh_source = state.get("refresh_source_artifact_id")
     replacement = state.get("replaces_context_package_id")
     response = await ContextPackageService.generate(
         context.session,
@@ -37,6 +39,8 @@ async def context_package_agent(
         context.correlation_id,
         revision=revision,
         replaces_package_id=UUID(replacement) if replacement else None,
+        refresh_base_id=UUID(refresh_base) if refresh_base else None,
+        refresh_source_id=UUID(refresh_source) if refresh_source else None,
         progress=runtime.stream_writer,
     )
     context.results.set("context_package", response)
@@ -44,6 +48,11 @@ async def context_package_agent(
         "context_package_artifact_id": str(response.artifact_id),
         "context_package_direct": True,
         "replaces_context_package_id": None,
+        **(
+            {"refresh_base_artifact_id": None, "refresh_source_artifact_id": None}
+            if refresh_base
+            else {}
+        ),
         "approval_id": str(response.approval_id),
-        "phase": "waiting_for_approval",
+        "phase": "waiting_for_approval" if response.changed else "completed",
     }

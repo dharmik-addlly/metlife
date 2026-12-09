@@ -14,7 +14,11 @@ from core.v1.api.agents.change_request_api import router as change_request_route
 from core.v1.api.agents.requirements_edit_api import router as requirements_edit_router
 from core.v1.services.auth import get_current_principal
 from core.v1.services.conversation import ConversationScopeService
-from core.v1.services.lifecycle import load_lifecycle_summary, load_review_versions
+from core.v1.services.lifecycle import (
+    load_lifecycle_summary,
+    load_review_versions,
+    load_revision_impact,
+)
 from model.api.v1.auth import CurrentPrincipal
 from utils.v1.connections import get_db
 
@@ -44,3 +48,12 @@ async def list_review_versions(
     """List saved revisions and decisions for the current visible project version."""
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
     return await load_review_versions(session, system_id, scope.version.id, kind)
+
+
+@router.get("/{system_id}/lifecycle/impact/{artifact_id}")
+async def read_revision_impact(
+    system_id: UUID, artifact_id: UUID, principal: Principal, session: Session
+) -> list[dict]:
+    """Preview exact downstream approval dependencies before starting a change."""
+    scope = await ConversationScopeService.load_visible(session, principal, system_id)
+    return await load_revision_impact(session, system_id, scope.version.id, artifact_id)

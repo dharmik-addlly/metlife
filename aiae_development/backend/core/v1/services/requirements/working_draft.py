@@ -345,6 +345,8 @@ async def queue_working_draft_review(
     system_id: UUID,
     artifact_id: UUID,
     correlation_id: UUID,
+    *,
+    expected_changes: set[UUID] | None = None,
 ) -> AgentRunSubmissionResponse:
     """Queue one reviewable version for all staged edits on the specified base."""
     from core.v1.services.agents.jobs.service import AgentRunService
@@ -353,6 +355,13 @@ async def queue_working_draft_review(
         session, principal, system_id, artifact_id, write=True, lock=True
     )
     version_id = artifact.introduced_in_version_id
+    changes = await _changes(session, artifact_id)
+    if expected_changes is not None and expected_changes != {
+        change.change_id for change in changes
+    }:
+        raise ConflictError(
+            "The working draft changed. Review the current changes before submitting."
+        )
     view_key = f"{REQUIREMENT_DRAFT_VIEW_PREFIX}{artifact_id}"
     thread = await session.scalar(
         select(Conversation).where(
@@ -384,7 +393,6 @@ async def queue_working_draft_review(
                 }
             )
     await _require_idle(session, system_id, version_id)
-    changes = await _changes(session, artifact_id)
     if not changes:
         raise ConflictError("Apply a change to the working draft first.")
     if scope.system.current_stage != LifecycleStage.REQUIREMENTS:

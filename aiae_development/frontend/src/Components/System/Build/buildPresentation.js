@@ -54,15 +54,10 @@ export function logSeverity(message, { expectedFailure = false } = {}) {
   return "neutral";
 }
 
-export const BUILD_TABS = [
-  { id: "tasks", label: "Tasks" },
-  { id: "activity", label: "Build activity" },
-  { id: "checks", label: "Build checks" },
-];
-
-export function buildTabFrom(search) {
-  const selected = new URLSearchParams(search).get("buildTab");
-  return BUILD_TABS.some((tab) => tab.id === selected) ? selected : "tasks";
+export function buildPageHref(search) {
+  const query = new URLSearchParams(search);
+  query.delete("buildTab");
+  return query.size ? `build/tasks?${query}` : "build/tasks";
 }
 
 export function checkOutcome(check) {

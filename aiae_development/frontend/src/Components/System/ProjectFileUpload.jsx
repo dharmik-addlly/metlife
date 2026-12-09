@@ -1,25 +1,27 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createUuid } from "../../util/createUuid";
 import { ACCEPT_ATTR, reasonOf, sourceFromUpload, statusOf } from "../../util/intake";
 import { IntakeStatus } from "./Intake/SourceIntake";
-import {
-  useGetSourceCategoriesQuery,
-  useUploadArtifactMutation,
-} from "../../features/systems/systemsApi";
-import { inferSourceCategory } from "../../features/systems/sourceCategories";
+import { useGetSourceCategoriesQuery, useUploadArtifactMutation } from "../../features/systems/systemsApi";
+import { inferSourceCategory, uploadCategoryOptions } from "../../features/systems/sourceCategories";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 
-export default function ProjectFileUpload({ systemId, pickerRef, onUploaded }) {
+export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef, onUploaded, onQueueChange, categoryKeys }) {
   const [pending, setPending] = useState([]);
   const [uploadingId, setUploadingId] = useState(null);
-  const [uploadError, setUploadError] = useState("");
   const [uploadArtifact] = useUploadArtifactMutation();
   const { data: categoryData } = useGetSourceCategoriesQuery();
   const categories = unwrapApi(categoryData) ?? [];
+  const extensions = categoryKeys
+    ? [...new Set(uploadCategoryOptions(categoryKeys, categories).flatMap((item) => item.allowed_extensions))]
+    : null;
+  const busy = Boolean(uploadingId);
+
+  useEffect(() => { onQueueChange?.(pending.length, busy); }, [busy, onQueueChange, pending.length]);
 
   const addDocuments = (event) => {
     const picked = Array.from(event.target.files, (file) => ({
-      ...sourceFromUpload(file),
+      ...sourceFromUpload(file, "", extensions ?? undefined),
       file,
       id: createUuid(),
     }));
@@ -31,59 +33,90 @@ export default function ProjectFileUpload({ systemId, pickerRef, onUploaded }) {
     setPending((current) => current.filter((item) => item.id !== id));
   };
 
-  const confirmUpload = async (source) => {
-    const category = inferSourceCategory(source.name, categories);
-    setUploadError("");
-    if (!category) {
-      setUploadError(`No source category accepts ${source.name}.`);
-      return;
-    }
-    setUploadingId(source.id);
+  const markError = (id, error) => {
+    setPending((current) => current.map((item) => item.id === id ? { ...item, error } : item));
+  };
+
+  const ready = pending.flatMap((source) => {
+    if (statusOf(source) !== "needs-permission") return [];
+    const options = categoryKeys ? uploadCategoryOptions(categoryKeys, categories, source.name) : [];
+    const category = categoryKeys
+      ? options.find(({ category_key }) => category_key === source.category)?.category_key ?? options[0]?.category_key
+      : inferSourceCategory(source.name, categories);
+    return category ? [{ ...source, category }] : [];
+  });
+
+  const confirmUpload = async (sources) => {
+    if (busy || !sources.length) return;
     try {
-      const response = await uploadArtifact({
-        systemId,
-        file: source.file,
-        sourceCategoryKey: category,
-      }).unwrap();
-      removePending(source.id);
-      onUploaded?.(unwrapApi(response));
-    } catch (requestError) {
-      setUploadError(getErrorMessage(requestError, `Could not upload ${source.name}.`));
+      for (const source of sources) {
+        setUploadingId(source.id);
+        markError(source.id, "");
+        try {
+          const response = await uploadArtifact({
+            systemId,
+            systemVersionId,
+            file: source.file,
+            sourceCategoryKey: source.category,
+          }).unwrap();
+          removePending(source.id);
+          onUploaded?.(unwrapApi(response));
+        } catch (error) {
+          markError(source.id, getErrorMessage(error, `Could not upload ${source.name}.`));
+        }
+      }
     } finally {
       setUploadingId(null);
     }
   };
 
-  return (
-    <>
-      <input
-        ref={pickerRef}
-        type="file"
-        multiple
-        accept={ACCEPT_ATTR}
-        className="sr-only"
-        onChange={addDocuments}
-        aria-label="Add documents"
-        tabIndex={-1}
-      />
-      {uploadError && <p role="alert" className="mt-3 text-[13px] text-danger-700">{uploadError}</p>}
-      {pending.map((source) => (
-        <div key={source.id} className="mt-3 rounded-ctl border border-line p-3">
-          <p className="break-words text-[13px] font-semibold text-ink">{source.name}</p>
-          <div className="mt-2"><IntakeStatus source={source} /></div>
-          <p className="hint mt-2">{reasonOf(source)}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="btn btn--secondary btn--sm" disabled={uploadingId === source.id} onClick={() => removePending(source.id)}>
-              Remove
-            </button>
-            {statusOf(source) === "needs-permission" && (
-              <button type="button" className="btn btn--primary btn--sm" disabled={Boolean(uploadingId)} onClick={() => confirmUpload(source)}>
-                {uploadingId === source.id ? "Uploading…" : "Confirm and upload"}
+  return <>
+    <input ref={pickerRef} type="file" multiple accept={extensions?.join(",") ?? ACCEPT_ATTR}
+      hidden onChange={addDocuments} />
+    {pending.length > 0 && <div className="my-2">
+      <ul className="divide-y divide-line">
+        {pending.map((source) => {
+          const canUpload = statusOf(source) === "needs-permission";
+          const options = categoryKeys && canUpload ? uploadCategoryOptions(categoryKeys, categories, source.name) : [];
+          const selected = ready.find(({ id }) => id === source.id);
+          return <li key={source.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-2.5">
+            <div className="min-w-0 flex-1 basis-44">
+              <p className="break-words text-sm font-medium text-ink">{source.name}</p>
+              {source.error ? <p role="alert" className="mt-1 text-sm text-danger-700">{source.error}</p>
+                : !canUpload ? <p className="hint mt-1">{reasonOf(source)}</p>
+                  : !selected ? <p className="hint mt-1">This file format is not accepted for this category.</p>
+                    : !categoryKeys ? <p className="hint mt-1">{reasonOf(source)}</p> : null}
+              {options.length > 1 && <div className="mt-2 max-w-xs">
+                <label htmlFor={`source-type-${source.id}`} className="text-xs font-medium text-ink-2">Document type</label>
+                <select id={`source-type-${source.id}`} className="field mt-1 block w-full" disabled={busy}
+                  value={selected?.category} onChange={(event) => {
+                    const category = event.target.value;
+                    setPending((current) => current.map((item) => item.id === source.id ? { ...item, category } : item));
+                  }}>
+                  {options.map(({ category_key, label }) => <option key={category_key} value={category_key}>
+                    {label ?? category_key.replaceAll("_", " ")}
+                  </option>)}
+                </select>
+              </div>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {uploadingId === source.id ? <span className="hint" role="status">Uploading…</span>
+                : categoryKeys && selected ? <span className="hint">{source.error ? "Not uploaded" : "Ready to upload"}</span> : <IntakeStatus source={source} />}
+              <button type="button" className="btn btn--secondary btn--sm" disabled={busy} onClick={() => removePending(source.id)}>
+                Remove<span className="sr-only"> {source.name}</span>
               </button>
-            )}
-          </div>
-        </div>
-      ))}
-    </>
-  );
+              {!categoryKeys && selected && <button type="button" className="btn btn--primary btn--sm" disabled={busy}
+                onClick={() => confirmUpload([selected])}>Confirm and upload</button>}
+            </div>
+          </li>;
+        })}
+      </ul>
+      {categoryKeys && ready.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-2">
+        <p className="hint">Only upload files you can use for this project.</p>
+        <button type="button" className="btn btn--primary btn--sm" disabled={busy} onClick={() => confirmUpload(ready)}>
+          {busy ? "Uploading…" : `Confirm and upload ${ready.length} ${ready.length === 1 ? "file" : "files"}`}
+        </button>
+      </div>}
+    </div>}
+  </>;
 }

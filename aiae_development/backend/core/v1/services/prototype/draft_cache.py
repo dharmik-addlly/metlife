@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import replace
 from inspect import isawaitable
+from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
@@ -111,6 +112,16 @@ async def reviewed_draft(
     refresh_feedback: str | None = None,
 ) -> BaseModel:
     """Reuse a checked draft. Only intermediate evidence can skip its own review."""
+
+    def drafting_progress(
+        step: str, message: str, status: Literal["running", "completed"] = "running"
+    ) -> None:
+        """Report the Architecture milestones without relabeling prototype work."""
+        if stage == "architecture":
+            report_progress(
+                progress, stage=stage, step=step, message=message, status=status
+            )
+
     independent_review = review_request or (
         replace(request, messages=review_messages)
         if review_messages is not None
@@ -175,6 +186,9 @@ async def reviewed_draft(
                 if review_sources is None or cached["review_sources"] == [
                     str(source.artifact_id) for source in review_sources()
                 ]:
+                    drafting_progress(
+                        "cached", "Reused the reviewed solution design", "completed"
+                    )
                     return output
                 cached_candidate = output
             except ValidationError, KeyError, TypeError:
@@ -253,11 +267,11 @@ async def reviewed_draft(
                     if isinstance(repair_candidate, PrototypeApplication)
                     else current
                 )
-                architecture_progress(
+                drafting_progress(
                     "generating", "Designing the application architecture"
                 )
                 result = await provider.generate(generated_request)
-                architecture_progress(
+                drafting_progress(
                     "generating", "Application architecture drafted", "completed"
                 )
                 usage.append(result)
@@ -270,19 +284,19 @@ async def reviewed_draft(
                     else current.response_schema.model_validate(result.output)
                 )
             repair_candidate = output
-            architecture_progress(
+            drafting_progress(
                 "validating",
                 "Checking architecture references and requirements coverage",
             )
             checked = check(output)
             if isawaitable(checked):
                 await checked
-            architecture_progress(
+            drafting_progress(
                 "validating",
                 "Architecture references and coverage checked",
                 "completed",
             )
-            architecture_progress(
+            drafting_progress(
                 "reviewing", "Reviewing the solution design against approved inputs"
             )
             review_options = (
@@ -315,6 +329,10 @@ async def reviewed_draft(
                         ),
                         **review_options,
                     )
+                )
+            if focus is not None:
+                drafting_progress(
+                    "reviewing", "Solution design review complete", "completed"
                 )
             if storage is not None:
                 payload = output.model_dump(mode="json")

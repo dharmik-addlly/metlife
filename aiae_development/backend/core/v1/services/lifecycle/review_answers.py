@@ -1,9 +1,13 @@
-"""Read saved user responses to review items without changing artifact approvals."""
+"""Find saved human responses across lifecycle stages and artifact versions
+
+within the same project version without changing artifact approvals.
+"""
 
 from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from core.v1.services.lifecycle.change_requests import _visible_artifact
 from model.api.v1.auth import CurrentPrincipal
@@ -48,7 +52,8 @@ async def list_review_answers(
         for variant in ("version", "working draft based on version")
     ]
 
-    def has_context(column):
+    def has_context(column: ColumnElement[str]) -> ColumnElement[bool]:
+        """Match a supported stage and version marker inside a saved response."""
         return or_(*(column.contains(prefix) for prefix in prefixes))
 
     messages = await session.execute(

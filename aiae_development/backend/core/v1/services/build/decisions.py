@@ -1,4 +1,7 @@
-"""Record exact Build replies and retrieve earlier owner review evidence."""
+"""Read and group open or previously answered decisions before Build begins,
+
+keeping reviewer responses available to the execution workflow.
+"""
 
 import re
 from uuid import UUID

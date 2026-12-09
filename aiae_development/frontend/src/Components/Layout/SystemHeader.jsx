@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { lifecycleModules } from "../../util/Common";
+import { useNavigate } from "react-router-dom";
 import {
   CheckIcon,
   EllipsisHorizontalIcon,
@@ -9,7 +8,6 @@ import {
 } from "@heroicons/react/24/outline";
 import Dropdown from "../../util/Dropdown";
 import ChatLogo from "../../util/ChatLogo";
-import { BUILD_TABS, buildTabFrom } from "../System/Build/buildPresentation";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -23,32 +21,14 @@ export default function SystemHeader({
   conversationOpen = false,
   onMore,
   moreItems,
-  // Optional: pass the same access metadata used by SystemSidebar.
-  completedViews = [],
-  doneViews = [],
-  devMode = false,
-  contextReviewTarget,
-  contextPackageApproved,
-  moduleId: moduleIdProp,
-  viewId: viewIdProp,
-  systemId: systemIdProp,
+  navigation,
+  systemId,
 }) {
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  const params = useParams();
-  // Fallback to the pathname if the header is mounted outside the route element
-  // that declares :moduleId and :viewId.
-  const routeParts = pathname.split("/").filter(Boolean);
-  const routeSystemId = routeParts[0] === "systems" ? routeParts[1] : undefined;
-  const systemId = systemIdProp ?? params.systemId ?? routeSystemId;
-  const moduleId = moduleIdProp ?? params.moduleId ?? (routeParts[0] === "systems" ? routeParts[2] : undefined);
-  const viewId = viewIdProp ?? params.viewId ?? (routeParts[0] === "systems" ? routeParts[3] : undefined);
-  const activeModule = lifecycleModules.find((item) => item.id === moduleId);
-  const buildNavigation = moduleId === "build";
-  const tabs = buildNavigation ? BUILD_TABS : activeModule?.views.filter((view) => !view.tabParent) ?? [];
-  const selectedId = buildNavigation ? buildTabFrom(search) : activeModule?.views.find((view) => view.id === viewId)?.tabParent ?? viewId;
+  const section = navigation.find((item) => item.current);
+  const tabs = section?.steps ?? [];
+  const selectedId = tabs.find((item) => item.current)?.href;
   const activeTab = useRef(null);
-  const finishedTabs = [...doneViews, ...completedViews].join(",");
   useEffect(() => {
     const revealActive = () => {
       const tab = activeTab.current;
@@ -62,27 +42,7 @@ export default function SystemHeader({
     revealActive();
     window.addEventListener("resize", revealActive);
     return () => window.removeEventListener("resize", revealActive);
-  }, [moduleId, viewId, selectedId, finishedTabs]);
-  const isFinished = (id) => moduleId === "context" && id === "understanding"
-    ? contextPackageApproved ?? doneViews.includes("package")
-    : doneViews.includes(id) || completedViews.includes(id);
-
-  const viewCanOpen = (view, index) => {
-    if (buildNavigation) return true;
-    if (devMode) return true;
-
-    if (view.id === selectedId) return true;
-
-    if (isFinished(view.id)) return true;
-
-    if (index === 0) return true;
-
-    const previousView = tabs[index - 1];
-
-    return previousView
-      ? isFinished(previousView.id)
-      : false;
-  };
+  }, [selectedId]);
 
   return (
     <header className="@container/system-header shrink-0 z-20 border-b border-line bg-surface md:sticky md:top-14">
@@ -90,47 +50,22 @@ export default function SystemHeader({
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 px-5 sm:px-8">
         {systemId && tabs.length > 0 && (
           <nav
-            aria-label={`${activeModule.label} views`}
+            aria-label={`${section.label} views`}
             className="order-2 min-w-0 flex-1 basis-full self-stretch @min-[900px]/system-header:order-none @min-[900px]/system-header:basis-auto"
           >
-            <div className="flex h-full items-center gap-5 overflow-x-auto overscroll-x-contain whitespace-nowrap"
-              role={buildNavigation ? "tablist" : undefined} aria-label={buildNavigation ? "Build views" : undefined}
-              onKeyDown={buildNavigation ? (event) => {
-                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                const buttons = [...event.currentTarget.querySelectorAll('[role="tab"]')];
-                const index = buttons.indexOf(document.activeElement);
-                const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
-                event.preventDefault();
-                buttons[next]?.focus();
-                buttons[next]?.click();
-              } : undefined}>
-              {tabs.map((view, index) => {
-                const selected = view.id === selectedId;
-                const allowed = viewCanOpen(view, index);
-
+            <div className="flex h-full items-center gap-5 overflow-x-auto overscroll-x-contain whitespace-nowrap">
+              {tabs.map((view) => {
+                const selected = view.current;
+                const allowed = view.open;
                 return (
                   <button
                     ref={selected ? activeTab : undefined}
-                    key={view.id}
+                    key={view.label}
                     type="button"
-                    id={buildNavigation ? `build-tab-${view.id}` : undefined}
-                    role={buildNavigation ? "tab" : undefined}
-                    aria-selected={buildNavigation ? selected : undefined}
-                    aria-controls={buildNavigation ? `build-panel-${view.id}` : undefined}
-                    tabIndex={buildNavigation ? selected ? 0 : -1 : undefined}
-                    aria-current={!buildNavigation && selected ? "page" : undefined}
+                    aria-current={selected ? "page" : undefined}
                     disabled={!allowed}
-                    title={!allowed ? `Complete the previous step to unlock ${view.label}` : view.label}
-                    onClick={() => {
-                      const contextTarget = moduleId === "context" && view.id === "understanding" ? contextReviewTarget ?? "understanding" : null;
-                      if (selected && (!contextTarget || viewId === contextTarget)) return;
-                      if (buildNavigation) {
-                        const query = new URLSearchParams(search);
-                        if (view.id === "tasks") query.delete("buildTab");
-                        else query.set("buildTab", view.id);
-                        navigate({ pathname: `/systems/${systemId}/build/tasks`, search: query.toString() });
-                      } else navigate(`/systems/${systemId}/${activeModule.id}/${contextTarget ?? view.id}`);
-                    }}
+                    title={!allowed ? `Complete the preceding step to unlock ${view.label}` : view.label}
+                    onClick={() => { if (!selected) navigate(`/systems/${systemId}/${view.href}`); }}
                     className={`shrink-0 border-b-2 border-transparent px-1 py-3 text-[13px] transition-colors duration-150 ${selected
                       ? "border-b-primary font-semibold text-blue-800"
                       : allowed
@@ -139,7 +74,7 @@ export default function SystemHeader({
                       }`}
                   >
                     <span className="inline-flex items-center gap-1.5">
-                      {!buildNavigation && isFinished(view.id) && <CheckIcon
+                      {view.done && <CheckIcon
                         className="h-3.5 w-3.5 shrink-0 text-success-600"
                         aria-label="Done"
                         {...ICON}

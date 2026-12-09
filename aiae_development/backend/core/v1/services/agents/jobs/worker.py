@@ -26,7 +26,7 @@ from core.v1.services.auth.auth_service import AuthService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.agent_run import DurableAgentRequest
 from model.api.v1.auth import CurrentPrincipal
-from model.database.v1 import AgentRun
+from model.database.v1 import AgentRun, System
 from utils.v1.connections import DatabaseManager
 
 logger = logging.getLogger(__name__)
@@ -170,7 +170,19 @@ class AgentRunWorker(AgentRunWorkerState):
             if run.conversation_id is None:
                 run.conversation_id = conversation_id
 
-        request = _REQUEST_ADAPTER.validate_python(run.request_payload)
+        payload = dict(run.request_payload)
+        approved_plan_id = payload.pop("_approved_plan_id", None)
+        request = _REQUEST_ADAPTER.validate_python(payload)
+        if (
+            run.action == "refresh_context"
+            and await session.scalar(
+                select(System.working_version_id).where(System.id == run.system_id)
+            )
+            != run.system_version_id
+        ):
+            from utils.v1.errors import ConflictError
+
+            raise ConflictError("This change belongs to an earlier project version.")
         if run.conversation_id is not None and request.conversation_id is None:
             request = request.model_copy(
                 update={"conversation_id": run.conversation_id}
@@ -185,6 +197,7 @@ class AgentRunWorker(AgentRunWorkerState):
             graph=self._graph,
             correlation_id=run.correlation_id,
             conversation_resolved=bind_conversation,
+            approved_plan_id=UUID(approved_plan_id) if approved_plan_id else None,
         )
         waiting = False
         try:

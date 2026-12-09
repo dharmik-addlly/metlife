@@ -8,6 +8,8 @@ import uuid
 
 from sqlalchemy import (
     CHAR,
+    JSON,
+    Boolean,
     CheckConstraint,
     Column,
     DateTime,
@@ -73,6 +75,12 @@ class Approval(Base):
     subject_type = Column(String(40), nullable=False)
     subject_id = Column(GUID(), nullable=False)
     required_role_key = Column(String(40), nullable=False)
+    assigned_user_id = Column(
+        GUID(),
+        ForeignKey("users.id", name="fk_approvals_assigned_user_id_users"),
+        nullable=True,
+    )
+    assigned_user_ids = Column(JSON(none_as_null=True), nullable=True)
     approver_id = Column(
         GUID(),
         ForeignKey("users.id", name="fk_approvals_approver_id_users"),
@@ -95,6 +103,7 @@ class Approval(Base):
         nullable=False,
     )
     status = Column(String(24), nullable=False)
+    review_optional = Column(Boolean, nullable=False, server_default=text("false"))
     subject_hash = Column(CHAR(64), nullable=True)
     input_fingerprint = Column(CHAR(64), nullable=True)
     scope_text = Column(Text, nullable=True)
@@ -105,6 +114,13 @@ class Approval(Base):
     decided_at = Column(DateTime(timezone=True), nullable=True)
     invalidated_at = Column(DateTime(timezone=True), nullable=True)
     superseded_by_id = Column(GUID(), ForeignKey("approvals.id"), nullable=True)
+
+    @property
+    def reviewer_ids(self) -> list[str]:
+        """Read the version-bound reviewer pool, including legacy single reviewers."""
+        if self.assigned_user_ids is not None:
+            return self.assigned_user_ids
+        return [str(self.assigned_user_id)] if self.assigned_user_id else []
 
     __table_args__ = (
         UniqueConstraint("id", "system_id", name="uq_approvals_id_system"),

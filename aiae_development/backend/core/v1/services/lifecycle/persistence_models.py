@@ -56,6 +56,9 @@ def approvals(
     artifact_kind: str,
     gate_key: str,
     roles: tuple[RoleKey, ...],
+    *,
+    review_optional: bool = False,
+    assigned_user_ids: list[str] | None = None,
 ) -> list[Approval]:
     """Build the approval records for module."""
     group_id = uuid4()
@@ -72,6 +75,8 @@ def approvals(
             evidence_artifact_id=artifact_id,
             requested_by_id=requested_by_id,
             status=ApprovalStatus.PENDING,
+            review_optional=review_optional,
+            assigned_user_ids=assigned_user_ids,
             subject_hash=artifact_hash,
             input_fingerprint=evidence.fingerprint,
             scope_text=f"Exact {artifact_kind.replace('_', ' ')} revision",

@@ -18,6 +18,7 @@ from model.api.v1.build import (
 from model.api.v1.context import (
     ChatAction,
     DecideContextPackageAction,
+    RefreshContextAction,
     RetryCurrentStepAction,
     ReviseContextPackageAction,
     StartContextAction,
@@ -68,6 +69,7 @@ DurableAgentRequest = Annotated[
     | StartFinalTestsAction
     | DecideFinalTestsAction
     | StartContextAction
+    | RefreshContextAction
     | SubmitAnswersAction
     | DecideContextPackageAction
     | ReviseContextPackageAction
@@ -104,6 +106,7 @@ class AgentRunResponse(StrictResponse):
     conversation_id: UUID | None
     action: str
     status: str
+    data_design_step: str | None = None
     current_stage: str | None
     current_step: str | None
     current_message: str | None

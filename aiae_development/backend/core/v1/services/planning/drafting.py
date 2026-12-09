@@ -51,6 +51,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 
 
 def _ledger_review_subjects(value: PlanningObligations) -> dict[str, tuple[str, str]]:
+    """Group recorded decisions and their scope for the plan review."""
     grouped: dict[str, list[str]] = {}
     for criterion in value.criteria:
         grouped.setdefault(criterion.requirement_id, []).extend(
@@ -195,6 +196,7 @@ async def draft_implementation_plan(
         test_dependencies = audited.cases
 
     def plan_review_subjects(value: TaskPlan) -> dict[str, tuple[str, str]]:
+        """Map planned work and prerequisites to the subjects that must be reviewed."""
         owners: dict[tuple[str, str, str], list[str]] = {}
         for task in value.tasks:
             for criterion in task.source_criteria:
@@ -224,6 +226,7 @@ async def draft_implementation_plan(
         }
 
     async def repair_prerequisites(value: TaskPlan, error: QualityReviewError) -> bool:
+        """Repair prerequisite tasks without replacing unrelated implementation work."""
         nonlocal repaired_audit
         review = ArtifactQualityReview.model_validate_json(error.detail)
         locations = {f"test_dependencies[{test_id}]" for test_id in test_ids}
@@ -256,6 +259,7 @@ async def draft_implementation_plan(
         return True
 
     def prerequisite_source() -> tuple[AISource, ...]:
+        """Provide the precise evidence needed to check implementation prerequisites."""
         content = json.dumps([case.model_dump() for case in test_dependencies])
         return (
             AISource(

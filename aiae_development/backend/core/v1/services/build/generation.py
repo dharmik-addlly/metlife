@@ -55,6 +55,7 @@ class BuildGenerationService:
         correlation_id: UUID,
         *,
         progress: ProgressReporter | None = None,
+        approved_plan_id: UUID | None = None,
     ) -> RequirementsArtifactResponse:
         """Save source, immutable acceptance tests and real check/repair evidence."""
         settings = BuildConfig()
@@ -70,7 +71,14 @@ class BuildGenerationService:
             output_kind="build_candidate",
             supplemental_kinds=deliverable_inputs("build_candidate"),
         )
-        await BuildGenerationService.require_builder(session, principal, system_id)
+        if approved_plan_id is None:
+            await BuildGenerationService.require_builder(session, principal, system_id)
+        elif not any(
+            item.artifact_id == approved_plan_id
+            and item.source.category == "implementation_plan"
+            for item in evidence.additional
+        ):
+            raise ConflictError("The approved plan changed before Build started.")
         evidence = replace(
             evidence,
             build_decision_answers=await build_decision_answers(
@@ -117,6 +125,7 @@ class BuildGenerationService:
                     evidence,
                     settings,
                     progress,
+                    after_plan_approval=approved_plan_id is not None,
                 )
                 if settings.AIAE_BUILD_TASK_EXECUTION_ENABLED
                 else await draft_build(provider, evidence, settings, progress)

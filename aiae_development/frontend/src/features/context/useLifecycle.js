@@ -5,7 +5,7 @@ import { useGetLifecycleQuery } from "./contextApi";
 /** Project access being active does not mean an agent is still doing work. */
 export function lifecyclePollingInterval({ data, error }, projectStatus) {
   if (error) return 30000;
-  if (data?.runs?.some((run) => run.status === "queued" || run.status === "running")) return 2000;
+  if (data?.runs?.some((run) => (run.status === "queued" && !run.deferred) || run.status === "running")) return 2000;
   if (["paused", "archived", "deleted"].includes(projectStatus)) return 0;
   const approvals = data?.artifacts?.final_test_report?.approvals;
   const reachedFinalTesting = ["test", "uat", "release", "live", "monitoring"].includes(data?.current_stage);

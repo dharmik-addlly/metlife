@@ -98,6 +98,13 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
                     "approvals": [
                         {
                             "role": a.required_role_key,
+                            "assigned_user_ids": a.reviewer_ids,
+                            "assigned_user_id": str(a.assigned_user_id)
+                            if a.assigned_user_id
+                            else None,
+                            "approver_id": str(a.approver_id)
+                            if a.approver_id
+                            else None,
                             "status": a.status,
                             "comment": a.comment,
                         }

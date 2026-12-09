@@ -10,6 +10,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes.prototype import prototype_agent
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.lifecycle import ArtifactDecisionService
@@ -21,25 +22,37 @@ async def prototype_decision_gate(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
     """Record one authorized role decision for the current prototype artifact."""
-    payload = interrupt(
-        {"kind": "prototype_decision", "artifact_id": state["prototype_artifact_id"]}
-    )
     context = runtime.context
     if context is None:
         raise RuntimeError("Agent runtime context is required.")
+    by_policy = await optional_review(context, state, state["prototype_artifact_id"])
+    payload = (
+        {"artifact_id": state["prototype_artifact_id"], "decision": "approve"}
+        if by_policy
+        else interrupt(
+            {
+                "kind": "prototype_decision",
+                "artifact_id": state["prototype_artifact_id"],
+            }
+        )
+    )
+    request = RequirementsDecisionRequest.model_validate(payload)
     response = await ArtifactDecisionService.decide(
         context.session,
         context.principal,
         UUID(state["system_id"]),
         UUID(state["conversation_id"]),
-        RequirementsDecisionRequest.model_validate(payload),
+        request,
         context.correlation_id,
         artifact_kind="html_prototype",
         gate_key="prototype",
+        by_policy=by_policy,
     )
     context.results.set("prototype_decision", response)
     phase = (
-        "prototype_revision"
+        "revision_started"
+        if request.revise_after_request
+        else "prototype_revision"
         if response.status is ApprovalStatus.CHANGES_REQUESTED
         else "waiting_for_prototype_approval"
         if response.remaining_roles
@@ -60,7 +73,11 @@ def attach_prototype_workflow(builder: StateGraph) -> None:
     builder.add_conditional_edges(
         "prototype_decision_gate",
         lambda state: (
-            "wait" if state["phase"] == "waiting_for_prototype_approval" else "end"
+            "revise"
+            if state["phase"] == "revision_started"
+            else "wait"
+            if state["phase"] == "waiting_for_prototype_approval"
+            else "end"
         ),
-        {"wait": "prototype_decision_gate", "end": END},
+        {"revise": "prototype_agent", "wait": "prototype_decision_gate", "end": END},
     )

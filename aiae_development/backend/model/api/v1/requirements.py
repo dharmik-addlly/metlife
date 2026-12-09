@@ -32,6 +32,7 @@ class ChangeRequestCreate(StrictRequest):
 
     id: UUID
     comment: str = Field(min_length=1, max_length=4000)
+    start_revision: bool = False
 
 
 class ChangeRequestResponse(StrictResponse):
@@ -57,6 +58,7 @@ class RequirementsDecisionRequest(StrictRequest):
 
     artifact_id: UUID
     decision: ContextDecision
+    revise_after_request: bool = False
     comment: str | None = Field(
         default=None,
         min_length=1,
@@ -68,6 +70,11 @@ class RequirementsDecisionRequest(StrictRequest):
         """Validate require change comment before accepting the model."""
         if self.decision is ContextDecision.REQUEST_CHANGES and not self.comment:
             raise ValueError("Requesting changes requires a comment.")
+        if (
+            self.revise_after_request
+            and self.decision is not ContextDecision.REQUEST_CHANGES
+        ):
+            raise ValueError("Only a request for changes can start a revision.")
         return self
 
 
@@ -79,6 +86,7 @@ class RequirementsDecisionResponse(StrictResponse):
     remaining_roles: list[RoleKey]
     current_stage: LifecycleStage
     conversation_status: ConversationStatus
+    data_design_source_ids: list[UUID] | None = None
 
 
 class StartRequirementsAction(StrictRequest):
@@ -91,6 +99,12 @@ class StartRequirementsAction(StrictRequest):
         min_length=1,
         max_length=MAX_CONVERSATION_VIEW_KEY_LENGTH,
     )
+
+
+class SubmitWorkingDraft(StrictRequest):
+    """Bind an explicit submission to the changes shown to the user."""
+
+    change_ids: list[UUID]
 
 
 class StartTestCasesAction(StrictRequest):

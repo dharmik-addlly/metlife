@@ -1,12 +1,17 @@
 """Exercise generation, stored previews, authorization, revision and stale reviews."""
 
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from model.database.v1 import Approval, Execution
+from core.v1.services.agents.runtime.schemas import (
+    GroundedChatOutput,
+    StageChangeOutput,
+)
+from model.database.v1 import AgentRun, Approval, Execution, Message
 from tests.agent_stream_fakes import parse_sse
+from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.prototype_fixture import PrototypeLifecycleCase
 from utils.v1.enum import LifecycleStage
 
@@ -152,6 +157,48 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
             )
         )
         self.assertTrue(all(row.status == "pending" for row in rows))
+
+    async def test_chat_revises_one_screen_without_a_second_browser_command(self):
+        _, original = await self.start_prototype()
+        suggestion = GroundedChatOutput(
+            answer="I can clarify the contact permission explanation.",
+            evidence_basis="conversation",
+            change_intent="apply",
+            stage_change=StageChangeOutput(
+                kind="html_prototype",
+                change="SCR-001 · Make the contact permission explanation clearer.",
+            ),
+        )
+        self.provider = LifecycleProvider([_agent_result(suggestion, "c")])
+        chat = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "chat",
+                "view_key": "project-conversation",
+                "stage_key": LifecycleStage.INTERACTIVE_PROTOTYPE,
+                "message": "Update SCR-001 to clarify contact permission.",
+            },
+        )
+        reply_id = UUID(self._event_data(chat, "chat_completed")["chat_message_id"])
+        reply = await self.session.get(Message, reply_id)
+        self.assertIsNotNone(reply.change_run_id, reply.body)
+        run = await self.session.get(AgentRun, reply.change_run_id)
+        self.assertTrue(run.request_payload["revise_after_request"])
+        self.assertEqual(run.request_payload["artifact_id"], original)
+
+        self.set_outputs("Revised contact permission")
+        revised = await self._stream(run.request_payload)
+        events = parse_sse(revised.text)
+        self.assertEqual(events[-1][0], "waiting_for_prototype_approval", revised.text)
+        result = self._event_data(revised, "prototype_completed")
+        self.assertNotEqual(result["prototype_artifact_id"], original)
+        self.assertTrue(
+            any(
+                "SCR-001 · Make the contact" in message.text
+                for request in self.provider.requests
+                for message in request.messages
+            )
+        )
 
     async def test_unapproved_inputs_and_cross_system_reads_are_denied(
         self,

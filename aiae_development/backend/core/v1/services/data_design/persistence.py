@@ -148,7 +148,14 @@ class DataDesignPersistence:
                 message_kind=MessageKind.AGENT_RESPONSE,
             )
             approvals = DataDesignPersistence._approvals(
-                system_id, evidence, artifact.id, staged, principal.user_id, spec
+                system_id,
+                evidence,
+                artifact.id,
+                staged,
+                principal.user_id,
+                spec,
+                review_optional=not system.requires_human_review(spec.gate_key),
+                assigned_user_ids=system.assigned_review_users(spec.gate_key),
             )
             session.add_all([message, *approvals])
             await session.flush()
@@ -199,6 +206,9 @@ class DataDesignPersistence:
         staged: StagedGeneratedArtifact,
         user_id: UUID,
         spec: DataDesignSpec,
+        *,
+        review_optional: bool = False,
+        assigned_user_ids: list[str] | None = None,
     ) -> list[Approval]:
         """Create a role specific approval group for the exact JSON revision."""
         group_id = uuid4()
@@ -215,6 +225,8 @@ class DataDesignPersistence:
                 evidence_artifact_id=artifact_id,
                 requested_by_id=user_id,
                 status=ApprovalStatus.PENDING,
+                review_optional=review_optional,
+                assigned_user_ids=assigned_user_ids,
                 subject_hash=staged.stored_object.checksum_sha256,
                 input_fingerprint=evidence.fingerprint,
                 scope_text=f"Exact {spec.progress_name} revision",
@@ -279,6 +291,7 @@ class DataDesignPersistence:
             Approval.system_id == system_id,
             Approval.system_version_id == version_id,
             Approval.gate_key.in_(dependent_gates),
+            Approval.invalidated_at.is_(None),
         )
         await session.execute(
             update(Approval)

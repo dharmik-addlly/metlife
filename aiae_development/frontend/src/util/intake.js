@@ -1,4 +1,4 @@
-import { directoryUsers, referenceIntake } from "../data/mockData";
+import { directoryUsers, referenceIntake } from "../data/mockData.js";
 
 /**
  * Stage 00 · Source intake.
@@ -55,7 +55,7 @@ const extOf = (name) => {
 };
 
 /** What the document guardrails say about a file, before anyone has looked. */
-export function screenFile(file) {
+export function screenFile(file, allowedExtensions) {
   const ext = extOf(file.name);
 
   if (UNSAFE.includes(ext))
@@ -63,7 +63,7 @@ export function screenFile(file) {
       guardrail: "rejected",
       reason: "Executables and scripts are not accepted.",
     };
-  if (!SUPPORTED.includes(ext))
+  if (allowedExtensions ? !allowedExtensions.includes(`.${ext}`) : !SUPPORTED.includes(ext))
     return {
       guardrail: "rejected",
       reason: "This file type is not supported.",
@@ -79,9 +79,9 @@ export function screenFile(file) {
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** A source as the intake record holds it, from a file the user picked. */
-export function newSource(file, ownerId = "") {
+export function newSource(file, ownerId = "", allowedExtensions) {
   return {
-    ...screenFile(file),
+    ...screenFile(file, allowedExtensions),
     ownerId,
     region: "India",
     version: "v1",
@@ -102,13 +102,13 @@ export const asSource = (doc) => ({
 /** A file the person picked anywhere in the app, screened by the guardrails. */
 export const uploadIdOf = (file) => `up-${file.name}-${file.size}`;
 
-export function sourceFromUpload(file, ownerId = "") {
+export function sourceFromUpload(file, ownerId = "", allowedExtensions) {
   return {
     id: uploadIdOf(file),
     name: file.name,
     type: typeOf(file.name),
     size: sizeOf(file.size),
-    ...newSource(file, ownerId),
+    ...newSource(file, ownerId, allowedExtensions),
   };
 }
 

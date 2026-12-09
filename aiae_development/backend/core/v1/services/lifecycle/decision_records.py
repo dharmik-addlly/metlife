@@ -7,7 +7,7 @@ reviewer feedback for generated deliverables and their exact inputs.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
@@ -15,11 +15,13 @@ from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from model.database.v1 import (
     AccessAssignment,
     Approval,
+    ApprovalInput,
     Artifact,
     ArtifactObject,
     Conversation,
     Message,
     System,
+    User,
     WorkItem,
 )
 from utils.v1.enum import (
@@ -31,8 +33,90 @@ from utils.v1.enum import (
     MessageKind,
     MessageSenderType,
     RoleKey,
+    UserStatus,
 )
 from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
+
+POLICY_REVIEW_EVENT = "lifecycle.review_waived"
+POLICY_REVIEW_NOTE = "Human review was optional when this version was created."
+
+
+def dependent_artifact_ids(
+    system_id: UUID,
+    version_id: UUID,
+    base_id: UUID,
+    *,
+    replacement_id: UUID | None = None,
+) -> Select[tuple[UUID]]:
+    """Find the transitive consumers of an exact artifact from stored evidence."""
+    dependencies = (
+        select(Artifact.id)
+        .where(
+            Artifact.id == base_id,
+            Artifact.system_id == system_id,
+            Artifact.introduced_in_version_id == version_id,
+        )
+        .cte("dependent_artifacts", recursive=True)
+    )
+    direct = (
+        select(Approval.subject_id)
+        .join(
+            ApprovalInput,
+            ApprovalInput.approval_id == Approval.id,
+        )
+        .join(dependencies, dependencies.c.id == ApprovalInput.artifact_id)
+        .where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == version_id,
+            ApprovalInput.input_role != "context_refresh_base",
+        )
+    )
+    if replacement_id is not None:
+        direct = direct.where(Approval.subject_id != replacement_id)
+    dependencies = dependencies.union(direct)
+    return select(dependencies.c.id).where(dependencies.c.id != base_id)
+
+
+async def invalidate_dependent_reviews(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    base_id: UUID,
+    replacement_id: UUID,
+    now: datetime,
+) -> None:
+    """Mark dependent reviews stale without altering their historic decisions."""
+    await session.execute(
+        update(Approval)
+        .where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == version_id,
+            Approval.subject_id.in_(
+                dependent_artifact_ids(
+                    system_id, version_id, base_id, replacement_id=replacement_id
+                )
+            ),
+            Approval.invalidated_at.is_(None),
+            Approval.superseded_by_id.is_(None),
+            Approval.status.in_((ApprovalStatus.APPROVED, ApprovalStatus.PENDING)),
+        )
+        .values(invalidated_at=now)
+    )
+
+
+def policy_approval(records: list[Approval], decision: ContextDecision) -> Approval:
+    """Select a pending group only when its recorded project policy allows it."""
+    pending = sorted(
+        (item for item in records if item.status == ApprovalStatus.PENDING),
+        key=lambda item: item.required_role_key,
+    )
+    if (
+        decision is not ContextDecision.APPROVE
+        or not pending
+        or not all(item.review_optional and not item.reviewer_ids for item in pending)
+    ):
+        raise ConflictError("This version needs a human review.")
+    return pending[0]
 
 
 async def actor_approval(
@@ -45,8 +129,11 @@ async def actor_approval(
     """Resolve an eligible reviewer and reuse a prior sign-off on an open gate."""
     assignments = list(
         await session.scalars(
-            select(AccessAssignment).where(
-                AccessAssignment.user_id == user_id,
+            select(AccessAssignment)
+            .join(User, User.id == AccessAssignment.user_id)
+            .where(
+                User.id == user_id,
+                User.status == UserStatus.ACTIVE,
                 AccessAssignment.system_id == system_id,
                 AccessAssignment.status == AssignmentStatus.ACTIVE,
             )
@@ -59,26 +146,44 @@ async def actor_approval(
     )
     if not pending:
         raise ConflictError("This baseline has already been decided.")
-    eligible = [item for item in pending if item.required_role_key in by_role]
+    actor_id = str(user_id)
+
+    def in_scope(item: Approval) -> bool:
+        return not item.reviewer_ids or actor_id in item.reviewer_ids
+
+    def authority(item: Approval) -> AccessAssignment | None:
+        if not in_scope(item):
+            return None
+        return by_role.get(RoleKey(item.required_role_key)) or (
+            by_role.get(RoleKey.REVIEWER) if item.reviewer_ids else None
+        )
+
+    if not any(in_scope(item) for item in pending):
+        raise AuthorizationError("This review is assigned to other reviewers.")
+    eligible = [
+        (item, assignment)
+        for item in pending
+        if (assignment := authority(item)) is not None
+    ]
     if decision is ContextDecision.APPROVE:
         for item in records:
             if (
                 item.status == ApprovalStatus.APPROVED
                 and item.approval_group_id == pending[0].approval_group_id
-                and (eligible or item.required_role_key in by_role)
+                and in_scope(item)
             ):
-                role = (eligible[0] if eligible else item).required_role_key
-                return item, by_role[role]
+                assignment = eligible[0][1] if eligible else authority(item)
+                if assignment is not None:
+                    return item, assignment
     if not eligible:
         raise AuthorizationError("A required approval role is missing.")
-    approval = eligible[0]
-    return approval, by_role[approval.required_role_key]
+    return eligible[0]
 
 
 def record_review_decision(
     records: list[Approval],
     approval: Approval,
-    assignment: AccessAssignment,
+    assignment: AccessAssignment | None,
     decision: ContextDecision,
     comment: str | None,
     now: datetime,
@@ -86,9 +191,11 @@ def record_review_decision(
     """Record one human decision and close the other eligible role requests."""
     recorded = approval.status == ApprovalStatus.PENDING
     if recorded:
-        approval.approver_id = assignment.user_id
-        approval.authority_assignment_id = assignment.id
-        approval.comment = comment
+        if assignment is None:
+            policy_approval(records, decision)
+        approval.approver_id = assignment.user_id if assignment else None
+        approval.authority_assignment_id = assignment.id if assignment else None
+        approval.comment = comment if assignment else POLICY_REVIEW_NOTE
         approval.decided_at = now
         approval.status = (
             ApprovalStatus.APPROVED
@@ -186,6 +293,8 @@ async def add_feedback(
     conversation_id: UUID,
     user_id: UUID,
     body: str,
+    *,
+    message_id: UUID | None = None,
 ) -> None:
     """Record feedback in the authoritative store."""
     sequence_no = (
@@ -201,6 +310,7 @@ async def add_feedback(
     )
     session.add(
         Message(
+            **({"id": message_id} if message_id is not None else {}),
             conversation_id=conversation_id,
             sender_id=user_id,
             sender_type=MessageSenderType.USER,

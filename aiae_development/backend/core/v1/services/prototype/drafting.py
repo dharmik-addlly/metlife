@@ -232,6 +232,7 @@ async def draft_prototype(
         plan_json = plan.model_dump_json()
 
         async def check_application(value: PrototypeApplication) -> None:
+            """Validate generated markup against the approved prototype plan."""
             validate_application(value, plan)
             if prior_application is not None and affected is not None:
                 screens = [screen.screen_id for screen in plan.screens]

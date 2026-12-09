@@ -45,6 +45,7 @@ class DataDesignDecisionRequest(StrictRequest):
     artifact_id: UUID
     step: DataDesignStep
     decision: ContextDecision
+    revise_after_request: bool = False
     comment: str | None = Field(
         default=None,
         min_length=1,
@@ -56,6 +57,11 @@ class DataDesignDecisionRequest(StrictRequest):
         """Require actionable feedback whenever a reviewer requests changes."""
         if self.decision is ContextDecision.REQUEST_CHANGES and not self.comment:
             raise ValueError("Requesting changes requires a comment.")
+        if (
+            self.revise_after_request
+            and self.decision is not ContextDecision.REQUEST_CHANGES
+        ):
+            raise ValueError("Only a change request may start a revision.")
         return self
 
 

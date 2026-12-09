@@ -11,9 +11,15 @@ from core.v1.services.build.schemas import BuildBundle
 
 if TYPE_CHECKING:
     from core.v1.services.build.activity import read_build_task_activity
+    from core.v1.services.build.business_uat import BusinessUATPreparationRequired
     from core.v1.services.build.decisions import project_build_decisions
     from core.v1.services.build.generation import BuildGenerationService
-    from core.v1.services.build.handover import handover_zip
+    from core.v1.services.build.handover import (
+        handover_package,
+        handover_zip,
+        prepare_handover_uat,
+    )
+    from core.v1.services.build.handover_preview import spreadsheet_preview
 
 
 def __getattr__(name: str) -> object:
@@ -32,10 +38,18 @@ def __getattr__(name: str) -> object:
         from core.v1.services.build.final_testing import FinalTestReport
 
         return FinalTestReport
-    if name == "handover_zip":
-        from core.v1.services.build.handover import handover_zip
+    if name in {"handover_package", "handover_zip", "prepare_handover_uat"}:
+        from core.v1.services.build import handover
 
-        return handover_zip
+        return getattr(handover, name)
+    if name == "spreadsheet_preview":
+        from core.v1.services.build.handover_preview import spreadsheet_preview
+
+        return spreadsheet_preview
+    if name == "BusinessUATPreparationRequired":
+        from core.v1.services.build.business_uat import BusinessUATPreparationRequired
+
+        return BusinessUATPreparationRequired
     if name == "read_build_task_activity":
         from core.v1.services.build.activity import read_build_task_activity
 
@@ -53,7 +67,11 @@ __all__ = [
     "BuildGenerationService",
     "BuildReader",
     "BuildBundle",
+    "BusinessUATPreparationRequired",
+    "handover_package",
     "handover_zip",
+    "prepare_handover_uat",
     "project_build_decisions",
     "read_build_task_activity",
+    "spreadsheet_preview",
 ]

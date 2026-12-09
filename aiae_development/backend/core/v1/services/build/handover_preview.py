@@ -1,4 +1,7 @@
-"""Read a bounded spreadsheet preview without evaluating formulas."""
+"""Create bounded spreadsheet previews for approved handover artifacts. The API
+
+can show a sample of rows and columns without returning the whole workbook.
+"""
 
 import csv
 from collections.abc import Iterable, Sequence
@@ -33,6 +36,7 @@ def spreadsheet_preview(path: str, content: bytes) -> list[dict] | None:
 
 
 def _sheet(name: str, rows: Iterable[Sequence[object]]) -> dict:
+    """Build a bounded preview with column names and a limited set of data rows."""
     sampled = list(islice(rows, _ROWS + 2))
     width = max(
         (

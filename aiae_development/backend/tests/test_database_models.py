@@ -211,6 +211,8 @@ class DatabaseModelTests(unittest.TestCase):
                 "status",
                 "current_stage",
                 "lifecycle_template_key",
+                "require_human_reviews",
+                "review_gate_overrides",
                 "working_version_id",
             },
             "system_versions": {
@@ -252,6 +254,8 @@ class DatabaseModelTests(unittest.TestCase):
                 "suggested_answers_text",
                 "is_required",
                 "requirement_change",
+                "stage_change",
+                "change_run_id",
                 "created_at",
             },
             "requirement_draft_items": {
@@ -289,6 +293,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "evidence_artifact_id",
                 "authority_assignment_id",
                 "requested_by_id",
+                "review_optional",
                 "status",
                 "subject_hash",
                 "input_fingerprint",

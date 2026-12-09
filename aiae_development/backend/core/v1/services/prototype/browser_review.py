@@ -1,4 +1,7 @@
-"""Compare a scoped revision in the provisioned, offline Chromium worker."""
+"""Compare unchanged prototype behavior across revisions in an isolated browser
+
+and report mismatches in navigation, controls, or draft handling.
+"""
 
 import json
 import tempfile
@@ -16,6 +19,7 @@ from utils.v1.errors import ConflictError
 async def verify_shared_revision(
     previous: str, current: str, screens: list[str], protected: set[str]
 ) -> None:
+    """Compare shared prototype behavior in the isolated browser profile."""
     name = "aiae-preview-" + uuid4().hex
     image = await image_identity(BuildConfig(), "aiae-python-browser:build")
     command = [

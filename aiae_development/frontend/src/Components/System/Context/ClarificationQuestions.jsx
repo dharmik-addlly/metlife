@@ -128,7 +128,7 @@ function ClarificationQuestionsContent({
   canStart = false,
   onReopen,
   onContinue,
-  onFiles,
+  onInputs,
 }) {
   const systemId = system?.id ?? "sys-001";
   const [searchParams, setSearchParams] = useSearchParams();
@@ -536,8 +536,8 @@ function ClarificationQuestionsContent({
             </div>
             : filesLoading || hasFiles ? <div className="p-5"><ContentLoadingSkeleton /></div>
             : <div className="px-5 py-6 sm:px-6">
-              <p className="hint">Context analysis starts automatically when you add an input document.</p>
-              <button type="button" className="btn btn--secondary mt-3" onClick={onFiles}>Open files</button>
+              <p className="hint">Add and confirm a document in Inputs before starting clarification.</p>
+              <button type="button" className="btn btn--secondary mt-3" onClick={onInputs}>Open Inputs</button>
             </div>
         )}
         {!batch && !reviewing && !canStart && !loading && (

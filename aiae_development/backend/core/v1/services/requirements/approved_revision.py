@@ -1,8 +1,4 @@
-"""Draft a targeted requirement revision from a saved follow-up.
-
-Use the selected requirement and its saved feedback to produce a targeted replacement
-without rewriting unrelated stories.
-"""
+"""Add or revise one requirement from a saved stakeholder request."""
 
 import re
 from uuid import UUID
@@ -85,12 +81,14 @@ REQUIREMENT_DRAFT_STAGES = {
 _PROMPT_VERSION = "requirement-change-proposal-v1"
 
 
-def _requested_item(comment: str) -> tuple[str, str]:
+def _requested_item(comment: str) -> tuple[str | None, str]:
     """Extract the target requirement ID and actionable note from saved feedback."""
-    match = re.fullmatch(r"(REQ-[0-9]{3,}) · (.+)", comment, flags=re.DOTALL)
+    match = re.fullmatch(
+        r"(REQ-[0-9]{3,}|New requirement) · (.+)", comment, flags=re.DOTALL
+    )
     if match is None:
         raise ConflictError("Select an individual requirement before creating a draft.")
-    return match[1], match[2]
+    return (None if match[1] == "New requirement" else match[1]), match[2]
 
 
 def _story_pattern(requirement_id: str) -> str:
@@ -104,30 +102,44 @@ async def generate_requirement_replacement(
     requirement_id: str,
     story: str,
     requested_change: str,
+    *,
+    addition_id: UUID | None = None,
 ) -> tuple[str, WorkItemDraft, AIResult]:
-    """Render a proposed replacement while keeping requirement and scenario IDs."""
+    """Render one new or revised story and verify the assigned identifier."""
+    instruction = (
+        render_prompt(
+            "requirements/approved_revision_messages", "draft_added_requirement"
+        )
+        if addition_id
+        else render_prompt(
+            "requirements/approved_revision_messages",
+            "draft_one_requirement_for_human_review_the",
+        )
+    )
+    brief = (
+        render_prompt(
+            "requirements/approved_revision_messages",
+            "new_requirement_brief",
+            requirement_id=requirement_id,
+            requested_change=requested_change,
+        )
+        if addition_id
+        else render_prompt(
+            "requirements/approved_revision_messages",
+            "target_requirement",
+            story=story,
+            requested_change=requested_change,
+        )
+    )
     result = await provider.generate(
         AIRequest(
-            system_instruction=(
-                render_prompt(
-                    "requirements/approved_revision_messages",
-                    "draft_one_requirement_for_human_review_the",
-                )
+            system_instruction=instruction,
+            messages=(AIMessage(role="user", text=brief),),
+            sources=(
+                (evidence.source, evidence.prior.source)
+                if addition_id and evidence.prior
+                else (evidence.source,)
             ),
-            messages=(
-                AIMessage(
-                    role="user",
-                    text=(
-                        render_prompt(
-                            "requirements/approved_revision_messages",
-                            "target_requirement",
-                            story=f"{story}",
-                            requested_change=f"{requested_change}",
-                        )
-                    ),
-                ),
-            ),
-            sources=(evidence.source,),
             response_schema=RequirementOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=_PROMPT_VERSION,
@@ -141,20 +153,34 @@ async def generate_requirement_replacement(
     scenario_ids = set(
         re.findall(rf"(?m)^### ({re.escape(requirement_id)}-SC-[0-9]+) ·", story)
     )
-    if {case.scenario_id for case in item.acceptance_scenarios} != scenario_ids:
+    if (
+        not addition_id
+        and {case.scenario_id for case in item.acceptance_scenarios} != scenario_ids
+    ):
         raise ProviderUnavailableError("provider_invalid_response")
+    original_source = re.search(
+        r"(?m)^- \*\*Evidence:\*\* \[Conversation change request \| ([0-9a-f-]+)\]$",
+        story,
+    )
     updated = RequirementsRenderer.requirements(
         RequirementsBaselineOutput(
             requirements=[item], assumptions=[], open_questions=[]
         ),
         evidence,
+        change_request_id=str(addition_id)
+        if addition_id
+        else original_source[1]
+        if original_source
+        else None,
     )
     replacement = re.search(_story_pattern(requirement_id), updated.markdown)
     assert replacement is not None
-    note = " ".join(requested_change.split())
     revised_story = replacement.group().rstrip()
+    if not addition_id:
+        note = " ".join(requested_change.split())
+        revised_story += f"\n\n- **Proposed change:** {note}"
     return (
-        f"{revised_story}\n\n- **Proposed change:** {note}\n\n",
+        f"{revised_story}\n\n",
         updated.work_items[0],
         result,
     )
@@ -167,6 +193,8 @@ async def queue_requirement_change(
     artifact_id: UUID,
     request_id: UUID,
     correlation_id: UUID,
+    *,
+    commit: bool = True,
 ) -> AgentRunSubmissionResponse:
     """Send one saved follow-up for a separate draft review."""
     from core.v1.services.agents.jobs.service import AgentRunService
@@ -228,7 +256,7 @@ async def queue_requirement_change(
         raise ConflictError("Open the latest requirements before drafting a change.")
     if scope.system.current_stage != LifecycleStage.REQUIREMENTS:
         await approved_input(session, system_id, version_id, REQUIREMENTS_SPEC.kind)
-    if not await session.scalar(
+    if requirement_id is not None and not await session.scalar(
         select(WorkItem.id).where(
             WorkItem.system_version_id == version_id,
             WorkItem.item_type == "requirement",
@@ -298,7 +326,8 @@ async def queue_requirement_change(
         correlation_id,
         commit=False,
     )
-    await session.commit()
+    if commit:
+        await session.commit()
     return result
 
 
@@ -314,7 +343,7 @@ async def generate_requirement_change(
     *,
     progress: ProgressReporter | None = None,
 ) -> RequirementsArtifactResponse:
-    """Generate and replace one story while preserving the rest of the baseline."""
+    """Add or replace one story while preserving the rest of the baseline."""
     scope = await ConversationScopeService.load_visible(
         session,
         principal,
@@ -360,7 +389,7 @@ async def generate_requirement_change(
             raise ConflictError(
                 "Request changes on the latest draft before revising it."
             )
-        if not re.match(r"REQ-[0-9]{3,} · ", feedback):
+        if not re.match(r"(REQ-[0-9]{3,}|New requirement) · ", feedback):
             return await RequirementsGenerationService.generate_requirements(
                 session,
                 principal,
@@ -375,9 +404,24 @@ async def generate_requirement_change(
     requirement_id, requested_change = _requested_item(comment)
     existing = evidence.prior.source.content
     assert isinstance(existing, str)
-    pattern = _story_pattern(requirement_id)
-    story = re.search(pattern, existing)
-    if story is None:
+    addition = requirement_id is None
+    if requirement_id is None:
+        # Keep identifiers stable across every saved revision, not just the latest.
+        keys = await session.scalars(
+            select(WorkItem.item_key)
+            .where(
+                WorkItem.system_version_id == evidence.system_version_id,
+                WorkItem.item_type == "requirement",
+            )
+            .distinct()
+        )
+        highest = max(
+            (int(key[4:]) for key in keys if re.fullmatch(r"REQ-[0-9]{3,}", key)),
+            default=0,
+        )
+        requirement_id = f"REQ-{highest + 1:03d}"
+    story = None if addition else re.search(_story_pattern(requirement_id), existing)
+    if not addition and story is None:
         raise NotFoundError("The requested requirement could not be found.")
     rows = await session.scalars(
         select(WorkItem)
@@ -418,24 +462,48 @@ async def generate_requirement_change(
         progress,
         stage="requirements",
         step="revising",
-        message=f"Drafting the proposed change to {requirement_id}.",
+        message="Drafting the new requirement."
+        if addition
+        else f"Updating {requirement_id}.",
     )
     try:
         section, proposed, result = await generate_requirement_replacement(
-            provider, evidence, requirement_id, story.group(), requested_change
+            provider,
+            evidence,
+            requirement_id,
+            story.group() if story else "",
+            requested_change,
+            addition_id=follow_up.id if addition else None,
         )
-        original = next((row for row in drafts if row.item_key == requirement_id), None)
-        if original is None or proposed == original:
-            raise ConflictError(
-                "AIAE did not produce a change to the requested requirement."
+        if addition:
+            after_stories = re.search(r"(?m)^## (?!REQ-[0-9]{3,} · )", existing)
+            insert_at = after_stories.start() if after_stories else len(existing)
+            separator = "" if existing[:insert_at].endswith("\n\n") else "\n\n"
+            rendered = RenderedDeliverable(
+                markdown=existing[:insert_at]
+                + separator
+                + section
+                + existing[insert_at:],
+                message_body=f"Added {requirement_id} · {proposed.title}.",
+                work_items=(*drafts, proposed),
             )
-        rendered = RenderedDeliverable(
-            markdown=existing[: story.start()] + section + existing[story.end() :],
-            message_body=f"Drafted a change to {requirement_id} for review.",
-            work_items=tuple(
-                proposed if row.item_key == requirement_id else row for row in drafts
-            ),
-        )
+        else:
+            original = next(
+                (row for row in drafts if row.item_key == requirement_id), None
+            )
+            if original is None or proposed == original:
+                raise ConflictError(
+                    "AIAE did not produce a change to the requested requirement."
+                )
+            assert story is not None
+            rendered = RenderedDeliverable(
+                markdown=existing[: story.start()] + section + existing[story.end() :],
+                message_body=f"Updated {requirement_id}.",
+                work_items=tuple(
+                    proposed if row.item_key == requirement_id else row
+                    for row in drafts
+                ),
+            )
     except BaseException as exc:
         await fail_provider(session, handle, exc)
     try:

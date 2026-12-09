@@ -23,7 +23,7 @@ from model.database.v1 import (
 )
 from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.connections import get_db
-from utils.v1.enum import LifecycleStage, RoleKey, SystemStatus
+from utils.v1.enum import LifecycleStage, ReviewGate, RoleKey, SystemStatus
 from utils.v1.errors import (
     AuthorizationError,
     BadRequestError,
@@ -493,6 +493,98 @@ class SystemServiceTests(
                 uuid4(),
             )
 
+    async def test_named_review_setup_grants_the_role_without_management_access(self):
+        from core.v1.services.system import SystemService
+
+        reviewer = await self._add_workspace_member(RoleKey.REVIEWER)
+        second = await self._add_workspace_member(RoleKey.REVIEWER)
+        nonmember = await self._add_workspace_member(RoleKey.REVIEWER)
+        gates = {
+            gate: gate in {ReviewGate.FINAL_TESTS, ReviewGate.DATA_FLOW}
+            for gate in ReviewGate
+        }
+        request = self._create_request().model_copy(
+            update={
+                "review_gates": gates,
+                "review_gate_approvers": {
+                    ReviewGate.FINAL_TESTS: [reviewer.user_id],
+                    ReviewGate.DATA_FLOW: [second.user_id],
+                },
+            }
+        )
+        project = await SystemService.create(
+            self.session, self.principal, request, uuid4()
+        )
+        self.assertEqual(project.review_gates, gates)
+        self.assertEqual(
+            project.review_gate_approvers,
+            {
+                ReviewGate.FINAL_TESTS: [reviewer.user_id],
+                ReviewGate.DATA_FLOW: [second.user_id],
+            },
+        )
+        assignments = [
+            owner
+            for owner in project.owners
+            if owner.user_id in {reviewer.user_id, second.user_id}
+        ]
+        self.assertEqual(len(assignments), 2)
+        self.assertTrue(
+            all(
+                item.role_key == RoleKey.REVIEWER and not item.is_primary
+                for item in assignments
+            )
+        )
+
+        updated = await SystemService.update(
+            self.session,
+            self.principal,
+            project.id,
+            SystemUpdateRequest(
+                review_gates={ReviewGate.DATA_FLOW: True},
+                review_gate_approvers={ReviewGate.DATA_FLOW: reviewer.user_id},
+            ),
+            uuid4(),
+        )
+        self.assertEqual(
+            updated.review_gate_approvers[ReviewGate.DATA_FLOW],
+            [reviewer.user_id],
+        )
+        await SystemService.update(
+            self.session,
+            self.principal,
+            project.id,
+            SystemUpdateRequest(review_gates={ReviewGate.DATA_FLOW: False}),
+            uuid4(),
+        )
+        with self.assertRaises(BadRequestError):
+            await SystemService.update(
+                self.session,
+                self.principal,
+                project.id,
+                SystemUpdateRequest(
+                    review_gates={ReviewGate.CONTEXT: True},
+                    review_gate_approvers={ReviewGate.CONTEXT: nonmember.user_id},
+                ),
+                uuid4(),
+            )
+        persisted = await SystemService.get_visible(
+            self.session, self.principal, project.id
+        )
+        self.assertFalse(persisted.review_gates[ReviewGate.CONTEXT])
+        result = await SystemService.update(
+            self.session,
+            self.principal,
+            project.id,
+            SystemUpdateRequest(
+                review_gates={ReviewGate.FINAL_TESTS: False},
+                review_gate_approvers={ReviewGate.FINAL_TESTS: None},
+            ),
+            uuid4(),
+        )
+        self.assertFalse(any(result.review_gates.values()))
+        self.assertEqual(result.review_gate_approvers, {})
+
     async def _add_workspace_member(self, role: RoleKey):
         from core.v1.services.workspace import AccessService
 
@@ -591,6 +683,90 @@ class SystemRouteTests(
                 for owner in data["owners"]
             )
         )
+
+    async def test_prototype_review_can_be_optional_when_all_other_gates_are_off(
+        self,
+    ) -> None:
+        from core.v1.api.system.system_api import router
+        from core.v1.services.auth import get_current_principal
+
+        app = FastAPI()
+        app.include_router(router, prefix="/api/v1/systems")
+        app.dependency_overrides[get_db] = self.database_override
+        app.dependency_overrides[get_current_principal] = lambda: self.principal
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            created = await client.post(
+                "/api/v1/systems",
+                json={
+                    "system_key": "prototype-review",
+                    "market_code": "IN",
+                    "lifecycle_template_key": "aiae-standard",
+                },
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+            project = created.json()["data"]
+            path = f"/api/v1/systems/{project['id']}"
+            self.assertTrue(all(project["review_gates"].values()))
+
+            user_id = str(self.principal.user_id)
+            rejected = await client.post(
+                "/api/v1/systems",
+                json={
+                    "system_key": "invalid-reviewers",
+                    "market_code": "IN",
+                    "lifecycle_template_key": "aiae-standard",
+                    "review_gate_approvers": {"prototype": [user_id, str(uuid4())]},
+                },
+            )
+            self.assertEqual(rejected.status_code, 422, rejected.text)
+            rejected = await client.patch(
+                path,
+                json={"review_gate_approvers": {"prototype": [user_id, str(uuid4())]}},
+            )
+            self.assertEqual(rejected.status_code, 422, rejected.text)
+
+            other_gates = {
+                gate: False for gate in project["review_gates"] if gate != "prototype"
+            }
+            initial_update = await client.patch(
+                path, json={"review_gates": other_gates}
+            )
+            self.assertEqual(initial_update.status_code, 200, initial_update.text)
+            self.assertTrue(initial_update.json()["data"]["review_gates"]["prototype"])
+
+            disabled = await client.patch(
+                path, json={"review_gates": {"prototype": False}}
+            )
+            self.assertEqual(disabled.status_code, 200, disabled.text)
+            self.assertTrue(
+                all(
+                    not enabled
+                    for enabled in disabled.json()["data"]["review_gates"].values()
+                )
+            )
+
+            reenabled = await client.patch(
+                path,
+                json={
+                    "review_gates": {"prototype": True},
+                    "review_gate_approvers": {"prototype": user_id},
+                },
+            )
+            self.assertEqual(reenabled.status_code, 200, reenabled.text)
+            self.assertEqual(
+                reenabled.json()["data"]["review_gate_approvers"],
+                {"prototype": [user_id]},
+            )
+            reloaded = await client.get(path)
+            self.assertEqual(reloaded.status_code, 200, reloaded.text)
+            self.assertEqual(
+                reloaded.json()["data"]["review_gates"],
+                {**other_gates, "prototype": True},
+            )
 
     async def test_system_router_exposes_project_endpoints(self) -> None:
         from core.v1.api.system.system_api import router

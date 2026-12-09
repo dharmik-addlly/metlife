@@ -26,7 +26,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.agent_run import AgentRunSubmissionResponse
 from model.api.v1.auth import CurrentPrincipal
-from model.api.v1.requirements import RequirementsArtifactResponse
+from model.api.v1.requirements import RequirementsArtifactResponse, SubmitWorkingDraft
 from utils.v1.connections import get_db
 from utils.v1.request_context import get_request_correlation_id
 
@@ -158,10 +158,16 @@ async def submit_requirement_working_draft(
     request: Request,
     principal: Principal,
     session: Session,
+    payload: SubmitWorkingDraft | None = None,
 ) -> AgentRunSubmissionResponse:
     """Queue review of the current requirements working draft."""
     return await queue_working_draft_review(
-        session, principal, system_id, artifact_id, get_request_correlation_id(request)
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        get_request_correlation_id(request),
+        expected_changes=set(payload.change_ids) if payload else None,
     )
 
 

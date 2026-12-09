@@ -10,6 +10,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes import requirements_agent, test_cases_agent
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.lifecycle import ArtifactDecisionService
@@ -32,14 +33,24 @@ async def requirements_decision_gate(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Build the governed requirements for decision gate."""
-    payload = interrupt(
+    context = _runtime(runtime)
+    by_policy = await optional_review(
+        context, state, state["requirement_baseline_artifact_id"]
+    )
+    payload = (
         {
-            "kind": "requirements_decision",
             "artifact_id": state["requirement_baseline_artifact_id"],
+            "decision": "approve",
         }
+        if by_policy
+        else interrupt(
+            {
+                "kind": "requirements_decision",
+                "artifact_id": state["requirement_baseline_artifact_id"],
+            }
+        )
     )
     request = RequirementsDecisionRequest.model_validate(payload)
-    context = _runtime(runtime)
     response = await ArtifactDecisionService.decide(
         context.session,
         context.principal,
@@ -49,6 +60,7 @@ async def requirements_decision_gate(
         context.correlation_id,
         artifact_kind="requirement_baseline",
         gate_key="requirements",
+        by_policy=by_policy,
     )
     context.results.set("requirements_decision", response)
     return {
@@ -59,6 +71,16 @@ async def requirements_decision_gate(
             "waiting_for_requirements_approval",
         ),
         "requirement_baseline_artifact_id": str(request.artifact_id),
+        **(
+            {"phase": "revision_started", "operation": "requirements_revision"}
+            if request.revise_after_request
+            else {}
+        ),
+        "data_design_source_ids": [
+            str(item) for item in response.data_design_source_ids
+        ]
+        if response.data_design_source_ids
+        else None,
     }
 
 
@@ -67,14 +89,21 @@ async def test_case_decision_gate(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Build the governed test cases for case decision gate."""
-    payload = interrupt(
-        {
-            "kind": "test_cases_decision",
-            "artifact_id": state["test_case_baseline_artifact_id"],
-        }
+    context = _runtime(runtime)
+    by_policy = await optional_review(
+        context, state, state["test_case_baseline_artifact_id"]
+    )
+    payload = (
+        {"artifact_id": state["test_case_baseline_artifact_id"], "decision": "approve"}
+        if by_policy
+        else interrupt(
+            {
+                "kind": "test_cases_decision",
+                "artifact_id": state["test_case_baseline_artifact_id"],
+            }
+        )
     )
     request = RequirementsDecisionRequest.model_validate(payload)
-    context = _runtime(runtime)
     response = await ArtifactDecisionService.decide(
         context.session,
         context.principal,
@@ -84,8 +113,11 @@ async def test_case_decision_gate(
         context.correlation_id,
         artifact_kind="test_case_baseline",
         gate_key="test_cases",
+        by_policy=by_policy,
     )
     context.results.set("test_case_decision", response)
+    if request.revise_after_request:
+        return {"phase": "revision_started", "approval_id": str(response.approval_id)}
     return _decision_update(
         response,
         "test_cases_revision",
@@ -116,6 +148,8 @@ def _decision_update(
 
 def _after_requirements_decision(state: ContextAgentState) -> str:
     """Choose the next workflow route after requirements decision."""
+    if state["phase"] == "revision_started":
+        return "requirements_agent"
     if state["phase"] == "waiting_for_requirements_approval":
         return "requirements_decision_gate"
     if state["phase"] == "data_sources_check":
@@ -125,6 +159,8 @@ def _after_requirements_decision(state: ContextAgentState) -> str:
 
 def _after_test_case_decision(state: ContextAgentState) -> str:
     """Choose the next workflow route after test case decision."""
+    if state["phase"] == "revision_started":
+        return "test_cases_agent"
     if state["phase"] == "waiting_for_test_case_approval":
         return "test_case_decision_gate"
     return "end"
@@ -141,6 +177,7 @@ def attach_requirements_workflow(builder: StateGraph) -> None:
         "requirements_decision_gate",
         _after_requirements_decision,
         {
+            "requirements_agent": "requirements_agent",
             "requirements_decision_gate": "requirements_decision_gate",
             "data_source_readiness": "data_source_readiness",
             "end": END,
@@ -151,6 +188,7 @@ def attach_requirements_workflow(builder: StateGraph) -> None:
         "test_case_decision_gate",
         _after_test_case_decision,
         {
+            "test_cases_agent": "test_cases_agent",
             "test_case_decision_gate": "test_case_decision_gate",
             "end": END,
         },

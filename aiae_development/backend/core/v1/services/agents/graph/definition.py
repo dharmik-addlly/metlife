@@ -20,6 +20,7 @@ from core.v1.services.agents.graph.delivery_stages import attach_delivery_stages
 from core.v1.services.agents.graph.planning import attach_planning_workflow
 from core.v1.services.agents.graph.prototype import attach_prototype_workflow
 from core.v1.services.agents.graph.requirements import attach_requirements_workflow
+from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes import (
     clarification_agent,
     context_chat_agent,
@@ -92,13 +93,23 @@ async def _decision_gate(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Pause for a Context decision or a correction to the underlying answers."""
-    payload = interrupt(
-        {
-            "kind": "data_owner_decision",
-            "package_artifact_id": state["context_package_artifact_id"],
-        }
-    )
     context = _require_runtime(runtime)
+    by_policy = await optional_review(
+        context, state, state["context_package_artifact_id"]
+    )
+    payload = (
+        {
+            "package_artifact_id": state["context_package_artifact_id"],
+            "decision": "approve",
+        }
+        if by_policy
+        else interrupt(
+            {
+                "kind": "data_owner_decision",
+                "package_artifact_id": state["context_package_artifact_id"],
+            }
+        )
+    )
     if payload.get("replaces_package_id"):
         return await _save_answers(state, context, payload)
     request = ContextPackageDecisionRequest.model_validate(payload)
@@ -109,6 +120,7 @@ async def _decision_gate(
         UUID(state["conversation_id"]),
         request,
         context.correlation_id,
+        by_policy=by_policy,
     )
     context.results.set("decision", response)
     phase = (
@@ -123,6 +135,8 @@ async def _decision_gate(
     }
     if request.comment is not None:
         update["review_comment"] = request.comment
+    if request.revise_after_request:
+        update.update(phase="context_draft_started", operation="revision")
     return update
 
 
@@ -158,6 +172,7 @@ def build_graph(
         _route_operation,
         {
             "lifecycle": "clarification_agent",
+            "context_refresh": "context_package_agent",
             "revision": "context_package_agent",
             "final_tests": "final_tests_agent",
             "chat": "context_chat_agent",
@@ -191,7 +206,11 @@ def build_graph(
         },
     )
     builder.add_edge("answer_gate", "context_package_agent")
-    builder.add_edge("context_package_agent", "decision_gate")
+    builder.add_conditional_edges(
+        "context_package_agent",
+        lambda state: "end" if state["phase"] == "completed" else "review",
+        {"end": END, "review": "decision_gate"},
+    )
     builder.add_conditional_edges(
         "decision_gate",
         _after_context_decision,

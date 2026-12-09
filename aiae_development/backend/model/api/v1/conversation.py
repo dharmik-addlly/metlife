@@ -99,6 +99,15 @@ class RequirementChangeProposal(StrictResponse):
     requirement_id: str
     title: str
     change: str
+    affected_kinds: list[str] = Field(default_factory=list)
+
+
+class StageChangeProposal(StrictResponse):
+    """A proposed change bound to an exact saved stage version."""
+
+    artifact_id: UUID
+    kind: str
+    change: str
 
 
 class MessageResponse(StrictResponse):
@@ -122,6 +131,8 @@ class MessageResponse(StrictResponse):
     is_required: bool | None
     artifact_ids: list[UUID] = Field(default_factory=list)
     requirement_change: RequirementChangeProposal | None = None
+    stage_change: StageChangeProposal | None = None
+    change_run_id: UUID | None = None
     created_at: datetime
 
 

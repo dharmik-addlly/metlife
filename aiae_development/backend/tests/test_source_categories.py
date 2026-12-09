@@ -41,8 +41,8 @@ class SourceCategorySeedTests(
             key=lambda category: category["category_key"],
         )
 
-        self.assertEqual(count, 8)
-        self.assertEqual(len(categories), 8)
+        self.assertEqual(count, 9)
+        self.assertEqual(len(categories), 9)
         self.assertEqual(
             [category.category_key for category in categories],
             [category["category_key"] for category in expected],
@@ -78,7 +78,7 @@ class SourceCategorySeedTests(
             )
         )
 
-        self.assertEqual(count, 8)
+        self.assertEqual(count, 9)
         self.assertIsNotNone(refreshed)
         assert refreshed is not None
         self.assertEqual(refreshed.id, original_id)
@@ -140,7 +140,7 @@ class SourceCategoryServiceTests(
         labels = [item.label for item in categories]
         self.assertEqual(labels, sorted(labels))
         self.assertNotIn("Questionnaire", labels)
-        self.assertEqual(len(categories), 7)
+        self.assertEqual(len(categories), 8)
 
 
 class SourceCategoryRouteTests(
@@ -180,7 +180,7 @@ class SourceCategoryRouteTests(
         self.assertEqual(body["success"], True)
         self.assertEqual(body["message"], "Source categories loaded.")
         self.assertEqual(body["status_code"], 200)
-        self.assertEqual(len(body["data"]), 8)
+        self.assertEqual(len(body["data"]), 9)
         self.assertEqual(
             [item["label"] for item in body["data"]],
             sorted(item["label"] for item in body["data"]),

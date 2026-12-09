@@ -268,6 +268,7 @@ async def _assess_catalog(
                 )
 
     async def review(value: ReadinessAssessment, current: AIRequest) -> None:
+        """Review coverage against the approved readiness catalog."""
         await review_artifact(
             provider,
             replace(current, messages=()),

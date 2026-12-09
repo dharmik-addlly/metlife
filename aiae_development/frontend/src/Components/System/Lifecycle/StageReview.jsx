@@ -308,7 +308,7 @@ export function FinalTestReview({ value }) {
           </div>)}
         </dl>
       </section>
-      <SettingsPanel title="Test results"
+      <SettingsPanel title="Regression results"
         className="[&_thead_th:last-child]:text-right [&>div:first-child>div:last-child]:max-w-full [&>div:first-child>div:last-child]:flex-wrap"
         actions={<>
           <label className="text-xs font-medium text-ink-2">Search
@@ -324,7 +324,7 @@ export function FinalTestReview({ value }) {
           <div className="self-end"><LifecycleActions /></div>
         </>}>
         {cases.length ? <BoundedTable resetKey={`${status}:${query}`} noun="results">
-          <SettingsTable ariaLabel="Application testing results" head={["Test case", "Requirements", "Result", "Actions"]}>
+          <SettingsTable ariaLabel="Regression test results" head={["Test case", "Requirements", "Result", "Actions"]}>
             {cases.map((item) => <tr key={item.test_id} className="border-b border-line last:border-0 hover:bg-blue-25">
               <th scope="row" className="px-5 py-3 text-left font-mono text-[13px] font-medium leading-5 text-ink">{item.test_id}</th>
               <td className="px-5 py-3 text-[13px] leading-5 text-ink-2">{item.requirement_ids?.join(", ") || "—"}</td>

@@ -193,6 +193,9 @@ class ArtifactPersistence:
                 artifact_kind,
                 gate_key,
                 approval_roles,
+                assigned_user_ids=system.assigned_review_users(gate_key),
+                review_optional=not system.requires_human_review(gate_key)
+                and not manually_edited,
             )
             session.add_all([message, *approval_records])
             await session.flush()

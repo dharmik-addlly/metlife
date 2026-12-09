@@ -158,6 +158,7 @@ class ContextPackageResponse(GeneratedDocumentResponse):
     """Return context package data through the API."""
 
     approval_id: UUID
+    changed: bool = True
 
 
 class ContextPackageDecisionRequest(StrictRequest):
@@ -165,6 +166,7 @@ class ContextPackageDecisionRequest(StrictRequest):
 
     package_artifact_id: UUID
     decision: ContextDecision
+    revise_after_request: bool = False
     comment: str | None = Field(
         default=None,
         min_length=1,
@@ -176,6 +178,11 @@ class ContextPackageDecisionRequest(StrictRequest):
         """Validate require change comment before accepting the model."""
         if self.decision == ContextDecision.REQUEST_CHANGES and not self.comment:
             raise ValueError("Requesting changes requires a comment.")
+        if (
+            self.revise_after_request
+            and self.decision != ContextDecision.REQUEST_CHANGES
+        ):
+            raise ValueError("Only a request for changes can start a revision.")
         return self
 
 
@@ -198,6 +205,28 @@ class StartContextAction(SourceSelectionRequest):
         min_length=1,
         max_length=MAX_CONVERSATION_VIEW_KEY_LENGTH,
     )
+
+
+class RefreshContextAction(StrictRequest):
+    """Reassess the current Context with a saved change or a new upload."""
+
+    action: Literal["refresh_context"]
+    conversation_id: UUID | None = None
+    base_artifact_id: UUID | None = None
+    feedback_id: UUID | None = None
+    source_artifact_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def require_one_change(self) -> RefreshContextAction:
+        """Reject ambiguous requests that combine an upload with reviewer feedback."""
+        if self.source_artifact_id is not None:
+            if self.base_artifact_id is None and self.feedback_id is None:
+                return self
+        elif self.base_artifact_id is not None and self.feedback_id is not None:
+            return self
+        raise ValueError(
+            "Choose one uploaded document or one change to an exact Context version."
+        )
 
 
 class SubmitAnswersAction(ClarificationAnswersRequest):
@@ -252,6 +281,7 @@ AgentStreamRequest = Annotated[
     | StartFinalTestsAction
     | DecideFinalTestsAction
     | StartContextAction
+    | RefreshContextAction
     | SubmitAnswersAction
     | DecideContextPackageAction
     | ReviseContextPackageAction

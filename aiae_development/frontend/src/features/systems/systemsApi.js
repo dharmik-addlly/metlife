@@ -60,7 +60,13 @@ export const systemsApi = baseApi.injectEndpoints({
     }),
 
     createSystem: builder.mutation({
-      query: (body) => ({ url: "/systems", method: "POST", data: body }),
+      query: (body) => ({
+        url: "/systems",
+        method: "POST",
+        // Stage names such as "prototype" belong to the JSON body, not the Axios config.
+        data: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      }),
       invalidatesTags: [
         { type: "System", id: "LIST" },
         { type: "Workspace" },
@@ -71,8 +77,14 @@ export const systemsApi = baseApi.injectEndpoints({
       query: ({ systemId, ...body }) => ({
         url: `/systems/${systemId}`,
         method: "PATCH",
-        data: body,
+        // Keep gate names in JSON data. Axios filters "prototype" from object config.
+        data: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
       }),
+      async onQueryStarted({ systemId }, { dispatch, queryFulfilled }) {
+        const { data } = await queryFulfilled.catch(() => ({}));
+        if (data) dispatch(systemsApi.util.updateQueryData("getSystem", systemId, () => data));
+      },
       invalidatesTags: (result, error, { systemId }) => [
         { type: "System", id: systemId },
         { type: "System", id: "LIST" },
@@ -255,6 +267,7 @@ export const systemsApi = baseApi.injectEndpoints({
       invalidatesTags: (result, error, { systemId }) => [
         { type: "Artifact", id: `LIST:${systemId}` },
         { type: "System", id: systemId },
+        { type: "Lifecycle", id: systemId },
       ],
     }),
   }),

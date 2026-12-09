@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 
 from core.v1.services.agents.runtime.contracts import AIResult
+from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import (
     AccessAssignment,
     Approval,
@@ -26,6 +27,8 @@ class RequirementsLifecycleCase(AgentLifecycleCase):
     async def approve_context(
         self,
         next_results: Callable[[UUID], Sequence[AIResult]] | None = None,
+        *,
+        reviewer: CurrentPrincipal | None = None,
     ) -> UUID:
         started = await self._stream({"action": "start_context"})
         batch_id = self._event_data(started, "clarification_completed")[
@@ -61,13 +64,18 @@ class RequirementsLifecycleCase(AgentLifecycleCase):
                 else [requirements_result(package_id)]
             )
         )
-        approved = await self._stream(
-            {
-                "action": "decide_context_package",
-                "package_artifact_id": str(package_id),
-                "decision": "approve",
-            }
-        )
+        original = self.principal
+        try:
+            self.principal = reviewer or original
+            approved = await self._stream(
+                {
+                    "action": "decide_context_package",
+                    "package_artifact_id": str(package_id),
+                    "decision": "approve",
+                }
+            )
+        finally:
+            self.principal = original
         self.assertEqual(approved.status_code, 200, approved.text)
         self.requirements_started_response = approved
         return package_id

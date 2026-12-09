@@ -8,6 +8,7 @@
 
 export const CATEGORY_EXTENSIONS = {
   business_requirements: [".pdf", ".docx", ".txt", ".md", ".html", ".htm"],
+  business_rules: [".pdf", ".docx", ".txt", ".md", ".xlsx", ".xls", ".csv", ".json"],
   questionnaire: [".xlsx", ".xls", ".csv", ".docx", ".pdf"],
   response_sheet: [".xlsx", ".xls", ".csv"],
   data_sample: [".xlsx", ".xls", ".csv", ".json"],
@@ -47,43 +48,15 @@ function allowed(category, extension, categories) {
   );
 }
 
-/** Group-aware mapping used by the project-creation intake. */
-export function sourceCategoryFor(groupId, filename, categories) {
-  const extension = extensionOf(filename);
-  const fallback = allowed("general_document", extension, categories)
-    ? "general_document"
-    : null;
-
-  if (groupId === "data") {
-    return allowed("data_sample", extension, categories)
-      ? "data_sample"
-      : fallback;
-  }
-
-  if (groupId === "workflows") {
-    if (allowed("meeting_transcript", extension, categories)) {
-      return "meeting_transcript";
-    }
-    return allowed("architecture_document", extension, categories)
-      ? "architecture_document"
-      : fallback;
-  }
-
-  if (groupId === "requirements") {
-    if (allowed("business_requirements", extension, categories)) {
-      return "business_requirements";
-    }
-    if (allowed("questionnaire", extension, categories)) {
-      return "questionnaire";
-    }
-    return allowed("architecture_document", extension, categories)
-      ? "architecture_document"
-      : fallback;
-  }
-
-  return allowed("architecture_document", extension, categories)
-    ? "architecture_document"
-    : fallback;
+export function uploadCategoryOptions(keys, categories, filename) {
+  const active = categories.filter((item) => item?.active !== false && item?.category_key);
+  const extension = filename ? extensionOf(filename) : null;
+  return keys.flatMap((category_key) => {
+    const category = active.length
+      ? active.find((item) => item.category_key === category_key)
+      : { category_key, allowed_extensions: CATEGORY_EXTENSIONS[category_key] ?? [] };
+    return category && (!extension || category.allowed_extensions?.includes(extension)) ? [category] : [];
+  });
 }
 
 /** Best category for a document added outside the creation groups. */

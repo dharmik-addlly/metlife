@@ -8,6 +8,7 @@ export const lifecycleModules = [
         progress each one has actually made, not by this flag. */
     description: "Confirm the starting details for your system.",
     views: [
+      { id: "inputs", label: "Inputs" },
       { id: "clarification", label: "Clarification questions" },
       { id: "understanding", label: "Context package" },
       { id: "package", label: "Context package", tabParent: "understanding" },
@@ -107,7 +108,6 @@ export const lifecycleModules = [
     description: null,
     views: [
       { id: "final", label: "Application testing" },
-      { id: "evidence", label: "Test evidence", tabParent: "final" },
       { id: "handover", label: "Handover" },
     ],
   },
@@ -116,3 +116,33 @@ export const lifecycleModules = [
 /* The legacy demonstration is deliberately unregistered. */
 
 export const countedLifecycleModules = lifecycleModules;
+
+const step = (path, label) => ({ path, label });
+
+// Presentation only. The execution graph and existing version URLs keep their stage IDs.
+export const lifecycleSections = [
+  { id: "requirements", label: "Requirements", steps: [
+    step("context/inputs", "Inputs"),
+    step("context/clarification", "Clarification questions"),
+    step("context/package", "Context review"),
+    step("requirements/review", "Business requirements"),
+  ] },
+  { id: "design", label: "Design", steps: [
+    step("data/sources", "Data sources"), step("data/mapping", "Field mapping"),
+    step("data/flow", "Data flow"), step("data/model", "ER diagram"),
+    step("design/architecture", "Architecture"),
+  ] },
+  { id: "testing", label: "Validation", steps: [
+    step("cases/cases", "Test cases"), step("interactive-prototype/prototype", "Interactive prototype"),
+    step("synthetic-data/data", "Synthetic test data"),
+  ] },
+  { id: "build", label: "Build", steps: [
+    step("plan/plan", "Implementation plan"), step("build/tasks", "Code build"),
+  ] },
+  { id: "handover", label: "Handover", steps: [
+    step("test/final", "Application testing"), step("test/handover", "Handover"),
+  ] },
+];
+
+export const sectionForModule = (moduleId) => lifecycleSections.find(({ steps }) =>
+  steps.some(({ path }) => path.split("/")[0] === moduleId));

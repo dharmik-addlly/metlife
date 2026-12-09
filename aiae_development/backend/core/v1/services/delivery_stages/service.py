@@ -77,6 +77,7 @@ class DeliveryStageService:
         stage: str,
         *,
         progress: ProgressReporter | None = None,
+        after_build_approval: bool = False,
         uploaded: SyntheticDataset | None = None,
         before_commit: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> RequirementsArtifactResponse:
@@ -95,6 +96,7 @@ class DeliveryStageService:
                 storage,
                 correlation_id,
                 progress=progress,
+                after_build_approval=after_build_approval,
             )
         spec = SPECS[stage]
         is_architecture = stage == "architecture"

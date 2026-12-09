@@ -26,6 +26,8 @@ class RequirementsRenderer:
     def requirements(
         output: object,
         evidence: ApprovedEvidence,
+        *,
+        change_request_id: str | None = None,
     ) -> RenderedDeliverable:
         """Build the governed requirements for requirements renderer."""
         if not isinstance(output, RequirementsBaselineOutput):
@@ -35,6 +37,9 @@ class RequirementsRenderer:
         )
         canonical = f"{evidence.source.display_name} | {evidence.artifact_id}"
         evidence_label = "[Approved Context Package]"
+        if change_request_id:
+            canonical = f"Conversation change request | {change_request_id}"
+            evidence_label = f"[{canonical}]"
         lines = ["# Requirement Story Baseline", ""]
         drafts: list[WorkItemDraft] = []
         all_scenario_ids: list[str] = []

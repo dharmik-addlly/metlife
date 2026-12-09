@@ -10,6 +10,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes.planning import planning_agent
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.lifecycle import ArtifactDecisionService
@@ -21,28 +22,39 @@ async def planning_decision_gate(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
     """Record one authorized role decision for the current planning artifact."""
-    payload = interrupt(
-        {
-            "kind": "planning_decision",
-            "artifact_id": state["implementation_plan_artifact_id"],
-        }
-    )
     context = runtime.context
     if context is None:
         raise RuntimeError("Agent runtime context is required.")
+    by_policy = await optional_review(
+        context, state, state["implementation_plan_artifact_id"]
+    )
+    payload = (
+        {"artifact_id": state["implementation_plan_artifact_id"], "decision": "approve"}
+        if by_policy
+        else interrupt(
+            {
+                "kind": "planning_decision",
+                "artifact_id": state["implementation_plan_artifact_id"],
+            }
+        )
+    )
+    request = RequirementsDecisionRequest.model_validate(payload)
     response = await ArtifactDecisionService.decide(
         context.session,
         context.principal,
         UUID(state["system_id"]),
         UUID(state["conversation_id"]),
-        RequirementsDecisionRequest.model_validate(payload),
+        request,
         context.correlation_id,
         artifact_kind="implementation_plan",
         gate_key="implementation_planning",
+        by_policy=by_policy,
     )
     context.results.set("planning_decision", response)
     phase = (
-        "planning_revision"
+        "revision_started"
+        if request.revise_after_request
+        else "planning_revision"
         if response.status is ApprovalStatus.CHANGES_REQUESTED
         else "waiting_for_planning_approval"
         if response.remaining_roles
@@ -63,7 +75,11 @@ def attach_planning_workflow(builder: StateGraph) -> None:
     builder.add_conditional_edges(
         "planning_decision_gate",
         lambda state: (
-            "wait" if state["phase"] == "waiting_for_planning_approval" else "end"
+            "revise"
+            if state["phase"] == "revision_started"
+            else "wait"
+            if state["phase"] == "waiting_for_planning_approval"
+            else "end"
         ),
-        {"wait": "planning_decision_gate", "end": END},
+        {"revise": "planning_agent", "wait": "planning_decision_gate", "end": END},
     )

@@ -235,6 +235,7 @@ export function mapSourceFile(artifact) {
     type: source.extension?.replace(/^\./, "").toUpperCase() || "File",
     size: formatBytes(source.sizeBytes),
     sourceType: source.categoryLabel,
+    categoryKey: source.categoryKey,
     scanStatus: source.scanStatus,
     extractionStatus: source.extractionStatus,
     uploadedAt: source.uploadedAt,

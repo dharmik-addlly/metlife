@@ -7,16 +7,19 @@ reviewer approves that version and advances the lifecycle.
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.build_config import BuildConfig
 from config.v1.github_config import GitHubConfig
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.decision_records import (
+    POLICY_REVIEW_EVENT,
     actor_approval,
     add_feedback,
+    invalidate_dependent_reviews,
     latest_artifact,
+    policy_approval,
     record_review_decision,
     require_current,
     require_fresh,
@@ -27,7 +30,6 @@ from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
     latest_artifact_object,
 )
-from core.v1.services.lifecycle.summary import REVIEWED_KINDS
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.build import StartBuildAction
@@ -42,6 +44,7 @@ from model.api.v1.requirements import (
 from model.database.v1 import (
     AgentRun,
     Approval,
+    ApprovalInput,
     Artifact,
     AuditEvent,
     Conversation,
@@ -51,8 +54,6 @@ from model.database.v1.github import GitHubConnection
 from utils.v1.constant import (
     EVENT_CONVERSATION_RESOLVED,
     EVENT_REQUIREMENTS_DECISION_RECORDED,
-    REQUIREMENT_CHANGE_VIEW_PREFIX,
-    REQUIREMENT_DRAFT_VIEW_PREFIX,
 )
 from utils.v1.enum import (
     ApprovalStatus,
@@ -110,6 +111,9 @@ async def _queue_next_stage(
         correlation_id,
         idempotency_key=f"approved-{artifact_id}-{command.action}",
         commit=False,
+        approved_plan_id=artifact_id
+        if artifact_kind == "implementation_plan"
+        else None,
     )
 
 
@@ -148,6 +152,58 @@ async def queue_build_after_repository_connection(
     )
 
 
+async def _refresh_source_selection(
+    session: AsyncSession, system_id: UUID, version_id: UUID
+) -> list[UUID] | None:
+    """Reuse confirmed Mapping inputs, plus sources introduced through Context sync."""
+    from core.v1.services.data_design.evidence import DataDesignEvidenceService
+
+    catalog = await latest_artifact_object(
+        session, system_id, version_id, "data_source_catalog"
+    )
+    if catalog is None:
+        return None
+    selected = await DataDesignEvidenceService.selected_source_ids(
+        session, system_id, version_id, catalog[0].id
+    )
+    if selected is None:
+        from core.v1.services.context.source_context_builder import SourceContextBuilder
+
+        earlier_ids = list(
+            await session.scalars(
+                select(Artifact.id).where(
+                    Artifact.system_id == system_id,
+                    Artifact.introduced_in_version_id == version_id,
+                    Artifact.kind == "source_document",
+                    Artifact.uploaded_at <= catalog[0].uploaded_at,
+                )
+            )
+        )
+        selected = list(
+            (
+                await SourceContextBuilder().load_fingerprint_state(
+                    session,
+                    system_id,
+                    version_id,
+                    earlier_ids,
+                    include_message_sources=False,
+                )
+            ).selected_artifact_ids
+        )
+    uploaded = await session.scalars(
+        select(ApprovalInput.artifact_id)
+        .join(Approval, ApprovalInput.approval_id == Approval.id)
+        .where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == version_id,
+            Approval.status == ApprovalStatus.APPROVED,
+            ApprovalInput.input_role == "context_refresh_upload",
+        )
+        .order_by(Approval.decided_at, ApprovalInput.id)
+    )
+    return list(dict.fromkeys([*selected, *uploaded])) or None
+
+
 class ArtifactDecisionService:
     """Apply review decisions to the current artifact and workflow stage."""
 
@@ -162,6 +218,7 @@ class ArtifactDecisionService:
         *,
         artifact_kind: str,
         gate_key: str,
+        by_policy: bool = False,
     ) -> RequirementsDecisionResponse:
         """Record an authorized decision and advance on approval."""
         scope = await ConversationScopeService.load_visible(
@@ -218,14 +275,21 @@ class ArtifactDecisionService:
                 for item in approvals
             ):
                 raise ConflictError("This baseline requires revision.")
-            approval, assignment = await actor_approval(
-                session, principal.user_id, system_id, approvals, request.decision
-            )
+            if by_policy:
+                approval, assignment = (
+                    policy_approval(approvals, request.decision),
+                    None,
+                )
+            else:
+                approval, assignment = await actor_approval(
+                    session, principal.user_id, system_id, approvals, request.decision
+                )
             await require_fresh(session, artifact, approval, conversation_id)
             now = datetime.now(UTC)
             recorded = record_review_decision(
                 approvals, approval, assignment, request.decision, request.comment, now
             )
+            data_design_source_ids = None
             item_type = (
                 "requirement"
                 if artifact_kind == "requirement_baseline"
@@ -263,30 +327,29 @@ class ArtifactDecisionService:
                         "approved",
                     )
                 if artifact_kind == "requirement_baseline":
-                    if (conversation.view_key or "").startswith(
-                        (REQUIREMENT_CHANGE_VIEW_PREFIX, REQUIREMENT_DRAFT_VIEW_PREFIX)
-                    ):
-                        affected = select(Artifact.id).where(
+                    prior_id = await session.scalar(
+                        select(Artifact.id)
+                        .join(Approval, Approval.subject_id == Artifact.id)
+                        .where(
                             Artifact.system_id == system_id,
                             Artifact.introduced_in_version_id == version_id,
-                            Artifact.kind.in_(REVIEWED_KINDS),
-                            Artifact.kind.not_in(
-                                (
-                                    "understanding",
-                                    "context_package",
-                                    "requirement_baseline",
-                                )
-                            ),
+                            Artifact.kind == "requirement_baseline",
+                            Artifact.artifact_revision < artifact.artifact_revision,
+                            Approval.system_version_id == version_id,
+                            Approval.status == ApprovalStatus.APPROVED,
+                            Approval.invalidated_at.is_(None),
+                            Approval.superseded_by_id.is_(None),
                         )
-                        await session.execute(
-                            update(Approval)
-                            .where(
-                                Approval.system_id == system_id,
-                                Approval.system_version_id == version_id,
-                                Approval.subject_id.in_(affected),
-                                Approval.invalidated_at.is_(None),
-                            )
-                            .values(invalidated_at=now)
+                        .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
+                        .limit(1)
+                    )
+                    if prior_id is not None:
+                        await invalidate_dependent_reviews(
+                            session, system_id, version_id, prior_id, artifact.id, now
+                        )
+                    if artifact.artifact_revision > 1:
+                        data_design_source_ids = await _refresh_source_selection(
+                            session, system_id, version_id
                         )
                     system.current_stage = LifecycleStage.DATA_DESIGN
                     conversation.stage_key = LifecycleStage.DATA_DESIGN
@@ -347,8 +410,10 @@ class ArtifactDecisionService:
                     AuditEvent(
                         workspace_id=principal.workspace_id,
                         system_id=system_id,
-                        user_id=principal.user_id,
-                        event_type=EVENT_REQUIREMENTS_DECISION_RECORDED,
+                        user_id=None if by_policy else principal.user_id,
+                        event_type=POLICY_REVIEW_EVENT
+                        if by_policy
+                        else EVENT_REQUIREMENTS_DECISION_RECORDED,
                         subject_type="approval",
                         subject_id=approval.id,
                         correlation_id=correlation_id,
@@ -360,6 +425,7 @@ class ArtifactDecisionService:
                 remaining_roles=[],
                 current_stage=LifecycleStage(system.current_stage),
                 conversation_status=ConversationStatus(conversation.status),
+                data_design_source_ids=data_design_source_ids,
             )
             await session.commit()
             return response

@@ -121,6 +121,18 @@ class AgentEventFormatter:
             if node == "clarification_agent":
                 names.append("clarification_completed")
             elif node == "context_package_agent":
+                if phase == "completed":
+                    events.append(
+                        AgentStreamEvent(
+                            name="context_refresh_unchanged",
+                            data={
+                                **cls._safe_data(value, system_id, conversation_id),
+                                "step": "source_already_covered",
+                                "message": "The approved Context covers this change.",
+                            },
+                        )
+                    )
+                    continue
                 names.append("context_package_completed")
                 if action == "revise_context_package":
                     names.append("revision_completed")
@@ -132,6 +144,8 @@ class AgentEventFormatter:
                 "final_tests_agent",
             }:
                 names.append(node.removesuffix("_agent") + "_completed")
+            elif node == "post_build_tests_agent":
+                names.append("final_tests_completed")
             elif node in {
                 "architecture_decision_gate",
                 "synthetic_data_decision_gate",
@@ -139,7 +153,7 @@ class AgentEventFormatter:
             }:
                 stage = node.removesuffix("_decision_gate")
                 names.append(stage + "_approval_recorded")
-                if phase == stage + "_revision":
+                if phase in {stage + "_revision", "revision_started"}:
                     names.append(stage + "_revision_requested")
                 elif phase == "completed":
                     names.append("workflow_completed")
@@ -153,7 +167,7 @@ class AgentEventFormatter:
                     names.append("build_checks_failed")
             elif node == "build_decision_gate":
                 names.append("build_approval_recorded")
-                if phase == "build_revision":
+                if phase in {"build_revision", "revision_started"}:
                     names.append("build_revision_requested")
             elif node == "build_delivery":
                 names.extend(["github_delivery_updated", "workflow_completed"])
@@ -168,7 +182,11 @@ class AgentEventFormatter:
                 "test_case_decision_gate",
             }:
                 names.append("requirements_approval_recorded")
-                if phase in {"requirements_revision", "test_cases_revision"}:
+                if phase in {
+                    "requirements_revision",
+                    "test_cases_revision",
+                    "revision_started",
+                }:
                     names.append("requirements_revision_requested")
                 elif phase == "completed":
                     names.append("workflow_completed")

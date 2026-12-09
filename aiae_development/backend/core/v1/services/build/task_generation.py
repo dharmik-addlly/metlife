@@ -198,6 +198,8 @@ async def draft_task_series(
     evidence: ApprovedEvidence,
     settings: BuildConfig,
     progress: ProgressReporter | None = None,
+    *,
+    after_plan_approval: bool = False,
 ) -> AIResult[BuildBundle]:
     """Resume the exact approved series; a failed task or merge stops later work."""
     started = perf_counter()
@@ -454,6 +456,7 @@ async def draft_task_series(
                         client,
                         correlation_id,
                         task=True,
+                        automated_delivery=after_plan_approval,
                     )
                 if receipt.get("status") != "merged":
                     raise ConflictError(

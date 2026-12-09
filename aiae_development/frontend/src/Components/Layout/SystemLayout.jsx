@@ -1,16 +1,17 @@
 import { attachChangeRequest, combineChangeRequests, removeChangeRequest } from "../../util/reviewWorkspace";
 import { showDockPane } from "../../util/dockedPanels";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import TopNav from "./TopNav";
 import SystemHeader from "./SystemHeader";
 import { TabHeaderContext } from "./TabHeaderContext";
 import SystemSidebar from "./SystemSidebar";
 import { SidebarToggle } from "./Sidebar";
 import ClarificationQuestions from "../System/Context/ClarificationQuestions";
+import ProjectInputs from "../System/ProjectInputs";
 import { contextReviewState } from "../System/Context/contextReviewState";
 import LifecycleStage from "../System/Lifecycle/LifecycleStage";
-import { backendStages, isActiveRun, isApproved, lifecycleViews, moduleBackendStages, nextConversationStep } from "../System/Lifecycle/stages";
+import { backendStages, isActiveRun, isApproved, lifecycleNavigation, lifecycleViews, moduleBackendStages, nextConversationStep } from "../System/Lifecycle/stages";
 import { useGetBuildTaskActivityQuery } from "../../features/context/contextApi";
 import useLifecycle from "../../features/context/useLifecycle";
 import { buildTaskPercent } from "../System/Build/buildPresentation";
@@ -41,7 +42,6 @@ import BuildTasks from "../System/Build/BuildTasks";
 import { buildProgress, buildPercent } from "../System/Build/buildProgress";
 // What Changed (ReviewAndApprove.jsx) is retained, intentionally unregistered.
 import FinalSystemTesting from "../System/Test/FinalSystemTesting";
-import EvidenceReport from "../System/Test/EvidenceReport";
 import { testStagePercentFrom } from "../System/Test/testProgress";
 import { testingState, currentRun, currentApproval, finalPassed } from "../System/Test/testingState";
 import Handover from "../System/Handover/Handover";
@@ -63,7 +63,8 @@ import { useSystem } from "../../features/systems/useSystems";
 import { useGetArtifactsQuery } from "../../features/systems/systemsApi";
 import { mapSourceFile } from "../../features/systems/systemMappers";
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
-import { countedLifecycleModules, lifecycleModules } from "../../util/Common";
+import { countedLifecycleModules, lifecycleModules, lifecycleSections, sectionForModule } from "../../util/Common";
+import { isUsable } from "../../util/intake";
 import TestCases from "../System/Requirement/TestCases";
 import { lockTestCases, testCasesProgress } from "../System/Requirement/testCasesProgress";
 import RepositoryBaseline from "../System/Requirement/RepositoryBaseline";
@@ -131,10 +132,10 @@ function SystemLayoutContent() {
   const pendingAnswerEdit = canEditContextAnswers && liveState.runs.find((run) =>
     run.replaces_package_id === contextDraft?.artifact_id && run.action === "submit_answers");
   const latestContextRun = liveState?.runs.find((run) =>
-    ["start_context", "submit_answers"].includes(run.action) ||
+    (["start_context", "submit_answers", "refresh_context"].includes(run.action) && !run.deferred) ||
     (pendingAnswerEdit && run.action === "retry_current_step" && run.conversation_id === contextDraft.conversation_id));
   const contextRun = latestContextRun && isActiveRun(latestContextRun) ? latestContextRun : null;
-  const { currentData: artifacts, isLoading: filesLoading, isError: filesError } =
+  const { currentData: artifacts, isLoading: filesLoading, isError: filesError, refetch: refetchFiles } =
     useGetArtifactsQuery({ systemId }, { skip: !systemId });
   const inputFiles = useMemo(
     () => (artifacts?.items ?? [])
@@ -143,6 +144,7 @@ function SystemLayoutContent() {
     [artifacts],
   );
   const navigate = useNavigate();
+  const { search } = useLocation();
   const [navOpen, setNavOpen] = useState(false);
   const [navRoute, setNavRoute] = useState(null);
   const currentRoute = `${moduleId}/${viewId}`;
@@ -264,6 +266,10 @@ function SystemLayoutContent() {
     : lifecycleModules.find((item) => item.id === moduleId);
 
   const hasView = module?.views.some((view) => view.id === viewId);
+  const onInputs = moduleId === "context" && viewId === "inputs";
+  const workingInputs = inputFiles.filter((file) => !file.versionId || file.versionId === system.workingVersionId);
+  const intakeReady = workingInputs.some(isUsable);
+  const analysisStarted = (liveState?.current_stage ?? system.currentStage) !== "intake" || Boolean(latestContextRun);
 
   const isFinished = (candidateId) => finishedViews.includes(candidateId);
 
@@ -331,7 +337,7 @@ function SystemLayoutContent() {
       const savedViews = item.views.filter(({ id }) => {
         const details = lifecycleViews[`${item.id}/${id}`];
         const artifact = liveState.artifacts[details?.kind];
-        return id === "clarification"
+        return id === "inputs" ? intakeReady || analysisStarted : id === "clarification"
           ? Boolean(contextDraft)
           : isApproved(artifact) || (id === "sources" && Boolean(artifact || activeWorkflow?.action === "start_data_design"));
       });
@@ -382,31 +388,6 @@ function SystemLayoutContent() {
     ]),
   );
 
-  /**
-   * The overall progress of the system.
-   *
-   * The whole lifecycle is the yardstick: the stages that have been reached
-   * are counted, and what is still ahead is not.
-   */
-  const countedProgress = countedLifecycleModules.reduce(
-    (total, countedModule) =>
-      total + (effectiveProgressById[countedModule.id] ?? 0),
-    0,
-  );
-  const overallPercent = Math.round(
-    countedProgress / countedLifecycleModules.length,
-  );
-
-  /* The stages as they are shown: what has been reached, and how far. */
-  const stageProgress = rawStageProgress.map((stage) => ({
-    ...stage,
-    percent: effectiveProgressById[stage.id] ?? 0,
-  }));
-
-  const completedStages = stageProgress.filter(
-    (stage) => stage.percent >= 100,
-  ).length;
-
   const openModuleIds = (
     devMode ? lifecycleModules : countedLifecycleModules
   ).reduce((open, item, index) => {
@@ -424,14 +405,18 @@ function SystemLayoutContent() {
     countedLifecycleModules.find(
       (item) => openModuleIds[item.id] !== undefined,
     ) ?? countedLifecycleModules[0];
+  const navigation = lifecycleNavigation({ state: liveState,
+    openModuleIds, doneViews: doneViewsByModule, route: currentRoute, search, intakeReady, analysisStarted, devMode });
+  const overallPercent = Math.round(navigation.reduce((sum, section) => sum + section.percent, 0) / navigation.length);
+  const completedStages = navigation.filter((section) => section.percent === 100).length;
 
   if (moduleId === "planning" || moduleId === "prototype") {
     const destination = moduleId === "planning" ? "plan/plan" : "interactive-prototype/prototype";
     return <Navigate to={`/systems/${system.id}/${destination}`} replace />;
   }
 
-  if (moduleId === "test" && !["final", "evidence", "handover"].includes(viewId)) {
-    return <Navigate to={`/systems/${system.id}/test/final`} replace />;
+  if (moduleId === "test" && !["final", "handover"].includes(viewId)) {
+    return <Navigate to={`/systems/${system.id}/test/final${search}`} replace />;
   }
 
   if (moduleId === "build" && viewId !== "tasks") {
@@ -466,7 +451,10 @@ function SystemLayoutContent() {
     !onSettings &&
     moduleId !== "azure" &&
     liveState &&
-    (openModuleIds[module?.id] === undefined || !hasView)
+    (!hasView || (openModuleIds[module?.id] === undefined && !(lifecycleViews[currentRoute] && (
+      liveState.artifacts[lifecycleViews[currentRoute].kind] ||
+      (panel?.kind === "chat" && liveState.artifacts.context_package?.based_on_artifact_id)
+    ))))
   ) {
     const fallback =
       devMode && module && openModuleIds[module.id] !== undefined
@@ -500,7 +488,8 @@ function SystemLayoutContent() {
   ) ?? countedLifecycleModules.find((item) => item.id === system.currentModule) ?? currentModule;
   const panelStage = panel?.stage ?? moduleBackendStages[module?.id] ?? moduleBackendStages[conversationModule.id];
   const panelModule = countedLifecycleModules.find((item) => moduleBackendStages[item.id] === panelStage) ?? conversationModule;
-  const panelStageIndex = countedLifecycleModules.indexOf(panelModule) + 1;
+  const panelSection = sectionForModule(panelModule.id);
+  const panelStageIndex = lifecycleSections.indexOf(panelSection) + 1;
 
   const panelStageOpen = openModuleIds[panelModule.id] !== undefined;
   const linkedPath = panelStageOpen
@@ -522,27 +511,9 @@ function SystemLayoutContent() {
     showDockPane("chat");
   };
 
-  const openRequirementProposal = (proposal, conversationId) => {
-    const requirementPath = `/systems/${system.id}/requirements/review`;
-    const requirement = `requirement=${encodeURIComponent(proposal.requirement_id)}`;
-    navigate(requirementPath);
-    openChangeRequest({
-        stage: "requirements",
-        kind: "requirement_baseline",
-        title: "Requirements",
-        artifactId: proposal.artifact_id,
-        revision: proposal.revision,
-        item: { id: proposal.requirement_id, title: proposal.title },
-        href: `${requirementPath}?${requirement}&version=${proposal.revision}`,
-        revisionHref: `${requirementPath}?${requirement}`,
-        draft: proposal.change,
-        canDraftRequirement: system.currentUserRoles.some((role) => role === "business_owner" || role === "technical_owner"),
-    }, conversationId);
-  };
-
   const stageOptions = countedLifecycleModules.map((item) => ({
     key: moduleBackendStages[item.id],
-    label: item.label,
+    label: item.id === "requirements" ? "Business requirements" : item.id === "test" ? "Handover" : item.label,
   }));
   const deliverableLinks = Object.entries(lifecycleViews).flatMap(([path, view]) => {
     const artifact = liveState?.artifacts[view.kind];
@@ -572,14 +543,7 @@ function SystemLayoutContent() {
     });
   };
 
-  const openRepositorySection = () => {
-    navigate(`/systems/${system.id}/settings`);
-    setTimeout(() => {
-      document
-        .getElementById("system-settings-repository")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 120);
-  };
+  const openRepositorySection = () => navigate(`/systems/${system.id}/settings#system-settings-repository`);
 
   const moreItems = [
     {
@@ -632,12 +596,11 @@ function SystemLayoutContent() {
     build: { tasks: BuildTasks },
     test: {
       final: FinalSystemTesting,
-      evidence: EvidenceReport,
       handover: Handover,
     },
   };
 
-  const isLifecyclePage = Boolean(liveView || (module?.id === "context" && viewId === "clarification"));
+  const isLifecyclePage = Boolean(liveView || onInputs || (module?.id === "context" && viewId === "clarification"));
   const fillsViewport = isLifecyclePage || !moduleId;
 
   /* Every system is created new, so the baseline step records Not applicable
@@ -651,7 +614,11 @@ function SystemLayoutContent() {
   };
 
   const body =
-    liveView ? (
+    onInputs ? (
+      <ProjectInputs key={`${system.id}:${system.workingVersionId ?? ""}`} system={system} files={workingInputs} loading={filesLoading} error={filesError} onRetry={refetchFiles}
+        canContinue={analysisStarted || (!filesLoading && !filesError && intakeReady)} analysisStarted={analysisStarted}
+        onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })} />
+    ) : liveView ? (
       workflow.isError ? (
         <div className="card h-full p-5" role="alert">
           Could not load the saved workflow.
@@ -834,13 +801,13 @@ function SystemLayoutContent() {
     ) : module?.id === "context" ? (
         <ClarificationQuestions
           system={system}
-          inputFiles={inputFiles}
+          inputFiles={workingInputs}
           activeContextRun={contextRun}
           contextFailure={latestContextRun?.status === "failed" ? latestContextRun.message : null}
           workflowReady={Boolean(liveState)}
           workflowFailed={workflow.isError}
           onRetryWorkflow={workflow.refetch}
-          onFiles={() => setPanel({ kind: "files" })}
+          onInputs={() => navigate(`/systems/${system.id}/context/inputs`)}
           contextDraftId={contextDraft?.artifact_id}
           contextConversationId={contextDraft?.conversation_id}
           canEditAnswers={canEditContextAnswers}
@@ -910,21 +877,11 @@ function SystemLayoutContent() {
 
           <SystemSidebar
             system={system}
-            moduleId={module?.id}
-            viewId={viewId}
-            completedViews={finishedViews}
-            doneViewsByModule={doneViewsByModule}
-            moduleProgress={effectiveProgressById}
-            buildAwaitingApproval={buildAwaitingApproval}
-            contextReviewTarget={contextReview.target}
-            contextPackageApproved={liveState ? contextReview.packageApproved : undefined}
-            workingModuleId={activeWorkflow ? conversationModule.id : null}
-            openModuleIds={openModuleIds}
-            hiddenModuleIds={[]}
+            navigation={navigation}
+            workingSectionId={activeWorkflow ? sectionForModule(conversationModule.id)?.id : null}
             overallPercent={overallPercent}
             inUse={system.stage === "Live"}
             collapsed={collapsed && !drawerOpen}
-            devMode={devMode}
             azureViewId={moduleId === "azure" && AZURE_VIEWS.includes(viewId) ? viewId : null}
           />
         </aside>
@@ -945,14 +902,7 @@ function SystemLayoutContent() {
             onConversation={() =>
               setPanel(panel?.kind === "chat" ? null : { kind: "chat" })
             }
-            devMode={devMode}
-            completedViews={finishedViews}
-            doneViews={doneViewsByModule[module?.id] ?? []}
-            contextReviewTarget={contextReview.target}
-            contextPackageApproved={liveState ? contextReview.packageApproved : undefined}
-            unlockedModuleIds={Object.keys(openModuleIds)}
-            moduleId={module?.id}
-            viewId={viewId}
+            navigation={navigation}
             systemId={systemId}
           />
 
@@ -1020,11 +970,11 @@ function SystemLayoutContent() {
           key={`${system.id}:${system.workingVersionId}:${panelStage}:${panel.conversationId ?? ""}`}
           system={system}
           stageKey={panelStage}
-          moduleName={panelModule.label}
+          moduleName={panelSection?.label ?? panelModule.label}
           stageOptions={stageOptions}
           onChangeStage={(stage) => setPanel({ kind: "chat", stage })}
           stageIndex={panelStageIndex}
-          stageTotal={countedLifecycleModules.length}
+          stageTotal={lifecycleSections.length}
           overallPercent={overallPercent}
           next={nextConversationStep(liveState, conversationModule.id)}
           files={[...inputFiles, ...deliverableLinks]}
@@ -1035,7 +985,6 @@ function SystemLayoutContent() {
           reviewNotesSource={reviewNotesSource?.stage === panelStage && reviewNotesSource?.systemId === system.id ? reviewNotesSource : null}
           linkedContext={linkedContext}
           onClearRequest={(key) => setPanel((current) => removeChangeRequest(current, key))}
-          onRequirementProposal={openRequirementProposal}
           initialConversationId={panel.conversationId}
           startNew={panel.startNew}
           onClose={() => setPanel(null)}
@@ -1081,11 +1030,7 @@ function StagePlaceholder({ module, viewId }) {
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card px-5 py-6 sm:px-6">
-        <p className="eyebrow">
-          Stage {countedLifecycleModules.findIndex((item) => item.id === module.id) + 1}{" "}
-          of {countedLifecycleModules.length} · {module.label}
-        </p>
-        <h2 className="mt-2 text-[20px] leading-7 font-semibold tracking-[-0.02em] text-ink">
+        <h2 className="text-[20px] leading-7 font-semibold tracking-[-0.02em] text-ink">
           {view?.label ?? module.label}
         </h2>
         <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">

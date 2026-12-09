@@ -1,4 +1,7 @@
-"""Bind the Build reviewer to approved task outcomes and exact candidate source."""
+"""Define structured findings from build outcome review so each assessment can
+
+be traced back to an observable criterion and the evidence checked.
+"""
 
 from typing import TypedDict
 
@@ -9,6 +12,7 @@ from model.api.v1.code_change import CodeReviewAssessment, CodeReviewFinding
 
 
 class Outcome(TypedDict):
+    """Represent one observable build-review criterion and its finding."""
     criterion: str
     paths: list[str]
 

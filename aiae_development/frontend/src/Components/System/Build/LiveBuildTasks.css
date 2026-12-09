@@ -88,8 +88,6 @@ details[open] > .build-check-summary::before { transform: rotate(90deg); }
 
 /* Dedicated Build tabs keep primary results separate from secondary evidence. */
 .build-timeline__header { display: flex; align-items: center; gap: 10px; padding: 16px 20px; }
-.build-timeline--primary { margin-top: 0; }
-.build-timeline--primary .build-timeline__body { max-height: clamp(300px, calc(100dvh - 330px), 900px); }
 .build-checks-review { container-type: inline-size; overflow: hidden; }
 .build-checks__overview { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 24px; padding: 22px 20px; border-bottom: 1px solid var(--border); }
 .build-checks__metrics { display: flex; flex-wrap: wrap; gap: 16px 28px; }

@@ -99,11 +99,12 @@ function EvidenceList({ evidence, files = [], onOpenFile, understandingId, under
   );
 }
 
-export function GroundedReply({ body, files, onOpenFile }) {
-  const { text, references } = readEvidence(body);
-  const answer = references.length
+export function GroundedReply({ body, files, onOpenFile, summary, primarySourceId }) {
+  const { text, references: allReferences } = readEvidence(body);
+  const references = summary ? allReferences.filter(({ id }) => id !== primarySourceId) : allReferences;
+  const answer = summary ?? (references.length
     ? text.replace(/^\s*\*{0,2}Sources:\*{0,2}\s*$/gim, "").replace(/ +([.,;])/g, "$1").trim()
-    : text;
+    : text);
   const blocks = [];
   for (const line of answer.replace(/[ \t]*•[ \t]*/g, "\n- ").split("\n")) {
     if (!line.trim()) continue;
@@ -113,17 +114,20 @@ export function GroundedReply({ body, files, onOpenFile }) {
     else blocks.push(item ? { items: [item[1]] } : { text: line });
   }
   return <>
-    <div className="space-y-2 text-[14px] leading-6 text-ink-2 [overflow-wrap:anywhere]">
+    <div className={`space-y-2 leading-6 [overflow-wrap:anywhere] ${summary ? "text-[15px] text-ink" : "text-sm text-ink-2"}`}>
       {blocks.map((block, index) => block.items ? (
         <ul key={index} className="list-disc space-y-2 pl-4">
           {block.items.map((item, itemIndex) => <li key={itemIndex}>{bold(item)}</li>)}
         </ul>
       ) : <p key={index}>{bold(block.text)}</p>)}
     </div>
-    {references.length > 0 && <div className="mt-3 border-t border-line pt-2">
+    {references.length > 0 && (summary ? <details className="text-xs text-ink-2">
+      <summary className="w-fit cursor-pointer">Supporting sources ({references.length})</summary>
+      <EvidenceList evidence={references} files={files} onOpenFile={onOpenFile} />
+    </details> : <div className="mt-3 border-t border-line pt-2">
       <p className="hint font-medium">Sources</p>
       <EvidenceList evidence={references} files={files} onOpenFile={onOpenFile} />
-    </div>}
+    </div>)}
   </>;
 }
 

@@ -33,11 +33,11 @@ const STATUS_LABELS = {
 
 const roleOptions = Object.entries(SYSTEM_ROLE_LABELS);
 
-export default function ProjectPeople({ system }) {
+export default function ProjectPeople({ system, canManage }) {
   const { data, isLoading, isError, refetch } = useGetSystemMembersQuery(
     system.id,
   );
-  const { data: workspaceData } = useGetWorkspaceMembersQuery();
+  const { data: workspaceData } = useGetWorkspaceMembersQuery(undefined, { skip: !canManage });
   const [addMember, addState] = useAddSystemMemberMutation();
   const { notify } = useToast();
 
@@ -114,18 +114,18 @@ export default function ProjectPeople({ system }) {
           >
             <ArrowPathIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
           </button>
-          <button
+          {canManage && <button
             type="button"
             className="btn btn--secondary"
             onClick={() => setAdding((value) => !value)}
           >
             <PlusIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
             Add member
-          </button>
+          </button>}
         </span>
       </div>
 
-      {adding && (
+      {canManage && adding && (
         <div className="mt-4 rounded-ctl border border-line bg-n-25 p-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="min-w-0">

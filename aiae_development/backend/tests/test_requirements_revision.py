@@ -100,7 +100,14 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
         self.assertIn(suggestion.title, preview["content"])
         self.assertIn(patch["title"], preview["content"])
         self.assertEqual(len((await self.client.get(history)).json()), 1)
-        started = await self.client.post(f"{working}/submit")
+        stale_submission = await self.client.post(
+            f"{working}/submit", json={"change_ids": [str(uuid4())]}
+        )
+        self.assertEqual(stale_submission.status_code, 409, stale_submission.text)
+        snapshot = {
+            "change_ids": [change["change_id"] for change in preview["changes"]]
+        }
+        started = await self.client.post(f"{working}/submit", json=snapshot)
         self.assertEqual(started.status_code, 202, started.text)
         duplicate = await self.client.post(f"{working}/submit")
         self.assertEqual(started.json()["id"], duplicate.json()["id"])
@@ -116,6 +123,7 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
         latest_id = UUID(saved_event["requirement_baseline_artifact_id"])
         versions = (await self.client.get(history)).json()
         self.assertEqual([item["revision"] for item in versions], [2, 1])
+        self.assertEqual(versions[0]["based_on_artifact_id"], base_id)
         await self.assert_gate(latest_id, [context_id, UUID(base_id)], "requirements")
 
     async def test_revision_uses_prior_baseline_and_replaces_decision_target(

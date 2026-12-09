@@ -14,7 +14,7 @@ def planning_update_events(node: str, value: Mapping[str, object]) -> list[str] 
     if node != "planning_decision_gate":
         return None
     names = ["planning_approval_recorded"]
-    if value.get("phase") == "planning_revision":
+    if value.get("phase") in {"planning_revision", "revision_started"}:
         names.append("planning_revision_requested")
     elif value.get("phase") == "completed":
         names.append("workflow_completed")

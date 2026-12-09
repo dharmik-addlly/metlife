@@ -11,6 +11,7 @@ from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
 from core.v1.services.lifecycle.summary import (
     load_lifecycle_summary,
     load_review_versions,
+    load_revision_impact,
 )
 
 __all__ = [
@@ -19,5 +20,6 @@ __all__ = [
     "change_requests",
     "load_lifecycle_summary",
     "load_review_versions",
+    "load_revision_impact",
     "reopen_artifact_for_qa",
 ]

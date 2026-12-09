@@ -1,6 +1,8 @@
+import { useSelector } from "react-redux";
 import { requestKey, requestLabel } from "../../util/reviewWorkspace";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useDispatch } from "react-redux";
 import {
   ArrowRightIcon,
   ArrowUpIcon,
@@ -14,26 +16,30 @@ import {
 } from "@heroicons/react/24/outline";
 import axiosClient from "../../app/api/axiosClient";
 import { createUuid } from "../../util/createUuid";
+import { selectAuthUser } from "../../features/auth/authSlice";
 import { getErrorMessage } from "../../features/auth/authUtils";
 import {
   useCreateAgentRunMutation,
   useCancelAgentRunMutation,
   useGetAgentRunQuery,
+  useGetAgentRunEventsQuery,
   useGetConversationQuery,
-  useGetArtifactChangeRequestsQuery,
+  useGetReviewVersionsQuery,
   useRequestArtifactChangesMutation,
-  useApplyRequirementChangeMutation,
-  useGetRequirementWorkingDraftQuery,
+  useGetRevisionImpactQuery,
   useGetBuildDecisionsQuery,
   useAnswerBuildDecisionMutation,
+  contextApi,
 } from "../../features/context/contextApi";
 import { useExit } from "../../util/useExit";
 import PaneSwitcher from "../../util/PaneSwitcher";
 import { getDockSnapshot, registerDockConversation, setDockChatLabel, showDockPane } from "../../util/dockedPanels";
+import { canReview, namedReviewerIds } from "../../features/context/reviewAuthority";
+import { mapSystemMember } from "../../features/systems/systemMappers";
 import ChatLogo from "../../util/ChatLogo";
 import { Spinner } from "../../util/Loader";
 import { GroundedReply } from "./Lifecycle/ReviewDocument";
-import { describeRun, isApproved } from "./Lifecycle/stages";
+import { dataDesignRunStep, isActiveRun, isApproved, lifecycleViews } from "./Lifecycle/stages";
 import ProjectFileUpload from "./ProjectFileUpload";
 import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
 import { reviewNoteTitles, supportsReviewNotes } from "./Lifecycle/reviewNotes";
@@ -74,7 +80,6 @@ export default function ConversationPanel({
   reviewNotesTarget,
   linkedContext,
   onClearRequest,
-  onRequirementProposal,
   onClose: close,
   onOpenHistory,
   onOpenFile,
@@ -135,7 +140,7 @@ export default function ConversationPanel({
   const [closing, onClose] = useExit(close, 0);
   const paneRef = useRef(null);
   const paneIsRequest = useRef(Boolean(request));
-  useLayoutEffect(() => setDockChatLabel(Boolean(attachmentKey)), [attachmentKey]);
+  useLayoutEffect(() => setDockChatLabel(false), []);
   const paneClose = useRef(onClose);
   useLayoutEffect(() => { paneClose.current = onClose; });
   useLayoutEffect(() => registerDockConversation(paneRef.current, () => paneClose.current(), paneIsRequest.current), []);
@@ -169,6 +174,9 @@ export default function ConversationPanel({
   );
   const messages = thread?.messages.items;
   const lastMessage = messages?.at(-1);
+  const proposalKind = lastMessage?.stage_change?.kind ?? "requirement_baseline";
+  const proposal = lastMessage?.requirement_change ?? lastMessage?.stage_change;
+  const proposalArtifact = workflowState?.artifacts[proposalKind];
   const replySaved = messages?.some((message) =>
     (replyId && message.id === replyId) || (messageId && message.reply_to_message_id === messageId)
   );
@@ -181,6 +189,8 @@ export default function ConversationPanel({
     thread.system_version_id !== system.workingVersionId ||
     thread.view_key !== "project-conversation"
   );
+  const activeProposal = !readOnly && !request && !lastMessage?.change_run_id && proposal?.artifact_id &&
+    proposal.artifact_id === proposalArtifact?.artifact_id;
   const stageLabel = `${moduleName} · Stage ${stageIndex} of ${stageTotal}`;
 
   useEffect(() => {
@@ -387,6 +397,7 @@ export default function ConversationPanel({
         </div>
       </header>
       <PaneSwitcher />
+      <ContextSyncStatus system={system} state={workflowState} trackedMessages={messages} />
       {notesArtifact && <ConversationReviewNotes systemId={systemId} artifact={notesArtifact}
         selected={selectedNotes} onToggle={toggleNote} openTarget={reviewNotesTarget} watching={busy} refreshKey={lastMessage?.id ?? messageId}
         disabled={busy || readOnly || requestNotesLocked || Boolean(request?.readOnly)} />}
@@ -429,12 +440,11 @@ export default function ConversationPanel({
                     <p className="mb-1 text-xs font-semibold">{message.question_reason}</p>}
                   <p className="whitespace-pre-wrap break-words">{message.body}</p>
                 </div>
-              ) : <GroundedReply body={message.body} files={files} onOpenFile={onOpenFile} />}
-              {!request && message.requirement_change && (
-                <RequirementProposal proposal={message.requirement_change}
-                  current={message.requirement_change.artifact_id === workflowState?.artifacts.requirement_baseline?.artifact_id}
-                  onOpen={() => onRequirementProposal(message.requirement_change, threadId)} />
-              )}
+              ) : activeProposal && message === lastMessage
+                ? <ChangeProposal key={message.id} systemId={systemId} kind={proposalKind}
+                  proposal={proposal} artifact={proposalArtifact} body={message.body} files={files} onOpenFile={onOpenFile} />
+                : <GroundedReply body={message.body} files={files} onOpenFile={onOpenFile} />}
+              {message.change_run_id && <ChatChangeStatus system={system} runId={message.change_run_id} state={workflowState} requirement={message.requirement_change} />}
               {(message.artifact_ids ?? []).map((id) => {
                 const file = files.find((item) => item.id === id);
                 return file ? <button key={id} type="button" className="link mt-2 block max-w-full text-left [overflow-wrap:anywhere]" onClick={() => onOpenFile(file)}>{file.name}</button> : null;
@@ -457,7 +467,7 @@ export default function ConversationPanel({
           onUploaded={(file) => setAttached((items) => [...items, { id: file.id, name: file.original_filename }])} />
       </div>
 
-      {request && <LinkedChangeRequest key={attachmentKey} systemId={systemId} request={request} workflowState={workflowState}
+      {request && <LinkedChangeRequest key={attachmentKey} system={system} systemId={systemId} request={request} workflowState={workflowState}
         draft={draft} setDraft={setDraft} notes={selectedNotes} onRemoveNote={removeNote} onLockNotes={setRequestNotesLocked}
         onView={() => showDockPane("details")} onClear={clearRequest} />}
 
@@ -476,7 +486,8 @@ export default function ConversationPanel({
             <XMarkIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
           </button>
         </div>}
-        {!decisionId && linkedContext && dismissedContext !== contextKey && <div className="mb-2">
+        {!decisionId && linkedContext && dismissedContext !== contextKey &&
+          !activeProposal && !lastMessage?.change_run_id && <div className="mb-2">
           <ConversationLinkCard {...linkedContext} label="Discussing" onView={onClose}>
             <button type="button" className="icon-btn" aria-label="Dismiss discussion card" title="Dismiss discussion card"
               onClick={() => setDismissedContext(contextKey)}>
@@ -506,8 +517,8 @@ export default function ConversationPanel({
                 <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
               </button>}
               <textarea ref={inputRef} rows={1} maxLength={decisionId ? 2000 : Math.max(0, 10000 - noteContext.length)}
-                className="max-h-[120px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[14px] leading-5 text-ink outline-none placeholder:text-ink-3"
-                placeholder={decisionId ? "Type your answer…" : selectedNotes.length ? "Answer the attached items…" : "Message AIAE…"} value={draft}
+                className="max-h-[120px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-5 text-ink outline-none placeholder:text-ink-3 sm:text-sm"
+                placeholder={decisionId ? "Type your answer…" : selectedNotes.length ? "Answer the attached items…" : "Ask a question or request a change…"} value={draft}
                 disabled={savingAnswer.isLoading} onChange={(event) => { setDraft(event.target.value); setAnswerSaved(false); }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -530,257 +541,327 @@ export default function ConversationPanel({
         )}
         <p className="mt-2.5 flex items-start justify-center gap-1.5 text-center text-[11px] leading-4 text-ink-3">
           <ShieldCheckIcon className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
-          AIAE answers from this system’s documents and decisions. Approvals stay with the assigned reviewers.
+          Changes follow this project’s review settings.
         </p>
       </div>}
     </aside>
   );
 }
 
-function RequirementProposal({ proposal, current, onOpen }) {
-  return (
-    <div className="mt-3 space-y-2 border-t border-line pt-3">
-      <p className="text-xs font-medium text-ink-3">{proposal.requirement_id} · Version {proposal.revision}</p>
-      <p className="text-sm text-ink">{proposal.change}</p>
-      {current ? <button type="button" className="btn btn--secondary btn--sm" onClick={onOpen}>
-        Use as change request
-      </button> : <p className="hint">This proposal applies to an earlier version.</p>}
+function ChangeProposal({ systemId, kind, proposal, artifact, body, files, onOpenFile }) {
+  const [path, view] = Object.entries(lifecycleViews).find(([, item]) => item.kind === kind && item.action);
+  const params = new URLSearchParams({ version: artifact.revision });
+  const existingId = proposal.requirement_id !== "NEW" ? proposal.requirement_id : null;
+  if (existingId) params.set("requirement", existingId);
+  return <div className="min-w-0 space-y-2">
+    <GroundedReply body={body} summary={proposal.change} primarySourceId={proposal.artifact_id} files={files} onOpenFile={onOpenFile} />
+    <p className="text-sm text-ink-2">Reply <strong className="font-semibold text-ink">“do it”</strong> to make this change.</p>
+    <div className="flex flex-wrap items-baseline gap-x-4 border-t border-line pt-1 text-xs">
+      <Link className="link inline-flex min-h-8 items-center" to={`/systems/${systemId}/${path}?${params}`}>
+        {existingId ?? view.title} · v{artifact.revision}
+      </Link>
+      <ImpactPreview systemId={systemId} artifactId={proposal.artifact_id} />
     </div>
-  );
+  </div>;
 }
 
-function LinkedChangeRequest({ systemId, request, workflowState, onView, onClear, draft, setDraft, notes = [], onRemoveNote, onLockNotes }) {
-  const { artifactId, command, href, revision, item, task, revisionCommand } = request;
+function ImpactPreview({ systemId, artifactId }) {
+  const [enabled, setEnabled] = useState(false);
+  const impact = useGetRevisionImpactQuery({ systemId, artifactId }, { skip: !enabled });
+  return <details onToggle={(event) => { if (event.currentTarget.open) setEnabled(true); }} className="min-w-0 text-xs text-ink-2 open:basis-full">
+    <summary className="w-fit cursor-pointer rounded-ctl py-2 font-medium focus-visible:outline-2 focus-visible:outline-primary">
+      Affected stages{impact.currentData?.length ? ` (${impact.currentData.length})` : ""}
+    </summary>
+    <div className="max-h-32 overflow-y-auto overscroll-contain rounded-ctl bg-n-25 px-2.5" aria-live="polite">
+      {impact.isFetching ? <p className="hint">Checking linked reviews…</p>
+        : impact.isError ? <p className="hint">Could not check linked reviews. <button type="button" className="link" onClick={impact.refetch}>Retry</button></p>
+          : impact.currentData?.length ? <ul className="divide-y divide-line">
+            {impact.currentData.map(({ kind, revision }) => <li key={kind} className="flex items-baseline justify-between gap-2 py-1.5">
+              <span>{Object.values(lifecycleViews).find((view) => view.kind === kind)?.title ?? kind.replaceAll("_", " ")}</span>
+              <span className="shrink-0 text-ink-3">v{revision}</span>
+            </li>)}
+          </ul> : <p className="hint">No current downstream reviews depend on this version yet.</p>}
+    </div>
+  </details>;
+}
+
+function ContextSyncStatus({ system, state, trackedMessages }) {
+  const userId = useSelector(selectAuthUser)?.user_id;
+  const artifact = state?.artifacts.context_package;
+  const runs = state?.runs ?? [];
+  const refresh = runs.find((item) => item.action === "refresh_context" && !item.deferred);
+  const deferred = runs.some((item) => item.action === "refresh_context" && item.deferred);
+  const pending = state?.current_stage === "context" && artifact?.based_on_artifact_id &&
+    artifact.approvals.some(({ status }) => status === "pending");
+  const [submit, submitting] = useCreateAgentRunMutation();
+  const [attempt, setAttempt] = useState(null);
+  const [error, setError] = useState("");
+  const approvalRun = runs.find((item) => item.id === attempt);
+  const active = runs.some(isActiveRun);
+  const failed = refresh?.status === "failed" || refresh?.status === "cancelled";
+  const unchanged = refresh?.status === "completed" && refresh.current_step === "source_already_covered";
+  const retryUpload = failed && refresh.source_artifact_id;
+  const approving = Boolean(attempt && !TERMINAL.has(approvalRun?.status));
+  if (trackedMessages?.some((message) => message.change_run_id && message.change_run_id === refresh?.id)) return null;
+  if (!pending && !deferred && !failed && !unchanged && !isActiveRun(refresh ?? {})) return null;
+
+  const run = async (command, key) => {
+    setError("");
+    try {
+      const result = await submit({ systemId: system.id, command, idempotencyKey: key }).unwrap();
+      if (command.action === "decide_context_package") setAttempt(result.id);
+    } catch (cause) {
+      setError(getErrorMessage(cause, "Could not start the Context action."));
+    }
+  };
+
+  return <section aria-label="Context sync" className="shrink-0 space-y-1.5 border-b border-line bg-n-25 px-4 py-2.5">
+    <p role="status" className="text-sm font-semibold">{pending ? `Context v${artifact.revision} is ready for review`
+      : failed ? "Context sync did not finish" : unchanged ? "Context unchanged" : isActiveRun(refresh ?? {}) ? "Updating Context" : "Context sync queued"}</p>
+    {pending && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Link className="link text-sm" to={`/systems/${system.id}/context/package?version=${artifact.revision}`}>Read this version</Link>
+      {artifact.approvals.some((approval) =>
+        approval.status === "pending" && canReview(approval, userId, system.currentUserRoles)) && <button type="button" className="btn btn--secondary btn--sm"
+        disabled={active || approving || submitting.isLoading} onClick={() => run({ action: "decide_context_package",
+          conversation_id: artifact.conversation_id, package_artifact_id: artifact.artifact_id, decision: "approve" },
+        `context-approve-${artifact.artifact_id}-${attempt ?? "initial"}`)}>{approving ? "Approving…" : "Approve Context"}</button>}
+    </div>}
+    {!pending && failed && <p className="hint">{refresh.message || "The last approved Context has not changed."}</p>}
+    {!pending && unchanged && <p className="hint">{refresh.message || "The approved Context already covers this change."}</p>}
+    {!pending && retryUpload && <button type="button" className="link text-sm" disabled={active || submitting.isLoading}
+      onClick={() => run({ action: "refresh_context", source_artifact_id: retryUpload }, `context-retry-${refresh.id}`)}>Retry upload sync</button>}
+    {deferred && <p className="hint">Queued changes wait until the current Context review finishes.</p>}
+    {(error || approvalRun?.status === "failed") && <p role="alert" className="text-sm text-danger-700">
+      {error || approvalRun.message || "Could not approve this version."}
+    </p>}
+  </section>;
+}
+
+const revisionEvents = {
+  context_package: ["context_package_completed", "context_package_artifact_id"],
+  requirement_baseline: ["requirements_completed", "requirement_baseline_artifact_id"],
+  architecture_design: ["architecture_completed", "architecture_artifact_id"],
+  test_case_baseline: ["test_cases_completed", "test_case_baseline_artifact_id"],
+  html_prototype: ["prototype_completed", "prototype_artifact_id"],
+  synthetic_dataset: ["synthetic_data_completed", "synthetic_data_artifact_id"],
+  implementation_plan: ["planning_completed", "implementation_plan_artifact_id"],
+  build_candidate: ["build_completed", "build_artifact_id"],
+  final_test_report: ["final_tests_completed", "final_tests_artifact_id"],
+};
+
+function ChatChangeStatus({ system, runId, state, requirement }) {
+  const userId = useSelector(selectAuthUser)?.user_id;
+  const dispatch = useDispatch();
+  const pendingRun = state?.runs.find((item) => item.id === runId);
+  const [settled, setSettled] = useState(null);
+  const query = useGetAgentRunQuery({ systemId: system.id, runId }, {
+    skip: Boolean(settled || TERMINAL.has(pendingRun?.status)),
+    pollingInterval: 1800,
+  });
+  useEffect(() => {
+    if (!TERMINAL.has(query.currentData?.status)) return;
+    const timer = setTimeout(() => {
+      setSettled(query.currentData);
+      dispatch(contextApi.util.invalidateTags([{ type: "Lifecycle", id: system.id }]));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [dispatch, query.currentData, system.id]);
+  const run = pendingRun && TERMINAL.has(pendingRun.status) ? pendingRun : settled ?? query.currentData ?? pendingRun;
+  const [approve, approving] = useCreateAgentRunMutation();
+  const [approvalId, setApprovalId] = useState(null);
+  const [approvalError, setApprovalError] = useState("");
+  const approvalRun = state?.runs.find((item) => item.id === approvalId);
+  const dataStep = run?.data_design_step ?? pendingRun?.data_design_step ?? dataDesignRunStep(run);
+  const action = run?.action;
+  const target = dataStep && ["decide_data_design", "revise_data_design"].includes(action) ? `data/${dataStep}`
+    : action === "refresh_context" ? "context/package"
+      : Object.entries(lifecycleViews).find(([, item]) => item.action && !item.step &&
+        [item.start, `decide_${item.action}`, `revise_${item.action}`].includes(action))?.[0];
+  const view = lifecycleViews[target];
+  const failed = ["failed", "cancelled"].includes(run?.status);
+  const done = TERMINAL.has(run?.status);
+  const unchanged = run?.current_step === "source_already_covered";
+  const events = useGetAgentRunEventsQuery({ systemId: system.id, runId }, {
+    skip: !view || !done || failed || unchanged,
+  });
+  const [eventName, artifactField] = revisionEvents[view?.kind] ?? [`data_${dataStep}_completed`, "data_design_artifact_id"];
+  const resultId = events.currentData?.findLast(({ event_type }) => event_type === eventName)?.payload[artifactField];
+  const latest = view && state?.artifacts[view.kind];
+  const latestMatches = Boolean(resultId && latest?.artifact_id === resultId);
+  const versions = useGetReviewVersionsQuery({ systemId: system.id, kind: view?.kind }, { skip: !resultId || latestMatches });
+  const artifact = latestMatches ? latest : versions.currentData?.find(({ artifact_id }) => artifact_id === resultId);
+  const approved = isApproved(artifact);
+  const superseded = artifact && latest && artifact.revision < latest.revision;
+  const failedChecks = artifact && !artifact.approvals.length &&
+    (view.kind === "build_candidate" ? "Build checks failed" : view.kind === "final_test_report" ? "Application tests did not pass" : null);
+  const current = view && state?.current_stage === view.stage;
+  const canApprove = current && !failed && latestMatches && artifact.approvals.some((approval) =>
+    approval.status === "pending" && canReview(approval, userId, system.currentUserRoles));
+  const reviewers = artifact ? pendingReviewers(artifact, system) : null;
+  const approvingNow = approving.isLoading || Boolean(approvalId && !TERMINAL.has(approvalRun?.status));
+  const confirmReview = async () => {
+    setApprovalError("");
+    try {
+      const result = await approve({
+        systemId: system.id,
+        command: { action: `decide_${view.action}`, conversation_id: artifact.conversation_id,
+          [view.idKey ?? "artifact_id"]: artifact.artifact_id, decision: "approve",
+          ...(view.step && { step: view.step }) },
+        idempotencyKey: `chat-approval-${artifact.artifact_id}-${approvalId ?? "initial"}`,
+      }).unwrap();
+      setApprovalId(result.id);
+    } catch (error) {
+      setApprovalError(getErrorMessage(error, "Could not approve this version."));
+    }
+  };
+  return <div className="mt-2 space-y-1 border-t border-line pt-2 text-sm">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span role="status" className="inline-flex items-center gap-1.5 font-medium">
+        {!done && !query.isError && <Spinner size={13} />}
+        {query.isError && !run ? "Could not check the change" : failed ? "Change did not finish"
+          : unchanged ? "No changes needed" : superseded ? "Replaced by a newer version" : failedChecks ? failedChecks
+            : approved ? (artifact.approvals.some(({ review_waived }) => review_waived) ? "Updated · Review not required" : "Approved")
+            : done ? (run.status === "waiting_human" ? (reviewers ? `Waiting for ${reviewers}` : "Ready for review") : "Change completed")
+              : run?.deferred ? "Waiting for the current review" : run?.status === "queued" ? "Change queued" : "Updating…"}
+      </span>
+      {artifact && done && !failed && !unchanged &&
+        <Link className="link" to={`/systems/${system.id}/${target}?version=${artifact.revision}`}>View version {artifact.revision}</Link>}
+      {canApprove && <button type="button" className="btn btn--secondary btn--sm"
+        disabled={approvingNow || state.runs.some(isActiveRun)} onClick={confirmReview}>
+        {approvingNow ? "Approving…" : "Approve"}
+      </button>}
+    </div>
+    {requirement?.affected_kinds?.length > 0 && !failed && !superseded && <>
+      {approved && latestMatches && <RequirementSyncStatus system={system} state={state} kinds={requirement.affected_kinds} />}
+      <details className="text-xs text-ink-2">
+        <summary className="w-fit cursor-pointer py-1">Affected stages ({requirement.affected_kinds.length})</summary>
+        <ul className="leading-5">
+          {requirement.affected_kinds.map((kind) => {
+            const stage = Object.values(lifecycleViews).find((view) => view.kind === kind);
+            return stage && <li key={kind}>{stage.title}</li>;
+          })}
+        </ul>
+      </details>
+    </>}
+    {query.isError && !done && <button type="button" className="link" onClick={query.refetch}>Check again</button>}
+    {(events.isError || versions.isError) && <button type="button" className="link" onClick={events.isError ? events.refetch : versions.refetch}>Reload version link</button>}
+    {failed && <p className="hint">{run.current_message ?? run.message ?? "The current version is unchanged."}</p>}
+    {(approvalError || approvalRun?.status === "failed") && <p role="alert" className="text-danger-700">
+      {approvalError || approvalRun.message || "Could not approve this version."}
+    </p>}
+  </div>;
+}
+
+function pendingReviewers(artifact, system) {
+  const ids = [...new Set((artifact?.approvals ?? [])
+    .filter(({ status }) => status === "pending").flatMap(namedReviewerIds))];
+  return ids.map((id) => {
+    const member = system.raw?.owners?.find(({ user_id }) => user_id === id);
+    return member && mapSystemMember(member).name;
+  }).filter(Boolean).join(" or ");
+}
+
+function RequirementSyncStatus({ system, state, kinds }) {
+  if (!state) return null;
+  const affected = Object.entries(lifecycleViews).filter(([, view]) => view.action && kinds.includes(view.kind));
+  if (affected.every(([, view]) => isApproved(state.artifacts[view.kind]))) {
+    return <p className="hint" role="status">Affected stages are up to date.</p>;
+  }
+  const current = affected.filter(([, view]) => view.stage === state.current_stage);
+  const waiting = current.find(([, view]) => state.artifacts[view.kind]?.approvals.some(({ status }) => status === "pending"));
+  const next = waiting ?? current.find(([, view]) => !isApproved(state.artifacts[view.kind]));
+  if (!next) return null;
+  const [path, view] = next;
+  const busy = state.runs.some((run) => run.action !== "chat" && isActiveRun(run));
+  const reviewer = waiting && pendingReviewers(state.artifacts[view.kind], system);
+  const status = busy ? "Updating" : waiting ? reviewer ? `Waiting for ${reviewer}` : "Needs approval" : "Check progress";
+  return <p className="hint" role="status">
+    {status} · <Link className="link" to={`/systems/${system.id}/${path}`}>{view.title}</Link>
+  </p>;
+}
+
+function LinkedChangeRequest({ system, systemId, request, workflowState, onView, onClear, draft, setDraft, notes = [], onRemoveNote, onLockNotes }) {
+  const { artifactId, command, reviseAfterRequest } = request;
   useEffect(() => () => onLockNotes(false), [onLockNotes]);
   const [error, setError] = useState("");
-  const [submitted, setSubmitted] = useState(null);
-  const [submittedId, setSubmittedId] = useState(null);
-  const [runId, setRunId] = useState(null);
-  const [revisionRunId, setRevisionRunId] = useState(null);
-  const [startingRevision, setStartingRevision] = useState(false);
+  const [result, setResult] = useState(null);
   const key = useRef(null);
   const [submit, submitting] = useCreateAgentRunMutation();
   const [save, saving] = useRequestArtifactChangesMutation();
-  const [applyRequirement, applying] = useApplyRequirementChangeMutation();
-  const [appliedId, setAppliedId] = useState(null);
-  const previous = useGetArtifactChangeRequestsQuery({ systemId, artifactId }, { skip: Boolean(command) || request.readOnly });
-  const [finished, setFinished] = useState(null);
-  const status = useGetAgentRunQuery({ systemId, runId }, { skip: !runId || Boolean(finished), pollingInterval: 1800 });
-  useEffect(() => {
-    if (!TERMINAL.has(status.currentData?.status)) return;
-    const timer = setTimeout(() => setFinished(status.currentData), 0);
-    return () => clearTimeout(timer);
-  }, [status.currentData]);
-  const run = finished ?? status.currentData;
-  const failed = run?.status === "failed" || run?.status === "cancelled";
-  const waiting = runId && !TERMINAL.has(run?.status);
-  const sent = submitted && (!runId || run?.status === "waiting_human" || run?.status === "completed");
-  const itemId = item?.id ?? task?.task_id;
-  const noteContext = reviewNoteContext(notes);
+
+  const disabled = submitting.isLoading || saving.isLoading || Boolean(result);
+  const itemId = request.item?.id ?? request.task?.task_id;
   const prefix = request.attachmentPrefix ?? (itemId ? `${itemId} · ` : request.section ? `${request.section} · ` : "");
-  const history = (request.readOnly ? request.comments : previous.currentData ?? [])
-    .filter((entry) => !prefix || entry.comment.startsWith(prefix));
-  const followUpSaved = !command && (sent || history.length > 0);
-  const selectedRequestId = submittedId ?? request.feedbackId;
-  const savedFollowUp = selectedRequestId
-    ? history.find((entry) => entry.id === selectedRequestId)
-    : history[0];
-  const draftRequestId = submittedId ?? savedFollowUp?.id;
-  const trackedRunId = revisionRunId ?? savedFollowUp?.draft_run_id;
-  const latestArtifact = workflowState?.artifacts[request.kind];
-  const currentVersion = latestArtifact?.artifact_id === artifactId;
-  const { currentData: workingDraft } = useGetRequirementWorkingDraftQuery({ systemId, artifactId }, {
-    skip: !request.canDraftRequirement || !currentVersion,
-  });
-  const applied = Boolean(draftRequestId && (appliedId === draftRequestId || workingDraft?.changes.some(
-    (change) => change.feedback_id === draftRequestId,
-  )));
-  const draftPath = request.revisionHref ?? `/systems/${systemId}/requirements/review`;
-  const workingDraftHref = `${draftPath}${draftPath.includes("?") ? "&" : "?"}draft=${artifactId}`;
-  const runs = workflowState?.runs ?? [];
-  const decisionIndex = runs.findIndex((candidate) => runId
-    ? candidate.id === runId
-    : candidate.action === command?.action && candidate.conversation_id === command?.conversation_id);
-  const revisionRun = trackedRunId
-    ? runs.find((candidate) => candidate.id === trackedRunId)
-    : runs.slice(0, decisionIndex < 0 ? 0 : decisionIndex).find((candidate) =>
-      candidate.action === revisionCommand?.action &&
-      (!revisionCommand.conversation_id || candidate.conversation_id === revisionCommand.conversation_id));
-  const revisionStatus = revisionRun?.status ?? savedFollowUp?.draft_run_status;
-  const revisionRunning = startingRevision || Boolean(trackedRunId && !revisionStatus) ||
-    ["queued", "running"].includes(revisionStatus);
-  const revisionFailed = ["failed", "cancelled"].includes(revisionStatus);
-  const revised = Boolean((command || trackedRunId) && !currentVersion && latestArtifact?.revision > revision &&
-    (!revisionRun?.conversation_id || latestArtifact.conversation_id === revisionRun.conversation_id));
-  const readyToRevise = Boolean(command && (sent || request.readOnly) && currentVersion &&
-    revisionCommand && workflowState?.current_stage === request.stage);
-  const canApply = Boolean(request.canDraftRequirement && followUpSaved && currentVersion && draftRequestId && !applied);
-  const hasActiveRun = runs.some(({ status }) => ["queued", "running"].includes(status));
-  const revisionComplete = ["completed", "waiting_human"].includes(revisionStatus);
-  const disabled = submitting.isLoading || saving.isLoading || Boolean(waiting || sent);
-
-  const generateRevision = async () => {
-    if (!readyToRevise || revisionRunning || revisionComplete || hasActiveRun) return;
-    setError("");
-    setStartingRevision(true);
-    try {
-      const result = await submit({
-        systemId,
-        command: revisionCommand,
-        idempotencyKey: `revision-${artifactId}-${revisionRun?.id ?? "initial"}`,
-      }).unwrap();
-      setRevisionRunId(result.id);
-    } catch (cause) {
-      setError(getErrorMessage(cause, "Could not start the revision."));
-    } finally {
-      setStartingRevision(false);
-    }
-  };
-
-  const applyChange = async () => {
-    if (!canApply || applying.isLoading) return;
-    setError("");
-    try {
-      await applyRequirement({ systemId, artifactId, requestId: draftRequestId }).unwrap();
-      setAppliedId(draftRequestId);
-    } catch (cause) {
-      setError(getErrorMessage(cause, "Could not apply the change to the working draft."));
-    }
-  };
-
+  const noteContext = reviewNoteContext(notes);
   const send = async (event) => {
     event.preventDefault();
     const message = draft.trim();
     if (!message || disabled) return;
     const comment = prefix + noteContext + message;
+    if (key.current?.comment !== comment) key.current = { comment, id: createUuid() };
     onLockNotes(true);
-    if (key.current?.comment !== comment || failed) key.current = { comment, id: createUuid() };
     setError("");
     try {
       if (command) {
-        const result = await submit({ systemId, idempotencyKey: key.current.id,
-          command: { ...command, comment } }).unwrap();
-        setFinished(null);
-        setRunId(result.id);
+        const response = await submit({ systemId, idempotencyKey: key.current.id, command: {
+          ...command, comment,
+          ...(reviseAfterRequest && { revise_after_request: true }),
+        } }).unwrap();
+        setResult({ message, runId: response.id });
       } else {
-        const saved = await save({ systemId, artifactId, id: key.current.id, comment }).unwrap();
-        setSubmittedId(saved.id);
+        const response = await save({ systemId, artifactId, id: key.current.id, comment, startRevision: request.canDraftRequirement }).unwrap();
+        setResult({ message, runId: response.draft_run_id });
       }
-      setSubmitted(comment);
       setDraft("");
     } catch (cause) {
       onLockNotes(false);
-      setError(getErrorMessage(cause, "Could not send the change request."));
+      setError(getErrorMessage(cause, "Could not start the change request."));
     }
   };
-
-  return (
-    <section aria-label="Linked change request" className="shrink-0 border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <ReviewNoteAttachments notes={notes} onRemove={onRemoveNote} disabled={disabled} />
-      <div aria-label="Attached review items" className="max-h-48 space-y-2 overflow-y-auto">
-        {(request.attachments ?? [request]).map((attachment) => <ConversationLinkCard key={requestKey(attachment)}
-          title={requestLabel(attachment)} label={request.readOnly || sent ? "Change request" : "Requesting changes"}
-          revision={attachment.revision} href={attachment.href} onView={(event) => {
-            if (attachment.onView) { event.preventDefault(); attachment.onView(); }
-            onView();
-          }}>
-          <button type="button" className="icon-btn" aria-label={`Remove ${requestLabel(attachment)} attachment`}
-            title="Remove attachment" onClick={() => onClear(requestKey(attachment))}
-            disabled={submitting.isLoading || saving.isLoading || Boolean(waiting)}>
-            <XMarkIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-          </button>
-        </ConversationLinkCard>)}
+  return <section aria-label="Linked change request" className="shrink-0 space-y-2 border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <ReviewNoteAttachments notes={notes} onRemove={onRemoveNote} disabled={disabled} />
+    <div aria-label="Attached review items" className="max-h-36 space-y-2 overflow-y-auto">
+      {(request.attachments ?? [request]).map((attachment) => <ConversationLinkCard key={requestKey(attachment)}
+        title={requestLabel(attachment)} label={request.readOnly ? "Change request" : "Changing"}
+        revision={attachment.revision} href={attachment.href} onView={(event) => {
+          if (attachment.onView) { event.preventDefault(); attachment.onView(); }
+          onView();
+        }}>
+        <button type="button" className="icon-btn" aria-label={`Remove ${requestLabel(attachment)} attachment`}
+          onClick={() => onClear(requestKey(attachment))} disabled={submitting.isLoading || saving.isLoading}>
+          <XMarkIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+        </button>
+      </ConversationLinkCard>)}
+    </div>
+    {request.readOnly && <div className="max-h-36 overflow-y-auto">
+      {(request.comments ?? []).map((entry) => <Message own key={entry.id}><p className="whitespace-pre-wrap break-words">{entry.comment}</p></Message>)}
+    </div>}
+    {result && <div className="max-h-44 overflow-y-auto">
+      <Message own><p className="whitespace-pre-wrap break-words">{result.message}</p></Message>
+      {result.runId ? <ChatChangeStatus system={system} runId={result.runId} state={workflowState} />
+        : <p className="hint" role="status">Request recorded. No new version was created.</p>}
+    </div>}
+    {error && <p role="alert" className="text-sm text-danger-700">{error}</p>}
+    {!request.readOnly && !result && <form onSubmit={send}>
+      <label className="sr-only" htmlFor="change-request-note">Describe the requested changes</label>
+      <div className="flex items-end gap-1.5 rounded-xl border border-line-strong bg-surface p-1.5 pl-3 focus-within:border-blue-600">
+        <textarea id="change-request-note" rows={2} autoFocus
+          className="max-h-28 min-w-0 flex-1 resize-y bg-transparent py-2 text-sm leading-5 text-ink outline-none placeholder:text-ink-3"
+          value={draft} maxLength={Math.max(0, 4000 - prefix.length - noteContext.length)} disabled={disabled}
+          onChange={(event) => setDraft(event.target.value)} placeholder="Describe the change…"
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void send(event);
+            }
+          }} />
+        <button type="submit" disabled={disabled || !draft.trim()} aria-label="Send change request"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-white enabled:hover:bg-primary-hover disabled:opacity-35">
+          <ArrowUpIcon className="h-5 w-5" aria-hidden="true" strokeWidth={2.25} />
+        </button>
       </div>
-      <div aria-live="polite" className="max-h-48 overflow-y-auto">
-        {previous.isError && <p className="hint mt-2" role="alert">
-          Could not load previous requests. <button className="link" type="button" onClick={previous.refetch}>Retry</button>
-        </p>}
-        {[...history].reverse().filter((item) => item.comment !== submitted).map((item) =>
-          <Message own key={item.id}><p className="whitespace-pre-wrap break-words">{item.comment}</p></Message>
-        )}
-        {submitted && !failed && <Message own><p className="whitespace-pre-wrap break-words">{submitted}</p></Message>}
-        {waiting && !status.isError && <p role="status" className="hint mt-2 flex gap-2">
-          <Spinner size={15} /> Recording feedback…
-        </p>}
-      </div>
-      {(followUpSaved || readyToRevise || revised || revisionRunning) && (
-        <div className="mt-3 rounded-ctl border border-line bg-n-25 p-3">
-          {followUpSaved && !revisionRunning && !revised && <>
-            <p role="status" className="text-sm font-semibold">
-              {applied && currentVersion ? "Applied to the working draft" : "Feedback saved"}
-            </p>
-            <p className="hint mt-1">
-              {(canApply || applied) && currentVersion
-                ? "Submit the working draft when the changes are ready for review."
-                : `This request is linked to Version ${revision}.`}
-            </p>
-            {applied && currentVersion && <Link to={workingDraftHref} onClick={onView} className="link mt-2 inline-flex text-sm font-medium">
-              View working draft
-            </Link>}
-            {request.requirementsHref && (
-              <Link to={request.requirementsHref} onClick={onView} className="link mt-2 inline-flex text-sm font-medium">
-                Review approved requirements
-              </Link>
-            )}
-          </>}
-          {revisionRunning && (
-            <p className="flex items-start gap-2 text-sm font-medium" role="status">
-              <Spinner size={15} /> {describeRun(revisionRun) || "Starting revision…"}
-            </p>
-          )}
-          {revised && !revisionRunning && <>
-            <p role="status" className="text-sm font-semibold text-success-700">
-              Version {latestArtifact.revision} is {isApproved(latestArtifact) ? "approved" : "ready for review"}.
-            </p>
-            <Link to={request.revisionHref ?? href} onClick={onView} className="link mt-2 inline-flex text-sm font-medium">
-              Open version {latestArtifact.revision}
-            </Link>
-          </>}
-          {readyToRevise && revisionComplete && !revisionRunning && !revised && (
-            <p role="status" className="hint">The revision run finished. This view still shows Version {revision}.</p>
-          )}
-          {canApply && !revisionRunning && !revisionComplete && (
-            <>
-              {error && <p role="alert" className="mt-2 text-sm text-danger-700">{error}</p>}
-              <button type="button" className="btn btn--primary btn--sm mt-2"
-                onClick={applyChange} disabled={applying.isLoading}>
-                {applying.isLoading ? "Applying change…" : "Apply change"}
-              </button>
-            </>
-          )}
-          {readyToRevise && !revisionRunning && !revisionComplete && (
-            <>
-              <p className="text-sm font-semibold">{revisionFailed ? "Revision did not finish" : "Feedback recorded"}</p>
-              <p className="hint mt-1">{revisionFailed
-                ? "Your feedback is saved. You can retry the draft or edit the requirement directly."
-                : `Use this feedback to create Version ${revision + 1} for review.`}</p>
-              {error && <p role="alert" className="mt-2 text-sm text-danger-700">{error}</p>}
-              <button type="button" className="btn btn--primary btn--sm mt-2"
-                onClick={generateRevision} disabled={hasActiveRun}>
-                {revisionFailed ? "Retry revision" : "Generate revised version"}
-              </button>
-            </>
-          )}
-        </div>
-      )}
-      {!request.readOnly && !sent && <form onSubmit={send} className="mt-3">
-        {(error || failed) && <p role="alert" className="mb-2 text-sm text-danger-700">{error || run.current_message || "Could not save the request."}</p>}
-        {status.isError && <p role="alert" className="hint mb-2">Could not check the request. <button className="link" type="button" onClick={status.refetch}>Retry</button></p>}
-        <label className="sr-only" htmlFor="change-request-note">Describe the requested changes</label>
-        <div className="flex items-end gap-1.5 rounded-3xl border border-line-strong bg-surface p-1.5 pl-3 shadow-md focus-within:border-ai-500">
-          <textarea id="change-request-note" rows={2} autoFocus
-            className="max-h-28 min-w-0 flex-1 resize-y bg-transparent py-2 text-sm leading-5 text-ink outline-none placeholder:text-ink-3"
-            value={draft} maxLength={Math.max(0, 4000 - prefix.length - noteContext.length)} disabled={disabled} onChange={(event) => setDraft(event.target.value)}
-            placeholder={notes.length ? "Answer the attached items…" : "What should change?"} />
-          <button type="submit" disabled={disabled || !draft.trim()} aria-label="Send request" title="Send request"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-white shadow-sm enabled:hover:bg-primary-hover disabled:opacity-35">
-            <ArrowUpIcon className="h-5 w-5" aria-hidden="true" strokeWidth={2.25} />
-          </button>
-        </div>
-        <p className="mt-2 text-center text-xs text-ink-3">This message is saved as a change request for the linked version.</p>
-      </form>}
-    </section>
-  );
+    </form>}
+  </section>;
 }
 
 function ConversationLinkCard({ title, label, revision, href, onView, children }) {

@@ -1,8 +1,10 @@
+import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRightIcon, CodeBracketIcon } from "@heroicons/react/24/outline";
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
+import { canReview, namedReviewerIds } from "../../../features/context/reviewAuthority";
 import useRunProgress from "../../../features/context/useRunProgress";
 import { createUuid } from "../../../util/createUuid";
 import PageHeader from "../../Layout/PageHeader";
@@ -12,8 +14,8 @@ import StatusIndicator from "../../../util/StatusIndicator";
 import Dropdown from "../../../util/Dropdown";
 import LiveBuildTasks from "../Build/LiveBuildTasks";
 import BuildChecksReview from "../Build/BuildChecksReview";
-import { BUILD_TABS, buildTabFrom } from "../Build/buildPresentation";
 import LiveHandover from "../Handover/LiveHandover";
+import { selectAuthUser } from "../../../features/auth/authSlice";
 import { getErrorMessage, unwrapApi } from "../../../features/auth/authUtils";
 import {
   useCreateAgentRunMutation,
@@ -27,7 +29,7 @@ import {
   useGetRequirementWorkingDraftQuery,
   useSubmitRequirementWorkingDraftMutation,
 } from "../../../features/context/contextApi";
-import { roleLabel, titleizeKey } from "../../../features/systems/systemMappers";
+import { mapSystemMember, roleLabel, titleizeKey } from "../../../features/systems/systemMappers";
 import { useGetRepositoryConnectionQuery } from "../../../features/systems/systemsApi";
 import { ContextReviewDocument, ReviewDocument, ReviewTable } from "./ReviewDocument";
 import { DatasetReview, FinalTestReview, SourceSelection, TaskReview } from "./StageReview";
@@ -72,6 +74,7 @@ function SavedContent({ value }) {
 }
 
 export default function LifecycleStage({ system, state, view, files, filesLoading, onFiles, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, reviewAttachments = [], linkedRequirement, linkedTaskId }) {
+  const userId = useSelector(selectAuthUser)?.user_id;
   const latestArtifact = state.artifacts[view.kind];
   const [params, setParams] = useSearchParams();
   const selectedVersion = params.get("version");
@@ -109,8 +112,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const sourceInitialIds = artifact?.source_artifact_ids ?? sourceRun?.source_artifact_ids;
   const chosenSourceIds = sourceSelection ?? sourceInitialIds ?? sourceFiles.filter((file) => file.guardrail === "passed").map((file) => file.id);
   const selectedSourceIds = sourceFiles.filter((file) => file.guardrail === "passed" && chosenSourceIds.includes(file.id)).map((file) => file.id);
-  const sourceEditable = currentIndex === stageIndex && !state.artifacts.data_mapping_feasibility && !active;
-  const canOpenMapping = state.artifacts.data_mapping_feasibility || isActiveRun(sourceRun ?? {});
+  const currentMapping = state.artifacts.data_mapping_feasibility?.approvals?.length > 0;
+  const sourceEditable = currentIndex === stageIndex && !currentMapping && !active;
+  const canOpenMapping = currentMapping || Boolean(active && dataDesignRunStep(active) === "mapping");
   const isRequirements = view.kind === "requirement_baseline";
   const isTestCases = view.kind === "test_case_baseline";
   const isPlan = view.kind === "implementation_plan";
@@ -144,19 +148,31 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const workingHere = sending || activeInView;
   const failedHere = !historical && !busy && currentIndex === stageIndex && latest?.status === "failed";
   const approved = isApproved(artifact);
+  const reviewWaived = artifact?.approvals.some((item) => item.review_waived);
   const pending = artifact?.approvals.filter((item) => item.status === "pending") ?? [];
   const recordedApprovals = artifact?.approvals.filter((item) => item.status === "approved") ?? [];
   const hasPriorApproval = pending.length > 0 && recordedApprovals.length > 0;
   const changes = artifact?.approvals.some((item) => item.status === "changes_requested");
   const eligible = hasPriorApproval ? [...pending, ...recordedApprovals] : pending;
   const canDecide = Boolean(!historical && currentIndex === stageIndex && view.action && artifact?.conversation_id && pending.length &&
-    eligible.some((item) => system.currentUserRoles.includes(item.role)));
+    eligible.some((item) => canReview(item, userId, system.currentUserRoles)));
+  const reviewers = [...new Set(pending.flatMap(namedReviewerIds))];
+  const reviewerName = (id) => {
+    const member = system.raw?.owners?.find(({ user_id }) => user_id === id);
+    return member ? mapSystemMember(member).name : "Assigned reviewer";
+  };
+  const waitingOn = reviewers.length > 2 ? `${reviewers.length} assigned reviewers`
+    : reviewers.length ? reviewers.map(reviewerName).join(" or ")
+      : pending.map((item) => roleLabel(item.role)).join(" or ");
   const isBuild = view.kind === "build_candidate";
-  const buildTab = buildTabFrom(search);
+  const buildDetail = params.get("buildTab");
   const showBuildTasks = isBuild && !historical && isApproved(state.artifacts.implementation_plan);
   const showFailureBanner = failedHere && !(showBuildTasks && /passed checks but its PR did not merge/.test(latest?.message ?? ""));
   const buildNeedsDecision = isBuild && failedHere && latest.message?.startsWith("Build needs a decision");
-  const isHandover = view.title === "Handover";
+  const isHandover = Boolean(view.handover);
+  const isApplicationTesting = view.kind === "final_test_report" && !isHandover;
+  const testVersionQuery = isApplicationTesting && selectedVersion
+    ? `?${new URLSearchParams({ version: selectedVersion })}` : "";
   const canRequestFollowUp = !historical && approved && Boolean(view.action) && !isHandover;
   const acceptsFeedback = Boolean(artifactId && (isRequirements || canRequestFollowUp));
   const canRequestChanges = !historical && (acceptsFeedback || (!isHandover && canDecide && !busy && !changes));
@@ -360,7 +376,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       .filter((item) => item.status === "changes_requested" && item.comment)
       .map((item) => ({ id: item.role, comment: item.comment })) : [],
     command: !readOnly && acceptsFeedback ? null : decisionPayload("request_changes"),
-    revisionCommand: !canRequestFollowUp && (!acceptsFeedback || readOnly) && currentIndex === stageIndex ? revisionCommand : null,
+    reviseAfterRequest: !readOnly && !acceptsFeedback && currentIndex === stageIndex,
     canDraftRequirement: !readOnly && !historical && isRequirements && Boolean(item?.id) && canEditRequirements &&
       (approved || currentIndex === stageIndex),
     requirementsHref: canRequestFollowUp && view.kind === "implementation_plan" ? `${base}/requirements/review` : undefined,
@@ -390,10 +406,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   };
 
   let output;
-  if (isBuild && buildTab === "checks") output = <BuildChecksReview key={artifactId ?? "unsaved"} value={saved?.data}
-    loading={Boolean(artifact && !saved)} error={saved?.error} historical={historical} revision={artifact?.revision} running={workingHere} />;
-  else if (isBuild && buildTab === "activity" && historical) output = <p className="card p-5 text-sm text-ink-2" role="status">Build activity belongs to the working version. Select the latest version to view its activity; saved checks remain available for this version.</p>;
-  else if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} />;
+  if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} />;
   else if (saved?.error) output = <p role="alert" className="card p-5">{saved.error}</p>;
   else if (retained) {
     const { data } = retained;
@@ -448,7 +461,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         editDisabled={busy}
         onRequestChanges={canRequestChanges ? openFeedback : undefined} />;
     } else if (view.kind === "build_candidate") {
-      output = !showBuildTasks && buildTab === "tasks" ? <TaskReview tasks={data.task_results?.length ? data.task_results : data.project.tasks} build /> : null;
+      output = !showBuildTasks ? <TaskReview tasks={data.task_results?.length ? data.task_results : data.project?.tasks ?? []} build /> : null;
     } else if (view.kind === "final_test_report") {
       output = <FinalTestReview value={data} />;
     } else {
@@ -494,7 +507,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       loader={<ContentLoader title={loaderTitle} processing={processing}
         message={processing ? liveMessage : undefined}
         steps={progressSteps} />}>
-        <PageHeader compact localControls actions={hasPrototypePreview && showPreview ? null : pageActions} title={view.title} subtitle={isBuild ? buildTab === "activity" ? "Follow recorded build events across all implementation tasks." : buildTab === "checks" ? "Review saved check results, earlier runs and original output." : view.description : view.description}
+        <PageHeader compact localControls actions={hasPrototypePreview && showPreview ? null : pageActions}
+          title={view.title}
+          subtitle={view.description}
           children={(showFailureBanner || error) && <>
           {showFailureBanner && (
             <div className="mt-2 text-[13px]">
@@ -516,12 +531,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       {!showLoader && <ReviewNotesSummary groups={reviewGroups} onOpen={onOpenReviewNotes ? (group) =>
         onOpenReviewNotes({ stage: view.stage, artifactId, group }) : undefined} />}
 
-      {isBuild && BUILD_TABS.filter((tab) => tab.id !== buildTab).map((tab) => <div key={tab.id} id={`build-panel-${tab.id}`} role="tabpanel" aria-labelledby={`build-tab-${tab.id}`} hidden />)}
       <div data-lifecycle-scroll className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${hasPrototypePreview
         ? "flex flex-col"
-        : `px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram ? "flex flex-col gap-5" : "space-y-5"}`}`}
-        id={isBuild ? `build-panel-${buildTab}` : undefined} role={isBuild ? "tabpanel" : undefined}
-        aria-labelledby={isBuild ? `build-tab-${buildTab}` : undefined} tabIndex={isBuild ? 0 : undefined}>
+        : `px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram ? "flex flex-col gap-5" : "space-y-5"}`}`}>
 
       {isRequirements && !historical && (workingChanges.length > 0 || showWorkingDraft) && !loadingDraft && (<section className="card flex flex-wrap items-start justify-between gap-3 px-5 py-4" aria-label="Requirements working draft">
           <div>
@@ -582,8 +594,19 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         </section>
       )}
       {showLoader && !output && <ContentLoadingSkeleton />}
-      {showBuildTasks && buildTab !== "checks" && <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data} panel={buildTab} />}
+      {showBuildTasks && <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data} showActivity={buildDetail === "activity"} />}
       {output}
+      {isBuild && historical && buildDetail === "activity" && <p className="hint" role="status">
+        Live activity belongs to the working version. This version shows the saved tasks and checks.
+      </p>}
+      {isBuild && artifact && !saved?.error && <details open={buildDetail === "checks" || undefined}
+        className="rounded-card border border-line bg-surface">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-ink">Validation results</summary>
+        <div className="border-t border-line">
+          <BuildChecksReview key={artifactId} value={saved?.data} loading={!saved} historical={historical}
+            revision={artifact.revision} running={workingHere} />
+        </div>
+      </details>}
 
       {acceptsFeedback && !showWorkingDraft && (changeRequests.length > 0 || requestsError) && (
         <section className="card px-5 py-4">
@@ -622,13 +645,13 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         <footer className="shrink-0 z-10 rounded-b-card border-t border-line bg-surface px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              <StatusIndicator status={approved ? "approved" : changes ? "changes-requested" : historical ? "draft" : "for-review"}
-                label={approved ? "Approved" : changes ? "Changes requested" : historical ? "Previous draft" : "For review"} />
+              <StatusIndicator status={approved ? "approved" : changes ? "changes-requested" : historical ? "draft" : (isBuild || isApplicationTesting) && !artifact.approvals.length ? "needs-attention" : "for-review"}
+                label={approved ? (reviewWaived ? "Review not required" : "Approved") : changes ? "Changes requested" : historical ? "Previous draft" : (isBuild || isApplicationTesting) && !artifact.approvals.length ? "Checks need attention" : "For review"} />
               {view.action && !isHandover && pending.length > 0 && !hasPriorApproval && !changes && (
-                <p className="hint">One approval required · {pending.map((item) => roleLabel(item.role)).join(" or ")}</p>
+                <p className="hint">One approval required · {waitingOn}</p>
               )}
               {!isHandover && artifact.approvals.filter((item) => item.status !== "pending").map((item) => (
-                <p key={item.role} className="hint">{roleLabel(item.role)}{item.status !== "approved" && ` · ${title(item.status)}`}{item.comment && ` · ${item.comment}`}</p>
+                <p key={item.role} className="hint">{(item.approver_id ? reviewerName(item.approver_id) : roleLabel(item.role))}{item.status !== "approved" && ` · ${title(item.status)}`}{item.comment && ` · ${item.comment}`}</p>
               ))}
             </div>
             {!historical && <div className="flex flex-wrap gap-2">
@@ -647,8 +670,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (
                 <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Rerun final tests</button>
               )}
-              {approved && view.next && <Link className="btn btn--primary" to={`${base}/${view.next}`}>
-                {view.kind === "context_package" ? "Continue to Requirements" : view.next === "test/handover" ? "Open handover" : isBuild ? "Application Testing & Handover" : "Continue"}
+              {approved && view.next && <Link className="btn btn--primary" to={`${base}/${view.next}${testVersionQuery}`}>
+                {view.kind === "context_package" ? "Open business requirements" : view.next === "test/handover" ? "Open handover pack" : isBuild ? "Application testing" : "Continue"}
               </Link>}
               {isHandover && approved && build && <>
                 <button type="button" className="btn btn--secondary" disabled={busy} onClick={delivery}>Deliver to development</button>

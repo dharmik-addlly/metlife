@@ -97,7 +97,7 @@ async def load_lifecycle_summary(
                 strict=True,
             )
         },
-        "runs": await _recent_runs(session, system_id, version_id),
+        "runs": await _recent_runs(session, system_id, version_id, current_stage),
     }
 
 
@@ -138,14 +138,45 @@ async def artifact_review_records(
         approvals[approval.subject_id].append(
             {
                 "role": approval.required_role_key,
+                "assigned_user_ids": approval.reviewer_ids,
+                "assigned_user_id": str(approval.assigned_user_id)
+                if approval.assigned_user_id
+                else None,
+                "approver_id": str(approval.approver_id)
+                if approval.approver_id
+                else None,
                 "status": approval.status,
                 "comment": approval.comment,
+                "review_waived": bool(
+                    approval.review_optional
+                    and approval.status == "approved"
+                    and approval.approver_id is None
+                ),
             }
         )
     dataset_ids = [
         artifact.id for artifact in artifacts if artifact.kind == "synthetic_dataset"
     ]
     dataset_designs = {}
+    context_ids = [
+        artifact.id for artifact in artifacts if artifact.kind == "context_package"
+    ]
+    context_bases = {}
+    if context_ids:
+        rows = await session.execute(
+            select(Approval.subject_id, ApprovalInput.artifact_id)
+            .join(
+                ApprovalInput,
+                ApprovalInput.approval_id == Approval.id,
+            )
+            .where(
+                Approval.system_id == system_id,
+                Approval.system_version_id == version_id,
+                Approval.subject_id.in_(context_ids),
+                ApprovalInput.input_role == "context_refresh_base",
+            )
+        )
+        context_bases = dict(rows.all())
     if dataset_ids:
         design_rows = await session.execute(
             select(Approval.subject_id, ApprovalInput.artifact_id)
@@ -176,12 +207,19 @@ async def artifact_review_records(
                 )
         if artifact.id in dataset_designs:
             record["entity_design_artifact_id"] = dataset_designs[artifact.id]
+        if artifact.id in context_bases:
+            record["based_on_artifact_id"] = context_bases[artifact.id]
+        if (
+            execution is not None
+            and execution.agent_key == "requirements_working_draft"
+        ):
+            record["based_on_artifact_id"] = execution.source_selection_text
         records.append(record)
     return records
 
 
 async def _recent_runs(
-    session: AsyncSession, system_id: UUID, version_id: UUID
+    session: AsyncSession, system_id: UUID, version_id: UUID, current_stage: str
 ) -> list[dict]:
     """Read the 30 latest non-chat workflow runs for this project version."""
     runs = await session.scalars(
@@ -201,6 +239,7 @@ async def _recent_runs(
             "conversation_id": run.conversation_id,
             "status": run.status,
             "current_stage": run.current_stage,
+            "current_step": run.current_step,
             **(
                 {"data_design_step": run.request_payload.get("step")}
                 if run.action in {"decide_data_design", "revise_data_design"}
@@ -208,6 +247,17 @@ async def _recent_runs(
             ),
             "message": run.current_message,
             "error_code": run.error_code,
+            **(
+                {
+                    "deferred": run.status == "queued"
+                    and current_stage in {"intake", "context"},
+                    "source_artifact_id": run.request_payload.get("source_artifact_id"),
+                    "feedback_id": run.request_payload.get("feedback_id"),
+                    "base_artifact_id": run.request_payload.get("base_artifact_id"),
+                }
+                if run.action == "refresh_context"
+                else {}
+            ),
             **(
                 {"replaces_package_id": run.request_payload["replaces_package_id"]}
                 if run.action == "submit_answers"
@@ -222,6 +272,42 @@ async def _recent_runs(
         }
         for run in runs
     ]
+
+
+async def load_revision_impact(
+    session: AsyncSession, system_id: UUID, version_id: UUID, artifact_id: UUID
+) -> list[dict]:
+    """List the current downstream reviews that consume a version about to change."""
+    from core.v1.services.lifecycle.decision_records import dependent_artifact_ids
+
+    base = await session.get(Artifact, artifact_id)
+    if (
+        base is None
+        or base.system_id != system_id
+        or base.introduced_in_version_id != version_id
+    ):
+        raise NotFoundError("This version is not in the working project.")
+    affected = select(Approval.subject_id).where(
+        Approval.system_id == system_id,
+        Approval.system_version_id == version_id,
+        Approval.subject_id.in_(
+            dependent_artifact_ids(system_id, version_id, artifact_id)
+        ),
+        Approval.invalidated_at.is_(None),
+        Approval.superseded_by_id.is_(None),
+        Approval.status.in_(("approved", "pending")),
+    )
+    rows = await session.execute(
+        select(Artifact.id, Artifact.kind, Artifact.artifact_revision)
+        .where(Artifact.id.in_(affected))
+        .order_by(Artifact.artifact_revision.desc(), Artifact.id)
+    )
+    result = {}
+    for id_, kind, revision in rows:
+        result.setdefault(
+            kind, {"artifact_id": id_, "kind": kind, "revision": revision}
+        )
+    return [result[kind] for kind in REVIEWED_KINDS if kind in result]
 
 
 async def _clarification_counts(

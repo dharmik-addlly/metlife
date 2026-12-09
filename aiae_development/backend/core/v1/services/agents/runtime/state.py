@@ -16,6 +16,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 
 AgentOperation = Literal[
+    "context_refresh",
     "lifecycle",
     "revision",
     "chat",
@@ -25,6 +26,7 @@ AgentOperation = Literal[
     "test_cases_revision",
     "data_sources",
     "data_sources_revision",
+    "data_design_revising",
     "data_mapping_revision",
     "data_flow_revision",
     "data_model_revision",
@@ -41,6 +43,7 @@ AgentOperation = Literal[
     "build_revision",
 ]
 AgentPhase = Literal[
+    "revision_started",
     "architecture_started",
     "waiting_for_architecture_approval",
     "architecture_revision",
@@ -101,6 +104,8 @@ class ContextAgentState(TypedDict, total=False):
     question_batch_id: str
     context_package_artifact_id: str
     replaces_context_package_id: str | None
+    refresh_base_artifact_id: str | None
+    refresh_source_artifact_id: str | None
     context_package_direct: bool
     requirement_baseline_artifact_id: str
     final_tests_artifact_id: str
@@ -158,6 +163,7 @@ class AgentRuntimeContext:
     storage: ArtifactStorage
     correlation_id: UUID
     results: AgentResultSink
+    approved_plan_id: UUID | None = None
 
 
 def create_context_state(

@@ -34,6 +34,7 @@ class BusinessUATPreparationRequired(ConflictError):
     """A legacy baseline needs an explicit preparation action before export."""
 
     def __init__(self) -> None:
+        """Explain how to prepare a missing business acceptance sheet."""
         super().__init__(
             "Prepare the business UAT sheet before opening this handover package."
         )
@@ -98,6 +99,7 @@ def baseline_details(baseline: str) -> dict[str, tuple[str, str]]:
 
 
 def _baseline_scope(details: dict[str, tuple[str, str]]) -> list[UATCaseScope]:
+    """Collect approved scenarios that the business acceptance sheet may cover."""
     classified = []
     for test_id, (_, body) in details.items():
         audience = re.search(r"(?m)^- \*\*Audience:\*\* (business|technical)\s*$", body)
@@ -124,6 +126,7 @@ def _baseline_scope(details: dict[str, tuple[str, str]]) -> list[UATCaseScope]:
 
 
 def _scope_cache(baseline: str, cache_root: Path | None = None) -> Path:
+    """Key reusable scope by its prompt and the approved test baseline."""
     prompt = load_agent_prompt(AgentPromptName.BUSINESS_UAT_SCOPE)
     key = hashlib.sha256(
         ("reviewed-business-uat-v3\n" + prompt + "\n" + baseline).encode()

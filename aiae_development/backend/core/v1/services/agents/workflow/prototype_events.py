@@ -14,7 +14,7 @@ def prototype_update_events(node: str, value: Mapping[str, object]) -> list[str]
     if node != "prototype_decision_gate" or "phase" not in value:
         return None
     names = ["prototype_approval_recorded"]
-    if value.get("phase") == "prototype_revision":
+    if value.get("phase") in {"prototype_revision", "revision_started"}:
         names.append("prototype_revision_requested")
     elif value.get("phase") == "completed":
         names.append("workflow_completed")

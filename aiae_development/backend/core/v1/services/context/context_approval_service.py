@@ -1,6 +1,6 @@
-"""Record the governed Data Owner decision for a Context Package.
+"""Record the authorized review decision for a Context Package.
 
-The service verifies Data Owner authority and confirms that the reviewed Context
+The service verifies reviewer authority and confirms that the reviewed Context
 Package still matches current evidence. It records accept or change decisions
 without replacing external MetLife governance.
 """
@@ -22,6 +22,13 @@ from core.v1.services.context.input_fingerprint import (
 )
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.decision_records import (
+    POLICY_REVIEW_EVENT,
+    POLICY_REVIEW_NOTE,
+    actor_approval,
+    invalidate_dependent_reviews,
+    policy_approval,
+)
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
@@ -30,8 +37,8 @@ from model.api.v1.context import (
     ContextPackageDecisionRequest,
 )
 from model.database.v1 import (
-    AccessAssignment,
     Approval,
+    ApprovalInput,
     Artifact,
     AuditEvent,
     Conversation,
@@ -45,19 +52,17 @@ from utils.v1.constant import (
 )
 from utils.v1.enum import (
     ApprovalStatus,
-    AssignmentStatus,
     ContextDecision,
     ConversationStatus,
     LifecycleStage,
     MessageKind,
     MessageSenderType,
-    RoleKey,
 )
-from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
+from utils.v1.errors import ConflictError, NotFoundError
 
 
 class ContextApprovalService:
-    """Validate and record Data Owner decisions on Context Packages."""
+    """Validate and record authorized decisions on Context Packages."""
 
     @staticmethod
     async def decide(
@@ -67,6 +72,8 @@ class ContextApprovalService:
         conversation_id: UUID,
         request: ContextPackageDecisionRequest,
         correlation_id: UUID,
+        *,
+        by_policy: bool = False,
     ) -> ContextDecisionResponse:
         """Approve the latest Context Package or return it for changes."""
         scope = await ConversationScopeService.load_visible(
@@ -109,30 +116,16 @@ class ContextApprovalService:
             )
             if package is None:
                 raise NotFoundError("Context Package not found.")
-            approval = await session.scalar(
-                select(Approval)
-                .where(
-                    Approval.system_id == system_id,
-                    Approval.system_version_id == version_id,
-                    Approval.gate_key == "context",
-                    Approval.subject_type == "context_package",
-                    Approval.subject_id == package.id,
-                    Approval.evidence_artifact_id == package.id,
+            approval = await ContextApprovalService.pending_approval(
+                session, system_id, version_id, package.id, lock=True
+            )
+            assignment = None
+            if by_policy:
+                policy_approval([approval], request.decision)
+            else:
+                _, assignment = await actor_approval(
+                    session, principal.user_id, system_id, [approval], request.decision
                 )
-                .with_for_update()
-            )
-            if approval is None:
-                raise NotFoundError("Context Package approval not found.")
-            if ApprovalStatus(approval.status) is not ApprovalStatus.PENDING:
-                raise ConflictError("This Context Package has already been decided.")
-            if (
-                approval.superseded_by_id is not None
-                or approval.invalidated_at is not None
-            ):
-                raise ConflictError("This Context Package is no longer pending review.")
-            await ContextApprovalService.require_data_owner(
-                session, principal, system_id
-            )
             latest_package_id = await session.scalar(
                 select(Artifact.id)
                 .where(
@@ -158,11 +151,22 @@ class ContextApprovalService:
                 )
 
             now = datetime.now(UTC)
-            approval.approver_id = principal.user_id
-            approval.comment = request.comment
+            approval.approver_id = assignment.user_id if assignment else None
+            approval.authority_assignment_id = assignment.id if assignment else None
+            approval.comment = POLICY_REVIEW_NOTE if by_policy else request.comment
             approval.decided_at = now
             if request.decision is ContextDecision.APPROVE:
                 approval.status = ApprovalStatus.APPROVED
+                refreshed_from = await session.scalar(
+                    select(ApprovalInput.artifact_id).where(
+                        ApprovalInput.approval_id == approval.id,
+                        ApprovalInput.input_role == "context_refresh_base",
+                    )
+                )
+                if refreshed_from is not None:
+                    await invalidate_dependent_reviews(
+                        session, system_id, version_id, refreshed_from, package.id, now
+                    )
                 system.current_stage = LifecycleStage.REQUIREMENTS
                 locked_conversation.stage_key = LifecycleStage.REQUIREMENTS
                 locked_conversation.status = ConversationStatus.OPEN
@@ -200,8 +204,10 @@ class ContextApprovalService:
                 AuditEvent(
                     workspace_id=principal.workspace_id,
                     system_id=system_id,
-                    user_id=principal.user_id,
-                    event_type=EVENT_CONTEXT_DECISION_RECORDED,
+                    user_id=None if by_policy else principal.user_id,
+                    event_type=POLICY_REVIEW_EVENT
+                    if by_policy
+                    else EVENT_CONTEXT_DECISION_RECORDED,
                     subject_type="approval",
                     subject_id=approval.id,
                     correlation_id=correlation_id,
@@ -234,25 +240,31 @@ class ContextApprovalService:
             raise
 
     @staticmethod
-    async def require_data_owner(
+    async def pending_approval(
         session: AsyncSession,
-        principal: CurrentPrincipal,
         system_id: UUID,
-    ) -> None:
-        """Require an active Data Owner assignment for the current user."""
-        assignment = await session.scalar(
-            select(AccessAssignment.id).where(
-                AccessAssignment.user_id == principal.user_id,
-                AccessAssignment.system_id == system_id,
-                AccessAssignment.workspace_id.is_(None),
-                AccessAssignment.role_key == RoleKey.DATA_OWNER,
-                AccessAssignment.status == AssignmentStatus.ACTIVE,
-            )
+        version_id: UUID,
+        package_id: UUID,
+        *,
+        lock: bool = False,
+    ) -> Approval:
+        """Find the review for this exact Context Package."""
+        query = select(Approval).where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == version_id,
+            Approval.gate_key == "context",
+            Approval.subject_type == "context_package",
+            Approval.subject_id == package_id,
+            Approval.evidence_artifact_id == package_id,
         )
-        if assignment is None:
-            raise AuthorizationError(
-                "An active Data Owner assignment is required for this decision."
-            )
+        approval = await session.scalar(query.with_for_update() if lock else query)
+        if approval is None:
+            raise NotFoundError("Context Package approval not found.")
+        if approval.status != ApprovalStatus.PENDING:
+            raise ConflictError("This Context Package has already been decided.")
+        if approval.superseded_by_id is not None or approval.invalidated_at is not None:
+            raise ConflictError("This Context Package is no longer pending review.")
+        return approval
 
     @staticmethod
     async def require_fresh_evidence(

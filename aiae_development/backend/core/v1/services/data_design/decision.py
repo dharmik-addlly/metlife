@@ -14,9 +14,11 @@ from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.data_design.evidence import DataDesignEvidenceService
 from core.v1.services.data_design.specs import SPECS
 from core.v1.services.lifecycle.decision_records import (
+    POLICY_REVIEW_EVENT,
     actor_approval,
     add_feedback,
     latest_artifact,
+    policy_approval,
     record_review_decision,
 )
 from core.v1.services.system.version_lock_service import SystemVersionLockService
@@ -48,6 +50,8 @@ class DataDesignDecisionService:
         conversation_id: UUID,
         request: DataDesignDecisionRequest,
         correlation_id: UUID,
+        *,
+        by_policy: bool = False,
     ) -> DataDesignDecisionResponse:
         """Record a decision and advance after the approval group completes."""
         spec = SPECS[request.step]
@@ -107,9 +111,15 @@ class DataDesignDecisionService:
                 for item in approvals
             ):
                 raise ConflictError("This Data Design artifact requires revision.")
-            approval, assignment = await actor_approval(
-                session, principal.user_id, system_id, approvals, request.decision
-            )
+            if by_policy:
+                approval, assignment = (
+                    policy_approval(approvals, request.decision),
+                    None,
+                )
+            else:
+                approval, assignment = await actor_approval(
+                    session, principal.user_id, system_id, approvals, request.decision
+                )
             await DataDesignDecisionService._require_fresh(
                 session,
                 artifact.id,
@@ -140,8 +150,10 @@ class DataDesignDecisionService:
                     AuditEvent(
                         workspace_id=principal.workspace_id,
                         system_id=system_id,
-                        user_id=principal.user_id,
-                        event_type=EVENT_DATA_DESIGN_DECISION_RECORDED,
+                        user_id=None if by_policy else principal.user_id,
+                        event_type=POLICY_REVIEW_EVENT
+                        if by_policy
+                        else EVENT_DATA_DESIGN_DECISION_RECORDED,
                         subject_type="approval",
                         subject_id=approval.id,
                         correlation_id=correlation_id,

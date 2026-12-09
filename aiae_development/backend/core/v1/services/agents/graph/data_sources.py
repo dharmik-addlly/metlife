@@ -42,7 +42,10 @@ async def data_source_readiness(
     return {
         "phase": (
             "data_sources_started"
-            if state["operation"] == "data_sources"
+            if (
+                state["operation"] == "data_sources"
+                or state.get("data_design_source_ids")
+            )
             and await _sources_available(state, runtime)
             else "waiting_for_data_sources"
         )

@@ -37,9 +37,28 @@ class ClarificationBatchOutput(StructuredOutput):
 
 
 class RequirementChangeProposalOutput(StructuredOutput):
-    """A suggested amendment to one saved requirement."""
+    """A new requirement or an amendment to one saved requirement."""
 
-    requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
+    requirement_id: str = Field(pattern=r"^(REQ-[0-9]{3,}|NEW)$")
+    change: str = Field(min_length=1, max_length=1500)
+
+
+class StageChangeOutput(StructuredOutput):
+    """Identify one supported lifecycle deliverable and a concrete amendment."""
+
+    kind: Literal[
+        "context_package",
+        "data_mapping_feasibility",
+        "data_flow_design",
+        "entity_relationship_design",
+        "architecture_design",
+        "test_case_baseline",
+        "html_prototype",
+        "synthetic_dataset",
+        "implementation_plan",
+        "build_candidate",
+        "final_test_report",
+    ]
     change: str = Field(min_length=1, max_length=1500)
 
 
@@ -52,6 +71,8 @@ class GroundedChatOutput(StructuredOutput):
     answer: str = Field(min_length=1)
     source_references: list[str] = Field(default_factory=list)
     requirement_change: RequirementChangeProposalOutput | None = None
+    stage_change: StageChangeOutput | None = None
+    change_intent: Literal["apply", "advisory"] = "advisory"
 
 
 class ContextPackageStatementOutput(StructuredOutput):
@@ -148,6 +169,7 @@ class BusinessUATView(StructuredOutput):
 
     @model_validator(mode="after")
     def require_nonblank_projection(self) -> BusinessUATView:
+        """Reject acceptance rows lacking executable steps or observable results."""
         if not all(
             value.strip()
             for value in (self.scenario, *self.steps, self.expected_result)

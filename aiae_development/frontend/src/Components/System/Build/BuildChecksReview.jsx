@@ -41,11 +41,12 @@ export default function BuildChecksReview({ value, loading, error, historical = 
   const checks = value?.checks ?? [];
   const current = latestBaseline(checks);
   const outcome = current ? checkOutcome(current) : null;
-  if (!checks.length) return <section className="card build-checks__empty" aria-label="Build checks">
+  const latestReview = (value?.reviews ?? []).findLast((review) => review.project_sha256 === current?.project_sha256)?.assessment;
+  if (!checks.length) return <section className="build-checks__empty" aria-label="Build checks">
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h3>No saved checks yet</h3><LifecycleActions /></div>
     <p>{running ? "Results will appear after the build saves its first check run." : "There are no recorded check results for this build version."}</p>
   </section>;
-  return <section className="card build-checks-review" aria-label="Build check results">
+  return <section className="build-checks-review" aria-label="Build check results">
     <header className="build-checks__overview">
       <div className="build-checks__outcome">
         <p className="build-workspace__eyebrow">{historical ? `Version ${revision} · Latest saved baseline` : "Latest baseline"}</p>
@@ -59,6 +60,17 @@ export default function BuildChecksReview({ value, loading, error, historical = 
         <div><dt>Duration</dt><dd>{duration(current.latency_ms)}</dd></div>
       </dl>}
     </header>
+    {latestReview && <details className="border-t border-line px-4 py-3">
+      <summary className="w-fit cursor-pointer text-sm font-semibold">Code review · {latestReview.verdict === "ready" ? "Ready" : "Needs attention"}</summary>
+      <p className="mt-2 break-words text-sm text-ink-2">{latestReview.summary}</p>
+      {latestReview.findings?.length > 0 && <ul className="mt-2 divide-y divide-line">
+        {latestReview.findings.map((finding, index) => <li key={index} className="space-y-1 py-2 text-sm">
+          <p className="break-all font-medium text-ink">{finding.path} <span className="text-ink-3">· {finding.severity}</span></p>
+          <p className="break-words text-ink-2">{finding.evidence}</p>
+          <p className="break-words text-ink-2">{finding.recommendation}</p>
+        </li>)}
+      </ul>}
+    </details>}
     <div className="build-checks__history-heading"><div><h3>Check history</h3><p>{checks.length} recorded {checks.length === 1 ? "run" : "runs"} · Latest first{historical ? ` · Version ${revision}` : ""}</p></div><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>
     <BoundedTable noun="runs"><NumberedTable className="build-checks__table" aria-label="Saved check runs">
       <thead><tr><th scope="col">Run</th><th scope="col">Result</th><th scope="col">Tests</th><th scope="col">Findings</th><th scope="col">Duration</th><th scope="col">Logs</th></tr></thead>

@@ -4,6 +4,7 @@ The service resolves workflow scope, selects a validated preparer, owns request-
 transactions, and returns the public event-stream boundary."""
 
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +18,7 @@ from core.v1.services.agents.workflow.conversation_lock import ConversationExecu
 from core.v1.services.agents.workflow.events import AgentEventFormatter
 from core.v1.services.agents.workflow.types import AgentStreamEvent as AgentStreamEvent
 from core.v1.services.agents.workflow.types import PreparedAgentStream
+from core.v1.services.context.refresh import prepare_refresh
 from core.v1.services.conversation.message_service import MessageService
 from core.v1.services.telemetry.observations import (
     ObservedProvider,
@@ -33,6 +35,7 @@ from model.api.v1.context import (
     DecideCodePlanAction,
     DecideCodeReviewAction,
     DecideContextPackageAction,
+    RefreshContextAction,
     RetryCurrentStepAction,
     StartCodeAction,
     SubmitAnswersAction,
@@ -72,6 +75,7 @@ class AgentWorkflowService(
         graph: AgentGraphManager,
         correlation_id: UUID,
         conversation_resolved: Callable[[UUID], None] | None = None,
+        approved_plan_id: UUID | None = None,
     ) -> PreparedAgentStream:
         """Prepare stream for the next backend operation."""
         if isinstance(
@@ -115,22 +119,43 @@ class AgentWorkflowService(
         accepted_message_id: UUID | None = None
         owns_mutation = (
             payload.conversation_id is None
-            or isinstance(payload, ChatAction)
+            or isinstance(payload, (ChatAction, RefreshContextAction))
             or isinstance(payload, (StartBuildAction, ReviseBuildAction))
             and payload.comment is not None
         )
         execution_lock: ConversationExecutionLock | None = None
         try:
-            conversation_id, conversation_created = await cls._resolve_conversation(
-                session=session,
-                principal=principal,
-                system_id=system_id,
-                payload=payload,
-                correlation_id=correlation_id,
-                commit=False,
-            )
+            refresh = None
+            if isinstance(payload, RefreshContextAction):
+                refresh = await prepare_refresh(session, principal, system_id, payload)
+                conversation_id = refresh.conversation_id
+            else:
+                conversation_id, conversation_created = await cls._resolve_conversation(
+                    session=session,
+                    principal=principal,
+                    system_id=system_id,
+                    payload=payload,
+                    correlation_id=correlation_id,
+                    commit=False,
+                )
             if conversation_resolved is not None:
                 conversation_resolved(conversation_id)
+            if refresh and refresh.unchanged:
+                await session.commit()
+
+                async def unchanged() -> AsyncIterator[AgentStreamEvent]:
+                    """Report a duplicate source without opening a generation run."""
+                    yield AgentStreamEvent(
+                        "context_refresh_unchanged",
+                        {
+                            "system_id": str(system_id),
+                            "conversation_id": str(conversation_id),
+                            "step": "source_already_covered",
+                            "message": "This source is already covered by Context.",
+                        },
+                    )
+
+                return PreparedAgentStream(conversation_id, unchanged(), None)
             execution_lock = ConversationExecutionLock(conversation_id)
             await execution_lock.acquire()
             if isinstance(payload, ChatAction):
@@ -161,7 +186,11 @@ class AgentWorkflowService(
                     commit=False,
                 )
                 accepted_message_id = accepted.id
-            operation, artifact_ids = cls._operation(payload)
+            operation, artifact_ids = (
+                ("context_refresh", refresh.artifact_ids)
+                if refresh
+                else cls._operation(payload)
+            )
             invocation = await cls._create_invocation(
                 operation=operation,
                 session=session,
@@ -174,13 +203,25 @@ class AgentWorkflowService(
                 artifact_ids=artifact_ids,
                 request_message_id=accepted_message_id,
             )
+            runtime = invocation.runtime
+            if approved_plan_id is not None and isinstance(payload, StartBuildAction):
+                runtime = replace(runtime, approved_plan_id=approved_plan_id)
+            if refresh and isinstance(payload, RefreshContextAction):
+                invocation.state["refresh_base_artifact_id"] = str(
+                    refresh.base_artifact_id
+                )
+                invocation.state["refresh_source_artifact_id"] = (
+                    str(payload.source_artifact_id)
+                    if payload.source_artifact_id is not None
+                    else None
+                )
             if isinstance(payload, SubmitAnswersAction):
                 updates = await graph.prepare_answers_stream(
-                    invocation.state, payload, invocation.runtime
+                    invocation.state, payload, runtime
                 )
             elif isinstance(payload, DecideContextPackageAction):
                 updates = await graph.prepare_decision_stream(
-                    invocation.state, payload, invocation.runtime
+                    invocation.state, payload, runtime
                 )
             elif isinstance(
                 payload,
@@ -196,25 +237,21 @@ class AgentWorkflowService(
                 ),
             ):
                 updates = await graph.prepare_requirements_decision_stream(
-                    invocation.state, payload, invocation.runtime
+                    invocation.state, payload, runtime
                 )
             elif isinstance(payload, DecideDataDesignAction):
                 updates = await graph.prepare_data_design_decision_stream(
-                    invocation.state, payload, invocation.runtime
+                    invocation.state, payload, runtime
                 )
             elif isinstance(payload, StartDataDesignAction) and payload.conversation_id:
                 updates = await graph.prepare_data_sources_stream(
-                    invocation.state, payload, invocation.runtime
+                    invocation.state, payload, runtime
                 )
             elif isinstance(payload, RetryCurrentStepAction):
-                updates = await graph.prepare_retry_stream(
-                    invocation.state, invocation.runtime
-                )
+                updates = await graph.prepare_retry_stream(invocation.state, runtime)
             else:
-                updates = await graph.prepare_stream(
-                    invocation.state, invocation.runtime
-                )
-            if conversation_created or accepted_message_id is not None:
+                updates = await graph.prepare_stream(invocation.state, runtime)
+            if refresh or conversation_created or accepted_message_id is not None:
                 await session.commit()
         except BaseException:
             if execution_lock is not None:

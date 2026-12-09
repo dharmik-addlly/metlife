@@ -34,6 +34,7 @@ async def bound_source(
 
 
 async def _bound_token(client: GitHubClient, bound: GitHubConnection) -> str:
+    """Resolve the saved GitHub token for the snapshot repository."""
     from core.v1.services.github.pat import stored_token
 
     if bound.auth_type == "pat":

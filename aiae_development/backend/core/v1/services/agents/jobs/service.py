@@ -45,6 +45,7 @@ class AgentRunService:
         idempotency_key: str | None = None,
         *,
         commit: bool = True,
+        approved_plan_id: UUID | None = None,
     ) -> AgentRunSubmissionResponse:
         """Queue one command or return its idempotent predecessor."""
         conversation_id = request.conversation_id
@@ -59,6 +60,9 @@ class AgentRunService:
         if scope.system.status == SystemStatus.DELETED:
             raise NotFoundError("Project not found.")
         payload = request.model_dump(mode="json")
+        if approved_plan_id is not None:
+            assert request.action == "start_build"
+            payload["_approved_plan_id"] = str(approved_plan_id)
         serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         request_hash = hashlib.sha256(serialized).hexdigest()
         key_hash = AgentRunService._idempotency_hash(idempotency_key)

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from config.v1.build_config import BuildConfig
 from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient
+from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes.build import build_agent
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.github.delivery import deliver_build
@@ -31,25 +32,34 @@ async def build_decision_gate(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Record each authorized review on the exact candidate and its inputs."""
-    payload = interrupt(
-        {"kind": "build_decision", "artifact_id": state["build_artifact_id"]}
-    )
     context = runtime.context
     if context is None:
         raise RuntimeError("Agent runtime context is required.")
+    by_policy = await optional_review(context, state, state["build_artifact_id"])
+    payload = (
+        {"artifact_id": state["build_artifact_id"], "decision": "approve"}
+        if by_policy
+        else interrupt(
+            {"kind": "build_decision", "artifact_id": state["build_artifact_id"]}
+        )
+    )
+    request = RequirementsDecisionRequest.model_validate(payload)
     response = await ArtifactDecisionService.decide(
         context.session,
         context.principal,
         UUID(state["system_id"]),
         UUID(state["conversation_id"]),
-        RequirementsDecisionRequest.model_validate(payload),
+        request,
         context.correlation_id,
         artifact_kind="build_candidate",
         gate_key="build",
+        by_policy=by_policy,
     )
     context.results.set("build_decision", response)
     phase = (
-        "build_revision"
+        "revision_started"
+        if request.revise_after_request
+        else "build_revision"
         if response.status is ApprovalStatus.CHANGES_REQUESTED
         else "waiting_for_build_approval"
         if response.remaining_roles
@@ -71,13 +81,20 @@ def attach_build_workflow(builder: StateGraph) -> None:
         builder.add_conditional_edges(
             name,
             lambda state: (
-                "review"
+                "revise"
+                if state["phase"] == "revision_started"
+                else "review"
                 if state["phase"] == "waiting_for_build_approval"
                 else "delivery"
                 if state["phase"] == "completed"
                 else "end"
             ),
-            {"review": "build_decision_gate", "delivery": "build_delivery", "end": END},
+            {
+                "revise": "build_agent",
+                "review": "build_decision_gate",
+                "delivery": "build_delivery",
+                "end": END,
+            },
         )
     builder.add_conditional_edges(
         "build_delivery",
@@ -90,7 +107,7 @@ def attach_build_workflow(builder: StateGraph) -> None:
             )
             else "end"
         ),
-        {"test": "final_tests_agent", "end": END},
+        {"test": "post_build_tests_agent", "end": END},
     )
 
 
@@ -124,6 +141,7 @@ async def build_delivery(
                 context.storage,
                 GitHubClient(settings, http),
                 context.correlation_id,
+                automated_delivery=True,
             )
         context.results.set("build_delivery", data)
         return {"github_delivery_status": data["status"]}

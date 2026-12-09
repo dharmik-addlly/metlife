@@ -34,6 +34,7 @@ from model.api.v1.source import (
 )
 from model.database.v1 import (
     AccessAssignment,
+    Approval,
     Artifact,
     ArtifactObject,
     AuditEvent,
@@ -49,6 +50,7 @@ from utils.v1.constant import (
     EVENT_ARTIFACT_UPLOADED,
 )
 from utils.v1.enum import (
+    ApprovalStatus,
     ArtifactClassification,
     ArtifactExtractionStatus,
     ArtifactScanStatus,
@@ -222,13 +224,46 @@ class ArtifactService:
             )
             session.add_all([artifact, artifact_object, audit, scan_audit])
             await session.flush()
+            refresh_run_id = None
+            await session.refresh(system, with_for_update=True)
+            if version.id == system.working_version_id:
+                active_context = await session.scalar(
+                    select(Approval.id)
+                    .where(
+                        Approval.system_id == system_id,
+                        Approval.system_version_id == version.id,
+                        Approval.gate_key == "context",
+                        Approval.status == ApprovalStatus.APPROVED,
+                        Approval.invalidated_at.is_(None),
+                        Approval.superseded_by_id.is_(None),
+                    )
+                    .limit(1)
+                )
+                if active_context is not None:
+                    from core.v1.services.agents.jobs.service import AgentRunService
+                    from model.api.v1.context import RefreshContextAction
+
+                    refresh_run = await AgentRunService.submit(
+                        session,
+                        principal,
+                        system_id,
+                        RefreshContextAction(
+                            action="refresh_context", source_artifact_id=artifact.id
+                        ),
+                        correlation_id,
+                        idempotency_key=f"context-upload-{artifact.id}",
+                        commit=False,
+                    )
+                    refresh_run_id = refresh_run.id
             response = ArtifactService._response(
                 artifact,
                 category,
                 artifact_object,
             )
             await session.commit()
-            return response
+            return response.model_copy(
+                update={"context_refresh_run_id": refresh_run_id}
+            )
         except BaseException:
             try:
                 await session.rollback()

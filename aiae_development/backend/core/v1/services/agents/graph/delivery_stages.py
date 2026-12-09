@@ -11,6 +11,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.delivery_stages.service import DeliveryStageService
 from core.v1.services.delivery_stages.specs import SPECS
@@ -21,6 +22,8 @@ from utils.v1.enum import ApprovalStatus
 
 def generator(
     stage: str,
+    *,
+    after_build_approval: bool = False,
 ) -> Callable[
     [ContextAgentState, Runtime[AgentRuntimeContext]], Awaitable[dict[str, object]]
 ]:
@@ -41,6 +44,7 @@ def generator(
             context.correlation_id,
             stage,
             progress=runtime.stream_writer,
+            after_build_approval=after_build_approval,
         )
         context.results.set(stage, response)
         return {
@@ -67,25 +71,37 @@ def decision_gate(
         state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
     ) -> dict[str, object]:
         """Resume only for an authorized exact-version human decision."""
-        payload = interrupt(
-            {"kind": stage + "_decision", "artifact_id": state[stage + "_artifact_id"]}
-        )
         context = runtime.context
+        by_policy = await optional_review(context, state, state[stage + "_artifact_id"])
+        payload = (
+            {"artifact_id": state[stage + "_artifact_id"], "decision": "approve"}
+            if by_policy
+            else interrupt(
+                {
+                    "kind": stage + "_decision",
+                    "artifact_id": state[stage + "_artifact_id"],
+                }
+            )
+        )
+        request = RequirementsDecisionRequest.model_validate(payload)
         response = await ArtifactDecisionService.decide(
             context.session,
             context.principal,
             UUID(state["system_id"]),
             UUID(state["conversation_id"]),
-            RequirementsDecisionRequest.model_validate(payload),
+            request,
             context.correlation_id,
             artifact_kind=SPECS[stage].kind,
             gate_key=stage,
+            by_policy=by_policy,
         )
         context.results.set(stage + "_decision", response)
         return {
             "approval_id": str(response.approval_id),
             "remaining_roles": [r.value for r in response.remaining_roles],
-            "phase": stage + "_revision"
+            "phase": "revision_started"
+            if request.revise_after_request
+            else stage + "_revision"
             if response.status is ApprovalStatus.CHANGES_REQUESTED
             else "waiting_for_" + stage + "_approval"
             if response.remaining_roles
@@ -99,6 +115,14 @@ def attach_delivery_stages(builder: StateGraph) -> None:
     """Architectural approval precedes Test Cases; dataset approval precedes
     Planning.
     """
+    builder.add_node(
+        "post_build_tests_agent", generator("final_tests", after_build_approval=True)
+    )
+    builder.add_conditional_edges(
+        "post_build_tests_agent",
+        lambda state: "review" if state.get("approval_ids") else "end",
+        {"review": "final_tests_decision_gate", "end": END},
+    )
     for stage in SPECS:
         builder.add_node(stage + "_agent", generator(stage))
         builder.add_node(stage + "_decision_gate", decision_gate(stage))
@@ -110,7 +134,11 @@ def attach_delivery_stages(builder: StateGraph) -> None:
         builder.add_conditional_edges(
             stage + "_decision_gate",
             lambda state: (
-                "wait" if state["phase"].startswith("waiting_for_") else "end"
+                "revise"
+                if state["phase"] == "revision_started"
+                else "wait"
+                if state["phase"].startswith("waiting_for_")
+                else "end"
             ),
-            {"wait": stage + "_decision_gate", "end": END},
+            {"revise": stage + "_agent", "wait": stage + "_decision_gate", "end": END},
         )

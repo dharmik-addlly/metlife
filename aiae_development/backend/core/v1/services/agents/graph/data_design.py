@@ -16,6 +16,7 @@ from core.v1.services.agents.graph.data_sources import (
     data_source_gate,
     data_source_readiness,
 )
+from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes import (
     data_flow_agent,
     data_mapping_agent,
@@ -51,17 +52,26 @@ async def _decision_gate(
     step: DataDesignStep,
 ) -> dict[str, object]:
     """Pause for and record a decision on one exact Data Design artifact."""
-    payload = interrupt(
+    context = _runtime(runtime)
+    by_policy = await optional_review(context, state, state["data_design_artifact_id"])
+    payload = (
         {
-            "kind": "data_design_decision",
-            "step": step.value,
             "artifact_id": state["data_design_artifact_id"],
+            "decision": "approve",
+            "step": step.value,
         }
+        if by_policy
+        else interrupt(
+            {
+                "kind": "data_design_decision",
+                "step": step.value,
+                "artifact_id": state["data_design_artifact_id"],
+            }
+        )
     )
     request = DataDesignDecisionRequest.model_validate(payload)
     if request.step is not step:
         raise ValueError("The decision does not match the active Data Design step.")
-    context = _runtime(runtime)
     response = await DataDesignDecisionService.decide(
         context.session,
         context.principal,
@@ -69,9 +79,16 @@ async def _decision_gate(
         UUID(state["conversation_id"]),
         request,
         context.correlation_id,
+        by_policy=by_policy,
     )
     context.results.set("data_design_decision", response)
-    return _decision_update(response)
+    update = _decision_update(response)
+    if (
+        request.revise_after_request
+        and response.status is ApprovalStatus.CHANGES_REQUESTED
+    ):
+        update["phase"] = "data_design_revising"
+    return update
 
 
 def _decision_update(response: DataDesignDecisionResponse) -> dict[str, object]:
@@ -122,6 +139,8 @@ def _route(step: DataDesignStep) -> Callable[[ContextAgentState], str]:
             return "same"
         if state["phase"] == f"data_{step.value}_revision":
             return "end"
+        if state["phase"] == "data_design_revising":
+            return "revise"
         if step is DataDesignStep.MODEL:
             return "test_cases"
         return "next"
@@ -161,6 +180,7 @@ def attach_data_design_workflow(builder: StateGraph) -> None:
             _route(step),
             {
                 "same": f"data_{step.value}_gate",
+                "revise": f"data_{step.value}_agent",
                 "next": next_node,
                 "test_cases": next_node,
                 "end": END,

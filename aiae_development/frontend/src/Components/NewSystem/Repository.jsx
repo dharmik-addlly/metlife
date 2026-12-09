@@ -9,6 +9,7 @@ export default function Repository({
   onConnect,
   error,
   footer,
+  embedded = false,
 }) {
   const [repository, setRepository] = useState("");
   const [token, setToken] = useState("");
@@ -36,7 +37,7 @@ export default function Repository({
   };
 
   return (
-    <section aria-label="Code repository" className="card px-6 py-6">
+    <section aria-label="Code repository" className={embedded ? "" : "card px-6 py-6"}>
       <div className="flex items-center gap-2">
         <ShareIcon className="h-5 w-5 text-primary" aria-hidden="true" />
         <h2 className="text-[15px] font-semibold text-ink">GitHub repository</h2>

@@ -41,6 +41,25 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
         "active": True,
     },
     {
+        "category_key": "business_rules",
+        "label": "Business rules",
+        "description": (
+            "Policies, decision tables, and rules that govern the application."
+        ),
+        "allowed_extensions": (
+            ".pdf",
+            ".docx",
+            ".txt",
+            ".md",
+            ".xlsx",
+            ".xls",
+            ".csv",
+            ".json",
+        ),
+        "requires_human_review": True,
+        "active": True,
+    },
+    {
         "category_key": "questionnaire",
         "label": "Questionnaire",
         "description": (

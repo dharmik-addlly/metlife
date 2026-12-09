@@ -327,6 +327,19 @@ class ArtifactUploadServiceTests(
                     Path(filename).suffix,
                 )
 
+    async def test_business_rules_documents_keep_their_own_category(self) -> None:
+        response = await self._upload(
+            filename="eligibility.csv",
+            content=b"age,eligible\n18,true\n",
+            source_category_key="business_rules",
+        )
+
+        self.assertEqual(response.source_category.category_key, "business_rules")
+        self.assertEqual(response.source_category.label, "Business rules")
+        self.assertEqual(
+            response.introduced_in_version_id, self.system.working_version_id
+        )
+
     async def test_upload_rejects_version_from_another_system(self) -> None:
         other_system = await self._create_system()
 

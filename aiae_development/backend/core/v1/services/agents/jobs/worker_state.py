@@ -75,6 +75,8 @@ class AgentRunWorkerState:
                     "message": (
                         "Your input is needed"
                         if waiting
+                        else run.current_message
+                        if run.current_step == "source_already_covered"
                         else "Your request is complete"
                     ),
                 },

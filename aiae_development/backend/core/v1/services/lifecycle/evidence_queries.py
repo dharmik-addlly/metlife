@@ -15,9 +15,9 @@ from utils.v1.enum import (
     LifecycleStage,
     MessageKind,
     MessageSenderType,
-    RoleKey,
 )
 from utils.v1.errors import ConflictError
+from utils.v1.review_gates import required_roles as required_roles
 
 
 async def approved_input(
@@ -129,33 +129,6 @@ async def review_comments(
             .order_by(Message.sequence_no)
         )
     )
-
-
-def required_roles(artifact_kind: str) -> tuple[RoleKey, ...]:
-    """Return the roles eligible to approve the artifact."""
-    if artifact_kind == "final_test_report":
-        return (RoleKey.QA_LEAD,)
-    if artifact_kind == "architecture_design":
-        return (RoleKey.TECHNICAL_OWNER, RoleKey.BUSINESS_OWNER)
-    if artifact_kind == "synthetic_dataset":
-        return (RoleKey.DATA_OWNER, RoleKey.QA_LEAD)
-    if artifact_kind == "build_candidate":
-        return (RoleKey.TECHNICAL_OWNER, RoleKey.QA_LEAD)
-    if artifact_kind == "understanding":
-        return (RoleKey.DATA_OWNER,)
-    if artifact_kind == "context_package":
-        return (RoleKey.DATA_OWNER,)
-    if artifact_kind == "requirement_baseline":
-        return (RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER)
-    if artifact_kind in {"html_prototype", "implementation_plan"}:
-        return (RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER)
-    if artifact_kind == "test_case_baseline":
-        return (RoleKey.QA_LEAD, RoleKey.BUSINESS_OWNER)
-    if artifact_kind == "data_mapping_feasibility":
-        return (RoleKey.DATA_OWNER, RoleKey.BUSINESS_OWNER)
-    if artifact_kind in {"data_flow_design", "entity_relationship_design"}:
-        return (RoleKey.DATA_OWNER, RoleKey.TECHNICAL_OWNER)
-    raise ValueError("Unsupported Requirements evidence kind.")
 
 
 def deliverable_inputs(artifact_kind: str) -> tuple[str, ...]:

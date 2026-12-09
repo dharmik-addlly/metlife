@@ -1,3 +1,6 @@
+import { lifecycleSections } from "../../../util/Common.js";
+import { buildPageHref } from "../Build/buildPresentation.js";
+
 export const backendStages = [
   "intake", "context", "requirements", "data_design", "solution_design",
   "test_cases", "interactive_prototype", "synthetic_data", "planning",
@@ -9,24 +12,23 @@ const review = (title, kind, stage, action, start, next, extra = {}) =>
 
 export const lifecycleViews = {
   "context/understanding": review("Saved Understanding", "understanding", "context", null, null, null, { description: "Read the archived Understanding document." }),
-  "context/package": review("Context package", "context_package", "context", "context_package", null, "requirements/review", {
+  "context/package": review("Context review", "context_package", "context", "context_package", null, "requirements/review", {
     description: "Review the scope, business rules and open decisions. The approved package is used to draft Requirements.",
     idKey: "package_artifact_id",
   }),
-  "requirements/review": review("Requirements", "requirement_baseline", "requirements", "requirements", "start_requirements", "data/sources", { description: "Define what to build, with clear descriptions and acceptance criteria." }),
-  "data/sources": review("Source systems", "data_source_catalog", "data_design", null, "start_data_design", "data/mapping", { description: "Choose the files AIAE will use for field mapping." }),
+  "requirements/review": review("Business requirements", "requirement_baseline", "requirements", "requirements", "start_requirements", "data/sources", { description: "Define what to build, with clear descriptions and acceptance criteria." }),
+  "data/sources": review("Data sources", "data_source_catalog", "data_design", null, "start_data_design", "data/mapping", { description: "Choose the files AIAE will use for field mapping." }),
   "data/mapping": review("Field mapping", "data_mapping_feasibility", "data_design", "data_design", null, "data/flow", { step: "mapping", description: "Review which fields are used, where they go, and what changes along the way." }),
   "data/flow": review("Data flow", "data_flow_design", "data_design", "data_design", null, "data/model", { step: "flow", description: "Follow the arrows from start to outcome." }),
   "data/model": review("ER diagram", "entity_relationship_design", "data_design", "data_design", null, "design/architecture", { step: "model", description: "Review the entities, fields and relationships in the application data model." }),
-  "design/architecture": review("Solution design", "architecture_design", "solution_design", "architecture", "start_architecture", "cases/cases", { description: "Review the infrastructure, runtime AI, and open design decisions." }),
+  "design/architecture": review("Architecture", "architecture_design", "solution_design", "architecture", "start_architecture", "cases/cases", { description: "Review the infrastructure and how the application uses AI." }),
   "cases/cases": review("Test cases", "test_case_baseline", "test_cases", "test_cases", "start_test_cases", "interactive-prototype/prototype", { description: "Review what the application must demonstrate before handover." }),
   "interactive-prototype/prototype": review("Interactive prototype", "html_prototype", "interactive_prototype", "prototype", "start_prototype", "synthetic-data/data", { description: "Explore the application screens and check how each workflow behaves." }),
   "synthetic-data/data": review("Synthetic test data", "synthetic_dataset", "synthetic_data", "synthetic_data", "start_synthetic_data", "plan/plan", { description: "Check that the sample records cover the scenarios you need to test." }),
   "plan/plan": review("Implementation plan", "implementation_plan", "planning", "planning", "start_planning", "build/tasks", { description: "Review the work and dependencies needed to deliver your application." }),
-  "build/tasks": review("Build", "build_candidate", "build", "build", "start_build", "test/final", { description: "Track implementation tasks and the checks on the generated application." }),
+  "build/tasks": review("Code build", "build_candidate", "build", "build", "start_build", "test/final", { description: "Track implementation tasks and the checks on the generated application." }),
   "test/final": review("Application testing", "final_test_report", "test", "final_tests", "start_final_tests", "test/handover", { description: "Review the results of the final regression on the approved build." }),
-  "test/evidence": review("Test evidence", "final_test_report", "test", null, null, "test/handover", { description: "Review the recorded test evidence for the approved build." }),
-  "test/handover": review("Handover", "final_test_report", "test", null, null, null, { description: "Download the tested application and the materials for business acceptance." }),
+  "test/handover": review("Handover", "final_test_report", "test", null, null, null, { description: "Download the tested application and the materials for business acceptance.", handover: true }),
 };
 
 export const moduleBackendStages = {
@@ -42,7 +44,7 @@ export const moduleBackendStages = {
   test: "test",
 };
 
-export const isActiveRun = (run) => run.status === "queued" || run.status === "running";
+export const isActiveRun = (run) => (run.status === "queued" && !run.deferred) || run.status === "running";
 
 const dataDesignActions = new Set(["start_data_design", "decide_data_design", "revise_data_design"]);
 const dataDesignProgressSteps = {
@@ -52,6 +54,9 @@ const dataDesignProgressSteps = {
 };
 
 export function dataDesignRunStep(run) {
+  if (["start_requirements", "decide_requirements", "refresh_context", "decide_context_package"].includes(run?.action)) {
+    return dataDesignProgressSteps[run.current_stage] ?? null;
+  }
   if (!dataDesignActions.has(run?.action)) return null;
   const requested = run.action === "start_data_design" ? "mapping" : run.data_design_step;
   return dataDesignProgressSteps[run.current_stage] ?? dataDesignProgressSteps[`data_${requested}`] ?? null;
@@ -75,6 +80,35 @@ export function describeRun(run) {
 export const isApproved = (artifact) =>
   Boolean(artifact?.approvals.length) && artifact.approvals.every((approval) => approval.status === "approved");
 
+export function lifecycleNavigation({ state, openModuleIds, doneViews, route, search, intakeReady, analysisStarted, devMode }) {
+  const artifacts = state?.artifacts ?? {};
+  const selectedRoute = route === "context/understanding" ? "context/package" : route;
+  const testVersion = route.startsWith("test/") ? new URLSearchParams(search).get("version") : null;
+  return lifecycleSections.map((section) => {
+    const steps = section.steps.map((step) => {
+      const [module, view] = step.path.split("/");
+      const artifact = artifacts[lifecycleViews[step.path]?.kind];
+      const current = step.path === selectedRoute;
+      const completed = doneViews[module] ?? [];
+      let open = openModuleIds[module] !== undefined || Boolean(artifact);
+      let done = completed.includes(view);
+      if (step.path === "context/inputs") { open = true; done = intakeReady || analysisStarted; }
+      if (step.path === "context/clarification") open = intakeReady || analysisStarted;
+      if (step.path === "context/package") open = Boolean(artifact) || completed.includes("clarification");
+      if (step.path === "data/mapping") open = open && (Boolean(artifact) || completed.includes("sources") || current);
+      if (step.path === "data/flow") open = open && (Boolean(artifact) || completed.includes("mapping"));
+      if (step.path === "data/model") open = open && (Boolean(artifact) || completed.includes("flow"));
+      if (step.path === "test/handover") { open = isApproved(artifact); done = open; }
+      const href = current && module === "build" ? buildPageHref(search)
+        : testVersion && module === "test" ? `${step.path}?${new URLSearchParams({ version: testVersion })}`
+          : step.path;
+      return { ...step, open: Boolean(devMode || open || current), done, current, href };
+    });
+    const percent = Math.round(steps.filter((step) => step.done).length / steps.length * 100);
+    return { ...section, percent, steps, current: steps.some((step) => step.current) };
+  });
+}
+
 
 export function nextConversationStep(state, moduleId) {
   if (!state) return null;
@@ -85,11 +119,14 @@ export function nextConversationStep(state, moduleId) {
       const path = `data/${step}`;
       return { path, label: `View ${lifecycleViews[path].title.toLowerCase()} progress` };
     }
-    if (!artifacts.data_mapping_feasibility) return { path: "data/sources", label: "Choose source files" };
+    if (!artifacts.data_mapping_feasibility?.approvals?.length) return { path: "data/sources", label: "Choose source files" };
   }
   const working = state.runs.some(isActiveRun);
   if (moduleId === "context" && artifacts.context_package) {
     return { path: "context/package", label: isApproved(artifacts.context_package) ? "View Context package" : "Review Context package" };
+  }
+  if (moduleId === "context" && state.current_stage === "intake" && !working && !clarification) {
+    return { path: "context/inputs", label: "Open Inputs" };
   }
   if (moduleId === "context") {
     return {

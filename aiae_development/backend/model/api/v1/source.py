@@ -66,3 +66,4 @@ class ArtifactResponse(SourceResponse):
     classification: ArtifactClassification
     uploaded_at: datetime
     current_object: ArtifactObjectResponse
+    context_refresh_run_id: UUID | None = None

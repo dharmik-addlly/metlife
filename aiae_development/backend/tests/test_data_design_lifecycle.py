@@ -15,7 +15,12 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     review_artifact,
 )
-from core.v1.services.agents.runtime.schemas import TestCaseBaselineOutput
+from core.v1.services.agents.runtime.schemas import (
+    GroundedChatOutput,
+    RequirementChangeProposalOutput,
+    StageChangeOutput,
+    TestCaseBaselineOutput,
+)
 from core.v1.services.data_design.schemas import (
     DataFlowCitation,
     DataFlowDesign,
@@ -34,6 +39,11 @@ from core.v1.services.data_design.schemas import (
     TargetEntity,
     TargetField,
 )
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.system import SystemService
+from core.v1.services.workspace import AccessService
+from model.api.v1.system import SystemMemberCreateRequest, SystemUpdateRequest
+from model.api.v1.workspace import WorkspaceMemberCreateRequest
 from model.database.v1 import (
     AgentRun,
     Approval,
@@ -54,6 +64,7 @@ from tests.agent_stream_results import (
 )
 from tests.delivery_stage_results import architecture
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
+from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,
@@ -671,6 +682,322 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         await self.session.commit()
         return artifact.id
 
+    async def test_requirement_revision_preserves_review_history_and_restarts_mapping(
+        self,
+    ):
+        thread = await self._complete_requirements()
+        selected = await self._upload_source_document(
+            "approved.md", "Selected lead fields."
+        )
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+            ]
+        )
+        project = f"/systems/{self.system.id}"
+        stream = f"{project}/agent-stream"
+        generated = await self.client.post(
+            stream,
+            json={
+                "action": "start_data_design",
+                "conversation_id": str(thread),
+                "source_artifact_ids": [str(selected)],
+            },
+        )
+        mapping = UUID(
+            self._event_data(generated, "data_mapping_completed")[
+                "data_design_artifact_id"
+            ]
+        )
+        await self._decide_data(thread, "mapping", mapping)
+        self.app.include_router(lifecycle_router, prefix="/systems")
+        draft = f"{project}/requirements/{self.requirement_baseline_id}/working-draft"
+        patch = await self.client.put(
+            f"{draft}/items/REQ-001",
+            json={
+                "title": "Record advisor decisions",
+                "priority": "must",
+                "description": (
+                    "As an advisor, I want to record my decision, "
+                    "so that the team can act on it."
+                ),
+            },
+        )
+        self.assertEqual(patch.status_code, 200, patch.text)
+        submitted = await self.client.post(
+            f"{draft}/submit", json={"change_ids": [patch.json()["change_id"]]}
+        )
+        self.assertEqual(submitted.status_code, 202, submitted.text)
+        review_thread = submitted.json()["conversation_id"]
+        result = await self.client.post(
+            stream,
+            json={"action": "start_requirements", "conversation_id": review_thread},
+        )
+        revised = UUID(
+            self._event_data(result, "requirements_completed")[
+                "requirement_baseline_artifact_id"
+            ]
+        )
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        resumed = await self.decide(review_thread, "decide_requirements", revised)
+        self.assertEqual(
+            parse_sse(resumed.text)[-1][0],
+            "waiting_for_data_mapping_approval",
+            resumed.text,
+        )
+        new_mapping = self._event_data(resumed, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        self.assertNotEqual(new_mapping, str(mapping))
+        saved = await self.session.scalar(
+            select(Approval).where(
+                Approval.subject_id == mapping,
+                Approval.superseded_by_id.is_(None),
+            )
+        )
+        self.assertEqual(saved.status, "approved")
+        self.assertIsNotNone(saved.invalidated_at)
+        lifecycle = (await self.client.get(f"{project}/lifecycle")).json()
+        self.assertEqual(
+            lifecycle["artifacts"]["data_source_catalog"]["source_artifact_ids"],
+            [str(selected)],
+        )
+
+    async def test_chat_adds_requirement_then_refreshes_mapping_and_pauses_for_reviewer(
+        self,
+    ):
+        thread = await self._complete_requirements()
+        original = self.requirement_baseline_id
+        stream = f"/systems/{self.system.id}/agent-stream"
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(original),
+                model_result(),
+            ]
+        )
+        mapping = await self.client.post(
+            stream, json={"action": "start_data_design", "conversation_id": str(thread)}
+        )
+        old_mapping = UUID(
+            self._event_data(mapping, "data_mapping_completed")[
+                "data_design_artifact_id"
+            ]
+        )
+        flowed = await self._decide_data(thread, "mapping", old_mapping)
+        old_flow = UUID(
+            self._event_data(flowed, "data_flow_completed")["data_design_artifact_id"]
+        )
+        modeled = await self._decide_data(thread, "flow", old_flow)
+        self._event_data(modeled, "data_model_completed")
+
+        # Existing projects retain their policy. Opt out of mapping review and
+        # name a project Reviewer (without owner privileges) for Data flow.
+        admin = self.principal
+        identity = uuid4().hex
+        reviewer = await AccessService.add_workspace_member(
+            self.session,
+            admin,
+            WorkspaceMemberCreateRequest(
+                tenant_id="requirement-addition-test",
+                object_id=identity,
+                email=f"reviewer-{identity}@example.com",
+                role_key=RoleKey.REVIEWER,
+            ),
+            uuid4(),
+        )
+        await AccessService.add_system_member(
+            self.session,
+            admin,
+            self.system.id,
+            SystemMemberCreateRequest(
+                user_id=reviewer.user_id, role_key=RoleKey.REVIEWER
+            ),
+            uuid4(),
+        )
+        await SystemService.update(
+            self.session,
+            admin,
+            self.system.id,
+            SystemUpdateRequest(
+                review_gates={"data_mapping": False},
+                review_gate_approvers={"data_flow": reviewer.user_id},
+            ),
+            uuid4(),
+        )
+
+        rule = "Show advisors why a contact was blocked."
+        proposal = GroundedChatOutput(
+            answer="I’ll add a rule for showing the reason for blocked contact.",
+            evidence_basis="conversation",
+            change_intent="apply",
+            requirement_change=RequirementChangeProposalOutput(
+                requirement_id="NEW", change=rule
+            ),
+        )
+        self.provider = LifecycleProvider([_agent_result(proposal, "c")])
+        chat = await self.client.post(
+            stream,
+            json={
+                "action": "chat",
+                "stage_key": "data_design",
+                "view_key": PROJECT_CONVERSATION_VIEW_KEY,
+                "message": f"Add a new requirement. {rule}",
+            },
+        )
+        reply = await self.session.get(
+            Message, UUID(self._event_data(chat, "chat_completed")["chat_message_id"])
+        )
+        self.assertEqual(reply.body, "I’ll add this requirement.")
+        self.assertIsNotNone(reply.change_run_id)
+        self.assertIn(
+            "data_mapping_feasibility", reply.requirement_change["affected_kinds"]
+        )
+        self.assertNotIn("context_package", reply.requirement_change["affected_kinds"])
+        run = await self.session.get(AgentRun, reply.change_run_id)
+        context_id = await self.session.scalar(
+            select(Artifact.id).where(
+                Artifact.system_id == self.system.id, Artifact.kind == "context_package"
+            )
+        )
+        generated = requirements_result(context_id).output.requirements[0]
+        new_story = generated.model_copy(
+            update={
+                "requirement_id": "REQ-002",
+                "title": "Explain blocked contact",
+                "description": (
+                    "As an advisor, I want to see the reason for a blocked contact, "
+                    "so that I know why it was blocked."
+                ),
+                "acceptance_scenarios": [
+                    case.model_copy(
+                        update={
+                            "scenario_id": case.scenario_id.replace(
+                                "REQ-001", "REQ-002"
+                            )
+                        }
+                    )
+                    for case in generated.acceptance_scenarios
+                ],
+            }
+        )
+        self.provider = LifecycleProvider([_agent_result(new_story, "n")])
+        added = await self.client.post(stream, json=run.request_payload)
+        self.assertEqual(
+            parse_sse(added.text)[-1][0],
+            "waiting_for_requirements_approval",
+            added.text,
+        )
+        self.assertEqual(len(self.provider.requests), 1)
+        self.assertIn("REQ-002", self.provider.requests[0].messages[-1].text)
+        revised = UUID(
+            self._event_data(added, "requirements_completed")[
+                "requirement_baseline_artifact_id"
+            ]
+        )
+
+        async def saved_text(artifact_id):
+            obj = await self.session.scalar(
+                select(ArtifactObject).where(ArtifactObject.artifact_id == artifact_id)
+            )
+            return (
+                await ArtifactEvidenceService.read_verified(self.storage, obj)
+            ).decode()
+
+        before, after = await saved_text(original), await saved_text(revised)
+        start, finish = after.index("## REQ-002 ·"), after.index("## Assumptions")
+        self.assertEqual(after[:start] + after[finish:], before)
+        self.assertIn("Conversation change request |", after[start:finish])
+        original_mapping = await self.session.scalar(
+            select(Approval).where(
+                Approval.subject_id == old_mapping, Approval.superseded_by_id.is_(None)
+            )
+        )
+        self.assertIsNone(original_mapping.invalidated_at)
+        self.assertEqual(original_mapping.status, "approved")
+
+        new_mapping = mapping_result()
+        new_mapping.output.mappings[0].requirement_ids.append("REQ-002")
+        new_mapping.output.feature_feasibility.append(
+            new_mapping.output.feature_feasibility[0].model_copy(
+                update={
+                    "requirement_id": "REQ-002",
+                    "feature": "Explain blocked contact",
+                }
+            )
+        )
+        new_flow = flow_result(revised)
+        new_flow.output.steps[-1].requirement_ids.append("REQ-002")
+        self.provider = LifecycleProvider(
+            [data_sources_result(), new_mapping, new_flow, model_result()]
+        )
+        resumed = await self.decide(run.conversation_id, "decide_requirements", revised)
+        self.assertEqual(
+            parse_sse(resumed.text)[-1][0],
+            "waiting_for_data_flow_approval",
+            resumed.text,
+        )
+        self.assertNotIn(
+            "waiting_for_data_mapping_approval", dict(parse_sse(resumed.text))
+        )
+        fresh_mapping = UUID(
+            self._event_data(resumed, "data_mapping_completed")[
+                "data_design_artifact_id"
+            ]
+        )
+        fresh_flow = UUID(
+            self._event_data(resumed, "data_flow_completed")["data_design_artifact_id"]
+        )
+        self.assertNotEqual(fresh_mapping, old_mapping)
+        self.assertNotEqual(fresh_flow, old_flow)
+        await self.session.refresh(original_mapping)
+        self.assertIsNotNone(original_mapping.invalidated_at)
+        approved_by_policy = await self.session.scalar(
+            select(Approval).where(
+                Approval.subject_id == fresh_mapping,
+                Approval.superseded_by_id.is_(None),
+            )
+        )
+        self.assertEqual(approved_by_policy.status, "approved")
+        self.assertTrue(approved_by_policy.review_optional)
+        self.assertIsNone(approved_by_policy.approver_id)
+        context = await self.session.scalar(
+            select(Artifact.id).where(
+                Artifact.system_id == self.system.id, Artifact.kind == "context_package"
+            )
+        )
+        context_review = await self.session.scalar(
+            select(Approval).where(Approval.subject_id == context)
+        )
+        self.assertIsNone(context_review.invalidated_at)
+
+        review_thread = run.conversation_id
+        rejected = await self._decide_data(review_thread, "flow", fresh_flow)
+        self.assertIn("workflow_failed", dict(parse_sse(rejected.text)), rejected.text)
+        self.principal = admin.model_copy(
+            update={
+                "user_id": reviewer.user_id,
+                "workspace_role": RoleKey.REVIEWER,
+                "is_workspace_admin": False,
+            }
+        )
+        await self.session.refresh(self.system)
+        accepted = await self._decide_data(review_thread, "flow", fresh_flow)
+        self.assertEqual(
+            parse_sse(accepted.text)[-1][0],
+            "waiting_for_data_model_approval",
+            accepted.text,
+        )
+        decision = await self.session.scalar(
+            select(Approval).where(
+                Approval.subject_id == fresh_flow, Approval.superseded_by_id.is_(None)
+            )
+        )
+        self.assertEqual(decision.approver_id, reviewer.user_id)
+
     async def _decide_data(self, conversation_id, step, artifact_id):
         return await self.client.post(
             f"/systems/{self.system.id}/agent-stream",
@@ -682,6 +1009,120 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 "decision": "approve",
             },
         )
+
+    async def test_only_the_data_flow_gate_can_be_turned_off(self):
+        thread = await self._complete_requirements()
+        await SystemService.update(
+            self.session,
+            self.principal,
+            self.system.id,
+            SystemUpdateRequest(review_gates={"data_flow": False}),
+            uuid4(),
+        )
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model_result(),
+            ]
+        )
+        started = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "start_data_design",
+                "conversation_id": str(thread),
+            },
+        )
+        self.assertEqual(
+            parse_sse(started.text)[-1][0], "waiting_for_data_mapping_approval"
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        result = await self._decide_data(thread, "mapping", mapping)
+        self.assertEqual(
+            parse_sse(result.text)[-1][0],
+            "waiting_for_data_model_approval",
+            result.text,
+        )
+        flow = self._event_data(result, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        approval = await self.session.scalar(
+            select(Approval).where(
+                Approval.subject_id == UUID(flow),
+                Approval.superseded_by_id.is_(None),
+            )
+        )
+        self.assertTrue(approval.review_optional)
+        self.assertEqual(approval.status, "approved")
+        self.assertIsNone(approval.approver_id)
+
+    async def test_chat_revises_pending_data_flow_with_one_send(self):
+        thread = await self._complete_requirements()
+        endpoint = f"/systems/{self.system.id}/agent-stream"
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+            ]
+        )
+        started = await self.client.post(
+            endpoint,
+            json={
+                "action": "start_data_design",
+                "conversation_id": str(thread),
+            },
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        reached = await self._decide_data(thread, "mapping", mapping)
+        flow = self._event_data(reached, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    GroundedChatOutput(
+                        answer="I can revise Data Flow.",
+                        evidence_basis="conversation",
+                        change_intent="apply",
+                        stage_change=StageChangeOutput(
+                            kind="data_flow_design",
+                            change="Record an audit entry when a consent read fails.",
+                        ),
+                    ),
+                    "c",
+                )
+            ]
+        )
+        reply = await self.client.post(
+            endpoint,
+            json={
+                "action": "chat",
+                "view_key": "project-conversation",
+                "stage_key": "data_design",
+                "message": "Update Data Flow to audit failed consent reads.",
+            },
+        )
+        event = self._event_data(reply, "chat_completed")
+        message = await self.session.get(Message, UUID(event["chat_message_id"]))
+        run = await self.session.get(AgentRun, message.change_run_id)
+        self.assertEqual(run.request_payload["artifact_id"], flow)
+        self.provider = LifecycleProvider([flow_result(self.requirement_baseline_id)])
+        revised = await self.client.post(endpoint, json=run.request_payload)
+        self.assertEqual(
+            parse_sse(revised.text)[-1][0],
+            "waiting_for_data_flow_approval",
+            revised.text,
+        )
+        newer = self._event_data(revised, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        self.assertNotEqual(newer, flow)
 
     async def test_source_inventory_advances_to_three_review_gates(self) -> None:
         await self._complete_requirements()

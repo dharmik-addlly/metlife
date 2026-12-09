@@ -5,7 +5,7 @@ import {
   DocumentTextIcon,
 } from "@heroicons/react/24/outline";
 import { Spinner } from "../../util/Loader";
-import { lifecycleModules } from "../../util/Common";
+import { lifecycleSections, sectionForModule } from "../../util/Common";
 import {
   describeRun,
   isActiveRun,
@@ -15,7 +15,7 @@ import {
 } from "./Lifecycle/stages";
 
 const artifactEntries = Object.entries(lifecycleViews).filter(
-  ([path]) => !["test/evidence", "test/handover"].includes(path),
+  ([, view]) => !view.handover,
 );
 
 function DeliveryStatus({ artifact, view }) {
@@ -57,8 +57,8 @@ export default function SystemOverview({
   const next = nextConversationStep(state, currentModule.id);
   const currentRun = state.runs.find(isActiveRun);
   const failed = !currentRun && state.runs[0]?.status === "failed";
-  const stageTotal = lifecycleModules.length;
-  const currentIndex = lifecycleModules.findIndex(({ id }) => id === currentModule.id) + 1;
+  const section = sectionForModule(currentModule.id);
+  const currentIndex = lifecycleSections.indexOf(section) + 1;
   const artifacts = artifactEntries.filter(([, view]) => state.artifacts[view.kind]);
   const clarificationsSaved = Boolean(state.artifacts.context_package || state.artifacts.understanding);
 
@@ -75,14 +75,14 @@ export default function SystemOverview({
           </div>
           <div className="min-w-0 flex-1 basis-[260px] @min-[640px]/overview:max-w-[360px]">
             <div className="flex items-baseline justify-between gap-3 text-[13px]">
-              <p className="font-semibold text-ink">{currentModule.label}</p>
+              <p className="font-semibold text-ink">{section?.label ?? currentModule.label}</p>
               <span className="shrink-0 font-semibold tabular-nums text-primary-ink">{progress}%</span>
             </div>
-            <div role="progressbar" aria-label="Overall project progress" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}
+            <div role="progressbar" aria-label="Project progress" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}
               className="mt-2 h-1.5 overflow-hidden rounded-full bg-n-100">
               <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
             </div>
-            <p className="mt-1.5 text-[12px] leading-4 text-ink-3">Stage {currentIndex} of {stageTotal} · {completedStages} complete</p>
+            <p className="mt-1.5 text-[12px] leading-4 text-ink-3">Stage {currentIndex} of {lifecycleSections.length} · {completedStages} complete</p>
           </div>
           {next && <Link className="btn btn--primary w-full @min-[640px]/overview:w-auto" to={`${base}/${next.path}`}>
             {next.label}<ArrowRightIcon className="h-4 w-4" aria-hidden="true" />

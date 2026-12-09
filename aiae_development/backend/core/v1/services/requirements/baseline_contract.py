@@ -1,4 +1,7 @@
-"""Enforce invariants on newly generated baselines without migrating saved artifacts."""
+"""Read and validate the rendered requirement baseline contract before
+
+downstream stages use its identifiers, section headings, and traceability links.
+"""
 
 import re
 from collections.abc import Iterable
@@ -15,6 +18,7 @@ _UAT_LINE = re.compile(r"(?m)^- \*\*Business UAT:\*\* [^\n]*\n?")
 
 
 def _invalid(detail: str) -> None:
+    """Produce a provider error with the exact requirement contract violation."""
     error = ProviderUnavailableError("provider_invalid_response")
     error.detail = detail
     raise error
@@ -47,6 +51,7 @@ def historical_ids(rows: list[tuple[str, str | None]]) -> set[str]:
 
 
 def _sections(markdown: str) -> dict[str, tuple[str, str]]:
+    """Split the artifact into named sections without changing their content."""
     matches = list(_HEADING.finditer(markdown))
     return {
         match[1]: (
@@ -60,6 +65,7 @@ def _sections(markdown: str) -> dict[str, tuple[str, str]]:
 
 
 def _identity(key: str, section: tuple[str, str]) -> tuple[str, ...]:
+    """Read the identifier and title from one baseline section."""
     title, text = section
     if not key.startswith("TC-"):
         # Titles can stay the same during refinements and identify an unchanged
@@ -81,6 +87,7 @@ def _identity(key: str, section: tuple[str, str]) -> tuple[str, ...]:
 
 
 def _links(text: str) -> tuple[str, ...]:
+    """Extract the requirement or scenario identifiers linked from a section."""
     lines = re.findall(r"(?m)^- \*\*(?:Requirements|Scenarios):\*\* ([^\n]+)", text)
     return tuple(
         sorted(

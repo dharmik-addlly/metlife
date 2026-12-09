@@ -1,4 +1,7 @@
-"""Read rendered and legacy acceptance-case sections consistently."""
+"""Read the saved test case baseline and normalize its supported formats before
+
+downstream validation, testing, and handover consume its cases.
+"""
 
 import re
 

@@ -5,15 +5,154 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from core.v1.services.agents.jobs import AgentRunWorker
 from core.v1.services.build import handover
 from core.v1.services.build.business_uat import UATCaseScope, UATScope
 from core.v1.services.build.final_testing import FinalTestingService
-from model.database.v1 import Execution
+from core.v1.services.build.generation import BuildGenerationService
+from core.v1.services.lifecycle.artifact_decision_service import _queue_next_stage
+from core.v1.services.system import SystemService
+from core.v1.services.workspace import AccessService
+from model.api.v1.system import SystemUpdateRequest
+from model.api.v1.workspace import WorkspaceMemberCreateRequest
+from model.database.v1 import AccessAssignment, AgentRun, Approval, Execution
 from tests.build_lifecycle_fixture import BuildLifecycleCase
-from utils.v1.errors import ConflictError
+from utils.v1.connections import database
+from utils.v1.enum import ApprovalStatus, AssignmentStatus, ReviewGate, RoleKey
+from utils.v1.errors import AuthorizationError, ConflictError
 
 
 class FinalTestingLifecycleTests(BuildLifecycleCase):
+    async def test_named_reviewer_can_approve_build_and_testing_without_owner_role(
+        self,
+    ):
+        suffix = uuid4().hex
+        admin = self.principal
+        person = await AccessService.add_workspace_member(
+            self.session,
+            admin,
+            WorkspaceMemberCreateRequest(
+                tenant_id="named-build-reviewer",
+                object_id=suffix,
+                email=f"{suffix}@example.com",
+                role_key=RoleKey.REVIEWER,
+            ),
+            uuid4(),
+        )
+        self.session.add(
+            AccessAssignment(
+                system_id=self.system.id,
+                user_id=person.user_id,
+                role_key=RoleKey.REVIEWER,
+                status=AssignmentStatus.ACTIVE,
+                is_primary=False,
+                assigned_by_id=admin.user_id,
+            )
+        )
+        await self.session.commit()
+        await SystemService.update(
+            self.session,
+            admin,
+            self.system.id,
+            SystemUpdateRequest(
+                review_gate_approvers={
+                    gate: person.user_id
+                    for gate in (ReviewGate.BUILD, ReviewGate.FINAL_TESTS)
+                }
+            ),
+            uuid4(),
+        )
+        self.principal = admin.model_copy(
+            update={
+                "user_id": person.user_id,
+                "workspace_role": RoleKey.REVIEWER,
+                "is_workspace_admin": False,
+            }
+        )
+        with self.assertRaises(AuthorizationError):
+            await BuildGenerationService.require_builder(
+                self.session, self.principal, self.system.id
+            )
+        plan = next(
+            item for item in self.input_artifacts if item.kind == "implementation_plan"
+        )
+        forged = await self._stream(
+            {"action": "start_build", "_approved_plan_id": str(plan.id)}
+        )
+        self.assertEqual(forged.status_code, 422)
+        with patch(
+            "core.v1.services.lifecycle.artifact_decision_service.BuildConfig",
+            return_value=self.settings,
+        ):
+            await _queue_next_stage(
+                self.session,
+                self.principal,
+                self.system.id,
+                plan.id,
+                plan.kind,
+                uuid4(),
+            )
+        run = await self.session.scalar(
+            select(AgentRun).where(
+                AgentRun.system_id == self.system.id, AgentRun.action == "start_build"
+            )
+        )
+        self.assertEqual(run.request_payload["_approved_plan_id"], str(plan.id))
+        worker = AgentRunWorker(
+            database,
+            self.graph,
+            lambda: None,
+            self.storage,
+            worker_id="test-reviewer",
+            lease_seconds=120,
+            poll_seconds=1,
+        )
+        with (
+            patch.object(worker, "_record_event", new_callable=AsyncMock) as emit,
+            patch.object(worker, "_complete", new_callable=AsyncMock),
+        ):
+            await worker.execute_claimed(
+                self.session, run, self.principal, self.provider
+            )
+        events = {call.args[1]: call.args[2] for call in emit.await_args_list}
+        self.assertNotIn("workflow_failed", events, events)
+        build_id = events["build_completed"]["build_artifact_id"]
+        response = await self._stream(
+            {
+                "action": "decide_build",
+                "artifact_id": build_id,
+                "decision": "approve",
+                "conversation_id": str(run.conversation_id),
+            }
+        )
+        self.assertNotIn("workflow_failed", response.text, response.text)
+        final_id = self._event_data(response, "final_tests_completed")[
+            "final_tests_artifact_id"
+        ]
+        accepted = await self._stream(
+            {
+                "action": "decide_final_tests",
+                "artifact_id": final_id,
+                "decision": "approve",
+                "conversation_id": str(run.conversation_id),
+            }
+        )
+        self.assertNotIn("workflow_failed", accepted.text, accepted.text)
+        rows = list(
+            await self.session.scalars(
+                select(Approval).where(
+                    Approval.subject_id.in_([UUID(build_id), UUID(final_id)]),
+                    Approval.status == ApprovalStatus.APPROVED,
+                )
+            )
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row.approver_id == person.user_id for row in rows))
+        preview = await self.client.get(
+            f"/systems/{self.system.id}/builds/{build_id}/handover-preview"
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+
     async def completed_build(self):
         _, build_id = await self.start_build()
         response = await self._stream(

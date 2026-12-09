@@ -19,6 +19,7 @@ WORKFLOW_STARTED_EVENTS = {
     "start_synthetic_data": "synthetic_data_started",
     "revise_synthetic_data": "synthetic_data_revision_started",
     "start_context": "clarification_started",
+    "refresh_context": "context_package_started",
     "submit_answers": "context_package_started",
     "revise_context_package": "revision_started",
     "start_requirements": "requirements_started",

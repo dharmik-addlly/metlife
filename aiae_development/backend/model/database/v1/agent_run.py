@@ -116,6 +116,12 @@ class AgentRun(Base):
         ),
     )
 
+    @property
+    def data_design_step(self) -> str | None:
+        """Return the requested step, even when the run advances to the next one."""
+        step = self.request_payload.get("step")
+        return step if isinstance(step, str) else None
+
 
 class AgentRunEvent(Base):
     """Record one sequenced agent-run event for durable progress replay.

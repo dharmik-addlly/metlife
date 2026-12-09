@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { lifecycleSections } from "../src/util/Common.js";
+import { buildPageHref } from "../src/Components/System/Build/buildPresentation.js";
+import { lifecycleNavigation, lifecycleViews, nextConversationStep } from "../src/Components/System/Lifecycle/stages.js";
+
+const project = (overrides = {}) => lifecycleNavigation({
+  state: { current_stage: "intake", artifacts: {}, runs: [] },
+  openModuleIds: { context: 0 }, doneViews: {},
+  route: "context/inputs", search: "", ...overrides,
+});
+
+test("the five displayed sections present every requested step in order", () => {
+  assert.deepEqual(lifecycleSections.map(({ label, steps }) => [label, ...steps.map((step) => step.label)]), [
+    ["Requirements", "Inputs", "Clarification questions", "Context review", "Business requirements"],
+    ["Design", "Data sources", "Field mapping", "Data flow", "ER diagram", "Architecture"],
+    ["Validation", "Test cases", "Interactive prototype", "Synthetic test data"],
+    ["Build", "Implementation plan", "Code build"],
+    ["Handover", "Application testing", "Handover"],
+  ]);
+});
+
+test("new projects open Inputs, and usable documents unlock clarification only", () => {
+  assert.equal(nextConversationStep({ current_stage: "intake", artifacts: {}, runs: [] }, "context").path, "context/inputs");
+  assert.deepEqual(project()[0].steps.map((step) => step.open), [true, false, false, false]);
+  assert.deepEqual(project({ intakeReady: true })[0].steps.map((step) => step.open), [true, true, false, false]);
+  assert.equal(project({ intakeReady: true })[0].percent, 25);
+  const saved = project({ route: "context/understanding", analysisStarted: true,
+    state: { current_stage: "context", artifacts: { context_package: { approvals: [] } }, runs: [] } });
+  assert.equal(saved[0].steps[2].current, true);
+  assert.equal(saved[0].steps[2].href, "context/package");
+});
+
+test("application testing is the only test results view and handover still requires approval", () => {
+  assert.equal(lifecycleViews["test/evidence"], undefined);
+  assert.equal(lifecycleViews["test/regression"], undefined);
+  const state = { artifacts: { final_test_report: { approvals: [] } } };
+  const { steps } = project({ state, openModuleIds: { test: 25 }, route: "test/final", search: "?version=2" }).at(-1);
+  assert.deepEqual(steps.map(({ open }) => open), [true, false]);
+  assert.equal(steps[0].current, true);
+  assert.equal(steps[0].href, "test/final?version=2");
+  state.artifacts.final_test_report.approvals = [{ status: "approved" }];
+  const approved = project({ state, route: "test/handover" });
+  assert.equal(approved.at(-1).steps[1].open, true);
+});
+
+test("old Build detail links keep the same Code build navigation and version", () => {
+  for (const detail of ["activity", "checks", "completion"]) {
+    const search = `?version=2&buildTab=${detail}`;
+    assert.equal(buildPageHref(search), "build/tasks?version=2");
+    const build = project({ route: "build/tasks", search,
+      state: { artifacts: { build_candidate: { approvals: [] } } } })[3];
+    assert.equal(build.steps.length, 2);
+    assert.equal(build.steps[1].current, true);
+    assert.equal(build.steps[1].done, false);
+    assert.equal(build.steps[1].href, "build/tasks?version=2");
+  }
+});

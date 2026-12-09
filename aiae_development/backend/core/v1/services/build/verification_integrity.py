@@ -90,6 +90,7 @@ def verification_case_citations(
     citations = {}
 
     def add(name: str, path: str, content: str) -> None:
+        """Retain evidence only for files included in this verification set."""
         if name not in names:
             return
         case_id = names[name]

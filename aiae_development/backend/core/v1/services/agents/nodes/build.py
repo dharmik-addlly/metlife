@@ -29,6 +29,7 @@ async def build_agent(
         context.storage,
         context.correlation_id,
         progress=runtime.stream_writer,
+        approved_plan_id=context.approved_plan_id,
     )
     context.results.set("build", response)
     return {

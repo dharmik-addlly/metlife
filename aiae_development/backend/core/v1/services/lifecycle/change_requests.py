@@ -164,6 +164,8 @@ async def request_artifact_changes(
     artifact_id: UUID,
     payload: ChangeRequestCreate,
     correlation_id: UUID,
+    *,
+    commit: bool = True,
 ) -> ChangeRequestResponse:
     """Record post-approval feedback for later review."""
     artifact = await _visible_artifact(session, principal, system_id, artifact_id)
@@ -177,7 +179,8 @@ async def request_artifact_changes(
             or existing.comment != payload.comment
         ):
             raise ConflictError("This change request identifier is already in use.")
-        return ChangeRequestResponse.model_validate(existing)
+        if not payload.start_revision:
+            return ChangeRequestResponse.model_validate(existing)
     if artifact.kind not in REVIEWED_KINDS or artifact.kind == "data_source_catalog":
         raise ConflictError("This artifact does not have an approval review.")
     if artifact.kind != "requirement_baseline":
@@ -187,27 +190,51 @@ async def request_artifact_changes(
             raise ConflictError(
                 "Complete the approval review before submitting follow-up changes."
             ) from error
-    row = ArtifactChangeRequest(
-        id=payload.id,
-        artifact_id=artifact_id,
-        requested_by_id=principal.user_id,
-        comment=payload.comment,
-    )
-    session.add(row)
-    session.add(
-        AuditEvent(
-            workspace_id=principal.workspace_id,
-            system_id=system_id,
-            user_id=principal.user_id,
-            event_type="artifact.change_requested",
-            subject_type="artifact",
-            subject_id=artifact_id,
-            correlation_id=correlation_id,
+    row = existing
+    if row is None:
+        row = ArtifactChangeRequest(
+            id=payload.id,
+            artifact_id=artifact_id,
+            requested_by_id=principal.user_id,
+            comment=payload.comment,
         )
-    )
-    await session.flush()
+        session.add(row)
+        session.add(
+            AuditEvent(
+                workspace_id=principal.workspace_id,
+                system_id=system_id,
+                user_id=principal.user_id,
+                event_type="artifact.change_requested",
+                subject_type="artifact",
+                subject_id=artifact_id,
+                correlation_id=correlation_id,
+            )
+        )
+        await session.flush()
     response = ChangeRequestResponse.model_validate(row)
-    await session.commit()
+    if payload.start_revision:
+        from core.v1.services.requirements.approved_revision import (
+            queue_requirement_change,
+        )
+
+        if artifact.kind != "requirement_baseline":
+            raise ConflictError(
+                "Select a requirement to start a revision from this request."
+            )
+        started = await queue_requirement_change(
+            session,
+            principal,
+            system_id,
+            artifact_id,
+            row.id,
+            correlation_id,
+            commit=False,
+        )
+        response = response.model_copy(
+            update={"draft_run_id": started.id, "draft_run_status": started.status}
+        )
+    if commit:
+        await session.commit()
     return response
 
 

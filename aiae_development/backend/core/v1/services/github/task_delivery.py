@@ -76,16 +76,18 @@ async def qualified_task_build(
     system_id: UUID,
     artifact_id: UUID,
     storage: ArtifactStorage,
+    *,
+    write: bool = True,
 ) -> BuildBundle:
     """Allow automatic task delivery only within an approved, unchanged Build scope."""
     bundle = await TaskBuildReader.bundle(
         session, principal, system_id, artifact_id, storage
     )
-    scope = await access(session, principal, system_id, write=True)
+    scope = await access(session, principal, system_id, write=write)
     version_id = scope.system.working_version_id
     await session.commit()
     await SystemVersionLockService.lock_exact(session, system_id, version_id)
-    scope = await access(session, principal, system_id, write=True, lock=True)
+    scope = await access(session, principal, system_id, write=write, lock=True)
     await session.refresh(scope.system)
     from core.v1.services.lifecycle.decision_records import latest_artifact
 

@@ -41,6 +41,7 @@ from utils.v1.constant import (
 from utils.v1.enum import (
     AssignmentStatus,
     LifecycleStage,
+    ReviewGate,
     RoleKey,
     SystemStatus,
     SystemVersionStatus,
@@ -52,6 +53,7 @@ from utils.v1.errors import (
     ConflictError,
     NotFoundError,
 )
+from utils.v1.review_gates import NAMED_REVIEW_GATE_ROLES
 
 _SYSTEM_ROLES = {
     RoleKey.BUSINESS_OWNER,
@@ -134,6 +136,27 @@ class SystemService:
             raise AuthorizationError("Workspace administrator access is required.")
         SystemService._validate_owner_roles(request)
         owner_inputs = SystemService._owner_inputs(request)
+        reviewers = request.review_gate_approvers or {}
+        if request.review_gate_approvers is not None:
+            required = {
+                gate for gate in ReviewGate if request.review_gates.get(gate, True)
+            }
+            if reviewers.keys() != required:
+                raise BadRequestError("Choose one reviewer for each required stage.")
+
+        memberships = {(owner.user_id, owner.role_key) for owner in owner_inputs}
+        memberships.add((principal.user_id, RoleKey.TECHNICAL_OWNER))
+        for gate, user_ids in reviewers.items():
+            for user_id in user_ids:
+                if any(
+                    (user_id, role) in memberships
+                    for role in NAMED_REVIEW_GATE_ROLES[gate]
+                ):
+                    continue
+                owner_inputs.append(
+                    SystemOwnerInput(user_id=user_id, role_key=RoleKey.REVIEWER)
+                )
+                memberships.add((user_id, RoleKey.REVIEWER))
         try:
             users = await SystemService._load_active_workspace_users(
                 session,
@@ -159,6 +182,11 @@ class SystemService:
                 status=SystemStatus.ACTIVE,
                 current_stage=LifecycleStage.INTAKE,
                 lifecycle_template_key=request.lifecycle_template_key,
+                review_gate_overrides=request.review_gates,
+                review_gate_approvers={
+                    gate: [str(user_id) for user_id in user_ids]
+                    for gate, user_ids in reviewers.items()
+                },
             )
             session.add(system)
             await session.flush()
@@ -401,10 +429,44 @@ class SystemService:
                 system.status = request.status
             if request.current_stage is not None:
                 system.current_stage = request.current_stage
+            if request.review_gates is not None:
+                system.review_gate_overrides = {
+                    **(system.review_gate_overrides or {}),
+                    **request.review_gates,
+                }
             if "display_name" in request.model_fields_set:
                 system.display_name = request.display_name
             if "description" in request.model_fields_set:
                 system.description = request.description
+            if (
+                request.require_human_reviews is not None
+                and system.require_human_reviews != request.require_human_reviews
+            ):
+                system.require_human_reviews = request.require_human_reviews
+                SystemService._add_audit(
+                    session,
+                    principal,
+                    system.id,
+                    "system",
+                    system.id,
+                    "system.reviews_required"
+                    if request.require_human_reviews
+                    else "system.reviews_optional",
+                    correlation_id,
+                )
+            if request.review_gate_approvers is not None:
+                await SystemService._save_reviewers(
+                    session, system, request.review_gate_approvers
+                )
+            if (
+                request.review_gates is not None
+                or request.require_human_reviews is not None
+            ):
+                system.review_gate_approvers = {
+                    gate: user_id
+                    for gate, user_id in (system.review_gate_approvers or {}).items()
+                    if system.requires_human_review(gate)
+                }
             SystemService._add_audit(
                 session,
                 principal,
@@ -431,6 +493,48 @@ class SystemService:
         except BaseException:
             await session.rollback()
             raise
+
+    @staticmethod
+    async def _save_reviewers(
+        session: AsyncSession,
+        system: System,
+        changes: dict[ReviewGate, list[UUID] | None],
+    ) -> None:
+        """Save only active project reviewers with an eligible stage role."""
+        selected = {
+            user_id for user_ids in changes.values() for user_id in user_ids or ()
+        }
+        users = (
+            await SystemService._load_active_workspace_users(
+                session, system.workspace_id, selected
+            )
+            if selected
+            else {}
+        )
+        assignments, _ = await SystemService._load_system_members(session, system.id)
+        roles = {(item.user_id, item.role_key) for item in assignments}
+        reviewers = dict(system.review_gate_approvers or {})
+        for gate, user_ids in changes.items():
+            if not system.requires_human_review(gate):
+                if user_ids is not None:
+                    raise BadRequestError(
+                        "Only required stages can have named reviewers."
+                    )
+                reviewers.pop(gate, None)
+                continue
+            if not user_ids or any(
+                user_id not in users
+                or not any(
+                    (user_id, role) in roles for role in NAMED_REVIEW_GATE_ROLES[gate]
+                )
+                for user_id in user_ids
+            ):
+                raise BadRequestError(
+                    "Choose active project members eligible to review "
+                    f"{gate.value.replace('_', ' ')}."
+                )
+            reviewers[gate] = [str(user_id) for user_id in user_ids]
+        system.review_gate_approvers = reviewers
 
     @staticmethod
     async def _create_initial_version(
@@ -632,6 +736,10 @@ class SystemService:
             status=system.status,
             current_stage=system.current_stage,
             lifecycle_template_key=system.lifecycle_template_key,
+            require_human_reviews=system.require_human_reviews,
+            review_gates={
+                gate: system.requires_human_review(gate) for gate in ReviewGate
+            },
             working_version_id=system.working_version_id,
             working_version_no=version_no,
             current_user_roles=sorted(
@@ -660,6 +768,12 @@ class SystemService:
         summary = SystemService._summary_response(system, version_no, roles)
         return SystemDetailResponse(
             **summary.model_dump(),
+            review_gate_approvers={
+                gate: reviewers
+                for gate in ReviewGate
+                if (reviewers := system.assigned_review_users(gate))
+            },
+            review_gate_roles=NAMED_REVIEW_GATE_ROLES,
             owners=[
                 SystemMemberResponse(
                     assignment_id=assignment.id,

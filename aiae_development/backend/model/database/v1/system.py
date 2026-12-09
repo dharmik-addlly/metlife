@@ -7,6 +7,8 @@ AIAE deployment.
 import uuid
 
 from sqlalchemy import (
+    JSON,
+    Boolean,
     Column,
     ForeignKey,
     ForeignKeyConstraint,
@@ -55,6 +57,13 @@ class System(Base):
     status = Column(String(20), nullable=False)
     current_stage = Column(String(40), nullable=False)
     lifecycle_template_key = Column(String(60), nullable=False)
+    require_human_reviews = Column(Boolean, nullable=False, server_default=text("true"))
+    review_gate_overrides = Column(
+        JSON, nullable=False, server_default=text("'{}'::json")
+    )
+    review_gate_approvers = Column(
+        JSON, nullable=False, server_default=text("'{}'::json")
+    )
     working_version_id = Column(
         GUID(),
         ForeignKey(
@@ -64,6 +73,19 @@ class System(Base):
         ),
         nullable=True,
     )
+
+    def requires_human_review(self, gate_key: str) -> bool:
+        """Read a stage override, preserving the project's prior default if unset."""
+        return (self.review_gate_overrides or {}).get(
+            gate_key, self.require_human_reviews is not False
+        )
+
+    def assigned_review_users(self, gate_key: str) -> list[str] | None:
+        """Read the named reviewers for a required gate, including legacy settings."""
+        if not self.requires_human_review(gate_key):
+            return None
+        value = (self.review_gate_approvers or {}).get(gate_key)
+        return [value] if isinstance(value, str) else value
 
     __table_args__ = (
         ForeignKeyConstraint(

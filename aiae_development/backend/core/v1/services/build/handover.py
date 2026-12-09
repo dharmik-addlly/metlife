@@ -116,6 +116,7 @@ async def _baseline(
     storage: ArtifactStorage,
     input_objects: dict[UUID, ArtifactObject] | None = None,
 ) -> str:
+    """Load the exact approved test case baseline included in the handover inputs."""
     source = next(item for item in bundle.inputs if item.kind == "test_case_baseline")
     obj = (
         input_objects.get(source.object_id)
@@ -276,6 +277,7 @@ async def _assemble_package(
     sources: list[tuple[str, ArtifactObject]],
     task_objects: dict[UUID, ArtifactObject],
 ) -> bytes:
+    """Package approved inputs, source and test evidence for handover."""
     content = await _baseline(session, bundle, storage, input_objects)
     scope = read_business_uat_scope(content)
     if scope is None:

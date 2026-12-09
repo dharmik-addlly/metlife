@@ -112,7 +112,7 @@ function SourceBrowser({ systemId, source, onClose }) {
   </Drawer>;
 }
 
-function BuildActivityTimeline({ events, primary = false }) {
+function BuildActivityTimeline({ events, open }) {
   const viewport = useRef(null);
   const [viewingOlder, setViewingOlder] = useState(false);
   const last = events.at(-1);
@@ -120,20 +120,18 @@ function BuildActivityTimeline({ events, primary = false }) {
     viewport.current?.scrollTo({ top: 0, behavior: "instant" });
     setViewingOlder(false);
   }
-  const Container = primary ? "section" : "details";
-  const Heading = primary ? "header" : "summary";
-  return <Container className={`card build-timeline ${primary ? "build-timeline--primary" : ""}`} onToggle={primary ? undefined : (event) => {
+  return <details className="card build-timeline" open={open} onToggle={(event) => {
     if (event.currentTarget.open) showLatest();
   }}>
-    <Heading className="build-timeline__header">
+    <summary className="build-timeline__header">
       <ClockIcon className="h-5 w-5 shrink-0 text-ink-3" aria-hidden="true" />
       <div className="build-timeline__heading">
         <strong>Build activity</strong>
         <p>Latest first{last ? ` · Last recorded ${activityDateFormat.format(new Date(last.at))}, ${timeFormat.format(new Date(last.at))}` : " · Events appear when the build starts."}</p>
       </div>
       <span className="build-timeline__count">{events.length} events</span>
-      {!primary && <ChevronDownIcon className="build-timeline__chevron" aria-hidden="true" />}
-    </Heading>
+      <ChevronDownIcon className="build-timeline__chevron" aria-hidden="true" />
+    </summary>
     <div className="build-timeline__tools" hidden={!viewingOlder}>
       <span>Viewing older activity</span>
       <button type="button" className="link" onClick={showLatest}>Jump to latest</button>
@@ -156,10 +154,10 @@ function BuildActivityTimeline({ events, primary = false }) {
         })}
       </ol> : <p className="build-workspace__empty">No build activity recorded yet.</p>}
     </div>
-  </Container>;
+  </details>;
 }
 
-export default function LiveBuildTasks({ systemId, run, candidate, panel = "tasks" }) {
+export default function LiveBuildTasks({ systemId, run, candidate, showActivity = false }) {
   const [taskId, setTaskId] = useState(null);
   const [source, setSource] = useState(null);
   const runId = run?.id;
@@ -177,7 +175,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
     if (runId && !running) void refetch();
   }, [refetch, runId, runStatus, running]);
   if (!activity.currentData) {
-    return <>{panel === "tasks" && <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="text-[15px] font-semibold">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>}{activity.isError ? <p role="alert" className="card p-5 text-sm">
+    return <><div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="text-[15px] font-semibold">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
       Could not load task activity. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
     </p> : <LoaderStatus title="Loading build tasks…" />}</>;
   }
@@ -200,8 +198,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
     : attention ? { label: attentionState.deliveryBlocked ? "Delivery blocked" : "Build needs attention", status: "blocked", tone: "warning" }
       : allComplete ? { label: "Build complete", status: "completed" }
         : { label: "Ready to build", status: "not-started", tone: "neutral" };
-  const events = buildActivity(tasks, activity.currentData.logs);
-  if (panel === "activity") return <section className="build-workspace" aria-label="Build activity"><BuildActivityTimeline events={events} primary /></section>;
+  const events = buildActivity(tasks, activity.currentData.logs ?? []);
   return <section className="build-workspace" aria-labelledby="live-build-title">
     <div className="card overflow-hidden">
       <header className="build-workspace__overview">
@@ -261,6 +258,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, panel = "task
         })}</tbody>
       </NumberedTable></BoundedTable> : <p className="build-workspace__empty">Implementation tasks will appear after the plan is approved.</p>}
     </div>
+    <BuildActivityTimeline events={events} open={showActivity || undefined} />
     {selected && <BuildTaskDetail key={selected.task_id} systemId={systemId} task={selected} onClose={() => setTaskId(null)} />}
     {source && <SourceBrowser systemId={systemId} source={source} onClose={() => setSource(null)} />}
   </section>;

@@ -9,9 +9,10 @@ from uuid import UUID
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from core.v1.services.agents.jobs.store import AgentRunStore
-from model.database.v1 import AgentRun
+from model.database.v1 import AgentRun, System
 
 
 class AgentRunQueue:
@@ -59,8 +60,35 @@ class AgentRunQueue:
             )
             await AgentRunStore.finish(session, abandoned_cancellation, "cancelled")
             return None
+        sibling = aliased(AgentRun)
+        prior_work = (
+            select(sibling.id)
+            .where(
+                sibling.system_id == AgentRun.system_id,
+                sibling.system_version_id == AgentRun.system_version_id,
+                sibling.id != AgentRun.id,
+                sibling.action != "chat",
+                sibling.status == "running",
+                sibling.lease_expires_at >= now,
+            )
+            .exists()
+        )
+        pending_context = (
+            select(System.id)
+            .where(
+                System.id == AgentRun.system_id,
+                System.working_version_id == AgentRun.system_version_id,
+                System.current_stage.in_(("intake", "context")),
+            )
+            .exists()
+        )
         run = await session.scalar(
             candidates.where(
+                or_(
+                    AgentRun.action != "refresh_context",
+                    (AgentRun.status == "running"),
+                    (~pending_context & ~prior_work),
+                ),
                 or_(
                     AgentRun.status == "queued",
                     (
@@ -69,7 +97,7 @@ class AgentRunQueue:
                         & (AgentRun.lease_expires_at.is_not(None))
                         & (AgentRun.lease_expires_at < now)
                     ),
-                )
+                ),
             )
         )
         if run is None:

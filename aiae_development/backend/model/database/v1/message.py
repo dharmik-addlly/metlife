@@ -92,6 +92,10 @@ class Message(Base):
     suggested_answers_text = Column(Text, nullable=True)
     is_required = Column(Boolean, nullable=True)
     requirement_change = Column(JSON, nullable=True)
+    stage_change = Column(JSON, nullable=True)
+    change_run_id = Column(
+        GUID(), ForeignKey("agent_runs.id", ondelete="SET NULL"), nullable=True
+    )
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (

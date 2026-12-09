@@ -1,13 +1,15 @@
-"""Grounded, advisory-only responses for an open Context conversation.
+"""Grounded answers and exact-version changes in an open project conversation.
 
 The service builds grounding from exact-version artifacts, formal answers and generated
-Context documents. It records advisory responses with canonical citations while leaving
-formal artifacts and approvals unchanged.
+Context documents. It records cited answers and routes explicit changes through
+the existing lifecycle and review rules.
 """
 
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from hashlib import sha256
+from time import perf_counter
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -29,6 +31,12 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from core.v1.services.context.chat_changes import (
+    confirms_change,
+    may_request_change,
+    previous_proposal,
+    queue_chat_change,
+)
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.prompt_budget import require_message_budget
@@ -47,12 +55,20 @@ from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
 )
-from core.v1.services.lifecycle.summary import REVIEWED_KINDS, load_lifecycle_summary
+from core.v1.services.lifecycle.summary import (
+    REVIEWED_KINDS,
+    load_lifecycle_summary,
+    load_revision_impact,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import ContextResponseGenerateRequest
-from model.api.v1.conversation import MessageResponse, RequirementChangeProposal
+from model.api.v1.conversation import (
+    MessageResponse,
+    RequirementChangeProposal,
+    StageChangeProposal,
+)
 from model.database.v1 import Artifact, AuditEvent, Conversation, Message, WorkItem
 from utils.v1.constant import (
     EVENT_CONVERSATION_MESSAGE_CREATED,
@@ -67,7 +83,7 @@ from utils.v1.enum import (
     MessageKind,
     MessageSenderType,
 )
-from utils.v1.errors import ConflictError, ProviderUnavailableError
+from utils.v1.errors import ConflictError, DomainError, ProviderUnavailableError
 
 _RUN_TYPE = "context_chat"
 _AGENT_KEY = "clarification_agent"
@@ -170,6 +186,12 @@ class ContextChatService:
             raise ConflictError(
                 "Context chat inputs changed before generation. Please try again."
             )
+        can_intend_change = may_request_change(human_turn.body)
+        confirmation = (
+            conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
+            and confirms_change(human_turn.body)
+        )
+        started = perf_counter()
         source_builder = SourceContextBuilder()
         source_context = await source_builder.build(
             session,
@@ -196,55 +218,71 @@ class ContextChatService:
                 request.artifact_ids
             ),
             thread_id=str(conversation_id),
-            model_name=gemini_config.GEMINI_MODEL,
-            prompt_version=gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
+            model_name="local-confirmation"
+            if confirmation
+            else gemini_config.GEMINI_MODEL,
+            prompt_version="local-confirmation-v1"
+            if confirmation
+            else gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
             correlation_id=correlation_id,
         )
         try:
-            prepared_sources = await LargeSourceEvidence.prepare(
-                source_context,
-                provider,
-                storage,
-                purpose="context_chat",
-                focus=human_turn.body,
-                progress=progress,
-                progress_stage="context_chat",
-                session=session,
-            )
-            if grounding.deliverables:
-                used_bytes = sum(
-                    len(source.content.encode("utf-8"))
-                    if isinstance(source.content, str)
-                    else len(source.content)
-                    for source in prepared_sources.sources
+            if confirmation:
+                output = GroundedChatOutput(
+                    answer="Which change should I make?", evidence_basis="conversation"
                 )
-                deliverables = await _lifecycle_sources(
-                    session,
-                    storage,
-                    system_id,
-                    conversation.system_version_id,
-                    grounding.deliverables,
-                    budget=gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES - used_bytes,
-                )
-                prepared_sources = replace(
-                    prepared_sources, sources=(*prepared_sources.sources, *deliverables)
-                )
-            provider_request = ContextChatService._provider_request(
-                prepared_sources, grounding
-            )
-            generate_stream = getattr(provider, "generate_stream", None)
-            if stream_answer is not None and generate_stream is not None:
-                result = await generate_stream(provider_request, stream_answer)
+                response_body = output.answer
             else:
-                result = await provider.generate(provider_request)
-            output = ContextChatService._chat_output(result)
-            response_body = ContextChatService._response_body(
-                output,
-                prepared_sources,
-                grounding,
-            )
-            if len(response_body) > MAX_MESSAGE_BODY_LENGTH:
-                raise ProviderUnavailableError("provider_invalid_response")
+                prepared_sources = await LargeSourceEvidence.prepare(
+                    source_context,
+                    provider,
+                    storage,
+                    purpose="context_chat",
+                    focus=human_turn.body,
+                    progress=progress,
+                    progress_stage="context_chat",
+                    session=session,
+                )
+                if grounding.deliverables:
+                    used_bytes = sum(
+                        len(source.content.encode("utf-8"))
+                        if isinstance(source.content, str)
+                        else len(source.content)
+                        for source in prepared_sources.sources
+                    )
+                    deliverables = await _lifecycle_sources(
+                        session,
+                        storage,
+                        system_id,
+                        conversation.system_version_id,
+                        grounding.deliverables,
+                        budget=gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                        - used_bytes,
+                    )
+                    prepared_sources = replace(
+                        prepared_sources,
+                        sources=(*prepared_sources.sources, *deliverables),
+                    )
+                provider_request = ContextChatService._provider_request(
+                    prepared_sources, grounding
+                )
+                generate_stream = getattr(provider, "generate_stream", None)
+                if (
+                    stream_answer is not None
+                    and generate_stream is not None
+                    and not can_intend_change
+                ):
+                    result = await generate_stream(provider_request, stream_answer)
+                else:
+                    result = await provider.generate(provider_request)
+                output = ContextChatService._chat_output(result)
+                response_body = ContextChatService._response_body(
+                    output,
+                    prepared_sources,
+                    grounding,
+                )
+                if len(response_body) > MAX_MESSAGE_BODY_LENGTH:
+                    raise ProviderUnavailableError("provider_invalid_response")
         except BaseException as exc:
             error_code = (
                 exc.error_code
@@ -315,13 +353,82 @@ class ContextChatService:
                 )
 
             proposal = None
-            if output.requirement_change and response_body not in (
+            grounded_answer = response_body not in (
                 _MISSING_EVIDENCE_MESSAGE,
                 _OFF_TOPIC_MESSAGE,
-            ):
+            )
+            if output.requirement_change and grounded_answer:
                 proposal = await _requirement_proposal(
                     session, output, current_grounding
                 )
+
+            change_run_id = None
+            deliverables = dict(current_grounding.deliverables)
+            stage_change = None
+            if (
+                grounded_answer
+                and output.stage_change
+                and (target := deliverables.get(output.stage_change.kind)) is not None
+            ):
+                stage_change = StageChangeProposal(
+                    artifact_id=target, **output.stage_change.model_dump()
+                )
+            should_apply = (
+                grounded_answer
+                and can_intend_change
+                and output.change_intent == "apply"
+            )
+            if (
+                locked_conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
+                and confirms_change(current_human_turn.body)
+            ):
+                previous, previous_stage, already_started = await previous_proposal(
+                    session, current_human_turn, principal
+                )
+                if already_started:
+                    response_body = (
+                        "I already started that change. Its status is shown above."
+                    )
+                elif previous is not None or previous_stage is not None:
+                    response_body = "I’ll use the previous proposal."
+                else:
+                    response_body = "Which change should I make? Name the item to edit."
+                proposal = previous
+                stage_change = previous_stage
+                should_apply = (
+                    previous is not None or previous_stage is not None
+                ) and not already_started
+            if (
+                locked_conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
+                and should_apply
+                and (proposal is not None or stage_change is not None)
+                and not (proposal is not None and stage_change is not None)
+            ):
+                try:
+                    async with session.begin_nested():
+                        change_run_id = await queue_chat_change(
+                            session,
+                            principal,
+                            system_id,
+                            locked_scope,
+                            current_human_turn,
+                            deliverables,
+                            proposal,
+                            stage_change,
+                            correlation_id,
+                        )
+                    response_body = (
+                        "I’ll add this requirement."
+                        if proposal is not None and proposal.requirement_id == "NEW"
+                        else f"I’ll update {proposal.requirement_id}."
+                        if proposal is not None
+                        else "I’ll prepare the revised Context package."
+                        if stage_change.kind == "context_package"
+                        else "I’ll prepare the revised version."
+                    )
+                except DomainError as error:
+                    response_body = f"I couldn’t start the change. {error.message}"
+                    proposal = stage_change = None
 
             message = Message(
                 id=uuid4(),
@@ -333,11 +440,25 @@ class ContextChatService:
                 sequence_no=human_turn.sequence_no + 1,
                 body=response_body,
                 message_kind=MessageKind.AGENT_RESPONSE,
+                change_run_id=change_run_id,
                 requirement_change=proposal.model_dump(mode="json")
                 if proposal
                 else None,
+                stage_change=stage_change.model_dump(mode="json")
+                if stage_change
+                else None,
             )
             session.add(message)
+            if confirmation:
+                result = AIResult(
+                    output=output,
+                    provider="aiae",
+                    model="local-confirmation",
+                    input_token_count=0,
+                    output_token_count=0,
+                    latency_ms=int((perf_counter() - started) * 1000),
+                    response_hash=sha256(response_body.encode()).hexdigest(),
+                )
             await ExecutionService.complete(
                 session,
                 handle,
@@ -405,7 +526,6 @@ class ContextChatService:
             deliverables = tuple(
                 (kind, artifact["artifact_id"])
                 for kind, artifact in summary["artifacts"].items()
-                if kind not in {"html_prototype", "build_candidate"}
             )
             project_record = _GroundingRecord(
                 id=conversation.system_id,
@@ -703,34 +823,36 @@ async def _requirement_proposal(
     output: GroundedChatOutput,
     grounding: _ChatGrounding,
 ) -> RequirementChangeProposal | None:
-    """Bind a suggestion to an existing requirement in the exact discussed baseline."""
+    """Bind a proposed addition or edit to the exact discussed baseline."""
     change = output.requirement_change
     artifact_id = dict(grounding.deliverables).get("requirement_baseline")
     if change is None or artifact_id is None or not change.change.strip():
         return None
-    row = (
-        await session.execute(
-            select(Artifact.artifact_revision, WorkItem.title)
-            .join(
-                WorkItem,
-                (WorkItem.system_version_id == Artifact.introduced_in_version_id)
-                & (WorkItem.item_revision == Artifact.artifact_revision),
-            )
-            .where(
-                Artifact.id == artifact_id,
+    artifact = await session.get(Artifact, artifact_id)
+    if artifact is None:
+        return None
+    title = "New requirement"
+    if change.requirement_id != "NEW":
+        title = await session.scalar(
+            select(WorkItem.title).where(
+                WorkItem.system_version_id == artifact.introduced_in_version_id,
+                WorkItem.item_revision == artifact.artifact_revision,
                 WorkItem.item_type == "requirement",
                 WorkItem.item_key == change.requirement_id,
             )
         )
-    ).one_or_none()
-    if row is None:
-        return None
+        if title is None:
+            return None
+    impact = await load_revision_impact(
+        session, artifact.system_id, artifact.introduced_in_version_id, artifact_id
+    )
     return RequirementChangeProposal(
-        artifact_id=artifact_id,
-        revision=row.artifact_revision,
+        artifact_id=artifact.id,
+        revision=artifact.artifact_revision,
         requirement_id=change.requirement_id,
-        title=row.title,
+        title=title,
         change=change.change.strip(),
+        affected_kinds=[item["kind"] for item in impact],
     )
 
 
@@ -746,18 +868,25 @@ def _project_facts(summary: dict) -> str:
     for kind in REVIEWED_KINDS:
         artifact = summary["artifacts"].get(kind)
         label = kind.replace("_", " ")
-        if kind != "data_source_catalog":
+        waived = artifact and any(
+            item.get("review_waived") for item in artifact["approvals"]
+        )
+        if waived:
+            lines.append(f"{label}: human review was not required by project policy")
+        elif kind != "data_source_catalog":
             roles = " or ".join(
                 role.value.replace("_", " ") for role in required_roles(kind)
             )
             lines.append(f"{label} needs one approval from: {roles}")
         if artifact:
             approvals = ", ".join(
-                f"{item['role']}: {item['status']}" for item in artifact["approvals"]
+                f"{item['role']}: {item['status']}"
+                for item in artifact["approvals"]
+                if not item.get("review_waived")
             )
             lines.append(
                 f"{label} v{artifact['revision']} [{artifact['artifact_id']}]: "
-                f"{approvals or 'saved'}"
+                f"{approvals or ('review not required' if waived else 'saved')}"
             )
     latest_actions = set()
     for run in summary["runs"]:
@@ -780,6 +909,13 @@ async def _lifecycle_sources(
     """Use bounded excerpts from the saved lifecycle outputs for this version."""
     # ponytail: use per-document excerpts within the chat input budget. Search
     # oversized deliverables if users need details beyond these excerpts.
+    deliverables = tuple(
+        (kind, artifact_id)
+        for kind, artifact_id in deliverables
+        if kind not in {"html_prototype", "build_candidate"}
+    )
+    if not deliverables:
+        return ()
     per_artifact = min(22_000, budget // len(deliverables))
     if per_artifact < 1000:
         return ()

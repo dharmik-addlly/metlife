@@ -294,6 +294,7 @@ async def generate_cases(
         expected = scenarios_by_requirement.get(requirement_id, set())
 
         def validate(output: BaseModel) -> None:
+            """Validate each generated test case before saving the baseline."""
             baseline = TestCaseBaselineOutput.model_validate(output)
             actual = {
                 scenario for case in baseline.cases for scenario in case.scenario_ids

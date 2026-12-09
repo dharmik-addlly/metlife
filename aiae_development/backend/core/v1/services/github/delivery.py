@@ -105,12 +105,27 @@ async def deliver_build(
     correlation_id: UUID,
     *,
     task: bool = False,
+    automated_delivery: bool = False,
 ) -> dict:
     """Publish tested bytes, reconcile retries and merge only the exact PR head."""
     bundle = await (
-        qualified_task_build(session, principal, system_id, artifact_id, storage)
+        qualified_task_build(
+            session,
+            principal,
+            system_id,
+            artifact_id,
+            storage,
+            write=not automated_delivery,
+        )
         if task
-        else approved_build(session, principal, system_id, artifact_id, storage)
+        else approved_build(
+            session,
+            principal,
+            system_id,
+            artifact_id,
+            storage,
+            write=not automated_delivery,
+        )
     )
     bound = await connection(session, system_id, lock=True)
     if (

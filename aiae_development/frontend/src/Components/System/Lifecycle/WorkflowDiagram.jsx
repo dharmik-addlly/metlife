@@ -181,28 +181,21 @@ function ArchitectureEvidenceList({ items = [] }) {
   </ul>;
 }
 
-function ArchitectureNotesList({ items = [], questions = false }) {
-  if (!items.length) return <p className="text-[14px] text-ink-3">—</p>;
-  return questions ? <ol className="m-0 list-none space-y-4 p-0">{items.map((item, index) => <li key={index} className="flex items-start gap-3"><span className="shrink-0 rounded-ctl bg-blue-25 px-2 py-1 text-[12px] font-semibold text-blue-800">Q{index + 1}</span><p className="min-w-0 whitespace-pre-wrap text-[14px] leading-7 text-ink-2">{item}</p></li>)}</ol> : <ul className="m-0 list-disc space-y-3 pl-5 text-[14px] leading-7 text-ink-2">{items.map((item, index) => <li key={index} className="whitespace-pre-wrap">{item}</li>)}</ul>;
-}
-
 export function ArchitectureDiagram({ value }) {
   const [kind, select] = useState("infrastructure");
   const [drawer, setDrawer] = useState(null);
   const tabsId = useId();
   const vertical = useCompactDiagram();
   const view = value.views.find((item) => item.kind === kind) ?? value.views[0];
-  const noteCoverage = value.coverage.filter((entry) => entry.representation === "design_note");
-  const viewNotes = value.views.filter((item) => item.controls.length || item.assumptions.length);
-  const hasNotes = Boolean(viewNotes.length || value.decisions.length || value.unresolved_inputs.length || noteCoverage.length);
-  const activeKind = kind === "notes" && hasNotes ? "notes" : view?.kind ?? "notes";
+  if (!view) return <p className="hint" role="status">No architecture diagrams are available for this version.</p>;
+
+  const activeKind = view.kind;
   const tabs = value.views.map((item) => ({ id: item.kind, label: architectureName(item) }));
-  if (hasNotes) tabs.push({ id: "notes", label: "Decisions & scope" });
   const aiExplanation = noRuntimeAi(view);
   const selectTab = (id) => { select(id); setDrawer(null); };
-  const nodes = new Map((view?.nodes ?? []).map((node) => [node.node_id, node]));
+  const nodes = new Map((view.nodes ?? []).map((node) => [node.node_id, node]));
   const selected = nodes.get(drawer?.id);
-  const diagram = layoutGraph((view?.nodes ?? []).map(architectureNode), view?.edges ?? [], vertical, 112);
+  const diagram = layoutGraph((view.nodes ?? []).map(architectureNode), view.edges ?? [], vertical, 112);
   const connections = selected ? view.edges.filter((edge) => edge.source === selected.node_id || edge.target === selected.node_id) : [];
   const requirements = selected ? value.coverage.filter((entry) => entry.node_ids.includes(selected.node_id)) : [];
 
@@ -228,21 +221,8 @@ export function ArchitectureDiagram({ value }) {
     </div>
     {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
     <div id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
-      className={activeKind === "notes" ? "min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]" : "flex min-h-0 flex-1 flex-col"}>
-      {activeKind === "notes" ? <div className="mx-auto w-full min-w-0 max-w-[900px] space-y-4 pb-1">
-        {value.unresolved_inputs.length > 0 && <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Open questions</h3><ArchitectureNotesList items={value.unresolved_inputs} questions /></section>}
-        {value.decisions.length > 0 && <section className="card px-5 py-5 sm:px-6"><h3 className="mb-3 text-[17px] font-semibold text-ink">Design decisions</h3><ArchitectureNotesList items={value.decisions} /></section>}
-        {noteCoverage.length > 0 && <section className="card px-5 py-5 sm:px-6">
-          <h3 className="mb-3 text-[17px] font-semibold text-ink">Requirements outside the diagrams</h3>
-          <ul className="ml-5 list-disc space-y-2 text-sm leading-7 text-ink-2">
-            {noteCoverage.map((entry) => <li key={entry.requirement_id}><strong>{entry.requirement_id}</strong> {entry.rationale}</li>)}
-          </ul>
-        </section>}
-        {viewNotes.map((item) => <section key={item.kind} className="card px-5 py-5 sm:px-6">
-          <h3 className="mb-4 text-[17px] font-semibold text-ink">{architectureName(item)}</h3>
-          <div className="space-y-5">{[["Controls", item.controls], ["Assumptions", item.assumptions]].filter(([, items]) => items.length).map(([label, items]) => <div key={label}><h4 className="mb-2 text-[13px] font-semibold text-ink">{label}</h4><ArchitectureNotesList items={items} /></div>)}</div>
-        </section>)}
-      </div> : aiExplanation ? <section className="card flex items-start gap-4 p-5 sm:p-6">
+      className="flex min-h-0 flex-1 flex-col">
+      {aiExplanation ? <section className="card flex items-start gap-4 p-5 sm:p-6">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"><CpuChipIcon className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0">
           <h3 className="text-base font-semibold text-ink">AI not required</h3>

@@ -51,6 +51,11 @@ from core.v1.services.context.source_context_builder import (
 )
 from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.evidence_queries import (
+    approved_input,
+    latest_artifact_object,
+)
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
@@ -71,6 +76,7 @@ from model.api.v1.context import (
 from model.api.v1.conversation import MessageResponse
 from model.database.v1 import (
     Approval,
+    ApprovalInput,
     AuditEvent,
     Conversation,
     Execution,
@@ -85,6 +91,7 @@ from utils.v1.enum import (
     MessageKind,
     MessageSenderType,
     RoleKey,
+    SystemStatus,
 )
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
@@ -112,6 +119,8 @@ class ContextPackageService:
         *,
         revision: bool = False,
         replaces_package_id: UUID | None = None,
+        refresh_base_id: UUID | None = None,
+        refresh_source_id: UUID | None = None,
         progress: ProgressReporter | None = None,
     ) -> ContextPackageResponse:
         """Generate, store, and submit a fresh Context Package for approval."""
@@ -120,7 +129,44 @@ class ContextPackageService:
         )
         conversation = scope.conversation
         assert conversation is not None
-        ContextPackageService._require_context(scope.system, conversation)
+        prior_object = None
+        inherited_inputs = []
+        if refresh_base_id is not None:
+            base, prior_object = await approved_input(
+                session, system_id, conversation.system_version_id, "context_package"
+            )
+            if (
+                base.id != refresh_base_id
+                or scope.system.working_version_id != conversation.system_version_id
+            ):
+                raise ConflictError(
+                    "The approved Context changed before the refresh started."
+                )
+        else:
+            ContextPackageService._require_context(scope.system, conversation)
+            if revision or replaces_package_id is not None:
+                prior = await latest_artifact_object(
+                    session,
+                    system_id,
+                    conversation.system_version_id,
+                    "context_package",
+                )
+                if prior is not None:
+                    inherited_inputs = list(
+                        await session.scalars(
+                            select(ApprovalInput)
+                            .join(
+                                Approval,
+                                ApprovalInput.approval_id == Approval.id,
+                            )
+                            .where(
+                                Approval.subject_id == prior[0].id,
+                                ApprovalInput.input_role.in_(
+                                    ("context_refresh_base", "context_refresh_upload")
+                                ),
+                            )
+                        )
+                    )
         await ContextPackageService.check_pending_review(
             session, conversation, replaces_package_id
         )
@@ -128,7 +174,7 @@ class ContextPackageService:
         clarification = await ContextEvidence.load_current_clarification(
             session, conversation
         )
-        if not revision and replaces_package_id is None:
+        if not revision and replaces_package_id is None and refresh_base_id is None:
             await ContextEvidence.require_current_batch(
                 session, conversation, clarification
             )
@@ -173,6 +219,20 @@ class ContextPackageService:
         )
         grounding = await ContextEvidence.load_grounding(session, conversation_id)
         await session.commit()
+        if refresh_source_id is not None and refresh_source_id not in {
+            source.artifact_id for source in package_sources.sources_used
+        }:
+            raise ConflictError(
+                "The uploaded document could not be read. "
+                "The approved Context was not changed."
+            )
+        prior_markdown = (
+            None
+            if prior_object is None
+            else (
+                await ArtifactEvidenceService.read_verified(storage, prior_object)
+            ).decode("utf-8")
+        )
         input_hash = InputFingerprint.build(package_sources, grounding.records)
         handle = await ExecutionService.start(
             session,
@@ -213,9 +273,77 @@ class ContextPackageService:
                 grounding.answers,
                 progress,
                 grounding=grounding.records,
+                prior_markdown=prior_markdown,
             )
         except BaseException as exc:
             await ContextPackageService._fail_provider(session, handle, exc)
+
+        if (
+            prior_markdown is not None
+            and refresh_source_id is None
+            and markdown.split("\n## Source register", 1)[0]
+            == prior_markdown.split("\n## Source register", 1)[0]
+        ):
+            await SystemVersionLockService.lock_exact(
+                session, system_id, conversation.system_version_id
+            )
+            base, _ = await approved_input(
+                session, system_id, conversation.system_version_id, "context_package"
+            )
+            if base.id != refresh_base_id:
+                await session.rollback()
+                await ContextPackageService._fail_execution(
+                    session,
+                    handle,
+                    "stale_input",
+                    "The approved Context changed while refreshing.",
+                )
+                raise ConflictError("The approved Context changed while refreshing.")
+            approved_execution = await session.scalar(
+                select(Execution)
+                .where(
+                    Execution.system_id == system_id,
+                    Execution.output_artifact_id == base.id,
+                    Execution.run_type == _RUN_TYPE,
+                    Execution.status == "succeeded",
+                )
+                .order_by(Execution.started_at.desc())
+                .limit(1)
+            )
+            assert (
+                approved_execution is not None
+                and approved_execution.checkpoint_id is not None
+            )
+            saved_message = await session.get(
+                Message, UUID(approved_execution.checkpoint_id)
+            )
+            assert saved_message is not None
+            approval_id = await session.scalar(
+                select(Approval.id).where(
+                    Approval.subject_id == base.id,
+                    Approval.status == ApprovalStatus.APPROVED,
+                    Approval.invalidated_at.is_(None),
+                    Approval.superseded_by_id.is_(None),
+                )
+            )
+            assert approval_id is not None
+            await ExecutionService.complete(
+                session,
+                handle,
+                result,
+                checkpoint_id=saved_message.id,
+                result_summary="The approved Context already covers this change.",
+            )
+            response = ContextPackageResponse(
+                message=MessageResponse.model_validate(saved_message),
+                artifact_id=base.id,
+                approval_id=approval_id,
+                sources_used=[],
+                sources_skipped=[],
+                changed=False,
+            )
+            await session.commit()
+            return response
 
         staged: StagedGeneratedArtifact | None = None
         try:
@@ -264,7 +392,28 @@ class ContextPackageService:
             )
             if system is None or locked_conversation is None:
                 raise ConflictError("The Context conversation is no longer current.")
-            ContextPackageService._require_context(system, locked_conversation)
+            if refresh_base_id is not None:
+                current, _ = await approved_input(
+                    session,
+                    system_id,
+                    conversation.system_version_id,
+                    "context_package",
+                )
+                if (
+                    current.id != refresh_base_id
+                    or system.working_version_id != conversation.system_version_id
+                    or system.status != SystemStatus.ACTIVE
+                ):
+                    raise ConflictError(
+                        "The project or its approved Context changed during refresh."
+                    )
+                system.current_stage = LifecycleStage.CONTEXT
+                locked_conversation.stage_key = LifecycleStage.CONTEXT
+                locked_conversation.status = ConversationStatus.OPEN
+                locked_conversation.resolution_summary = None
+                locked_conversation.resolved_at = None
+            else:
+                ContextPackageService._require_context(system, locked_conversation)
             replaced = await ContextPackageService.check_pending_review(
                 session, locked_conversation, replaces_package_id
             )
@@ -334,8 +483,55 @@ class ContextPackageService:
                 evidence_artifact_id=artifact.id,
                 requested_by_id=principal.user_id,
                 status=ApprovalStatus.PENDING,
+                review_optional=not system.requires_human_review("context"),
+                assigned_user_ids=system.assigned_review_users("context"),
             )
             session.add_all([message, approval])
+            evidence_inputs = [
+                (
+                    item.artifact_id,
+                    item.artifact_object_id,
+                    item.input_hash,
+                    item.input_role,
+                )
+                for item in inherited_inputs
+            ]
+            if prior_object is not None:
+                evidence_inputs.append(
+                    (
+                        refresh_base_id,
+                        prior_object.id,
+                        prior_object.checksum_sha256,
+                        "context_refresh_base",
+                    )
+                )
+            if refresh_source_id is not None:
+                source = next(
+                    item
+                    for item in package_sources.object_identities
+                    if item.artifact_id == refresh_source_id
+                )
+                evidence_inputs.append(
+                    (
+                        source.artifact_id,
+                        source.object_id,
+                        source.checksum_sha256,
+                        "context_refresh_upload",
+                    )
+                )
+            session.add_all(
+                [
+                    ApprovalInput(
+                        system_id=system_id,
+                        approval_id=approval.id,
+                        artifact_id=source_id,
+                        artifact_object_id=object_id,
+                        input_hash=checksum,
+                        input_role=role,
+                    )
+                    for source_id, object_id, checksum, role in evidence_inputs
+                ]
+            )
             if replaced is not None:
                 await session.flush()
                 replaced.superseded_by_id = approval.id
@@ -517,6 +713,7 @@ class ContextPackageService:
         progress: ProgressReporter | None = None,
         *,
         grounding: tuple[GroundingRecord, ...] = (),
+        prior_markdown: str | None = None,
     ) -> tuple[AIResult, str]:
         """Retry malformed provider output, then render a valid Context Package."""
         report_progress(
@@ -528,6 +725,24 @@ class ContextPackageService:
         request = ContextPackageService._provider_request(
             prepared_sources, answers, grounding
         )
+        if prior_markdown is not None:
+            request = replace(
+                request,
+                messages=(
+                    *request.messages,
+                    AIMessage(
+                        role="user",
+                        text=render_prompt(
+                            "context/context_package_service_messages",
+                            "update_approved_context",
+                            prior_markdown=prior_markdown,
+                        ),
+                    ),
+                ),
+            )
+            require_message_budget(
+                request.messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES
+            )
         notes = ContextPackageService._context_notes(grounding, answers)
         review_result, _ = await ContextPackageService._request_markdown(
             provider,

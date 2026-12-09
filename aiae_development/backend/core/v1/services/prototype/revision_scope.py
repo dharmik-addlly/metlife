@@ -1,4 +1,7 @@
-"""Preserve unrelated planned screens and their markup during targeted revisions."""
+"""Locate affected screens, journeys and shared markup so targeted prototype
+
+edits preserve content and behavior outside the requested change.
+"""
 
 import re
 from html.parser import HTMLParser
@@ -57,6 +60,7 @@ def validate_plan_scope(
         )
 
     def untouched(plan: PrototypePlan) -> list:
+        """Keep journeys that do not reference any affected screen."""
         return [
             journey
             for journey in plan.journeys
@@ -71,6 +75,7 @@ class _ScreenMarkup(HTMLParser):
     """Capture literal screen containers without executing their JavaScript."""
 
     def __init__(self, html: str) -> None:
+        """Index the shared and screen-specific portions of the supplied markup."""
         super().__init__()
         self.html = html
         self.lines = [0, *(match.end() for match in re.finditer(r"\n", html))]
@@ -81,14 +86,17 @@ class _ScreenMarkup(HTMLParser):
         self.feed(html)
 
     def _index(self) -> int:
+        """Convert the parser position to an absolute offset in the original HTML."""
         line, column = self.getpos()
         return self.lines[line - 1] + column
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Track the opening offset of each non-void element."""
         if tag not in _VOID_ELEMENTS:
             self.stack.append((tag, dict(attrs).get("data-screen-id"), self._index()))
 
     def handle_endtag(self, tag: str) -> None:
+        """Close the matching element and record its exact source range."""
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] != tag:
                 continue
@@ -103,6 +111,7 @@ class _ScreenMarkup(HTMLParser):
             break
 
     def shared_content(self) -> tuple[list[str], list[str]]:
+        """Return markup outside protected screens and executable sections."""
         outside = []
         cursor = 0
         for start, end in self.spans:

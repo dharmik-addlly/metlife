@@ -77,6 +77,7 @@ def _candidate_locations(value: object) -> dict[str, object]:
     aliases = {}
 
     def index(item: object, path: str) -> None:
+        """Record the structural path for a field that supports review findings."""
         locations[path] = item
         if isinstance(item, dict):
             for key in ("case_id", "scenario_id", "requirement_id", "heading", "path"):
