@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildTaskPercent, taskPresentation } from "../src/Components/System/Build/buildPresentation.js";
+import { buildRunStatus, buildTaskPercent, taskPresentation } from "../src/Components/System/Build/buildPresentation.js";
 
 test("task progress counts completed work, not running, waiting or blocked work", () => {
   const tasks = ["completed", "in_progress", "not_started", "needs_attention"].map((status) => ({ status }));
@@ -32,4 +32,14 @@ test("a delivery failure does not turn passed checks into failed checks", () => 
   const result = taskPresentation(task);
   assert.equal(result.checks.label, "Passed");
   assert.equal(result.delivery.label, "Blocked");
+});
+
+test("a queued retry, a blocked build and a failed check have distinct statuses", () => {
+  assert.equal(buildRunStatus({ status: "queued" }).label, "Build queued");
+  assert.equal(buildRunStatus({ status: "queued", current_step: "build_retry_scheduled" }).label, "Retry scheduled");
+  assert.equal(buildRunStatus({ status: "running", current_step: "build_retry_scheduled" }).label, "Build in progress");
+  assert.equal(buildRunStatus({ status: "failed" }).label, "Build stopped");
+  assert.equal(buildRunStatus(null, { status: "checks_failed" }).label, "Build checks failed");
+  assert.equal(buildRunStatus(null, null, true, true).label, "Delivery blocked");
+  assert.equal(buildRunStatus({ status: "waiting_human", error_code: "build_decision_required" }).label, "Waiting for an answer");
 });

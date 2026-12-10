@@ -15,7 +15,7 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from model.api.v1.build_runtime import BuildRuntimeSelection
-from model.api.v1.code_change import CodeReviewAssessment
+from model.api.v1.code_change import BuildOutcomeCheck, CodeReviewAssessment
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import project_repair
@@ -262,7 +262,7 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
                 _agent_result(
                     BuildDiagnosis(
                         category="application",
-                        explanation="sum returns zero",
+                        explanation="sum subtracts its arguments",
                         evidence="The actual developer assertion failed.",
                         affected_paths=["src/math.ts"],
                     ),
@@ -270,7 +270,20 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 _agent_result(project_repair(bad, good), "repair"),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                    CodeReviewAssessment(
+                        summary="The repaired function adds its arguments.",
+                        verdict="ready",
+                        outcome_checks=[
+                            BuildOutcomeCheck(
+                                outcome_id="TASK-001-OUT-001",
+                                status="supported",
+                                path="src/math.ts",
+                                quote="return a + b;",
+                                rationale="The sum includes both inputs.",
+                            )
+                        ],
+                    ),
+                    "review",
                 ),
             ]
         )

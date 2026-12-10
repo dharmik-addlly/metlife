@@ -63,6 +63,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/auth/refresh", "POST"),
             ("/api/v1/auth/logout", "POST"),
             ("/api/v1/workspace", "GET"),
+            ("/api/v1/workspace/build-alerts", "GET"),
             ("/api/v1/workspace/members", "GET"),
             ("/api/v1/workspace/members", "POST"),
             ("/api/v1/workspace/members/{assignment_id}", "PATCH"),

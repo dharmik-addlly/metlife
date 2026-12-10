@@ -39,7 +39,7 @@ import { mapSystemMember } from "../../features/systems/systemMappers";
 import ChatLogo from "../../util/ChatLogo";
 import { Spinner } from "../../util/Loader";
 import { GroundedReply } from "./Lifecycle/ReviewDocument";
-import { dataDesignRunStep, isActiveRun, isApproved, lifecycleViews } from "./Lifecycle/stages";
+import { dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, lifecycleViews } from "./Lifecycle/stages";
 import ProjectFileUpload from "./ProjectFileUpload";
 import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
 import { reviewNoteTitles, supportsReviewNotes } from "./Lifecycle/reviewNotes";
@@ -133,11 +133,17 @@ export default function ConversationPanel({
   const [decisionId, setDecisionId] = useState(null);
   const [answerSaved, setAnswerSaved] = useState(false);
   const inBuild = stageKey === "build" && workflowState?.current_stage === "build" && !request;
-  const buildDecisions = useGetBuildDecisionsQuery(systemId, {
+  const latestBuildRun = workflowState?.runs?.find(isBuildExecution);
+  const waitingBuildRun = latestBuildRun?.error_code === "build_decision_required" ? latestBuildRun : null;
+  const buildDecisions = useGetBuildDecisionsQuery({
+    systemId, waitingRun: waitingBuildRun?.id,
+  }, {
+    refetchOnMountOrArgChange: true,
     skip: !inBuild || !isApproved(workflowState?.artifacts.implementation_plan),
   });
   const [answerDecision, savingAnswer] = useAnswerBuildDecisionMutation();
-  const decisions = buildDecisions.currentData?.decisions ?? [];
+  const blockingIds = buildDecisions.currentData?.blocking_decision_ids ?? [];
+  const decisions = (buildDecisions.currentData?.decisions ?? []).filter((item) => !blockingIds.length || blockingIds.includes(item.id));
   const decision = decisions.find((item) => item.id === decisionId);
   const [submit, mutation] = useCreateAgentRunMutation();
   const [cancel, stopping] = useCancelAgentRunMutation();
@@ -329,14 +335,14 @@ export default function ConversationPanel({
       if (!message || !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer) return;
       setError("");
       try {
-        await answerDecision({
+        const result = await answerDecision({
           systemId,
           scopeKey: buildDecisions.currentData.scope_key,
           decisionId: decision.id,
           answer: message,
         }).unwrap();
         selectDecision(null);
-        setAnswerSaved(true);
+        setAnswerSaved(result.resumed ? "Answer saved. Build is queued to continue." : "Answer saved.");
       } catch (requestError) {
         setError(getErrorMessage(requestError, "Could not save your answer."));
       }
@@ -423,9 +429,9 @@ export default function ConversationPanel({
         {!request && !messages?.length && !queuedText && !reply && !loadingThread && !threadError && !busy && !decisions.length && (
           <p className="py-12 text-center text-[13px] text-ink-3">No messages yet</p>
         )}
-        {inBuild && decisions.length > 0 && <details open={decisionId ? true : undefined}
+        {inBuild && decisions.length > 0 && <details open={decisionId || blockingIds.length ? true : undefined}
           className="mt-4 rounded-ctl border border-line px-3 py-2.5 text-[13px]">
-          <summary className="cursor-pointer font-semibold">Build decisions · {decisions.filter((item) => !item.answer).length} unanswered</summary>
+          <summary className="cursor-pointer font-semibold">{blockingIds.length ? `Waiting for an answer · ${blockingIds.length}` : "Build decisions"}</summary>
           <ul className="mt-1 divide-y divide-line">
             {decisions.map((item) => <li key={item.id} className="space-y-1 py-2">
               <p className="leading-5">{item.question}</p>
@@ -491,7 +497,7 @@ export default function ConversationPanel({
           Could not check the reply. <button type="button" className="link" onClick={refetchRun}>Retry</button>
         </p>}
         {error && <p role="alert" className="mb-2 text-[13px] text-danger-700">{error}</p>}
-        {answerSaved && <p role="status" className="hint mb-2">Answer saved. Build will read it when the next run starts.</p>}
+        {answerSaved && <p role="status" className="hint mb-2">{answerSaved}</p>}
         {decisionId && <div className="mb-2 flex items-start justify-between gap-2 rounded-ctl bg-ai-50 px-3 py-2.5 text-[13px]">
           <div><p className="text-xs text-ink-3">Answering a Build decision</p>
             <p className="mt-1 font-semibold">{decision?.question ??

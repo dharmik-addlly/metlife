@@ -90,7 +90,13 @@ class AgentRunQueue:
                     (~pending_context & ~prior_work),
                 ),
                 or_(
-                    AgentRun.status == "queued",
+                    (
+                        (AgentRun.status == "queued")
+                        & or_(
+                            AgentRun.lease_expires_at.is_(None),
+                            AgentRun.lease_expires_at <= now,
+                        )
+                    ),
                     (
                         (AgentRun.status == "running")
                         & (AgentRun.cancel_requested_at.is_(None))

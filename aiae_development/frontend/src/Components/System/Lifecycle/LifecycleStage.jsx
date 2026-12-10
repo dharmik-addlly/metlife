@@ -73,7 +73,7 @@ function SavedContent({ value }) {
   );
 }
 
-export default function LifecycleStage({ system, state, view, files, filesLoading, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, reviewAttachments = [], linkedRequirement, linkedTaskId }) {
+export default function LifecycleStage({ system, state, view, files, filesLoading, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, onOpenBuildDecisions, reviewAttachments = [], linkedRequirement, linkedTaskId }) {
   const userId = useSelector(selectAuthUser)?.user_id;
   const latestArtifact = state.artifacts[view.kind];
   const [params, setParams] = useSearchParams();
@@ -174,9 +174,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       : pending.map((item) => roleLabel(item.role)).join(" or ");
   const buildDetail = params.get("buildTab");
   const showBuildTasks = isBuild && !historical && isApproved(state.artifacts.implementation_plan);
-  const showFailureBanner = failedHere && !(showBuildTasks &&
+  const waitingForDecision = isBuild && !historical && latest?.error_code === "build_decision_required" && latest?.status === "waiting_human";
+  const showFailureBanner = waitingForDecision || failedHere && !(showBuildTasks &&
     /^TASK-\d+ (?:failed; later tasks remain pending|passed checks but its PR did not merge)/.test(latest?.message ?? ""));
-  const buildNeedsDecision = isBuild && failedHere && latest.message?.startsWith("Build needs a decision");
+  const buildNeedsDecision = waitingForDecision || isBuild && failedHere && latest.message?.startsWith("Build needs a decision");
   const isApplicationTesting = view.kind === "final_test_report" && !isHandover;
   const testVersionQuery = isApplicationTesting && selectedVersion
     ? `?${new URLSearchParams({ version: selectedVersion })}` : "";
@@ -518,10 +519,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           children={(showFailureBanner || error) && <>
           {showFailureBanner && (
             <div className="mt-2 text-[13px]">
-              <p role="alert" className="text-danger-700">
+              <p role={waitingForDecision ? "status" : "alert"} className={waitingForDecision ? "text-ink" : "text-danger-700"}>
                 {retryCaseRevision ? `The revision couldn’t be validated. Version ${artifact.revision} is still available.`
-                  : buildNeedsDecision ? "Build needs an answer before it can finish the affected work."
-                  : isBuild && latest.error_code === "provider_invalid_response" ? "Build stopped because the AI output could not be validated."
+                  : buildNeedsDecision ? <>A project decision is needed. <button type="button" className="link" onClick={onOpenBuildDecisions}>View question</button></>
+                  : isBuild ? latest.message || "Build stopped. See build activity for details."
                   : latest.message?.startsWith("Coding agent stalled") ? "Build stopped after repeated attempts without progress. The work so far is saved."
                     : latest.message || "The latest action could not finish."}
               </p>
@@ -662,7 +663,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <StatusIndicator status={approved ? "approved" : changes ? "changes-requested" : historical ? "draft" : (isBuild || isApplicationTesting) && !artifact.approvals.length ? "needs-attention" : "for-review"}
-                label={approved ? (reviewWaived ? "Review not required" : "Approved") : changes ? "Changes requested" : historical ? "Previous draft" : (isBuild || isApplicationTesting) && !artifact.approvals.length ? "Checks need attention" : "For review"} />
+                label={approved ? (reviewWaived ? "Review not required" : "Approved") : changes ? "Changes requested" : historical ? "Previous draft" : (isBuild || isApplicationTesting) && !artifact.approvals.length ? (isBuild ? (saved?.data?.status === "checks_failed" ? "Build checks failed" : "Awaiting verification") : "Checks need attention") : "For review"} />
               {view.action && !isHandover && pending.length > 0 && !hasPriorApproval && !changes && (
                 <p className="hint">One approval required · {waitingOn}</p>
               )}

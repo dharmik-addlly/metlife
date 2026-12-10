@@ -51,13 +51,14 @@ def case_requirement_links(baseline: str) -> dict[str, set[str]]:
     expected = {}
     for key, section in case_sections(baseline).items():
         block = section.split(key, 1)[1]
-        line = re.search(r"(?m)^- \*\*Requirements:\*\*\s*(.*)$", block)
+        line = re.search(r"(?m)^- \*\*Requirements:\*\*[ \t]*(.*)$", block)
         compact = re.match(r":\s*(REQ-\d{3,}(?:\s*,\s*REQ-\d{3,})*)\s*:", block)
         ownership = line[1] if line else compact[1] if compact else ""
         links = set(re.findall(r"\bREQ-\d{3,}\b", ownership))
-        if key in expected or not links:
+        if not links:
             raise ValueError(
-                f"Missing or duplicate baseline requirement ownership: {key}"
+                f"{key} has no linked requirement in the approved test cases. "
+                "Link it to its requirement before starting the build."
             )
         expected[key] = links
     return expected
@@ -155,7 +156,8 @@ def reject_duplicate_keys(files: list[ProjectFile]) -> None:
                     continue
                 if key.value in seen:
                     raise ValueError(
-                        f"{file.path}:{key.lineno}: duplicate dictionary key {key.value!r} "
+                        f"{file.path}:{key.lineno}: duplicate dictionary key "
+                        f"{key.value!r} "
                         "silently drops earlier values. For repeated query parameters, "
                         "pass key/value pairs to urlencode."
                     )

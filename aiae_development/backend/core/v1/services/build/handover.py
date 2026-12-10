@@ -225,7 +225,7 @@ async def handover_package(
             raise ConflictError("Historical task evidence is unavailable.")
     identity = json.dumps(
         {
-            "version": "handover-package-v2.4",
+            "version": "handover-package-v2.5",
             "operations_guide": hashlib.sha256(
                 AZURE_SETUP_GUIDE.read_bytes()
             ).hexdigest(),

@@ -4,7 +4,7 @@ import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ChevronDownIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import { buildActivity, buildTaskPercent, logSeverity, taskPresentation } from "./buildPresentation";
+import { buildActivity, buildRunStatus, buildTaskPercent, logSeverity, taskPresentation } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import Drawer from "../../../util/Drawer";
@@ -17,7 +17,7 @@ const statuses = {
   not_started: { label: "Not started" },
   in_progress: { label: "In progress", tone: "info" },
   completed: { label: "Complete", tone: "success" },
-  needs_attention: { label: "Needs attention", tone: "warning" },
+  needs_attention: { label: "Blocked", tone: "warning" },
   stopped: { label: "Stopped", tone: "warning" },
 };
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
@@ -180,10 +180,12 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
       Could not load task activity. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
     </p> : <LoaderStatus title="Loading build tasks…" />}</>;
   }
-  const results = new Map((candidate?.task_results ?? []).map((row) => [row.task_id, row]));
+  const currentCandidate = running || ["failed", "cancelled"].includes(runStatus) ||
+    run?.error_code === "build_decision_required" ? null : candidate;
+  const results = new Map((currentCandidate?.task_results ?? []).map((row) => [row.task_id, row]));
   const tasks = activity.currentData.tasks.map((task) => {
     const result = results.get(task.task_id);
-    return task.status === "not_started" && (result || candidate?.status === "checks_passed")
+    return task.status === "not_started" && (result || currentCandidate?.status === "checks_passed")
       ? { ...task, status: "completed", artifact_id: result?.artifact_id ?? task.artifact_id }
       : task;
   });
@@ -195,12 +197,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const attention = !running && tasks.find((task) => ["needs_attention", "stopped"].includes(task.status));
   const attentionState = attention && taskPresentation(attention, results.get(attention.task_id));
   const allComplete = tasks.length > 0 && completed === tasks.length;
-  const buildStatus = running ? { label: runStatus === "queued" ? "Build queued" : "Build in progress", status: "running" }
-    : attention ? { label: attentionState.deliveryBlocked ? "Delivery blocked" : "Build needs attention", status: "blocked", tone: "warning" }
-      : runStatus === "failed" ? { label: "Build needs attention", status: "blocked" }
-        : runStatus === "cancelled" ? { label: "Build stopped", status: "blocked" }
-          : allComplete ? { label: "Build complete", status: "completed" }
-            : { label: "Build not started", status: "not-started" };
+  const buildStatus = buildRunStatus(run, currentCandidate, attention, attentionState?.deliveryBlocked, allComplete);
   const events = buildActivity(tasks, activity.currentData.logs ?? []);
   return <section className="build-workspace" aria-labelledby="live-build-title">
     <div className="card overflow-hidden">

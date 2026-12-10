@@ -32,10 +32,10 @@ import {
 import { useSystems, useWorkspaceInfo } from "../../features/systems/useSystems";
 import { useDispatch, useSelector } from "react-redux";
 import { selectAuthUser, clearAuth } from "../../features/auth/authSlice";
-import { useLogoutMutation } from "../../features/auth/authApi";
+import { useLogoutMutation, useGetBuildAlertsQuery } from "../../features/auth/authApi";
 import { baseApi } from "../../app/api/baseApi";
 import { useToast } from "../ToastNotifications";
-import { getCurrentUserInitials, getCurrentUserLabel } from "../../features/auth/authUtils";
+import { getCurrentUserInitials, getCurrentUserLabel, unwrapApi } from "../../features/auth/authUtils";
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import Dropdown from "../../util/Dropdown";
 import Drawer from "../../util/Drawer";
@@ -345,10 +345,12 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
   };
 
   // What is waiting on this person, counted per system.
+  const alertQuery = useGetBuildAlertsQuery(undefined, { skip: !authUser, pollingInterval: 30000, skipPollingIfUnfocused: true, refetchOnFocus: true });
+  const alerts = unwrapApi(alertQuery.currentData) ?? [];
   const waiting = systems.filter((item) => item.pendingApprovals > 0);
   const waitingCount = waiting.reduce(
     (total, item) => total + item.pendingApprovals,
-    0,
+    alerts.length,
   );
 
 
@@ -481,8 +483,8 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
               type="button"
               aria-label={
                 waitingCount > 0
-                  ? `Approvals, ${waitingCount} waiting for you`
-                  : "Approvals"
+                  ? `Notifications, ${waitingCount} waiting for you`
+                  : "Notifications"
               }
               aria-haspopup="dialog"
               aria-expanded={bellOpen}
@@ -512,7 +514,8 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                     Waiting for you
                   </p>
 
-                  {waitingCount === 0 ? (
+                  {alertQuery.isError && <p className="hint mt-2">Build notifications could not refresh. <button type="button" className="link" onClick={alertQuery.refetch}>Retry</button></p>}
+                  {waitingCount === 0 && !alertQuery.isError && !alertQuery.isLoading ? (
                     <p className="type-subtitle mt-3 flex items-start gap-2.5">
                       <CheckCircleIcon
                         className="mt-0.5 h-[18px] w-[18px] shrink-0 text-success-600"
@@ -523,7 +526,14 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                       will show up here.
                     </p>
                   ) : (
-                    <ul className="mt-2 flex list-none flex-col p-0">
+                    <ul className="mt-2 flex max-h-72 list-none flex-col overflow-y-auto p-0">
+                      {alerts.map((alert) => <li key={alert.run_id}>
+                        <button type="button" className="w-full rounded-ctl px-2 py-2 text-left hover:bg-n-100"
+                          onClick={() => { setBellOpen(false); navigate(`/systems/${alert.system_id}/build/tasks`); }}>
+                          <span className="block text-sm font-semibold">{alert.project}</span>
+                          <span className="hint">Build stopped · View logs</span>
+                        </button>
+                      </li>)}
                       {waiting.map((item) => (
                         <li key={item.id}>
                           <button

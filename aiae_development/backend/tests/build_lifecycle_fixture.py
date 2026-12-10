@@ -70,8 +70,9 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
                 if kind == "test_case_baseline":
                     content = (
                         re.sub(
-                            r"(?m)^(TC-\d+):([^\n]*)$",
-                            r"## \1 ·\2\n\n- **Audience:** technical",
+                            r"(?m)^(TC-\d+):\s*(REQ-\d+(?:,\s*REQ-\d+)*):[ \t]*(.*)$",
+                            r"## \1 · \3\n\n- **Requirements:** \2"
+                            r"\n- **Audience:** technical",
                             content,
                         )
                         + "\n\n"

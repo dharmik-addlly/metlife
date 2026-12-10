@@ -4,6 +4,21 @@ export function buildTaskPercent(tasks) {
   return tasks.length ? Math.round(tasks.filter((task) => task.status === "completed").length / tasks.length * 100) : 0;
 }
 
+export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, allComplete) {
+  if (run?.status === "queued") {
+    return { label: run.current_step === "build_retry_scheduled" ? "Retry scheduled" : "Build queued", status: "running" };
+  }
+  if (run?.status === "running") return { label: "Build in progress", status: "running" };
+  if (run?.status === "waiting_human" && run.error_code === "build_decision_required") {
+    return { label: "Waiting for an answer", status: "blocked" };
+  }
+  if (run?.status === "cancelled") return { label: "Build stopped", status: "blocked" };
+  if (deliveryBlocked) return { label: "Delivery blocked", status: "blocked", tone: "warning" };
+  if (candidate?.status === "checks_failed") return { label: "Build checks failed", status: "failed" };
+  if (blockedTask || run?.status === "failed") return { label: "Build stopped", status: "blocked", tone: "warning" };
+  return allComplete ? { label: "Build complete", status: "completed" } : { label: "Build not started", status: "not-started" };
+}
+
 export function taskPresentation(task, result) {
   const messages = task.logs.map((log) => log.message);
   const last = messages.at(-1) ?? "";

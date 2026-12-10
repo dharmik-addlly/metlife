@@ -101,6 +101,51 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertFalse(checkpoint.exists())
 
+    async def test_repeated_rejection_after_worker_restart_stops_on_first_reply(self):
+        candidate = project()
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=candidate))
+        )
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(candidate)
+        )
+
+        def reject(value):
+            raise ValueError("missing acceptance check")
+
+        with TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "part.repair.json"
+            checkpoint.write_text(
+                json.dumps(
+                    {
+                        "candidate": candidate.model_dump(),
+                        "corrections": ["missing acceptance check"],
+                    }
+                )
+            )
+            with self.assertRaises(ProviderUnavailableError):
+                await generate_checked(
+                    provider, request, reject, repair_checkpoint=checkpoint
+                )
+        provider.generate.assert_awaited_once()
+
+    async def test_interrupted_legacy_write_can_resume_and_validate_a_new_reply(self):
+        candidate = project()
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=candidate))
+        )
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(candidate)
+        )
+        with TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "part.repair.json"
+            checkpoint.write_text('{"candidate":')
+            result = await generate_checked(
+                provider, request, lambda value: None, repair_checkpoint=checkpoint
+            )
+            self.assertEqual(result, candidate)
+            self.assertFalse(checkpoint.exists())
+
     async def test_structural_repairs_keep_only_latest_candidate_and_feedback(self):
         provider = SimpleNamespace(
             generate=AsyncMock(return_value=SimpleNamespace(output=project()))

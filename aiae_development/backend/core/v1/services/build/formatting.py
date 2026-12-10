@@ -92,10 +92,7 @@ async def format_project(
     original = {file.path: file for file in project.files}
     if {file.path for file in value.files} != original.keys() or any(
         file.executable != original[file.path].executable
-        or (
-            file.path in protected_paths
-            and file != original[file.path]
-        )
+        or (file.path in protected_paths and file != original[file.path])
         for file in value.files
     ):
         raise ValueError(

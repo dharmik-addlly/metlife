@@ -13,6 +13,9 @@ export const authApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["Me", "System"],
     }),
+    getBuildAlerts: builder.query({
+      query: () => ({ url: "/workspace/build-alerts", method: "GET" }),
+    }),
     getWorkspace: builder.query({
       query: () => ({ url: "/workspace", method: "GET" }),
       providesTags: ["Workspace"],
@@ -25,4 +28,5 @@ export const {
   useLazyGetMeQuery,
   useLogoutMutation,
   useGetWorkspaceQuery,
+  useGetBuildAlertsQuery,
 } = authApi;

@@ -628,6 +628,10 @@ function SystemLayoutContent() {
         <LifecycleStage key={`${system.id}:${viewId}`} system={system} state={liveState}
           view={liveView} files={inputFiles} filesLoading={filesLoading} onFiles={() => setPanel({ kind: "files" })}
           onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })}
+          onOpenBuildDecisions={() => {
+            setPanel({ kind: "chat", stage: "build" });
+            showDockPane("chat");
+          }}
           onRequestChanges={openChangeRequest} onReviewNotes={setReviewNotesSource}
           onOpenReviewNotes={({ stage, artifactId, group }) => {
             setPanel((current) => {

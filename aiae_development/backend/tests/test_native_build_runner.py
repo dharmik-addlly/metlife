@@ -11,7 +11,7 @@ from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from core.v1.services.build.schemas import BuildDiagnosis
 from model.api.v1.build_runtime import BuildRuntimeSelection, RuntimeCommand
-from model.api.v1.code_change import CodeReviewAssessment
+from model.api.v1.code_change import BuildOutcomeCheck, CodeReviewAssessment
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import project_repair
@@ -171,7 +171,20 @@ class NativeBuildContainerTests(unittest.IsolatedAsyncioTestCase):
                     "fixed",
                 ),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                    CodeReviewAssessment(
+                        summary="Verified decimal addition in the repaired module.",
+                        verdict="ready",
+                        outcome_checks=[
+                            BuildOutcomeCheck(
+                                outcome_id="TASK-001-OUT-001",
+                                status="supported",
+                                path="src/math.cjs",
+                                quote="new Decimal(a).plus(b).toNumber()",
+                                rationale="Both inputs use decimal addition.",
+                            )
+                        ],
+                    ),
+                    "review",
                 ),
             ]
         )

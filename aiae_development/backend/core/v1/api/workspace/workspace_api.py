@@ -15,6 +15,7 @@ from core.v1.services.workspace import AccessService, WorkspaceService
 from model.api.v1 import APIResponse, Page
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.workspace import (
+    BuildAlert,
     WorkspaceMemberCreateRequest,
     WorkspaceMemberResponse,
     WorkspaceMemberUpdateRequest,
@@ -142,4 +143,18 @@ async def revoke_workspace_member(
         message="Workspace member revoked.",
         data=member,
         status_code=status.HTTP_200_OK,
+    )
+
+
+@router.get("/build-alerts", response_model=APIResponse[list[BuildAlert]])
+async def build_alerts(
+    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> APIResponse[list[BuildAlert]]:
+    """List active build incidents assigned to project engineering."""
+    return APIResponse(
+        success=True,
+        message="Build alerts loaded.",
+        data=await WorkspaceService.build_alerts(session, principal),
+        status_code=200,
     )

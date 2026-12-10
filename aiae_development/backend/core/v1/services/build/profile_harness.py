@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import Browser, BrowserType, Page
 
 ACCEPTANCE_CONTROL_PORT = 8001
 APP_STARTUP_SECONDS = 20
@@ -256,14 +256,23 @@ def visual_review(project: Path, environment: dict[str, str], runtime: str) -> N
             server.wait()
 
 
+def launch_review_browser(chromium: BrowserType) -> Browser:
+    """Retry a native Chromium startup crash once, before loading either page."""
+    args = ["--no-sandbox", "--disable-dev-shm-usage"]
+    try:
+        return chromium.launch(args=args)
+    except Exception as error:
+        if "signal=SIGSEGV" not in str(error):
+            raise
+    return chromium.launch(args=args)
+
+
 def capture_visual(url: str, prototype: str) -> None:
     """Capture the approved prototype and live application at matching widths."""
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            args=["--no-sandbox", "--disable-dev-shm-usage"]
-        )
+        browser = launch_review_browser(playwright.chromium)
         pairs = []
         for width, height in ((1200, 800), (390, 844)):
             viewport = {"width": width, "height": height}

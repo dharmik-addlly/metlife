@@ -21,6 +21,7 @@ from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
     required_roles,
 )
+from core.v1.services.telemetry.build_reliability import build_reliability
 from core.v1.services.telemetry.observations import canonical_stage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import AgentRun, AgentRunEvent, Approval, Artifact, Execution
@@ -261,6 +262,7 @@ async def workflow_metrics(
         "system_id": str(system_id),
         "system_version_id": str(scope.system.working_version_id),
         "stages": dict(stages),
+        "build_reliability": await build_reliability(session, system_id, version_id),
         "observations": items[:limit],
         "reviews": reviews[:limit],
         "executions": executions[:limit],

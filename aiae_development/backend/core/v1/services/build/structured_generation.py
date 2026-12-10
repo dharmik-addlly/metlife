@@ -7,6 +7,7 @@ criteria extractor, and both review paths without importing those workflows.
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import replace
 from inspect import isawaitable
 from pathlib import Path
@@ -43,9 +44,17 @@ async def generate_checked(
     current = request
     corrections: list[str] = []
     rejected = set()
-    if repair_checkpoint and repair_checkpoint.is_file():
-        saved = json.loads(repair_checkpoint.read_text())
+    saved = None
+    if repair_checkpoint:
+        # Older workers could leave a partial scratch file on interruption.
+        with suppress(FileNotFoundError, json.JSONDecodeError):
+            saved = json.loads(repair_checkpoint.read_text())
+    if saved:
         corrections = saved["corrections"]
+        if corrections:
+            rejected.add(
+                (json.dumps(saved["candidate"], sort_keys=True), corrections[-1])
+            )
         current = replace(
             request,
             system_instruction=render_prompt(
@@ -120,7 +129,10 @@ async def generate_checked(
             if isinstance(provider, BuildProvider):
                 provider.record_feedback(request, attempt, output, error)
             detail = getattr(error, "detail", str(error))
-            identity = (result.output.model_dump_json(), detail)
+            identity = (
+                json.dumps(result.output.model_dump(mode="json"), sort_keys=True),
+                detail,
+            )
             unchanged_rejection = identity in rejected
             rejected.add(identity)
             corrections.append(detail)

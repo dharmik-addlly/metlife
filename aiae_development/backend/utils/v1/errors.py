@@ -46,6 +46,23 @@ class ConflictError(DomainError):
     status_code = 409
 
 
+class BuildDecisionRequired(ConflictError):
+    """A build can continue once owners answer these exact scoped decisions."""
+
+    def __init__(
+        self,
+        message: str,
+        scope_key: str,
+        decision_ids: list[str],
+        reviewed_answers: dict[str, str] | None = None,
+    ) -> None:
+        """Keep the reviewed answers so the worker can detect concurrent replies."""
+        super().__init__(message)
+        self.scope_key = scope_key
+        self.decision_ids = decision_ids
+        self.reviewed_answers = reviewed_answers or {}
+
+
 class LoginRateLimitError(DomainError):
     """Report a temporary login admission limit with a retry hint."""
 
