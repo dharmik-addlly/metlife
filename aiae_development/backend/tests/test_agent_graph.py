@@ -1,5 +1,6 @@
 import unittest
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
@@ -427,6 +428,30 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 failed_state,
                 self._runtime(),
             )
+
+    async def test_reclaimed_build_can_resume_a_pending_node_without_an_error(self):
+        state = self._state("build")
+        runtime = self._runtime()
+        snapshot = SimpleNamespace(
+            values=state,
+            metadata={"aiae_workflow_correlation_id": str(runtime.correlation_id)},
+            tasks=[SimpleNamespace(name="build_agent", error=None)],
+            interrupts=(),
+        )
+        with patch.object(
+            self.manager._require_graph(), "aget_state", return_value=snapshot
+        ):
+            with self.assertRaisesRegex(ConflictError, "no failed agent step"):
+                await self.manager.prepare_retry_stream(state, runtime)
+            updates = await self.manager.prepare_retry_stream(
+                state, runtime, resume_interrupted_build=True
+            )
+            await updates.aclose()
+            snapshot.metadata["aiae_workflow_correlation_id"] = str(uuid4())
+            with self.assertRaisesRegex(ConflictError, "superseded"):
+                await self.manager.prepare_retry_stream(
+                    state, runtime, resume_interrupted_build=True
+                )
 
     async def test_manager_connect_and_disconnect_are_idempotent(self) -> None:
         await self.manager.connect()

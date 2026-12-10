@@ -9,7 +9,7 @@ from traceback import walk_tb
 
 
 def error_path(error: BaseException) -> str:
-    """Identify failing code without logging source lines, inputs, or local variables."""
+    """Identify failing code without logging source, inputs, or local variables."""
     return " > ".join(
         f"{Path(frame.f_code.co_filename).name}:{line}:{frame.f_code.co_name}"
         for frame, line in walk_tb(error.__traceback__)
@@ -55,6 +55,10 @@ class ConflictError(DomainError):
     """Report a conflict error failure with a stable backend meaning."""
 
     status_code = 409
+
+
+class ConversationBusyError(ConflictError):
+    """The conversation's PostgreSQL lock still belongs to another execution."""
 
 
 class BuildDecisionRequired(ConflictError):

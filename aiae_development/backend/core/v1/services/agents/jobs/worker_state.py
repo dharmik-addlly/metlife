@@ -14,10 +14,12 @@ from sqlalchemy import func, select
 
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
-from model.database.v1 import AgentRun, AgentRunEvent
+from model.database.v1 import AgentRun, AgentRunEvent, Approval
 from utils.v1.connections import DatabaseManager
+from utils.v1.enum import ApprovalStatus, ContextDecision, LifecycleStage, ReviewGate
 from utils.v1.errors import (
     BuildDecisionRequired,
+    ConversationBusyError,
     DomainError,
     ProviderUnavailableError,
     error_path,
@@ -158,9 +160,57 @@ class AgentRunWorkerState:
                 )
                 await AgentRunStore.finish(session, run, "cancelled")
                 return
+            if (
+                type(error) is ValueError
+                and run.action == "decide_final_tests"
+                and run.attempt_count == 1
+                and run.request_payload.get("decision") == ContextDecision.APPROVE
+                and await session.scalar(
+                    select(Approval.id)
+                    .where(
+                        Approval.system_id == run.system_id,
+                        Approval.system_version_id == run.system_version_id,
+                        Approval.subject_id == run.request_payload.get("artifact_id"),
+                        Approval.gate_key == ReviewGate.FINAL_TESTS,
+                        Approval.status == ApprovalStatus.PENDING,
+                        Approval.invalidated_at.is_(None),
+                        Approval.superseded_by_id.is_(None),
+                    )
+                    .limit(1)
+                )
+            ):
+                # Retry the same decision through normal authority and evidence checks.
+                logger.warning(
+                    "Retrying final test approval: run_id=%s correlation_id=%s "
+                    "error_type=%s path=%s",
+                    run.id,
+                    run.correlation_id,
+                    type(error).__name__,
+                    error_path(error),
+                )
+                run.current_stage = LifecycleStage.TEST
+                await AgentRunStore.requeue(
+                    session,
+                    run,
+                    "stage_retry_scheduled",
+                    "Trying to save your approval again. No action is needed.",
+                    eligible_at=datetime.now(UTC) + timedelta(seconds=2),
+                )
+                await session.commit()
+                return
             is_build = run.action in {"start_build", "revise_build"} or (
                 run.action == "retry_current_step" and run.current_stage == "build"
             )
+            if is_build and isinstance(error, ConversationBusyError):
+                await AgentRunStore.requeue(
+                    session,
+                    run,
+                    "build_resumed",
+                    "Waiting for the previous worker to release the build.",
+                    eligible_at=datetime.now(UTC) + timedelta(seconds=15),
+                )
+                await session.commit()
+                return
             if is_build and isinstance(error, BuildDecisionRequired):
                 from core.v1.services.build.decisions import build_answer_messages
 

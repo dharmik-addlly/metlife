@@ -11,6 +11,7 @@ from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.jobs.worker import AgentRunWorker
+from core.v1.services.agents.workflow.conversation_lock import ConversationExecutionLock
 from core.v1.services.telemetry.metrics import workflow_metrics
 from core.v1.services.workspace.workspace_service import WorkspaceService
 from model.api.v1.build import ReviseBuildAction, StartBuildAction
@@ -95,6 +96,43 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
             select(AgentRunEvent.event_type).where(AgentRunEvent.run_id == run.id)
         )
         self.assertIn("waiting_for_build_approval", list(events))
+        messages = await self.session.scalars(
+            select(Message.id).where(Message.body == "Use the approved plan.")
+        )
+        self.assertEqual(len(list(messages)), 1)
+
+    async def test_reclaimed_build_waits_for_previous_workers_conversation_lock(self):
+        run = await self.submit()
+        self.draft.side_effect = ProviderUnavailableError("provider_timeout")
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "queued")
+        # Recreate the incident: an earlier worker's lease expires before
+        # its PostgreSQL session releases the conversation lock.
+        lock = ConversationExecutionLock(run.conversation_id)
+        await lock.acquire()
+        try:
+            run.status = "running"
+            run.current_step = "coding_tools"
+            run.lease_owner = "previous-worker"
+            run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await self.session.commit()
+            await self.worker.run_once()
+            await self.session.refresh(run)
+            self.assertEqual(run.status, "queued")
+            self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+            self.assertEqual(self.draft.await_count, 1)
+            self.assertEqual(await self.alerts(), [])
+        finally:
+            await lock.release()
+
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        self.draft.side_effect = None
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human")
+        self.assertEqual(self.draft.await_count, 2)
         messages = await self.session.scalars(
             select(Message.id).where(Message.body == "Use the approved plan.")
         )

@@ -77,6 +77,7 @@ class AgentWorkflowService(
         conversation_resolved: Callable[[UUID], None] | None = None,
         approved_plan_id: UUID | None = None,
         recovery_checkpoint_id: str | None = None,
+        resume_interrupted_build: bool = False,
     ) -> PreparedAgentStream:
         """Prepare stream for the next backend operation."""
         if isinstance(
@@ -255,6 +256,11 @@ class AgentWorkflowService(
                     invocation.state,
                     runtime,
                     recovery_checkpoint_id=recovery_checkpoint_id,
+                    **(
+                        {"resume_interrupted_build": True}
+                        if resume_interrupted_build
+                        else {}
+                    ),
                 )
             else:
                 updates = await graph.prepare_stream(invocation.state, runtime)

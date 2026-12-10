@@ -144,6 +144,7 @@ class AgentGraphStreaming:
         runtime_context: AgentRuntimeContext,
         *,
         recovery_checkpoint_id: str | None = None,
+        resume_interrupted_build: bool = False,
     ) -> AsyncIterator[dict[str, object]]:
         """Resume only the failed pending task in the current lifecycle thread."""
 
@@ -152,13 +153,16 @@ class AgentGraphStreaming:
         config = graph_config(expected_state)
         snapshot = await graph.aget_state(config)
         checkpoint_command = (snapshot.metadata or {}).get(_RECOVERY_COMMAND)
+        command_id = str(runtime_context.correlation_id)
         if (
             recovery_checkpoint_id
             and (
                 snapshot.config["configurable"].get("checkpoint_id")
                 != recovery_checkpoint_id
-                or checkpoint_command not in {None, str(runtime_context.correlation_id)}
+                or checkpoint_command not in {None, command_id}
             )
+        ) or (
+            resume_interrupted_build and checkpoint_command not in {None, command_id}
         ):
             raise ConflictError("A newer workflow has superseded this recovery.")
         require_checkpoint_scope(
@@ -170,7 +174,13 @@ class AgentGraphStreaming:
             ),
         )
         failed_tasks = [task for task in snapshot.tasks if task.error is not None]
-        if snapshot.interrupts or len(failed_tasks) != 1:
+        interrupted_build = (
+            resume_interrupted_build
+            and checkpoint_command == command_id
+            and len(snapshot.tasks) == 1
+            and snapshot.tasks[0].name == "build_agent"
+        )
+        if snapshot.interrupts or (not interrupted_build and len(failed_tasks) != 1):
             raise ConflictError("The workflow has no failed agent step to retry.")
         return self._updates(graph, None, config, runtime_context)
 

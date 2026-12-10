@@ -32,11 +32,12 @@ unaffected bytes and executable metadata.
 Use file_modes to correct executable metadata on existing files without changing
 unrelated source. Test modules normally remain non-executable; real script entrypoints
 must have an appropriate shebang when this stack requires one. Update task paths
-when files move, keeping every exact task and requirement ID. The tasks field contains
-only updates for existing tasks: omit unchanged tasks or return null; the host retains
-every unmentioned task. Task path updates are additive: existing source links remain
+when files move, keeping every exact task and requirement ID. Omit unchanged tasks or
+return null; the host retains every unmentioned task. Include a missing task only
+when the request explicitly asks you to complete that approved task and gives its
+exact IDs. Task path updates are additive: existing source links remain
 until their file is deleted or renamed. Omit task updates for an isolated text edit
-that does not change feature ownership. Do not add task IDs or change requirement ownership. Keep architecture,
+that does not change feature ownership. Never invent task IDs or change requirement ownership. Keep architecture,
 public interfaces, dependency versions and package-manager conventions unless the
 approved defect requires a compatible change within the existing runtime policy.
 

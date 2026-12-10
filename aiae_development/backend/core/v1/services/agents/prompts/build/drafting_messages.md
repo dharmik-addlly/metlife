@@ -126,3 +126,21 @@ Repair source using this evidence; keep verification unchanged:
 Apply the smallest repair based on the saved checks and diagnosis.
 {state_feedback}
 <!-- /prompt -->
+
+## Recover an incomplete candidate
+
+<!-- Purpose: Finish the approved task from current source after the edit loop stalled. -->
+<!-- prompt: recover_stalled_source -->
+The coding and edit recovery loops stalled before independent checks could run.
+Use the attached current source and approved task scope to return a complete patch.
+Copy unique anchors from the current source, not from the rejected edits. If the
+current approved task is missing from the saved source links, add its exact task
+and requirement IDs with the implemented paths. Do not introduce unapproved IDs
+or treat task links as a substitute for implementation. Preserve independent checks.
+
+Candidate validation finding:
+{validation_error}
+
+Rejected source edits:
+{edit_errors}
+<!-- /prompt -->

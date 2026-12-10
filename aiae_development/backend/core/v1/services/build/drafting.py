@@ -1042,6 +1042,34 @@ async def _draft_build(
                         workspace / f"coding-recovery-{state.attempt}.json"
                     )
 
+                    async def repair_saved_source(
+                        project: BuildProject,
+                        instruction: str,
+                        checkpoint: str,
+                        current: AIRequest = current,
+                        base_messages: tuple[AIMessage, ...] = base_messages,
+                    ) -> BuildProject:
+                        """Patch the saved candidate without changing verification."""
+                        return await repair_project(
+                            provider,
+                            replace(
+                                current,
+                                messages=(
+                                    *base_messages,
+                                    AIMessage(
+                                        role="assistant", text=prompt_project(project)
+                                    ),
+                                    AIMessage(role="user", text=instruction),
+                                ),
+                            ),
+                            project,
+                            validate,
+                            allowed_tasks=allowed_tasks,
+                            protected_paths=protected_paths | {"prototype.html"},
+                            repair_checkpoint=workspace
+                            / f"{checkpoint}-{state.attempt}.json",
+                        )
+
                     async def run_coder(
                         current: AIRequest = current,
                         base_messages: tuple[AIMessage, ...] = base_messages,
@@ -1113,37 +1141,45 @@ async def _draft_build(
                                 "repair",
                                 "Applying a targeted repair from failed checks",
                             )
-                            state.project = await repair_project(
-                                provider,
-                                replace(
-                                    current,
-                                    messages=(
-                                        *base_messages,
-                                        AIMessage(
-                                            role="assistant",
-                                            text=prompt_project(state.project),
-                                        ),
-                                        AIMessage(
-                                            role="user",
-                                            text=render_prompt(
-                                                "build/drafting_messages",
-                                                "apply_the_smallest_repair_based_on_the",
-                                                state_feedback=state.feedback,
-                                            ),
-                                        ),
-                                    ),
-                                ),
+                            state.project = await repair_saved_source(
                                 state.project,
-                                validate,
-                                allowed_tasks=allowed_tasks if task_scope else None,
-                                protected_paths=protected_paths | {"prototype.html"},
-                                repair_checkpoint=workspace
-                                / f"source-draft-{state.attempt}.json",
+                                render_prompt(
+                                    "build/drafting_messages",
+                                    "apply_the_smallest_repair_based_on_the",
+                                    state_feedback=state.feedback,
+                                ),
+                                "source-draft",
                             )
                         try:
                             validate_project(state.project, plan, profile)
-                        except ValueError:
-                            raise error from None
+                        except ValueError as invalid_source:
+                            if not isinstance(error, CodingStalled) or state.checks:
+                                raise error from None
+                            report(
+                                "recovery",
+                                "Repairing the saved source using the rejected edits",
+                            )
+                            state.project = await repair_saved_source(
+                                state.project,
+                                render_prompt(
+                                    "build/drafting_messages",
+                                    "recover_stalled_source",
+                                    validation_error=str(invalid_source),
+                                    edit_errors="\n\n".join(
+                                        filter(
+                                            None,
+                                            (
+                                                rejected_edit_feedback(journal),
+                                                rejected_edit_feedback(
+                                                    recovery_journal
+                                                ),
+                                            ),
+                                        )
+                                    ),
+                                ),
+                                "source-recovery",
+                            )
+                            save()
                         report("checks", "Checking the saved code before continuing")
                 else:
                     state.project = (

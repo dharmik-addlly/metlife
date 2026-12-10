@@ -1,28 +1,154 @@
 """Exercise executed final evidence, explicit QA review and artifact preview."""
 
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.orm import with_loader_criteria
 
 from core.v1.services.agents.jobs import AgentRunWorker
+from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.build import handover
 from core.v1.services.build.business_uat import UATCaseScope, UATScope
 from core.v1.services.build.final_testing import FinalTestingService
 from core.v1.services.build.generation import BuildGenerationService
+from core.v1.services.lifecycle import ArtifactDecisionService
 from core.v1.services.lifecycle.artifact_decision_service import _queue_next_stage
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
+from model.api.v1.delivery_stage import DecideFinalTestsAction
 from model.api.v1.system import SystemUpdateRequest
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
-from model.database.v1 import AccessAssignment, AgentRun, Approval, Execution
+from model.database.v1 import (
+    AccessAssignment,
+    AgentRun,
+    AgentRunEvent,
+    Approval,
+    AuditEvent,
+    Execution,
+)
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.connections import database
+from utils.v1.constant import EVENT_REQUIREMENTS_DECISION_RECORDED
 from utils.v1.enum import ApprovalStatus, AssignmentStatus, ReviewGate, RoleKey
 from utils.v1.errors import AuthorizationError, ConflictError
 
 
 class FinalTestingLifecycleTests(BuildLifecycleCase):
+    async def _queued_final_approval(self):
+        build_id, final_id = await self.completed_build()
+        system_id = self.system.id
+
+        @event.listens_for(self.session.sync_session, "do_orm_execute")
+        def isolate_queue_reads(execution):
+            if execution.is_select:
+                execution.statement = execution.statement.options(
+                    with_loader_criteria(
+                        AgentRun,
+                        lambda run: run.system_id == system_id,
+                        include_aliases=True,
+                    )
+                )
+
+        @asynccontextmanager
+        async def fixture_session():
+            yield self.session
+
+        run = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            system_id,
+            DecideFinalTestsAction(
+                action="decide_final_tests",
+                artifact_id=UUID(final_id),
+                conversation_id=self.conversation.id,
+                decision="approve",
+            ),
+            uuid4(),
+        )
+        worker = AgentRunWorker(
+            SimpleNamespace(session=fixture_session),
+            self.graph,
+            None,
+            self.storage,
+            worker_id="final-approval-test",
+            lease_seconds=120,
+            poll_seconds=1,
+        )
+        return worker, run.id, build_id
+
+    async def test_one_click_approval_recovers_from_worker_value_error(self):
+        worker, run_id, build_id = await self._queued_final_approval()
+
+        async def fail_before_approval(*args, **kwargs):
+            raise ValueError
+
+        with (
+            self.assertLogs(
+                "core.v1.services.agents.jobs.worker_state", level="WARNING"
+            ) as logs,
+            patch.object(ArtifactDecisionService, "decide", fail_before_approval),
+        ):
+            await worker.run_once()
+        self.assertIn("fail_before_approval", "\n".join(logs.output))
+        stored = await self.session.get(AgentRun, run_id, populate_existing=True)
+        self.assertEqual(stored.status, "queued")
+        self.assertEqual(stored.current_step, "stage_retry_scheduled")
+        stored.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+
+        with patch.object(
+            ArtifactDecisionService, "decide", wraps=ArtifactDecisionService.decide
+        ) as retried:
+            await worker.run_once()
+        retried.assert_awaited_once()
+        await self.session.refresh(stored)
+        self.assertEqual(stored.status, "completed")
+        self.assertEqual(stored.attempt_count, 2)
+        events = list(
+            await self.session.scalars(
+                select(AgentRunEvent.event_type).where(AgentRunEvent.run_id == run_id)
+            )
+        )
+        self.assertIn("final_tests_approval_recorded", events)
+        self.assertNotIn("workflow_failed", events)
+        audit = list(
+            await self.session.scalars(
+                select(AuditEvent.id).where(
+                    AuditEvent.correlation_id == stored.correlation_id,
+                    AuditEvent.event_type == EVENT_REQUIREMENTS_DECISION_RECORDED,
+                )
+            )
+        )
+        self.assertEqual(len(audit), 1)
+        response = await self.client.get(
+            f"/systems/{self.system.id}/builds/{build_id}/handover-preview"
+        )
+        self.assertEqual(response.status_code, 200)
+
+    async def test_permanent_worker_error_does_not_loop_or_approve(self):
+        worker, run_id, build_id = await self._queued_final_approval()
+        with (
+            self.assertLogs("core.v1.services.agents.jobs.worker_state"),
+            patch.object(ArtifactDecisionService, "decide", side_effect=ValueError),
+        ):
+            await worker.run_once()
+            stored = await self.session.get(AgentRun, run_id, populate_existing=True)
+            self.assertEqual(stored.status, "queued")
+            stored.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await self.session.commit()
+            await worker.run_once()
+        await self.session.refresh(stored)
+        self.assertEqual(stored.status, "failed")
+        self.assertEqual(stored.attempt_count, 2)
+        response = await self.client.get(
+            f"/systems/{self.system.id}/builds/{build_id}/handover-preview"
+        )
+        self.assertEqual(response.status_code, 409)
+
     async def test_named_reviewer_can_approve_build_and_testing_without_owner_role(
         self,
     ):

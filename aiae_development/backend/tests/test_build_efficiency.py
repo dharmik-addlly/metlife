@@ -659,6 +659,69 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             [before.files[0], after.files[0]],
         )
 
+    async def test_stalled_edit_recovery_repairs_incomplete_source_then_tests_it(self):
+        before, after = profiled_project(500), profiled_project()
+        before.tasks[0].paths = ["absent.py"]
+        stale = CodingTurn(
+            decision="continue",
+            rationale="Apply an obsolete anchor",
+            patch=ProjectRepair(
+                edits=[dict(path="app.py", old_text="stale source", new_text="fix")]
+            ),
+        )
+        repair = project_repair(before, after).model_copy(update={"tasks": after.tasks})
+        provider = ProfiledBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(
+                    CodingTurn(
+                        decision="continue",
+                        rationale="Carry forward source",
+                        draft=before,
+                    ),
+                    "draft",
+                ),
+                *[_agent_result(stale, "stale") for _ in range(6)],
+                _agent_result(repair, "targeted repair"),
+                _agent_result(
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
+                ),
+            ]
+        )
+        drafting = "core.v1.services.build.drafting."
+        with (
+            TemporaryDirectory() as directory,
+            patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
+            patch(
+                drafting + "DockerBuildRunner.check", AsyncMock(return_value=check())
+            ) as runner,
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=True,
+                    AIAE_BUILD_ROOT=Path(directory),
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+        runner.assert_awaited_once()
+        self.assertEqual(runner.await_args.args[0].files[0], after.files[0])
+        self.assertEqual(result.output.status, "checks_passed")
+        request = next(
+            r for r in provider.requests if r.response_schema is ProjectRepair
+        )
+        self.assertIn("Anchor occurs 0 times", request.messages[-1].text)
+        self.assertIn("snapshot-bound line_edits", request.messages[-1].text)
+        self.assertIn("source paths do not match", request.messages[-1].text)
+
     async def test_rejected_edits_recover_before_first_independent_check(self):
         before, after = profiled_project(500), profiled_project()
         source = before.files[0]

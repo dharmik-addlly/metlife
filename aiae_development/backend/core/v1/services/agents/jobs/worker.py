@@ -7,7 +7,7 @@ the normal workflow event stream, persists every event, and maintains crash leas
 import asyncio
 import logging
 from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager, nullcontext, suppress
+from contextlib import AbstractAsyncContextManager, nullcontext
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -101,14 +101,15 @@ class AgentRunWorker(AgentRunWorkerState):
             )
         if run is None:
             return False
+        run_id = run.id
         try:
             await self._run_owned(run)
         except asyncio.CancelledError:
             raise
         except AgentRunCancellationRequested:
-            await self._cancel(run.id)
+            await self._cancel(run_id)
         except BaseException as error:
-            await self._fail(run.id, error)
+            await self._fail(run_id, error)
         return True
 
     async def _run_owned(self, run: AgentRun) -> None:
@@ -126,9 +127,8 @@ class AgentRunWorker(AgentRunWorkerState):
         finally:
             for task in (execution, heartbeat):
                 task.cancel()
-            for task in (execution, heartbeat):
-                with suppress(asyncio.CancelledError, Exception):
-                    await task
+            # Re-awaiting the failed task here overwrites its original traceback.
+            await asyncio.gather(execution, heartbeat, return_exceptions=True)
 
     async def _execute_owned(self, run: AgentRun) -> None:
         """Resolve the claimed identity and execute its workflow."""
@@ -187,6 +187,7 @@ class AgentRunWorker(AgentRunWorkerState):
             request = RetryCurrentStepAction(
                 action="retry_current_step", conversation_id=run.conversation_id
             )
+        resume_interrupted_build = False
         if build_replay:
             latest_id = await session.scalar(
                 latest_build_run(
@@ -213,6 +214,7 @@ class AgentRunWorker(AgentRunWorkerState):
                 request = RetryCurrentStepAction(
                     action="retry_current_step", conversation_id=run.conversation_id
                 )
+                resume_interrupted_build = run.current_step == "build_resumed"
         if run.conversation_id is not None and request.conversation_id is None:
             request = request.model_copy(
                 update={"conversation_id": run.conversation_id}
@@ -229,6 +231,7 @@ class AgentRunWorker(AgentRunWorkerState):
             conversation_resolved=bind_conversation,
             approved_plan_id=UUID(approved_plan_id) if approved_plan_id else None,
             recovery_checkpoint_id=recovery_checkpoint_id,
+            resume_interrupted_build=resume_interrupted_build,
         )
         waiting = False
         try:

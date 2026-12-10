@@ -9,7 +9,7 @@ from uuid import UUID
 import asyncpg
 
 from config.v1.database_config import db_config
-from utils.v1.errors import ConflictError
+from utils.v1.errors import ConversationBusyError
 
 
 class ConversationExecutionLock:
@@ -35,7 +35,9 @@ class ConversationExecutionLock:
                 "SELECT pg_try_advisory_lock($1)", self._key
             )
             if not acquired:
-                raise ConflictError("This conversation is already being processed.")
+                raise ConversationBusyError(
+                    "This conversation is already being processed."
+                )
             self._connection = connection
         except BaseException:
             await connection.close()

@@ -110,6 +110,12 @@ class AgentRunQueue:
             await session.rollback()
             return None
         recovered = run.status == "running"
+        recovering_build = (
+            recovered
+            and run.current_stage == "build"
+            and run.conversation_id is not None
+            and run.action in {"start_build", "revise_build", "retry_current_step"}
+        )
         run.status = "running"
         run.attempt_count += 1
         run.lease_owner = worker_id
@@ -125,6 +131,7 @@ class AgentRunQueue:
                 "run_id": str(run.id),
                 "status": "running",
                 "message": "Resuming your request" if recovered else "Work has started",
+                **({"step": "build_resumed"} if recovering_build else {}),
             },
         )
         await session.commit()
