@@ -5,8 +5,10 @@ validates structured provider output. Rendering and persistence are delegated to
 collaborators before returning the new baseline.
 """
 
+import logging
 import re
 from dataclasses import replace
+from traceback import extract_tb
 from uuid import UUID
 
 from sqlalchemy import select
@@ -19,6 +21,10 @@ from core.v1.services.agents.runtime.progress import ProgressReporter, report_pr
 from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
     review_artifact,
+)
+from core.v1.services.agents.runtime.schemas import (
+    TestCaseBaselineOutput,
+    TestCaseRevisionOutput,
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.lifecycle.execution_service import ExecutionService
@@ -33,9 +39,11 @@ from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.services.requirements.baseline_contract import (
     highest_case_number,
     historical_ids,
+    merge_case_revision,
     require_business_views,
     require_case_revision,
     require_revision_identity,
+    saved_cases,
 )
 from core.v1.services.requirements.case_baseline import case_sections
 from core.v1.services.requirements.generation_specs import (
@@ -56,6 +64,7 @@ from model.database.v1 import WorkItem
 from utils.v1.errors import ProviderUnavailableError
 
 _MAX_GENERATION_ATTEMPTS = 5
+logger = logging.getLogger(__name__)
 
 
 class RequirementsGenerationService:
@@ -217,9 +226,33 @@ class RequirementsGenerationService:
             )
             if prior_case_revision:
                 retired.update(case_sections(previous_cases))
+            prior_cases = saved_cases(previous_cases) if prior_case_revision else {}
+            if prior_cases:
+                try:
+                    round_trip = RequirementsRenderer.test_cases(
+                        TestCaseBaselineOutput(cases=list(prior_cases.values())),
+                        requirement_ids or set(),
+                        scenario_ids or set(),
+                    )
+                    if case_sections(round_trip.markdown) != case_sections(
+                        previous_cases
+                    ):
+                        prior_cases = {}
+                except ProviderUnavailableError:
+                    prior_cases = {}
             high_water = highest_case_number(retired)
+            generation_contract = load_agent_prompt(spec.prompt)
             request = AIRequest(
-                system_instruction=load_agent_prompt(spec.prompt),
+                system_instruction=generation_contract
+                + (
+                    "\n\n"
+                    + render_prompt(
+                        "requirements/generation_service_messages",
+                        "case_revision_delta",
+                    )
+                    if prior_cases
+                    else ""
+                ),
                 messages=(
                     AIMessage(
                         role="user",
@@ -252,7 +285,7 @@ class RequirementsGenerationService:
                     *(item.source for item in evidence.additional),
                     *((evidence.prior.source,) if evidence.prior else ()),
                 ),
-                response_schema=spec.schema,
+                response_schema=TestCaseRevisionOutput if prior_cases else spec.schema,
                 model=gemini_config.GEMINI_MODEL,
                 prompt_version=spec.prompt_version,
                 max_output_tokens=None,
@@ -268,7 +301,8 @@ class RequirementsGenerationService:
                     else ("Creating evidence-based acceptance test cases")
                 ),
             )
-            review_request = request
+            review_request = replace(request, system_instruction=generation_contract)
+            original_messages = request.messages
             scoped_feedback = {}
             result = None
             for attempt in range(_MAX_GENERATION_ATTEMPTS):
@@ -299,21 +333,26 @@ class RequirementsGenerationService:
                             else "Checking test coverage and traceability"
                         ),
                     )
+                    candidate = (
+                        merge_case_revision(prior_cases, result.output)
+                        if prior_cases
+                        else result.output
+                    )
                     rendered = (
-                        RequirementsRenderer.requirements(result.output, evidence)
+                        RequirementsRenderer.requirements(candidate, evidence)
                         if requirement_ids is None
                         else RequirementsRenderer.test_cases(
-                            result.output,
+                            candidate,
                             requirement_ids,
                             scenario_ids or set(),
                         )
                     )
                     if requirement_ids is not None:
-                        require_business_views(result.output)
+                        require_business_views(candidate)
                     if (
                         evidence.prior is None
                         and requirement_ids is not None
-                        and result.output.retirements
+                        and candidate.retirements
                     ):
                         error = ProviderUnavailableError("provider_invalid_response")
                         error.detail = "A first test baseline has no retirements."
@@ -323,7 +362,7 @@ class RequirementsGenerationService:
                             previous_cases,
                             rendered.markdown,
                             retired,
-                            result.output,
+                            candidate,
                         )
                     if evidence.prior is not None:
                         require_revision_identity(
@@ -343,7 +382,7 @@ class RequirementsGenerationService:
                     review_result = await review_artifact(
                         provider,
                         case_review,
-                        result.output,
+                        candidate,
                         require_candidate_quotes=True,
                         required_coverage_ids=scenario_ids,
                         retry_invalid_response=True,
@@ -360,6 +399,20 @@ class RequirementsGenerationService:
                     )
                     break
                 except ProviderUnavailableError as exc:
+                    if (
+                        requirement_ids is not None
+                        and exc.error_code == "provider_invalid_response"
+                    ):
+                        frames = extract_tb(exc.__traceback__, limit=-2)
+                        logger.warning(
+                            "Test case validation rejected candidate: "
+                            "correlation_id=%s attempt=%s validator=%s",
+                            correlation_id,
+                            attempt + 1,
+                            "/".join(
+                                f"{frame.name}:{frame.lineno}" for frame in frames
+                            ),
+                        )
                     if (
                         exc.error_code != "provider_invalid_response"
                         or attempt == _MAX_GENERATION_ATTEMPTS - 1
@@ -391,7 +444,7 @@ class RequirementsGenerationService:
                     request = replace(
                         request,
                         messages=(
-                            *request.messages,
+                            *original_messages,
                             *(
                                 [
                                     AIMessage(

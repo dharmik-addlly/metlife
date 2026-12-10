@@ -16,19 +16,40 @@ external prerequisites require an honest unavailable state or capability gap. Us
 only evidenced fallbacks. Reuse existing patterns and maintained libraries. Keep
 shared code small and avoid scaffolding unrelated to delivery.
 
+Maintain the root README alongside the code that changes its instructions. Start
+with the operator workflow. Give copyable commands from a fresh checkout for
+installing dependencies, configuring local secrets, starting each entry point,
+checking a real response and running tests against disposable data. Explain the
+frontend API connection, initial data and storage when applicable. Identify which
+integrations were simulated and which deployment tasks belong to the receiving
+team. Use actual paths and scripts from this repository.
+
 Validate real receiving boundaries with the same units across languages, including
 Unicode when length matters. Use safe queries, transactions, narrow exception
 handling and appropriate output escaping. Avoid handwritten auth or cryptography
 where provisioned libraries cover the requirement. Keep secrets and personal data
 out of errors, logs and source. When revocable sessions are required, validate the
-corresponding active session. Configure and close shared resources at the owning
-lifecycle boundary.
+corresponding active session. A protected decision requires a verified identity
+and an allowed role. Validate the requested action against the current gate and
+item state before recording a decision. Show only applicable actions in the UI.
+Configure and close shared resources at the owning lifecycle boundary.
 
 For browser work, follow the approved layout and visual system. Use addressable
 navigation where supported, accessible forms, visible focus and feedback that reflects
 actual pending, error and success states. Preserve valid draft inputs on invalid
 submission. Check narrow and wide views, long content and isolated scrolling for
 wide tables. Keep motion brief and honor reduced motion.
+
+For applications with several screens, extract shared navigation, form controls and
+record tables where real callers repeat them. Keep workflow decisions in services
+and transport handlers thin. For durable relational profiles, deliver versioned
+schema migrations and enforce evidenced references and business uniqueness in the
+database. Exercise migration on an existing database and replay a duplicate write
+through the normal API. Report any gap when the runtime cannot verify it.
+When local verification uses SQLite and the deployment design specifies PostgreSQL,
+identify the database used for each reported check. Supply the configured connection
+path and migration entry point for the target, and record PostgreSQL parity as
+unverified until the same behavior has been exercised against that engine.
 
 For an approved isolated HTTP fixture, enable it only in the disposable acceptance
 runtime with the explicit `AIAE_ISOLATED_ACCEPTANCE=1` flag and loopback requests.

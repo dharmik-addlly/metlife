@@ -20,7 +20,8 @@
 
 <!-- Purpose: Aligns a journey's actor with the actors allowed on its screen. -->
 <!-- prompt: journey -->
-Journey {goal} must use an actor listed on {screen_id}.
+Journey {goal} must use one of {screen_id}'s exact role labels: {roles}.
+Do not add a role to grant access just to satisfy the journey.
 <!-- /prompt -->
 
 ## Criterion for

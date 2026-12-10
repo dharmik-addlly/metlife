@@ -35,7 +35,7 @@ from core.v1.services.build.verification_generation import verification_context
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import ImplementationTask, PlanningBundle
 from core.v1.services.prototype.schemas import PrototypeBundle
-from utils.v1.errors import ConflictError
+from utils.v1.errors import BuildDecisionRequired, ConflictError
 
 _REVIEW_SCOPE = render_prompt("build/readiness_messages", "review_scope")
 
@@ -283,18 +283,25 @@ async def _assess_catalog(
     except FileNotFoundError, ValueError:
         value = await generate_checked(provider, current, check, review=review)
         save_snapshot(path, value)
-    if any(d.disposition == "blocking" for d in value.decisions):
+    blocking = [d.decision_id for d in value.decisions if d.disposition == "blocking"]
+    if blocking:
+        from core.v1.services.build.decisions import decision_scope_key
+
         subject = (
             f"Build needs a decision for {task.task_id}"
             if task
             else "Build needs a decision"
         )
-        raise ConflictError(
-            f"{subject}. "
-            + "; ".join(
-                catalog[d.decision_id]
-                for d in value.decisions
-                if d.disposition == "blocking"
-            )
+        by_kind = {
+            row.source.category: row.object_id
+            for row in (evidence, *evidence.additional)
+        }
+        raise BuildDecisionRequired(
+            f"{subject}. " + "; ".join(catalog[key] for key in blocking),
+            decision_scope_key(
+                by_kind["implementation_plan"], by_kind["html_prototype"]
+            ),
+            blocking,
+            answers,
         )
     return value

@@ -87,6 +87,8 @@ class BuildOutcomeCheck(BaseModel):
     status: Literal["supported", "missing", "unsupported"]
     path: str | None = None
     quote: str | None = Field(default=None, max_length=1200)
+    line_start: int | None = Field(default=None, ge=1)
+    line_end: int | None = Field(default=None, ge=1)
     rationale: str = Field(min_length=1, max_length=1200)
 
 

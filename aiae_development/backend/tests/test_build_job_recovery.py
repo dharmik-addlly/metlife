@@ -1,0 +1,213 @@
+"""Exercise durable build recovery, owner decisions, and engineering visibility."""
+
+from contextlib import asynccontextmanager, nullcontext
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from core.v1.api.agents.lifecycle_api import router as lifecycle_router
+from core.v1.services.agents.jobs.queue import AgentRunQueue
+from core.v1.services.agents.jobs.service import AgentRunService
+from core.v1.services.agents.jobs.worker import AgentRunWorker
+from core.v1.services.telemetry.metrics import workflow_metrics
+from core.v1.services.workspace.workspace_service import WorkspaceService
+from model.api.v1.build import ReviseBuildAction, StartBuildAction
+from model.database.v1 import AgentRun, AgentRunEvent, Message
+from tests.build_lifecycle_fixture import BuildLifecycleCase
+from utils.v1.errors import BuildDecisionRequired, ProviderUnavailableError
+
+
+class BuildJobRecoveryTests(BuildLifecycleCase):
+    open_build_question = "What should the application call the home screen?"
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.app.include_router(lifecycle_router, prefix="/systems")
+        self.decisions_url = f"/systems/{self.system.id}/build/decisions"
+
+        @asynccontextmanager
+        async def fixture_session():
+            yield self.session
+
+        self.worker = AgentRunWorker(
+            SimpleNamespace(session=fixture_session),
+            self.graph,
+            lambda: nullcontext(self.provider),
+            self.storage,
+            worker_id="build-test",
+            lease_seconds=120,
+            poll_seconds=1,
+        )
+
+    async def submit(self, action=None):
+        result = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            action
+            or StartBuildAction(action="start_build", comment="Use the approved plan."),
+            uuid4(),
+        )
+        return await self.session.get(AgentRun, result.id)
+
+    async def alerts(self, principal=None):
+        return await WorkspaceService.build_alerts(
+            self.session, principal or self.principal
+        )
+
+    async def reliability(self):
+        result = await workflow_metrics(
+            self.system.id, self.principal, self.session, limit=1, offset=99
+        )
+        return result["build_reliability"]
+
+    async def test_first_worker_attempt_measurement(self):
+        empty = await self.reliability()
+        self.assertIsNone(empty["first_worker_attempt_pass_rate"])
+        await self.submit()
+        self.assertEqual((await self.reliability())["in_progress"], 1)
+        await self.worker.run_once()
+        result = await self.reliability()
+        self.assertEqual(result["first_worker_attempt_pass_rate"], 1.0)
+        self.assertIsNone(result["automatic_recovery_rate"])
+
+    async def test_transient_retry_resumes_checkpoint_and_keeps_approval(self):
+        run = await self.submit()
+        self.draft.side_effect = ProviderUnavailableError("provider_timeout")
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "queued")
+        self.assertEqual(run.current_step, "build_retry_scheduled")
+        self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+        self.assertEqual(await self.alerts(), [])
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "early", 120))
+        await self.session.refresh(run)
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        self.draft.side_effect = None
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human")
+        self.assertEqual(run.attempt_count, 2)
+        events = await self.session.scalars(
+            select(AgentRunEvent.event_type).where(AgentRunEvent.run_id == run.id)
+        )
+        self.assertIn("waiting_for_build_approval", list(events))
+        messages = await self.session.scalars(
+            select(Message.id).where(Message.body == "Use the approved plan.")
+        )
+        self.assertEqual(len(list(messages)), 1)
+
+    async def test_exhausted_provider_retries_alert_only_engineering(self):
+        run = await self.submit()
+        self.draft.side_effect = ProviderUnavailableError("provider_quota")
+        for attempt in range(1, 4):
+            await self.worker.run_once()
+            await self.session.refresh(run)
+            self.assertEqual(run.attempt_count, attempt)
+            if attempt < 3:
+                self.assertEqual(run.status, "queued")
+                run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+                await self.session.commit()
+        self.assertEqual(run.status, "failed")
+        self.assertEqual([a.run_id for a in await self.alerts()], [run.id])
+        outsider = self.principal.model_copy(
+            update={"user_id": uuid4(), "is_workspace_admin": False}
+        )
+        self.assertEqual(await self.alerts(outsider), [])
+        result = await self.reliability()
+        self.assertEqual(result["engineering_intervention_rate"], 1.0)
+        self.assertEqual(result["automatic_recovery_rate"], 0.0)
+
+    async def test_business_answer_resumes_once_and_reaches_generation(self):
+        data = (await self.client.get(self.decisions_url)).json()
+        question_id = data["decisions"][0]["id"]
+        run = await self.submit()
+        self.draft.side_effect = BuildDecisionRequired(
+            "Build needs a decision.", data["scope_key"], [question_id]
+        )
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human")
+        self.assertEqual(await self.alerts(), [])
+        self.assertEqual((await self.reliability())["waiting_for_decision"], 1)
+        pending = (await self.client.get(self.decisions_url)).json()
+        self.assertEqual(pending["blocking_decision_ids"], [question_id])
+        payload = {
+            "scope_key": data["scope_key"],
+            "decision_id": question_id,
+            "answer": "Lead workspace",
+        }
+        for expected in (True, False):
+            response = await self.client.post(self.decisions_url, json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["resumed"], expected)
+        self.draft.side_effect = None
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human")
+        self.assertIsNone(run.error_code)
+        self.assertEqual(
+            self.draft.call_args.args[1].build_decision_answers,
+            ((question_id, "Lead workspace"),),
+        )
+
+    async def test_failed_checks_alert_until_revision_passes(self):
+        failed = await self.submit()
+        self.output.status = "checks_failed"
+        self.output.checks[0].exit_code = 1
+        await self.worker.run_once()
+        self.assertEqual([a.run_id for a in await self.alerts()], [failed.id])
+        revision = await self.submit(
+            ReviseBuildAction(
+                action="revise_build",
+                conversation_id=failed.conversation_id,
+                comment="Correct the failed check.",
+            )
+        )
+        self.draft.side_effect = ProviderUnavailableError("provider_unavailable")
+        await self.worker.run_once()
+        await self.session.refresh(revision)
+        self.assertEqual(revision.status, "queued")
+        revision.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        self.output.status = "checks_passed"
+        self.output.checks[0].exit_code = 0
+        self.draft.side_effect = None
+        await self.worker.run_once()
+        await self.session.refresh(revision)
+        self.assertEqual(revision.status, "waiting_human")
+        self.assertEqual(await self.alerts(), [])
+
+        result = await self.reliability()
+        self.assertEqual(result["commands"], 2)
+        self.assertEqual(result["first_worker_attempt_pass_rate"], 0.0)
+        self.assertEqual(result["automatic_recovery_rate"], 1.0)
+        self.assertEqual(result["engineering_intervention_rate"], 0.5)
+
+    async def test_answer_arriving_before_worker_records_block_is_used(self):
+        snapshot = (await self.client.get(self.decisions_url)).json()
+        key = snapshot["decisions"][0]["id"]
+        run = await self.submit()
+        response = await self.client.post(
+            self.decisions_url,
+            json={
+                "scope_key": snapshot["scope_key"],
+                "decision_id": key,
+                "answer": "Lead workspace",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.draft.side_effect = BuildDecisionRequired(
+            "Earlier snapshot needed an answer.", snapshot["scope_key"], [key]
+        )
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "queued")
+        self.draft.side_effect = None
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human")
+        self.assertIsNone(run.error_code)

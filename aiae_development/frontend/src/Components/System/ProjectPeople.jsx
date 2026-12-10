@@ -98,7 +98,7 @@ export default function ProjectPeople({ system, canManage }) {
   };
 
   return (
-    <div className="px-5 py-5">
+    <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="type-subtitle">
           {members.length} {members.length === 1 ? "person" : "people"} hold a

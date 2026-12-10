@@ -1,6 +1,6 @@
 import { useSelector } from "react-redux";
 import { requestKey, requestLabel } from "../../util/reviewWorkspace";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import {
@@ -39,7 +39,7 @@ import { mapSystemMember } from "../../features/systems/systemMappers";
 import ChatLogo from "../../util/ChatLogo";
 import { Spinner } from "../../util/Loader";
 import { GroundedReply } from "./Lifecycle/ReviewDocument";
-import { dataDesignRunStep, isActiveRun, isApproved, lifecycleViews } from "./Lifecycle/stages";
+import { dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, lifecycleViews } from "./Lifecycle/stages";
 import ProjectFileUpload from "./ProjectFileUpload";
 import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
 import { reviewNoteTitles, supportsReviewNotes } from "./Lifecycle/reviewNotes";
@@ -72,6 +72,8 @@ export default function ConversationPanel({
   stageTotal,
   files,
   initialConversationId,
+  answerTarget,
+  onViewAnswer,
   startNew = false,
   ask = "",
   request,
@@ -111,6 +113,8 @@ export default function ConversationPanel({
   const [replyId, setReplyId] = useState(null);
   const [stopped, setStopped] = useState(false);
   const [attached, setAttached] = useState([]);
+  const [attachmentQueue, setAttachmentQueue] = useState({ pending: 0, uploading: false });
+  const reportAttachmentQueue = useCallback((pending, uploading) => setAttachmentQueue({ pending, uploading }), []);
   const [attachedNotes, setAttachedNotes] = useState([]);
   const [noteError, setNoteError] = useState("");
   const [requestNotesLocked, setRequestNotesLocked] = useState(false);
@@ -129,11 +133,17 @@ export default function ConversationPanel({
   const [decisionId, setDecisionId] = useState(null);
   const [answerSaved, setAnswerSaved] = useState(false);
   const inBuild = stageKey === "build" && workflowState?.current_stage === "build" && !request;
-  const buildDecisions = useGetBuildDecisionsQuery(systemId, {
+  const latestBuildRun = workflowState?.runs?.find(isBuildExecution);
+  const waitingBuildRun = latestBuildRun?.error_code === "build_decision_required" ? latestBuildRun : null;
+  const buildDecisions = useGetBuildDecisionsQuery({
+    systemId, waitingRun: waitingBuildRun?.id,
+  }, {
+    refetchOnMountOrArgChange: true,
     skip: !inBuild || !isApproved(workflowState?.artifacts.implementation_plan),
   });
   const [answerDecision, savingAnswer] = useAnswerBuildDecisionMutation();
-  const decisions = buildDecisions.currentData?.decisions ?? [];
+  const blockingIds = buildDecisions.currentData?.blocking_decision_ids ?? [];
+  const decisions = (buildDecisions.currentData?.decisions ?? []).filter((item) => !blockingIds.length || blockingIds.includes(item.id));
   const decision = decisions.find((item) => item.id === decisionId);
   const [submit, mutation] = useCreateAgentRunMutation();
   const [cancel, stopping] = useCancelAgentRunMutation();
@@ -254,9 +264,18 @@ export default function ConversationPanel({
     }
   }, [lastMessage, queuedText, reply, busy]);
 
+  useLayoutEffect(() => {
+    if (!answerTarget) return;
+    const target = document.getElementById(`conversation-message-${answerTarget.id}`);
+    if (!target || !threadRef.current?.contains(target)) return;
+    followTail.current = false;
+    target.scrollIntoView({ block: "center" });
+    target.focus({ preventScroll: true });
+  }, [answerTarget, messages]);
+
   useEffect(() => {
-    if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
-  }, []);
+    if (!answerTarget && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
+  }, [answerTarget]);
 
   useEffect(() => {
     const node = inputRef.current;
@@ -316,20 +335,20 @@ export default function ConversationPanel({
       if (!message || !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer) return;
       setError("");
       try {
-        await answerDecision({
+        const result = await answerDecision({
           systemId,
           scopeKey: buildDecisions.currentData.scope_key,
           decisionId: decision.id,
           answer: message,
         }).unwrap();
         selectDecision(null);
-        setAnswerSaved(true);
+        setAnswerSaved(result.resumed ? "Answer saved. Build is queued to continue." : "Answer saved.");
       } catch (requestError) {
         setError(getErrorMessage(requestError, "Could not save your answer."));
       }
       return;
     }
-    if (!message || request || busy || readOnly || loadingThread) return;
+    if (!message || request || busy || readOnly || loadingThread || attachmentQueue.pending) return;
     followTail.current = true;
     setError("");
     setStopped(false);
@@ -382,7 +401,7 @@ export default function ConversationPanel({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <button type="button" className="icon-btn" disabled={busy && !runError}
+          <button type="button" className="icon-btn" disabled={(busy && !runError) || attachmentQueue.pending > 0}
             onClick={request ? () => { clearRequest(); setDraft(""); setAttachedNotes([]); } : reset} aria-label="Start a new conversation" title="New conversation">
             <PlusIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
           </button>
@@ -399,7 +418,7 @@ export default function ConversationPanel({
       <PaneSwitcher />
       <ContextSyncStatus system={system} state={workflowState} trackedMessages={messages} />
       {notesArtifact && <ConversationReviewNotes systemId={systemId} artifact={notesArtifact}
-        selected={selectedNotes} onToggle={toggleNote} openTarget={reviewNotesTarget} watching={busy} refreshKey={lastMessage?.id ?? messageId}
+        selected={selectedNotes} onToggle={toggleNote} onViewAnswer={onViewAnswer} openTarget={reviewNotesTarget} watching={busy} refreshKey={messageId ?? lastMessage?.id}
         disabled={busy || readOnly || requestNotesLocked || Boolean(request?.readOnly)} />}
       {noteError && <p role="alert" className="shrink-0 px-4 py-2 text-[12px] text-danger-700">{noteError}</p>}
 
@@ -410,9 +429,9 @@ export default function ConversationPanel({
         {!request && !messages?.length && !queuedText && !reply && !loadingThread && !threadError && !busy && !decisions.length && (
           <p className="py-12 text-center text-[13px] text-ink-3">No messages yet</p>
         )}
-        {inBuild && decisions.length > 0 && <details open={decisionId ? true : undefined}
+        {inBuild && decisions.length > 0 && <details open={decisionId || blockingIds.length ? true : undefined}
           className="mt-4 rounded-ctl border border-line px-3 py-2.5 text-[13px]">
-          <summary className="cursor-pointer font-semibold">Build decisions · {decisions.filter((item) => !item.answer).length} unanswered</summary>
+          <summary className="cursor-pointer font-semibold">{blockingIds.length ? `Waiting for an answer · ${blockingIds.length}` : "Build decisions"}</summary>
           <ul className="mt-1 divide-y divide-line">
             {decisions.map((item) => <li key={item.id} className="space-y-1 py-2">
               <p className="leading-5">{item.question}</p>
@@ -433,6 +452,7 @@ export default function ConversationPanel({
           {threadError && <p className="hint mt-4" role="alert">Could not load this conversation. <button className="link" type="button" onClick={refetch}>Retry</button></p>}
           {messages?.map((message) => (
             <Message key={message.id} own={message.sender_type === "user"}
+              targetId={answerTarget?.id === message.id ? `conversation-message-${message.id}` : undefined}
               latestReply={message === lastMessage && message.sender_type === "agent"}>
               {message.sender_type === "user" ? (
                 <div>
@@ -443,7 +463,8 @@ export default function ConversationPanel({
               ) : activeProposal && message === lastMessage
                 ? <ChangeProposal key={message.id} systemId={systemId} kind={proposalKind}
                   proposal={proposal} artifact={proposalArtifact} body={message.body} files={files} onOpenFile={onOpenFile} />
-                : <GroundedReply body={message.body} files={files} onOpenFile={onOpenFile} />}
+                : <SavedReply message={message} system={system} versionId={thread?.system_version_id}
+                  files={files} onOpenFile={onOpenFile} />}
               {message.change_run_id && <ChatChangeStatus system={system} runId={message.change_run_id} state={workflowState} requirement={message.requirement_change} />}
               {(message.artifact_ids ?? []).map((id) => {
                 const file = files.find((item) => item.id === id);
@@ -463,7 +484,7 @@ export default function ConversationPanel({
           </p>}
           {stopped && <p role="status" className="hint mt-3">Response stopped.</p>}
         </div>
-        <ProjectFileUpload systemId={systemId} pickerRef={pickerRef}
+        <ProjectFileUpload systemId={systemId} pickerRef={pickerRef} onQueueChange={reportAttachmentQueue}
           onUploaded={(file) => setAttached((items) => [...items, { id: file.id, name: file.original_filename }])} />
       </div>
 
@@ -476,7 +497,7 @@ export default function ConversationPanel({
           Could not check the reply. <button type="button" className="link" onClick={refetchRun}>Retry</button>
         </p>}
         {error && <p role="alert" className="mb-2 text-[13px] text-danger-700">{error}</p>}
-        {answerSaved && <p role="status" className="hint mb-2">Answer saved. Build will read it when the next run starts.</p>}
+        {answerSaved && <p role="status" className="hint mb-2">{answerSaved}</p>}
         {decisionId && <div className="mb-2 flex items-start justify-between gap-2 rounded-ctl bg-ai-50 px-3 py-2.5 text-[13px]">
           <div><p className="text-xs text-ink-3">Answering a Build decision</p>
             <p className="mt-1 font-semibold">{decision?.question ??
@@ -512,7 +533,7 @@ export default function ConversationPanel({
               ))}
             </ul>}
             <div className="flex items-end gap-1.5 rounded-xl border border-line-strong bg-surface p-1.5 shadow-xs transition-[border-color,box-shadow] duration-200 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100">
-              {!decisionId && <button type="button" className="icon-btn shrink-0" aria-label="Attach a file" title="Attach a file"
+              {!decisionId && <button type="button" className="icon-btn shrink-0" aria-label="Attach a file" title="Attach a file" disabled={attachmentQueue.uploading}
                 onClick={() => pickerRef.current?.click()}>
                 <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
               </button>}
@@ -531,7 +552,7 @@ export default function ConversationPanel({
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-ink text-surface disabled:opacity-40">
                 <StopIcon className="h-5 w-5" aria-hidden="true" fill="currentColor" />
               </button> : <button type="button" onClick={() => send(draft)} disabled={!draft.trim() || (decisionId
-                ? !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer : busy || loadingThread)}
+                ? !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer : busy || loadingThread || attachmentQueue.pending > 0)}
                 aria-label={decisionId ? "Save answer" : "Send"} title={decisionId ? "Save answer" : "Send"}
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-white shadow-xs enabled:hover:bg-primary-hover disabled:opacity-35">
                 <ArrowUpIcon className="h-5 w-5" aria-hidden="true" strokeWidth={2.25} />
@@ -546,6 +567,36 @@ export default function ConversationPanel({
       </div>}
     </aside>
   );
+}
+
+function SavedReply({ message, system, versionId, files, onOpenFile }) {
+  const output = message.output;
+  const target = output && Object.entries(lifecycleViews).find(([, view]) =>
+    (view.stage === "data_design" || view.kind === "context_package") && view.kind === output.kind);
+  if (target) {
+    const [path, { title }] = target;
+    const file = {
+      name: `${title} · Version ${output.revision}`,
+      href: `/systems/${system.id}/${path}?${new URLSearchParams({ version: output.revision })}`,
+    };
+    if (versionId === system.workingVersionId) {
+      return <button type="button" onClick={() => onOpenFile(file)}
+        className="group flex w-full min-w-0 items-center gap-2.5 rounded-ctl border border-line bg-n-25 px-3 py-2.5 text-left hover:border-blue-200 hover:bg-blue-25 motion-safe:transition-colors"
+        aria-label={`Open ${title}, version ${output.revision}`}>
+        <DocumentTextIcon className="size-4 shrink-0 text-primary-ink" aria-hidden="true" {...ICON} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm leading-5 font-semibold text-ink">{title}</span>
+          <span className="type-caption block">Version {output.revision}</span>
+        </span>
+        <ArrowRightIcon className="size-4 shrink-0 text-primary-ink" aria-hidden="true" {...ICON} />
+      </button>;
+    }
+    return <details className="rounded-ctl border border-line px-3 py-2.5">
+      <summary className="cursor-pointer text-sm font-semibold text-ink">{file.name}</summary>
+      <div className="mt-2"><GroundedReply body={message.body} files={files} onOpenFile={onOpenFile} /></div>
+    </details>;
+  }
+  return <GroundedReply body={message.body} files={files} onOpenFile={onOpenFile} />;
 }
 
 function ChangeProposal({ systemId, kind, proposal, artifact, body, files, onOpenFile }) {
@@ -885,9 +936,9 @@ function ConversationLinkCard({ title, label, revision, href, onView, children }
   );
 }
 
-function Message({ own, latestReply, children }) {
+function Message({ own, latestReply, targetId, children }) {
   return (
-    <div data-latest-reply={latestReply || undefined} className={`mb-5 flex w-full min-w-0 items-start gap-2.5 last:mb-0 ${own ? "justify-end" : ""}`}>
+    <div id={targetId} tabIndex={targetId ? -1 : undefined} data-latest-reply={latestReply || undefined} className={`mb-5 flex w-full min-w-0 items-start gap-2.5 last:mb-0 ${own ? "justify-end" : ""}`}>
       {!own && <ChatLogo className="mt-0.5 h-7 w-7" />}
       <div className={`min-w-0 text-[14px] leading-6 text-ink [overflow-wrap:anywhere] ${own ? "max-w-[86%] rounded-2xl rounded-tr-md border border-blue-100 bg-blue-50 px-3.5 py-2.5" : "flex-1 pt-0.5"}`}>
         {!own && <p className="mb-1 text-[12px] leading-5 font-semibold text-ink">AIAE</p>}

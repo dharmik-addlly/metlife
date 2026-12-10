@@ -11,13 +11,17 @@ out of the verdict.
 
 - Check each approved case with data prerequisites. Compare the actual rows with
   the case's required roles, states, distinct values and boundaries. A coverage
-  note alone is not evidence of a stored fixture.
+  note alone is not evidence of a stored fixture. Reject a row that already records
+  the outcome instead of the required starting state. Check every named fixture
+  and independent variant.
 - A negative test can supply invalid input during execution. Accept valid seed
   rows plus a specific invalid input in `scenario_coverage` when that matches the case.
 - An empty table list is valid after ER validation. Check only applicable execution
   inputs and setup limitations in that case. Do not demand seed rows or a fake table.
 - Challenge each blocked or no-data disposition against the original prerequisite.
   Flag fixtures that can be supplied now and tests labelled no-data that need input.
+  A negative test that verifies the system blocks an unapproved effect must be
+  runnable without that approval or any live external call.
 
 Give each approved case a coverage verdict grounded in its prerequisite and cited
 fixture or reason. Mark a justified blocked or no-data disposition as covered

@@ -23,6 +23,9 @@ external operation. Explain why beside the dependent action. A supported simulat
 can update local state and show its local result. The preview cannot confirm a real
 write, delivery, approval, authentication or audit event. Keep company credentials,
 service keys, infrastructure setup and developer tests outside the product interface.
+Do not expose database pickers, storage-engine badges, restart buttons, or developer
+diagnostics even behind a disclosure. Demonstrate QA states with fixtures and host
+inspection, keeping operator actions distinct from engineering controls.
 
 The host provides visual inspection states for review. Those overlays do not change
 business state or demonstrate a working outcome. Real error and validation paths
@@ -54,8 +57,46 @@ motion, labelled fields and announced outcomes. Prefer native dialogs with a
 label, Escape, appropriate initial focus and focus return. Closed custom dialogs
 leave the tab order and accessibility tree. Use inline feedback for simple errors.
 
+When a locale switch is requested, keep one application state and one locale
+dictionary for all visible interface text, including dynamic statuses, validation,
+empty states, control labels and dialog actions. Update the document language.
+Keep the current screen, selected record, draft values and decisions intact.
+Use each language's own name in the switch. Do not place translations in
+parentheses throughout the UI. Preserve original source text and email content.
+
+For an operational workspace, prioritize the current queue, record or action.
+Use the approved visual reference across screens. For an AIAE workspace without
+a more specific theme, define one set of CSS variables for white surfaces, the
+#f7f9fc canvas, #16202b text, #0b57ae actions and #0f6bd1 keyboard focus.
+Reuse the same table, toolbar and form styling in list and detail views. Anchor
+the primary action next to the record or decision it affects. Avoid emoji navigation,
+decorative metric grids, fabricated version badges, and long labels in two languages. Label synthetic outcomes honestly without
+giving setup controls or test copy the same prominence as the work.
+Ensure all panels shrink, controls reflow and any wide tables scroll within their
+own labeled container. Render user-entered text as text, never HTML.
+
+Connect a queue or dashboard count to the same records and filters as its detail
+view. Preserve the selected record on drill-through. When returning from an edit,
+reflect the outcome in the list, its count and its history. Provide an observable
+result for every visible action, or explain why that action is unavailable. Keep
+database selectors, recovery-test controls and deployment settings outside business
+navigation. The review host provides the screen tour.
+
 Inspect relevant valid, invalid, cancel and retry paths before returning. Trace
 each primary action to its real handler and observable state change. Static
 inspection supplies design evidence. A browser execution result requires a browser run.
 
 Use the response schema supplied for the current operation.
+
+## Guided demo journeys
+
+For a connected application, expose `window.prototypeTour.journeys` inside its sandbox.
+Use the approved primary journey and an evidenced recovery branch. A journey has a
+`title` and ordered `steps`. Each step has `title`, `hint`, a stable CSS `target`
+visible after the action, and a `run()` function that drives the same sample controls
+a user operates. Titles and hints use the application's supported languages, keyed by
+language code. Follow one sample record from entry through a decision to its observable
+outcome. Demonstrate the actual validation and corrected retry when applicable.
+The host replays steps from a fresh sample for Back and Retry, so each run must finish
+its state update before returning. Verify the final result against rendered state.
+The host supplies navigation, step count and spotlight. Keep these outside the operator UI.

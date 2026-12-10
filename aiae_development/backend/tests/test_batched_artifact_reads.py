@@ -46,6 +46,9 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
                 required_role_key="reviewer",
                 status="approved",
                 comment=None,
+                reviewer_ids=[],
+                assigned_user_id=None,
+                approver_id=None,
             )
             for item in artifacts
         ]

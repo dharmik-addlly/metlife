@@ -19,12 +19,14 @@ from core.v1.services.build.schemas import (
     ProjectFile,
     VerificationSuite,
 )
-from core.v1.services.build.verification_integrity import reject_placeholder_assertions
+from core.v1.services.build.verification_integrity import (
+    case_requirement_links,
+    reject_placeholder_assertions,
+)
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import ImplementationTask, PlanningBundle
 from core.v1.services.prototype.preview import render_preview
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypeInput
-from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
@@ -125,7 +127,7 @@ def source_contract(
     ):
         raise ConflictError("Resolve approved-plan/prototype blockers before Build.")
     try:
-        cases = set(case_sections(sources["test_case_baseline"]))
+        cases = set(case_requirement_links(sources["test_case_baseline"]))
     except ValueError as error:
         raise ConflictError(str(error)) from error
     if not cases:
@@ -311,6 +313,7 @@ def executor_identity() -> str:
         "native_contract.py",
         "container_process.py",
         "formatting.py",
+        "python_layout.py",
         "runtime_seeds.py",
         "coding_harness.py",
         "coding_workspace.py",

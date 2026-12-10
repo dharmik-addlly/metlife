@@ -1,9 +1,9 @@
 import PersonPicker from "../../util/PersonPicker";
 
-export default function ProjectDetails({ name, onNameChange, description, onDescriptionChange, owner, onOwnerChange, people, footer }) {
+export default function ProjectDetails({ name, onNameChange, description, onDescriptionChange, owner, onOwnerChange, people, membersLoading }) {
   return (
-    <>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
+    <div className="@container/project-details">
+      <div className="grid grid-cols-1 gap-4 @min-[500px]/project-details:grid-cols-2">
         <div>
           <label htmlFor="project-name" className="label">
             Project name
@@ -26,10 +26,13 @@ export default function ProjectDetails({ name, onNameChange, description, onDesc
               personId={owner}
               onChange={onOwnerChange}
               people={people}
-              placeholder="Choose a project owner"
+              placeholder={membersLoading ? "Loading workspace members…" : "Choose a project owner"}
               labelledBy="Project owner"
             />
           </div>
+          {!membersLoading && people.length === 0 && <p className="hint mt-2">
+            No active workspace members are available to own this project.
+          </p>}
         </div>
       </div>
 
@@ -40,18 +43,14 @@ export default function ProjectDetails({ name, onNameChange, description, onDesc
         <textarea
           id="project-description"
           maxLength={4000}
-          className="field mt-1.5 min-h-[72px]"
+          className="field mt-1.5 min-h-[104px]"
           rows={2}
           value={description}
           onChange={(e) => onDescriptionChange(e.target.value)}
-          placeholder="Purpose of this project"
+          placeholder="What should this project help your team do?"
         />
       </div>
 
-      {footer && <>
-        <div className="rule my-5" />
-        {footer}
-      </>}
-    </>
+    </div>
   );
 }

@@ -51,13 +51,14 @@ def case_requirement_links(baseline: str) -> dict[str, set[str]]:
     expected = {}
     for key, section in case_sections(baseline).items():
         block = section.split(key, 1)[1]
-        line = re.search(r"(?m)^- \*\*Requirements:\*\*\s*(.*)$", block)
+        line = re.search(r"(?m)^- \*\*Requirements:\*\*[ \t]*(.*)$", block)
         compact = re.match(r":\s*(REQ-\d{3,}(?:\s*,\s*REQ-\d{3,})*)\s*:", block)
         ownership = line[1] if line else compact[1] if compact else ""
         links = set(re.findall(r"\bREQ-\d{3,}\b", ownership))
-        if key in expected or not links:
+        if not links:
             raise ValueError(
-                f"Missing or duplicate baseline requirement ownership: {key}"
+                f"{key} has no linked requirement in the approved test cases. "
+                "Link it to its requirement before starting the build."
             )
         expected[key] = links
     return expected
@@ -140,15 +141,38 @@ def verification_case_citations(
     return citations
 
 
+def reject_duplicate_keys(files: list[ProjectFile]) -> None:
+    """Catch overwritten fixture values before freezing new tests and helpers."""
+    for file in files:
+        if not file.path.endswith(".py"):
+            continue
+        tree = ast.parse(file.content, filename=file.path)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Dict):
+                continue
+            seen: set[str] = set()
+            for key in node.keys:
+                if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+                    continue
+                if key.value in seen:
+                    raise ValueError(
+                        f"{file.path}:{key.lineno}: duplicate dictionary key "
+                        f"{key.value!r} "
+                        "silently drops earlier values. For repeated query parameters, "
+                        "pass key/value pairs to urlencode."
+                    )
+                seen.add(key.value)
+
+
 def reject_placeholder_assertions(files: list[ProjectFile]) -> None:
     """Report all Python tests containing blatant pass-through assertions at once."""
     invalid = []
     for file in files:
-        if not file.path.endswith(".py") or not PurePosixPath(
-            file.path
-        ).name.startswith("test"):
+        if not file.path.endswith(".py"):
             continue
         tree = ast.parse(file.content, filename=file.path)
+        if not PurePosixPath(file.path).name.startswith("test"):
+            continue
         parents = {
             child: parent
             for parent in ast.walk(tree)

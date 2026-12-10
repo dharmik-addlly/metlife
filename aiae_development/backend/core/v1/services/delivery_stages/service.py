@@ -132,7 +132,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v5" if is_architecture else "synthetic-data-v4"
+        prompt_version = "architecture-v6" if is_architecture else "synthetic-data-v5"
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -189,7 +189,9 @@ class DeliveryStageService:
             model=gemini_config.GEMINI_MODEL,
             prompt_version=prompt_version,
             max_output_tokens=32768,
-            thinking_level="high",
+            # The dataset is a large, already specified JSON payload. Keep most
+            # of the shared reasoning/output budget available for actual rows.
+            thinking_level="high" if is_architecture else "low",
         )
         dataset_review = (
             replace(

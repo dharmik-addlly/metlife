@@ -47,7 +47,11 @@ from core.v1.services.build.coding_agent import (
 )
 from core.v1.services.build.coding_contracts import CodingSession
 from core.v1.services.build.coding_workspace import CodingWorkspace
-from core.v1.services.build.diagnosis import diagnose_failure, source_gate_failure
+from core.v1.services.build.diagnosis import (
+    browser_locator_gaps,
+    diagnose_failure,
+    source_gate_failure,
+)
 from core.v1.services.build.editing import ProjectRepair, apply_repair, repair_project
 from core.v1.services.build.formatting import format_project
 from core.v1.services.build.model_generation import (
@@ -59,6 +63,7 @@ from core.v1.services.build.model_generation import (
 )
 from core.v1.services.build.native_contract import profile_hash
 from core.v1.services.build.prompt_context import prototype_context
+from core.v1.services.build.python_layout import normalize_python_layout
 from core.v1.services.build.readiness import assess_readiness
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from core.v1.services.build.runtime_seeds import (
@@ -882,6 +887,13 @@ async def _draft_build(
             feedback=revision_feedback,
         )
     )
+    if not resumed and previous and state.project and state.phase == "checks":
+        # A fresh check after an image repair must use its managed manifests in
+        # the delivered source as well as in the container. Preserve every
+        # application file from the saved candidate.
+        state.project = attach_runtime_seeds(
+            state.project, seeds, repository_files=previous.project.files
+        )
     if state.phase == "coding" and state.project is not None and baseline_project:
         # An imported or recovered draft may still carry the exact pinned manifest.
         # All subsequent model operations must preserve the image-managed bytes.
@@ -1149,6 +1161,15 @@ async def _draft_build(
             assert state.project is not None
             validate_project(state.project, plan, profile)
             if state.phase == "checks":
+                if profile.id == "react-fastapi":
+                    normalized = normalize_python_layout(state.project, protected_paths)
+                    if normalized is not state.project:
+                        report("checks", "Formatting Python source before testing")
+                        state.project = await format_project(
+                            normalized, profile, image_id, settings.AIAE_BUILD_ROOT
+                        )
+                        validate_project(state.project, plan, profile)
+                        save()
                 if verification_job is not None:
                     if not verification_job.done():
                         report(
@@ -1187,6 +1208,10 @@ async def _draft_build(
                 if ready:
                     break
             else:
+                if locator_gaps := browser_locator_gaps(
+                    result, verification, state.project
+                ):
+                    state.feedback += "\n" + locator_gaps
                 report(
                     "diagnosis",
                     "Identifying the source, test or environment failure",

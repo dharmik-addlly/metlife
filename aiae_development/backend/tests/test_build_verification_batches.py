@@ -32,6 +32,7 @@ from tests.build_runtime_fixture import (
     profiled_project,
 )
 from tests.native_build_fixture import native_profile
+from tests.test_build import reviewed_outcome
 from tests.test_build_resilience import check
 from utils.v1.errors import ProviderUnavailableError
 
@@ -154,7 +155,16 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         profile = build_test_profile()
         profile.verification_batch_size = 1
         provider = Provider(
-            [_agent_result(CodeReviewAssessment(summary="Ready", verdict="ready"), "q")]
+            [
+                _agent_result(
+                    CodeReviewAssessment(
+                        summary="Ready",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "q",
+                )
+            ]
         )
         with (
             TemporaryDirectory() as directory,

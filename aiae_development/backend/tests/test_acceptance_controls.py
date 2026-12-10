@@ -11,9 +11,11 @@ import unittest
 from contextlib import closing, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, Mock, patch
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
+from core.v1.services.build import profile_harness
 from core.v1.services.build.profile_harness import serve_controlled_application
 
 
@@ -24,6 +26,31 @@ def free_port():
 
 
 class AcceptanceControlTests(unittest.TestCase):
+    def test_slow_start_returns_as_soon_as_the_listener_is_ready(self):
+        with (
+            patch.object(profile_harness, "perf_counter", side_effect=[0, 0, 12]),
+            patch.object(profile_harness, "sleep") as sleep,
+            patch.object(
+                socket,
+                "create_connection",
+                side_effect=[ConnectionRefusedError(), MagicMock()],
+            ) as connect,
+        ):
+            profile_harness.wait_for_application(8000)
+        self.assertEqual(connect.call_count, 2)
+        sleep.assert_called_once()
+
+    def test_startup_errors_distinguish_a_dead_process_from_a_deadline(self):
+        process = Mock()
+        process.poll.return_value = 3
+        with self.assertRaisesRegex(RuntimeError, r"exit 3"):
+            profile_harness.wait_for_application(8000, process=process)
+        with (
+            patch.object(profile_harness, "perf_counter", side_effect=[0, 20]),
+            self.assertRaisesRegex(RuntimeError, "within 20s"),
+        ):
+            profile_harness.wait_for_application(8000)
+
     def test_restart_preserves_store_and_lock_causes_real_failure(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

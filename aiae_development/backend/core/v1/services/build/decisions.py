@@ -9,6 +9,8 @@ from uuid import UUID
 from sqlalchemy import or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.jobs.build_runs import latest_build_run
+from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.build.validation import build_decision_id, plan_decisions
 from core.v1.services.conversation.conversation_service import ConversationService
 from core.v1.services.conversation.message_service import MessageService
@@ -27,6 +29,7 @@ from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import MessageCreateRequest
 from model.database.v1 import (
     AccessAssignment,
+    AgentRunEvent,
     Artifact,
     ArtifactChangeRequest,
     Conversation,
@@ -52,12 +55,12 @@ _REVIEW_HEADER = re.compile(
 )
 
 
-def _view_key(object_ids: tuple[UUID, ...]) -> str:
+def decision_scope_key(*object_ids: UUID) -> str:
     """Give each exact plan and prototype revision pair its own decision thread."""
     return "build-decisions-" + build_decision_id(":".join(map(str, object_ids)))[4:]
 
 
-async def _answer_messages(
+async def build_answer_messages(
     session: AsyncSession, system_id: UUID, version_id: UUID, view_key: str
 ) -> list[Message]:
     """Load owner replies for the matching Build decision thread in order."""
@@ -84,11 +87,11 @@ async def build_decision_answers(
 ) -> tuple[tuple[str, str], ...]:
     """Load a snapshot of the latest replies for this Build's approved inputs."""
     by_kind = {row.source.category: row.object_id for row in evidence.additional}
-    messages = await _answer_messages(
+    messages = await build_answer_messages(
         session,
         system_id,
         evidence.system_version_id,
-        _view_key(tuple(by_kind[kind] for kind in _INPUT_KINDS)),
+        decision_scope_key(*(by_kind[kind] for kind in _INPUT_KINDS)),
     )
     return tuple(
         sorted({message.question_topic: message.body for message in messages}.items())
@@ -192,9 +195,37 @@ async def project_build_decisions(
         PrototypeBundle.model_validate_json(prototype_bytes),
     )
     questions = {build_decision_id(note): note for note in sorted(notes)}
-    view_key = _view_key(tuple(item.id for item in objects))
-    messages = await _answer_messages(session, system_id, version_id, view_key)
+    view_key = decision_scope_key(*(item.id for item in objects))
+    run_query = latest_build_run(system_id, version_id)
+    run = await session.scalar(run_query.with_for_update() if reply else run_query)
+    messages = await build_answer_messages(session, system_id, version_id, view_key)
     answers = {item.question_topic: item for item in messages}
+    blocker = None
+    if (
+        run
+        and run.status == "waiting_human"
+        and run.error_code == "build_decision_required"
+    ):
+        event = await session.scalar(
+            select(AgentRunEvent)
+            .where(
+                AgentRunEvent.run_id == run.id,
+                AgentRunEvent.event_type == "build_decision_required",
+            )
+            .order_by(AgentRunEvent.sequence.desc())
+            .limit(1)
+        )
+        if event and event.payload.get("scope_key") == view_key:
+            blocker = event
+    pending = set(blocker.payload["decision_ids"]) if blocker else set()
+    if blocker:
+        previous = blocker.payload.get("previous_answer_ids", {})
+        pending -= {
+            key
+            for key, answer in answers.items()
+            if str(answer.id) != previous.get(key)
+        }
+    resumed = False
     if reply:
         seen_key, decision_id, body, correlation_id = reply
         if seen_key != view_key or decision_id not in questions:
@@ -232,8 +263,20 @@ async def project_build_decisions(
             saved.question_topic = decision_id
             saved.question_reason = questions[decision_id]
             answers[decision_id] = saved
+            if decision_id in pending:
+                pending.remove(decision_id)
+                if not pending:
+                    await AgentRunStore.requeue(
+                        session,
+                        run,
+                        "build_resumed",
+                        "Answer saved. Build is queued to continue.",
+                    )
+                    resumed = True
             await session.commit()
     return {
+        "blocking_decision_ids": sorted(pending),
+        "resumed": resumed,
         "scope_key": view_key,
         "can_answer": can_answer,
         "decisions": [

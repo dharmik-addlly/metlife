@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from core.v1.services.auth import get_current_principal
 from core.v1.services.build import (
+    AZURE_SETUP_GUIDE,
     BusinessUATPreparationRequired,
     FinalTestReader,
     FinalTestReport,
@@ -32,6 +33,12 @@ router = APIRouter()
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 Storage = Annotated[ArtifactStorage, Depends(get_artifact_storage)]
+
+
+@router.get("/reference/azure-setup.html", response_class=FileResponse)
+async def azure_setup_guide(principal: Principal) -> FileResponse:
+    """Serve the same operator guide that ships in the handover package."""
+    return FileResponse(AZURE_SETUP_GUIDE, media_type="text/html")
 
 
 @router.get("/{system_id}/final-tests")

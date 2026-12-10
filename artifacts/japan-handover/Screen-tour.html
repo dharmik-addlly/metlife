@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src about:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Japan Lead Nurturing System - Prototype Screen Plan · Screen tour</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; color: #172637; font: 15px/1.45 system-ui,sans-serif }
+header { padding: 12px clamp(14px,3vw,40px); border-bottom: 1px solid #c8d2dd; background: #f7f9fc }
+.controls, nav, label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.controls { justify-content: space-between }
+label { font-weight: 600; min-width: 0 }
+button, select { color: #21384b; border: 1px solid #aebdcb; background: white; border-radius: 5px; min-height: 36px; font: inherit; padding: 5px 11px; max-width: 100% }
+select { width: min(36ch, 100%); text-overflow: ellipsis }
+button { cursor: pointer }
+button:disabled { opacity: .48; cursor: default }
+.primary { background: #295e95; color: white; border-color: #295e95 }
+:focus-visible { outline: 3px solid #4377ac; outline-offset: 2px }
+section { margin-top: 10px }
+small { color: #4d6072; font-variant-numeric: tabular-nums }
+h1 { display: inline; font-size: 17px; margin: 0 0 0 8px }
+p { margin: 2px 0 0; max-width: 90ch }
+iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0 }
+[hidden] { display: none !important }
+@media(max-width: 620px) { label { width: 100% } select { flex: 1 } nav { gap: 5px } }
+</style></head>
+<body>
+<header>
+  <div class="controls">
+    <label><span id="label">Demo tour</span><select id="track"></select></label>
+    <nav aria-label="Demo tour">
+      <button id="back">Back</button><button id="retry">Retry step</button>
+      <button id="next" class="primary">Next</button><button id="exit">Exit tour</button>
+    </nav>
+  </div>
+  <section aria-live="polite" aria-atomic="true">
+    <small id="count"></small><h1 id="title"></h1><p id="hint"></p>
+  </section>
+</header>
+<iframe id="app" title="Interactive prototype" sandbox="allow-scripts allow-forms" srcdoc="&lt;!doctype html&gt;
+&lt;html lang=&quot;ja&quot;&gt;
+&lt;head&gt;&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src &amp;#x27;none&amp;#x27;; script-src &amp;#x27;unsafe-inline&amp;#x27;; style-src &amp;#x27;unsafe-inline&amp;#x27;; img-src data:; font-src &amp;#x27;none&amp;#x27;; connect-src &amp;#x27;none&amp;#x27;; frame-src &amp;#x27;none&amp;#x27;; object-src &amp;#x27;none&amp;#x27;; base-uri &amp;#x27;none&amp;#x27;; form-action &amp;#x27;none&amp;#x27;&quot;&gt;&lt;meta name=&quot;aiae-preview-notice&quot; content=&quot;Saved prototype · review required&quot;&gt;&lt;style&gt;[data-screen-id][hidden],[data-preview-tools][hidden]{display:none!important}[data-preview-tools]:not([hidden]){display:flex!important;flex-wrap:wrap}&lt;/style&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;title&gt;リード管理&lt;/title&gt;
+&lt;style&gt;
+:root{--ink:#172230;--muted:#4e5e70;--line:#d6dee7;--wash:#f5f7fa;--paper:#fff;--blue:#285b93;--blue-dark:#204d80;--selection:#eaf1f9;--ok:#16623f;--ok-bg:#e9f5ed;--warn:#845008;--warn-bg:#fff3dd;--bad:#96291c;--bad-bg:#fff0ec;font-family:system-ui,-apple-system,BlinkMacSystemFont,&quot;Helvetica Neue&quot;,&quot;Hiragino Sans&quot;,&quot;Yu Gothic UI&quot;,Meiryo,sans-serif;color:var(--ink);background:var(--wash);line-height:1.55}
+*{box-sizing:border-box} [hidden]{display:none!important} body{margin:0} button,input,textarea,select{font:inherit;color:inherit} button{cursor:pointer} button:disabled{cursor:not-allowed} a{color:var(--blue-dark)} :focus-visible{outline:3px solid #5082b8;outline-offset:3px} .wrap{max-width:1480px;margin:auto;padding-inline:clamp(16px,4vw,56px)}
+.masthead{background:var(--paper);border-bottom:1px solid var(--line)} .mast{display:flex;align-items:center;gap:16px;min-height:64px;padding-block:10px}.wordmark{display:flex;gap:8px;align-items:center;font-size:18px;font-weight:700;letter-spacing:-.035em;white-space:nowrap}.mark{height:19px;width:19px;flex:none}.brand-title{border-inline-start:1px solid var(--line);padding-inline-start:16px;font-size:14px;font-weight:600;flex:1}.locale{display:flex;align-items:center;flex:none;border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}.locale button{background:transparent;border:0;border-radius:4px;min-height:33px;padding:2px 10px;font-size:12px;font-weight:600}.locale button[aria-pressed=true]{color:var(--blue-dark);background:var(--selection)}
+.nav{display:flex;overflow-x:auto;gap:24px;scrollbar-width:thin}.nav button{position:relative;white-space:nowrap;min-height:47px;background:none;border:0;border-bottom:2px solid transparent;padding:0 4px;font-size:14px;font-weight:550;color:var(--muted)}.nav button[aria-current=page]{font-weight:700;color:var(--blue-dark);border-color:var(--blue)}
+main{padding-block:30px 50px;min-height:calc(100vh - 115px)}.screen{min-width:0}.pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin:0 0 24px}.pagehead&gt;div{min-width:0}.pagehead p,.intro{color:var(--muted);margin:4px 0 0}.trail{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;font-weight:650;margin-bottom:9px} h1,h2,h3,p{margin:0} h1{font-size:clamp(25px,3vw,37px);line-height:1.2;letter-spacing:-.032em} h2{font-size:17px;line-height:1.35;letter-spacing:-.01em} h3{font-size:15px} .primary,.secondary,.text-button{min-height:39px;border-radius:6px;padding:7px 13px;white-space:normal;font-weight:650;font-size:13px}.primary{background:var(--blue);color:white;border:1px solid var(--blue)}.primary:hover{background:var(--blue-dark)}.secondary{background:var(--paper);border:1px solid #aebccc}.secondary:hover,.text-button:hover{background:var(--selection)}.text-button{border:1px solid transparent;background:none;color:var(--blue-dark)}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.end{justify-content:flex-end}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);background:var(--paper);border-radius:8px;margin-bottom:20px}.metric{padding:15px 20px}.metric+.metric{border-left:1px solid var(--line)}.metric dt{color:var(--muted);font-size:12px;font-weight:650}.metric dd{font-size:26px;font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums;margin:4px 0 0}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0}.panel+.panel{margin-top:17px}.panelhead,.panelbody{padding:15px 18px}.panelhead{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid var(--line)}.panelhead p{color:var(--muted);font-size:13px;margin-top:3px}.table-scroll{overflow-x:auto;max-width:100%;scrollbar-width:thin}.table-scroll:focus-visible{outline-offset:-4px} table{width:100%;border-collapse:collapse;text-align:start;font-size:13px} th,td{text-align:start;padding:11px 17px;border-bottom:1px solid var(--line);vertical-align:middle} th{font-size:12px;white-space:nowrap;background:#f7f9fc;color:var(--muted);font-weight:650} tr:last-child td{border-bottom:0} tbody tr:hover{background:#fbfcfe} .ref{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.strong{font-weight:650}.table-link{font-size:13px;color:var(--blue-dark);border:0;background:transparent;text-align:start;min-height:36px;padding:4px 0;font-weight:680}.table-link:hover{text-decoration:underline}.tag{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border-radius:4px;background:var(--selection);color:#244c78;padding:3px 7px;font-size:11px;font-weight:650}.tag.warn{background:var(--warn-bg);color:var(--warn)}.tag.ok{background:var(--ok-bg);color:var(--ok)}.tag.bad{background:var(--bad-bg);color:var(--bad)}.empty{text-align:center;padding:28px;color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}label{display:grid;gap:5px;font-size:13px;font-weight:650;min-width:0} input,select,textarea{border:1px solid #aebccc;background:var(--paper);border-radius:6px;min-height:39px;padding:7px 10px;min-width:0;width:100%} textarea{resize:vertical}.search{flex:1 1 210px}.filter{flex:0 1 176px}.detail-grid{display:grid;grid-template-columns:minmax(250px,1fr) minmax(0,1.6fr);gap:18px}.detail-grid&gt;.panel{align-self:start;margin-top:0}.facts{margin:0;display:grid;gap:12px}.facts div{display:grid;grid-template-columns:1fr 1.5fr;gap:10px}.facts dt{font-size:12px;color:var(--muted)}.facts dd{margin:0;font-size:13px;overflow-wrap:anywhere}.audit{margin:0;padding:0;list-style:none}.audit li{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.audit li:first-child{padding-top:0}.audit li:last-child{border:0;padding-bottom:0}.audit .ref{display:block}
+.notice{min-height:24px;margin:15px 0 0;font-size:13px;color:var(--muted)}.notice strong{color:var(--ink)}.feedback{margin-top:10px;font-size:13px;color:var(--bad)}.decision{display:grid;gap:14px;padding:17px 18px}.decision-note{padding:10px 12px;background:var(--wash);border-radius:5px;color:var(--muted);font-size:13px}.decision .toolbar{justify-content:flex-end}.ops{border-top:1px solid var(--line);margin-top:22px;padding-top:12px;color:var(--muted);font-size:12px}.ops summary{cursor:pointer;width:fit-content}.ops .filters{padding:10px 0;border:0}.skip{position:absolute;top:10px;left:14px;z-index:2;background:white;padding:8px;transform:translateY(-150%)}.skip:focus{transform:none}
+@keyframes enter{from{opacity:.82;transform:translateY(3px)}to{opacity:1;transform:none}}.screen:not([hidden]){animation:enter .14s ease-out}@media(prefers-reduced-motion:reduce){.screen:not([hidden]){animation:none}} @media(max-width:680px){.mast{gap:9px}.brand-title{padding-inline-start:9px;font-size:12px}.locale button{padding-inline:6px}.nav{gap:8px;flex-wrap:wrap}.nav button{font-size:12px;min-height:41px}.pagehead{align-items:flex-start;flex-direction:column;margin-bottom:17px}main{padding-top:22px}.metric{padding:11px 9px}.metric dt{line-height:1.35}.metric dd{font-size:23px}.detail-grid{grid-template-columns:minmax(0,1fr)}.panelhead,.panelbody{padding:12px}.filters{padding:12px;gap:8px}.filter{flex:1 1 95px}th,td{padding-inline:10px}.decision{padding:12px}}
+
+@media(max-width:550px){table,tbody{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:11px 12px;gap:8px 14px;border-bottom:1px solid var(--line)}tbody tr:last-child{border-bottom:0}tbody td{display:block;min-width:0;padding:0;border:0;overflow-wrap:anywhere}tbody td::before{content:attr(data-column);display:block;font-size:10px;font-weight:600;color:var(--muted)}tbody td[data-main]{grid-column:1/-1}tbody td[data-main]::before,tbody td[data-command]::before{content:none}tbody td[data-command]{grid-column:1/-1}tbody td[data-command] button{min-height:31px;padding-block:3px}.ref{font-size:11px}.notice{font-size:12px}}
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;a class=&quot;skip&quot; href=&quot;#workspace&quot; data-i=&quot;skip&quot;&gt;&lt;/a&gt;
+&lt;header class=&quot;masthead&quot;&gt;
+  &lt;div class=&quot;wrap mast&quot;&gt;
+    &lt;div class=&quot;wordmark&quot;&gt;&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 34 36&quot; class=&quot;mark&quot; aria-hidden=&quot;true&quot;&gt;
+  &lt;path fill=&quot;#0090DA&quot; d=&quot;M3 2c10 0 17 12 17 23v9H3z&quot;/&gt;
+  &lt;path fill=&quot;#A4CE4E&quot; d=&quot;M31 2c-10 0-17 12-17 23v9h17z&quot;/&gt;
+&lt;/svg&gt;MetLife&lt;/div&gt;
+    &lt;div class=&quot;brand-title&quot; data-i=&quot;product&quot;&gt;&lt;/div&gt;
+    &lt;div class=&quot;locale&quot; role=&quot;group&quot; data-a=&quot;language&quot;&gt;&lt;button type=&quot;button&quot; data-lang=&quot;ja&quot; lang=&quot;ja&quot; aria-pressed=&quot;true&quot;&gt;日本語&lt;/button&gt;&lt;button type=&quot;button&quot; data-lang=&quot;en&quot; lang=&quot;en&quot; aria-pressed=&quot;false&quot;&gt;English&lt;/button&gt;&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;nav class=&quot;wrap nav&quot; data-a=&quot;mainNav&quot;&gt;
+    &lt;button type=&quot;button&quot; data-screen-target=&quot;SCR-001&quot; data-i=&quot;dashboard&quot; aria-current=&quot;page&quot;&gt;&lt;/button&gt;
+    &lt;button type=&quot;button&quot; data-screen-target=&quot;SCR-002&quot; data-i=&quot;leads&quot;&gt;&lt;/button&gt;
+    &lt;button type=&quot;button&quot; data-screen-target=&quot;SCR-004&quot; data-i=&quot;reviews&quot;&gt;&lt;/button&gt;
+    &lt;button type=&quot;button&quot; data-screen-target=&quot;SCR-005&quot; data-i=&quot;analytics&quot;&gt;&lt;/button&gt;
+    &lt;button type=&quot;button&quot; data-screen-target=&quot;SCR-006&quot; data-i=&quot;activity&quot;&gt;&lt;/button&gt;
+  &lt;/nav&gt;
+&lt;/header&gt;
+&lt;main class=&quot;wrap&quot; id=&quot;workspace&quot; tabindex=&quot;-1&quot;&gt;
+  &lt;section class=&quot;screen&quot; data-screen-id=&quot;SCR-001&quot; aria-labelledby=&quot;dash-title&quot;&gt;
+    &lt;header class=&quot;pagehead&quot;&gt;&lt;div&gt;&lt;div class=&quot;trail&quot; data-i=&quot;market&quot;&gt;&lt;/div&gt;&lt;h1 id=&quot;dash-title&quot; data-i=&quot;dashboard&quot;&gt;&lt;/h1&gt;&lt;p data-i=&quot;dashIntro&quot;&gt;&lt;/p&gt;&lt;/div&gt;&lt;div class=&quot;toolbar&quot;&gt;&lt;button type=&quot;button&quot; class=&quot;secondary&quot; data-screen-target=&quot;SCR-002&quot; data-i=&quot;viewLeads&quot;&gt;&lt;/button&gt;&lt;button type=&quot;button&quot; class=&quot;primary&quot; data-screen-target=&quot;SCR-004&quot; data-i=&quot;openQueue&quot;&gt;&lt;/button&gt;&lt;/div&gt;&lt;/header&gt;
+    &lt;dl class=&quot;metrics&quot; id=&quot;metrics&quot;&gt;&lt;/dl&gt;
+    &lt;section class=&quot;panel&quot;&gt;&lt;header class=&quot;panelhead&quot;&gt;&lt;div&gt;&lt;h2 data-i=&quot;needsReview&quot;&gt;&lt;/h2&gt;&lt;p data-i=&quot;needsHint&quot;&gt;&lt;/p&gt;&lt;/div&gt;&lt;/header&gt;&lt;div class=&quot;table-scroll&quot; id=&quot;dash-queue&quot; tabindex=&quot;0&quot; role=&quot;region&quot; data-a=&quot;needsReview&quot;&gt;&lt;/div&gt;&lt;/section&gt;
+    &lt;p class=&quot;notice&quot; data-i=&quot;synthetic&quot;&gt;&lt;/p&gt;
+  &lt;/section&gt;
+  &lt;section class=&quot;screen&quot; data-screen-id=&quot;SCR-002&quot; hidden aria-labelledby=&quot;lead-title&quot;&gt;
+    &lt;header class=&quot;pagehead&quot;&gt;&lt;div&gt;&lt;div class=&quot;trail&quot; data-i=&quot;market&quot;&gt;&lt;/div&gt;&lt;h1 id=&quot;lead-title&quot; data-i=&quot;leads&quot;&gt;&lt;/h1&gt;&lt;p data-i=&quot;leadsIntro&quot;&gt;&lt;/p&gt;&lt;/div&gt;&lt;/header&gt;
+    &lt;section class=&quot;panel&quot;&gt;&lt;div class=&quot;filters&quot;&gt;&lt;label class=&quot;search&quot;&gt;&lt;span data-i=&quot;searchLeads&quot;&gt;&lt;/span&gt;&lt;input type=&quot;search&quot; id=&quot;lead-query&quot; data-p=&quot;leadPlaceholder&quot;&gt;&lt;/label&gt;&lt;label class=&quot;filter&quot;&gt;&lt;span data-i=&quot;journey&quot;&gt;&lt;/span&gt;&lt;select id=&quot;lead-journey&quot;&gt;&lt;/select&gt;&lt;/label&gt;&lt;label class=&quot;filter&quot;&gt;&lt;span data-i=&quot;status&quot;&gt;&lt;/span&gt;&lt;select id=&quot;lead-status&quot;&gt;&lt;/select&gt;&lt;/label&gt;&lt;/div&gt;&lt;div class=&quot;table-scroll&quot; id=&quot;lead-table&quot; tabindex=&quot;0&quot; role=&quot;region&quot; data-a=&quot;leads&quot;&gt;&lt;/div&gt;&lt;/section&gt;
+    &lt;template id=&quot;lead-row-action&quot;&gt;&lt;button type=&quot;button&quot; class=&quot;table-link&quot; data-op=&quot;lead&quot; data-screen-target=&quot;SCR-003&quot;&gt;&lt;/button&gt;&lt;/template&gt;
+  &lt;/section&gt;
+  &lt;section class=&quot;screen&quot; data-screen-id=&quot;SCR-003&quot; hidden aria-labelledby=&quot;detail-title&quot;&gt;
+    &lt;div class=&quot;trail&quot;&gt;&lt;button type=&quot;button&quot; class=&quot;text-button&quot; data-screen-target=&quot;SCR-002&quot; data-i=&quot;backLeads&quot;&gt;&lt;/button&gt;&lt;span id=&quot;selected-id&quot;&gt;&lt;/span&gt;&lt;/div&gt;
+    &lt;header class=&quot;pagehead&quot;&gt;&lt;div&gt;&lt;h1 id=&quot;detail-title&quot;&gt;&lt;/h1&gt;&lt;p id=&quot;detail-sub&quot;&gt;&lt;/p&gt;&lt;/div&gt;&lt;div class=&quot;toolbar&quot;&gt;&lt;button type=&quot;button&quot; class=&quot;secondary&quot; data-screen-target=&quot;SCR-005&quot; data-i=&quot;analytics&quot;&gt;&lt;/button&gt;&lt;button type=&quot;button&quot; class=&quot;primary&quot; id=&quot;review-lead&quot; data-op=&quot;review-lead&quot; data-screen-target=&quot;SCR-004&quot; data-i=&quot;openReview&quot;&gt;&lt;/button&gt;&lt;/div&gt;&lt;/header&gt;
+    &lt;div class=&quot;detail-grid&quot;&gt;&lt;section class=&quot;panel&quot;&gt;&lt;header class=&quot;panelhead&quot;&gt;&lt;h2 data-i=&quot;leadProfile&quot;&gt;&lt;/h2&gt;&lt;/header&gt;&lt;div class=&quot;panelbody&quot; id=&quot;lead-profile&quot;&gt;&lt;/div&gt;&lt;/section&gt;&lt;section class=&quot;panel&quot;&gt;&lt;header class=&quot;panelhead&quot;&gt;&lt;h2 data-i=&quot;history&quot;&gt;&lt;/h2&gt;&lt;/header&gt;&lt;div class=&quot;panelbody&quot; id=&quot;lead-history&quot;&gt;&lt;/div&gt;&lt;/section&gt;&lt;/div&gt;
+  &lt;/section&gt;
+  &lt;section class=&quot;screen&quot; data-screen-id=&quot;SCR-004&quot; hidden aria-labelledby=&quot;review-title&quot;&gt;
+    &lt;header class=&quot;pagehead&quot;&gt;&lt;div&gt;&lt;div class=&quot;trail&quot; data-i=&quot;market&quot;&gt;&lt;/div&gt;&lt;h1 id=&quot;review-title&quot; data-i=&quot;reviews&quot;&gt;&lt;/h1&gt;&lt;p id=&quot;queue-caption&quot;&gt;&lt;/p&gt;&lt;/div&gt;&lt;/header&gt;
+    &lt;section class=&quot;panel&quot; id=&quot;queue-panel&quot;&gt;&lt;div class=&quot;filters&quot;&gt;&lt;label class=&quot;filter&quot;&gt;&lt;span data-i=&quot;reviewType&quot;&gt;&lt;/span&gt;&lt;select id=&quot;queue-filter&quot;&gt;&lt;/select&gt;&lt;/label&gt;&lt;/div&gt;&lt;div class=&quot;table-scroll&quot; id=&quot;review-table&quot; tabindex=&quot;0&quot; role=&quot;region&quot; data-a=&quot;reviews&quot;&gt;&lt;/div&gt;&lt;/section&gt;
+    &lt;section class=&quot;panel&quot; id=&quot;review-panel&quot; hidden&gt;&lt;header class=&quot;panelhead&quot;&gt;&lt;div&gt;&lt;h2 id=&quot;decision-title&quot;&gt;&lt;/h2&gt;&lt;p id=&quot;decision-lead&quot;&gt;&lt;/p&gt;&lt;/div&gt;&lt;button type=&quot;button&quot; class=&quot;secondary&quot; data-op=&quot;close-review&quot; data-i=&quot;backQueue&quot;&gt;&lt;/button&gt;&lt;/header&gt;
+      &lt;form class=&quot;decision&quot; id=&quot;review-form&quot;&gt;&lt;p id=&quot;decision-context&quot; class=&quot;decision-note&quot;&gt;&lt;/p&gt;
+        &lt;div class=&quot;decision-fields&quot; id=&quot;decision-fields&quot;&gt;&lt;/div&gt;&lt;p id=&quot;decision-error&quot; class=&quot;feedback&quot; role=&quot;alert&quot; hidden&gt;&lt;/p&gt;
+        &lt;div class=&quot;toolbar&quot; id=&quot;decision-actions&quot;&gt;&lt;button type=&quot;button&quot; class=&quot;secondary&quot; data-op=&quot;reject&quot; data-screen-target=&quot;SCR-003&quot; data-i=&quot;returnDraft&quot;&gt;&lt;/button&gt;&lt;button type=&quot;button&quot; class=&quot;primary&quot; data-op=&quot;approve&quot; data-screen-target=&quot;SCR-003&quot; data-i=&quot;approve&quot;&gt;&lt;/button&gt;&lt;/div&gt;
+      &lt;/form&gt;
+    &lt;/section&gt;
+    &lt;details class=&quot;ops&quot; id=&quot;scenario-settings&quot;&gt;&lt;summary data-i=&quot;sampleConditions&quot;&gt;&lt;/summary&gt;&lt;div class=&quot;filters&quot;&gt;&lt;label class=&quot;filter&quot;&gt;&lt;span data-i=&quot;reviewAccess&quot;&gt;&lt;/span&gt;&lt;select id=&quot;sample-role&quot;&gt;&lt;/select&gt;&lt;/label&gt;&lt;label class=&quot;filter&quot;&gt;&lt;span data-i=&quot;sampleTime&quot;&gt;&lt;/span&gt;&lt;input id=&quot;sample-time&quot; type=&quot;time&quot; value=&quot;08:00&quot;&gt;&lt;/label&gt;&lt;/div&gt;&lt;p data-i=&quot;sampleHint&quot;&gt;&lt;/p&gt;&lt;/details&gt;
+  &lt;/section&gt;
+  &lt;section class=&quot;screen&quot; data-screen-id=&quot;SCR-005&quot; hidden aria-labelledby=&quot;analytics-title&quot;&gt;
+    &lt;header class=&quot;pagehead&quot;&gt;&lt;div&gt;&lt;div class=&quot;trail&quot; data-i=&quot;market&quot;&gt;&lt;/div&gt;&lt;h1 id=&quot;analytics-title&quot; data-i=&quot;analytics&quot;&gt;&lt;/h1&gt;&lt;p data-i=&quot;analyticsIntro&quot;&gt;&lt;/p&gt;&lt;/div&gt;&lt;button type=&quot;button&quot; class=&quot;secondary&quot; data-screen-target=&quot;SCR-006&quot; data-i=&quot;activity&quot;&gt;&lt;/button&gt;&lt;/header&gt;
+    &lt;dl class=&quot;metrics&quot; id=&quot;analytics-metrics&quot;&gt;&lt;/dl&gt;
+    &lt;section class=&quot;panel&quot;&gt;&lt;header class=&quot;panelhead&quot;&gt;&lt;div&gt;&lt;h2 data-i=&quot;exceptions&quot;&gt;&lt;/h2&gt;&lt;p data-i=&quot;exceptionsIntro&quot;&gt;&lt;/p&gt;&lt;/div&gt;&lt;/header&gt;&lt;div class=&quot;table-scroll&quot; id=&quot;exception-table&quot; tabindex=&quot;0&quot; role=&quot;region&quot; data-a=&quot;exceptions&quot;&gt;&lt;/div&gt;&lt;/section&gt;
+  &lt;/section&gt;
+  &lt;section class=&quot;screen&quot; data-screen-id=&quot;SCR-006&quot; hidden aria-labelledby=&quot;activity-title&quot;&gt;
+    &lt;header class=&quot;pagehead&quot;&gt;&lt;div&gt;&lt;div class=&quot;trail&quot; data-i=&quot;market&quot;&gt;&lt;/div&gt;&lt;h1 id=&quot;activity-title&quot; data-i=&quot;activity&quot;&gt;&lt;/h1&gt;&lt;p data-i=&quot;activityIntro&quot;&gt;&lt;/p&gt;&lt;/div&gt;&lt;button type=&quot;button&quot; class=&quot;secondary&quot; data-screen-target=&quot;SCR-001&quot; data-i=&quot;backDashboard&quot;&gt;&lt;/button&gt;&lt;/header&gt;
+    &lt;section class=&quot;panel&quot;&gt;&lt;div class=&quot;filters&quot;&gt;&lt;label class=&quot;search&quot;&gt;&lt;span data-i=&quot;searchActivity&quot;&gt;&lt;/span&gt;&lt;input type=&quot;search&quot; id=&quot;activity-query&quot; data-p=&quot;activityPlaceholder&quot;&gt;&lt;/label&gt;&lt;/div&gt;&lt;div class=&quot;table-scroll&quot; id=&quot;activity-table&quot; tabindex=&quot;0&quot; role=&quot;region&quot; data-a=&quot;activity&quot;&gt;&lt;/div&gt;&lt;/section&gt;
+  &lt;/section&gt;
+  &lt;p class=&quot;notice&quot; id=&quot;outcome&quot; role=&quot;status&quot; aria-live=&quot;polite&quot;&gt;&lt;/p&gt;
+&lt;/main&gt;
+&lt;script&gt;
+(() =&gt; {
+  &#x27;use strict&#x27;;
+  const dictionary = {
+    skip:[&#x27;Skip to workspace&#x27;,&#x27;作業画面へ移動&#x27;], product:[&#x27;Lead Management&#x27;,&#x27;リード管理&#x27;], language:[&#x27;Language&#x27;,&#x27;言語&#x27;], mainNav:[&#x27;Workspace navigation&#x27;,&#x27;ワークスペースのナビゲーション&#x27;],
+    market:[&#x27;Japan workspace&#x27;,&#x27;日本ワークスペース&#x27;], dashboard:[&#x27;Dashboard&#x27;,&#x27;ダッシュボード&#x27;], leads:[&#x27;Leads&#x27;,&#x27;リード一覧&#x27;], reviews:[&#x27;Review queue&#x27;,&#x27;レビュー待ち&#x27;], analytics:[&#x27;Analytics&#x27;,&#x27;分析&#x27;], activity:[&#x27;Activity&#x27;,&#x27;操作履歴&#x27;],
+    dashIntro:[&#x27;Review pending decisions and track lead follow-up.&#x27;,&#x27;保留中の判断を確認し、リードへのフォロー状況を把握します。&#x27;], viewLeads:[&#x27;View leads&#x27;,&#x27;リード一覧を開く&#x27;], openQueue:[&#x27;Open review queue&#x27;,&#x27;レビュー待ちを開く&#x27;],
+    pending:[&#x27;Pending reviews&#x27;,&#x27;レビュー待ち&#x27;], tracked:[&#x27;Tracked leads&#x27;,&#x27;登録リード&#x27;], handoffs:[&#x27;Accepted handoffs&#x27;,&#x27;引き継ぎ承認済み&#x27;], needsReview:[&#x27;Needs review&#x27;,&#x27;レビューが必要な項目&#x27;], needsHint:[&#x27;Decisions awaiting a reviewer.&#x27;,&#x27;レビュー担当者の判断を待っている項目です。&#x27;],
+    synthetic:[&#x27;Sample workspace. No customer emails are sent.&#x27;,&#x27;サンプル環境です。お客さまへのメールは送信されません。&#x27;],
+    leadsIntro:[&#x27;Find a lead and check their current follow-up status.&#x27;,&#x27;リードを検索し、フォローの状況を確認します。&#x27;], searchLeads:[&#x27;Search leads&#x27;,&#x27;リードを検索&#x27;], leadPlaceholder:[&#x27;Name or lead ID&#x27;,&#x27;氏名またはリードID&#x27;], journey:[&#x27;Journey&#x27;,&#x27;ジャーニー&#x27;], status:[&#x27;Status&#x27;,&#x27;状況&#x27;], all:[&#x27;All&#x27;,&#x27;すべて&#x27;],
+    backLeads:[&#x27;Back to leads&#x27;,&#x27;リード一覧に戻る&#x27;], openReview:[&#x27;Open review&#x27;,&#x27;レビューを開く&#x27;], leadProfile:[&#x27;Lead details&#x27;,&#x27;リード情報&#x27;], history:[&#x27;Follow-up history&#x27;,&#x27;フォロー履歴&#x27;],
+    reviewType:[&#x27;Review type&#x27;,&#x27;レビューの種類&#x27;], backQueue:[&#x27;Back to queue&#x27;,&#x27;一覧に戻る&#x27;], returnDraft:[&#x27;Return for changes&#x27;,&#x27;修正を依頼&#x27;], approve:[&#x27;Approve&#x27;,&#x27;承認する&#x27;], noMatches:[&#x27;No matches for these filters.&#x27;,&#x27;条件に一致する項目がありません。&#x27;], noReviews:[&#x27;No pending reviews.&#x27;,&#x27;レビュー待ちの項目はありません。&#x27;],
+    sampleConditions:[&#x27;Sample conditions&#x27;,&#x27;サンプル条件&#x27;], reviewAccess:[&#x27;Sample access&#x27;,&#x27;サンプルの権限&#x27;], sampleTime:[&#x27;Sample time (JST)&#x27;,&#x27;サンプル時刻（JST）&#x27;], sampleHint:[&#x27;Use sample access and time to review permission and timing behavior.&#x27;,&#x27;サンプルの権限と時刻を変更して承認権限や送信時間帯を確認できます。&#x27;],
+    reviewer:[&#x27;Reviewer&#x27;,&#x27;レビュー担当者&#x27;], viewer:[&#x27;View only&#x27;,&#x27;閲覧のみ&#x27;], analyticsIntro:[&#x27;Inspect simulated delivery and records that need attention.&#x27;,&#x27;模擬配信の状況と確認が必要な記録を確認します。&#x27;],
+    exceptions:[&#x27;Unmatched events&#x27;,&#x27;照合できないイベント&#x27;], exceptionsIntro:[&#x27;Unmatched analytics records remain separate from lead history.&#x27;,&#x27;照合できない分析イベントは、リードの履歴に反映されません。&#x27;],
+    activityIntro:[&#x27;See review decisions and simulated actions in time order.&#x27;,&#x27;レビューの判断や模擬処理を時系列で確認します。&#x27;], backDashboard:[&#x27;Back to dashboard&#x27;,&#x27;ダッシュボードに戻る&#x27;], searchActivity:[&#x27;Search activity&#x27;,&#x27;操作履歴を検索&#x27;], activityPlaceholder:[&#x27;Lead ID or activity&#x27;,&#x27;リードIDまたは操作&#x27;],
+    lead:[&#x27;Lead&#x27;,&#x27;リード&#x27;], channel:[&#x27;Source&#x27;,&#x27;流入元&#x27;], permission:[&#x27;Contact permission&#x27;,&#x27;連絡許可&#x27;], email:[&#x27;Email&#x27;,&#x27;メールアドレス&#x27;], noEmail:[&#x27;No email address&#x27;,&#x27;メールアドレスなし&#x27;], phone:[&#x27;Phone&#x27;,&#x27;電話番号&#x27;], noPhone:[&#x27;Not recorded&#x27;,&#x27;記録なし&#x27;], memo:[&#x27;Consultation notes&#x27;,&#x27;相談メモ&#x27;],
+    action:[&#x27;Action&#x27;,&#x27;操作&#x27;], event:[&#x27;Event&#x27;,&#x27;イベント&#x27;], when:[&#x27;Time (JST)&#x27;,&#x27;時刻（JST）&#x27;], reason:[&#x27;Reason&#x27;,&#x27;理由&#x27;], unmatched:[&#x27;No unique match for this record&#x27;,&#x27;リードを一意に特定できません&#x27;], waiting:[&#x27;Awaiting review&#x27;,&#x27;レビュー待ち&#x27;], ready:[&#x27;Ready to review&#x27;,&#x27;レビュー可能&#x27;],
+    permitted:[&#x27;Eligible in sample&#x27;,&#x27;サンプル内で連絡可&#x27;], unknown:[&#x27;Unconfirmed&#x27;,&#x27;未確認&#x27;], suppressed:[&#x27;Suppressed&#x27;,&#x27;連絡対象外&#x27;], withdrawn:[&#x27;Withdrawn&#x27;,&#x27;許可取り消し&#x27;], quiet:[&#x27;Quiet hours&#x27;,&#x27;配信停止時間帯&#x27;], active:[&#x27;In follow-up&#x27;,&#x27;フォロー中&#x27;], held:[&#x27;On hold&#x27;,&#x27;保留&#x27;], accepted:[&#x27;Handoff accepted&#x27;,&#x27;引き継ぎ承認済み&#x27;], assigned:[&#x27;Assigned&#x27;,&#x27;担当者割り当て済み&#x27;], completed:[&#x27;Handoff completed&#x27;,&#x27;引き継ぎ完了&#x27;], sent:[&#x27;Simulated email sent&#x27;,&#x27;模擬メール送信済み&#x27;], scheduled:[&#x27;Waiting for allowed hours&#x27;,&#x27;配信可能時間帯を待機中&#x27;], revised:[&#x27;Draft returned for changes&#x27;,&#x27;原稿を差し戻し&#x27;],
+    quote:[&#x27;Quote request&#x27;,&#x27;見積もり依頼&#x27;], consult:[&#x27;Consultation&#x27;,&#x27;個別相談&#x27;], seminar:[&#x27;Seminar registration&#x27;,&#x27;セミナー申込&#x27;],
+    g1:[&#x27;Review email draft&#x27;,&#x27;メール原稿の確認&#x27;], g2:[&#x27;Confirm lead profile&#x27;,&#x27;リードプロフィールの確認&#x27;], g3:[&#x27;Review re-engagement&#x27;,&#x27;再アプローチの確認&#x27;], g4:[&#x27;Review sales handoff&#x27;,&#x27;営業引き継ぎの確認&#x27;], g5:[&#x27;Review follow-up score&#x27;,&#x27;フォロースコアの確認&#x27;],
+    g1Hint:[&#x27;Check the subject and body before approving this email for simulation.&#x27;,&#x27;件名と本文を確認してから模擬配信を承認してください。&#x27;],
+    g2Hint:[&#x27;Confirm the profile and record intent using the consultation notes.&#x27;,&#x27;相談メモを確認し、リードのプロフィールと相談意向を記録してください。&#x27;],
+    g3Hint:[&#x27;Check whether this lead should return to follow-up.&#x27;,&#x27;フォローを再開するか判断してください。&#x27;],
+    g4Hint:[&#x27;Approve an internal handoff only. Assignment and completion happen separately.&#x27;,&#x27;社内での引き継ぎのみを承認します。担当者の割り当てと引き継ぎ完了は別々に行います。&#x27;],
+    g5Hint:[&#x27;Review the reason for escalating to sales or keep the current cadence.&#x27;,&#x27;営業へ引き継ぐ理由を確認するか、現在のフォロー頻度を維持してください。&#x27;],
+    subject:[&#x27;Subject&#x27;,&#x27;件名&#x27;], body:[&#x27;Email body&#x27;,&#x27;メール本文&#x27;], notes:[&#x27;Reviewer notes&#x27;,&#x27;レビューコメント&#x27;], noteNeeded:[&#x27;Enter a reason before returning this draft.&#x27;,&#x27;原稿を差し戻す理由を入力してください。&#x27;],
+    contentNeeded:[&#x27;Enter a subject and email body.&#x27;,&#x27;件名と本文を入力してください。&#x27;], intent:[&#x27;Lead intent&#x27;,&#x27;相談意向&#x27;], chooseIntent:[&#x27;Choose an option&#x27;,&#x27;選択してください&#x27;], proceed:[&#x27;Wants a consultation&#x27;,&#x27;相談を希望&#x27;], continueFollowUp:[&#x27;Continue regular follow-up&#x27;,&#x27;通常のフォローを継続&#x27;], intentNeeded:[&#x27;Choose the lead’s intent.&#x27;,&#x27;リードの相談意向を選択してください。&#x27;],
+    reviewDenied:[&#x27;Your sample role can read this review but cannot make a decision.&#x27;,&#x27;閲覧権限では内容の確認のみ可能です。判断は行えません。&#x27;], gateChanged:[&#x27;This review has already been resolved.&#x27;,&#x27;このレビューはすでに処理されています。&#x27;],
+    draftReady:[&#x27;A revised draft is ready with the same email number.&#x27;,&#x27;同じメール番号の修正原稿を確認できます。&#x27;], personaSaved:[&#x27;Profile and intent saved.&#x27;,&#x27;プロフィールと相談意向を記録しました。&#x27;], g1Created:[&#x27;Email draft ready for review.&#x27;,&#x27;メール原稿がレビュー待ちになりました。&#x27;], handoffCreated:[&#x27;Sales handoff ready for review.&#x27;,&#x27;営業引き継ぎがレビュー待ちになりました。&#x27;], noActivity:[&#x27;No activity recorded for this lead yet.&#x27;,&#x27;このリードの履歴はまだありません。&#x27;],
+    emailNumber:[&#x27;Email number&#x27;,&#x27;メール番号&#x27;], emailApproved:[&#x27;Approved email content&#x27;,&#x27;承認済みメール&#x27;], blockedPermission:[&#x27;No email was simulated because contact permission is not valid.&#x27;,&#x27;連絡許可を確認できないため、模擬配信は行われませんでした。&#x27;], recordedHold:[&#x27;The message is held until quiet hours end.&#x27;,&#x27;配信停止時間帯が終了するまでメールを保留します。&#x27;],
+    runDue:[&#x27;Check scheduled follow-up&#x27;,&#x27;予定のフォローを確認&#x27;], withdrawal:[&#x27;Record withdrawal&#x27;,&#x27;連絡許可の取り消しを記録&#x27;], noDue:[&#x27;No follow-up is due.&#x27;,&#x27;実行予定のフォローはありません。&#x27;], withdrawnResult:[&#x27;Permission withdrawn. No further contact will be simulated.&#x27;,&#x27;連絡許可を取り消しました。今後の模擬連絡は行われません。&#x27;],
+    assignment:[&#x27;Sales advisor&#x27;,&#x27;営業担当者&#x27;], assign:[&#x27;Assign advisor&#x27;,&#x27;担当者を割り当てる&#x27;], assignNeeded:[&#x27;Enter an advisor name.&#x27;,&#x27;担当者名を入力してください。&#x27;], complete:[&#x27;Mark handoff complete&#x27;,&#x27;引き継ぎを完了する&#x27;],
+    counts:[&#x27;{n} pending decisions&#x27;,&#x27;レビュー待ち {n} 件&#x27;], loaded:[&#x27;{n} matching leads&#x27;,&#x27;該当リード {n} 件&#x27;], heldEmails:[&#x27;Held emails&#x27;,&#x27;保留中のメール&#x27;], emailSends:[&#x27;Simulated emails&#x27;,&#x27;模擬メール送信&#x27;], retain:[&#x27;Keep cadence&#x27;,&#x27;現在の頻度を維持&#x27;], promote:[&#x27;Request sales handoff&#x27;,&#x27;営業引き継ぎを依頼&#x27;], notRole:[&#x27;Only the reviewer can record this action.&#x27;,&#x27;この操作はレビュー担当者のみ行えます。&#x27;],
+  };
+  const $ = id =&gt; document.getElementById(id);
+  const stored = {&quot;leads&quot;: [{&quot;id&quot;: &quot;JP-R201&quot;, &quot;thread&quot;: &quot;JP-R201-01&quot;, &quot;channel&quot;: &quot;consult&quot;, &quot;journey&quot;: &quot;S6&quot;, &quot;gate&quot;: 2, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 太郎&quot;, &quot;email&quot;: &quot;r201@example.test&quot;, &quot;phone&quot;: &quot;000-0000-0000&quot;, &quot;memo&quot;: &quot;対面で保険の相談を希望します。&quot;}, {&quot;id&quot;: &quot;JP-R202&quot;, &quot;thread&quot;: &quot;JP-R202-01&quot;, &quot;channel&quot;: &quot;consult&quot;, &quot;journey&quot;: &quot;S7&quot;, &quot;gate&quot;: 2, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 太郎&quot;, &quot;email&quot;: &quot;&quot;, &quot;phone&quot;: &quot;000-0000-0000&quot;, &quot;memo&quot;: &quot;電話で相談したいです。&quot;}, {&quot;id&quot;: &quot;JP-R203&quot;, &quot;thread&quot;: &quot;JP-R203-01&quot;, &quot;channel&quot;: &quot;consult&quot;, &quot;journey&quot;: &quot;S6&quot;, &quot;gate&quot;: 2, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 太郎&quot;, &quot;email&quot;: &quot;&quot;, &quot;phone&quot;: &quot;000-0000-0000&quot;, &quot;memo&quot;: &quot;対面相談をお願いします。&quot;}, {&quot;id&quot;: &quot;JP-R204&quot;, &quot;thread&quot;: &quot;JP-R204-01&quot;, &quot;channel&quot;: &quot;consult&quot;, &quot;journey&quot;: &quot;S7&quot;, &quot;gate&quot;: 2, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 太郎&quot;, &quot;email&quot;: &quot;r204@example.test&quot;, &quot;phone&quot;: &quot;000-0000-0000&quot;, &quot;memo&quot;: &quot;折り返しの連絡を希望します。&quot;}, {&quot;id&quot;: &quot;JP-Q101&quot;, &quot;thread&quot;: &quot;JP-Q101-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S1&quot;, &quot;gate&quot;: 1, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q101@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q102&quot;, &quot;thread&quot;: &quot;JP-Q102-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S2&quot;, &quot;gate&quot;: 1, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q102@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q103&quot;, &quot;thread&quot;: &quot;JP-Q103-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S3&quot;, &quot;gate&quot;: 1, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q103@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q104&quot;, &quot;thread&quot;: &quot;JP-Q104-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S4&quot;, &quot;gate&quot;: 3, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q104@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q105&quot;, &quot;thread&quot;: &quot;JP-Q105-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S5&quot;, &quot;gate&quot;: 1, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q105@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q106&quot;, &quot;thread&quot;: &quot;JP-Q106-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S7&quot;, &quot;gate&quot;: 2, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q106@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q107&quot;, &quot;thread&quot;: &quot;JP-Q107-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S5&quot;, &quot;gate&quot;: null, &quot;permission&quot;: &quot;suppressed&quot;, &quot;status&quot;: &quot;held&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q107@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q108&quot;, &quot;thread&quot;: &quot;JP-Q108-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S1&quot;, &quot;gate&quot;: null, &quot;permission&quot;: &quot;unknown&quot;, &quot;status&quot;: &quot;held&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q108@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q109&quot;, &quot;thread&quot;: &quot;JP-Q109-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S1&quot;, &quot;gate&quot;: 2, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q109@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q110&quot;, &quot;thread&quot;: &quot;JP-Q110-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S3&quot;, &quot;gate&quot;: 1, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q110@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q111&quot;, &quot;thread&quot;: &quot;JP-Q111-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S3&quot;, &quot;gate&quot;: 1, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q111@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-Q112&quot;, &quot;thread&quot;: &quot;JP-Q112-01&quot;, &quot;channel&quot;: &quot;quote&quot;, &quot;journey&quot;: &quot;S5&quot;, &quot;gate&quot;: 1, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 花子&quot;, &quot;email&quot;: &quot;q112@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;&quot;}, {&quot;id&quot;: &quot;JP-S301&quot;, &quot;thread&quot;: &quot;JP-S301-01&quot;, &quot;channel&quot;: &quot;seminar&quot;, &quot;journey&quot;: &quot;S7&quot;, &quot;gate&quot;: 2, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 葵&quot;, &quot;email&quot;: &quot;s301@example.test&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;セミナーの内容を知りたいです。&quot;}, {&quot;id&quot;: &quot;JP-S302&quot;, &quot;thread&quot;: &quot;JP-S302-01&quot;, &quot;channel&quot;: &quot;seminar&quot;, &quot;journey&quot;: &quot;S7&quot;, &quot;gate&quot;: 2, &quot;permission&quot;: &quot;permitted&quot;, &quot;status&quot;: &quot;active&quot;, &quot;name&quot;: &quot;見本 蓮&quot;, &quot;email&quot;: &quot;&quot;, &quot;phone&quot;: &quot;&quot;, &quot;memo&quot;: &quot;電話での案内を希望します。&quot;}], &quot;exceptions&quot;: [&quot;403&quot;]};
+  const state = {lang:&#x27;ja&#x27;, screen:&#x27;SCR-001&#x27;, lead:stored.leads[0].id, review:null, role:&#x27;reviewer&#x27;, time:&#x27;08:00&#x27;, leads:stored.leads, reviews:[], logs:[], emails:[], handoffs:new Map(), drafts:new Map(), outcome:null, error:null};
+  const settings = {S1:[.40,.80,3,5],S2:[.45,.80,3,5],S3:[.35,.80,1,5],S4:[.20,.75,7,2],S5:[.60,.80,2,3],S6:[.85,.85,1,1],S7:[.88,.85,1,1]};
+  const t = (key, vars = {}) =&gt; (dictionary[key]?.[state.lang === &#x27;ja&#x27; ? 1 : 0] ?? key).replace(/\{(\w+)\}/g,(_, k)=&gt;String(vars[k] ?? &#x27;&#x27;));
+  const display = (lead) =&gt; lead.name || lead.id;
+  const role = () =&gt; state.role === &#x27;reviewer&#x27;;
+  const relation = (id) =&gt; state.leads.find(lead =&gt; lead.id === id);
+  const selected = () =&gt; relation(state.lead);
+  const pending = () =&gt; state.reviews.filter(review =&gt; review.status === &#x27;waiting&#x27;);
+  const g = (gate) =&gt; &#x27;g&#x27; + gate;
+  const time = () =&gt; new Intl.DateTimeFormat(state.lang === &#x27;ja&#x27; ? &#x27;ja-JP&#x27; : &#x27;en-GB&#x27;,{timeZone:&#x27;Asia/Tokyo&#x27;,hour:&#x27;2-digit&#x27;,minute:&#x27;2-digit&#x27;,second:&#x27;2-digit&#x27;,hourCycle:&#x27;h23&#x27;}).format(new Date());
+  const tagTone = (key) =&gt; [&#x27;sent&#x27;,&#x27;accepted&#x27;,&#x27;completed&#x27;,&#x27;permitted&#x27;].includes(key) ? &#x27;ok&#x27; : [&#x27;withdrawn&#x27;,&#x27;suppressed&#x27;].includes(key) ? &#x27;bad&#x27; : [&#x27;held&#x27;,&#x27;unknown&#x27;,&#x27;waiting&#x27;,&#x27;scheduled&#x27;].includes(key) ? &#x27;warn&#x27; : &#x27;&#x27;;
+  function node(tag, value, className=&#x27;&#x27;) {
+    const el = document.createElement(tag);
+    if (value != null) el.textContent = String(value);
+    if (className) el.className = className;
+    return el;
+  }
+  function pill(key) { return node(&#x27;span&#x27;, t(key), &#x27;tag &#x27; + tagTone(key)); }
+  function addButton(key, operation, id, kind=&#x27;secondary&#x27;) {
+    const button = node(&#x27;button&#x27;, t(key), kind);
+    button.type = &#x27;button&#x27;; button.dataset.op = operation;
+    if (id != null) button.dataset.id = id;
+    return button;
+  }
+  function options(el, choices) {
+    const prev = el.value;
+    el.replaceChildren(...choices.map(([value,label]) =&gt; {
+      const option = node(&#x27;option&#x27;, t(label)); option.value = value; return option;
+    }));
+    if (choices.some(([value]) =&gt; value === prev)) el.value = prev;
+  }
+  function table(container, headers, rows, empty=&#x27;noMatches&#x27;) {
+    if (!rows.length) { container.replaceChildren(node(&#x27;p&#x27;,t(empty),&#x27;empty&#x27;)); return; }
+    const grid = node(&#x27;table&#x27;);
+    const head = grid.createTHead().insertRow();
+    headers.forEach(key =&gt; {const cell = node(&#x27;th&#x27;,t(key)); cell.scope=&#x27;col&#x27;; head.append(cell);});
+    const body = grid.createTBody();
+    rows.forEach(values =&gt; {
+      const row = body.insertRow();
+      values.forEach((value,index)=&gt; {
+        const cell = row.insertCell();const key=headers[index];cell.dataset.column=t(key);
+        if(key===&#x27;lead&#x27;&amp;&amp;index===0)cell.dataset.main=&#x27;&#x27;;
+        if(key===&#x27;action&#x27;)cell.dataset.command=&#x27;&#x27;;
+        if(value instanceof Node)cell.append(value);else cell.textContent=String(value ?? &#x27;—&#x27;);
+      });
+    });
+    container.replaceChildren(grid);
+  }
+  function metrics(el, labels) {
+    el.replaceChildren(...labels.map(([key,value])=&gt;{
+      const item=node(&#x27;div&#x27;,null,&#x27;metric&#x27;);item.append(node(&#x27;dt&#x27;,t(key)),node(&#x27;dd&#x27;,new Intl.NumberFormat(state.lang).format(value)));return item;
+    }));
+  }
+  function log(lead, key, detail=&#x27;&#x27;) {
+    state.logs.unshift({id:lead.id, key, detail, time:time()});
+    state.outcome = key;
+  }
+  function enqueue(lead, gate, number=1) {
+    if (gate===4 &amp;&amp; (state.handoffs.has(lead.thread)||pending().some(r=&gt;r.thread===lead.thread&amp;&amp;r.gate===4))) return;
+    const id = lead.thread + &#x27;-&#x27; + gate + &#x27;-&#x27; + (state.reviews.length + 1);
+    state.reviews.push({id, lead:lead.id, thread:lead.thread, gate, number, status:&#x27;waiting&#x27;});
+    lead.status = &#x27;waiting&#x27;;
+  }
+  for (const lead of state.leads) {
+    if (lead.gate &amp;&amp; lead.permission === &#x27;permitted&#x27;) enqueue(lead,lead.gate);
+  }
+  function inspect(review) {
+    state.lead=review.lead;state.review=review.id;state.error=null;navigate(&#x27;SCR-004&#x27;,true);
+    $(&#x27;decision-title&#x27;).focus();
+  }
+  function renderQueueRows(host, reviews) {
+    table(host,[&#x27;lead&#x27;,&#x27;reviewType&#x27;,&#x27;journey&#x27;,&#x27;action&#x27;],reviews.map(r=&gt;{
+      const lead=relation(r.lead);const name=node(&#x27;div&#x27;,display(lead),&#x27;strong&#x27;);name.append(node(&#x27;div&#x27;,lead.id,&#x27;ref&#x27;));
+      return [name,t(g(r.gate)),lead.journey,addButton(&#x27;openReview&#x27;,&#x27;review&#x27;,r.id,&#x27;text-button&#x27;)];
+    }), &#x27;noReviews&#x27;);
+  }
+  function renderDashboard() {
+    metrics($(&#x27;metrics&#x27;),[[&#x27;pending&#x27;,pending().length],[&#x27;tracked&#x27;,state.leads.length],[&#x27;handoffs&#x27;,state.handoffs.size]]);
+    renderQueueRows($(&#x27;dash-queue&#x27;),pending().slice(0,5));
+  }
+  function renderLeads() {
+    const query=$(&#x27;lead-query&#x27;).value.toLocaleLowerCase().trim(), journey=$(&#x27;lead-journey&#x27;).value, status=$(&#x27;lead-status&#x27;).value;
+    const rows=state.leads.filter(l=&gt;(!journey||l.journey===journey)&amp;&amp;(!status||l.status===status)&amp;&amp;(!query||[l.id,l.name].join(&#x27; &#x27;).toLocaleLowerCase().includes(query)));
+    table($(&#x27;lead-table&#x27;),[&#x27;lead&#x27;,&#x27;channel&#x27;,&#x27;journey&#x27;,&#x27;permission&#x27;,&#x27;status&#x27;],rows.map(l=&gt;{
+      const button=$(&#x27;lead-row-action&#x27;).content.firstElementChild.cloneNode(true);
+      button.textContent=display(l);button.append(node(&#x27;div&#x27;,l.id,&#x27;ref&#x27;));button.dataset.id=l.id;
+      return [button,t(l.channel),l.journey,pill(l.permission),pill(l.status)];
+    }));
+  }
+  function renderDetail() {
+    const lead=selected();
+    $(&#x27;selected-id&#x27;).textContent=lead.id;$(&#x27;detail-title&#x27;).textContent=display(lead);
+    $(&#x27;detail-sub&#x27;).textContent=t(lead.channel)+&#x27; · &#x27;+lead.journey;
+    $(&#x27;review-lead&#x27;).hidden=!pending().some(r=&gt;r.lead===lead.id);
+    const profile=node(&#x27;dl&#x27;,null,&#x27;facts&#x27;);
+    for (const [key,value] of [[&#x27;channel&#x27;,t(lead.channel)],[&#x27;journey&#x27;,lead.journey],[&#x27;permission&#x27;,pill(lead.permission)],[&#x27;status&#x27;,pill(lead.status)],[&#x27;email&#x27;,lead.email||t(&#x27;noEmail&#x27;)],[&#x27;phone&#x27;,lead.phone||t(&#x27;noPhone&#x27;)],[&#x27;memo&#x27;,lead.memo||t(&#x27;noPhone&#x27;)]]) {
+      const group=node(&#x27;div&#x27;); const dd=node(&#x27;dd&#x27;); if(value instanceof Node)dd.append(value);else dd.textContent=value;group.append(node(&#x27;dt&#x27;,t(key)),dd);profile.append(group);
+    }
+    $(&#x27;lead-profile&#x27;).replaceChildren(profile);
+    const wrap=$(&#x27;lead-history&#x27;), list=node(&#x27;ol&#x27;,null,&#x27;audit&#x27;);
+    const logs=state.logs.filter(row=&gt;row.id===lead.id);
+    for (const entry of logs) {
+      const item=node(&#x27;li&#x27;);item.append(node(&#x27;span&#x27;,entry.time,&#x27;ref&#x27;),node(&#x27;div&#x27;,t(entry.key),&#x27;strong&#x27;));
+      if(entry.detail)item.append(node(&#x27;div&#x27;,entry.detail));list.append(item);
+    }
+    wrap.replaceChildren(logs.length?list:node(&#x27;p&#x27;,t(&#x27;noActivity&#x27;),&#x27;intro&#x27;));
+    const handoff=state.handoffs.get(lead.thread), controls=node(&#x27;div&#x27;,null,&#x27;toolbar&#x27;);
+    controls.style.marginTop=&#x27;14px&#x27;;
+    if(handoff&amp;&amp;role()){
+      if(!handoff.assignee){
+        const label=node(&#x27;label&#x27;,t(&#x27;assignment&#x27;));const input=node(&#x27;input&#x27;);input.id=&#x27;advisor&#x27;;input.value=lead.advisorDraft||&#x27;&#x27;;label.append(input);controls.append(label,addButton(&#x27;assign&#x27;,&#x27;assign&#x27;));
+      }else if(!handoff.completed)controls.append(addButton(&#x27;complete&#x27;,&#x27;complete&#x27;));
+    }
+    if(state.emails.some(msg=&gt;msg.thread===lead.thread&amp;&amp;msg.state===&#x27;scheduled&#x27;)&amp;&amp;role())controls.append(addButton(&#x27;runDue&#x27;,&#x27;run-due&#x27;));
+    if(lead.permission===&#x27;permitted&#x27;&amp;&amp;role())controls.append(addButton(&#x27;withdrawal&#x27;,&#x27;withdraw&#x27;));
+    if(controls.childElementCount)wrap.append(controls);
+  }
+  function getDraft(r) {
+    const lead=relation(r.lead);
+    if (!state.drafts.has(r.id)) {
+      state.drafts.set(r.id, {subject:&#x27;ご相談のお申し込みについて&#x27;, body:display(lead)+&#x27; 様\n\nご相談のお申し込みをいただき、ありがとうございます。ご希望の内容について、担当者よりご案内いたします。&#x27;, notes:&#x27;&#x27;, intent:&#x27;&#x27;});
+    }
+    return state.drafts.get(r.id);
+  }
+  function formField(key, kind, name, value) {
+    const label=node(&#x27;label&#x27;,t(key)); const field=node(kind);field.dataset.field=name;
+    if (kind===&#x27;textarea&#x27;)field.rows=name===&#x27;body&#x27;?5:2;
+    field.value=value;field.disabled=!role();label.append(field);
+    return [label,field];
+  }
+  function renderReview() {
+    const open=pending(), filter=$(&#x27;queue-filter&#x27;).value, review=open.find(r=&gt;r.id===state.review);
+    $(&#x27;queue-caption&#x27;).textContent=t(&#x27;counts&#x27;,{n:open.length});
+    $(&#x27;queue-panel&#x27;).hidden=Boolean(review);$(&#x27;review-panel&#x27;).hidden=!review;
+    if(!review){renderQueueRows($(&#x27;review-table&#x27;),open.filter(r=&gt;!filter||r.gate===Number(filter)));return;}
+    const lead=relation(review.lead),draft=getDraft(review),items=[];
+    $(&#x27;decision-title&#x27;).textContent=t(g(review.gate));$(&#x27;decision-title&#x27;).tabIndex=-1;
+    $(&#x27;decision-lead&#x27;).textContent=display(lead)+&#x27; · &#x27;+lead.id+&#x27; · &#x27;+lead.journey;
+    $(&#x27;decision-context&#x27;).textContent=t(g(review.gate)+&#x27;Hint&#x27;);
+    if (review.gate===1) {
+      items.push(node(&#x27;p&#x27;,t(&#x27;emailNumber&#x27;)+&#x27; &#x27;+review.number,&#x27;ref&#x27;));
+      items.push(formField(&#x27;subject&#x27;,&#x27;input&#x27;,&#x27;subject&#x27;,draft.subject)[0],formField(&#x27;body&#x27;,&#x27;textarea&#x27;,&#x27;body&#x27;,draft.body)[0]);
+    }
+    if (review.gate===2) {
+      const [label,select] = formField(&#x27;intent&#x27;,&#x27;select&#x27;,&#x27;intent&#x27;,draft.intent);
+      options(select,[[&#x27;&#x27;,&#x27;chooseIntent&#x27;],[&#x27;proceed&#x27;,&#x27;proceed&#x27;],[&#x27;followup&#x27;,&#x27;continueFollowUp&#x27;]]);select.value=draft.intent;items.push(node(&#x27;p&#x27;,lead.memo||t(&#x27;noPhone&#x27;),&#x27;intro&#x27;),label);
+    }
+    items.push(formField(&#x27;notes&#x27;,&#x27;textarea&#x27;,&#x27;notes&#x27;,draft.notes)[0]);
+    $(&#x27;decision-fields&#x27;).replaceChildren(...items);
+    $(&#x27;decision-fields&#x27;).style.display=&#x27;grid&#x27;;$(&#x27;decision-fields&#x27;).style.gap=&#x27;12px&#x27;;
+    const reject=$(&#x27;decision-actions&#x27;).querySelector(&#x27;[data-op=reject]&#x27;), approve=$(&#x27;decision-actions&#x27;).querySelector(&#x27;[data-op=approve]&#x27;);
+    reject.hidden=![1,3,5].includes(review.gate);reject.disabled=!role();approve.disabled=!role();
+    reject.textContent=t(review.gate===1?&#x27;returnDraft&#x27;:&#x27;retain&#x27;);approve.textContent=t(review.gate===5?&#x27;promote&#x27;:&#x27;approve&#x27;);
+    renderStatus();
+  }
+  function renderAnalytics() {
+    metrics($(&#x27;analytics-metrics&#x27;),[[&#x27;emailSends&#x27;,state.emails.filter(msg=&gt;msg.state===&#x27;sent&#x27;).length],[&#x27;heldEmails&#x27;,state.emails.filter(msg=&gt;msg.state===&#x27;scheduled&#x27;).length],[&#x27;handoffs&#x27;,state.handoffs.size]]);
+    table($(&#x27;exception-table&#x27;),[&#x27;event&#x27;,&#x27;reason&#x27;],stored.exceptions.map(id=&gt;[id,t(&#x27;unmatched&#x27;)]));
+  }
+  function renderActivity() {
+    const query=$(&#x27;activity-query&#x27;).value.toLocaleLowerCase().trim();
+    const events=state.logs.filter(row=&gt;[row.id,t(row.key),row.detail].join(&#x27; &#x27;).toLocaleLowerCase().includes(query));
+    table($(&#x27;activity-table&#x27;),[&#x27;when&#x27;,&#x27;lead&#x27;,&#x27;event&#x27;,&#x27;notes&#x27;],events.map(row=&gt;[row.time,row.id,t(row.key),row.detail||&#x27;—&#x27;]),&#x27;noActivity&#x27;);
+  }
+  function renderStatus() {
+    const error = !role() &amp;&amp; state.review ? &#x27;reviewDenied&#x27; : state.error;
+    $(&#x27;decision-error&#x27;).hidden = !error;
+    $(&#x27;decision-error&#x27;).textContent=error?t(error):&#x27;&#x27;;
+    $(&#x27;outcome&#x27;).textContent=state.outcome?t(state.outcome):&#x27;&#x27;;
+  }
+  const renderers = [renderDashboard,renderLeads,renderDetail,renderReview,renderAnalytics,renderActivity];
+  function render() { renderers[Number(state.screen.slice(-3))-1]();renderStatus(); }
+  function translate() {
+    document.documentElement.lang=state.lang;
+    document.title=t(&#x27;product&#x27;);
+    document.querySelectorAll(&#x27;[data-i]&#x27;).forEach(el=&gt;{el.textContent=t(el.dataset.i);});
+    document.querySelectorAll(&#x27;[data-a]&#x27;).forEach(el=&gt;{el.setAttribute(&#x27;aria-label&#x27;,t(el.dataset.a));});
+    document.querySelectorAll(&#x27;[data-p]&#x27;).forEach(el=&gt;{el.placeholder=t(el.dataset.p);});
+    document.querySelectorAll(&#x27;[data-lang]&#x27;).forEach(el=&gt;{el.setAttribute(&#x27;aria-pressed&#x27;,String(el.dataset.lang===state.lang));});
+    options($(&#x27;lead-journey&#x27;),[[&#x27;&#x27;,&#x27;all&#x27;],...Object.keys(settings).map(x=&gt;[x,x])]);
+    options($(&#x27;lead-status&#x27;),[[&#x27;&#x27;,&#x27;all&#x27;],...[&#x27;waiting&#x27;,&#x27;active&#x27;,&#x27;held&#x27;,&#x27;scheduled&#x27;,&#x27;sent&#x27;,&#x27;accepted&#x27;,&#x27;assigned&#x27;,&#x27;completed&#x27;].map(x=&gt;[x,x])]);
+    options($(&#x27;queue-filter&#x27;),[[&#x27;&#x27;,&#x27;all&#x27;],...[1,2,3,4,5].map(x=&gt;[String(x),g(x)])]);
+    options($(&#x27;sample-role&#x27;),[[&#x27;reviewer&#x27;,&#x27;reviewer&#x27;],[&#x27;viewer&#x27;,&#x27;viewer&#x27;]]);$(&#x27;sample-role&#x27;).value=state.role;
+    render();
+  }
+  function navigate(id, focus=false) {
+    if(!/^SCR-00[1-6]$/.test(id))return false;
+    state.screen=id;
+    document.querySelectorAll(&#x27;[data-screen-id]&#x27;).forEach(el=&gt;{el.hidden=el.dataset.screenId!==id;});
+    document.querySelectorAll(&#x27;nav [data-screen-target]&#x27;).forEach(el=&gt;{if(el.dataset.screenTarget===(id===&#x27;SCR-003&#x27;?&#x27;SCR-002&#x27;:id))el.setAttribute(&#x27;aria-current&#x27;,&#x27;page&#x27;);else el.removeAttribute(&#x27;aria-current&#x27;);});
+    render();
+    if(focus){$(&#x27;workspace&#x27;).focus();window.scrollTo({top:0,behavior:&#x27;instant&#x27;});}
+    return true;
+  }
+  function release(lead) {
+    const message=state.emails.find(m=&gt;m.thread===lead.thread&amp;&amp;m.state===&#x27;scheduled&#x27;);
+    if(!message){state.outcome=&#x27;noDue&#x27;;return;}
+    if(lead.permission!==&#x27;permitted&#x27;||!lead.email){message.state=&#x27;held&#x27;;lead.status=&#x27;held&#x27;;log(lead,&#x27;blockedPermission&#x27;);return;}
+    if(state.time&gt;=&#x27;23:00&#x27;||state.time&lt;&#x27;08:00&#x27;){lead.status=&#x27;scheduled&#x27;;log(lead,&#x27;recordedHold&#x27;);return;}
+    message.state=&#x27;sent&#x27;;lead.status=&#x27;sent&#x27;;log(lead,&#x27;sent&#x27;,message.subject+&#x27;\n&#x27;+message.body);
+    if([&#x27;S6&#x27;,&#x27;S7&#x27;].includes(lead.journey)&amp;&amp;lead.intent===&#x27;proceed&#x27;){enqueue(lead,4);log(lead,&#x27;handoffCreated&#x27;);}
+  }
+  function decide(approved) {
+    if(!role()){state.error=&#x27;reviewDenied&#x27;;renderStatus();return;}
+    const review=pending().find(item=&gt;item.id===state.review);
+    if(!review){state.error=&#x27;gateChanged&#x27;;renderStatus();return;}
+    const lead=relation(review.lead), draft=getDraft(review), notes=draft.notes.trim();
+    let error=null;
+    if(review.gate===1){
+      if(!approved&amp;&amp;!notes)error=&#x27;noteNeeded&#x27;;
+      else if(approved&amp;&amp;(!draft.subject.trim()||!draft.body.trim()))error=&#x27;contentNeeded&#x27;;
+    }
+    if(review.gate===2&amp;&amp;!draft.intent)error=&#x27;intentNeeded&#x27;;
+    if(error){state.error=error;renderStatus();return;}
+    state.error=null;
+    review.status=approved?&#x27;accepted&#x27;:&#x27;revised&#x27;;
+    if(review.gate===1){
+      if(!approved){
+        lead.status=&#x27;revised&#x27;;log(lead,&#x27;revised&#x27;,notes);enqueue(lead,1,review.number);
+        const replacement=pending().find(r=&gt;r.lead===lead.id&amp;&amp;r.gate===1);state.drafts.set(replacement.id,{...draft,notes:&#x27;&#x27;});log(lead,&#x27;draftReady&#x27;);
+      }else{
+        log(lead,&#x27;emailApproved&#x27;,draft.subject+&#x27;\n&#x27;+draft.body);
+        if(lead.permission!==&#x27;permitted&#x27;||!lead.email){lead.status=&#x27;held&#x27;;log(lead,&#x27;blockedPermission&#x27;);}
+        else {
+          const withinCap=state.emails.filter(m=&gt;m.thread===lead.thread&amp;&amp;m.state!==&#x27;held&#x27;).length&lt;settings[lead.journey][3];
+          if(withinCap&amp;&amp;!state.emails.some(m=&gt;m.thread===lead.thread&amp;&amp;m.number===review.number)) {
+            state.emails.push({thread:lead.thread,number:review.number,state:&#x27;scheduled&#x27;,subject:draft.subject,body:draft.body});release(lead);
+          }
+        }
+      }
+    } else if(review.gate===2) {
+      lead.intent=draft.intent;lead.status=&#x27;active&#x27;;log(lead,&#x27;personaSaved&#x27;,notes);
+      if(lead.intent===&#x27;proceed&#x27;&amp;&amp;lead.permission===&#x27;permitted&#x27;){
+        if(lead.email){enqueue(lead,1);log(lead,&#x27;g1Created&#x27;);}
+        else{enqueue(lead,4);log(lead,&#x27;handoffCreated&#x27;);}
+      }
+    } else if(review.gate===4&amp;&amp;approved){
+      if(!state.handoffs.has(lead.thread)){state.handoffs.set(lead.thread,{assignee:&#x27;&#x27;,completed:false});lead.status=&#x27;accepted&#x27;;log(lead,&#x27;accepted&#x27;,notes);}
+      for(const duplicate of pending().filter(r=&gt;r.thread===lead.thread&amp;&amp;r.gate===4))duplicate.status=&#x27;accepted&#x27;;
+    } else {
+      lead.status=&#x27;active&#x27;;
+      if(approved&amp;&amp;review.gate===5){enqueue(lead,4);log(lead,&#x27;handoffCreated&#x27;,notes);}
+      else if(approved&amp;&amp;review.gate===3&amp;&amp;lead.email&amp;&amp;lead.permission===&#x27;permitted&#x27;){enqueue(lead,1);log(lead,&#x27;g1Created&#x27;,notes);}
+      else log(lead,&#x27;active&#x27;,notes);
+    }
+    state.review=null;navigate(&#x27;SCR-003&#x27;,true);
+  }
+  function operation(op, id) {
+    if(op===&#x27;lead&#x27;){state.review=null;state.lead=id;navigate(&#x27;SCR-003&#x27;,true);return;}
+    if(op===&#x27;review&#x27;){const review=pending().find(r=&gt;r.id===id);if(review)inspect(review);return;}
+    if(op===&#x27;review-lead&#x27;){const review=pending().find(r=&gt;r.lead===state.lead);if(review)inspect(review);return;}
+    if(op===&#x27;close-review&#x27;){state.review=null;state.error=null;render();$(&#x27;review-title&#x27;).tabIndex=-1;$(&#x27;review-title&#x27;).focus();return;}
+    if(op===&#x27;approve&#x27;||op===&#x27;reject&#x27;){decide(op===&#x27;approve&#x27;);return;}
+    if(!role()){state.outcome=&#x27;notRole&#x27;;renderStatus();return;}
+    const lead=selected(),handoff=state.handoffs.get(lead.thread);
+    if(op===&#x27;run-due&#x27;)release(lead);
+    if(op===&#x27;withdraw&#x27;&amp;&amp;lead.permission===&#x27;permitted&#x27;){
+      lead.permission=&#x27;withdrawn&#x27;;lead.status=&#x27;held&#x27;;log(lead,&#x27;withdrawnResult&#x27;);
+    }
+    if(op===&#x27;assign&#x27;&amp;&amp;handoff&amp;&amp;!handoff.assignee){
+      const name=$(&#x27;advisor&#x27;).value.trim();if(!name){state.outcome=&#x27;assignNeeded&#x27;;renderStatus();$(&#x27;advisor&#x27;).focus();return;}
+      handoff.assignee=name;lead.status=&#x27;assigned&#x27;;log(lead,&#x27;assigned&#x27;,name);
+    }
+    if(op===&#x27;complete&#x27;&amp;&amp;handoff?.assignee&amp;&amp;!handoff.completed){handoff.completed=true;lead.status=&#x27;completed&#x27;;log(lead,&#x27;completed&#x27;,handoff.assignee);}
+    render();
+  }
+  document.addEventListener(&#x27;click&#x27;, event=&gt;{
+    const control=event.target.closest(&#x27;button&#x27;);if(!control)return;
+    if(control.dataset.lang){state.lang=control.dataset.lang;translate();return;}
+    if(control.dataset.op){operation(control.dataset.op,control.dataset.id);return;}
+    if(control.dataset.screenTarget){state.review=null;state.error=null;navigate(control.dataset.screenTarget,true);}
+  });
+  function handleInput(event) {
+    const el=event.target;
+    if (el.dataset.field) {
+      const review=pending().find(item=&gt;item.id===state.review);
+      if(review)getDraft(review)[el.dataset.field]=el.value;
+      if(state.error){state.error=null;renderStatus();}
+    } else if(el.id===&#x27;advisor&#x27;)selected().advisorDraft=el.value;
+    else if(el.id===&#x27;lead-query&#x27;||el.id===&#x27;lead-journey&#x27;||el.id===&#x27;lead-status&#x27;)renderLeads();
+    else if(el.id===&#x27;queue-filter&#x27;)renderReview();
+    else if(el.id===&#x27;activity-query&#x27;)renderActivity();
+    else if(el.id===&#x27;sample-time&#x27;)state.time=el.value;
+    else if(el.id===&#x27;sample-role&#x27;){state.role=el.value;renderReview();}
+  }
+  document.addEventListener(&#x27;input&#x27;,handleInput);
+  $(&#x27;review-form&#x27;).addEventListener(&#x27;submit&#x27;,event=&gt;event.preventDefault());
+  window.prototypePreview={navigate};
+  translate();
+})();
+
+&lt;/script&gt;
+&lt;script&gt;(()=&gt;{
+document.querySelectorAll(&#x27;label:not([for])&#x27;).forEach((label,index)=&gt;{
+const control=label.querySelector(&#x27;input,select,textarea&#x27;)||label.nextElementSibling;
+if(!control?.matches(&#x27;input,select,textarea&#x27;))return;
+if(!control.id){let id=&#x27;aiae-preview-field-&#x27;+index;
+while(document.getElementById(id))id+=&#x27;-field&#x27;;control.id=id;}
+label.htmlFor=control.id;});
+document.querySelectorAll(&#x27;dialog,[role=&quot;dialog&quot;]&#x27;).forEach((dialog,index)=&gt;{
+if(dialog.getAttribute(&#x27;aria-label&#x27;)||dialog.getAttribute(&#x27;aria-labelledby&#x27;))return;
+const title=dialog.querySelector(&#x27;h1,h2,h3,[data-dialog-title]&#x27;);if(!title)return;
+if(!title.id){let id=&#x27;aiae-dialog-title-&#x27;+index;
+while(document.getElementById(id))id+=&#x27;-title&#x27;;title.id=id;}
+dialog.setAttribute(&#x27;aria-labelledby&#x27;,title.id);});
+const api=window.prototypePreview;
+if(api){
+api.currentScreen=()=&gt;[...document.querySelectorAll(&#x27;[data-screen-id]&#x27;)].find(
+element=&gt;!element.hidden&amp;&amp;element.checkVisibility())?.dataset.screenId||null;
+let reportedScreen=null;
+const reportScreen=()=&gt;{
+const screen=api.currentScreen();
+if(screen===reportedScreen)return;
+reportedScreen=screen;
+parent.postMessage({type:&#x27;prototype-screen-changed&#x27;,screen_id:screen},&#x27;*&#x27;);
+};
+window.addEventListener(&#x27;message&#x27;,event=&gt;{
+if(event.source===parent&amp;&amp;event.data?.type===&#x27;prototype-current-screen&#x27;){
+reportedScreen=null;reportScreen();
+}});
+new MutationObserver(reportScreen).observe(document.body,{
+subtree:true,childList:true,attributes:true,attributeFilter:[&#x27;hidden&#x27;,&#x27;style&#x27;,&#x27;class&#x27;]
+});
+reportScreen();
+const applicable={&quot;SCR-001&quot;: [&quot;normal&quot;, &quot;loading&quot;, &quot;empty&quot;, &quot;error&quot;], &quot;SCR-002&quot;: [&quot;normal&quot;, &quot;empty&quot;, &quot;loading&quot;, &quot;invalid&quot;], &quot;SCR-003&quot;: [&quot;normal&quot;, &quot;loading&quot;, &quot;empty&quot;, &quot;error&quot;], &quot;SCR-004&quot;: [&quot;normal&quot;, &quot;loading&quot;, &quot;empty&quot;, &quot;invalid&quot;, &quot;denied&quot;, &quot;error&quot;], &quot;SCR-005&quot;: [&quot;normal&quot;, &quot;loading&quot;, &quot;empty&quot;, &quot;error&quot;], &quot;SCR-006&quot;: [&quot;normal&quot;, &quot;loading&quot;, &quot;empty&quot;, &quot;error&quot;]};
+const probes=[&#x27;normal&#x27;,&#x27;empty&#x27;,&#x27;loading&#x27;,&#x27;invalid&#x27;,&#x27;success&#x27;,&#x27;error&#x27;,&#x27;denied&#x27;];
+let tools=document.querySelector(&#x27;[data-preview-tools]&#x27;);
+if(!tools){tools=document.createElement(&#x27;div&#x27;);tools.dataset.previewTools=&#x27;&#x27;;
+document.body.append(tools);}tools.hidden=true;
+tools.replaceChildren(...probes.map(state=&gt;{
+const button=document.createElement(&#x27;button&#x27;);
+button.type=&#x27;button&#x27;;button.dataset.previewState=state;button.textContent=state;
+return button;}));
+const banner=document.createElement(&#x27;div&#x27;);banner.hidden=true;
+banner.dataset.aiaeInspection=&#x27;&#x27;;banner.setAttribute(&#x27;role&#x27;,&#x27;status&#x27;);
+Object.assign(banner.style,{position:&#x27;fixed&#x27;,top:&#x27;8px&#x27;,left:&#x27;8px&#x27;,right:&#x27;8px&#x27;,
+zIndex:&#x27;2147483646&#x27;,padding:&#x27;10px&#x27;,background:&#x27;#fff5df&#x27;,color:&#x27;#17263d&#x27;,
+border:&#x27;1px solid #dbe4ef&#x27;,font:&#x27;14px system-ui&#x27;,overflowWrap:&#x27;anywhere&#x27;});
+document.body.append(banner);const disabled=new Map();
+api.setState=state=&gt;{
+if(!probes.includes(state))return;
+disabled.forEach((value,element)=&gt;element.disabled=value);disabled.clear();
+banner.hidden=state===&#x27;normal&#x27;;if(banner.hidden)return;
+const relevant=(applicable[api.currentScreen()]||[]).includes(state);
+banner.textContent=state===&#x27;success&#x27;?
+&#x27;Simulated visual state — no real execution or approval&#x27;:
+(relevant?&#x27;Inspection probe: &#x27;:&#x27;Not applicable to this view: &#x27;)+state+
+&#x27; — visual inspection only; draft preserved&#x27;;
+if(relevant&amp;&amp;[&#x27;loading&#x27;,&#x27;denied&#x27;].includes(state)){
+const view=[...document.querySelectorAll(&#x27;[data-screen-id]&#x27;)].find(
+element=&gt;element.dataset.screenId===api.currentScreen());
+view?.querySelectorAll(&#x27;button,input,select,textarea&#x27;).forEach(element=&gt;{
+disabled.set(element,element.disabled);element.disabled=true;});}
+};
+tools.addEventListener(&#x27;click&#x27;,event=&gt;{
+const target=event.target.closest(&#x27;[data-preview-state]&#x27;);
+if(target){event.preventDefault();event.stopImmediatePropagation();
+api.setState(target.dataset.previewState);}},true);
+}
+window.addEventListener(&#x27;message&#x27;,event=&gt;{
+if(event.source!==parent)return;const data=event.data;
+if(data?.type===&#x27;prototype-navigate&#x27;)window.prototypePreview?.navigate(data.screen_id);
+if(data?.type===&#x27;prototype-state&#x27;)window.prototypePreview?.setState(data.state);
+});document.addEventListener(&#x27;submit&#x27;,event=&gt;event.preventDefault());
+document.addEventListener(&#x27;keydown&#x27;,event=&gt;{
+if(event.altKey&amp;&amp;event.shiftKey&amp;&amp;event.code===&#x27;KeyP&#x27;){
+event.preventDefault();const tools=document.querySelector(&#x27;[data-preview-tools]&#x27;);
+if(tools)tools.hidden=!tools.hidden;}});})();&lt;/script&gt;&lt;script&gt;// Replay the approved Japan sample through the same controls an operator uses.
+(() =&gt; {
+  const element = selector =&gt; {
+    const target = [...document.querySelectorAll(selector)].find(el =&gt; el.checkVisibility());
+    if (!target || target.disabled) throw new Error(&#x27;Unavailable control&#x27;);
+    return target;
+  };
+  const click = selector =&gt; element(selector).click();
+  const fill = (selector, value) =&gt; {
+    const input = element(selector);
+    input.value = value;
+    input.dispatchEvent(new Event(&#x27;input&#x27;, {bubbles: true}));
+  };
+  const go = screen =&gt; window.prototypePreview.navigate(screen);
+  const op = name =&gt; click(&#x27;[data-op=&quot;&#x27; + name + &#x27;&quot;]&#x27;);
+  const localized = (en, ja) =&gt; ({en, ja});
+  const step = (heading, headingJa, hint, hintJa, target, run) =&gt; ({
+    title: localized(heading, headingJa), hint: localized(hint, hintJa), target, run
+  });
+  function findLead(id) {
+    go(&#x27;SCR-002&#x27;);
+    click(&#x27;[data-op=&quot;lead&quot;][data-id=&quot;&#x27; + id + &#x27;&quot;]&#x27;);
+  }
+  function quoteJourney(scenario, id) {
+    return {title: localized(scenario + &#x27; · Quote follow-up (&#x27; + id + &#x27;)&#x27;, scenario + &#x27; · 見積後のフォロー（&#x27; + id + &#x27;）&#x27;), steps: [
+      step(&#x27;Open the quote&#x27;, &#x27;見積リードを開く&#x27;, &#x27;Check the journey and contact permission for &#x27; + id + &#x27;.&#x27;, id + &#x27; のジャーニーと連絡許諾を確認します。&#x27;, &#x27;#lead-profile&#x27;, () =&gt; findLead(id)),
+      step(&#x27;Review the first email · G1&#x27;, &#x27;初回メールの確認 · G1&#x27;, &#x27;Inspect the subject and body prepared for this quote.&#x27;, &#x27;この見積リードに作成された件名と本文を確認します。&#x27;, &#x27;[data-field=subject]&#x27;, () =&gt; click(&#x27;#review-lead&#x27;)),
+      step(&#x27;Approve the email and inspect the record&#x27;, &#x27;メールを承認して履歴を確認&#x27;, &#x27;The lead history shows the approved copy and simulated delivery.&#x27;, &#x27;履歴に承認したメールと模擬送信の結果が記録されます。&#x27;, &#x27;#lead-history&#x27;, () =&gt; op(&#x27;approve&#x27;))
+    ]};
+  }
+  const openProfile = step(&#x27;Find the lead&#x27;, &#x27;リードを確認&#x27;, &#x27;JP-R201 has a consultation request. Check its journey and contact permission.&#x27;, &#x27;JP-R201 の相談依頼、ジャーニー、連絡許諾を確認します。&#x27;, &#x27;#lead-profile&#x27;, () =&gt; {
+    findLead(&#x27;JP-R201&#x27;);
+  });
+  const intent = step(&#x27;Review consultation intent · G2&#x27;, &#x27;相談意向の確認 · G2&#x27;, &#x27;The reviewer confirms the lead wants to proceed. The next review depends on whether an email address is available.&#x27;, &#x27;相談を進める意向を確認します。メールアドレスの有無により次のレビューが決まります。&#x27;, &#x27;#decision-fields&#x27;, () =&gt; {
+    click(&#x27;#review-lead&#x27;);
+    fill(&#x27;[data-field=intent]&#x27;, &#x27;proceed&#x27;);
+  });
+  const draft = step(&#x27;Inspect the email · G1&#x27;, &#x27;メール案の確認 · G1&#x27;, &#x27;Read the Japanese subject and body for email 1 before deciding.&#x27;, &#x27;メール1通目の件名と本文を読み、承認または差し戻しを判断します。&#x27;, &#x27;[data-field=subject]&#x27;, () =&gt; {
+    op(&#x27;approve&#x27;); click(&#x27;#review-lead&#x27;);
+  });
+  window.prototypeTour = {journeys: [
+    {title: localized(&#x27;Draft revision and sales handoff&#x27;, &#x27;メール案の修正と営業引継ぎ&#x27;), steps: [
+      openProfile, intent, draft,
+      step(&#x27;Try returning a draft without a reason&#x27;, &#x27;理由を入力せずに差し戻す&#x27;, &#x27;The form asks for a reason. The draft stays open and the message is unsent.&#x27;, &#x27;理由の入力を求められます。メール案は開いたままで、送信されません。&#x27;, &#x27;#decision-error&#x27;, () =&gt; op(&#x27;reject&#x27;)),
+      step(&#x27;Give a reason and retry&#x27;, &#x27;理由を入力して再試行&#x27;, &#x27;The reviewer requests a callback clarification. Reopening the draft keeps the same email number.&#x27;, &#x27;折り返し連絡の明記を依頼し、同じ通番のメール案を再度開きます。&#x27;, &#x27;#decision-fields&#x27;, () =&gt; {
+        fill(&#x27;[data-field=notes]&#x27;, &#x27;折り返し連絡の予定を明記してください。&#x27;);
+        op(&#x27;reject&#x27;); click(&#x27;#review-lead&#x27;);
+      }),
+      step(&#x27;Approve the revised email&#x27;, &#x27;修正したメール案を承認&#x27;, &#x27;The lead history records the revised subject and one simulated send. The sales decision is separate.&#x27;, &#x27;更新した件名と模擬送信1件が履歴に残ります。営業引継ぎは別途判断します。&#x27;, &#x27;#lead-history&#x27;, () =&gt; {
+        fill(&#x27;[data-field=subject]&#x27;, &#x27;ご相談の折り返し連絡について&#x27;);
+        op(&#x27;approve&#x27;);
+      }),
+      step(&#x27;Accept the sales handoff · G4&#x27;, &#x27;営業引継ぎの承認 · G4&#x27;, &#x27;One handoff is accepted. It still needs an advisor.&#x27;, &#x27;引継ぎ1件を承認しました。営業担当者の割り当てはこれからです。&#x27;, &#x27;#advisor&#x27;, () =&gt; {
+        click(&#x27;#review-lead&#x27;); op(&#x27;approve&#x27;);
+      }),
+      step(&#x27;Assign the advisor and complete the handoff&#x27;, &#x27;担当者を割り当てて引継ぎを完了&#x27;, &#x27;The history records assignment and completion as separate actions.&#x27;, &#x27;履歴で担当者の割り当てと引継ぎ完了を個別に確認します。&#x27;, &#x27;#lead-history&#x27;, () =&gt; {
+        fill(&#x27;#advisor&#x27;, &#x27;担当 A&#x27;); op(&#x27;assign&#x27;); op(&#x27;complete&#x27;);
+      }),
+      step(&#x27;Reconcile the result&#x27;, &#x27;結果を照合&#x27;, &#x27;Analytics should show one simulated send, zero scheduled messages, and one handoff.&#x27;, &#x27;模擬送信1件、送信待ち0件、引継ぎ1件であることを確認します。&#x27;, &#x27;#analytics-metrics&#x27;, () =&gt; {
+        go(&#x27;SCR-005&#x27;);
+        const counts = [...element(&#x27;#analytics-metrics&#x27;).querySelectorAll(&#x27;dd&#x27;)].map(el =&gt; el.textContent);
+        if (counts.join(&#x27;,&#x27;) !== &#x27;1,0,1&#x27;) throw new Error(&#x27;Counts do not reconcile&#x27;);
+      })
+    ]},
+    {title: localized(&#x27;Quiet hours and consent withdrawal&#x27;, &#x27;夜間保留と同意撤回&#x27;), steps: [
+      openProfile, intent, draft,
+      step(&#x27;Hold at 23:00 JST&#x27;, &#x27;日本時間23時に送信を保留&#x27;, &#x27;Approval during quiet hours schedules the sample message. It has not been sent.&#x27;, &#x27;夜間の承認により模擬メールは送信待ちになります。&#x27;, &#x27;[data-op=run-due]&#x27;, () =&gt; {
+        element(&#x27;#scenario-settings&#x27;).open = true;
+        fill(&#x27;#sample-time&#x27;, &#x27;23:00&#x27;); op(&#x27;approve&#x27;);
+      }),
+      step(&#x27;Withdraw permission and retry the scheduled message&#x27;, &#x27;同意撤回後に送信待ちを再確認&#x27;, &#x27;The follow-up check blocks contact. Inspect the reason in the lead history.&#x27;, &#x27;再確認時に連絡がブロックされます。理由をリード履歴で確認します。&#x27;, &#x27;#lead-history&#x27;, () =&gt; {
+        op(&#x27;withdraw&#x27;); op(&#x27;run-due&#x27;);
+      }),
+      step(&#x27;Check the audit trail&#x27;, &#x27;操作履歴を確認&#x27;, &#x27;Filter activity to JP-R201 to see the hold, withdrawal and blocked attempt for the same lead.&#x27;, &#x27;JP-R201 で絞り込み、同じリードの保留、同意撤回、送信停止の記録を確認します。&#x27;, &#x27;#activity-table&#x27;, () =&gt; {
+        go(&#x27;SCR-006&#x27;); fill(&#x27;#activity-query&#x27;, &#x27;JP-R201&#x27;);
+      })
+    ]},
+    {title: localized(&#x27;S4 · Re-engage a dormant lead&#x27;, &#x27;S4 · 休眠リードへの再アプローチ&#x27;), steps: [
+      step(&#x27;Inspect the revival candidate&#x27;, &#x27;再アプローチ候補を確認&#x27;, &#x27;Open JP-Q104 and inspect its current review.&#x27;, &#x27;JP-Q104 を開き、保留中のレビューを確認します。&#x27;, &#x27;#lead-profile&#x27;, () =&gt; findLead(&#x27;JP-Q104&#x27;)),
+      step(&#x27;Review re-engagement · G3&#x27;, &#x27;再アプローチの判断 · G3&#x27;, &#x27;Decide whether to resume contact before drafting the email.&#x27;, &#x27;メール案の審査に進む前に、フォローを再開するか判断します。&#x27;, &#x27;#decision-title&#x27;, () =&gt; click(&#x27;#review-lead&#x27;)),
+      step(&#x27;Review the new draft · G1&#x27;, &#x27;新しいメール案を確認 · G1&#x27;, &#x27;Approving re-engagement opens a separate review of the email copy.&#x27;, &#x27;再アプローチの承認後、別のレビューでメールの内容を確認します。&#x27;, &#x27;[data-field=subject]&#x27;, () =&gt; { op(&#x27;approve&#x27;); click(&#x27;#review-lead&#x27;); }),
+      step(&#x27;Verify the follow-up history&#x27;, &#x27;フォロー履歴を確認&#x27;, &#x27;Inspect the sequence from re-engagement approval to simulated delivery.&#x27;, &#x27;再アプローチの承認から模擬送信までを履歴で確認します。&#x27;, &#x27;#lead-history&#x27;, () =&gt; op(&#x27;approve&#x27;))
+    ]},
+    {title: localized(&#x27;S7 · Sales handoff without email&#x27;, &#x27;S7 · メールを介さない営業引継ぎ&#x27;), steps: [
+      step(&#x27;Inspect the seminar lead&#x27;, &#x27;セミナーのリードを確認&#x27;, &#x27;JP-R202 has a phone number and no email address.&#x27;, &#x27;JP-R202 には電話番号があり、メールアドレスは未登録です。&#x27;, &#x27;#lead-profile&#x27;, () =&gt; findLead(&#x27;JP-R202&#x27;)),
+      intent,
+      step(&#x27;Review the direct handoff · G4&#x27;, &#x27;営業への直接引継ぎを確認 · G4&#x27;, &#x27;Confirmed intent leads directly to a sales review. No email draft is created.&#x27;, &#x27;相談意向の確認後は、メール案を作成せずに営業引継ぎのレビューへ進みます。&#x27;, &#x27;#decision-title&#x27;, () =&gt; { op(&#x27;approve&#x27;); click(&#x27;#review-lead&#x27;); }),
+      step(&#x27;Verify one handoff and zero emails&#x27;, &#x27;引継ぎ1件、メール0件を確認&#x27;, &#x27;Accept the handoff and check the three counts in Analytics.&#x27;, &#x27;引継ぎを承認し、分析画面で3つの件数を確認します。&#x27;, &#x27;#analytics-metrics&#x27;, () =&gt; {
+        op(&#x27;approve&#x27;); go(&#x27;SCR-005&#x27;);
+        if ([...element(&#x27;#analytics-metrics&#x27;).querySelectorAll(&#x27;dd&#x27;)].map(el =&gt; el.textContent).join(&#x27;,&#x27;) !== &#x27;0,0,1&#x27;) throw new Error(&#x27;Handoff counts do not reconcile&#x27;);
+      })
+    ]},
+    quoteJourney(&#x27;S1&#x27;, &#x27;JP-Q101&#x27;), quoteJourney(&#x27;S2&#x27;, &#x27;JP-Q102&#x27;),
+    quoteJourney(&#x27;S3&#x27;, &#x27;JP-Q103&#x27;), quoteJourney(&#x27;S5&#x27;, &#x27;JP-Q105&#x27;)
+  ]};
+})();
+
+// Only the disposable preview frame executes a journey&#x27;s sample actions.
+(() =&gt; {
+  const journeys = window.prototypeTour?.journeys || [];
+  let currentStep;
+  let problem = false;
+  let replaying = false;
+  function report() {
+    if (replaying) return;
+    const id = window.prototypePreview?.currentScreen?.() || document.querySelector(&#x27;#screens&#x27;)?.value;
+    const screen = [...document.querySelectorAll(&#x27;[data-screen-id]&#x27;)].find(el =&gt; el.dataset.screenId === id);
+    parent.postMessage({
+      type: &#x27;prototype-tour-screen&#x27;,
+      lang: document.documentElement.lang || &#x27;en&#x27;,
+      screen: id,
+      heading: screen?.querySelector(&#x27;h1,h2&#x27;)?.textContent,
+      journeys: journeys.map(journey =&gt; ({title: journey.title, count: journey.steps.length})),
+      title: currentStep?.title,
+      hint: currentStep?.hint,
+      problem
+    }, &#x27;*&#x27;);
+  }
+  window.addEventListener(&#x27;message&#x27;, async event =&gt; {
+    if (event.source !== parent || event.data?.type !== &#x27;tour-visit&#x27;) return;
+    const {track, index, locale, screen} = event.data;
+    replaying = typeof track === &#x27;number&#x27;;
+    if (locale &amp;&amp; document.documentElement.lang !== locale) {
+      [...document.querySelectorAll(&#x27;[data-lang]&#x27;)].find(el =&gt; el.dataset.lang === locale)?.click();
+    }
+    if (track === &#x27;discover&#x27; || track === &#x27;exit&#x27;) { report(); return; }
+    if (typeof track === &#x27;number&#x27;) {
+      try {
+        const steps = journeys[track].steps;
+        currentStep = steps[index];
+        for (const step of steps.slice(0, index + 1)) {
+          await step.run?.();
+          const target = document.querySelector(step.target);
+          if (!target || !target.checkVisibility()) throw new Error(&#x27;Step unavailable&#x27;);
+        }
+        const target = document.querySelector(currentStep.target);
+        target.style.outline = &#x27;2px solid #346ca2&#x27;;
+        target.style.outlineOffset = &#x27;2px&#x27;;
+        target.scrollIntoView({block: &#x27;nearest&#x27;});
+      } catch {
+        problem = true;
+      }
+    } else if (window.prototypePreview) {
+      window.prototypePreview.navigate(screen);
+    } else {
+      const picker = document.querySelector(&#x27;#screens&#x27;);
+      if (picker) { picker.value = screen; picker.dispatchEvent(new Event(&#x27;change&#x27;)); }
+    }
+    replaying = false;
+    report();
+  });
+  new MutationObserver(report).observe(document.documentElement, {attributes:true, attributeFilter:[&#x27;lang&#x27;]});
+  document.addEventListener(&#x27;keydown&#x27;, event =&gt; {
+    if (event.key === &#x27;Escape&#x27; &amp;&amp; !event.defaultPrevented &amp;&amp; !document.querySelector(&#x27;dialog[open]&#x27;)) {
+      parent.postMessage({type:&#x27;prototype-tour-exit&#x27;}, &#x27;*&#x27;);
+    }
+  });
+})();
+&lt;/script&gt;&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+<script>
+const screens = [{"id": "SCR-001", "title": "Dashboard", "purpose": "Provides a high-level operational overview of active lead nurturing threads, pending human review gate queues, simulated send cohort rates, and converted sales handoff totals."}, {"id": "SCR-002", "title": "Leads", "purpose": "Displays a filterable registry of all canonical leads with assigned journey code (S1-S7), persona confidence score, consent state, dormant status, and conversion state."}, {"id": "SCR-003", "title": "Lead details", "purpose": "Presents canonical lead profile attributes, assigned journey S1-S7, persona confidence score, communication outbox history, quiet hours hold status, and immutable audit logs."}, {"id": "SCR-004", "title": "Review queue", "purpose": "Interactive decision workspace enabling authorized Reviewers to resolve human review gates (G1 email drafts, G2 persona, G3 dormant revival, G4 sales handoffs, G5 borderline scores, and consent holds) while denying write resolutions to Viewers."}, {"id": "SCR-005", "title": "Analytics", "purpose": "Displays synthetic engagement analytics matching statistics, lead engagement scores, and reviewable unmatched exception rows (such as event 403)."}, {"id": "SCR-006", "title": "Activity", "purpose": "Provides a comprehensive audit trail of human review actions, user IDs, UTC timestamps, content edits, persistence checkpoint statuses, and JST quiet hours outbox timers."}];
+const plans = [{"title": "Review Japanese email drafts, verify persona confidence, evaluate dormant lead revivals, and resolve sales handoffs.", "steps": ["SCR-001", "SCR-004", "SCR-003"], "entry": "Authorized Reviewer logs in to the operator workspace with pending review gate items.", "outcome": "Review gate item is resolved with attributable audit log, and lead thread state advances or converts.", "recovery": "If validation fails (such as missing rejection notes for G1), the system displays a clear inline error and keeps the draft pending in Gate G1."}, {"title": "Monitor campaign performance metrics, review analytics exception logs, inspect lead nurturing histories, and verify audit trails.", "steps": ["SCR-001", "SCR-002", "SCR-003", "SCR-005", "SCR-006"], "entry": "Unprivileged Viewer logs in to the operator workspace.", "outcome": "Viewer inspects reconciled counts, cohort rates, and immutable audit logs with write resolution controls strictly disabled.", "recovery": "Attempting to resolve or edit review items triggers an explicit authorization error while retaining the current workspace view."}];
+const el = id => document.getElementById(id);
+let frame = el('app'), track = 'discover', index = 0, locale = '', active = true, busy = true;
+let journeys = [], last = {}, failed = false;
+const text = (en, ja) => locale.startsWith('ja') ? ja : en;
+const local = value => typeof value === 'string' ? value : value?.[locale.split('-')[0]] || value?.en || '';
+function plan() { return track.startsWith('plan-') ? plans[Number(track.slice(5))] : null; }
+function steps() { return plan()?.steps || screens.map(s => s.id); }
+function length() { return journeys[Number(track)]?.count || steps().length; }
+function draw() {
+  document.documentElement.lang = locale || 'en';
+  const label = text('Demo tour', 'デモツアー');
+  el('label').textContent = label;
+  document.querySelector('nav').setAttribute('aria-label', label);
+  frame.title = text('Interactive prototype', '操作できるプロトタイプ');
+  const choices = journeys.map((j, i) => new Option(local(j.title), String(i)));
+  if (!journeys.length) plans.forEach((p, i) => choices.push(new Option(p.title, 'plan-' + i)));
+  choices.push(new Option(text('All screens', '全画面'), 'screens'));
+  el('track').replaceChildren(...choices);
+  el('track').value = track;
+  el('back').textContent = text('Back', '前へ');
+  el('retry').textContent = text('Retry step', 'この手順を再試行');
+  el('next').textContent = !active ? text('Restart tour','ツアーを再開') :
+    index + 1 === length() ? text('Finish','完了') : text('Next','次へ');
+  el('exit').textContent = text('Exit tour','ツアーを終了');
+  for (const id of ['back','retry','exit']) el(id).hidden = !active;
+  el('next').disabled = active && (busy || failed);
+  el('retry').disabled = busy;
+  el('back').disabled = busy || !index;
+  el('count').textContent = active ? text('Step ', '手順 ') + (index + 1) + ' / ' + length() : '';
+  const screen = screens.find(s => s.id === steps()[index]);
+  el('title').textContent = !active ? text('Explore the prototype','自由に操作できます') :
+    local(last.title) || last.heading || screen?.title || '';
+  let hint = local(last.hint) || screen?.purpose || '';
+  if (plan()) {
+    if (!index) hint = plan().entry;
+    if (index === length() - 1) hint = [plan().outcome, plan().recovery].filter(Boolean).join(' ');
+  }
+  if (failed) hint = text('This step could not reach its expected result. Retry the step or choose another journey.',
+    '期待した結果を確認できませんでした。この手順を再試行するか、別のジャーニーを選んでください。');
+  el('hint').textContent = active ? hint : '';
+}
+function send() {
+  const script = /^\d+$/.test(track) ? Number(track) : track;
+  frame.contentWindow.postMessage({type:'tour-visit', track: active ? script : 'exit', index,
+    locale, screen:steps()[index]}, '*');
+}
+function visit(i) {
+  index = i; last = {}; failed = false; busy = true;
+  // A fresh opaque frame replays the same sample up to this step, including on Back and Retry.
+  const copy = frame.cloneNode(false);
+  copy.addEventListener('load', send, {once:true});
+  frame.replaceWith(copy); frame = copy; draw();
+}
+function finish() { active = false; visit(0); el('next').focus(); }
+el('track').onchange = event => { track = event.target.value; active = true; visit(0); };
+el('next').onclick = () => {
+  if (!active) { active = true; visit(0); }
+  else if (index + 1 === length()) finish();
+  else visit(index + 1);
+};
+el('back').onclick = () => visit(index - 1);
+el('retry').onclick = () => visit(index);
+el('exit').onclick = finish;
+document.addEventListener('keydown', event => { if (active && event.key === 'Escape') finish(); });
+window.addEventListener('message', event => {
+  if (event.source !== frame.contentWindow) return;
+  const data = event.data;
+  if (data?.type === 'prototype-tour-exit' && active) { finish(); return; }
+  if (data?.type !== 'prototype-tour-screen') return;
+  journeys = data.journeys; locale = data.lang || locale; last = data;
+  if (track === 'discover') { track = journeys.length ? '0' : 'screens'; visit(0); return; }
+  busy = false; failed = data.problem; draw();
+});
+frame.addEventListener('load', send, {once:true});
+draw();
+</script></body></html>

@@ -48,7 +48,7 @@ from tests.build_runtime_fixture import (
     profiled_project,
     project_repair,
 )
-from tests.test_build import project, verification
+from tests.test_build import project, reviewed_outcome, verification
 from tests.test_build_resilience import check
 from utils.v1.errors import ProviderUnavailableError
 
@@ -521,7 +521,12 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                     "diagnosis-and-repair",
                 ),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
                 ),
             ]
         )
@@ -562,7 +567,12 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             [
                 _agent_result(verification(), "qa"),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "q"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "q",
                 ),
             ]
         )
@@ -603,7 +613,12 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 _agent_result(verification(), "qa"),
                 _agent_result(project_repair(before, after), "repair"),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "q"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "q",
                 ),
             ]
         )

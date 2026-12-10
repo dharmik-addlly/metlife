@@ -7,6 +7,7 @@ criteria extractor, and both review paths without importing those workflows.
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import replace
 from inspect import isawaitable
 from pathlib import Path
@@ -25,6 +26,7 @@ from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.schemas import GenerationFeedback, ModelCall
 from core.v1.services.requirements.case_baseline import case_sections
+from utils.v1.atomic_files import write_text_atomic
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -42,9 +44,17 @@ async def generate_checked(
     current = request
     corrections: list[str] = []
     rejected = set()
-    if repair_checkpoint and repair_checkpoint.is_file():
-        saved = json.loads(repair_checkpoint.read_text())
+    saved = None
+    if repair_checkpoint:
+        # Older workers could leave a partial scratch file on interruption.
+        with suppress(FileNotFoundError, json.JSONDecodeError):
+            saved = json.loads(repair_checkpoint.read_text())
+    if saved:
         corrections = saved["corrections"]
+        if corrections:
+            rejected.add(
+                (json.dumps(saved["candidate"], sort_keys=True), corrections[-1])
+            )
         current = replace(
             request,
             system_instruction=render_prompt(
@@ -119,19 +129,22 @@ async def generate_checked(
             if isinstance(provider, BuildProvider):
                 provider.record_feedback(request, attempt, output, error)
             detail = getattr(error, "detail", str(error))
-            identity = (result.output.model_dump_json(), detail)
+            identity = (
+                json.dumps(result.output.model_dump(mode="json"), sort_keys=True),
+                detail,
+            )
             unchanged_rejection = identity in rejected
             rejected.add(identity)
             corrections.append(detail)
             if repair_checkpoint:
-                repair_checkpoint.parent.mkdir(parents=True, exist_ok=True)
-                repair_checkpoint.write_text(
+                write_text_atomic(
+                    repair_checkpoint,
                     json.dumps(
                         {
                             "candidate": result.output.model_dump(mode="json"),
                             "corrections": corrections,
                         }
-                    )
+                    ),
                 )
             if unchanged_rejection or attempt == attempt_limit - 1:
                 raise ProviderUnavailableError("provider_invalid_response") from error

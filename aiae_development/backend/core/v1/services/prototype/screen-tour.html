@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src about:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>__TITLE__</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; color: #172637; font: 15px/1.45 system-ui,sans-serif }
+header { padding: 12px clamp(14px,3vw,40px); border-bottom: 1px solid #c8d2dd; background: #f7f9fc }
+.controls, nav, label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.controls { justify-content: space-between }
+label { font-weight: 600; min-width: 0 }
+button, select { color: #21384b; border: 1px solid #aebdcb; background: white; border-radius: 5px; min-height: 36px; font: inherit; padding: 5px 11px; max-width: 100% }
+select { width: min(36ch, 100%); text-overflow: ellipsis }
+button { cursor: pointer }
+button:disabled { opacity: .48; cursor: default }
+.primary { background: #295e95; color: white; border-color: #295e95 }
+:focus-visible { outline: 3px solid #4377ac; outline-offset: 2px }
+section { margin-top: 10px }
+small { color: #4d6072; font-variant-numeric: tabular-nums }
+h1 { display: inline; font-size: 17px; margin: 0 0 0 8px }
+p { margin: 2px 0 0; max-width: 90ch }
+iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0 }
+[hidden] { display: none !important }
+@media(max-width: 620px) { label { width: 100% } select { flex: 1 } nav { gap: 5px } }
+</style></head>
+<body>
+<header>
+  <div class="controls">
+    <label><span id="label">Demo tour</span><select id="track"></select></label>
+    <nav aria-label="Demo tour">
+      <button id="back">Back</button><button id="retry">Retry step</button>
+      <button id="next" class="primary">Next</button><button id="exit">Exit tour</button>
+    </nav>
+  </div>
+  <section aria-live="polite" aria-atomic="true">
+    <small id="count"></small><h1 id="title"></h1><p id="hint"></p>
+  </section>
+</header>
+<iframe id="app" title="Interactive prototype" sandbox="allow-scripts allow-forms" srcdoc="__DOCUMENT__"></iframe>
+<script>
+const screens = __SCREENS__;
+const plans = __PLANS__;
+const el = id => document.getElementById(id);
+let frame = el('app'), track = 'discover', index = 0, locale = '', active = true, busy = true;
+let journeys = [], last = {}, failed = false;
+const text = (en, ja) => locale.startsWith('ja') ? ja : en;
+const local = value => typeof value === 'string' ? value : value?.[locale.split('-')[0]] || value?.en || '';
+function plan() { return track.startsWith('plan-') ? plans[Number(track.slice(5))] : null; }
+function steps() { return plan()?.steps || screens.map(s => s.id); }
+function length() { return journeys[Number(track)]?.count || steps().length; }
+function draw() {
+  document.documentElement.lang = locale || 'en';
+  const label = text('Demo tour', 'デモツアー');
+  el('label').textContent = label;
+  document.querySelector('nav').setAttribute('aria-label', label);
+  frame.title = text('Interactive prototype', '操作できるプロトタイプ');
+  const choices = journeys.map((j, i) => new Option(local(j.title), String(i)));
+  if (!journeys.length) plans.forEach((p, i) => choices.push(new Option(p.title, 'plan-' + i)));
+  choices.push(new Option(text('All screens', '全画面'), 'screens'));
+  el('track').replaceChildren(...choices);
+  el('track').value = track;
+  el('back').textContent = text('Back', '前へ');
+  el('retry').textContent = text('Retry step', 'この手順を再試行');
+  el('next').textContent = !active ? text('Restart tour','ツアーを再開') :
+    index + 1 === length() ? text('Finish','完了') : text('Next','次へ');
+  el('exit').textContent = text('Exit tour','ツアーを終了');
+  for (const id of ['back','retry','exit']) el(id).hidden = !active;
+  el('next').disabled = active && (busy || failed);
+  el('retry').disabled = busy;
+  el('back').disabled = busy || !index;
+  el('count').textContent = active ? text('Step ', '手順 ') + (index + 1) + ' / ' + length() : '';
+  const screen = screens.find(s => s.id === steps()[index]);
+  el('title').textContent = !active ? text('Explore the prototype','自由に操作できます') :
+    local(last.title) || last.heading || screen?.title || '';
+  let hint = local(last.hint) || screen?.purpose || '';
+  if (plan()) {
+    if (!index) hint = plan().entry;
+    if (index === length() - 1) hint = [plan().outcome, plan().recovery].filter(Boolean).join(' ');
+  }
+  if (failed) hint = text('This step could not reach its expected result. Retry the step or choose another journey.',
+    '期待した結果を確認できませんでした。この手順を再試行するか、別のジャーニーを選んでください。');
+  el('hint').textContent = active ? hint : '';
+}
+function send() {
+  const script = /^\d+$/.test(track) ? Number(track) : track;
+  frame.contentWindow.postMessage({type:'tour-visit', track: active ? script : 'exit', index,
+    locale, screen:steps()[index]}, '*');
+}
+function visit(i) {
+  index = i; last = {}; failed = false; busy = true;
+  // A fresh opaque frame replays the same sample up to this step, including on Back and Retry.
+  const copy = frame.cloneNode(false);
+  copy.addEventListener('load', send, {once:true});
+  frame.replaceWith(copy); frame = copy; draw();
+}
+function finish() { active = false; visit(0); el('next').focus(); }
+el('track').onchange = event => { track = event.target.value; active = true; visit(0); };
+el('next').onclick = () => {
+  if (!active) { active = true; visit(0); }
+  else if (index + 1 === length()) finish();
+  else visit(index + 1);
+};
+el('back').onclick = () => visit(index - 1);
+el('retry').onclick = () => visit(index);
+el('exit').onclick = finish;
+document.addEventListener('keydown', event => { if (active && event.key === 'Escape') finish(); });
+window.addEventListener('message', event => {
+  if (event.source !== frame.contentWindow) return;
+  const data = event.data;
+  if (data?.type === 'prototype-tour-exit' && active) { finish(); return; }
+  if (data?.type !== 'prototype-tour-screen') return;
+  journeys = data.journeys; locale = data.lang || locale; last = data;
+  if (track === 'discover') { track = journeys.length ? '0' : 'screens'; visit(0); return; }
+  busy = false; failed = data.problem; draw();
+});
+frame.addEventListener('load', send, {once:true});
+draw();
+</script></body></html>

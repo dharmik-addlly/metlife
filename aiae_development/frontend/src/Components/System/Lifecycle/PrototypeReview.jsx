@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowTopRightOnSquareIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon } from "@heroicons/react/24/outline";
+import axiosClient from "../../../app/api/axiosClient";
 import Dropdown from "../../../util/Dropdown";
 import LifecycleActions from "./LifecycleActions";
 import { openPrototypeWindow } from "./prototypeWindow";
@@ -14,7 +15,7 @@ export function PrototypeFeedbackActions({ screen, onRequest }) {
 }
 
 export default function PrototypeReview({
-  artifact, bundle, preview, screenId, expanded, onToggleExpanded, onScreenChange, onRequest,
+  systemId, artifact, bundle, preview, screenId, expanded, onToggleExpanded, onScreenChange, onRequest,
 }) {
   const dialog = useRef(null);
   const expandButton = useRef(null);
@@ -84,6 +85,10 @@ export default function PrototypeReview({
         )}
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
           {expanded && onRequest && <PrototypeFeedbackActions screen={screen} onRequest={onRequest} />}
+          {screens.length > 0 && <a className="btn btn--secondary" target="_blank" rel="noopener noreferrer"
+            href={axiosClient.getUri({ url: `/systems/${systemId}/prototypes/${artifact.artifact_id}/preview`, params: {tour: true} })}>
+            Demo tour
+          </a>}
           <LifecycleActions />
           <div className="flex shrink-0 items-center gap-1 border-l border-line pl-1.5">
             <button ref={expandButton} type="button" className={expanded ? "btn btn--secondary h-10 gap-1.5 px-2.5 sm:px-3" : "icon-btn h-10 w-10"} aria-expanded={expanded}

@@ -68,6 +68,8 @@ When an approved prototype supplies journeys, check that the UI tasks preserve t
 entry conditions, visible outcomes and relevant recovery across those journeys.
 Point out a task that implements a screen without the action or result it exists to
 support, or exposes a downstream action before its actual prerequisites.
+Check that task descriptions retain approved language and UI state behavior, and
+that execution tasks use the chosen architecture rather than rejected alternatives.
 
 For application development, reject horizontal decomposition into separate UI and
 API halves of one user capability. Each feature task includes the persistence, UI,

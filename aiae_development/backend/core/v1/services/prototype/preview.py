@@ -4,9 +4,11 @@ Connected applications own their navigation and drafts. The host adds a restrict
 the frontend sandbox withholds platform sessions and access to its parent document.
 """
 
+import hashlib
 import json
 import re
 from html import escape
+from pathlib import Path
 
 from core.v1.services.prototype.schemas import PrototypeBundle
 from core.v1.services.prototype.validation import PREVIEW_CSP
@@ -193,3 +195,52 @@ document.getElementById('mobile').onclick=()=>frame.style.maxWidth='390px';
 document.getElementById('desktop').onclick=()=>frame.style.maxWidth='100%';
 show(picker.value);
 </script></body></html>"""
+
+
+def render_screen_tour(bundle: PrototypeBundle) -> str:
+    """Guide a sandboxed preview through the saved screen inventory."""
+    document = render_preview(bundle)
+    if not bundle.plan.screens:
+        return document
+    directory = Path(__file__).parent
+    scripts = []
+    if bundle.application:
+        # Supply reviewed journeys for immutable prototypes created before tours.
+        digest = hashlib.sha256(bundle.application.html.encode()).hexdigest()
+        adapter = directory / "tour_adapters" / f"{digest}.js"
+        if adapter.is_file():
+            scripts.append(adapter.read_text(encoding="utf-8"))
+    scripts.append((directory / "tour-bridge.js").read_text(encoding="utf-8"))
+    bridge = "<script>" + "\n".join(scripts) + "</script>"
+    end = document.lower().rfind("</body>")
+    document = (
+        document[:end] + bridge + document[end:] if end >= 0 else document + bridge
+    )
+    screens = [
+        {"id": screen.screen_id, "title": screen.title, "purpose": screen.purpose}
+        for screen in bundle.plan.screens
+    ]
+    values = {
+        "__PLANS__": json.dumps(
+            [
+                {
+                    "title": journey.goal,
+                    "steps": journey.screen_ids,
+                    "entry": journey.entry_condition,
+                    "outcome": journey.success_signal,
+                    "recovery": journey.recovery,
+                }
+                for journey in bundle.plan.journeys
+            ],
+            ensure_ascii=True,
+        ).replace("<", "\\u003c"),
+        "__TITLE__": escape(bundle.plan.title + " · Screen tour"),
+        "__DOCUMENT__": escape(document, quote=True),
+        "__SCREENS__": json.dumps(screens, ensure_ascii=True).replace("<", "\\u003c"),
+    }
+    template = Path(__file__).with_name("screen-tour.html").read_text(encoding="utf-8")
+    return re.sub(
+        r"__TITLE__|__DOCUMENT__|__SCREENS__|__PLANS__",
+        lambda m: values[m[0]],
+        template,
+    )

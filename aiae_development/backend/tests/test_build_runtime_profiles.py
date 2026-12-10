@@ -13,7 +13,10 @@ from config.v1.build_config import BuildConfig
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.build.model_generation import visual_review_sources
 from core.v1.services.build.native_contract import native_evidence
-from core.v1.services.build.profile_harness import capture_review_image
+from core.v1.services.build.profile_harness import (
+    capture_review_image,
+    launch_review_browser,
+)
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.runtime_selection import (
     initial_request,
@@ -40,6 +43,24 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_visual_browser_retries_only_a_native_startup_crash_once(self):
+        chromium = Mock()
+        browser = object()
+        crash = RuntimeError("process did exit: exitCode=null, signal=SIGSEGV")
+        chromium.launch.side_effect = [crash, browser]
+        self.assertIs(launch_review_browser(chromium), browser)
+        self.assertEqual(chromium.launch.call_count, 2)
+        chromium.reset_mock()
+        chromium.launch.side_effect = [crash, crash]
+        with self.assertRaisesRegex(RuntimeError, "SIGSEGV"):
+            launch_review_browser(chromium)
+        self.assertEqual(chromium.launch.call_count, 2)
+        chromium.reset_mock()
+        chromium.launch.side_effect = RuntimeError("Executable missing")
+        with self.assertRaisesRegex(RuntimeError, "Executable missing"):
+            launch_review_browser(chromium)
+        chromium.launch.assert_called_once()
+
     def test_visual_capture_retries_only_until_image_fits(self):
         page = Mock()
         fits = b"x" * 65_000

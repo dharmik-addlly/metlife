@@ -59,8 +59,8 @@ export const contextApi = baseApi.injectEndpoints({
     }),
 
     getBuildDecisions: builder.query({
-      query: (systemId) => ({ url: `/systems/${systemId}/build/decisions`, method: "GET" }),
-      providesTags: (result, error, systemId) => [{ type: "Conversation", id: `build-decisions:${systemId}` }],
+      query: ({ systemId }) => ({ url: `/systems/${systemId}/build/decisions`, method: "GET" }),
+      providesTags: (result, error, { systemId }) => [{ type: "Conversation", id: `build-decisions:${systemId}` }],
     }),
 
     getBuildTaskActivity: builder.query({
@@ -82,6 +82,7 @@ export const contextApi = baseApi.injectEndpoints({
       invalidatesTags: (result, error, { systemId }) => result ? [
         { type: "Conversation", id: `build-decisions:${systemId}` },
         { type: "Conversation", id: `LIST:${systemId}` },
+        ...(result.resumed ? [{ type: "Lifecycle", id: systemId }, { type: "AgentRun", id: `LIST:${systemId}` }] : []),
       ] : [],
     }),
 

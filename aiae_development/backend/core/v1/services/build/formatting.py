@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.container_process import remove_container
+from core.v1.services.build.python_layout import normalize_python_layout
 from core.v1.services.build.runtime_seeds import RuntimeSeeds
 from core.v1.services.build.schemas import BuildProject
 from core.v1.services.build.validation import files_hash
@@ -27,6 +28,9 @@ async def format_project(
     """Formatting never counts as a passed check; native quality gates still run."""
     if profile is None or profile.formatter_entrypoint is None:
         return project
+    protected_paths = frozenset((*profile.managed_files, "prototype.html"))
+    if profile.id == "react-fastapi":
+        project = normalize_python_layout(project, protected_paths)
 
     def cache_key(source_hash: str) -> str:
         """Bind normalized bytes to the exact formatter implementation and image."""
@@ -88,10 +92,7 @@ async def format_project(
     original = {file.path: file for file in project.files}
     if {file.path for file in value.files} != original.keys() or any(
         file.executable != original[file.path].executable
-        or (
-            file.path in {*profile.managed_files, "prototype.html"}
-            and file != original[file.path]
-        )
+        or (file.path in protected_paths and file != original[file.path])
         for file in value.files
     ):
         raise ValueError(

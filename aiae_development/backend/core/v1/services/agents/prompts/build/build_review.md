@@ -53,7 +53,10 @@ Flag concrete defects with an existing file path, exact source evidence and an
 actionable correction. Review requirement fidelity, complete task links, real behavior,
 public contracts, validation, errors, cleanup and dependencies. Check executable scripts,
 configuration and setup/run/test commands against actual exported paths and provisioned
-tools. Instructions must work from an ordinary downloaded project directory.
+tools. Walk the README from the repository root to a running application and one
+observable result. Report missing working directories, environment variables,
+frontend API routing or test commands with the path that establishes the mismatch.
+A build that ran inside the harness does not verify a developer quickstart.
 When AIAE-style Python organization is approved, verify actual responsibility
 boundaries: typed concern-specific settings, central router composition, reusable
 application-lifetime database resources with injected request sessions, thin routes,

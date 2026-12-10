@@ -85,7 +85,7 @@ export default function ProjectVersions({ system }) {
   };
 
   return (
-    <div className="px-5 py-5">
+    <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="type-subtitle">
           Working version:{" "}

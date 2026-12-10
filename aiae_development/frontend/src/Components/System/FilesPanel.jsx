@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { ArrowUpTrayIcon, DocumentIcon } from "@heroicons/react/24/outline";
 import Drawer from "../../util/Drawer";
 import PreviewButton from "../../util/PreviewButton";
@@ -7,6 +7,8 @@ import { groupInputFiles, inputGroups } from "./Intake/inputGroups";
 
 export default function FilesPanel({ system, files, loading, error, onClose, onPreview }) {
   const pickerRef = useRef(null);
+  const [uploading, setUploading] = useState(false);
+  const reportUploads = useCallback((_, busy) => setUploading(busy), []);
   const headingId = useId();
   const groups = groupInputFiles(files);
 
@@ -14,15 +16,15 @@ export default function FilesPanel({ system, files, loading, error, onClose, onP
     <Drawer width={500} title="Files" description={system.name} onClose={onClose}>
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <h3 className="type-section-title">Input documents</h3>
-        <button type="button" onClick={() => pickerRef.current?.click()} className="btn btn--secondary btn--sm min-h-9">
+        <button type="button" disabled={uploading} onClick={() => pickerRef.current?.click()} className="btn btn--secondary btn--sm min-h-9">
           <ArrowUpTrayIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Add documents
         </button>
       </div>
-      <ProjectFileUpload systemId={system.id} pickerRef={pickerRef} />
+      <ProjectFileUpload systemId={system.id} pickerRef={pickerRef} onQueueChange={reportUploads} />
 
       {loading && <p className="hint mt-3" role="status">Loading documents…</p>}
       {error && <p role="alert" className="hint mt-3">Could not load the project documents.</p>}
-      {!loading && !error && !files.length && <p className="hint mt-3">No documents uploaded yet.</p>}
+      {!loading && !error && !uploading && !files.length && <p className="hint mt-3">No documents uploaded yet.</p>}
 
       <div className="mt-3 divide-y divide-line">
         {inputGroups.map(({ id, title }) => {

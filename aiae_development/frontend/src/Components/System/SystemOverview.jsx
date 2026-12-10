@@ -29,7 +29,7 @@ function DeliveryStatus({ artifact, view }) {
     return <span className="tag" data-tone="info">{accepted} of {approvals.length} approvals</span>;
   }
   if (["build_candidate", "final_test_report"].includes(view.kind)) {
-    return <span className="tag" data-tone="danger">Checks need attention</span>;
+    return <span className="tag" data-tone={view.kind === "build_candidate" ? "neutral" : "danger"}>{view.kind === "build_candidate" ? "No approval recorded" : "Checks need attention"}</span>;
   }
   return <span className="tag">Saved</span>;
 }

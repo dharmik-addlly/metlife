@@ -7,6 +7,7 @@ import {
 import { Background, BaseEdge, Controls, MarkerType, Position, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
+import axiosClient from "../../../app/api/axiosClient";
 import Drawer from "../../../util/Drawer";
 import Dropdown from "../../../util/Dropdown";
 import InfoButton from "../../../util/InfoButton";
@@ -153,6 +154,12 @@ const componentTypes = [
 ];
 
 function architectureNode({ node_id, label, technology, status }) {
+  if (/\b(?:human|langgraph)\b.*\b(?:interrupt|review gate)\b/i.test(technology)) {
+    return { id: node_id, label, icon: UserGroupIcon, kind: "Human review", tone: "bg-n-100 text-ink-2", status };
+  }
+  if (/\b(?:llm|model)[ -](?:assistance|assist(?:ant|ed)?|draft assistant|brief assistant)\b/i.test(technology)) {
+    return { id: node_id, label, icon: CpuChipIcon, kind: "Model-assisted", tone: "bg-ai-50 text-ai-700", status };
+  }
   const [, icon, kind, tone] = componentTypes.find(([pattern]) => pattern.test(label)) ??
     componentTypes.find(([pattern]) => pattern.test(technology)) ??
     [null, CodeBracketIcon, undefined, "bg-n-100 text-ink-2"];
@@ -217,11 +224,23 @@ export function ArchitectureDiagram({ value }) {
           {item.label}
         </button>)}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2"><LifecycleActions /></div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2">
+        {nodes.size > 8 && <Dropdown field ariaLabel="Find an architecture node" label="Find a node"
+          className="w-36 max-w-full" width={280} items={[...nodes.values()].map((node) => ({
+            id: node.node_id, label: node.label, onSelect: () => setDrawer({ kind: "node", id: node.node_id }),
+          }))} />}
+        <LifecycleActions />
+      </div>
     </div>
     {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
     <div id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col">
+      {activeKind === "infrastructure" && <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+        <div><h3 className="text-sm font-semibold">Azure deployment plan</h3>
+          <p className="hint">MetLife provisions and operates the target environment after handover.</p></div>
+        <a className="link text-sm font-medium" target="_blank" rel="noopener noreferrer"
+          href={axiosClient.getUri({url: "/systems/reference/azure-setup.html"})}>Open setup guide ↗</a>
+      </div>}
       {aiExplanation ? <section className="card flex items-start gap-4 p-5 sm:p-6">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"><CpuChipIcon className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0">

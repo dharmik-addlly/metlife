@@ -287,6 +287,11 @@ class LargeSourceEvidence:
                 storage,
                 config,
                 source_progress,
+                fallback_target=(
+                    config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                    - prepared_bytes
+                    - per_source * (documents_total - index)
+                ),
             )
             prepared.append(replace(source, content=digest))
             prepared_bytes += LargeSourceEvidence._bytes(digest)
@@ -345,6 +350,8 @@ class LargeSourceEvidence:
         storage: ArtifactStorage,
         config: GeminiConfig,
         progress: _EvidenceProgress | None = None,
+        *,
+        fallback_target: int = 0,
     ) -> str:
         """Reuse a source digest or create it from a resumable fact ledger."""
         cache_settings = (
@@ -516,19 +523,26 @@ class LargeSourceEvidence:
                 completed,
                 "reducing",
             )
-        digest = await LargeSourceEvidence._reduce(
-            source, facts, target, purpose, focus, provider, config
-        )
-        await save_json(
-            storage,
-            key,
-            {
-                "checksum": checksum,
-                "version": _EVIDENCE_VERSION,
-                "digest": digest,
-                "digest_sha256": hashlib.sha256(digest.encode()).hexdigest(),
-            },
-        )
+        # No second model pass is needed if the full verified ledger fits
+        # without using the allowance reserved for the remaining sources.
+        digest = LargeSourceEvidence._render(facts)
+        if not digest or LargeSourceEvidence._bytes(digest) > max(
+            target, fallback_target
+        ):
+            digest = await LargeSourceEvidence._reduce(
+                source, facts, target, purpose, focus, provider, config
+            )
+        if LargeSourceEvidence._bytes(digest) <= target:
+            await save_json(
+                storage,
+                key,
+                {
+                    "checksum": checksum,
+                    "version": _EVIDENCE_VERSION,
+                    "digest": digest,
+                    "digest_sha256": hashlib.sha256(digest.encode()).hexdigest(),
+                },
+            )
         await LargeSourceEvidence._save_manifest(
             storage,
             manifest_key,

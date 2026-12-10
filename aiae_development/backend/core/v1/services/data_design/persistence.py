@@ -14,7 +14,6 @@ from core.v1.services.data_design.evidence import (
     DataDesignEvidence,
     DataDesignEvidenceService,
 )
-from core.v1.services.data_design.rendering import RenderedDataDesign
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
@@ -28,7 +27,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
-from model.api.v1.conversation import MessageResponse
+from model.api.v1.conversation import MessageOutput, MessageResponse
 from model.api.v1.data_design import DataDesignArtifactResponse, DataDesignStep
 from model.database.v1 import (
     Approval,
@@ -61,7 +60,6 @@ class DataDesignPersistence:
         system_id: UUID,
         conversation_id: UUID,
         evidence: DataDesignEvidence,
-        rendered: RenderedDataDesign,
         staged: StagedGeneratedArtifact,
         storage: ArtifactStorage,
         handle: ExecutionHandle,
@@ -144,7 +142,7 @@ class DataDesignPersistence:
                     )
                     + 1
                 ),
-                body=rendered.markdown,
+                body=f"{spec.progress_name.capitalize()} is ready for review.",
                 message_kind=MessageKind.AGENT_RESPONSE,
             )
             approvals = DataDesignPersistence._approvals(
@@ -185,7 +183,13 @@ class DataDesignPersistence:
             )
             response = DataDesignArtifactResponse(
                 message=MessageResponse.model_validate(message).model_copy(
-                    update={"artifact_ids": []}
+                    update={
+                        "output": MessageOutput(
+                            artifact_id=artifact.id,
+                            kind=artifact.kind,
+                            revision=artifact.artifact_revision,
+                        )
+                    }
                 ),
                 artifact_id=artifact.id,
                 approval_ids=[item.id for item in approvals],

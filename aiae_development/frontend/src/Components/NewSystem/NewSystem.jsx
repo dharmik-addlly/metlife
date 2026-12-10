@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -8,6 +8,7 @@ import {
 import ReviewPolicy from "../System/ReviewPolicy";
 import { reviewStages } from "../System/reviewPolicyStages";
 import ProjectDetails from "./ProjectDetails";
+import { DefaultReviewer, ManualApprovals, ReviewerModeChoices, SetupChoice } from "./ProjectApprovalOptions";
 import Repository from "./Repository";
 import {
   connectProjectRepository,
@@ -17,61 +18,36 @@ import {
 import { useWorkspaceInfo } from "../../features/systems/useSystems";
 import { mapWorkspaceMember } from "../../features/systems/systemMappers";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
+import "./NewSystem.css";
 
 const ICON = { strokeWidth: 1.75 };
 
 const steps = [
-  {
-    id: "details",
-    label: "Project details",
-    title: "Set up your project, then add documents in Requirements under Inputs.",
-  },
-  {
-    id: "approvers",
-    label: "Review policy",
-    title: "Choose who reviews each required stage.",
-  },
-  {
-    id: "repository",
-    label: "Repository",
-    title:
-      "Connect the repository AIAE will work on, and check the branch it proposes changes to.",
-  },
+  { label: "Details", title: "Project details", description: "Give the project a name and choose its owner." },
+  { label: "Reviewers", title: "Approvals and reviewers", description: "Choose when the project waits for approval and who reviews each stage." },
+  { label: "Repository", title: "Create your project", description: "Start with your project documents. You can connect GitHub now or later." },
 ];
 
-function Stepper({ current }) {
-  return (
-    <ol aria-label="Project setup steps" className="grid grid-cols-3 divide-x divide-line">
-      {steps.map((step, index) => {
-        const number = index + 1;
-        const selected = number === current;
-        const completed = number < current;
+const REPOSITORY_FORM = "new-project-repository";
 
-        return (
-          <li
-            key={step.id}
-            aria-current={selected ? "step" : undefined}
-            className={`flex min-w-0 flex-col items-start gap-2 px-3 first:pl-0 last:pr-0 sm:flex-row sm:items-center sm:gap-3 sm:px-5 ${
-              selected ? "font-semibold text-ink" : completed ? "text-ink-2" : "text-ink-3"
-            }`}
-          >
-            <span
-              className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none ${
-                selected ? "bg-primary text-on-solid"
-                  : completed ? "bg-primary/10 text-primary-ink" : "bg-n-100 text-ink-3"
-              }`}
-            >
-              {completed ? <>
-                <span className="sr-only">Step {number}, completed.</span>
-                <CheckIcon className="size-3.5" aria-hidden="true" {...ICON} />
-              </> : number}
-            </span>
-            <span className="min-w-0 text-ui">{step.label}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
+function Stepper({ current }) {
+  return <ol aria-label="Project setup steps" className="grid grid-cols-3 divide-x divide-line">
+    {steps.map(({ label }, index) => {
+      const selected = index === current;
+      const completed = index < current;
+      return <li key={label} aria-current={selected ? "step" : undefined}
+        className={`flex min-w-0 items-center gap-1.5 px-2.5 py-2 first:pl-0 last:pr-0 max-[359px]:flex-col max-[359px]:items-start max-[359px]:gap-1 sm:gap-2.5 sm:px-4 ${selected ? "font-semibold text-ink" : "text-ink-2"}`}>
+        <span className={`grid size-5 shrink-0 place-items-center rounded-full text-xs font-semibold sm:size-6 ${selected
+          ? "bg-primary text-on-solid" : completed ? "bg-primary/10 text-primary-ink" : "bg-n-100 text-ink-3"}`}>
+          {completed ? <>
+            <span className="sr-only">Completed</span>
+            <CheckIcon className="size-3.5" aria-hidden="true" {...ICON} />
+          </> : index + 1}
+        </span>
+        <span className="min-w-0 text-xs sm:text-sm">{label}</span>
+      </li>;
+    })}
+  </ol>;
 }
 
 function slugifySystemKey(value) {
@@ -89,7 +65,7 @@ export default function NewSystem() {
   const navigate = useNavigate();
   const { regionCode } = useWorkspaceInfo();
   const [createSystem] = useCreateSystemMutation();
-  const { data: memberships, isError: membersError } = useGetWorkspaceMembersQuery();
+  const { data: memberships, isError: membersError, isLoading: membersLoading, refetch: retryMembers } = useGetWorkspaceMembersQuery();
   const people = useMemo(() => {
     const members = (memberships?.items ?? [])
       .filter((member) => member.status === "active")
@@ -101,22 +77,32 @@ export default function NewSystem() {
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [step, setStep] = useState(0);
+  const sectionTitle = useRef(null);
+  useEffect(() => {
+    if (step > 0) sectionTitle.current?.focus({ preventScroll: true });
+  }, [step]);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [owner, setOwner] = useState("");
+  const [reviewMode, setReviewMode] = useState("same");
   const [commonReviewer, setCommonReviewer] = useState("");
+  const [reviewGates, setReviewGates] = useState({});
+  const [repositoryMode, setRepositoryMode] = useState("later");
   const [reviewers, setReviewers] = useState({});
+  const assignByStage = reviewMode === "individual";
+  const sharedReviewer = commonReviewer || owner;
   const getStage = (gate) => {
-    const selected = commonReviewer || (reviewers[gate] ?? owner);
+    const selected = assignByStage ? reviewers[gate] ?? owner : sharedReviewer;
     return {
-      required: true,
+      required: reviewGates[gate] !== false,
       reviewerId: people.some((person) => person.id === selected) ? selected : "",
       eligible: people,
     };
   };
-  const requiredReviews = reviewStages;
-  const missingReviewers = requiredReviews.filter(([gate]) => !getStage(gate).reviewerId).length;
+  const requiredStages = reviewStages.filter(([gate]) => getStage(gate).required);
+  const missingReviewers = requiredStages.filter(([gate]) => !getStage(gate).reviewerId).length;
+  const approvalCount = `${requiredStages.length} of ${reviewStages.length} stages need approval`;
   const [createdProject, setCreatedProject] = useState(null);
   const [repositoryError, setRepositoryError] = useState(null);
 
@@ -124,10 +110,15 @@ export default function NewSystem() {
 
   const finish = async (repository, token) => {
     if (creating) return false;
+    if (!createdProject && (!name.trim() || !people.some(({ id }) => id === owner))) {
+      setError("Enter a project name and select an active project owner.");
+      setStep(0);
+      return false;
+    }
     setError("");
     setRepositoryError(null);
     if (!createdProject && missingReviewers) {
-      setError("Choose a reviewer for every required stage.");
+      setError("Choose a reviewer for each stage that needs approval.");
       setStep(1);
       return false;
     }
@@ -144,7 +135,7 @@ export default function NewSystem() {
           lifecycle_template_key: "lead-nurturing",
           owners: [{ user_id: owner, role_key: "business_owner", is_primary: true }],
           review_gates: Object.fromEntries(reviewStages.map(([gate]) => [gate, getStage(gate).required])),
-          review_gate_approvers: Object.fromEntries(requiredReviews.map(([gate]) => [gate, getStage(gate).reviewerId])),
+          review_gate_approvers: Object.fromEntries(requiredStages.map(([gate]) => [gate, getStage(gate).reviewerId])),
         }).unwrap();
 
         project = { systemId: unwrapApi(created).id };
@@ -173,118 +164,130 @@ export default function NewSystem() {
       ? name.trim().length > 0 && people.some((person) => person.id === owner)
       : !missingReviewers;
 
-  const actions = (
-    <>
-      {last && (
-        <button
-          type="button"
-          className="btn btn--secondary"
-          disabled={creating}
-          onClick={() => finish()}
-        >
-          {createdProject ? "Continue without connecting" : "Connect later"}
-        </button>
-      )}
+  const activeStep = steps[step];
+  const ownerName = people.find(({ id }) => id === owner)?.name;
+  const reviewerName = people.find(({ id }) => id === sharedReviewer)?.name;
+  const connectNow = repositoryMode === "connect";
+  const primaryLabel = !last ? step === 0 ? "Continue to reviewers" : "Continue to repository"
+    : creating ? connectNow ? "Connecting…" : "Creating project…"
+      : createdProject ? connectNow ? "Retry connection" : "Open project"
+        : connectNow ? "Connect and create" : "Create project";
 
-      {step > 0 && !createdProject && (
-        <button
-          type="button"
-          className="btn btn--secondary"
-          disabled={creating}
-          onClick={() => setStep((s) => s - 1)}
-        >
-          <ArrowLeftIcon
-            className="h-4 w-4 shrink-0"
-            aria-hidden="true"
-            {...ICON}
-          />
-          Back
-        </button>
-      )}
-
-      {!last && <button
-        type="button"
-        className="btn btn--primary"
-        disabled={!canContinue}
-        onClick={() => setStep((s) => s + 1)}
-      >
-        Continue
-        <ArrowRightIcon className="size-4 shrink-0" aria-hidden="true" {...ICON} />
-      </button>}
-    </>
-  );
-
-  const cancel = (
-    <button
-      type="button"
-      className="btn btn--secondary"
-      onClick={() => navigate("/systems")}
-    >
-      Cancel
-    </button>
-  );
-
-  const footer = (
-    <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-      {cancel}
-      <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5 sm:gap-3">
-        {actions}
-      </div>
-    </div>
-  );
+  const next = () => {
+    setError("");
+    setStep((current) => current + 1);
+  };
 
   return (
-    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col bg-[var(--bg-review-canvas)]">
-      <header className="shrink-0 border-b border-line bg-panel px-5 py-4 sm:px-8">
-        <div className="mx-auto w-full max-w-[1040px]">
-          <h1 className="type-page-title">New project</h1>
-          <p className="type-subtitle mt-1">{steps[step].title}</p>
-        </div>
-      </header>
+    <div className="@container/setup flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col bg-[var(--bg-review-canvas)] px-4 pt-4 pb-3 sm:px-8 sm:pt-8 sm:pb-6">
+      <article className="mx-auto flex min-h-0 w-full max-w-[1056px] flex-col">
+        <header className="mb-4 shrink-0 sm:mb-6">
+          <h1 className="text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-[26px]">New project</h1>
+          <p className="type-subtitle mt-1">Set up a project before you add your documents.</p>
+        </header>
 
-      <div key={step} className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8">
-        <article className="mx-auto w-full max-w-[1040px] space-y-4">
-          <nav aria-label="Project setup" className="border border-line bg-panel px-5 py-4">
-            <Stepper current={step + 1} />
+        <div className="flex min-h-0 flex-col overflow-hidden rounded-[var(--radius-card)] border border-line bg-panel">
+          <nav aria-label="Project setup" className="shrink-0 border-b border-line px-4 py-2 sm:px-6">
+            <Stepper current={step} />
           </nav>
 
-          {(error || membersError) && (
-            <div role="alert" className="rounded-ctl border border-danger-200 bg-danger-50 px-4 py-3 text-ui text-danger-700">
-              {error || "Could not load the workspace members."}
+          <div key={step} className="new-project-step min-h-0 overflow-y-auto overscroll-contain">
+            <div className="grid min-w-0 @min-[740px]/setup:grid-cols-[minmax(0,1fr)_minmax(216px,27%)]">
+              <section aria-labelledby="project-setup-title" className="min-w-0 px-4 py-5 sm:px-6 sm:py-6">
+                <h2 id="project-setup-title" ref={sectionTitle} tabIndex={-1}
+                  className="type-section-title focus:outline-none">{activeStep.title}</h2>
+                <p className="type-subtitle mt-1 max-w-[62ch]">{activeStep.description}</p>
+
+                {(error || membersError) && <div role="alert"
+                  className="mt-4 rounded-ctl border border-danger-200 bg-danger-50 px-3 py-2.5 text-sm text-danger-700">
+                  {error || "Could not load workspace members."}
+                  {membersError && <button type="button" className="link ml-2" onClick={retryMembers}>Retry</button>}
+                </div>}
+
+                {step === 0 && <div className="mt-5">
+                  <ProjectDetails name={name} onNameChange={setName}
+                    description={description} onDescriptionChange={setDescription}
+                    owner={owner} onOwnerChange={setOwner} people={people}
+                    membersLoading={membersLoading} />
+                </div>}
+
+                {step === 1 && <div className="@container/approval-options mt-5 space-y-4">
+                  <ReviewerModeChoices mode={reviewMode} onChange={setReviewMode} />
+                  {!assignByStage && requiredStages.length > 0 && <DefaultReviewer reviewerId={sharedReviewer}
+                    onChange={setCommonReviewer} people={people}>
+                    {missingReviewers > 0 && <p className="mt-2 text-sm text-danger-700" role="status">
+                      Choose an active workspace member to continue.
+                    </p>}
+                  </DefaultReviewer>}
+                  <ManualApprovals count={requiredStages.length} byStage={assignByStage}>
+                    <ReviewPolicy getStage={getStage} missingReviewers={assignByStage ? missingReviewers : undefined}
+                      showReviewers={assignByStage}
+                      onToggle={(gate, required) => setReviewGates((saved) => ({ ...saved, [gate]: required }))}
+                      onReviewer={(gate, userId) => setReviewers((saved) => ({ ...saved, [gate]: userId }))} />
+                  </ManualApprovals>
+                </div>}
+
+                {step === 2 && <div className="mt-5 space-y-4">
+                  {createdProject && <p role="status" className="hint">
+                    Your project is created. Retry the connection or open it without a repository.
+                  </p>}
+                  <fieldset className="grid gap-2 sm:grid-cols-2">
+                    <legend className="sr-only">Repository connection</legend>
+                    <SetupChoice name="repository-mode" value="later" selected={!connectNow} onChange={setRepositoryMode}
+                      label="Connect later" description="Add a repository in Project settings." disabled={creating} />
+                    <SetupChoice name="repository-mode" value="connect" selected={connectNow} onChange={setRepositoryMode}
+                      label="Connect GitHub now" description="Use an existing development branch." disabled={creating} />
+                  </fieldset>
+                  {connectNow && <div className="border-t border-line pt-4">
+                    <Repository embedded formId={REPOSITORY_FORM} error={repositoryError}
+                      authorizing={creating} onConnect={finish} />
+                  </div>}
+                </div>}
+              </section>
+
+              <aside className="min-w-0 border-t border-line bg-n-25 px-4 py-4 sm:px-6 sm:py-5 @min-[740px]/setup:border-t-0 @min-[740px]/setup:border-l">
+                {step === 0 ? <>
+                  <h3 className="text-sm font-semibold text-ink">After you create the project</h3>
+                  <p className="type-subtitle mt-2">Open <strong className="font-medium text-ink">Requirements → Inputs</strong> to add the business documents, meeting notes, and sample data AIAE should use.</p>
+                </> : <>
+                  <h3 className="text-sm font-semibold text-ink">Project summary</h3>
+                  <dl className="mt-3 space-y-3">
+                    <div><dt className="type-caption">Project</dt><dd className="mt-0.5 break-words text-sm font-medium text-ink">{name.trim()}</dd></div>
+                    <div><dt className="type-caption">Owner</dt><dd className="mt-0.5 break-words text-sm text-ink">{ownerName ?? "Not selected"}</dd></div>
+                    {last && <>
+                      <div><dt className="type-caption">Manual approvals</dt>
+                        <dd className="mt-0.5 text-sm text-ink">{requiredStages.length ? approvalCount : "No manual approvals"}</dd>
+                      </div>
+                      {requiredStages.length > 0 && <div><dt className="type-caption">Reviewers</dt>
+                        <dd className="mt-0.5 break-words text-sm text-ink">{assignByStage ? "Assigned by stage" : reviewerName}</dd>
+                      </div>}
+                    </>}
+                  </dl>
+                </>}
+              </aside>
             </div>
-          )}
+          </div>
 
-          <section aria-labelledby="project-setup-title" className="border border-line bg-panel">
-            <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
-              <h2 id="project-setup-title" className="type-section-title">{steps[step].label}</h2>
-              <p className="type-caption shrink-0">Step {step + 1} of {steps.length}</p>
+          <footer aria-label="Project setup actions"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-line bg-panel px-4 py-3 sm:px-6">
+            <div className="flex flex-wrap items-center gap-2">
+              {!createdProject && <button type="button" className="btn btn--secondary max-[359px]:border-transparent max-[359px]:bg-transparent max-[359px]:px-2 max-[359px]:shadow-none" disabled={creating}
+                onClick={() => navigate("/systems")}>Cancel</button>}
+              {step > 0 && !createdProject && <button type="button" className="btn btn--ghost max-[359px]:px-2" disabled={creating}
+                onClick={() => { setError(""); setStep((current) => current - 1); }}>
+                <ArrowLeftIcon className="size-4 shrink-0" aria-hidden="true" {...ICON} /> Back
+              </button>}
             </div>
-
-            {step === 0 && <div className="p-5">
-              <ProjectDetails name={name} onNameChange={setName}
-                description={description} onDescriptionChange={setDescription}
-                owner={owner} onOwnerChange={setOwner} people={people} />
-            </div>}
-
-            {step === 1 && <>
-              <p className="type-subtitle border-b border-line px-5 py-3">All stages require approval. Choose one reviewer for all stages, or assign reviewers individually.</p>
-              <ReviewPolicy getStage={getStage} people={people} missingReviewers={missingReviewers}
-                requiredOnly commonReviewerId={commonReviewer}
-                onReviewer={(gate, userId) => setReviewers((saved) => ({ ...saved, [gate]: userId }))}
-                onUseReviewer={setCommonReviewer} />
-            </>}
-
-            {step === 2 && <div className="p-5">
-              <Repository embedded error={repositoryError} authorizing={creating} onConnect={finish} />
-            </div>}
-          </section>
-        </article>
-      </div>
-
-      <footer aria-label="Project setup actions" className="shrink-0 border-t border-line bg-panel px-5 py-3 sm:px-8">
-        <div className="mx-auto w-full max-w-[1040px]">{footer}</div>
-      </footer>
-      <span className="sr-only" aria-live="polite">Step {step + 1} of {steps.length}: {steps[step].label}</span>
+            <button type={last && connectNow ? "submit" : "button"} form={last && connectNow ? REPOSITORY_FORM : undefined}
+              className="btn btn--primary ml-auto shrink-0" aria-label={primaryLabel} disabled={creating || (step === 0 && !canContinue) || (step === 1 && missingReviewers > 0)}
+              onClick={last ? connectNow ? undefined : () => void finish() : next}>
+              {last ? primaryLabel : <><span className="sm:hidden">Continue</span><span className="hidden sm:inline">{primaryLabel}</span></>}
+              {!last && <ArrowRightIcon className="size-4 shrink-0" aria-hidden="true" {...ICON} />}
+            </button>
+          </footer>
+        </div>
+        <p className="sr-only" aria-live="polite">Step {step + 1} of {steps.length}. {activeStep.label}</p>
+      </article>
     </div>
   );
 }

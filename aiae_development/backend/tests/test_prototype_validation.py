@@ -2,7 +2,7 @@
 
 import unittest
 
-from core.v1.services.prototype.preview import render_preview
+from core.v1.services.prototype.preview import render_preview, render_screen_tour
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypePlan
 from core.v1.services.prototype.validation import (
     validate_application,
@@ -14,6 +14,23 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_tour_uses_saved_inventory_and_escapes_screen_text(self):
+        plan = prototype_plan()
+        plan.screens[0].title = "</script><aside>Review</aside>"
+        bundle = PrototypeBundle(
+            prompt_version="test",
+            inputs=[],
+            plan=plan,
+            application=application_output(),
+        )
+        tour = render_screen_tour(bundle)
+        self.assertIn('sandbox="allow-scripts allow-forms"', tour)
+        self.assertNotIn(plan.screens[0].title, tour)
+        self.assertIn(r"\u003c/script>", tour)
+        for screen in plan.screens:
+            self.assertIn(f'"id": "{screen.screen_id}"', tour)
+        self.assertNotIn("prototype-tour-screen", render_preview(bundle))
+
     def test_sandbox_storage_is_rejected_while_visible_text_remains_allowed(self):
         plan = prototype_plan()
         original = application_output()
@@ -102,7 +119,7 @@ class PrototypeValidationTests(unittest.TestCase):
 
     def test_journeys_must_connect_supported_actors_and_planned_screens(self):
         for change, expected in (
-            ({"actor": "administrator"}, "actor listed on SCR-001"),
+            ({"actor": "administrator"}, "SCR-001's exact role labels: advisor"),
             ({"screen_ids": ["SCR-001", "SCR-003"]}, "unknown screens"),
             ({"screen_ids": ["SCR-002", "SCR-001"]}, "no planned transition"),
             ({"screen_ids": ["SCR-001"]}, "Connect these planned screens"),
@@ -118,6 +135,22 @@ class PrototypeValidationTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError) as caught:
             validate_plan(plan, {"REQ-001"})
         self.assertIn("Include user journeys", caught.exception.detail)
+
+    def test_journey_repair_reports_each_role_mismatch_together(self):
+        plan = prototype_plan()
+        first = plan.journeys[0]
+        plan.journeys = [
+            first.model_copy(update={"goal": "Review a lead", "actor": "Lead advisor"}),
+            first.model_copy(
+                update={"goal": "Review a draft", "actor": "Draft advisor"}
+            ),
+        ]
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_plan(plan, {"REQ-001"})
+        self.assertIn("Review a lead", caught.exception.detail)
+        self.assertIn("Review a draft", caught.exception.detail)
+        self.assertIn("exact role labels: advisor", caught.exception.detail)
+        self.assertEqual(plan.screens[0].roles, ["advisor"])
 
     def test_preview_opens_on_primary_entry_and_old_plans_can_still_be_read(self):
         plan = prototype_plan()

@@ -29,6 +29,11 @@ approved flow and requirements for how data is used.
   uniqueness and classification only when supported. An `id` name is not evidence of
   identity or uniqueness. Include evidenced privacy, consent, access, retention, audit,
   masking and deletion controls. Keep material uncertainties in `unresolved_questions`.
+- For replayable decisions or imports, identify the business key that distinguishes a
+  retry from another valid record. Explain scoped uniqueness, nullable or ambiguous
+  source identifiers and any history that must survive updates. Describe composite
+  keys in the rationale where a single field cannot express them.
+
 - Connect existing fields with matching identifier roles and the same logical type
   name, ignoring case. For `one_to_many`, orient from the one side to the many side.
   A supported one-to-many link starts at the unique parent field and ends at its

@@ -228,7 +228,7 @@ async def review_candidate(
                 text=render_prompt(
                     "build/model_generation_messages",
                     "real_checks",
-                    prompt_project_project=prompt_project(project),
+                    prompt_project_project=prompt_project(project, number_lines=True),
                     review_feedback_result=review_feedback(result),
                     exclude_files=coding_verification(
                         verification, active_cases
@@ -253,7 +253,14 @@ async def review_candidate(
             ),
         ),
     )
-    criteria = None
+    paths = {f.path for f in project.files}
+
+    def check_paths(assessment: CodeReviewAssessment) -> None:
+        """Reject findings about files outside the candidate project."""
+        if any(f.path not in paths for f in assessment.findings):
+            raise ValueError("Review findings must reference an existing project path.")
+
+    correction_checks = []
     if audit_corrections:
         from core.v1.services.build.correction_review import (
             CorrectiveReview,
@@ -262,10 +269,10 @@ async def review_candidate(
         )
 
         criteria = await correction_criteria(provider, review_request, review_messages)
-        review_request = replace(
+        correction_request = replace(
             review_request,
             response_schema=CorrectiveReview,
-            prompt_version=request.prompt_version + "-corrections-v2",
+            prompt_version=request.prompt_version + "-corrections-v4",
             system_instruction=load_agent_prompt(
                 AgentPromptName.BUILD_CORRECTION_REVIEW
             )
@@ -289,7 +296,9 @@ async def review_candidate(
                     text=render_prompt(
                         "build/model_generation_messages",
                         "current_source_and_task_mappings_seek_counterexamples",
-                        prompt_project_project=prompt_project(project),
+                        prompt_project_project=prompt_project(
+                            project, number_lines=True
+                        ),
                     ),
                 ),
                 *review_messages,
@@ -303,46 +312,50 @@ async def review_candidate(
                 ),
             ),
         )
-    review_request = replace(
-        review_request,
-        messages=(
-            *review_request.messages,
-            AIMessage(
-                role="user",
-                text=render_prompt(
-                    "build/model_generation_messages",
-                    "review_build_outcomes",
-                    outcome_catalog=json.dumps(outcomes, ensure_ascii=False),
+
+        def check_corrections(assessment: CorrectiveReview) -> None:
+            """Reconcile corrective findings against the current source."""
+            check_paths(assessment)
+            reconciled = reconcile_corrections(assessment, criteria, project)
+            assessment.verdict = reconciled.verdict
+            assessment.findings = reconciled.findings
+
+        correction = await generate_checked(
+            provider, correction_request, check_corrections
+        )
+        correction_checks = [item.model_dump() for item in correction.correction_checks]
+        if correction.verdict != "ready":
+            return BuildReview(
+                attempt=result.attempt,
+                project_sha256=result.project_sha256,
+                assessment=CodeReviewAssessment.model_validate(
+                    correction.model_dump(exclude={"correction_checks"})
+                ),
+                correction_checks=correction_checks,
+            ), False
+
+    def check_outcomes(assessment: CodeReviewAssessment) -> None:
+        """Verify the evidence for each required task outcome."""
+        check_paths(assessment)
+        validate_outcome_review(assessment, outcomes, project)
+
+    assessment = await generate_checked(
+        provider,
+        replace(
+            review_request,
+            messages=(
+                *review_request.messages,
+                AIMessage(
+                    role="user",
+                    text=render_prompt(
+                        "build/model_generation_messages",
+                        "review_build_outcomes",
+                        outcome_catalog=json.dumps(outcomes, ensure_ascii=False),
+                    ),
                 ),
             ),
         ),
-    )
-    paths = {f.path for f in project.files}
-
-    def check(assessment: CodeReviewAssessment) -> None:
-        """Require actionable findings against files that actually exist."""
-        if any(f.path not in paths for f in assessment.findings):
-            raise ValueError("Review findings must reference an existing project path.")
-        if criteria is not None:
-            reconciled = reconcile_corrections(assessment, criteria, project)
-            validate_outcome_review(reconciled, outcomes, project)
-            assessment.verdict = reconciled.verdict
-            assessment.findings = reconciled.findings
-        else:
-            validate_outcome_review(assessment, outcomes, project)
-
-    raw_assessment = await generate_checked(provider, review_request, check)
-    checks = (
-        [item.model_dump() for item in raw_assessment.correction_checks]
-        if criteria is not None
-        else []
-    )
-    assessment = (
-        CodeReviewAssessment.model_validate(
-            raw_assessment.model_dump(exclude={"correction_checks"})
-        )
-        if criteria is not None
-        else raw_assessment
+        check_outcomes,
     )
     ready = (
         result.passed
@@ -355,7 +368,7 @@ async def review_candidate(
         attempt=result.attempt,
         project_sha256=result.project_sha256,
         assessment=assessment,
-        correction_checks=checks,
+        correction_checks=correction_checks,
     ), ready
 
 

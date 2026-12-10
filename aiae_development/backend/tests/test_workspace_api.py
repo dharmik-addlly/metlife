@@ -313,7 +313,7 @@ class WorkspaceRouteTests(
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
 
-    async def test_workspace_router_exposes_five_endpoints(self) -> None:
+    async def test_workspace_router_exposes_expected_endpoints(self) -> None:
         from core.v1.api.workspace.workspace_api import router
         from core.v1.services.auth import get_current_principal
 
@@ -331,6 +331,7 @@ class WorkspaceRouteTests(
             paths,
             {
                 ("/api/v1/workspace", "GET"),
+                ("/api/v1/workspace/build-alerts", "GET"),
                 ("/api/v1/workspace/members", "GET"),
                 ("/api/v1/workspace/members", "POST"),
                 ("/api/v1/workspace/members/{assignment_id}", "PATCH"),

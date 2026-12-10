@@ -232,3 +232,10 @@ class TestCaseBaselineOutput(StructuredOutput):
 
     cases: list[TestCaseOutput] = Field(min_length=1)
     retirements: list[TestCaseRetirement] = Field(default_factory=list)
+
+
+class TestCaseRevisionOutput(StructuredOutput):
+    """Carry changed and new cases, plus explicitly retired IDs."""
+
+    cases: list[TestCaseOutput]
+    retirements: list[TestCaseRetirement]

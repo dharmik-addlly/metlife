@@ -111,6 +111,35 @@ class AgentRunStore:
         )
 
     @staticmethod
+    async def requeue(
+        session: AsyncSession,
+        run: AgentRun,
+        event: str,
+        message: str,
+        *,
+        eligible_at: datetime | None = None,
+        error_code: str | None = None,
+    ) -> None:
+        """Release the build for its next claim in the caller's transaction."""
+        run.status = "queued"
+        run.error_code = None
+        run.completed_at = None
+        run.lease_owner = None
+        run.lease_expires_at = eligible_at
+        await AgentRunStore.append(
+            session,
+            run,
+            event,
+            {
+                "stage": "build",
+                "step": event,
+                "status": "queued",
+                "message": message,
+                **({"error_code": error_code} if error_code else {}),
+            },
+        )
+
+    @staticmethod
     async def finish(
         session: AsyncSession,
         run: AgentRun,

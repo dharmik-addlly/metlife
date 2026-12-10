@@ -6,6 +6,7 @@ import {
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import Repository from "../NewSystem/Repository";
+import { DefaultReviewer, ManualApprovals, ReviewerModeChoices } from "../NewSystem/ProjectApprovalOptions";
 import ProjectVersions from "./ProjectVersions";
 import ProjectPeople from "./ProjectPeople";
 import ReviewPolicy from "./ReviewPolicy";
@@ -49,7 +50,7 @@ export default function SystemSettings({ system }) {
   const [generalError, setGeneralError] = useState("");
   const [general, setGeneral] = useState({
     name: system.name,
-    description: system.description,
+    description: system.description ?? "",
   });
 
   const [updateSystem, updateState] = useUpdateSystemMutation();
@@ -64,9 +65,11 @@ export default function SystemSettings({ system }) {
     ["business_owner", "technical_owner"].includes(owner.role_key));
   const [reviewError, setReviewError] = useState(null);
   const [pendingGate, setPendingGate] = useState(null);
+  const [reviewMode, setReviewMode] = useState(null);
   const [policySaved, setPolicySaved] = useState(false);
   const [saveGate, savingGate] = useUpdateSystemMutation();
   const members = (system.raw?.owners ?? []).filter(({ status }) => status === "active");
+  const owner = members.find(({ role_key, is_primary }) => role_key === "business_owner" && is_primary);
   const people = Array.from(new Map(members.map((member) => {
     const person = mapSystemMember(member);
     return [person.userId, { ...person, id: person.userId }];
@@ -83,6 +86,14 @@ export default function SystemSettings({ system }) {
       eligible: people.filter(({ id }) => eligible.has(id)),
     };
   };
+  const enabledStages = reviewStages.filter(([gate]) => getStage(gate).required);
+  const commonPeople = people.filter((person) => enabledStages.every(([gate]) =>
+    getStage(gate).eligible.some(({ id }) => id === person.id)));
+  const soleReviewer = enabledStages.length ? getStage(enabledStages[0][0]).reviewerId : null;
+  const sharedReviewer = soleReviewer && enabledStages.every(([gate]) => getStage(gate).reviewerId === soleReviewer)
+    ? soleReviewer : null;
+  const mode = reviewMode ?? (sharedReviewer || !enabledStages.length ? "same" : "individual");
+  const byStage = mode === "individual";
 
   const savePolicy = async (gate, changes) => {
     if (savingGate.isLoading) return;
@@ -99,6 +110,11 @@ export default function SystemSettings({ system }) {
 
   const toggleReview = (gate, required) => {
     if (required || pendingGate === gate) {
+      if (required && !byStage && sharedReviewer && getStage(gate).eligible.some(({ id }) => id === sharedReviewer)) {
+        changeReviewer(gate, sharedReviewer);
+        return;
+      }
+      setReviewMode(mode);
       setReviewError(null);
       setPolicySaved(false);
       setPendingGate(required ? gate : null);
@@ -113,12 +129,9 @@ export default function SystemSettings({ system }) {
   });
 
   const useReviewer = (userId) => {
-    const eligible = reviewStages.filter(([gate]) => {
-      const { required, eligible } = getStage(gate);
-      return required && eligible.some(({ id }) => id === userId);
-    });
-    if (eligible.length) void savePolicy("all", {
-      review_gate_approvers: Object.fromEntries(eligible.map(([gate]) => [gate, userId])),
+    if (enabledStages.length && commonPeople.some(({ id }) => id === userId)) void savePolicy("all", {
+      ...(pendingGate && { review_gates: { [pendingGate]: true } }),
+      review_gate_approvers: Object.fromEntries(enabledStages.map(([gate]) => [gate, userId])),
     });
   };
 
@@ -185,27 +198,27 @@ export default function SystemSettings({ system }) {
   const descriptionChanged = general.description.trim() !== (system.description ?? "").trim();
 
   return (
-    <div className="min-h-[calc(100dvh-7rem)] bg-surface">
-    <div className="@container/settings-shell mx-auto w-full max-w-[1120px] px-5 pt-6 pb-10 sm:px-8 sm:pt-8">
-      <header className="mb-5 border-b border-line pb-5 sm:mb-6">
-        <h2 className="type-page-title">Project settings</h2>
-        <p className="mt-1.5 break-words text-sm text-ink-2">{system.name}</p>
+    <div className="@container/settings-shell min-h-full bg-[var(--bg-review-canvas)] px-4 pt-4 pb-6 sm:px-8 sm:pt-8">
+    <article className="mx-auto w-full max-w-[1056px]">
+      <header className="mb-4 sm:mb-6">
+        <h1 className="text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-[26px]">Project settings</h1>
+        <p className="type-subtitle mt-1 break-words">{system.name}</p>
       </header>
 
-      <div className="grid min-w-0 grid-cols-1 gap-5 @min-[780px]/settings-shell:grid-cols-[180px_minmax(0,1fr)] @min-[780px]/settings-shell:gap-7">
-        <nav aria-label="Settings sections" className="min-w-0 self-start">
-          <div className="block @min-[780px]/settings-shell:hidden">
+      <div className="overflow-clip rounded-[var(--radius-card)] border border-line bg-panel">
+        <nav aria-label="Settings sections" className="border-b border-line px-4 sm:px-6">
+          <div className="py-3 @min-[790px]/settings-shell:hidden">
             <Dropdown field full ariaLabel="Settings section" selected={active}
               label={settingsSections.find((section) => section.id === active)?.label ?? "Settings section"}
               items={settingsSections.map(({ id, label }) => ({ id, label,
                 onSelect: () => navigate(sectionLocation(id)) }))} />
           </div>
-          <ul className="hidden space-y-1 @min-[780px]/settings-shell:block">
+          <ul className="hidden flex-wrap gap-x-4 @min-[790px]/settings-shell:flex">
             {settingsSections.map(({ id, label }) => <li key={id}>
               <Link to={sectionLocation(id)} aria-current={id === active ? "page" : undefined}
-                className={`block rounded-ctl px-3 py-2.5 text-sm leading-5 transition-colors motion-reduce:transition-none ${
-                  id === active ? "bg-blue-25 font-semibold text-primary-ink"
-                    : "font-medium text-ink-2 hover:bg-n-100 hover:text-ink"
+                className={`flex min-h-12 items-center border-b-2 px-1 text-sm focus-visible:outline-offset-[-3px] motion-safe:transition-colors ${
+                  id === active ? "border-primary font-semibold text-primary-ink"
+                    : "border-transparent text-ink-2 hover:border-line-strong hover:text-ink"
                 }`}>
                 {label}
               </Link>
@@ -213,9 +226,10 @@ export default function SystemSettings({ system }) {
           </ul>
         </nav>
 
-        <div className="min-w-0">
-          {active === "general" && <SettingsPanel id="general" title="General" description="Update the name and description shown to everyone on the project.">
-            <form className="max-w-[590px] space-y-4 px-4 py-5 sm:px-5" onSubmit={saveGeneral}>
+        <div className="grid min-w-0 @min-[820px]/settings-shell:grid-cols-[minmax(0,1fr)_minmax(200px,24%)]">
+        <div className="min-w-0 px-4 py-5 sm:px-6 sm:py-6">
+          {active === "general" && <SettingsPanel id="general" title="Project details" description="Update the name and description shown to everyone on the project.">
+            <form className="max-w-[590px] space-y-4" onSubmit={saveGeneral}>
               <Field id="system-name" label="Project name">
                 <input id="system-name" required maxLength={160} className="field" value={general.name}
                   onChange={(event) => setGeneral((form) => ({ ...form, name: event.target.value }))} />
@@ -233,17 +247,24 @@ export default function SystemSettings({ system }) {
           </SettingsPanel>}
 
           {active === "reviews" && <SettingsPanel id="reviews" title="Review policy"
-            description="Choose one reviewer per required stage. Changes apply to new versions."
-            meta={<p role="status" className="text-xs leading-6 text-ink-2">
+            description="Choose which stages wait for approval. Changes apply to new versions."
+            meta={<p role="status" className="type-caption">
               {savingGate.isLoading ? "Saving…" : policySaved ? "Changes saved" : null}
             </p>}>
-            <ReviewPolicy getStage={getStage} people={people} disabled={!canDelete} saving={savingGate.isLoading}
-              pendingGate={pendingGate} error={reviewError} onToggle={toggleReview}
-              onReviewer={changeReviewer} onUseReviewer={useReviewer} />
-            <div className="border-t border-line px-4 py-3">
-              <p className="hint">Pending reviews and required checks stay in place.</p>
-              {canDelete && <p className="hint mt-1">Add reviewers under <Link className="link" to={sectionLocation("people")}>People and approvals</Link>.</p>}
-              {!canDelete && <p className="hint mt-1">Only a primary project owner or workspace admin can change these settings.</p>}
+            {!canDelete && <p className="hint mb-3">Only a primary project owner or workspace admin can change these settings.</p>}
+            <div className="@container/approval-options space-y-4">
+              <ReviewerModeChoices mode={mode} onChange={setReviewMode} disabled={savingGate.isLoading} />
+              {!byStage && enabledStages.length > 0 && <DefaultReviewer reviewerId={sharedReviewer}
+                people={commonPeople} onChange={useReviewer} disabled={!canDelete || savingGate.isLoading || !commonPeople.length}>
+                {!commonPeople.length && <p className="hint mt-2">No reviewer can cover every enabled stage. Assign by stage to choose eligible reviewers.</p>}
+                {canDelete && commonPeople.length > 0 && pendingGate && <p className="hint mt-2">Choose a reviewer to enable this approval, or turn the switch off to cancel.</p>}
+                {reviewError?.gate === "all" && <p role="alert" className="mt-2 text-sm text-danger-700">{reviewError.message}</p>}
+              </DefaultReviewer>}
+              <ManualApprovals count={enabledStages.length} byStage={byStage}>
+                <ReviewPolicy getStage={getStage} disabled={!canDelete} saving={savingGate.isLoading}
+                  pendingGate={pendingGate} error={reviewError} onToggle={toggleReview}
+                  onReviewer={changeReviewer} showReviewers={byStage} />
+              </ManualApprovals>
             </div>
           </SettingsPanel>}
 
@@ -259,7 +280,7 @@ export default function SystemSettings({ system }) {
 
           {active === "repository" && <SettingsPanel id="repository" title="Code repository"
             description="Manage the GitHub repository and development branch used by AIAE.">
-            <div className="px-4 py-5 sm:px-5">
+            <div>
               {repositoryQuery.isLoading && <p className="hint" role="status">Loading repository…</p>}
               {repositoryQuery.isError && <button type="button" className="btn btn--secondary" onClick={repositoryQuery.refetch}>Retry loading repository</button>}
               {connection && <Repository embedded error={repositoryError} connection={connection} disabled={!connection.pat_enabled}
@@ -269,7 +290,7 @@ export default function SystemSettings({ system }) {
 
           {active === "archive" && <SettingsPanel id="archive" title="Archive and deletion"
             description="Manage whether this project remains in the workspace.">
-            <div className="divide-y divide-line px-4 sm:px-5">
+            <div className="divide-y divide-line border-t border-line">
               <div className="flex flex-wrap items-center justify-between gap-3 py-4">
                 <div className="min-w-0">
                   <h4 className="text-sm font-semibold">Archive project</h4>
@@ -293,6 +314,23 @@ export default function SystemSettings({ system }) {
               </div>}
             </div>
           </SettingsPanel>}
+        </div>
+
+        <aside aria-label="Project summary" className="min-w-0 border-t border-line bg-n-25 px-4 py-4 sm:px-6 sm:py-5 @min-[820px]/settings-shell:border-t-0 @min-[820px]/settings-shell:border-l">
+          <div className="@min-[820px]/settings-shell:sticky @min-[820px]/settings-shell:top-5">
+            <h2 className="text-sm font-semibold text-ink">Project summary</h2>
+            <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 @min-[820px]/settings-shell:grid-cols-1">
+              <div><dt className="type-caption">Project</dt><dd className="mt-0.5 break-words text-sm font-medium text-ink">{system.name}</dd></div>
+              {owner && <div><dt className="type-caption">Owner</dt><dd className="mt-0.5 break-words text-sm text-ink">{mapSystemMember(owner).name}</dd></div>}
+              {system.workingVersionNo && <div><dt className="type-caption">Working version</dt><dd className="mt-0.5 text-sm text-ink">Version {system.workingVersionNo}</dd></div>}
+            </dl>
+            {active === "reviews" && <div className="mt-4 border-t border-line pt-3">
+              <h3 className="text-sm font-semibold text-ink">What stays in place</h3>
+              <p className="type-caption mt-1">Pending reviews and required checks are unchanged.</p>
+              {canDelete && <Link className="link mt-2 inline-block text-xs" to={sectionLocation("people")}>Manage project reviewers</Link>}
+            </div>}
+          </div>
+        </aside>
         </div>
       </div>
 
@@ -352,18 +390,17 @@ export default function SystemSettings({ system }) {
         <p className="text-sm leading-6">This removes the project from the workspace for everyone. You can reuse its name. Its records are retained for audit.</p>
         {deleteError && <p role="alert" className="mt-3 text-sm text-danger-700">{deleteError}</p>}
       </Dialog>}
-    </div>
+    </article>
     </div>
   );
 }
 
 function SettingsPanel({ id, title, description, meta, children }) {
   const panelId = sectionId(id);
-  return <section id={panelId} aria-labelledby={`${panelId}-title`}
-    className="@container/settings overflow-hidden rounded-card border border-line bg-surface">
-    <header className="flex flex-wrap items-start justify-between gap-2 border-b border-line px-4 py-4 sm:px-5">
+  return <section id={panelId} aria-labelledby={`${panelId}-title`}>
+    <header className="mb-5 flex flex-wrap items-start justify-between gap-2">
       <div>
-        <h3 id={`${panelId}-title`} className="type-section-title">{title}</h3>
+        <h2 id={`${panelId}-title`} className="type-section-title">{title}</h2>
         <p className="type-subtitle mt-1 max-w-prose">{description}</p>
       </div>
       {meta}

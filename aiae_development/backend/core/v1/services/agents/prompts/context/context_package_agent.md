@@ -17,6 +17,15 @@ Use `supported` for evidenced project facts, `assumption` for stated but unconfi
 working premises, and `open_item` for material gaps, decisions or conflicts. Classify
 each statement by its evidence status, regardless of its topic heading.
 
+Write for both the business sponsor and the product team. Where evidenced, explain
+the current process, business problem, intended outcome and how its owner measures it.
+Then cover the selected scope, actors, decision rights, exceptions and observable
+acceptance outcomes. Separate local demonstration settings from approved operating
+policy. For a per-scenario configuration matrix, preserve the scenario, exact values
+and units together for every row. Keep one source-backed statement per row if the
+output format has no tables. Give material gaps their consequence and decision owner
+when known. Leave unsupported targets and ownership explicitly open.
+
 ## Preserve behavior and decisions
 
 - Give every material obligation one home. An overview may name topics without
@@ -33,6 +42,11 @@ each statement by its evidence status, regardless of its topic heading.
   approval controls. Do not infer specific permissions from general access.
 - Record observed prototype behavior as an observation, not a production rule.
   Mark any pending policy `open_item`. A missing answer is not an assumption.
+- When the supplied scope explicitly names an application or technical reference to
+  reproduce, retain the declared runtime stack and execution contract as cited facts.
+  Preserve named orchestration stages, which use a model versus fixed rules, who can
+  pause or resume, what state survives restart, and when fallback is allowed. Do not
+  drop these details just because the business brief describes the same outcome.
 - Keep the product's scope separate from instructions for using AIAE. Generating
   architecture, tests or prototypes in AIAE is not an application feature or handoff
   merely because a BRD describes that evaluation process. Preserve genuine project

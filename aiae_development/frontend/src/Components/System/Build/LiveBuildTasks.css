@@ -9,10 +9,6 @@
 .build-workspace__progress::-webkit-progress-value { background: var(--primary); }
 .build-workspace__progress::-moz-progress-bar { background: var(--primary); }
 .build-workspace__percent { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-.build-delivery-record { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 16px 28px; margin: 0 20px; padding: 16px 0 20px; border-top: 1px solid var(--border); }
-.build-delivery-record dt { margin-bottom: 6px; color: var(--text-3); font-size: 11px; line-height: 16px; }
-.build-delivery-record dd { color: var(--text); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
-.build-delivery-record__cause { min-width: 0; }
 .build-log-label { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 3px; font-size: 10px; line-height: 16px; font-weight: 600; }
 .build-log-label svg { width: 13px; height: 13px; flex-shrink: 0; }
 .build-log-message[data-severity="error"], .build-log-label[data-severity="error"], .build-check-line[data-severity="error"], .build-timeline__marker[data-severity="error"], .build-check-summary[data-severity="error"] { color: var(--danger-700); }
@@ -28,11 +24,13 @@ details[open] > .build-check-summary::before { transform: rotate(90deg); }
 .build-task-table th { padding: 10px 16px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--n-25); color: var(--text-3); font-size: 10px; line-height: 16px; letter-spacing: .07em; text-transform: uppercase; font-weight: 600; }
 .build-task-table th:first-child { width: 56px; }
 .build-task-table th:nth-child(2) { width: auto; }
-.build-task-table th:nth-child(3), .build-task-table th:nth-child(4) { width: 126px; }
-.build-task-table th:last-child { width: 162px; text-align: right; }
+.build-task-table th:nth-child(3) { width: 150px; }
+.build-task-table th:nth-child(4), .build-task-table th:nth-child(5) { width: 120px; }
+.build-task-table th:last-child { width: 120px; text-align: right; }
 .build-task-table td { padding: 14px 16px; vertical-align: middle; border-bottom: 1px solid var(--border); }
 .build-task-table tbody tr:last-child td { border-bottom: 0; }
-.build-task-table tr[data-current="true"] { background: color-mix(in srgb, var(--warning-50) 32%, var(--bg-surface)); }
+.build-task-table tr[data-task-status="in_progress"] { background: var(--blue-25); }
+.build-task-table tr[data-task-status="needs_attention"] { background: color-mix(in srgb, var(--warning-50) 32%, var(--bg-surface)); }
 .build-task-table__id { color: var(--text-3); font-size: 11px; line-height: 17px; font-variant-numeric: tabular-nums; }
 .build-task-table__title { margin-top: 4px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .build-task-table__meta { display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 2px; margin-top: 5px; font-size: 11px; line-height: 18px; color: var(--text-3); overflow-wrap: anywhere; }
@@ -60,11 +58,9 @@ details[open] > .build-check-summary::before { transform: rotate(90deg); }
 .build-timeline__context { display: block; margin-bottom: 3px; color: var(--text-3); font-size: 10px; line-height: 15px; font-weight: 600; letter-spacing: .04em; }
 .build-timeline__message { font-size: 12px; line-height: 20px; color: var(--text-2); overflow-wrap: anywhere; }
 @container (max-width: 840px) {
- .build-delivery-record { grid-template-columns: 1fr 1fr; }
- .build-delivery-record__cause { grid-column: 1 / -1; grid-row: 2; }
  .build-task-table, .build-task-table tbody { display: block; }
  .build-task-table thead { display: none; }
- .build-task-table tr { display: grid; grid-template-columns: 1fr 1fr auto; gap: 14px 12px; padding: 17px 20px; border-top: 1px solid var(--border); }
+ .build-task-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 14px 12px; padding: 17px 20px; border-top: 1px solid var(--border); }
  .build-task-table td { display: block; min-width: 0; padding: 0; border: 0; }
  .build-task-table td:first-child, .build-task-table td:nth-child(2) { grid-column: 1 / -1; }
  .build-task-table__label { display: block; margin-bottom: 5px; color: var(--text-3); font-size: 10px; line-height: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
@@ -72,9 +68,7 @@ details[open] > .build-check-summary::before { transform: rotate(90deg); }
 }
 @container (max-width: 480px) {
  .build-workspace__overview { align-items: flex-start; flex-direction: column; gap: 16px; padding: 17px 16px; }
- .build-delivery-record { margin: 0 16px; gap: 14px 20px; }
  .build-task-table tr { grid-template-columns: 1fr 1fr; padding: 17px 16px; }
- .build-task-table td:last-child { grid-column: 1 / -1; }
  .build-task-table__actions { justify-content: flex-start; }
  .build-timeline > summary { padding: 15px 16px; }
  .build-timeline__count { display: none; }

@@ -18,6 +18,7 @@ from core.v1.services.build.checkpoint import (
     expire_persisted_workspaces,
     mark_persisted_workspace,
 )
+from core.v1.services.build.diagnosis import browser_locator_gaps
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.editing import ProjectRepair, apply_repair
 from core.v1.services.build.model_generation import BuildProvider, review_candidate
@@ -68,6 +69,45 @@ def check(*, passed=True, names=()):
 
 
 class IntegrityTests(unittest.TestCase):
+    def test_browser_failure_lists_later_missing_hooks_for_the_same_case(self):
+        suite = verification()
+        suite.files = [
+            ProjectFile(
+                path="test_operator.py",
+                content=(
+                    "def test_operator(page):\n"
+                    '    page.get_by_test_id("login-username")\n'
+                    "    page.locator(\"[data-testid='pending-count']\")\n"
+                    '    page.get_by_test_id("audit-activity")\n'
+                    "def test_unrelated(page):\n"
+                    '    page.get_by_test_id("unrelated")\n'
+                ),
+            )
+        ]
+        candidate = project()
+        candidate.files.append(
+            ProjectFile(
+                path="frontend/src/App.tsx",
+                content='<input data-testid="login-username" />',
+            )
+        )
+        failed = check(passed=False, names=["test_operator"]).model_copy(
+            update={
+                "log": "waiting for locator",
+                "acceptance_boundary": "isolated_http",
+            }
+        )
+        feedback = browser_locator_gaps(failed, suite, candidate)
+        self.assertIn("audit-activity, pending-count", feedback)
+        self.assertNotIn("login-username", feedback)
+        self.assertNotIn("unrelated", feedback)
+        self.assertEqual(
+            browser_locator_gaps(
+                failed.model_copy(update={"log": "lint"}), suite, candidate
+            ),
+            "",
+        )
+
     def test_delivery_preserves_bytes_while_qa_uses_manifests_and_mutation_diffs(self):
         source = project()
         source.files.append(
@@ -347,7 +387,12 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         second = ProfiledBuildProvider(
             [
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
                 )
             ]
         )
@@ -515,7 +560,12 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 _agent_result(verification(), "qa"),
                 _agent_result(profiled_project(), "code"),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
                 ),
             ]
         )

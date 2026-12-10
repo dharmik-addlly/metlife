@@ -10,7 +10,9 @@
 
 Controller-authorized cumulative task scope:
 {str_task_scope}
-Reject new business features owned only by pending tasks, even when the model maps their files to the current task. Shared UI rendering or contracts needed by active cases do not authorize future business operations. Cite the actual unauthorized implementation path. An overall build comment or prototype may describe pending work. Its absence is expected at this task boundary. Do not infer scope from a passing test count or a task mapping alone. A pinned repository_baseline may already contain other features. Preserving their existing behavior is allowed and regression checks remain mandatory; compare the baseline before alleging new scope.
+Use the outcome catalog below to judge the current task and already delivered behavior. For every finding, identify the catalog outcome, an active requirement, a demonstrated regression, or a safety boundary it violates. Treat prototype screens and approved architecture work assigned only to pending tasks as limitations until their task runs. For example, do not block a review-routing task because the later operator dashboard or persistence integration is unfinished. An unsafe action, a concrete fault affecting active behavior, or a regression in previously delivered work still blocks. When there is no task scope, review the complete approved application and all requested architecture and UI.
+
+Reject new business features owned only by pending tasks, even if mapped to current files. Shared UI rendering or contracts required by active cases do not authorize future operations. A pinned repository may already contain other features. Compare its actual behavior before alleging an unauthorized addition, and always check regressions.
 <!-- /prompt -->
 
 ## Instruction
@@ -101,7 +103,7 @@ For each platform case, review exactly one deferred controller mapping against t
 
 <!-- Purpose: Requests exact source evidence for each active implementation outcome. -->
 <!-- prompt: review_build_outcomes -->
-Report one outcome_checks entry per listed ID. For supported, give an allowed path and a short verbatim excerpt from the code that implements the required behavior. Names or comments alone do not prove support. For missing or unsupported, explain the gap and never invent a quote. A ready review requires every outcome to be supported. Report any other material findings separately.
+Report one outcome_checks entry per listed ID. For supported, give an allowed path and the smallest inclusive line_start and line_end range (up to 12 lines) proving the behavior. Use the line numbers printed before the pipe in the source and omit quote when using line numbers. If a single line is too long to cite in full, use a short exact quote without the number or pipe. Names, comments, or tests alone do not prove implementation. For missing or unsupported, explain the gap without citing unrelated lines. A ready review requires every outcome to be supported. Report other material findings separately.
 Build outcome catalog: {outcome_catalog}
 <!-- /prompt -->
 

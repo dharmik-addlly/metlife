@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.graph import AgentGraphManager
+from core.v1.services.agents.jobs.build_runs import latest_build_run
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.worker_state import (
     AgentRunCancellationRequested,
@@ -26,8 +27,10 @@ from core.v1.services.auth.auth_service import AuthService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.agent_run import DurableAgentRequest
 from model.api.v1.auth import CurrentPrincipal
-from model.database.v1 import AgentRun, System
+from model.api.v1.context import RetryCurrentStepAction
+from model.database.v1 import AgentRun, AgentRunEvent, System
 from utils.v1.connections import DatabaseManager
+from utils.v1.errors import ConflictError
 
 logger = logging.getLogger(__name__)
 _REQUEST_ADAPTER = TypeAdapter(DurableAgentRequest)
@@ -105,12 +108,6 @@ class AgentRunWorker(AgentRunWorkerState):
         except AgentRunCancellationRequested:
             await self._cancel(run.id)
         except BaseException as error:
-            logger.error(
-                "Agent run failed: run_id=%s correlation_id=%s error_type=%s",
-                run.id,
-                run.correlation_id,
-                type(error).__name__,
-            )
             await self._fail(run.id, error)
         return True
 
@@ -173,16 +170,44 @@ class AgentRunWorker(AgentRunWorkerState):
         payload = dict(run.request_payload)
         approved_plan_id = payload.pop("_approved_plan_id", None)
         request = _REQUEST_ADAPTER.validate_python(payload)
-        if (
-            run.action == "refresh_context"
-            and await session.scalar(
+        build_replay = run.attempt_count > 1 and (
+            run.action in {"start_build", "revise_build"}
+            or (run.action == "retry_current_step" and run.current_stage == "build")
+        )
+        if run.action == "refresh_context" or build_replay:
+            version_id = await session.scalar(
                 select(System.working_version_id).where(System.id == run.system_id)
             )
-            != run.system_version_id
-        ):
-            from utils.v1.errors import ConflictError
-
-            raise ConflictError("This change belongs to an earlier project version.")
+            if version_id != run.system_version_id:
+                raise ConflictError(
+                    "This change belongs to an earlier project version."
+                )
+        if build_replay:
+            latest_id = await session.scalar(
+                latest_build_run(
+                    run.system_id, run.system_version_id
+                ).with_only_columns(AgentRun.id)
+            )
+            if latest_id != run.id:
+                raise ConflictError("A newer build has superseded this request.")
+            # Resume the failed graph node with its original feedback and inputs.
+            if (
+                run.current_step in {"build_retry_scheduled", "build_resumed"}
+                and run.conversation_id
+                and await session.scalar(
+                    select(AgentRunEvent.id)
+                    .where(
+                        AgentRunEvent.run_id == run.id,
+                        AgentRunEvent.event_type.in_(
+                            ("build_started", "build_revision_started")
+                        ),
+                    )
+                    .limit(1)
+                )
+            ):
+                request = RetryCurrentStepAction(
+                    action="retry_current_step", conversation_id=run.conversation_id
+                )
         if run.conversation_id is not None and request.conversation_id is None:
             request = request.model_copy(
                 update={"conversation_id": run.conversation_id}

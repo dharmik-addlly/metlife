@@ -4,7 +4,7 @@ import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ChevronDownIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import { buildActivity, buildTaskPercent, logSeverity, taskPresentation } from "./buildPresentation";
+import { buildActivity, buildRunStatus, buildTaskPercent, logSeverity, taskPresentation } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import Drawer from "../../../util/Drawer";
@@ -16,8 +16,8 @@ import { isActiveRun } from "../Lifecycle/stages";
 const statuses = {
   not_started: { label: "Not started" },
   in_progress: { label: "In progress", tone: "info" },
-  completed: { label: "Completed", tone: "success" },
-  needs_attention: { label: "Needs attention", tone: "danger" },
+  completed: { label: "Complete", tone: "success" },
+  needs_attention: { label: "Blocked", tone: "warning" },
   stopped: { label: "Stopped", tone: "warning" },
 };
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
@@ -130,7 +130,7 @@ function BuildActivityTimeline({ events, open }) {
         <strong>Build activity</strong>
         <p>Latest first{last ? ` · Last recorded ${activityDateFormat.format(new Date(last.at))}, ${timeFormat.format(new Date(last.at))}` : " · Events appear when the build starts."}</p>
       </div>
-      <span className="build-timeline__count">{events.length} events</span>
+      <span className="build-timeline__count">{events.length} {events.length === 1 ? "event" : "events"}</span>
       <ChevronDownIcon className="build-timeline__chevron" aria-hidden="true" />
     </summary>
     <div className="build-timeline__tools" hidden={!viewingOlder}>
@@ -163,7 +163,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const [source, setSource] = useState(null);
   const runId = run?.id;
   const runStatus = run?.status;
-  const running = isActiveRun({ status: runStatus });
+  const running = Boolean(run && isActiveRun(run));
   const activity = useGetBuildTaskActivityQuery(systemId, {
     pollingInterval: running ? 2500 : 0,
     skipPollingIfUnfocused: true,
@@ -180,10 +180,12 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
       Could not load task activity. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
     </p> : <LoaderStatus title="Loading build tasks…" />}</>;
   }
-  const results = new Map((candidate?.task_results ?? []).map((row) => [row.task_id, row]));
+  const currentCandidate = running || ["failed", "cancelled"].includes(runStatus) ||
+    run?.error_code === "build_decision_required" ? null : candidate;
+  const results = new Map((currentCandidate?.task_results ?? []).map((row) => [row.task_id, row]));
   const tasks = activity.currentData.tasks.map((task) => {
     const result = results.get(task.task_id);
-    return task.status === "not_started" && (result || candidate?.status === "checks_passed")
+    return task.status === "not_started" && (result || currentCandidate?.status === "checks_passed")
       ? { ...task, status: "completed", artifact_id: result?.artifact_id ?? task.artifact_id }
       : task;
   });
@@ -195,10 +197,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const attention = !running && tasks.find((task) => ["needs_attention", "stopped"].includes(task.status));
   const attentionState = attention && taskPresentation(attention, results.get(attention.task_id));
   const allComplete = tasks.length > 0 && completed === tasks.length;
-  const overall = running ? { label: "Build in progress", status: "running", tone: "info" }
-    : attention ? { label: attentionState.deliveryBlocked ? "Delivery blocked" : "Build needs attention", status: "blocked", tone: "warning" }
-      : allComplete ? { label: "Build complete", status: "completed" }
-        : { label: "Ready to build", status: "not-started", tone: "neutral" };
+  const buildStatus = buildRunStatus(run, currentCandidate, attention, attentionState?.deliveryBlocked, allComplete);
   const events = buildActivity(tasks, activity.currentData.logs ?? []);
   return <section className="build-workspace" aria-labelledby="live-build-title">
     <div className="card overflow-hidden">
@@ -213,7 +212,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
           <LifecycleActions />
-          <StatusIndicator {...overall} />
+          <span role="status"><StatusIndicator {...buildStatus} /></span>
           <button type="button" className="btn btn--secondary" disabled={!hasSource}
             title={!hasSource ? "Source becomes available after Build saves its first snapshot." : undefined}
             onClick={(event) => setSource(candidate?.project
@@ -223,18 +222,19 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
           </button>
         </div>
       </header>
-      {attention && <dl className="build-delivery-record" aria-label={attentionState.deliveryBlocked ? "Delivery details" : "Task requiring attention"}>
-        <div><dt>Task</dt><dd className="font-mono">{attention.task_id}</dd></div>
-        <div><dt>{attentionState.deliveryBlocked ? "Delivery" : "Status"}</dt><dd><StatusIndicator status="blocked" label={attentionState.deliveryBlocked ? "Blocked" : "Needs attention"} tone="warning" /></dd></div>
-        <div className="build-delivery-record__cause"><dt>Cause</dt><dd className="build-log-message" data-severity={logSeverity(attentionState.cause)}><LogLabel severity={logSeverity(attentionState.cause)} /><p>{attentionState.cause || "No failure details were recorded."}</p></dd></div>
-        <div><dt>Next step</dt><dd>{attentionState.deliveryBlocked ? "Retry delivery" : "Review task checks"}</dd></div>
-      </dl>}
+      {attention && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3">
+        <p className="hint"><strong className="text-ink">{attention.task_id}</strong>{" "}
+          {attentionState.deliveryBlocked ? "passed checks, but delivery did not finish."
+            : attention.status === "stopped" ? "stopped before it finished."
+              : "did not complete."}</p>
+        <button type="button" className="link text-sm" onClick={() => setTaskId(attention.task_id)}>View task details</button>
+      </div>}
       {activity.isError && <p className="hint px-5 pb-4" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
       {tasks.length ? <BoundedTable noun="tasks"><NumberedTable className="build-task-table" aria-label="Implementation tasks and delivery status">
-        <thead><tr><th scope="col">Task</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>
         <tbody>{tasks.map((task) => {
           const presentation = taskPresentation(task, results.get(task.task_id));
-          return <tr key={task.task_id} data-current={attention?.task_id === task.task_id}>
+          return <tr key={task.task_id} data-task-status={task.status}>
             <td>
               <span className="build-task-table__id">{task.task_id}</span>
               <h4 className="build-task-table__title">{task.title}</h4>
@@ -243,8 +243,9 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
                 {task.depends_on.length > 0 && <span>After {task.depends_on.join(", ")}</span>}
               </p>
             </td>
-            <td><span className="build-task-table__label">Checks</span><StatusIndicator {...presentation.checks}
-              leading={presentation.checks.status === "running" ? <Spinner size={16} /> : undefined} /></td>
+            <td><span className="build-task-table__label">Status</span><StatusIndicator status={task.status} {...statuses[task.status]}
+              leading={task.status === "in_progress" ? <Spinner size={16} /> : undefined} /></td>
+            <td><span className="build-task-table__label">Checks</span><StatusIndicator {...presentation.checks} /></td>
             <td><span className="build-task-table__label">Delivery</span><StatusIndicator {...presentation.delivery} /></td>
             <td><div className="build-task-table__actions">
               {task.artifact_id && <button type="button" className="icon-btn" aria-label={`View code for ${task.task_id}`} title={`View code for ${task.task_id}`}

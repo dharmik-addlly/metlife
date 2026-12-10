@@ -675,6 +675,48 @@ class ContextChatServiceTests(
             any(source.content == body for source in provider.requests[0].sources)
         )
 
+    async def test_compare_exact_saved_data_flow_versions_without_model(self):
+        self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY
+        self.conversation.stage_key = LifecycleStage.BUILD
+        self.system.current_stage = LifecycleStage.BUILD
+        ids = {}
+        for revision, rule in enumerate(
+            ("Never dispatch", "Hold", "Release at 08:00"), 1
+        ):
+            artifact, _ = await self._add_source(
+                json.dumps(
+                    {
+                        "steps": [
+                            {"step_id": "STEP-007", "name": "Dispatch", "rules": [rule]}
+                        ]
+                    }
+                ).encode(),
+                filename="data-flow.json",
+            )
+            artifact.kind = "data_flow_design"
+            artifact.artifact_revision = revision
+            ids[revision] = artifact.id
+            await self.session.commit()
+        accepted = await MessageService.create(
+            self.session,
+            self.principal,
+            self.system_id,
+            self.conversation_id,
+            MessageCreateRequest(
+                body="cmpare dataflow version 1 and version 3 nad tell me different"
+            ),
+            uuid4(),
+        )
+        provider = InspectingProvider(self.session)
+        reply = await self._respond(provider)
+        self.assertEqual(reply.reply_to_message_id, accepted.id)
+        self.assertIn("Release at 08:00", reply.body)
+        self.assertIn("Never dispatch", reply.body)
+        self.assertIn(f"Data flow · Version 1 | {ids[1]}", reply.body)
+        self.assertNotIn(str(ids[2]), reply.body)
+        self.assertIn(f"Data flow · Version 3 | {ids[3]}", reply.body)
+        self.assertEqual(provider.requests, [])
+
     async def test_chat_suggests_a_change_without_editing_requirements(self) -> None:
         self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY
         self.conversation.stage_key = LifecycleStage.REQUIREMENTS

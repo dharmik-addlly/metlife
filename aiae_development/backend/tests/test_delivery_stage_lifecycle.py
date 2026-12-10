@@ -404,6 +404,8 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.assertCountEqual(
             [item["body"] for item in response.json()], [answer, change]
         )
+        linked = next(item for item in response.json() if item["body"] == answer)
+        self.assertEqual(linked["conversation_id"], str(self.conversation.id))
         missing = await self.client.get(
             f"/systems/{self.system.id}/artifacts/{uuid4()}/review-answers"
         )

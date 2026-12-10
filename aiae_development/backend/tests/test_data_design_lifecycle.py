@@ -1364,8 +1364,30 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 )
             )
         )
-        self.assertTrue(any("flowchart TD" in item.body for item in messages))
-        self.assertTrue(any("erDiagram" in item.body for item in messages))
+        self.assertTrue(
+            any(item.body == "Data flow is ready for review." for item in messages)
+        )
+        self.assertFalse(
+            any(
+                "flowchart TD" in item.body or "erDiagram" in item.body
+                for item in messages
+            )
+        )
+
+        from core.v1.services.conversation.message_service import MessageService
+
+        page = await MessageService.list_visible(
+            self.session,
+            self.principal,
+            self.system.id,
+            UUID(str(source_event["conversation_id"])),
+            limit=50,
+            offset=0,
+        )
+        outputs = {item.output.kind: item.output for item in page.items if item.output}
+        self.assertEqual(outputs["data_flow_design"].artifact_id, flow_id)
+        self.assertEqual(outputs["entity_relationship_design"].artifact_id, model_id)
+        self.assertEqual(outputs["entity_relationship_design"].revision, 1)
 
         self.app.include_router(lifecycle_router, prefix="/systems")
         project = f"/systems/{self.system.id}"

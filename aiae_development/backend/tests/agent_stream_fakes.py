@@ -71,6 +71,8 @@ class FailingGraph(FakeGraph):
 def parse_sse(body: str) -> list[tuple[str, dict[str, object]]]:
     events: list[tuple[str, dict[str, object]]] = []
     for frame in body.strip().split("\n\n"):
+        if not frame or frame.startswith(":"):
+            continue
         lines = frame.splitlines()
         name = lines[0].removeprefix("event: ")
         data = json.loads(lines[1].removeprefix("data: "))

@@ -22,7 +22,7 @@ from tests.build_runtime_fixture import (
     profiled_project,
     project_repair,
 )
-from tests.test_build import project, verification
+from tests.test_build import project, reviewed_outcome, verification
 
 
 @unittest.skipUnless(
@@ -47,7 +47,12 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
                 _agent_result(verification(), "qa"),
                 _agent_result(profiled_project(), "code"),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "review"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
                 ),
                 _agent_result(plan, "negative-control"),
             ]
@@ -81,7 +86,12 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
                     project_repair(profiled_project(500), profiled_project()), "fixed"
                 ),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "r"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "r",
                 ),
             ]
         )
@@ -160,7 +170,12 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
                     "fixed",
                 ),
                 _agent_result(
-                    CodeReviewAssessment(summary="Reviewed", verdict="ready"), "r"
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "r",
                 ),
             ]
         )

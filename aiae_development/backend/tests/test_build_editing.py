@@ -1,9 +1,39 @@
 """Ensure AI-authored repairs cannot overwrite stale or protected source."""
 
 import unittest
+from dataclasses import replace
+from unittest.mock import AsyncMock
 
-from core.v1.services.build.editing import FileEdit, ProjectRepair, apply_repair
+from core.v1.services.build.editing import (
+    FileEdit,
+    ProjectRepair,
+    apply_repair,
+    repair_project,
+)
+from core.v1.services.build.runtime_selection import initial_request
+from tests.agent_stream_results import _agent_result
+from tests.build_fixture import build_evidence
 from tests.test_build import project
+
+
+class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_structured_repair_reserves_budget_for_edits(self):
+        candidate = project()
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            ProjectRepair(
+                edits=[FileEdit(path="app.py", old_text="b'ok'", new_text="b'yes'")]
+            ),
+            "repair",
+        )
+        revised = await repair_project(
+            provider,
+            replace(initial_request(build_evidence()), thinking_level="high"),
+            candidate,
+            lambda value: None,
+        )
+        self.assertIn("b'yes'", revised.files[0].content)
+        self.assertEqual(provider.generate.call_args.args[0].thinking_level, "low")
 
 
 class AnchoredRepairTests(unittest.TestCase):

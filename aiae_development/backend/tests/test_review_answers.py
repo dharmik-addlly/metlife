@@ -26,8 +26,9 @@ class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
         self.artifact.kind = "data_flow_design"
         now = datetime.now(UTC)
         body = "Question 1 · Field mapping version 1\nPort?\n\nResponse:\n2080"
+        conversation_id = uuid4()
         self.session.execute.side_effect = [
-            [(uuid4(), body, now)],
+            [(uuid4(), body, now, conversation_id, "data_design")],
             [(uuid4(), body, now + timedelta(seconds=1))],
             [(uuid4(), body, now + timedelta(seconds=2))],
         ]
@@ -45,6 +46,9 @@ class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(records), 3)
         self.assertEqual(records[0]["body"], body)
         self.assertGreater(records[0]["created_at"], records[1]["created_at"])
+        self.assertEqual(records[2]["conversation_id"], str(conversation_id))
+        self.assertEqual(records[2]["stage_key"], "data_design")
+        self.assertNotIn("conversation_id", records[1])
         query = self.session.execute.call_args_list[0].args[0].compile()
         self.assertIn(self.system_id, query.params.values())
         self.assertIn(self.artifact.introduced_in_version_id, query.params.values())

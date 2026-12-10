@@ -76,10 +76,15 @@ Never infer a missing policy.
 For UI work, use approved journeys to give ui_intent the entry condition, goal,
 fields, actions, transitions, visible outcome, and applicable recovery, permission,
 validation or draft state. Describe the task behavior and use the prototype as
-design evidence. Explain no_ui when appropriate. Return an empty `test_ids` list
+design evidence. Carry any approved language switch and state preservation into the
+UI work. Keep operational configuration and developer diagnostics out of user
+screens. Explain no_ui when appropriate. Return an empty `test_ids` list
 for each task. A separate prerequisite pass places approved cases and records
 test coverage gaps. Test evidence may clarify an outcome but cannot authorize
 new work. Cite supplied data references and use Mapping pending when unresolved.
+Preserve approved orchestration, durable state and recovery decisions. Treat
+alternatives documented in the architecture as alternatives, not implementation
+choices. Keep runtime dependencies and config out of operator UI tasks.
 
 ## Final audit
 

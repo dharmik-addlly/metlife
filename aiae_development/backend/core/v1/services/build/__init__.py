@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from core.v1.services.build.decisions import project_build_decisions
     from core.v1.services.build.generation import BuildGenerationService
     from core.v1.services.build.handover import (
+        AZURE_SETUP_GUIDE,
         handover_package,
         handover_zip,
         prepare_handover_uat,
@@ -38,7 +39,12 @@ def __getattr__(name: str) -> object:
         from core.v1.services.build.final_testing import FinalTestReport
 
         return FinalTestReport
-    if name in {"handover_package", "handover_zip", "prepare_handover_uat"}:
+    if name in {
+        "AZURE_SETUP_GUIDE",
+        "handover_package",
+        "handover_zip",
+        "prepare_handover_uat",
+    }:
         from core.v1.services.build import handover
 
         return getattr(handover, name)
@@ -62,6 +68,7 @@ def __getattr__(name: str) -> object:
 
 
 __all__ = [
+    "AZURE_SETUP_GUIDE",
     "FinalTestReader",
     "FinalTestReport",
     "BuildGenerationService",

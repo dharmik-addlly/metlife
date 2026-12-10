@@ -212,33 +212,40 @@ def _validate_journeys(plan: PrototypePlan) -> None:
         )
     screens = {screen.screen_id: screen for screen in plan.screens}
     covered = set()
+    problems = []
     for journey in plan.journeys:
         unknown = set(journey.screen_ids) - screens.keys()
         if unknown:
-            invalid(
+            problems.append(
                 f"Journey {journey.goal!r} cites unknown screens {sorted(unknown)}."
             )
+            continue
         entry = screens[journey.screen_ids[0]]
         if journey.actor.casefold() not in {r.strip().casefold() for r in entry.roles}:
-            invalid(
+            problems.append(
                 render_prompt(
                     "interactive_prototype/validation_messages",
                     "journey",
                     goal=f"{journey.goal!r}",
                     screen_id=f"{entry.screen_id}",
+                    roles=", ".join(entry.roles),
                 )
             )
         for source, target in pairwise(journey.screen_ids):
             if source == target or target not in {
                 action.target_screen_id for action in screens[source].interactions
             }:
-                invalid(
+                problems.append(
                     f"Journey {journey.goal!r} has no planned transition "
                     f"from {source} to {target}. Link the action or fix the path."
                 )
         covered.update(journey.screen_ids)
     if missing := screens.keys() - covered:
-        invalid(f"Connect these planned screens to a user journey: {sorted(missing)}.")
+        problems.append(
+            f"Connect these planned screens to a user journey: {sorted(missing)}."
+        )
+    if problems:
+        invalid("\n".join(problems))
 
 
 def validate_criterion_coverage(plan: PrototypePlan, tasks: TaskPlan) -> None:

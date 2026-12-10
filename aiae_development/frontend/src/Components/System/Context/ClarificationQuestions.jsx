@@ -11,10 +11,9 @@ import {
 } from "@heroicons/react/24/outline";
 import PageHeader from "../../Layout/PageHeader";
 import EmptyState from "../../../util/EmptyState";
-import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
+import { ContentLoadingSkeleton, RunProgressPanel } from "../../../util/ContentLoader";
 import useRunProgress from "../../../features/context/useRunProgress";
 import { createUuid } from "../../../util/createUuid";
-import { describeRun } from "../Lifecycle/stages";
 import { isUsable } from "../../../util/intake";
 import FilePreview from "../FilePreview";
 import { contextProgress } from "./contextProgress";
@@ -149,7 +148,6 @@ function ClarificationQuestionsContent({
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [attempted, setAttempted] = useState(false);
   const pollingRef = useRef(null);
@@ -295,7 +293,6 @@ function ClarificationQuestionsContent({
         const res = await getAgentRun({ systemId, runId: id }).unwrap();
         const run = unwrapApi(res) ?? res;
         if (!mountedRef.current) return;
-        setProgress(run?.current_message || `Context run: ${run?.status ?? "unknown"}`);
         if (run?.conversation_id) saveConversation(run.conversation_id);
 
         if (TERMINAL.has(run?.status)) {
@@ -343,7 +340,6 @@ function ClarificationQuestionsContent({
     if (!canStart) return;
     setError("");
     setStarting(true);
-    setProgress("Queued for analysis");
     advanceAfterRun.current = contextDraftId ?? null;
     try {
       const payload = await createAgentRun({
@@ -411,7 +407,6 @@ function ClarificationQuestionsContent({
     setSubmitting(true);
     advanceAfterRun.current = contextDraftId ?? null;
     setError("");
-    setProgress("Submitting answers...");
     try {
       const payload = await createAgentRun({
         systemId,
@@ -463,6 +458,9 @@ function ClarificationQuestionsContent({
   const missing = attempted && unanswered.length > 0;
   const preparingContext = !batch && !reviewing && canStart && !workflowFailed && !filesError &&
     !error && !contextFailure && (filesLoading || hasFiles);
+  const progressKind = submitting || batch?.answered ? "context_package" : "clarification";
+  const progressStep = activeContextRun?.status === "queued" || !activeContextRun && !progressSteps.length
+    ? "queued" : activeContextRun?.current_step;
 
 
   return (
@@ -500,13 +498,12 @@ function ClarificationQuestionsContent({
           </button>}
         </section>
       )}
-      <ContentLoadingBoundary page active={loading || busy || preparingContext}
-        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}
-        loader={<ContentLoader processing={busy}
-          title={busy ? submitting ? "Preparing your Context review" : "Preparing your clarification questions" : "Loading clarification questions…"}
-          message={busy ? progressSteps.at(-1)?.message || (activeContextRun ? describeRun(activeContextRun) : progress || "Analyzing the project inputs.") : undefined}
-          steps={progressSteps} />}>
+      <section className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}>
         <PageHeader compact localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
+
+        {(busy || preparingContext) && <RunProgressPanel
+          title={progressKind === "context_package" ? "Context review" : "Clarification questions"}
+          kind={progressKind} latest={progressSteps.at(-1)} step={progressStep} autoOpen={!batch} />}
 
         {!noQuestions && batch && (
           <div className="shrink-0 border-b border-line bg-panel px-4 py-3">
@@ -524,7 +521,7 @@ function ClarificationQuestionsContent({
 
         <div data-lifecycle-scroll className={`min-h-0 flex-1 overflow-y-auto ${noQuestions ? "flex flex-col" : ""}`}>
         {loading && !batch && !canStart && <div className="p-5"><ContentLoadingSkeleton /></div>}
-        {!batch && !reviewing && canStart && (
+        {!batch && !reviewing && canStart && !preparingContext && (
           workflowFailed ? <div className="px-5 py-6 sm:px-6">
             <p role="alert" className="hint">Could not load project progress.</p>
             <button type="button" className="btn btn--secondary mt-3" onClick={onRetryWorkflow}>Retry status check</button>
@@ -534,9 +531,8 @@ function ClarificationQuestionsContent({
               {contextFailure && !error && <p role="alert" className="hint">{contextFailure}</p>}
               <button type="button" className="btn btn--secondary" onClick={() => startContext()}>Retry analysis</button>
             </div>
-            : filesLoading || hasFiles ? <div className="p-5"><ContentLoadingSkeleton /></div>
             : <div className="px-5 py-6 sm:px-6">
-              <p className="hint">Add and confirm a document in Inputs before starting clarification.</p>
+              <p className="hint">Upload a document in Inputs before starting clarification.</p>
               <button type="button" className="btn btn--secondary mt-3" onClick={onInputs}>Open Inputs</button>
             </div>
         )}
@@ -588,6 +584,7 @@ function ClarificationQuestionsContent({
                           onChange={(value) => setDraft(item.id, value)}
                           invalid={missing && unanswered.includes(item)}
                           reviewing={reviewing}
+                          disabled={busy}
                         />
                         {(item.reason || citedFiles.length > 0) && (
                           <details className="mt-3 border-t border-line pt-3 text-ui text-ink-2">
@@ -626,13 +623,13 @@ function ClarificationQuestionsContent({
             </p>
             <div className="flex flex-wrap gap-2">
               {reviewing ? <>
-                {canEdit && <button type="button" className="btn btn--secondary" onClick={startEditing}>Edit answers</button>}
+                {canEdit && <button type="button" className="btn btn--secondary" disabled={busy} onClick={startEditing}>Edit answers</button>}
                 <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
                   {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                 </button>
               </> : <>
-                {editing && <button type="button" className="btn btn--secondary" onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
-                <button type="button" className="btn btn--primary" disabled={sourcesChanged || (editing && (!canEdit || (!edits.length && !unanswered.length)))} onClick={() => submitAnswers()}>
+                {editing && <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
+                <button type="button" className="btn btn--primary" disabled={busy || sourcesChanged || (editing && (!canEdit || (!edits.length && !unanswered.length)))} onClick={() => submitAnswers()}>
                   {editing ? "Save and update Context" : "Save answers"}
                 </button>
               </>}
@@ -640,7 +637,7 @@ function ClarificationQuestionsContent({
           </footer>
         )}
 
-      </ContentLoadingBoundary>
+      </section>
 
       {previewFile && (
         <FilePreview key={previewId} file={previewFile} onClose={closePreview} />
@@ -649,7 +646,7 @@ function ClarificationQuestionsContent({
   );
 }
 
-function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, reviewing }) {
+function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, reviewing, disabled }) {
   const errorId = `cq-${name}-error`;
   return (
     <div className="mt-3">
@@ -664,6 +661,7 @@ function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, r
           className="field w-full resize-y"
           placeholder="Enter your answer"
           value={draft ?? ""}
+          disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
           aria-labelledby={labelledBy}
           aria-required={question.required}

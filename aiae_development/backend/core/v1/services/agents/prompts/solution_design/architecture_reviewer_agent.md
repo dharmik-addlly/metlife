@@ -13,6 +13,9 @@ valid when the evidence motivates it and the decision remains open.
 
 Check runtime AI only where it belongs to the delivered application. Verify its
 evidence boundary, output validation, authorization before side effects, recovery,
-and how approved quality targets would be measured. For a project without runtime
-AI, check the `not_applicable` reason against the approved scope. Treat review
-feedback as a request to inspect a change, not as proof of an approved decision.
+and how approved quality targets would be measured. When the evidence specifies a
+runtime workflow, check the named nodes, branch conditions, checkpoints and human
+pause/resume paths against it. A generic model or engine node does not substitute
+for the specified graph. Distinguish required fixed-rule paths from optional model
+steps. Reject `not_applicable` if either runtime AI or orchestration is in scope.
+Treat review feedback as a request to inspect a change, not as proof of approval.

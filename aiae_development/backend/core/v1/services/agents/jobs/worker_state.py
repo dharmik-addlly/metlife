@@ -7,15 +7,16 @@ cannot commit, roll back, or otherwise interfere with long-running business work
 import asyncio
 import logging
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
-from model.database.v1 import AgentRun
+from model.database.v1 import AgentRun, AgentRunEvent
 from utils.v1.connections import DatabaseManager
-from utils.v1.errors import DomainError, ProviderUnavailableError
+from utils.v1.errors import BuildDecisionRequired, DomainError, ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +128,7 @@ class AgentRunWorkerState:
             await AgentRunStore.finish(session, run, "cancelled")
 
     async def _fail(self, run_id: UUID, error: BaseException) -> None:
-        """Record a safe terminal failure without exposing exception details."""
+        """Recover transient build errors and record a safe outcome for other errors."""
         error_code = (
             error.error_code
             if isinstance(error, ProviderUnavailableError)
@@ -143,6 +144,85 @@ class AgentRunWorkerState:
                 or run.lease_owner != self._worker_id
             ):
                 return
+            if run.cancel_requested_at is not None:
+                await AgentRunStore.append(
+                    session,
+                    run,
+                    "agent_run_cancelled",
+                    {"status": "cancelled", "message": "Your request was cancelled"},
+                )
+                await AgentRunStore.finish(session, run, "cancelled")
+                return
+            is_build = run.action in {"start_build", "revise_build"} or (
+                run.action == "retry_current_step" and run.current_stage == "build"
+            )
+            if is_build and isinstance(error, BuildDecisionRequired):
+                from core.v1.services.build.decisions import build_answer_messages
+
+                replies = await build_answer_messages(
+                    session, run.system_id, run.system_version_id, error.scope_key
+                )
+                latest = {item.question_topic: item for item in replies}
+                pending = [
+                    key
+                    for key in error.decision_ids
+                    if (latest[key].body if key in latest else None)
+                    == error.reviewed_answers.get(key)
+                ]
+                if not pending:
+                    # The owner already replied while readiness was being assessed.
+                    await AgentRunStore.requeue(
+                        session,
+                        run,
+                        "build_resumed",
+                        "Answer saved. Build is queued to continue.",
+                    )
+                    await session.commit()
+                    return
+                await AgentRunStore.append(
+                    session,
+                    run,
+                    "build_decision_required",
+                    {
+                        "stage": "build",
+                        "message": error.message,
+                        "scope_key": error.scope_key,
+                        "decision_ids": pending,
+                        "previous_answer_ids": {
+                            key: str(latest[key].id) for key in pending if key in latest
+                        },
+                    },
+                )
+                await AgentRunStore.finish(
+                    session, run, "waiting_human", error_code="build_decision_required"
+                )
+                return
+            if is_build and error_code in {
+                "provider_unavailable",
+                "provider_timeout",
+                "provider_rate_limit",
+                "provider_quota",  # Gemini uses this code for HTTP 429.
+            }:
+                retries = await session.scalar(
+                    select(func.count())
+                    .select_from(AgentRunEvent)
+                    .where(
+                        AgentRunEvent.run_id == run.id,
+                        AgentRunEvent.event_type == "build_retry_scheduled",
+                    )
+                )
+                if retries < 2:
+                    delay = (15, 60)[retries]
+                    await AgentRunStore.requeue(
+                        session,
+                        run,
+                        "build_retry_scheduled",
+                        f"Retrying the build in {delay} seconds.",
+                        eligible_at=datetime.now(UTC) + timedelta(seconds=delay),
+                        error_code=error_code,
+                    )
+                    await session.commit()
+                    return
             await AgentRunStore.append(
                 session,
                 run,
@@ -159,3 +239,9 @@ class AgentRunWorkerState:
                 },
             )
             await AgentRunStore.finish(session, run, "failed", error_code=error_code)
+            logger.error(
+                "Agent run failed: run_id=%s correlation_id=%s error_type=%s",
+                run.id,
+                run.correlation_id,
+                type(error).__name__,
+            )

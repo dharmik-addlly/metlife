@@ -108,6 +108,11 @@ def verification(content=None):
 
 
 class BuildContractTests(unittest.TestCase):
+    def test_missing_requirement_link_is_reported_before_generation(self):
+        evidence = build_evidence(cases={"TC-001": "Check the home page."})
+        with self.assertRaisesRegex(ConflictError, "TC-001"):
+            source_contract(evidence)
+
     def test_paths_reject_traversal_secrets_and_collisions(self):
         for path in [
             "../x.py",

@@ -14,6 +14,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
             for method, details in methods.items()
         ]
         expected = {
+            ("/api/v1/systems/reference/azure-setup.html", "GET"),
             ("/api/v1/systems/{system_id}/architectures", "GET"),
             ("/api/v1/systems/{system_id}/architectures/{artifact_id}", "GET"),
             ("/api/v1/systems/{system_id}/architectures/{artifact_id}/reopen", "POST"),
@@ -62,6 +63,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/auth/refresh", "POST"),
             ("/api/v1/auth/logout", "POST"),
             ("/api/v1/workspace", "GET"),
+            ("/api/v1/workspace/build-alerts", "GET"),
             ("/api/v1/workspace/members", "GET"),
             ("/api/v1/workspace/members", "POST"),
             ("/api/v1/workspace/members/{assignment_id}", "PATCH"),
@@ -90,10 +92,6 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/systems/{system_id}/artifacts/{artifact_id}", "GET"),
             (
                 "/api/v1/systems/{system_id}/artifacts/{artifact_id}/content",
-                "GET",
-            ),
-            (
-                "/api/v1/systems/{system_id}/artifacts/{artifact_id}/review-answers",
                 "GET",
             ),
             ("/api/v1/systems/{system_id}/change-requests", "GET"),

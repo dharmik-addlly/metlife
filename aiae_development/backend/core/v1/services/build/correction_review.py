@@ -40,7 +40,9 @@ class CorrectionEvidence(BuildModel):
     """Quote actual candidate source supporting a correction judgment."""
 
     path: str
-    quote: str = Field(min_length=1, max_length=1000)
+    quote: str | None = Field(default=None, min_length=1, max_length=1000)
+    line_start: int | None = Field(default=None, ge=1)
+    line_end: int | None = Field(default=None, ge=1)
 
 
 class CorrectionCheck(BuildModel):
@@ -154,7 +156,17 @@ def reconcile_corrections(
     for check in value.correction_checks:
         for evidence in check.evidence:
             source = files.get(evidence.path, "")
-            if evidence.quote not in source:
+            if evidence.line_start is not None:
+                start = evidence.line_start
+                end = evidence.line_end or start
+                lines = source.splitlines(keepends=True)
+                selection = (
+                    "".join(lines[start - 1 : end]).strip()
+                    if 1 <= start <= end <= len(lines) and end - start < 12
+                    else ""
+                )
+                evidence.quote = selection if 0 < len(selection) <= 1000 else None
+            elif evidence.quote and evidence.quote not in source:
                 # Citations may omit display indentation. Anchor consecutive full
                 # lines and retain the actual source bytes; edits stay byte-exact.
                 quoted = evidence.quote.splitlines()
@@ -165,18 +177,23 @@ def reconcile_corrections(
                         if [s.strip() for s in actual] == [s.strip() for s in quoted]:
                             evidence.quote = "\n".join(actual)
                             break
-            if evidence.path not in files or evidence.quote not in source:
+            if (
+                evidence.path not in files
+                or not evidence.quote
+                or evidence.quote not in source
+            ):
                 invalid.append(
                     check.criterion_id
                     + " in "
                     + evidence.path
                     + ": "
-                    + repr(evidence.quote[:180])
+                    + repr((evidence.quote or "")[:180])
                 )
     if invalid:
         raise ValueError(
             "Correction evidence must quote exact current source bytes. "
-            "Recopy a short exact current-source quote for each invalid citation; "
+            "Use a valid printed line range of 1–12 lines or recopy a short "
+            "exact current-source quote for each invalid citation; "
             "do not join lines or infer text: " + "; ".join(invalid)
         )
     assessment = CodeReviewAssessment.model_validate(
@@ -190,9 +207,9 @@ def reconcile_corrections(
                     CodeReviewFinding(
                         severity="medium",
                         path=check.evidence[0].path,
-                        evidence=(check.criterion_id + ": " + check.evidence[0].quote)[
-                            :1200
-                        ],
+                        evidence=(
+                            check.criterion_id + ": " + (check.evidence[0].quote or "")
+                        )[:1200],
                         recommendation=check.rationale,
                     )
                 )

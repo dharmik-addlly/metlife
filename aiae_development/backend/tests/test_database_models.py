@@ -213,6 +213,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "lifecycle_template_key",
                 "require_human_reviews",
                 "review_gate_overrides",
+                "review_gate_approvers",
                 "working_version_id",
             },
             "system_versions": {
@@ -290,6 +291,8 @@ class DatabaseModelTests(unittest.TestCase):
                 "subject_id",
                 "required_role_key",
                 "approver_id",
+                "assigned_user_id",
+                "assigned_user_ids",
                 "evidence_artifact_id",
                 "authority_assignment_id",
                 "requested_by_id",

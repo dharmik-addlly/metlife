@@ -292,3 +292,44 @@ class BuildDecisionConversationTests(BuildLifecycleCase):
         await self.session.commit()
         complete = (await self.client.get(url)).json()["tasks"][0]
         self.assertEqual(complete["status"], "completed")
+
+        # Retries use the same activity view before a build candidate exists.
+        run.status = "failed"
+        retry = AgentRun(
+            system_id=run.system_id,
+            system_version_id=run.system_version_id,
+            created_by_id=run.created_by_id,
+            action="retry_current_step",
+            request_payload={"action": "retry_current_step"},
+            request_hash="b" * 64,
+            status="running",
+            current_stage="build",
+            correlation_id=uuid4(),
+        )
+        self.session.add(retry)
+        await self.session.flush()
+        await AgentRunStore.append(
+            self.session,
+            retry,
+            "workflow_progress",
+            {
+                "step": "task_implementation",
+                "message": f"{task_id}: Retrying task",
+                "task_id": task_id,
+            },
+        )
+        await self.session.commit()
+        active_retry = (await self.client.get(url)).json()["tasks"][0]
+        self.assertEqual(active_retry["status"], "in_progress")
+        self.assertEqual(
+            active_retry["logs"][-1]["message"], f"{task_id}: Retrying task"
+        )
+        await AgentRunStore.append(
+            self.session,
+            retry,
+            "workflow_progress",
+            {"step": "task_completed", "message": "Task passed", "task_id": task_id},
+        )
+        await self.session.commit()
+        retried = (await self.client.get(url)).json()["tasks"][0]
+        self.assertEqual(retried["status"], "completed")

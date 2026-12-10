@@ -31,6 +31,12 @@ states. Adapt selectors to actual components and leave the host-protected
 prototype.html intact. Wire the approved actions to real service and persistence
 behavior when required.
 
+When the approved prototype includes a language switch, localize operator copy,
+including dynamic states and validation. Switch without losing the route, selection
+or draft. Leave record content in its original language. Keep database selection,
+restart tests and developer diagnostics in runtime configuration or test tooling,
+not in the operator workspace.
+
 When an active acceptance case separately requires a developer test to inspect
 private application storage or other internal state, implement that test using the
 real feature and datastore. Match the original acceptance function name or use

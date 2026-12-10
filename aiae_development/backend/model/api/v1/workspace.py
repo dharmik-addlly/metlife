@@ -18,6 +18,14 @@ class StrictRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class BuildAlert(BaseModel):
+    """An unresolved build incident visible to project engineering."""
+
+    system_id: UUID
+    project: str
+    run_id: UUID
+
+
 class WorkspaceResponse(BaseModel):
     """Describe the API response returned for workspace response."""
 

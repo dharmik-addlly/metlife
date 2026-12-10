@@ -14,10 +14,17 @@ import { groupInputFiles, inputGroups } from "./Intake/inputGroups";
 
 const ICON = { strokeWidth: 1.75 };
 const categoryOf = (file) => inputGroups.find((group) => group.keys.includes(file.categoryKey)) ?? inputGroups.at(-1);
+const otherDocumentTypes = [
+  { id: "other", label: "Other documents" },
+  { id: "architecture_document", label: "Architecture document" },
+  { id: "questionnaire", label: "Questionnaire" },
+  { id: "response_sheet", label: "Response sheet" },
+  { id: "data_mapping", label: "Data mapping" },
+];
 
 function AddDocuments({ group, pickers, disabled }) {
-  const openPicker = (id) => pickers.current[id]?.click();
-  if (group) return <button type="button" className="btn btn--secondary" disabled={disabled}
+  const openPicker = (id, category) => pickers.current[id]?.(category);
+  if (group && group.id !== "other") return <button type="button" className="btn btn--secondary" disabled={disabled}
     aria-describedby="project-upload-guidance"
     aria-label={`Add files to ${group.title}`} onClick={() => openPicker(group.id)}>
     <ArrowUpTrayIcon className="h-4 w-4" aria-hidden="true" {...ICON} /> Add files
@@ -25,17 +32,22 @@ function AddDocuments({ group, pickers, disabled }) {
   return <Dropdown label="Add files" ariaLabel="Add files to a category" ariaDescribedBy="project-upload-guidance"
     className="btn--secondary" disabled={disabled} align="end" width={280}
     icon={(props) => <ArrowUpTrayIcon className="h-4 w-4" aria-hidden="true" {...props} />}
-    items={inputGroups.map((item) => ({ id: item.id, label: item.title, onSelect: () => openPicker(item.id) }))} />;
+    items={group ? otherDocumentTypes.map(({ id, label }) => ({ id, label, onSelect: () => openPicker("other", id === "other" ? null : id) }))
+      : inputGroups.map((item) => ({ id: item.id, label: item.title, onSelect: () => openPicker(item.id) }))} />;
 }
 
 function CategoryUpload({ group, system, pickerRef, pending, onQueueChange }) {
+  const categoryChoice = useRef(null);
   const reportQueue = useCallback((count, uploading) => {
     onQueueChange(group.id, count, uploading);
   }, [group.id, onQueueChange]);
   return <div className={pending ? "py-2" : undefined} aria-label={`${group.title} uploads`}>
     {pending > 0 && <h4 className="text-[13px] font-semibold text-ink">{group.title}</h4>}
     <ProjectFileUpload systemId={system.id} systemVersionId={system.workingVersionId}
-      pickerRef={pickerRef} onQueueChange={reportQueue} categoryKeys={group.keys} />
+      pickerRef={(input) => pickerRef(input && ((category) => {
+        categoryChoice.current = category ?? null;
+        input.click();
+      }))} onQueueChange={reportQueue} categoryKeys={group.keys} categoryChoice={categoryChoice} />
   </div>;
 }
 
@@ -106,7 +118,7 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
                   ? "bg-blue-50 font-semibold text-primary-ink" : "font-medium text-ink-2 hover:bg-n-100 hover:text-ink"}`}>
                 <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
                 <span className="min-w-0 flex-1">{item.title}
-                  {queue?.pending > 0 && <span className="mt-0.5 block text-xs font-normal text-warning-700">{queue.uploading ? "Uploading…" : `${queue.pending} waiting to upload`}</span>}
+                  {queue?.pending > 0 && <span className="mt-0.5 block text-xs font-normal text-ink-3">{queue.uploading ? "Uploading…" : `${queue.pending} not uploaded`}</span>}
                 </span>
                 <span className="shrink-0 text-xs leading-5 tabular-nums">{item.count}</span>
               </button>;
@@ -126,7 +138,7 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
             </div>
             <p id="project-upload-guidance" className="type-caption mb-3 flex items-start gap-2">
               <InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Multiple files can be added to each category. Maximum 20 MB per file.
+              Files upload when selected. Only add documents you can use for this project. Maximum 20 MB per file.
             </p>
             <div className="relative">
               <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-3" aria-hidden="true" {...ICON} />
@@ -136,7 +148,7 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
           </div>
 
           <div className={hasPending ? "border-b border-line bg-n-25 px-4 py-3 @min-[600px]/inputs:px-5" : undefined}>
-            {hasPending && <h3 className="mb-2 text-sm font-semibold text-ink">Selected files</h3>}
+            {hasPending && <h3 className="mb-2 text-sm font-semibold text-ink">File uploads</h3>}
             {inputGroups.map((group) => <CategoryUpload key={group.id} group={group} system={system}
               pickerRef={(input) => { pickers.current[group.id] = input; }}
               pending={queues[group.id]?.pending} onQueueChange={reportQueue} />)}
@@ -166,7 +178,7 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
                 </li>;
               })}
             </ul>
-          </> : !loading && <div className="flex min-h-56 flex-col items-center justify-center px-5 py-8 text-center">
+          </> : !loading && !hasPending && <div className="flex min-h-56 flex-col items-center justify-center px-5 py-8 text-center">
             <DocumentTextIcon className="h-8 w-8 text-ink-3" aria-hidden="true" {...ICON} />
             <h4 className="mt-3 text-sm font-medium text-ink">{query ? "No matching documents" : selected ? "No documents in this category" : "Add your first project document"}</h4>
             <p className="type-subtitle mt-1 max-w-sm text-ink-3">{query ? "Try a different search or choose another category." : "Use Add files to select documents for the project."}</p>
@@ -181,7 +193,7 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="type-subtitle flex items-center gap-2" role="status">
           {ready > 0 && !uploading && !hasPending && <CheckCircleIcon className="h-4 w-4 shrink-0 text-success-700" aria-hidden="true" {...ICON} />}
-          {uploading ? "Uploading documents…" : hasPending ? "Upload or remove selected files before continuing." : ready > 0
+          {uploading ? "Uploading documents…" : hasPending ? "Retry or dismiss files that did not upload." : ready > 0
             ? `${ready} ${ready === 1 ? "document" : "documents"} ready for analysis` : "Upload at least one document to start clarification."}
         </p>
         {canContinue && !uploading && !hasPending ? <Link className="btn btn--primary" to={`/systems/${system.id}/context/clarification`}>

@@ -204,7 +204,9 @@ class AgentWorkflowService(
                 request_message_id=accepted_message_id,
             )
             runtime = invocation.runtime
-            if approved_plan_id is not None and isinstance(payload, StartBuildAction):
+            if approved_plan_id is not None and isinstance(
+                payload, (StartBuildAction, RetryCurrentStepAction)
+            ):
                 runtime = replace(runtime, approved_plan_id=approved_plan_id)
             if refresh and isinstance(payload, RefreshContextAction):
                 invocation.state["refresh_base_artifact_id"] = str(
