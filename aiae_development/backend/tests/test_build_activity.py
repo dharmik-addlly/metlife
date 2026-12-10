@@ -12,7 +12,7 @@ from tests.build_fixture import build_evidence
 
 
 class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
-    async def failure_activity(self, message, error_code=None):
+    async def failure_activity(self, message, error_code=None, *, event_type="workflow_failed", status="failed"):
         source = next(
             row.source
             for row in build_evidence().additional
@@ -21,7 +21,7 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
         plan = PlanningBundle.model_validate_json(source.content)
         task_id = plan.plan.tasks[0].task_id
         now = datetime.now(UTC)
-        run = SimpleNamespace(id=uuid4(), status="failed")
+        run = SimpleNamespace(id=uuid4(), status=status)
         events = [
             SimpleNamespace(
                 run_id=run.id,
@@ -42,7 +42,7 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
                             ),
                         },
                     ),
-                    ("workflow_failed", {"message": message, "error_code": error_code}),
+                    (event_type, {"message": message, "error_code": error_code}),
                 ],
                 1,
             )
@@ -103,3 +103,10 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
             result["tasks"][0]["logs"][-1]["message"],
             "Build stopped because the AI output could not be validated.",
         )
+
+    async def test_decision_pause_retains_task_and_reason(self):
+        result = await self.failure_activity(
+            "Choose the approval owner.", event_type="build_decision_required", status="waiting_human"
+        )
+        self.assertEqual(result["tasks"][0]["status"], "waiting_for_answer")
+        self.assertEqual(result["tasks"][0]["logs"][-1]["message"], "Choose the approval owner.")

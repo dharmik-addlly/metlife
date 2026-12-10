@@ -106,7 +106,7 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
             "Business UAT happens after testing.",
             "Choose the report approval owner.",
         )
-        plan.plan.open_decisions = [shared]
+        plan.plan.open_decisions = [shared, later]
         plan.plan.tasks[1].open_decisions = [later]
         evidence = replace(
             evidence,

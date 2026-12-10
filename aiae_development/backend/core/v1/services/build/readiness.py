@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -60,7 +61,6 @@ async def assess_readiness(
     pending = [task.task_id, *completed_task_ids] if task else []
     if not set(pending) <= tasks.keys():
         raise ConflictError("Build task is not part of the approved plan.")
-    shared = set(approved_plan.plan.open_decisions)
     owners: dict[str, set[str]] = {}
     for row in tasks.values():
         for note in row.open_decisions:
@@ -71,15 +71,33 @@ async def assess_readiness(
         if row.source.category == "html_prototype"
     )
     prototype_plan = PrototypeBundle.model_validate_json(prototype.content).plan
-    shared.update(prototype_plan.open_decisions)
+    requirement_owners: dict[str, set[str]] = {}
+    for row in tasks.values():
+        for requirement_id in row.requirement_ids:
+            requirement_owners.setdefault(requirement_id, set()).add(row.task_id)
+
+    # Summaries repeat decisions from individual tasks. Keep the plan's ownership.
+    for note in notes - owners.keys():
+        refs = set(re.findall(r"\bREQ-\d+\b", note))
+        if refs and refs <= requirement_owners.keys():
+            owners[note] = set().union(*(requirement_owners[ref] for ref in refs))
+    plan_owned = set(owners)
+    shared = set()
     for screen in prototype_plan.screens:
         linked = set(screen.task_ids)
-        for note in screen.open_decisions:
-            if linked and linked <= tasks.keys():
+        if not linked or not linked <= tasks.keys():
+            refs = set(screen.requirement_ids)
+            linked = (
+                set().union(*(requirement_owners[ref] for ref in refs))
+                if refs and refs <= requirement_owners.keys()
+                else set()
+            )
+        for note in set(screen.open_decisions) - plan_owned:
+            if linked:
                 owners.setdefault(note, set()).update(linked)
             else:
                 shared.add(note)
-    shared |= notes - owners.keys()
+    shared.update(notes - owners.keys())
     relevant = set(tasks) if task is None else set()
     while pending:
         key = pending.pop()

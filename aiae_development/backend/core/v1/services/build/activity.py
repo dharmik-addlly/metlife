@@ -80,7 +80,7 @@ async def read_build_task_activity(
         .where(
             AgentRunEvent.run_id.in_([run.id for run in runs]),
             AgentRunEvent.event_type.in_(
-                ("workflow_progress", "workflow_failed", "agent_run_cancelled")
+                ("workflow_progress", "workflow_failed", "agent_run_cancelled", "build_decision_required")
             ),
         )
         .order_by(AgentRunEvent.created_at, AgentRunEvent.sequence)
@@ -126,6 +126,8 @@ async def read_build_task_activity(
         if step == "task_completed":
             task["status"] = "completed"
             current_tasks.pop(run.id, None)
+        elif event.event_type == "build_decision_required" and run.status == "waiting_human":
+            task["status"] = "waiting_for_answer"
         elif event.event_type == "workflow_failed":
             task["status"] = "needs_attention"
         elif task["status"] != "completed" or step == "task_implementation":

@@ -19,6 +19,7 @@ const statuses = {
   in_progress: { label: "In progress", tone: "info" },
   completed: { label: "Complete", tone: "success" },
   needs_attention: { label: "Blocked", tone: "warning" },
+  waiting_for_answer: { label: "Waiting for an answer", tone: "warning" },
   stopped: { label: "Stopped", tone: "warning" },
 };
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });

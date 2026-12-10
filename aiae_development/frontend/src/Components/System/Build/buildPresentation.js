@@ -33,7 +33,7 @@ export function taskPresentation(task, result) {
     messages.findLastIndex((message) => /Checking delivery to the development repository/.test(message)) > lastInvalidating;
   const checks = passed ? { label: "Passed", status: "passed" }
     : checking ? { label: "Running", status: "running" }
-      : ["not_started", "in_progress"].includes(task.status) ? { label: "Not run", status: "not-started", tone: "neutral" }
+      : ["not_started", "in_progress", "waiting_for_answer"].includes(task.status) ? { label: "Not run", status: "not-started", tone: "neutral" }
         : { label: "Needs review", status: "needs-attention", tone: "warning" };
   const delivery = merged ? { label: "Merged", status: "completed" }
     : gitFree ? { label: "Not required", status: "not-started", tone: "neutral" }
