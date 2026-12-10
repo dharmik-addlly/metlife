@@ -74,7 +74,6 @@ from utils.v1.enum import (
     RoleKey,
 )
 from utils.v1.errors import (
-    AuthorizationError,
     ConflictError,
     ProviderUnavailableError,
 )
@@ -409,15 +408,20 @@ class ContextPackageTests(
         self.assertIn(f"[rules.txt | {first.id}]", response.message.body)
         self.assertIn(f"[rules.txt | {second.id}]", response.message.body)
 
-    async def test_workspace_admin_cannot_approve_without_data_owner_role(self) -> None:
+    async def test_workspace_admin_can_approve_without_data_owner_role(self) -> None:
         package = await self._generate_package()
 
-        with self.assertRaises(AuthorizationError):
-            await self._decide(package.artifact_id, ContextDecision.APPROVE)
+        await self._decide(package.artifact_id, ContextDecision.APPROVE)
 
         approval = await self.session.get(Approval, package.approval_id)
         assert approval is not None
-        self.assertEqual(approval.status, ApprovalStatus.PENDING)
+        self.assertEqual(approval.status, ApprovalStatus.APPROVED)
+        self.assertEqual(approval.approver_id, self.principal.user_id)
+        authority = await self.session.get(
+            AccessAssignment, approval.authority_assignment_id
+        )
+        self.assertEqual(authority.role_key, RoleKey.WORKSPACE_ADMIN)
+        self.assertEqual(authority.workspace_id, self.principal.workspace_id)
 
     async def test_new_package_is_rejected_while_approval_is_pending(self) -> None:
         first = await self._generate_package()

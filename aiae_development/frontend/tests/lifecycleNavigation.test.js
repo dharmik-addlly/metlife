@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { lifecycleSections } from "../src/util/Common.js";
 import { buildPageHref } from "../src/Components/System/Build/buildPresentation.js";
-import { lifecycleNavigation, lifecycleViews, nextConversationStep, savedRevisionLink } from "../src/Components/System/Lifecycle/stages.js";
+import { lifecycleNavigation, lifecycleViews, nextConversationStep, prerequisiteStep, savedRevisionLink } from "../src/Components/System/Lifecycle/stages.js";
 
 const project = (overrides = {}) => lifecycleNavigation({
   state: { current_stage: "intake", artifacts: {}, runs: [] },
@@ -85,4 +85,15 @@ test("old Build detail links keep the same Code build navigation and version", (
     assert.equal(build.steps[1].done, false);
     assert.equal(build.steps[1].href, "build/tasks?version=2");
   }
+});
+
+test("pending field mapping links to revised business requirements while they are under review", () => {
+  const state = { current_stage: "requirements", runs: [], artifacts: {
+    requirement_baseline: { revision: 4, approvals: [{ status: "pending" }] },
+  } };
+  assert.deepEqual(prerequisiteStep(state, "data_design"), {
+    path: "requirements/review", label: "Review business requirements",
+  });
+  assert.equal(prerequisiteStep(state, "requirements"), null);
+  assert.equal(prerequisiteStep(state, "context"), null);
 });

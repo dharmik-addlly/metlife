@@ -167,3 +167,11 @@ export function nextConversationStep(state, moduleId) {
     label: artifacts[view.kind] ? `Review ${title}` : working ? `View ${title} progress` : `Check ${title} status`,
   };
 }
+
+export function prerequisiteStep(state, stage) {
+  const current = backendStages.indexOf(state.current_stage);
+  if (current < 0 || current >= backendStages.indexOf(stage)) return null;
+  const module = state.current_stage === "intake" ? "context"
+    : Object.keys(moduleBackendStages).find((key) => moduleBackendStages[key] === state.current_stage);
+  return module ? nextConversationStep(state, module) : null;
+}

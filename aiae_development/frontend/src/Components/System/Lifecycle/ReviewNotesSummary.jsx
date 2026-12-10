@@ -5,7 +5,6 @@ const labels = {
   "Open decisions": "Open decisions",
   Assumptions: "Assumptions",
   "Fields not mapped": "Unmapped fields",
-  "What still needs clarification": "Clarifications",
   "Not part of this data flow": "Scope notes",
 };
 

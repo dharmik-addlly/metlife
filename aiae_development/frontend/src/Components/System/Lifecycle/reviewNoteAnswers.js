@@ -1,7 +1,28 @@
 const separator = "\n\nResponse:\n";
 const normalize = (text) => text.replace(/\r\n/g, "\n").trim();
-const header = /(?:^|\n\n| · )(Question|Assumption|Unmapped field|Clarification|Scope note|Decision) \d+ · (Requirements|Field mapping|Data flow|ER diagram|Implementation plan) (?:version|working draft based on version) \d+\n/g;
+const header = /(?:^|\n\n| · )(Question|Assumption|Unmapped field|Clarification|Scope note|Decision) \d+ · (Business requirements|Requirements|Field mapping|Data flow|ER diagram|Implementation plan) (?:version|working draft based on version) \d+\n/g;
 const unresolved = /^(?:not sure|unknown|tbd|unresolved|still open|needs confirmation)[.!]?$/i;
+
+// Preserve the user's words so the chat service can resolve their intent in context.
+export function composeReviewReply(context, message) {
+  return context.replace(/Response:\n$/, "Discussion:\n") + message;
+}
+
+export const isReviewQuestion = (note) => /^(?:Question|Decision) /.test(note.label);
+
+export function reviewCounts(groups) {
+  let open = 0;
+  let answered = 0;
+  let notes = 0;
+  for (const group of groups ?? []) {
+    for (const note of group.notes) {
+      if (note.answer) answered++;
+      else if (isReviewQuestion(note)) open++;
+      else notes++;
+    }
+  }
+  return { open, answered, notes };
+}
 
 /** Saved answers follow identical review items across this project's stages. */
 export function applyReviewAnswers(groups, records) {

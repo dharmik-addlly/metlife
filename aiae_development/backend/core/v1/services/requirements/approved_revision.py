@@ -6,6 +6,7 @@ The change creates a new baseline while retaining the previous version for revie
 import re
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,6 +43,7 @@ from core.v1.services.requirements.generation_service import (
 )
 from core.v1.services.requirements.generation_specs import REQUIREMENTS_SPEC
 from core.v1.services.requirements.rendering import RequirementsRenderer
+from core.v1.services.requirements.story_generation import generate_chunk
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.agent_run import AgentRunSubmissionResponse
@@ -81,7 +83,7 @@ REQUIREMENT_DRAFT_STAGES = {
     LifecycleStage.BUILD,
     LifecycleStage.TEST,
 }
-_PROMPT_VERSION = "requirement-change-proposal-v1"
+_PROMPT_VERSION = "requirement-change-proposal-v2"
 
 
 def _requested_item(comment: str) -> tuple[str | None, str]:
@@ -119,6 +121,32 @@ async def generate_requirement_replacement(
             "draft_one_requirement_for_human_review_the",
         )
     )
+    scenario_ids = re.findall(
+        rf"(?m)^### ({re.escape(requirement_id)}-SC-[0-9]+) ·", story
+    )
+
+    def validate(item: BaseModel) -> None:
+        if (
+            not isinstance(item, RequirementOutput)
+            or item.requirement_id != requirement_id
+        ):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = f"Return one requirement with ID {requirement_id}."
+            raise error
+        RequirementsRenderer._require_story_format(item.description)
+        identifiers = [case.scenario_id for case in item.acceptance_scenarios]
+        RequirementsRenderer._require_unique(identifiers)
+        if not addition_id and set(identifiers) != set(scenario_ids):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = "Return these scenario IDs exactly once: " + ", ".join(
+                scenario_ids
+            )
+            raise error
+        if any(not key.startswith(f"{requirement_id}-SC-") for key in identifiers):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = f"Use {requirement_id}-SC- as the scenario ID prefix."
+            raise error
+
     brief = (
         render_prompt(
             "requirements/approved_revision_messages",
@@ -130,11 +158,12 @@ async def generate_requirement_replacement(
         else render_prompt(
             "requirements/approved_revision_messages",
             "target_requirement",
-            story=story,
+            story=f"Assigned scenario IDs: {', '.join(scenario_ids)}\n\n{story}",
             requested_change=requested_change,
         )
     )
-    result = await provider.generate(
+    result = await generate_chunk(
+        provider,
         AIRequest(
             system_instruction=instruction,
             messages=(AIMessage(role="user", text=brief),),
@@ -148,19 +177,10 @@ async def generate_requirement_replacement(
             prompt_version=_PROMPT_VERSION,
             max_output_tokens=gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS,
             thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
-        )
+        ),
+        validate=validate,
     )
     item = result.output
-    if not isinstance(item, RequirementOutput) or item.requirement_id != requirement_id:
-        raise ProviderUnavailableError("provider_invalid_response")
-    scenario_ids = set(
-        re.findall(rf"(?m)^### ({re.escape(requirement_id)}-SC-[0-9]+) ·", story)
-    )
-    if (
-        not addition_id
-        and {case.scenario_id for case in item.acceptance_scenarios} != scenario_ids
-    ):
-        raise ProviderUnavailableError("provider_invalid_response")
     original_source = re.search(
         r"(?m)^- \*\*Evidence:\*\* \[Conversation change request \| ([0-9a-f-]+)\]$",
         story,

@@ -65,6 +65,113 @@ class ChatChangesTests(RequirementsLifecycleCase):
             ),
         )
 
+    async def test_attached_review_answer_does_not_start_requirement_revision(self):
+        await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        reply = await self.chat(
+            "Question 3 · Field mapping version 1\nWhich threshold should we use?"
+            "\n\nResponse:\nSet the due-soon window to the next 72 hours.",
+            output=self.requirement_change(),
+        )
+        self.assertIsNone(reply.change_run_id)
+        self.assertIsNone(reply.requirement_change)
+
+    async def test_legacy_response_requires_a_relevant_decision(self):
+        await self.approve_context()
+        context = "Question 4 · Field mapping version 1\nHow long is a session?"
+        wrong = context + "\n\nResponse:\nFlag tasks due within 24 hours."
+        reply = await self.chat(
+            wrong,
+            output=GroundedChatOutput(
+                answer="That threshold applies to tasks. How long is a session?",
+                evidence_basis="conversation",
+            ),
+        )
+        user = await self.session.get(Message, reply.reply_to_message_id)
+        self.assertEqual(user.body, wrong)
+        self.assertEqual(user.review_answer_body, "")
+        answer = "Sessions expire after 24 hours."
+        reply = await self.chat(
+            answer,
+            thread=reply.conversation_id,
+            output=GroundedChatOutput(
+                answer="Understood.",
+                evidence_basis="conversation",
+                review_answer={"source": "user", "text": answer},
+            ),
+        )
+        user = await self.session.get(Message, reply.reply_to_message_id)
+        self.assertEqual(user.review_answer_body, context + "\n\nResponse:\n" + answer)
+
+    async def test_accept_review_recommendation_in_natural_language(self):
+        await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        context = "Question 3 · Field mapping version 1\nWhat counts as due soon?"
+        rule = "An unfinished task due within the next 24 hours."
+        for phrase, attached in (("sounds good to me", True), ("use it", False)):
+            first = await self.chat(
+                context + "\n\nDiscussion:\nsuggest anything",
+                output=GroundedChatOutput(
+                    answer="Question: What counts as due soon?\nSuggested answer: "
+                    + rule,
+                    evidence_basis="conversation",
+                ),
+            )
+            self.assertIsNone(
+                (
+                    await self.session.get(Message, first.reply_to_message_id)
+                ).review_answer_body
+            )
+            text = context + "\n\nDiscussion:\n" + phrase if attached else phrase
+            reply = await self.chat(
+                text,
+                thread=first.conversation_id,
+                output=GroundedChatOutput(
+                    answer="Understood.",
+                    evidence_basis="conversation",
+                    review_answer={"source": "recommendation", "text": rule},
+                ),
+            )
+            user = await self.session.get(Message, reply.reply_to_message_id)
+            self.assertEqual(user.body, text)
+            self.assertEqual(
+                user.review_answer_body, context + "\n\nResponse:\n" + rule
+            )
+            self.assertEqual(reply.body, "Answer saved. " + rule)
+            self.assertIsNone(reply.change_run_id)
+
+    async def test_unresolved_choice_keeps_question_open(self):
+        await self.approve_context()
+        context = (
+            "Question 3 · Field mapping version 1\nWhat counts as due soon?"
+            "\n\nDiscussion:\n"
+        )
+        first = await self.chat(
+            context + "suggest options",
+            output=GroundedChatOutput(
+                answer="Choose 24 hours or 3 days.",
+                evidence_basis="conversation",
+            ),
+        )
+        for decision in (None, {"source": "recommendation", "text": "7 days"}):
+            reply = await self.chat(
+                context + "apply it",
+                thread=first.conversation_id,
+                output=GroundedChatOutput(
+                    answer="Which window should I use?",
+                    evidence_basis="conversation",
+                    review_answer=decision,
+                ),
+            )
+            self.assertIsNone(
+                (
+                    await self.session.get(Message, reply.reply_to_message_id)
+                ).review_answer_body
+            )
+            self.assertIsNone(reply.change_run_id)
+
     async def test_send_queues_a_new_requirement_version_without_an_apply_step(self):
         context_id = await self.approve_context()
         self.grant_roles(RoleKey.BUSINESS_OWNER)
@@ -90,7 +197,10 @@ class ChatChangesTests(RequirementsLifecycleCase):
         changed = result.output.requirements[0].model_copy(
             update={"title": "Require a nine-character password"}
         )
-        self.provider = LifecycleProvider([_agent_result(changed, "r")])
+        wrong_id = changed.model_copy(update={"requirement_id": "REQ-099"})
+        self.provider = LifecycleProvider(
+            [_agent_result(wrong_id, "r"), _agent_result(changed, "r")]
+        )
         response = await self.client.post(
             f"/systems/{self.system.id}/agent-stream", json=run.request_payload
         )
@@ -115,6 +225,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
         self.assertIsNone(reply.change_run_id)
         self.assertIsNotNone(reply.requirement_change)
+        self.assertIn("Proposed change", reply.body)
         self.assertEqual(set(await self.session.scalars(changes)), before)
 
     async def test_do_it_queues_previous_proposal_once(self):
@@ -131,7 +242,36 @@ class ChatChangesTests(RequirementsLifecycleCase):
         self.assertEqual(self.provider.requests, [])
         repeated = await self.chat("do it", thread=proposal.conversation_id)
         self.assertIsNone(repeated.change_run_id)
-        self.assertIn("already started", repeated.body)
+        self.assertEqual("That change is queued.", repeated.body)
+        # Older conversations already contain this acknowledgement after a failed run.
+        repeated.body = "I already started that change. Its status is shown above."
+        run = await self.session.get(AgentRun, reply.change_run_id)
+        run.status = "failed"
+        await self.session.commit()
+        retry = await self.chat("yes apply this", thread=proposal.conversation_id)
+        self.assertIsNotNone(retry.change_run_id, retry.body)
+        self.assertNotEqual(retry.change_run_id, run.id)
+        second = await self.session.get(AgentRun, retry.change_run_id)
+        self.assertEqual(second.conversation_id, run.conversation_id)
+        feedback = list(
+            await self.session.scalars(
+                select(ArtifactChangeRequest.id).where(
+                    ArtifactChangeRequest.artifact_id
+                    == UUID(reply.requirement_change["artifact_id"])
+                )
+            )
+        )
+        self.assertEqual(len(feedback), 1)
+        repeated_again = await self.chat("use it", thread=proposal.conversation_id)
+        self.assertIsNone(repeated_again.change_run_id)
+        self.assertEqual(repeated_again.body, "That change is queued.")
+        # Chat may still link the failed attempt after a retry from Requirements.
+        retry.change_run_id = run.id
+        second.status = "waiting_human"
+        await self.session.commit()
+        waiting = await self.chat("do it", thread=proposal.conversation_id)
+        self.assertIsNone(waiting.change_run_id)
+        self.assertEqual(waiting.body, "That change is waiting for review.")
 
     async def test_send_can_queue_approved_context_from_the_same_chat(self):
         base = await self.approve_context()

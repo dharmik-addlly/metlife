@@ -11,6 +11,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import String, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.conversation.review_reply import (
+    RESPONSE_SEPARATOR,
+    is_attached_review_turn,
+)
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1 import Page
@@ -122,6 +126,13 @@ class MessageService:
                 suggested_answers_text=None,
                 is_required=None,
             )
+            if (
+                conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
+                and RESPONSE_SEPARATOR in request.body
+                and is_attached_review_turn(request.body)
+            ):
+                # Keep a pending legacy reply out of the saved answers.
+                message.review_answer_body = ""
             session.add(message)
             if request.artifact_ids:
                 linked_ids = set(

@@ -439,7 +439,7 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
     async def test_review_answers_read_saved_responses_from_chat_and_changes(self):
         artifact = self.input_artifacts[0]
         answer = (
-            "Question 1 · Requirements version 1\nWhat is the limit?"
+            "Question 1 · Business requirements version 1\nWhat is the limit?"
             "\n\nResponse:\nThree days."
         )
         change = (

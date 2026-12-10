@@ -49,6 +49,11 @@ from core.v1.services.context.source_context_builder import (
     SourceContextBuilder,
 )
 from core.v1.services.context.source_references import markdown_reference
+from core.v1.services.conversation.review_reply import (
+    confirmed_answer,
+    discussion_body,
+    is_attached_review_turn,
+)
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.evidence_queries import (
     latest_artifact_object,
@@ -111,6 +116,9 @@ class _GroundingRecord:
     sequence_no: int
     body: str
     sender_type: MessageSenderType
+    sender_id: UUID | None = None
+    reply_to_message_id: UUID | None = None
+    review_answer_saved: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,14 +202,36 @@ class ContextChatService:
             raise ConflictError(
                 "Context chat inputs changed before generation. Please try again."
             )
+        review_turn = is_attached_review_turn(human_turn.body)
+        review_body = discussion_body(human_turn.body) if review_turn else None
+        prior_user, prior_reply = "", ""
+        if len(grounding.history) >= 3:
+            origin, previous = grounding.history[-3:-1]
+            if (
+                origin.sender_type == MessageSenderType.USER
+                and previous.sender_type == MessageSenderType.AGENT
+                and previous.reply_to_message_id == origin.id
+                and origin.sender_id == human_turn.sender_id
+            ):
+                prior_user, prior_reply = origin.body, previous.body
+                if not review_turn and is_attached_review_turn(prior_user):
+                    context, sep, _ = discussion_body(prior_user).partition(
+                        "\n\nDiscussion:\n"
+                    )
+                    if sep and not origin.review_answer_saved:
+                        review_body = context + sep + human_turn.body
         compare = (
             comparison_request(human_turn.body, conversation.stage_key)
             if conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
+            and not review_turn
             else None
         )
-        can_intend_change = compare is None and may_request_change(human_turn.body)
+        can_intend_change = (
+            compare is None and not review_turn and may_request_change(human_turn.body)
+        )
         confirmation = (
             conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
+            and not review_body
             and confirms_change(human_turn.body)
         )
         local_model = (
@@ -384,7 +414,19 @@ class ContextChatService:
                 _MISSING_EVIDENCE_MESSAGE,
                 _OFF_TOPIC_MESSAGE,
             )
-            if output.requirement_change and grounded_answer:
+            if review_body and grounded_answer and output.review_answer:
+                review_turn = True
+                answer = confirmed_answer(
+                    review_body, output.review_answer, prior_user, prior_reply
+                )
+                if answer:
+                    current_human_turn.review_answer_body = answer
+                    response_body = f"Answer saved. {output.review_answer.text}"
+                else:
+                    response_body = (
+                        "Which answer should I record for the selected question?"
+                    )
+            if output.requirement_change and grounded_answer and not review_turn:
                 proposal = await _requirement_proposal(
                     session, output, current_grounding
                 )
@@ -394,6 +436,7 @@ class ContextChatService:
             stage_change = None
             if (
                 grounded_answer
+                and not review_turn
                 and output.stage_change
                 and (target := deliverables.get(output.stage_change.kind)) is not None
             ):
@@ -405,26 +448,34 @@ class ContextChatService:
                 and can_intend_change
                 and output.change_intent == "apply"
             )
-            if (
-                locked_conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
-                and confirms_change(current_human_turn.body)
-            ):
-                previous, previous_stage, already_started = await previous_proposal(
+            retry_run = None
+            if confirmation:
+                previous, retry_run, status_reply = await previous_proposal(
                     session, current_human_turn, principal
                 )
-                if already_started:
-                    response_body = (
-                        "I already started that change. Its status is shown above."
-                    )
-                elif previous is not None or previous_stage is not None:
-                    response_body = "I’ll use the previous proposal."
-                else:
+                if status_reply:
+                    response_body = status_reply
+                elif previous:
+                    if previous.requirement_change:
+                        proposal = RequirementChangeProposal.model_validate(
+                            previous.requirement_change
+                        )
+                    if previous.stage_change:
+                        stage_change = StageChangeProposal.model_validate(
+                            previous.stage_change
+                        )
+                should_apply = bool(proposal or stage_change)
+                if not should_apply and not status_reply:
                     response_body = "Which change should I make? Name the item to edit."
-                proposal = previous
-                stage_change = previous_stage
-                should_apply = (
-                    previous is not None or previous_stage is not None
-                ) and not already_started
+            elif not should_apply and (proposal or stage_change):
+                proposed = proposal or stage_change
+                response_body = ContextChatService._response_body(
+                    output.model_copy(
+                        update={"answer": f"Proposed change: {proposed.change}"}
+                    ),
+                    prepared_sources,
+                    grounding,
+                )
             if (
                 locked_conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
                 and should_apply
@@ -443,6 +494,7 @@ class ContextChatService:
                             proposal,
                             stage_change,
                             correlation_id,
+                            retry_run=retry_run,
                         )
                     response_body = (
                         "I’ll add this requirement."
@@ -782,6 +834,9 @@ class ContextChatService:
             sequence_no=message.sequence_no,
             body=message.body,
             sender_type=MessageSenderType(message.sender_type),
+            sender_id=message.sender_id,
+            reply_to_message_id=message.reply_to_message_id,
+            review_answer_saved=bool(message.review_answer_body),
         )
 
     @staticmethod

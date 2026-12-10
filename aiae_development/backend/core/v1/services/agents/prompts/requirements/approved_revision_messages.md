@@ -6,7 +6,7 @@
 
 <!-- Purpose: Applies the requested amendment consistently within one story and returns it for human review. -->
 <!-- prompt: draft_one_requirement_for_human_review_the -->
-Draft one requirement for human review. The change request proposes an amendment to the old rule. Apply the requested value consistently to this story's implementation details and positive, negative, and boundary scenarios. Preserve every unaffected control, the requirement ID, and scenario IDs. Keep the original evidence citation and the As/I want/so that format. Return one requirement. Preserve every other story.
+Draft one requirement for human review. The change request proposes an amendment to the old rule. Apply the requested value consistently to this story's implementation details and positive, negative, and boundary scenarios. Preserve unaffected controls and the requirement ID. Return each assigned scenario ID exactly once. Express new conditions in the existing scenarios or implementation details. Keep the original evidence citation and the As/I want/so that format. Return one requirement. Preserve every other story.
 <!-- /prompt -->
 
 ## Target requirement

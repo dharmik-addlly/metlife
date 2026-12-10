@@ -408,7 +408,7 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
             "action": "revise_requirements",
             "conversation_id": request_run["conversation_id"],
         }
-        self.provider = LifecycleProvider([original_result])
+        self.provider = LifecycleProvider([original_result] * 3)
         failed = await self.client.post(endpoint, json=revision_request)
         self.assertEqual(parse_sse(failed.text)[-1][0], "workflow_failed")
         self.provider = LifecycleProvider([replace(original_result, output=next_story)])

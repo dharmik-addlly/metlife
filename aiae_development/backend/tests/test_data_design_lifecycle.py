@@ -988,6 +988,33 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertIsNone(context_review.invalidated_at)
 
         review_thread = run.conversation_id
+        other_reviewer = await AccessService.add_workspace_member(
+            self.session,
+            admin,
+            WorkspaceMemberCreateRequest(
+                tenant_id="requirement-addition-test",
+                object_id=uuid4().hex,
+                email=f"other-{identity}@example.com",
+                role_key=RoleKey.REVIEWER,
+            ),
+            uuid4(),
+        )
+        await AccessService.add_system_member(
+            self.session,
+            admin,
+            self.system.id,
+            SystemMemberCreateRequest(
+                user_id=other_reviewer.user_id, role_key=RoleKey.REVIEWER
+            ),
+            uuid4(),
+        )
+        self.principal = admin.model_copy(
+            update={
+                "user_id": other_reviewer.user_id,
+                "workspace_role": RoleKey.REVIEWER,
+                "is_workspace_admin": False,
+            }
+        )
         rejected = await self._decide_data(review_thread, "flow", fresh_flow)
         self.assertIn("workflow_failed", dict(parse_sse(rejected.text)), rejected.text)
         self.principal = admin.model_copy(

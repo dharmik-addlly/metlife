@@ -7,7 +7,7 @@ reviewer feedback for generated deliverables and their exact inputs.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
@@ -134,12 +134,30 @@ async def actor_approval(
             .where(
                 User.id == user_id,
                 User.status == UserStatus.ACTIVE,
-                AccessAssignment.system_id == system_id,
+                or_(
+                    AccessAssignment.system_id == system_id,
+                    and_(
+                        AccessAssignment.workspace_id
+                        == select(System.workspace_id)
+                        .where(System.id == system_id)
+                        .scalar_subquery(),
+                        AccessAssignment.role_key == RoleKey.WORKSPACE_ADMIN,
+                    ),
+                ),
                 AccessAssignment.status == AssignmentStatus.ACTIVE,
             )
         )
     )
-    by_role = {RoleKey(item.role_key): item for item in assignments}
+    by_role = {
+        RoleKey(item.role_key): item
+        for item in assignments
+        if item.workspace_id is None
+    }
+    admin_authority = (
+        next((item for item in assignments if item.workspace_id is not None), None)
+        if decision is ContextDecision.APPROVE
+        else None
+    )
     pending = sorted(
         (item for item in records if item.status == ApprovalStatus.PENDING),
         key=lambda item: item.required_role_key,
@@ -155,12 +173,14 @@ async def actor_approval(
     def authority(item: Approval) -> AccessAssignment | None:
         """Find the active assignment that grants this review."""
         if not in_scope(item):
-            return None
-        return by_role.get(RoleKey(item.required_role_key)) or (
-            by_role.get(RoleKey.REVIEWER) if item.reviewer_ids else None
+            return admin_authority
+        return (
+            by_role.get(RoleKey(item.required_role_key))
+            or (by_role.get(RoleKey.REVIEWER) if item.reviewer_ids else None)
+            or admin_authority
         )
 
-    if not any(in_scope(item) for item in pending):
+    if admin_authority is None and not any(in_scope(item) for item in pending):
         raise AuthorizationError("This review is assigned to other reviewers.")
     eligible = [
         (item, assignment)
@@ -172,7 +192,7 @@ async def actor_approval(
             if (
                 item.status == ApprovalStatus.APPROVED
                 and item.approval_group_id == pending[0].approval_group_id
-                and in_scope(item)
+                and (admin_authority is not None or in_scope(item))
             ):
                 assignment = eligible[0][1] if eligible else authority(item)
                 if assignment is not None:

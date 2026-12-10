@@ -83,6 +83,7 @@ class Message(Base):
     sender_type = Column(String(20), nullable=False)
     sequence_no = Column(Integer, nullable=False)
     body = Column(Text, nullable=False)
+    review_answer_body = Column(Text, nullable=True)
     message_kind = Column(String(24), nullable=False)
     question_batch_id = Column(GUID(), nullable=True)
     question_topic = Column(String(100), nullable=True)

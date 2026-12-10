@@ -34,7 +34,7 @@ import {
 import { useExit } from "../../util/useExit";
 import PaneSwitcher from "../../util/PaneSwitcher";
 import { getDockSnapshot, registerDockConversation, setDockChatLabel, showDockPane } from "../../util/dockedPanels";
-import { canReview, namedReviewerIds } from "../../features/context/reviewAuthority";
+import { canApproveReview, namedReviewerIds } from "../../features/context/reviewAuthority";
 import { mapSystemMember } from "../../features/systems/systemMappers";
 import ChatLogo from "../../util/ChatLogo";
 import { Spinner } from "../../util/Loader";
@@ -43,6 +43,7 @@ import { dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, lifecycle
 import ProjectFileUpload from "./ProjectFileUpload";
 import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
 import { reviewNoteTitles, supportsReviewNotes } from "./Lifecycle/reviewNotes";
+import { composeReviewReply } from "./Lifecycle/reviewNoteAnswers";
 import { reviewNoteContext } from "./Lifecycle/requirementNotes";
 
 const ICON = { strokeWidth: 1.75 };
@@ -291,7 +292,7 @@ export default function ConversationPanel({
   const toggleNote = (note) => {
     if (requestNotesLocked) return;
     if (selectedNotes.some((item) => item.id === note.id)) { removeNote(note.id); return; }
-    const next = [...selectedNotes, note];
+    const next = request ? [...selectedNotes, note] : [note];
     if (reviewNoteContext(next).length > (request ? 3000 : 8000)) {
       setNoteError("Attach fewer items so there is room for your answer.");
       return;
@@ -352,23 +353,24 @@ export default function ConversationPanel({
     followTail.current = true;
     setError("");
     setStopped(false);
-    setQueuedText(noteContext + message);
+    const body = composeReviewReply(noteContext, message);
+    setQueuedText(body);
     try {
       const result = await submit({
         systemId,
         idempotencyKey: createUuid(),
         command: {
           action: "chat",
-          message: noteContext + message,
+          message: body,
           ...(threadId ? { conversation_id: threadId } : { view_key: "project-conversation", stage_key: stageKey }),
           ...(attached.length > 0 && { artifact_ids: attached.map((file) => file.id) }),
         },
       }).unwrap();
       setRunId(result.id);
+      setAttachedNotes([]);
       writePointer(pointerKey, { conversationId: threadId, runId: result.id });
       setDraft("");
       setAttached([]);
-      setAttachedNotes([]);
       setNoteError("");
     } catch (requestError) {
       setQueuedText("");
@@ -418,7 +420,7 @@ export default function ConversationPanel({
       <PaneSwitcher />
       <ContextSyncStatus system={system} state={workflowState} trackedMessages={messages} />
       {notesArtifact && <ConversationReviewNotes systemId={systemId} artifact={notesArtifact}
-        selected={selectedNotes} onToggle={toggleNote} onViewAnswer={onViewAnswer} openTarget={reviewNotesTarget} watching={busy} refreshKey={messageId ?? lastMessage?.id}
+        selected={selectedNotes} onAnswered={removeNote} onToggle={toggleNote} onViewAnswer={onViewAnswer} openTarget={reviewNotesTarget} watching={busy} refreshKey={messageId ?? lastMessage?.id}
         disabled={busy || readOnly || requestNotesLocked || Boolean(request?.readOnly)} />}
       {noteError && <p role="alert" className="shrink-0 px-4 py-2 text-[12px] text-danger-700">{noteError}</p>}
 
@@ -637,7 +639,7 @@ function ImpactPreview({ systemId, artifactId }) {
 }
 
 function ContextSyncStatus({ system, state, trackedMessages }) {
-  const userId = useSelector(selectAuthUser)?.user_id;
+  const user = useSelector(selectAuthUser);
   const artifact = state?.artifacts.context_package;
   const runs = state?.runs ?? [];
   const refresh = runs.find((item) => item.action === "refresh_context" && !item.deferred);
@@ -672,7 +674,7 @@ function ContextSyncStatus({ system, state, trackedMessages }) {
     {pending && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Link className="link text-sm" to={`/systems/${system.id}/context/package?version=${artifact.revision}`}>Read this version</Link>
       {artifact.approvals.some((approval) =>
-        approval.status === "pending" && canReview(approval, userId, system.currentUserRoles)) && <button type="button" className="btn btn--secondary btn--sm"
+        approval.status === "pending" && canApproveReview(approval, user, system.currentUserRoles)) && <button type="button" className="btn btn--secondary btn--sm"
         disabled={active || approving || submitting.isLoading} onClick={() => run({ action: "decide_context_package",
           conversation_id: artifact.conversation_id, package_artifact_id: artifact.artifact_id, decision: "approve" },
         `context-approve-${artifact.artifact_id}-${attempt ?? "initial"}`)}>{approving ? "Approving…" : "Approve Context"}</button>}
@@ -701,7 +703,7 @@ const revisionEvents = {
 };
 
 function ChatChangeStatus({ system, runId, state, requirement }) {
-  const userId = useSelector(selectAuthUser)?.user_id;
+  const user = useSelector(selectAuthUser);
   const dispatch = useDispatch();
   const pendingRun = state?.runs.find((item) => item.id === runId);
   const [settled, setSettled] = useState(null);
@@ -747,7 +749,7 @@ function ChatChangeStatus({ system, runId, state, requirement }) {
     (view.kind === "build_candidate" ? "Build checks failed" : view.kind === "final_test_report" ? "Application tests did not pass" : null);
   const current = view && state?.current_stage === view.stage;
   const canApprove = current && !failed && latestMatches && artifact.approvals.some((approval) =>
-    approval.status === "pending" && canReview(approval, userId, system.currentUserRoles));
+    approval.status === "pending" && canApproveReview(approval, user, system.currentUserRoles));
   const reviewers = artifact ? pendingReviewers(artifact, system) : null;
   const approvingNow = approving.isLoading || Boolean(approvalId && !TERMINAL.has(approvalRun?.status));
   const confirmReview = async () => {

@@ -2,7 +2,7 @@ import { requirementNoteGroups } from "./requirementNotes.js";
 import { mappingOpenItems } from "./mappingPresentation.js";
 
 export const reviewNoteTitles = {
-  requirement_baseline: "Requirements",
+  requirement_baseline: "Business requirements",
   data_mapping_feasibility: "Field mapping",
   data_flow_design: "Data flow",
   entity_relationship_design: "ER diagram",
@@ -25,7 +25,7 @@ export function reviewNoteGroups(value, kind, sources = []) {
     const sourceNames = new Map(sources.map((source) => [source.source_id, source.name]));
     groups.push(group("Fields not mapped", "Unmapped field", "unmapped", (value.unmapped_fields ?? [])
       .map((field) => `${sourceNames.get(field.source_id) ?? field.source_id} · ${field.source_field}\n${field.reason}`)));
-    groups.push(group("What still needs clarification", "Clarification", "clarification", mappingOpenItems(value)
+    groups.push(group("Requirement notes", "Clarification", "clarification", mappingOpenItems(value)
       .map((item) => `${item.id} · ${item.label}\n${item.items.join("\n")}`)));
   }
   if (kind === "data_flow_design") {

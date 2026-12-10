@@ -29,7 +29,15 @@ from model.api.v1.delivery_stage import (
 from model.api.v1.planning import DecidePlanningAction
 from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import ChangeRequestCreate, DecideTestCasesAction
-from model.database.v1 import Approval, Artifact, Execution, Message
+from model.database.v1 import (
+    AgentRun,
+    Approval,
+    Artifact,
+    Conversation,
+    Execution,
+    Message,
+)
+from utils.v1.constant import REQUIREMENT_CHANGE_VIEW_PREFIX
 from utils.v1.enum import (
     ApprovalStatus,
     ContextDecision,
@@ -38,7 +46,18 @@ from utils.v1.enum import (
 )
 from utils.v1.errors import AuthorizationError, ConflictError
 
-_CONFIRM = re.compile(r"(?:do it|go ahead|apply (?:it|that|the change))\s*[.!]?", re.I)
+_CONFIRM = re.compile(
+    r"(?:yes[, ]+)?(?:do it|go ahead|(?:use|apply) (?:it|this|that|the change))"
+    r"(?: for this open question)?\s*[.!]?",
+    re.I,
+)
+_RUN_REPLIES = {
+    "queued": "That change is queued.",
+    "running": "That change is in progress.",
+    "waiting_human": "That change is waiting for review.",
+    "completed": "That change has finished.",
+}
+_LEGACY_RUN_REPLY = "I already started that change. Its status is shown above."
 _QUESTION = re.compile(
     r"^(?:what|why|when|where|who|how|does|is|are|should|would|could it)\b", re.I
 )
@@ -91,28 +110,51 @@ async def previous_proposal(
     session: AsyncSession,
     human_turn: Message,
     principal: CurrentPrincipal,
-) -> tuple[RequirementChangeProposal | None, StageChangeProposal | None, bool]:
-    """Read the immediate prior reply to this user, preventing repeat application."""
-    previous = await session.scalar(
-        select(Message).where(
-            Message.conversation_id == human_turn.conversation_id,
-            Message.sequence_no == human_turn.sequence_no - 1,
+) -> tuple[Message | None, AgentRun | None, str | None]:
+    """Follow this user's confirmations back to the proposal and its saved run."""
+    before = human_turn.sequence_no
+    while True:
+        reply = await session.scalar(
+            select(Message).where(
+                Message.conversation_id == human_turn.conversation_id,
+                Message.sequence_no == before - 1,
+            )
         )
-    )
-    if previous is None or previous.reply_to_message_id is None:
-        return None, None, False
-    origin = await session.get(Message, previous.reply_to_message_id)
-    if origin is None or origin.sender_id != principal.user_id:
-        return None, None, False
-    return (
-        RequirementChangeProposal.model_validate(previous.requirement_change)
-        if previous.requirement_change and not previous.change_run_id
-        else None,
-        StageChangeProposal.model_validate(previous.stage_change)
-        if previous.stage_change and not previous.change_run_id
-        else None,
-        previous.change_run_id is not None,
-    )
+        if reply is None or reply.reply_to_message_id is None:
+            return None, None, None
+        origin = await session.get(Message, reply.reply_to_message_id)
+        if origin is None or origin.sender_id != principal.user_id:
+            return None, None, None
+        if reply.change_run_id:
+            run = await session.get(AgentRun, reply.change_run_id)
+            if run is None:
+                return None, None, "The change record is unavailable."
+            if run.status in {"failed", "cancelled"} and reply.requirement_change:
+                # The saved request can also be retried from the Requirements screen.
+                thread = await session.get(Conversation, run.conversation_id)
+                if thread and (thread.view_key or "").startswith(
+                    REQUIREMENT_CHANGE_VIEW_PREFIX
+                ):
+                    latest = await session.scalar(
+                        select(AgentRun)
+                        .where(
+                            AgentRun.conversation_id == thread.id,
+                            AgentRun.system_id == run.system_id,
+                            AgentRun.action == run.action,
+                        )
+                        .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
+                        .limit(1)
+                    )
+                    if latest is not None:
+                        run = latest
+            return reply, run, _RUN_REPLIES.get(run.status)
+        if reply.requirement_change or reply.stage_change:
+            return reply, None, None
+        if not confirms_change(origin.body) or (
+            reply.body != _LEGACY_RUN_REPLY and reply.body not in _RUN_REPLIES.values()
+        ):
+            return None, None, None
+        before = origin.sequence_no
 
 
 async def _pending_thread(
@@ -156,6 +198,7 @@ async def queue_chat_change(
     proposal: RequirementChangeProposal | None,
     stage_change: StageChangeProposal | None,
     correlation_id: UUID,
+    retry_run: AgentRun | None = None,
 ) -> UUID:
     """Save the requested change and queue one revision in the caller's transaction."""
     from core.v1.services.agents.jobs.service import AgentRunService
@@ -193,6 +236,26 @@ async def queue_chat_change(
         or artifact.introduced_in_version_id != scope.system.working_version_id
     ):
         raise ConflictError("This change belongs to an earlier project version.")
+
+    if retry_run is not None:
+        if (
+            retry_run.system_id != system_id
+            or retry_run.system_version_id != scope.system.working_version_id
+            or retry_run.created_by_id != principal.user_id
+            or retry_run.status not in {"failed", "cancelled"}
+        ):
+            raise ConflictError("Reopen the current change before retrying.")
+        if kind == "requirement_baseline":
+            thread = await session.get(Conversation, retry_run.conversation_id)
+            if thread is None or not thread.view_key.startswith(
+                REQUIREMENT_CHANGE_VIEW_PREFIX
+            ):
+                raise ConflictError("The saved requirement change could not be found.")
+            feedback_id = UUID(
+                thread.view_key.removeprefix(REQUIREMENT_CHANGE_VIEW_PREFIX)
+            )
+        elif retry_run.action == "refresh_context":
+            feedback_id = UUID(retry_run.request_payload["feedback_id"])
 
     if kind in _DATA_STEPS or kind in _REVIEW_ACTIONS:
         if scope.system.current_stage != deliverable_stage(kind):

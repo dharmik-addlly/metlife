@@ -28,7 +28,16 @@ class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
         body = "Question 1 · Field mapping version 1\nPort?\n\nResponse:\n2080"
         conversation_id = uuid4()
         self.session.execute.side_effect = [
-            [(uuid4(), body, now, conversation_id, "data_design")],
+            [
+                (uuid4(), body, now, conversation_id, "data_design"),
+                (
+                    uuid4(),
+                    body.replace("2080", "yes apply this for this open question"),
+                    now + timedelta(minutes=1),
+                    conversation_id,
+                    "data_design",
+                ),
+            ],
             [(uuid4(), body, now + timedelta(seconds=1))],
             [(uuid4(), body, now + timedelta(seconds=2))],
         ]

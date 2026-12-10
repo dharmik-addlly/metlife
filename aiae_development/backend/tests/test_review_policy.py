@@ -200,6 +200,29 @@ class PendingReviewPolicyTests(RequirementsLifecycleCase):
         self.assertEqual(approval.approver_id, reviewer.user_id)
         self.assertEqual(approval.status, ApprovalStatus.APPROVED)
 
+    async def test_workspace_admin_can_approve_for_another_named_reviewer(self):
+        reviewer = await self._add_project_reviewer()
+        await SystemService.update(
+            self.session,
+            self.principal,
+            self.system.id,
+            SystemUpdateRequest(
+                review_gate_approvers={ReviewGate.CONTEXT: reviewer.user_id}
+            ),
+            uuid4(),
+        )
+        package_id = await self.approve_context()
+        approval = await self.session.scalar(
+            select(Approval).where(Approval.subject_id == package_id)
+        )
+        self.assertEqual(approval.status, ApprovalStatus.APPROVED)
+        self.assertEqual(approval.approver_id, self.principal.user_id)
+        grant = await self.session.get(
+            AccessAssignment, approval.authority_assignment_id
+        )
+        self.assertEqual(grant.role_key, RoleKey.WORKSPACE_ADMIN)
+        self.assertEqual(grant.workspace_id, self.system.workspace_id)
+
     async def test_legacy_reviewer_pool_is_frozen_and_only_one_can_approve(self):
         first = await self._add_project_reviewer()
         second = await self._add_project_reviewer()
@@ -253,11 +276,8 @@ class PendingReviewPolicyTests(RequirementsLifecycleCase):
                 gate_key="requirements",
             )
 
-        for actor in (self.principal, unassigned):
-            with self.assertRaisesRegex(
-                AuthorizationError, "assigned to other reviewers"
-            ):
-                await decide(actor)
+        with self.assertRaisesRegex(AuthorizationError, "assigned to other reviewers"):
+            await decide(unassigned)
 
         revoked = await self.session.scalar(
             select(AccessAssignment).where(

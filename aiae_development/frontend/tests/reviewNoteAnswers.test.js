@@ -1,6 +1,7 @@
+import { reviewNoteContext } from "../src/Components/System/Lifecycle/requirementNotes.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyReviewAnswers } from "../src/Components/System/Lifecycle/reviewNoteAnswers.js";
+import { applyReviewAnswers, composeReviewReply, reviewCounts } from "../src/Components/System/Lifecycle/reviewNoteAnswers.js";
 
 const groups = [{ title: "Open questions", notes: [{ label: "Question 1", text: "Who approves it?" }] }];
 const record = { id: "answer", conversation_id: "thread", stage_key: "requirements", created_at: "2026-12-09T08:00:00Z",
@@ -16,4 +17,30 @@ test("keeps an unanswered question open, including an explicit unresolved reply"
   assert.equal(missing[0].notes[0].answer, undefined);
   const reopened = applyReviewAnswers(groups, [{ ...record, body: record.body.replace("The Data Owner.", "Not sure.") }, record]);
   assert.equal(reopened[0].notes[0].answer, undefined);
+});
+
+test("a Business requirements chat answer closes the question and links to the saved reply", () => {
+  const body = record.body.replace("Field mapping version 2", "Business requirements version 1");
+  const [{ notes: [note] }] = applyReviewAnswers(groups, [{ ...record, body }]);
+  assert.equal(note.answer?.text, "The Data Owner.");
+  assert.equal(note.answer?.conversationId, "thread");
+});
+
+test("attached chat preserves the actual reply until the server records the decision", () => {
+  const context = reviewNoteContext([{ ...groups[0].notes[0], revision: 1 }]);
+  for (const text of ["use it", "yep go with your suggestion", "suggest anything", "why?", "3 days"]) {
+    const body = composeReviewReply(context, text);
+    assert.equal(body, "Question 1 · Requirements version 1\nWho approves it?\n\nDiscussion:\n" + text);
+    assert.equal(applyReviewAnswers(groups, [{ body }])[0].notes[0].answer, undefined);
+    assert.equal(composeReviewReply("", text), text);
+  }
+});
+
+test("counts actionable questions separately from notes in the reviewed version", () => {
+  const question = groups[0].notes[0];
+  const items = [{ notes: [
+    question, { ...question, label: "Question 2", text: "Who archives tasks?" },
+    { label: "Clarification 1", text: "Role permissions await a decision." },
+  ] }];
+  assert.deepEqual(reviewCounts(applyReviewAnswers(items, [record])), { open: 1, answered: 1, notes: 1 });
 });

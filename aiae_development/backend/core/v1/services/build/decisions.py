@@ -3,10 +3,9 @@
 keeping reviewer responses available to the execution workflow.
 """
 
-import re
 from uuid import UUID
 
-from sqlalchemy import or_, select, union_all
+from sqlalchemy import func, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import latest_build_run
@@ -14,6 +13,11 @@ from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.build.validation import build_decision_id, plan_decisions
 from core.v1.services.conversation.conversation_service import ConversationService
 from core.v1.services.conversation.message_service import MessageService
+from core.v1.services.conversation.review_reply import (
+    RESPONSE_SEPARATOR,
+    REVIEW_HEADER,
+    has_answer,
+)
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.evidence_queries import approved_input
 from core.v1.services.lifecycle.evidence_service import (
@@ -47,12 +51,6 @@ from utils.v1.enum import (
 from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
 
 _INPUT_KINDS = ("implementation_plan", "html_prototype")
-_RESPONSE = "\n\nResponse:\n"
-_REVIEW_HEADER = re.compile(
-    r"^(?:Question|Assumption|Unmapped field|Clarification|Scope note|Decision) \d+ · "
-    r"(?:Requirements|Field mapping|Data flow|ER diagram|Implementation plan) "
-    r"(?:version|working draft based on version) \d+\n"
-)
 
 
 def decision_scope_key(*object_ids: UUID) -> str:
@@ -118,8 +116,9 @@ async def prior_owner_replies(
             ),
         )
     )
+    saved_body = func.coalesce(Message.review_answer_body, Message.body)
     responses = union_all(
-        select(Message.id, Message.body, Message.created_at)
+        select(Message.id, saved_body.label("body"), Message.created_at)
         .join(Conversation, Conversation.id == Message.conversation_id)
         .where(
             Conversation.system_id == system_id,
@@ -129,7 +128,7 @@ async def prior_owner_replies(
             Message.sender_type == MessageSenderType.USER,
             Message.message_kind == MessageKind.COMMENT,
             Message.sender_id.in_(owners),
-            Message.body.contains(_RESPONSE),
+            saved_body.contains(RESPONSE_SEPARATOR),
         ),
         select(
             ArtifactChangeRequest.id,
@@ -141,16 +140,16 @@ async def prior_owner_replies(
             Artifact.system_id == system_id,
             Artifact.introduced_in_version_id == version_id,
             ArtifactChangeRequest.requested_by_id.in_(owners),
-            ArtifactChangeRequest.comment.contains(_RESPONSE),
+            ArtifactChangeRequest.comment.contains(RESPONSE_SEPARATOR),
         ),
     ).subquery()
     replies = []
     for row in await session.execute(
         select(responses).order_by(responses.c.created_at, responses.c.id)
     ):
-        context, _, answer = row.body.partition(_RESPONSE)
-        header = _REVIEW_HEADER.match(context)
-        if header and context[header.end() :].strip() and answer.strip():
+        context, _, answer = row.body.partition(RESPONSE_SEPARATOR)
+        header = REVIEW_HEADER.match(context)
+        if header and context[header.end() :].strip() and has_answer(row.body):
             replies.append(PriorOwnerReply(row.id, context, answer.strip()))
     return tuple(replies)
 

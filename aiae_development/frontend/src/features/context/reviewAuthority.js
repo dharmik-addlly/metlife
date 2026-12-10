@@ -8,3 +8,7 @@ export function canReview(approval, userId, projectRoles) {
     ? ids.includes(userId) && (projectRoles.includes(approval.role) || projectRoles.includes("reviewer"))
     : projectRoles.includes(approval.role);
 }
+
+export function canApproveReview(approval, user, projectRoles) {
+  return Boolean(user && (user.is_workspace_admin || canReview(approval, user.user_id, projectRoles)));
+}

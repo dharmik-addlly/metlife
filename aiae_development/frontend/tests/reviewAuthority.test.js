@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { canReview, namedReviewerIds } from "../src/features/context/reviewAuthority.js";
+import { canApproveReview, canReview, namedReviewerIds } from "../src/features/context/reviewAuthority.js";
 
 test("only active project roles on the named list can decide a named review", () => {
   const review = { role: "data_owner", assigned_user_ids: ["first", "second"] };
@@ -19,4 +19,12 @@ test("old single-user and role-only reviews retain their scope", () => {
   assert.equal(canReview(review, "another", ["qa_lead"]), false);
   assert.equal(canReview({ role: "qa_lead" }, "legacy", ["reviewer"]), false);
   assert.equal(canReview({ role: "qa_lead" }, "legacy", ["qa_lead"]), true);
+});
+
+test("workspace admins can approve a named review while ordinary reviewers need the assignment", () => {
+  const review = { role: "data_owner", assigned_user_ids: ["assigned"] };
+  assert.equal(canApproveReview(review, { user_id: "admin", is_workspace_admin: true }, []), true);
+  assert.equal(canApproveReview(review, { user_id: "another" }, ["data_owner"]), false);
+  assert.equal(canApproveReview(review, { user_id: "assigned" }, ["reviewer"]), true);
+  assert.equal(canApproveReview(review, null, []), false);
 });

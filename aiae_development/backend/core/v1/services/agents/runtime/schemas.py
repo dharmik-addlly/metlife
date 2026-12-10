@@ -62,6 +62,13 @@ class StageChangeOutput(StructuredOutput):
     change: str = Field(min_length=1, max_length=1500)
 
 
+class ReviewAnswerOutput(StructuredOutput):
+    """Trace a concrete decision to the user or the recommendation they accepted."""
+
+    source: Literal["user", "recommendation"]
+    text: str = Field(min_length=1, max_length=4000)
+
+
 class GroundedChatOutput(StructuredOutput):
     """Validate the model output for grounded chat."""
 
@@ -70,6 +77,7 @@ class GroundedChatOutput(StructuredOutput):
     ]
     answer: str = Field(min_length=1)
     source_references: list[str] = Field(default_factory=list)
+    review_answer: ReviewAnswerOutput | None = None
     requirement_change: RequirementChangeProposalOutput | None = None
     stage_change: StageChangeOutput | None = None
     change_intent: Literal["apply", "advisory"] = "advisory"
