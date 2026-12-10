@@ -44,6 +44,7 @@ class StrictRequest(BaseModel):
     @field_validator("display_name", check_fields=False)
     @classmethod
     def validate_project_name_start(cls, value: str | None) -> str | None:
+        """Reject project names starting with a numeric character."""
         if value and value[0].isnumeric():
             raise ValueError("Project name cannot start with a number.")
         return value

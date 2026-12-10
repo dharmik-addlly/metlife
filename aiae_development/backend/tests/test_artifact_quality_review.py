@@ -43,7 +43,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         complete = ArtifactQualityReview(
             coverage=[
                 dict(
-                    evidence=f"{key} approved source",
+                    evidence=f"**{key}:** approved source",
                     candidate_location="answer",
                     candidate_quote=candidate.answer,
                     status="covered",
@@ -221,7 +221,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         complete = incomplete.model_copy(deep=True)
         complete.coverage.append(
-            complete.coverage[0].model_copy(update={"evidence": "REQ-001-SC-02"})
+            complete.coverage[0].model_copy(update={"evidence": "`REQ-001-SC-02`"})
         )
         incomplete.coverage[0].evidence += " mentions REQ-001-SC-02 elsewhere"
         provider = AsyncMock()

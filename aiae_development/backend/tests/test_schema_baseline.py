@@ -88,6 +88,33 @@ class SchemaBaselineTests(unittest.TestCase):
         )
         return user_id, system_id, version_id
 
+    def test_upgrade_from_either_legacy_revision(self) -> None:
+        user, system, _ = self._seed_workspace()
+        self.connection.execute(
+            """INSERT INTO access_assignments
+               (id, user_id, system_id, role_key, is_primary, status,
+                assigned_by_id, assigned_at)
+               VALUES (%s, %s, %s, 'business_owner', true, 'active', %s, now())""",
+            (uuid4(), user, system, user),
+        )
+        for has_answer_column in (True, False):
+            with self.subTest(has_answer_column=has_answer_column):
+                self._migrate("downgrade", "20261210_01")
+                if not has_answer_column:
+                    self.connection.execute(
+                        "ALTER TABLE messages DROP COLUMN review_answer_body"
+                    )
+                self._migrate("upgrade", "head")
+                self.connection.execute(
+                    "SELECT review_answer_body FROM messages LIMIT 0"
+                )
+                owners = self.connection.execute(
+                    """SELECT user_id FROM access_assignments
+                       WHERE system_id = %s AND role_key = 'project_owner'""",
+                    (system,),
+                ).fetchall()
+                self.assertEqual(owners, [(user,)] if has_answer_column else [])
+
     def test_baseline_matches_models_and_can_be_reapplied(self) -> None:
         self._migrate("check")
         columns = self.connection.execute(

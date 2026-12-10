@@ -183,7 +183,7 @@ class ProjectActivityTests(
     ):
         path = (
             Path(__file__).parents[1]
-            / "alembic/versions/20261210_01_project_owner_role.py"
+            / "alembic/versions/20261210_02_project_owner_role.py"
         )
         spec = importlib.util.spec_from_file_location("project_owner_migration", path)
         migration = importlib.util.module_from_spec(spec)

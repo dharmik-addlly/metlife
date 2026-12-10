@@ -11,10 +11,10 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.system import SystemService
-from core.v1.services.system.project_activity_service import (
+from core.v1.services.system import (
     ActivitySection,
     ProjectActivityService,
+    SystemService,
 )
 from model.api.v1 import APIResponse, Page
 from model.api.v1.auth import CurrentPrincipal

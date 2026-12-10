@@ -112,6 +112,7 @@ class FixtureRow(StructuredOutput):
 
 
 class FixtureFilter(StructuredOutput):
+    """Restrict a fixture row count to records matching one column condition."""
     column: str
     operator: Literal["eq", "ne", "lt", "le", "gt", "ge"]
     value: FixtureValue

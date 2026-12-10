@@ -242,6 +242,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "conversation_id",
                 "sender_id",
                 "reply_to_message_id",
+                "review_answer_body",
                 "generated_by_execution_id",
                 "sender_type",
                 "sequence_no",

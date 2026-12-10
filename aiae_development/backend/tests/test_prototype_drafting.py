@@ -253,6 +253,33 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             resumed.generate.call_args.args[0].response_schema, ArtifactQualityReview
         )
 
+    async def test_review_timeout_resumes_review_of_the_validated_draft(self):
+        candidate = application_output()
+        request = AIRequest(
+            "Generate HTML", (), (), PrototypeApplication, "fixture", "v1", None, "low"
+        )
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(candidate, "draft"),
+            ProviderUnavailableError("provider_timeout"),
+        ]
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            await reviewed_draft(
+                provider, request, lambda _: None, "Review HTML", [], None, storage
+            )
+        self.assertEqual(failure.exception.error_code, "provider_timeout")
+        resumed = AsyncMock()
+        resumed.generate.side_effect = LifecycleProvider([]).generate
+        result = await reviewed_draft(
+            resumed, request, lambda _: None, "Review HTML", [], None, storage
+        )
+        self.assertEqual(result, candidate)
+        resumed.generate.assert_awaited_once()
+        self.assertIs(
+            resumed.generate.call_args.args[0].response_schema, ArtifactQualityReview
+        )
+
     async def test_resume_keeps_semantic_findings_after_a_structural_repair_failure(
         self,
     ):

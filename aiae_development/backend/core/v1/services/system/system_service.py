@@ -7,7 +7,7 @@ workspace membership before committing audit events.
 
 from uuid import UUID
 
-from sqlalchemy import case, func, select
+from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -726,6 +726,7 @@ class SystemService:
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> None:
+        """Check whether the principal can manage this project as its owner."""
         if principal.is_workspace_admin:
             return
         owner_id = await session.scalar(
@@ -829,7 +830,8 @@ class SystemService:
             )
 
     @staticmethod
-    def _project_status_expression():
+    def _project_status_expression() -> ColumnElement[str]:
+        """Derive project status from the current version and its handover approval."""
         latest_final_report = (
             select(Artifact.id)
             .where(

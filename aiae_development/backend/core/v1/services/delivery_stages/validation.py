@@ -155,6 +155,7 @@ def _validate_architecture_evidence(
 
 
 def _matches_count_filter(cell: FixtureValue, condition: FixtureFilter) -> bool:
+    """Evaluate one count predicate against a typed fixture cell."""
     value = condition.value
     if condition.operator in {"eq", "ne"}:
         equal = isinstance(cell, bool) == isinstance(value, bool) and cell == value
@@ -181,6 +182,7 @@ def _fixture_count_error(
     table: SyntheticTable | None,
     case_text: str | None,
 ) -> str | None:
+    """Check the quoted prerequisite against the matching rows in its entity."""
     label = f"{test_id} {check.entity_id} count for {check.evidence_quote!r}"
     if case_text is not None and check.evidence_quote not in case_text:
         return f"{label}: quote an exact prerequisite from this case."
@@ -218,6 +220,7 @@ _BREAKDOWN = re.compile(
 
 
 def _quotes_quantity(check: FixtureCount, phrase: str) -> bool:
+    """Check that the evidence includes the stated quantity and its label."""
     return check.expected == int(phrase.split()[0]) and bool(
         re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", check.evidence_quote)
     )
@@ -226,6 +229,7 @@ def _quotes_quantity(check: FixtureCount, phrase: str) -> bool:
 def _uncovered_parts(
     parts: list[str], parent: FixtureCount, checks: list[FixtureCount]
 ) -> list[str]:
+    """Find categories without a distinct count check inside the parent population."""
     scope = {f.model_dump_json() for f in parent.filters}
     candidates = [
         {
@@ -241,6 +245,7 @@ def _uncovered_parts(
     assigned: dict[frozenset[str], int] = {}
 
     def match(index: int, visited: set[frozenset[str]]) -> bool:
+        """Assign a predicate set, reassigning earlier matches if needed."""
         for predicates in candidates[index] - visited:
             visited.add(predicates)
             if predicates not in assigned or match(assigned[predicates], visited):

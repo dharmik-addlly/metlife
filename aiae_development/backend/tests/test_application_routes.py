@@ -22,6 +22,11 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/systems/{system_id}/synthetic-data/{artifact_id}", "GET"),
             ("/api/v1/systems/{system_id}/synthetic-data/import", "POST"),
             ("/api/v1/systems/{system_id}/workflow-metrics", "GET"),
+            ("/api/v1/systems/{system_id}/activity", "GET"),
+            (
+                "/api/v1/systems/{system_id}/activity/conversations/{conversation_id}",
+                "GET",
+            ),
             ("/api/v1/systems/{system_id}/model-usage", "GET"),
             ("/api/v1/systems/{system_id}/final-tests", "GET"),
             ("/api/v1/systems/{system_id}/final-tests/{artifact_id}", "GET"),

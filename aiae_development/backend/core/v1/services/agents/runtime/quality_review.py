@@ -386,15 +386,11 @@ async def review_artifact(
             break
         bound_checks = set()
         invalid = []
+        by_subject = {}
+        for index, check in enumerate(review.coverage):
+            if match := _COVERAGE_ID.match(check.evidence):
+                by_subject.setdefault(match[1], []).append(index)
         if coverage_subjects or coverage_citations:
-            by_subject = {}
-            for index, check in enumerate(review.coverage):
-                key = (
-                    check.evidence.split(maxsplit=1)[0].rstrip(":").strip("*`")
-                    if check.evidence
-                    else ""
-                )
-                by_subject.setdefault(key, []).append(index)
             for key, (location, claim) in (coverage_subjects or {}).items():
                 entries = by_subject.get(key, [])
                 if len(entries) != 1:
@@ -441,12 +437,7 @@ async def review_artifact(
                 )
             else:
                 check.candidate_location = location
-        reviewed_ids = {
-            match[0]
-            for check in review.coverage
-            if (match := _COVERAGE_ID.match(check.evidence))
-        }
-        missing_review_ids = sorted(required_ids - reviewed_ids)
+        missing_review_ids = sorted(required_ids - by_subject.keys())
         if not invalid and not missing_review_ids:
             break
         if attempt == 2:

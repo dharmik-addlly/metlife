@@ -1,4 +1,7 @@
-"""Recognize the attached review items recorded in Conversation."""
+"""Recognize the attached review items recorded in Conversation.
+
+Identify accepted answers in saved conversation turns.
+"""
 
 import re
 
@@ -32,6 +35,7 @@ def has_answer(body: str) -> bool:
 
 
 def is_attached_review_turn(body: str) -> bool:
+    """Identify replies scoped to an attached question or review item."""
     return bool(
         REVIEW_HEADER.match(body)
         and (RESPONSE_SEPARATOR in body or "\n\nDiscussion:\n" in body)

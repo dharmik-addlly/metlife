@@ -2,14 +2,15 @@
 
 from alembic import op
 
-revision = "20261210_01"
-down_revision = "20261209_05"
+revision = "20261210_02"
+down_revision = "20261210_01"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
-    # Business ownership retains its existing review rights.
+    # Two branches shipped revision 01. A database without the answer column
+    # already ran the owner backfill, so do not grant those roles again.
     op.execute("""
         INSERT INTO access_assignments
             (id, user_id, system_id, workspace_id, role_key, is_primary,
@@ -19,13 +20,18 @@ def upgrade() -> None:
         FROM access_assignments a
         WHERE a.system_id IS NOT NULL AND a.role_key = 'business_owner'
             AND a.is_primary AND a.status = 'active'
+            AND EXISTS (
+                SELECT 1 FROM pg_attribute
+                WHERE attrelid = 'messages'::regclass AND attname = 'review_answer_body'
+                    AND NOT attisdropped
+            )
             AND NOT EXISTS (
                 SELECT 1 FROM access_assignments existing
                 WHERE existing.system_id = a.system_id
-                    AND existing.user_id = a.user_id
                     AND existing.role_key = 'project_owner'
             )
     """)
+    op.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS review_answer_body TEXT")
 
 
 def downgrade() -> None:

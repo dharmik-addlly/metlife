@@ -60,6 +60,7 @@ class WorkspaceMemberCreateRequest(StrictRequest):
     @field_validator("password")
     @classmethod
     def reject_blank_password(cls, value: SecretStr) -> SecretStr:
+        """Reject passwords consisting entirely of whitespace."""
         if not value.get_secret_value().strip():
             raise ValueError("Password cannot contain only spaces.")
         return value

@@ -1,12 +1,15 @@
-"""Human activity for project owners and workspace administrators."""
+"""Human activity for project owners and workspace administrators.
+
+Query approvals, change requests and replies for one workspace project.
+"""
 
 import re
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import and_, case, func, literal, or_, select, union_all
+from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
@@ -28,7 +31,8 @@ from utils.v1.project_access import project_owner_condition
 ActivitySection = Literal["approvals", "conversations", "other"]
 
 
-def human_message(message=Message):
+def human_message(message: type[Message] = Message) -> ColumnElement[bool]:
+    """Select user-authored comments and clarification answers."""
     return and_(
         message.sender_type == MessageSenderType.USER,
         message.sender_id.is_not(None),
@@ -38,7 +42,7 @@ def human_message(message=Message):
     )
 
 
-def interaction_message():
+def interaction_message() -> ColumnElement[bool]:
     """Keep people, direct replies and answered clarification questions."""
     parent = aliased(Message)
     answer = aliased(Message)
@@ -86,13 +90,15 @@ REVIEW_HEADER = re.compile(
 )
 
 
-def structured_answer(column):
+def structured_answer(column: InstrumentedAttribute) -> ColumnElement[bool]:
+    """Match saved review replies with both a question header and a response."""
     return and_(
         column.contains(RESPONSE_SEPARATOR), column.op("~")(REVIEW_HEADER.pattern)
     )
 
 
-def answer_parts(body):
+def answer_parts(body: str) -> tuple[str, str | None, str | None, int | None]:
+    """Extract the answer, question text, stage and revision from a saved reply."""
     context, separator, answer = body.partition(RESPONSE_SEPARATOR)
     headers = list(REVIEW_HEADER.finditer(context)) if separator else []
     if not headers:
@@ -109,10 +115,12 @@ def answer_parts(body):
 
 
 class ProjectActivityService:
+    """Read project activity visible to its owner and workspace administrators."""
     @staticmethod
     async def _require_activity_access(
         session: AsyncSession, principal: CurrentPrincipal, system_id: UUID
     ) -> None:
+        """Verify workspace membership and project activity access before querying."""
         project_id = await session.scalar(
             select(System.id).where(
                 System.id == system_id,
@@ -146,6 +154,7 @@ class ProjectActivityService:
         limit: int,
         offset: int,
     ) -> Page[ProjectActivityEntry]:
+        """Return a page of activity for the selected project and activity section."""
         await ProjectActivityService._require_activity_access(
             session, principal, system_id
         )
@@ -485,6 +494,7 @@ class ProjectActivityService:
         offset: int,
         answer_id: UUID | None = None,
     ) -> Page[ProjectActivityMessage]:
+        """List the human conversation and replies for the selected activity."""
         await ProjectActivityService._require_activity_access(
             session, principal, system_id
         )

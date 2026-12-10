@@ -39,6 +39,7 @@ class TestCaseEdit(StrictRequest):
 
     @model_validator(mode="after")
     def bound_text_fields(self) -> TestCaseEdit:
+        """Limit each multiline field to the size accepted by the stored work item."""
         for label, values in [
             ("Preconditions", self.preconditions),
             ("Steps", self.steps),

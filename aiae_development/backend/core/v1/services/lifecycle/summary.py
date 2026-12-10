@@ -6,7 +6,7 @@ for the project's lifecycle and version history views.
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.lifecycle.execution_service import ExecutionService
@@ -310,7 +310,7 @@ async def load_revision_impact(
     return [result[kind] for kind in REVIEWED_KINDS if kind in result]
 
 
-def latest_clarification_batch(system_id: UUID, version_id: UUID):
+def latest_clarification_batch(system_id: UUID, version_id: UUID) -> Select:
     """Identify the batch used for this project's clarification progress."""
     return (
         select(Message.question_batch_id, Message.conversation_id)

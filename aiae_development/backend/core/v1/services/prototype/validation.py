@@ -420,7 +420,10 @@ class PreviewDocument(HTMLParser):
             if (
                 tag == "button"
                 and (values.get("type") or "submit").lower() == "submit"
-                and (values.get("form") or any(name == "form" for name, _ in self.elements))
+                and (
+                    values.get("form")
+                    or any(name == "form" for name, _ in self.elements)
+                )
             ):
                 self.has_submit_navigation = True
             if owner:

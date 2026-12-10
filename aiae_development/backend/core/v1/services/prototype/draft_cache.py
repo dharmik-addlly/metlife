@@ -258,6 +258,7 @@ async def reviewed_draft(
     ):
         recheck_candidate = True
     for attempt in range(max_attempts):
+        reviewing = False
         try:
             if recheck_candidate and repair_candidate is not None:
                 recheck_candidate = False
@@ -327,6 +328,7 @@ async def reviewed_draft(
                         review_context,
                         sources=(*review_context.sources, *supplemental),
                     )
+                reviewing = True
                 usage.append(
                     await review_artifact(
                         provider,
@@ -341,7 +343,7 @@ async def reviewed_draft(
                         **review_options,
                     )
                 )
-            if focus is not None:
+                reviewing = False
                 drafting_progress(
                     "reviewing", "Solution design review complete", "completed"
                 )
@@ -368,10 +370,12 @@ async def reviewed_draft(
                 await storage.delete(repair_key)
             return output
         except ProviderUnavailableError as exc:
-            if exc.error_code != "provider_invalid_response":
-                raise
             pending_review = isinstance(exc, InvalidReviewResponseError)
-            detail = getattr(exc, "detail", "Invalid structured response.")
+            if exc.error_code != "provider_invalid_response":
+                if not (reviewing and exc.recoverable):
+                    raise
+                pending_review = True
+            detail = getattr(exc, "detail", exc.message)
             if not pending_review:
                 rejected += 1
                 feedback_history.append(detail)

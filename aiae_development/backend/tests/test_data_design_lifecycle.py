@@ -996,6 +996,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 tenant_id="requirement-addition-test",
                 object_id=uuid4().hex,
                 email=f"other-{identity}@example.com",
+                password="Workspace test password!42",
                 role_key=RoleKey.REVIEWER,
             ),
             uuid4(),

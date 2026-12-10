@@ -126,6 +126,7 @@ async def generate_requirement_replacement(
     )
 
     def validate(item: BaseModel) -> None:
+        """Verify story format, requirement identity and acceptance scenario IDs."""
         if (
             not isinstance(item, RequirementOutput)
             or item.requirement_id != requirement_id
