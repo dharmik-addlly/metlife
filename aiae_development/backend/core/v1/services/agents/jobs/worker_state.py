@@ -16,7 +16,12 @@ from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
 from model.database.v1 import AgentRun, AgentRunEvent
 from utils.v1.connections import DatabaseManager
-from utils.v1.errors import BuildDecisionRequired, DomainError, ProviderUnavailableError
+from utils.v1.errors import (
+    BuildDecisionRequired,
+    DomainError,
+    ProviderUnavailableError,
+    error_path,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -255,8 +260,13 @@ class AgentRunWorkerState:
             )
             await AgentRunStore.finish(session, run, "failed", error_code=error_code)
             logger.error(
-                "Agent run failed: run_id=%s correlation_id=%s error_type=%s",
+                "Agent run failed: run_id=%s correlation_id=%s action=%s stage=%s "
+                "error_code=%s error_type=%s path=%s",
                 run.id,
                 run.correlation_id,
+                run.action,
+                run.current_stage,
+                error_code,
                 type(error).__name__,
+                error_path(error),
             )

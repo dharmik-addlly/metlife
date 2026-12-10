@@ -4,6 +4,17 @@ This module provides a focused technical helper shared by backend components wit
 owning business workflow decisions.
 """
 
+from pathlib import Path
+from traceback import walk_tb
+
+
+def error_path(error: BaseException) -> str:
+    """Identify failing code without logging source lines, inputs, or local variables."""
+    return " > ".join(
+        f"{Path(frame.f_code.co_filename).name}:{line}:{frame.f_code.co_name}"
+        for frame, line in walk_tb(error.__traceback__)
+    )
+
 
 class DomainError(Exception):
     """Expected application error safe to expose through the API."""

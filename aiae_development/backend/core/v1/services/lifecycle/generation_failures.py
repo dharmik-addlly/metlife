@@ -7,8 +7,6 @@ They also remove staged objects so failed generation leaves no orphaned evidence
 import asyncio
 import json
 import logging
-from pathlib import Path
-from traceback import extract_tb
 from typing import Never
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +19,7 @@ from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
 )
-from utils.v1.errors import DomainError, ProviderUnavailableError
+from utils.v1.errors import DomainError, ProviderUnavailableError, error_path
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +39,11 @@ async def fail_provider(
             exc = first
     unexpected = isinstance(exc, Exception) and not isinstance(exc, DomainError)
     if unexpected:
-        frames = " > ".join(
-            f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}"
-            for frame in extract_tb(exc.__traceback__)
-        )
         logger.error(
             "Generation failed locally: execution_id=%s error_type=%s path=%s",
             handle.id,
             type(exc).__name__,
-            frames,
+            error_path(exc),
         )
     code = (
         exc.error_code
