@@ -96,6 +96,6 @@ the implementation minimal and follow the attached development standards.
 
 The host measures progress from committed source changes and new executable-check
 outcomes. Changing read ranges, repeating rejected edits, or rerunning the same
-unchanged failing check does not renew a coding window. Observe turns_without_progress
+unchanged failing check does not count as progress. Observe turns_without_progress
 and stall_limit. If the diagnosis cannot be resolved using the gathered evidence,
 state the concrete blocker instead of cycling through the same inspections.

@@ -2,14 +2,15 @@
 
 import json
 import unittest
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.build.coding_agent import code_with_tools, continue_coding
+from core.v1.services.build.coding_agent import code_with_tools
 from core.v1.services.build.coding_contracts import (
     CodingTurn,
     SourceLineEdit,
@@ -144,29 +145,38 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             observation["execution"]["source_sha256"], files_hash(result.files)
         )
 
-    async def test_retry_has_a_new_bounded_turn_budget_and_retains_journal(self):
-        settings = BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=2)
+    async def test_interrupted_turn_can_resume_from_saved_journal(self):
+        settings = BuildConfig(_env_file=None)
         workspace = AsyncMock()
         workspace.execute.side_effect = self.result
         with TemporaryDirectory() as directory:
             journal = Path(directory) / "journal.json"
 
-            async def invoke(turns):
-                provider = LifecycleProvider([_agent_result(t, "tool") for t in turns])
-                result = await code_with_tools(
-                    provider,
-                    self.request,
-                    self.source,
-                    self.profile,
-                    workspace,
-                    settings,
-                    journal,
-                    AsyncMock(side_effect=lambda v: v),
-                    AsyncMock(),
-                    lambda value, observation: None,
-                    allowed_tasks={"TASK-001": {"REQ-001"}},
-                    protected_paths=frozenset(),
+            async def invoke(turns, *, interrupt=False):
+                results = [_agent_result(t, "tool") for t in turns]
+                provider = LifecycleProvider(results)
+                generate = (
+                    patch.object(
+                        provider, "generate", side_effect=[*results, TimeoutError]
+                    )
+                    if interrupt
+                    else nullcontext()
                 )
+                with generate:
+                    result = await code_with_tools(
+                        provider,
+                        self.request,
+                        self.source,
+                        self.profile,
+                        workspace,
+                        settings,
+                        journal,
+                        AsyncMock(side_effect=lambda v: v),
+                        AsyncMock(),
+                        lambda value, observation: None,
+                        allowed_tasks={"TASK-001": {"REQ-001"}},
+                        protected_paths=frozenset(),
+                    )
                 return result, provider
 
             reads = [
@@ -175,8 +185,8 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 )
                 for n in (1, 2)
             ]
-            with self.assertRaisesRegex(ConflictError, "budget exhausted"):
-                await invoke(reads)
+            with self.assertRaises(TimeoutError):
+                await invoke(reads, interrupt=True)
             result, provider = await invoke(
                 [
                     CodingTurn(
@@ -192,91 +202,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(saved["observations"]), 3)
             self.assertEqual(saved["observations"][-1]["sequence"], 2)
 
-    async def test_progressing_task_continues_from_journal_automatically(self):
-        settings = BuildConfig(
-            _env_file=None, AIAE_BUILD_AGENT_TURNS=2, AIAE_BUILD_AGENT_WINDOWS=2
-        )
-        turns = [
-            self.turn(commands=[self.index]),
-            self.turn(reads=[SourceRead(path=self.source.files[0].path)]),
-        ] + [
-            CodingTurn(
-                decision="finish",
-                rationale="Developer checks pass",
-                commands=self.indices,
-            )
-        ]
-        provider = LifecycleProvider([_agent_result(turn, "tool") for turn in turns])
-        workspace = AsyncMock()
-        workspace.execute.side_effect = self.result
-        with TemporaryDirectory() as directory:
-            journal = Path(directory) / "journal.json"
-            continued = []
-
-            async def run():
-                return await code_with_tools(
-                    provider,
-                    self.request,
-                    self.source,
-                    self.profile,
-                    workspace,
-                    settings,
-                    journal,
-                    AsyncMock(side_effect=lambda value: value),
-                    AsyncMock(),
-                    lambda value, observation: None,
-                    allowed_tasks={"TASK-001": {"REQ-001"}},
-                    protected_paths=frozenset(),
-                )
-
-            result = await continue_coding(run, journal, settings, continued.append)
-            self.assertEqual(result, self.source)
-            self.assertEqual(continued, [2])
-            self.assertEqual(len(json.loads(journal.read_text())["observations"]), 3)
-
-    async def test_window_without_saved_progress_does_not_retry(self):
-        settings = BuildConfig(_env_file=None, AIAE_BUILD_AGENT_WINDOWS=3)
-        run = AsyncMock(side_effect=TimeoutError)
-        with TemporaryDirectory() as directory, self.assertRaises(TimeoutError):
-            await continue_coding(
-                run, Path(directory) / "journal.json", settings, lambda _: None
-            )
-        self.assertEqual(run.await_count, 1)
-
-    async def test_read_only_window_does_not_receive_another_budget(self):
-        settings = BuildConfig(
-            _env_file=None, AIAE_BUILD_AGENT_TURNS=2, AIAE_BUILD_AGENT_WINDOWS=3
-        )
-        turns = [
-            self.turn(reads=[SourceRead(path="app.py", start_line=n)])
-            for n in (1, 2, 3)
-        ]
-        provider = LifecycleProvider([_agent_result(t, "tool") for t in turns])
-        with TemporaryDirectory() as directory:
-            journal = Path(directory) / "journal.json"
-
-            async def run():
-                return await code_with_tools(
-                    provider,
-                    self.request,
-                    self.source,
-                    self.profile,
-                    AsyncMock(),
-                    settings,
-                    journal,
-                    AsyncMock(side_effect=lambda v: v),
-                    AsyncMock(),
-                    lambda *_: None,
-                    allowed_tasks={"TASK-001": {"REQ-001"}},
-                    protected_paths=frozenset(),
-                )
-
-            with self.assertRaisesRegex(ConflictError, "no source change"):
-                await continue_coding(run, journal, settings, lambda _: None)
-            self.assertEqual(len(provider.requests), 2)
-            self.assertEqual(len(json.loads(journal.read_text())["observations"]), 2)
-
-    async def test_bad_edits_cannot_reset_the_inspection_progress_budget(self):
+    async def test_bad_edits_cannot_reset_the_stall_counter(self):
         turns = []
         for n in range(3):
             turns.extend(
@@ -331,13 +257,12 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             sum(observation is not None for _, observation in self.commits), 3
         )
 
-    async def test_new_correction_can_resume_a_stall_without_resetting_total_turns(
+    async def test_new_correction_can_resume_a_stall_without_discarding_observations(
         self,
     ):
         settings = BuildConfig(
             _env_file=None,
             AIAE_BUILD_AGENT_TURNS=6,
-            AIAE_BUILD_AGENT_WINDOWS=2,
             AIAE_BUILD_AGENT_STALL_TURNS=3,
         )
         workspace = AsyncMock()
@@ -396,10 +321,8 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(saved["observations"]), 4)
             self.assertEqual(saved["progress_epoch_start"], 3)
 
-    async def test_total_turn_ceiling_survives_a_new_request(self):
-        settings = BuildConfig(
-            _env_file=None, AIAE_BUILD_AGENT_TURNS=2, AIAE_BUILD_AGENT_WINDOWS=2
-        )
+    async def test_task_finishes_beyond_the_former_total_turn_ceiling(self):
+        settings = BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=2)
         provider = LifecycleProvider(
             [
                 _agent_result(
@@ -417,6 +340,16 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                     "tool",
                 )
                 for number in range(201, 205)
+            ]
+            + [
+                _agent_result(
+                    CodingTurn(
+                        decision="finish",
+                        rationale="Run developer checks on the completed changes.",
+                        commands=self.indices,
+                    ),
+                    "tool",
+                )
             ]
         )
         workspace = AsyncMock()
@@ -446,12 +379,10 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                     protected_paths=frozenset(),
                 )
 
-            with self.assertRaisesRegex(ConflictError, "budget exhausted"):
-                await continue_coding(run, journal, settings, lambda _: None)
-            self.assertEqual(len(provider.requests), 4)
-            with self.assertRaisesRegex(ConflictError, "budget exhausted"):
-                await continue_coding(run, journal, settings, lambda _: None)
-            self.assertEqual(len(provider.requests), 4)
+            result = await run()
+            self.assertIn("204 OK", result.files[0].content)
+            self.assertEqual(len(provider.requests), 5)
+            self.assertEqual(len(json.loads(journal.read_text())["observations"]), 5)
 
     async def test_blind_replacement_is_rejected_before_checks_or_source_changes(self):
         old = self.source.files[0]
@@ -693,7 +624,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.commits[-1][0], self.source)
         self.assertIn("cannot be edited", self.commits[-1][1]["observations_json"])
 
-    async def test_repeated_empty_actions_stop_without_spending_the_full_budget(self):
+    async def test_repeated_empty_actions_stop_when_no_progress_is_possible(self):
         with self.assertRaisesRegex(ConflictError, "without progress"):
             await self.run_agent([self.turn(), self.turn(), self.turn()])
 

@@ -47,10 +47,6 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
 
-class CodingBudgetExhausted(ConflictError):
-    """A resumable coding window ended before the agent finished."""
-
-
 class CodingStalled(ConflictError):
     """The tool loop stopped making source or check progress."""
 
@@ -76,7 +72,7 @@ def coding_progress(session: CodingSession) -> list[bool]:
 
 
 def stalled_turns(session: CodingSession) -> int:
-    """Keep unsuccessful edits and changing inspection ranges in the same budget."""
+    """Count consecutive turns without a new source or check outcome."""
     progress = coding_progress(session)[session.progress_epoch_start :]
     return next(
         (i for i, changed in enumerate(reversed(progress)) if changed), len(progress)
@@ -117,51 +113,6 @@ def inspection_streak(session: CodingSession, source_sha256: str | None) -> int:
             break
         count += 1
     return count
-
-
-async def continue_coding(
-    run: Callable[[], Awaitable[BuildProject]],
-    journal_path: Path,
-    settings: BuildConfig,
-    report: Callable[[int], None],
-) -> BuildProject:
-    """Renew a progressing task's bounded window using its saved source and journal."""
-    total_turns = settings.AIAE_BUILD_AGENT_TURNS * settings.AIAE_BUILD_AGENT_WINDOWS
-    for window in range(settings.AIAE_BUILD_AGENT_WINDOWS):
-        before = (
-            len(
-                CodingSession.model_validate_json(journal_path.read_text()).observations
-            )
-            if journal_path.exists()
-            else 0
-        )
-        if before >= total_turns:
-            raise CodingBudgetExhausted(
-                "Coding tool budget exhausted; source and observations "
-                "retained for review."
-            )
-        try:
-            return await run()
-        except CodingBudgetExhausted, TimeoutError:
-            saved = (
-                CodingSession.model_validate_json(journal_path.read_text())
-                if journal_path.exists()
-                else CodingSession()
-            )
-            after = len(saved.observations)
-            if (
-                window + 1 >= settings.AIAE_BUILD_AGENT_WINDOWS
-                or after <= before
-                or after >= total_turns
-            ):
-                raise
-            if not any(coding_progress(saved)[before:]):
-                raise CodingBudgetExhausted(
-                    "Coding window made no source change or new executable-check "
-                    "progress; saved source and observations retained for review."
-                ) from None
-            report(after)
-    raise AssertionError("Coding window loop ended without a result")
 
 
 def _coding_request(request: AIRequest) -> AIRequest:
@@ -255,16 +206,13 @@ async def code_with_tools(
         for i, command in enumerate(profile.commands)
         if command.stage not in {"setup", "install", "acceptance"}
     }
-    deadline = perf_counter() + settings.AIAE_BUILD_AGENT_SECONDS
     executor_sha = executor_identity()
     inspection_limit = max(2, min(6, settings.AIAE_BUILD_AGENT_STALL_TURNS // 2))
-    turn_end = min(
-        len(session.observations) + settings.AIAE_BUILD_AGENT_TURNS,
-        settings.AIAE_BUILD_AGENT_TURNS * settings.AIAE_BUILD_AGENT_WINDOWS,
-    )
-    async with asyncio.timeout(settings.AIAE_BUILD_AGENT_SECONDS):
-        for sequence in range(len(session.observations), turn_end):
+    while True:
+        async with asyncio.timeout(settings.AIAE_BUILD_AGENT_SECONDS):
+            sequence = len(session.observations)
             started = perf_counter()
+            deadline = started + settings.AIAE_BUILD_AGENT_SECONDS
             stalled = stalled_turns(session)
             if stalled >= settings.AIAE_BUILD_AGENT_STALL_TURNS:
                 raise CodingStalled(
@@ -293,7 +241,6 @@ async def code_with_tools(
                 "recent_tool_results": recent,
                 "developer_commands": catalog,
                 "required_finish_commands": sorted(required_commands),
-                "turns_remaining": turn_end - sequence,
                 "turns_without_progress": stalled,
                 "stall_limit": settings.AIAE_BUILD_AGENT_STALL_TURNS,
             }
@@ -515,6 +462,3 @@ async def code_with_tools(
                 raise CodingStalled(
                     "Coding agent repeated an unchanged action without progress."
                 )
-    raise CodingBudgetExhausted(
-        "Coding tool budget exhausted; source and observations retained for review."
-    )

@@ -39,10 +39,8 @@ from core.v1.services.build.checkpoint import (
     source_reference_path,
 )
 from core.v1.services.build.coding_agent import (
-    CodingBudgetExhausted,
     CodingStalled,
     code_with_tools,
-    continue_coding,
     rejected_edit_feedback,
     stalled_turns,
 )
@@ -1043,12 +1041,8 @@ async def _draft_build(
                     recovery_journal = (
                         workspace / f"coding-recovery-{state.attempt}.json"
                     )
-                    total_turns = (
-                        settings.AIAE_BUILD_AGENT_TURNS
-                        * settings.AIAE_BUILD_AGENT_WINDOWS
-                    )
 
-                    async def coding_window(
+                    async def run_coder(
                         current: AIRequest = current,
                         base_messages: tuple[AIMessage, ...] = base_messages,
                         journal: Path = journal,
@@ -1059,17 +1053,8 @@ async def _draft_build(
                         """Resume this attempt with its frozen prompt and journal."""
                         feedback = state.feedback
                         active_journal = journal
-                        active_settings = settings
                         if recover_edits:
                             active_journal = recovery_journal
-                            active_settings = settings.model_copy(
-                                update={
-                                    "AIAE_BUILD_AGENT_TURNS": min(
-                                        8, settings.AIAE_BUILD_AGENT_TURNS
-                                    ),
-                                    "AIAE_BUILD_AGENT_WINDOWS": 1,
-                                }
-                            )
                             errors = rejected_edit_feedback(journal)
                             if errors:
                                 feedback += "\n\nPrevious tool feedback:\n" + errors
@@ -1087,7 +1072,7 @@ async def _draft_build(
                             state.project,
                             profile,
                             coding_workspace,
-                            active_settings,
+                            settings,
                             active_journal,
                             canonicalize,
                             validate,
@@ -1107,16 +1092,8 @@ async def _draft_build(
                             >= settings.AIAE_BUILD_AGENT_STALL_TURNS
                         ):
                             raise CodingStalled("The saved tool loop stalled.")
-                        state.project = await continue_coding(
-                            coding_window,
-                            journal,
-                            settings,
-                            lambda used, total_turns=total_turns: report(
-                                "coding_tools",
-                                f"Resuming saved code ({used}/{total_turns} turns)",
-                            ),
-                        )
-                    except (CodingBudgetExhausted, CodingStalled) as error:
+                        state.project = await run_coder()
+                    except (CodingStalled, TimeoutError) as error:
                         if state.project is None:
                             raise
                         if isinstance(error, CodingStalled) and not state.checks:
@@ -1126,12 +1103,8 @@ async def _draft_build(
                                 "before testing",
                             )
                             try:
-                                state.project = await coding_window(recover_edits=True)
-                            except (
-                                CodingBudgetExhausted,
-                                CodingStalled,
-                                TimeoutError,
-                            ) as recovery_error:
+                                state.project = await run_coder(recover_edits=True)
+                            except (CodingStalled, TimeoutError) as recovery_error:
                                 # The tool loop saves each accepted edit. An unfinished
                                 # but valid candidate can still run independent checks.
                                 error = recovery_error
@@ -1171,9 +1144,7 @@ async def _draft_build(
                             validate_project(state.project, plan, profile)
                         except ValueError:
                             raise error from None
-                        report(
-                            "checks", "Checking the saved code after the coding window"
-                        )
+                        report("checks", "Checking the saved code before continuing")
                 else:
                     state.project = (
                         BuildProject.model_validate(

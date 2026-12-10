@@ -14,11 +14,12 @@ from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.checkpoint import BuildCheckpoint, save_snapshot
-from core.v1.services.build.coding_agent import CodingBudgetExhausted, CodingStalled
+from core.v1.services.build.coding_agent import CodingStalled
 from core.v1.services.build.coding_contracts import (
     CodingTurn,
     SourceLineEdit,
     SourceRead,
+    SourceSearch,
 )
 from core.v1.services.build.diagnosis import (
     DiagnosedRepair,
@@ -567,7 +568,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(DiagnosedRepair, schemas)
         self.assertNotIn(ProjectRepair, schemas)
 
-    async def test_saved_candidate_runs_build_checks_when_coding_window_ends(self):
+    async def test_saved_candidate_runs_build_checks_when_a_coding_turn_times_out(self):
         candidate = profiled_project()
         provider = ProfiledBuildProvider(
             [
@@ -586,7 +587,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         async def save_and_stop(*args, **_kwargs):
             retain_source = args[-1]
             retain_source(candidate, None)
-            raise CodingBudgetExhausted("The coding window ended.")
+            raise TimeoutError("The coding operation timed out.")
 
         drafting = "core.v1.services.build.drafting."
         with (
@@ -691,16 +692,30 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 *[_agent_result(stale, "stale edit") for _ in range(3)],
                 _agent_result(stale, "invalid recovery edit"),
-                _agent_result(
-                    CodingTurn(
-                        decision="continue",
-                        rationale="Read current line",
-                        reads=[
-                            SourceRead(path=source.path, start_line=4, line_count=1),
-                        ],
-                    ),
-                    "read",
-                ),
+                *[
+                    _agent_result(
+                        CodingTurn(
+                            decision="continue",
+                            rationale="Locate the correct source for the repair",
+                            reads=[
+                                SourceRead(
+                                    path=source.path, start_line=4, line_count=1
+                                ),
+                            ],
+                            searches=[SourceSearch(text=label)],
+                        ),
+                        "read",
+                    )
+                    for label in (
+                        "route",
+                        "response",
+                        "status",
+                        "error",
+                        "500",
+                        "def",
+                        "return",
+                    )
+                ],
                 _agent_result(
                     CodingTurn(
                         decision="finish",
@@ -758,7 +773,6 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                     AIAE_BUILD_PROFILES=[profile],
                     AIAE_BUILD_AGENT_ENABLED=True,
                     AIAE_BUILD_ROOT=Path(directory),
-                    AIAE_BUILD_AGENT_STALL_TURNS=3,
                     AIAE_BUILD_VERIFICATION_PROBES=0,
                 ),
                 progress.append,
@@ -776,7 +790,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             for r in provider.requests
             if "The previous coding window stopped" in r.system_instruction
         ]
-        self.assertEqual(len(recovery_requests), 3)
+        self.assertEqual(len(recovery_requests), 9)
         self.assertIn("Anchor occurs 0 times", recovery_requests[0].messages[-2].text)
         self.assertIn(
             "snapshot-bound line_edits", recovery_requests[1].messages[-1].text
