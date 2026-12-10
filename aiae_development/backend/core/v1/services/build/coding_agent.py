@@ -79,6 +79,23 @@ def stalled_turns(session: CodingSession) -> int:
     )
 
 
+def rejected_edit_feedback(journal_path: Path) -> str:
+    """Recover recent patch rejection details from the original coding window."""
+    if not journal_path.is_file():
+        return ""
+    saved = CodingSession.model_validate_json(journal_path.read_text())
+    errors = []
+    for observation in reversed(saved.observations[saved.progress_epoch_start :]):
+        result = json.loads(observation.observations_json)
+        if result.get("draft") or result.get("patch"):
+            break
+        if result.get("tool_error") and not result.get("inspection_rejected"):
+            errors.append(result["tool_error"][:4000])
+            if len(errors) == 2:
+                break
+    return "\n\n".join(reversed(errors))
+
+
 def inspection_streak(session: CodingSession, source_sha256: str | None) -> int:
     """Count consecutive source inspections without an edit or executable check."""
     count = 0
@@ -180,6 +197,7 @@ async def code_with_tools(
     *,
     allowed_tasks: dict[str, set[str]],
     protected_paths: frozenset[str],
+    recover_edits: bool = False,
 ) -> BuildProject:
     """Choose actions dynamically; finish only after real current-source checks."""
     session = (
@@ -188,6 +206,16 @@ async def code_with_tools(
         else CodingSession()
     )
     request = _coding_request(request)
+    if recover_edits:
+        request = replace(
+            request,
+            system_instruction=request.system_instruction
+            + "\n\nThe previous coding window stopped with no usable edit. "
+            "Read narrow, current source ranges, then change existing files with "
+            "line_edits using the returned SHA-256 and line numbers. "
+            "Use patch only to add new files or update task links. Start with a "
+            "small coherent edit, finish the approved task, and run its checks.",
+        )
     epoch = hashlib.sha256(
         json.dumps(
             {
@@ -324,6 +352,13 @@ async def code_with_tools(
                     if project is None:
                         raise ValueError("Create the first draft before patching.")
                     patch = turn.patch or ProjectRepair()
+                    if recover_edits and (
+                        patch.edits or patch.delete_files or patch.rename_files
+                    ):
+                        raise ValueError(
+                            "Recovery requires snapshot-bound line_edits for "
+                            "existing files. Read current lines and their SHA-256."
+                        )
                     if patch.replace_files:
                         raise ValueError(
                             "Use exact anchored edits for existing files, not "

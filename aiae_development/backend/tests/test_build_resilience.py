@@ -423,7 +423,14 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                     "AIAE_BUILD_AGENT_SECONDS": 900,
                 }
             )
-            result = await draft_build(second, evidence, changed_limits)
+            progress = []
+            result = await draft_build(
+                second, evidence, changed_limits, progress.append
+            )
+            self.assertIn(
+                "Resuming the saved build at assessment",
+                [item["message"] for item in progress],
+            )
             self.assertEqual(result.output.status, "checks_passed")
             self.assertEqual(execute.await_count, 1)
             self.assertEqual(

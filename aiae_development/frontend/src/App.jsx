@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import SignIn from "./Components/SignIn";
 import Systems from "./Components/Systems";
@@ -7,7 +7,6 @@ import DashboardLayout from "./Components/Layout/DashboardLayout";
 import PageLoader from "./util/PageLoader";
 import { AZURE_BOARDS_ENABLED, MONITORING_ENABLED } from "./config/features";
 import { ToastProvider } from './Components/ToastNotifications';
-import { syncSystemDataFromPath } from "./data/mockData";
 import RequireAuth from "./features/auth/RequireAuth";
 import { useLazyGetMeQuery } from "./features/auth/authApi";
 import { clearAuth, setAuthLoading, setUser } from "./features/auth/authSlice";
@@ -27,12 +26,8 @@ function Protected({ children }) {
 }
 
 function App() {
-  const { pathname } = useLocation();
   const dispatch = useDispatch();
   const [getMe] = useLazyGetMeQuery();
-
-  // Point the mock-data façade at the project in the URL before any screen reads it.
-  syncSystemDataFromPath(pathname);
 
   useEffect(() => {
     if (isSignedOut()) {

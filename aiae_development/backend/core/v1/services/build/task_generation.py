@@ -424,7 +424,10 @@ async def draft_task_series(
                         progress,
                         stage="build",
                         step="task_retry",
-                        message="Retrying the saved application after a failed check",
+                        message=(
+                            "Resuming from the saved repair because the application "
+                            "changed and checks still failed"
+                        ),
                         task_id=ready.task_id,
                     )
                     continue

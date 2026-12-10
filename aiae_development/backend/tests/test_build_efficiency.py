@@ -3,6 +3,7 @@
 import json
 import unittest
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -14,6 +15,11 @@ from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.checkpoint import BuildCheckpoint, save_snapshot
 from core.v1.services.build.coding_agent import CodingBudgetExhausted, CodingStalled
+from core.v1.services.build.coding_contracts import (
+    CodingTurn,
+    SourceLineEdit,
+    SourceRead,
+)
 from core.v1.services.build.diagnosis import (
     DiagnosedRepair,
     _browser_launch_failure,
@@ -33,7 +39,7 @@ from core.v1.services.build.prompt_context import (
 )
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildBundle, VerificationRevision
-from core.v1.services.build.validation import input_manifest
+from core.v1.services.build.validation import files_hash, input_manifest
 from core.v1.services.build.verification_generation import (
     coding_context,
     prototype_context,
@@ -650,4 +656,128 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [call.args[0].files[0] for call in runner.await_args_list],
             [before.files[0], after.files[0]],
+        )
+
+    async def test_rejected_edits_recover_before_first_independent_check(self):
+        before, after = profiled_project(500), profiled_project()
+        source = before.files[0]
+        profile = build_test_profile()
+        commands = [
+            index
+            for index, command in enumerate(profile.commands)
+            if command.stage not in {"setup", "install", "acceptance"}
+        ]
+        stale = CodingTurn(
+            decision="continue",
+            rationale="Try an obsolete source anchor",
+            patch=ProjectRepair(
+                edits=[
+                    {
+                        "path": source.path,
+                        "old_text": "obsolete anchor",
+                        "new_text": "x = 1",
+                    }
+                ]
+            ),
+        )
+        provider = ProfiledBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(
+                    CodingTurn(
+                        decision="continue", rationale="Draft source", draft=before
+                    ),
+                    "draft",
+                ),
+                *[_agent_result(stale, "stale edit") for _ in range(3)],
+                _agent_result(stale, "invalid recovery edit"),
+                _agent_result(
+                    CodingTurn(
+                        decision="continue",
+                        rationale="Read current line",
+                        reads=[
+                            SourceRead(path=source.path, start_line=4, line_count=1),
+                        ],
+                    ),
+                    "read",
+                ),
+                _agent_result(
+                    CodingTurn(
+                        decision="finish",
+                        rationale="Edit exact current line and check",
+                        line_edits=[
+                            SourceLineEdit(
+                                path=source.path,
+                                sha256=sha256(source.content.encode()).hexdigest(),
+                                start_line=4,
+                                end_line=4,
+                                replacement=after.files[0].content.splitlines()[3],
+                            ),
+                        ],
+                        commands=commands,
+                    ),
+                    "recovery",
+                ),
+                _agent_result(
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
+                ),
+            ]
+        )
+
+        async def developer_checks(candidate, indices, _timeout):
+            self.assertEqual(candidate.files[0], after.files[0])
+            return {
+                "source_sha256": files_hash(candidate.files),
+                "exit_code": 0,
+                "commands": [{"index": index, "exit_code": 0} for index in indices],
+            }
+
+        drafting = "core.v1.services.build.drafting."
+        progress = []
+        with (
+            TemporaryDirectory() as directory,
+            patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
+            patch(
+                drafting + "CodingWorkspace.execute",
+                AsyncMock(side_effect=developer_checks),
+            ) as execute,
+            patch(
+                drafting + "DockerBuildRunner.check", AsyncMock(return_value=check())
+            ) as runner,
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[profile],
+                    AIAE_BUILD_AGENT_ENABLED=True,
+                    AIAE_BUILD_ROOT=Path(directory),
+                    AIAE_BUILD_AGENT_STALL_TURNS=3,
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+                progress.append,
+            )
+        execute.assert_awaited_once()
+        runner.assert_awaited_once()
+        self.assertEqual(runner.await_args.args[0].files[0], after.files[0])
+        self.assertEqual(result.output.status, "checks_passed")
+        self.assertIn(
+            "Recovering the edit against the saved files before testing",
+            [item["message"] for item in progress],
+        )
+        recovery_requests = [
+            r
+            for r in provider.requests
+            if "The previous coding window stopped" in r.system_instruction
+        ]
+        self.assertEqual(len(recovery_requests), 3)
+        self.assertIn("Anchor occurs 0 times", recovery_requests[0].messages[-2].text)
+        self.assertIn(
+            "snapshot-bound line_edits", recovery_requests[1].messages[-1].text
         )

@@ -43,6 +43,7 @@ from core.v1.services.build.coding_agent import (
     CodingStalled,
     code_with_tools,
     continue_coding,
+    rejected_edit_feedback,
     stalled_turns,
 )
 from core.v1.services.build.coding_contracts import CodingSession
@@ -887,6 +888,10 @@ async def _draft_build(
             feedback=revision_feedback,
         )
     )
+    if resumed:
+        report("recovery", f"Resuming the saved build at {state.phase}")
+    elif reusable_check and state.phase == "assessment":
+        report("recovery", "Reusing the saved checks for the same code and test scope")
     if not resumed and previous and state.project and state.phase == "checks":
         # A fresh check after an image repair must use its managed manifests in
         # the delivered source as well as in the container. Preserve every
@@ -1035,6 +1040,9 @@ async def _draft_build(
 
                 if coding_workspace is not None and profile is not None:
                     journal = workspace / f"coding-session-{state.attempt}.json"
+                    recovery_journal = (
+                        workspace / f"coding-recovery-{state.attempt}.json"
+                    )
                     total_turns = (
                         settings.AIAE_BUILD_AGENT_TURNS
                         * settings.AIAE_BUILD_AGENT_WINDOWS
@@ -1044,35 +1052,55 @@ async def _draft_build(
                         current: AIRequest = current,
                         base_messages: tuple[AIMessage, ...] = base_messages,
                         journal: Path = journal,
+                        recovery_journal: Path = recovery_journal,
+                        *,
+                        recover_edits: bool = False,
                     ) -> BuildProject:
                         """Resume this attempt with its frozen prompt and journal."""
+                        feedback = state.feedback
+                        active_journal = journal
+                        active_settings = settings
+                        if recover_edits:
+                            active_journal = recovery_journal
+                            active_settings = settings.model_copy(
+                                update={
+                                    "AIAE_BUILD_AGENT_TURNS": min(
+                                        8, settings.AIAE_BUILD_AGENT_TURNS
+                                    ),
+                                    "AIAE_BUILD_AGENT_WINDOWS": 1,
+                                }
+                            )
+                            errors = rejected_edit_feedback(journal)
+                            if errors:
+                                feedback += "\n\nPrevious tool feedback:\n" + errors
                         return await code_with_tools(
                             provider,
                             replace(
                                 current,
                                 messages=base_messages
                                 + (
-                                    (AIMessage(role="user", text=state.feedback),)
-                                    if state.feedback
+                                    (AIMessage(role="user", text=feedback),)
+                                    if feedback
                                     else ()
                                 ),
                             ),
                             state.project,
                             profile,
                             coding_workspace,
-                            settings,
-                            journal,
+                            active_settings,
+                            active_journal,
                             canonicalize,
                             validate,
                             retain_tool_source,
                             allowed_tasks=allowed_tasks,
                             protected_paths=protected_paths | {"prototype.html"},
+                            recover_edits=recover_edits,
                         )
 
                     try:
                         if (
-                            state.checks
-                            and journal.is_file()
+                            recovery_journal.is_file()
+                            or journal.is_file()
                             and stalled_turns(
                                 CodingSession.model_validate_json(journal.read_text())
                             )
@@ -1091,7 +1119,23 @@ async def _draft_build(
                     except (CodingBudgetExhausted, CodingStalled) as error:
                         if state.project is None:
                             raise
-                        if isinstance(error, CodingStalled) and state.checks:
+                        if isinstance(error, CodingStalled) and not state.checks:
+                            report(
+                                "recovery",
+                                "Recovering the edit against the saved files "
+                                "before testing",
+                            )
+                            try:
+                                state.project = await coding_window(recover_edits=True)
+                            except (
+                                CodingBudgetExhausted,
+                                CodingStalled,
+                                TimeoutError,
+                            ) as recovery_error:
+                                # The tool loop saves each accepted edit. An unfinished
+                                # but valid candidate can still run independent checks.
+                                error = recovery_error
+                        elif isinstance(error, CodingStalled):
                             report(
                                 "repair",
                                 "Applying a targeted repair from failed checks",
@@ -1207,6 +1251,11 @@ async def _draft_build(
                 )
                 if ready:
                     break
+                if state.attempt < settings.AIAE_BUILD_REPAIRS:
+                    report(
+                        "recovery",
+                        "Updating the application to address code review findings",
+                    )
             else:
                 if locator_gaps := browser_locator_gaps(
                     result, verification, state.project
@@ -1252,7 +1301,13 @@ async def _draft_build(
                     "\nEvidence-based diagnosis:\n" + diagnosis.model_dump_json()
                 )
                 save()
+                check_label = f"Check run {result.attempt + 1}"
                 if diagnosis.category == "transient" and state.transient_retries == 0:
+                    report(
+                        "recovery",
+                        f"{check_label} hit a temporary error. "
+                        "Rerunning checks on the saved code",
+                    )
                     state.transient_retries += 1
                     state.phase = "checks"
                     save()
@@ -1261,7 +1316,9 @@ async def _draft_build(
                     verification_revisions, task_id, settings
                 ):
                     report(
-                        "verification_revision", "Correcting the diagnosed test defect"
+                        "verification_revision",
+                        f"{check_label} found a test defect. "
+                        "Correcting the test and keeping the saved code",
                     )
                     failed = BuildBundle(
                         prompt_version=request.prompt_version,
@@ -1293,8 +1350,19 @@ async def _draft_build(
                     save()
                     continue
                 if diagnosis.category != "application":
+                    report(
+                        "recovery",
+                        f"{check_label} stopped automatic repair "
+                        f"after a {diagnosis.category} diagnosis",
+                    )
                     blocking_reason = diagnosis.category + ": " + diagnosis.explanation
                     break
+                if state.attempt < settings.AIAE_BUILD_REPAIRS:
+                    report(
+                        "recovery",
+                        f"{check_label} found an application defect. "
+                        "Repairing the code before checking again",
+                    )
                 if prepared is not None:
                     state.project = prepared
                     state.attempt += 1
@@ -1354,6 +1422,7 @@ async def _draft_build(
         blocking_reason = (
             "Source repair budget exhausted; inspect saved execution evidence."
         )
+        report("recovery", "Automatic code repair reached its attempt limit")
     report(
         "completed",
         "Build checks passed; ready for human review"

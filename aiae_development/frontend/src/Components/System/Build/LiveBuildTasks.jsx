@@ -11,7 +11,7 @@ import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../.
 import Drawer from "../../../util/Drawer";
 import StatusIndicator from "../../../util/StatusIndicator";
 import { LoaderStatus, Spinner } from "../../../util/Loader";
-import { CodeReview } from "./BuildTasks";
+import CodeReview from "./CodeReview";
 import { isActiveRun } from "../Lifecycle/stages";
 
 const statuses = {

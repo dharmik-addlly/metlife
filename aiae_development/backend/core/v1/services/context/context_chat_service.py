@@ -6,6 +6,7 @@ the existing lifecycle and review rules.
 """
 
 import asyncio
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from hashlib import sha256
@@ -313,6 +314,7 @@ class ContextChatService:
                         system_id,
                         conversation.system_version_id,
                         grounding.deliverables,
+                        query=human_turn.body,
                         budget=gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES
                         - used_bytes,
                     )
@@ -1041,11 +1043,10 @@ async def _lifecycle_sources(
     version_id: UUID,
     deliverables: tuple[tuple[str, UUID], ...],
     *,
+    query: str,
     budget: int,
 ) -> tuple[AISource, ...]:
     """Use bounded excerpts from the saved lifecycle outputs for this version."""
-    # ponytail: use per-document excerpts within the chat input budget. Search
-    # oversized deliverables if users need details beyond these excerpts.
     deliverables = tuple(
         (kind, artifact_id)
         for kind, artifact_id in deliverables
@@ -1074,9 +1075,6 @@ async def _lifecycle_sources(
     sources = []
     for artifact, stored in snapshots:
         raw = await ArtifactEvidenceService.read_verified(storage, stored)
-        clipped = raw[:per_artifact].decode("utf-8", errors="replace")
-        if len(raw) > per_artifact:
-            clipped += "\n[Excerpt ends here. Refer to the saved artifact for details.]"
         sources.append(
             AISource(
                 artifact_id=artifact.id,
@@ -1084,7 +1082,68 @@ async def _lifecycle_sources(
                 or artifact.kind.replace("_", " "),
                 category=f"saved_{artifact.kind}",
                 media_type="text/plain",
-                content=clipped,
+                content=_artifact_excerpts(raw, query, per_artifact),
             )
         )
     return tuple(sources)
+
+
+def _artifact_excerpts(raw: bytes, query: str, budget: int) -> str:
+    """Keep the introduction and prefer passages matching the current question."""
+    if len(raw) <= budget:
+        return raw.decode("utf-8", errors="replace")
+
+    # Overlap passages so identifiers and short sentences survive a boundary,
+    # including in compact JSON without paragraph breaks.
+    heading = "[Excerpts from the saved artifact]\n\n"
+    separator = "\n\n[…]\n\n"
+    budget -= len(heading.encode())
+    separator_bytes = len(separator.encode())
+    width = min(2400, (budget - separator_bytes) // 2)
+    search_words = re.compile(r"[^\W_]{2,}(?:-[^\W_]+)*")
+    terms = set(search_words.findall(query.casefold()))
+    terms -= {
+        "what",
+        "which",
+        "where",
+        "when",
+        "does",
+        "the",
+        "and",
+        "for",
+        "are",
+        "this",
+        "of",
+        "in",
+        "to",
+        "is",
+    }
+    passages = [
+        raw[start : start + width] for start in range(0, len(raw), width * 3 // 4)
+    ]
+
+    def relevance(passage: bytes) -> int:
+        words = search_words.findall(
+            passage.decode("utf-8", errors="ignore").casefold()
+        )
+        return len(terms.intersection(words))
+
+    ranked = sorted(
+        range(1, len(passages)), key=lambda index: -relevance(passages[index])
+    )
+    if not ranked or not relevance(passages[ranked[0]]):
+        return heading + raw[:budget].decode("utf-8", errors="ignore")
+    chosen = {0}
+    remaining = budget - width
+    for index in ranked:
+        cost = separator_bytes + len(passages[index])
+        if (
+            cost <= remaining
+            and (index <= 1 or index - 1 not in chosen)
+            and index + 1 not in chosen
+        ):
+            chosen.add(index)
+            remaining -= cost
+    return heading + separator.join(
+        passages[index].decode("utf-8", errors="ignore") for index in sorted(chosen)
+    )

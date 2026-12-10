@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "node --test tests/lifecycle.browser.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },
@@ -35,6 +37,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.6",
     "globals": "^17.12.0",
+    "playwright": "1.64.1",
     "vite": "^8.3.0"
   }
 }

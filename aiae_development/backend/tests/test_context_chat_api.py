@@ -718,7 +718,10 @@ class ContextChatServiceTests(
         self.conversation.stage_key = LifecycleStage.DATA_DESIGN
         self.system.current_stage = LifecycleStage.BUILD
         body = "TC-01 checks that a suspended account cannot sign in."
-        artifact, _ = await self._add_source(body.encode(), filename="test-cases.txt")
+        padding = "TC-00 verifies a lead export.\n" * 2_000
+        artifact, _ = await self._add_source(
+            (padding + body).encode(), filename="test-cases.txt"
+        )
         artifact.kind = "test_case_baseline"
         await self.session.commit()
         accepted = await MessageService.create(
@@ -726,7 +729,7 @@ class ContextChatServiceTests(
             self.principal,
             self.system_id,
             self.conversation_id,
-            MessageCreateRequest(body="What checks are in the Test Cases stage?"),
+            MessageCreateRequest(body="Which test covers a suspended account?"),
             uuid4(),
         )
         provider = InspectingProvider(
@@ -741,9 +744,13 @@ class ContextChatServiceTests(
         self.assertEqual(reply.reply_to_message_id, accepted.id)
         self.assertIn("TC-01 covers suspended accounts.", reply.body)
         self.assertIn(str(artifact.id), reply.body)
-        self.assertTrue(
-            any(source.content == body for source in provider.requests[0].sources)
+        excerpt = next(
+            source.content
+            for source in provider.requests[0].sources
+            if source.artifact_id == artifact.id
         )
+        self.assertIn(body, excerpt)
+        self.assertLessEqual(len(excerpt.encode()), 22_000)
 
     async def test_compare_exact_saved_data_flow_versions_without_model(self):
         self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY
