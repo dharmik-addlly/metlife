@@ -1123,6 +1123,7 @@ def _artifact_excerpts(raw: bytes, query: str, budget: int) -> str:
     ]
 
     def relevance(passage: bytes) -> int:
+        """Rank a passage by the number of distinct query terms it contains."""
         words = search_words.findall(
             passage.decode("utf-8", errors="ignore").casefold()
         )

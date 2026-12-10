@@ -215,7 +215,9 @@ class AgentRunWorkerState:
                         if build_retry
                         else "stage_retry_scheduled"
                     )
-                    delays = (15, 60) if build_retry else (15,)
+                    # A second, longer cooldown helps temporary provider outages.
+                    # Invalid model verdicts keep the smaller recovery budget.
+                    delays = (15,) if error.recoverable_response else (15, 60)
                     retries = await session.scalar(
                         select(func.count())
                         .select_from(AgentRunEvent)

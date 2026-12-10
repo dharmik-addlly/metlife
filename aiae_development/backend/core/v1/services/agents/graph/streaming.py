@@ -40,6 +40,7 @@ from model.api.v1.requirements import DecideRequirementsAction, DecideTestCasesA
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
+_RECOVERY_COMMAND = "aiae_workflow_correlation_id"
 
 # These nodes generate an artifact and can be resumed before a result is saved.
 _RECOVERABLE_GENERATION_NODES = {
@@ -150,16 +151,23 @@ class AgentGraphStreaming:
         graph = self._require_graph()
         config = graph_config(expected_state)
         snapshot = await graph.aget_state(config)
+        checkpoint_command = (snapshot.metadata or {}).get(_RECOVERY_COMMAND)
         if (
             recovery_checkpoint_id
-            and snapshot.config["configurable"].get("checkpoint_id")
-            != recovery_checkpoint_id
+            and (
+                snapshot.config["configurable"].get("checkpoint_id")
+                != recovery_checkpoint_id
+                or checkpoint_command not in {None, str(runtime_context.correlation_id)}
+            )
         ):
             raise ConflictError("A newer workflow has superseded this recovery.")
         require_checkpoint_scope(
             snapshot.values,
             expected_state,
             runtime_context,
+            allow_actor_change=(
+                recovery_checkpoint_id is not None and checkpoint_command is not None
+            ),
         )
         failed_tasks = [task for task in snapshot.tasks if task.error is not None]
         if snapshot.interrupts or len(failed_tasks) != 1:
@@ -233,9 +241,12 @@ class AgentGraphStreaming:
 
         async def iterate() -> AsyncIterator[dict[str, object]]:
             """Yield normalized state updates and custom progress milestones."""
+            # A reviewer can resume a thread another user opened. Track the command
+            # in checkpoint metadata without writing to the interrupted graph state.
+            command_id = str(runtime_context.correlation_id)
             stream = graph.astream(
                 input_value,
-                config=config,
+                config={**config, "metadata": {_RECOVERY_COMMAND: command_id}},
                 context=runtime_context,
                 stream_mode=["updates", "custom"],
             )
@@ -254,8 +265,8 @@ class AgentGraphStreaming:
                             and snapshot.tasks[0].name in _RECOVERABLE_GENERATION_NODES
                             and snapshot.tasks[0].error is not None
                             and not snapshot.interrupts
-                            and snapshot.values.get("actor_id")
-                            == str(runtime_context.principal.user_id)
+                            and (snapshot.metadata or {}).get(_RECOVERY_COMMAND)
+                            == command_id
                         ):
                             error.recovery_checkpoint_id = snapshot.config[
                                 "configurable"

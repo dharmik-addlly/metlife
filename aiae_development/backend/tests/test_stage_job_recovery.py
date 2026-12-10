@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import event, select
 from sqlalchemy.orm import with_loader_criteria
@@ -13,9 +13,15 @@ from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.jobs.worker import AgentRunWorker
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
-from model.api.v1.context import StartContextAction
-from model.database.v1 import AgentRun, AgentRunEvent
+from core.v1.services.system import SystemService
+from core.v1.services.workspace import AccessService
+from model.api.v1.context import DecideContextPackageAction, StartContextAction
+from model.api.v1.system import SystemUpdateRequest
+from model.api.v1.workspace import WorkspaceMemberCreateRequest
+from model.database.v1 import AgentRun, AgentRunEvent, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
+from tests.agent_stream_results import requirements_result
+from utils.v1.enum import ContextDecision, MessageKind, ReviewGate, RoleKey
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -119,6 +125,110 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             await self.execute(run)
         self.assertEqual(run.status, "failed")
         self.assertEqual(run.attempt_count, 2)
+
+    async def test_provider_outage_gets_a_longer_second_backoff(self):
+        run = await self.submit()
+        with patch.object(
+            self.provider,
+            "generate",
+            side_effect=ProviderUnavailableError("provider_rate_limit"),
+        ):
+            await self.execute(run)
+            self.assertEqual(run.status, "queued")
+            await self.elapse_backoff(run)
+            await self.execute(run)
+        self.assertEqual(run.status, "queued")
+        self.assertEqual(run.attempt_count, 2)
+        self.assertGreater(
+            run.lease_expires_at, datetime.now(UTC) + timedelta(seconds=50)
+        )
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "early", 120))
+        await self.elapse_backoff(run)
+        await self.execute(run)
+        self.assertEqual(run.status, "waiting_human")
+        self.assertEqual(run.attempt_count, 3)
+        self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
+
+    async def test_different_reviewer_does_not_disable_generation_recovery(self):
+        suffix = uuid4().hex
+        person = await AccessService.add_workspace_member(
+            self.session,
+            self.principal,
+            WorkspaceMemberCreateRequest(
+                password="Workspace test password!42",
+                tenant_id="stage-recovery-reviewer",
+                object_id=suffix,
+                email=f"{suffix}@example.com",
+                role_key=RoleKey.REVIEWER,
+            ),
+            uuid4(),
+        )
+        await SystemService.update(
+            self.session,
+            self.principal,
+            self.system.id,
+            SystemUpdateRequest(
+                review_gate_approvers={ReviewGate.CONTEXT: person.user_id}
+            ),
+            uuid4(),
+        )
+        started = await self._stream({"action": "start_context"})
+        batch_id = self._event_data(started, "clarification_completed")[
+            "question_batch_id"
+        ]
+        question = await self.session.scalar(
+            select(Message).where(
+                Message.conversation_id == self.conversation.id,
+                Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+            )
+        )
+        self.assertIsNotNone(question)
+        responded = await self._stream(
+            {
+                "action": "submit_answers",
+                "question_batch_id": batch_id,
+                "answers": [
+                    {"question_id": str(question.id), "custom_answer": "Lead tracking."}
+                ],
+            }
+        )
+        package_id = UUID(
+            self._event_data(responded, "context_package_completed")[
+                "context_package_artifact_id"
+            ]
+        )
+        reviewer = self.principal.model_copy(
+            update={
+                "user_id": person.user_id,
+                "workspace_role": RoleKey.REVIEWER,
+                "is_workspace_admin": False,
+            }
+        )
+        submitted = await AgentRunService.submit(
+            self.session,
+            reviewer,
+            self.system.id,
+            DecideContextPackageAction(
+                action="decide_context_package",
+                conversation_id=self.conversation.id,
+                package_artifact_id=package_id,
+                decision=ContextDecision.APPROVE,
+            ),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        with patch.object(
+            self.provider,
+            "generate",
+            side_effect=ProviderUnavailableError("provider_timeout"),
+        ):
+            await self.execute(run)
+        self.assertEqual(run.status, "queued", run.error_code)
+        self.provider.results = [requirements_result(package_id)]
+        await self.elapse_backoff(run)
+        await self.execute(run)
+        self.assertEqual(run.status, "waiting_human", run.error_code)
+        self.assertEqual(self.progress_events.count("context_approval_recorded"), 1)
 
     async def test_invalid_business_output_does_not_restart_generation(self):
         run = await self.submit()

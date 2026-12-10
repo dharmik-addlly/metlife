@@ -8,3 +8,10 @@
 <!-- prompt: cropped_tool_context -->
 Large tool bodies were cropped for this prompt. Request narrower source ranges/searches for omitted evidence. Complete observations remain in QA.
 <!-- /prompt -->
+
+## Recover rejected edits
+
+<!-- Purpose: Switch a stalled coding window to verified line edits on current source. -->
+<!-- prompt: recover_edits -->
+The previous coding window stopped with no usable edit. Read narrow, current source ranges, then change existing files with line_edits using the returned SHA-256 and line numbers. Use patch only to add new files or update task links. Start with a small coherent edit, finish the approved task, and run its checks.
+<!-- /prompt -->

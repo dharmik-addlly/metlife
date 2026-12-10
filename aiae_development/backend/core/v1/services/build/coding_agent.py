@@ -13,7 +13,11 @@ from pathlib import Path
 from time import perf_counter
 
 from config.v1.build_config import BuildConfig
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.coding_contracts import (
@@ -210,11 +214,8 @@ async def code_with_tools(
         request = replace(
             request,
             system_instruction=request.system_instruction
-            + "\n\nThe previous coding window stopped with no usable edit. "
-            "Read narrow, current source ranges, then change existing files with "
-            "line_edits using the returned SHA-256 and line numbers. "
-            "Use patch only to add new files or update task links. Start with a "
-            "small coherent edit, finish the approved task, and run its checks.",
+            + "\n\n"
+            + render_prompt("build/coding_tools_messages", "recover_edits"),
         )
     epoch = hashlib.sha256(
         json.dumps(
