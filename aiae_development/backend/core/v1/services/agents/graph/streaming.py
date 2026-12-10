@@ -3,6 +3,7 @@
 This facade handles new runs, approved resumes, retries, and checkpoint-safe updates
 before the workflow layer converts them into public events."""
 
+import logging
 from collections.abc import AsyncIterator, Mapping
 
 from langgraph.graph.state import CompiledStateGraph
@@ -36,7 +37,25 @@ from model.api.v1.delivery_stage import (
 from model.api.v1.planning import DecidePlanningAction
 from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import DecideRequirementsAction, DecideTestCasesAction
-from utils.v1.errors import ConflictError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
+
+logger = logging.getLogger(__name__)
+
+# These nodes generate an artifact and can be resumed before a result is saved.
+_RECOVERABLE_GENERATION_NODES = {
+    "clarification_agent",
+    "context_package_agent",
+    "requirements_agent",
+    "test_cases_agent",
+    "data_sources_agent",
+    "data_mapping_agent",
+    "data_flow_agent",
+    "data_model_agent",
+    "architecture_agent",
+    "synthetic_data_agent",
+    "planning_agent",
+    "prototype_agent",
+}
 
 
 class AgentGraphStreaming:
@@ -122,6 +141,8 @@ class AgentGraphStreaming:
         self,
         expected_state: ContextAgentState,
         runtime_context: AgentRuntimeContext,
+        *,
+        recovery_checkpoint_id: str | None = None,
     ) -> AsyncIterator[dict[str, object]]:
         """Resume only the failed pending task in the current lifecycle thread."""
 
@@ -129,6 +150,12 @@ class AgentGraphStreaming:
         graph = self._require_graph()
         config = graph_config(expected_state)
         snapshot = await graph.aget_state(config)
+        if (
+            recovery_checkpoint_id
+            and snapshot.config["configurable"].get("checkpoint_id")
+            != recovery_checkpoint_id
+        ):
+            raise ConflictError("A newer workflow has superseded this recovery.")
         require_checkpoint_scope(
             snapshot.values,
             expected_state,
@@ -212,10 +239,32 @@ class AgentGraphStreaming:
                 context=runtime_context,
                 stream_mode=["updates", "custom"],
             )
-            async for mode, value in stream:
-                if mode == "updates" and isinstance(value, Mapping):
-                    yield dict(value)
-                elif mode == "custom" and isinstance(value, Mapping):
-                    yield {"__progress__": dict(value)}
+            try:
+                async for mode, value in stream:
+                    if mode == "updates" and isinstance(value, Mapping):
+                        yield dict(value)
+                    elif mode == "custom" and isinstance(value, Mapping):
+                        yield {"__progress__": dict(value)}
+            except ProviderUnavailableError as error:
+                if error.recoverable:
+                    try:
+                        snapshot = await graph.aget_state(config)
+                        if (
+                            len(snapshot.tasks) == 1
+                            and snapshot.tasks[0].name in _RECOVERABLE_GENERATION_NODES
+                            and snapshot.tasks[0].error is not None
+                            and not snapshot.interrupts
+                            and snapshot.values.get("actor_id")
+                            == str(runtime_context.principal.user_id)
+                        ):
+                            error.recovery_checkpoint_id = snapshot.config[
+                                "configurable"
+                            ].get("checkpoint_id")
+                    except Exception:
+                        logger.warning(
+                            "Could not identify a checkpoint for automatic recovery.",
+                            exc_info=True,
+                        )
+                raise
 
         return iterate()

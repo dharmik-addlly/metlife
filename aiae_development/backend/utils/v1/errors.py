@@ -78,12 +78,25 @@ class ProviderUnavailableError(DomainError):
     """Safe provider failure with an internal operational code."""
 
     status_code = 503
+    recovery_checkpoint_id: str | None = None
+    recoverable_response = False
 
-    def __init__(self, error_code: str) -> None:
-        """Initialize the provider unavailable error with its required dependencies."""
+    @property
+    def recoverable(self) -> bool:
+        """Whether another provider attempt could succeed with the same inputs."""
+        return self.recoverable_response or self.error_code in {
+            "provider_unavailable",
+            "provider_timeout",
+            "provider_rate_limit",
+            "provider_quota",
+        }
+
+    def __init__(self, error_code: str, *, message: str | None = None) -> None:
+        """Keep a stable operational code and a safe message for the project."""
         self.error_code = error_code
-        super().__init__(
+        default_message = (
             "The AI response could not be validated."
             if error_code == "provider_invalid_response"
             else "AI provider is temporarily unavailable."
         )
+        super().__init__(message or default_message)

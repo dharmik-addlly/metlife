@@ -9,6 +9,7 @@ from uuid import uuid4
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
+    InvalidReviewResponseError,
     QualityReviewError,
 )
 from core.v1.services.lifecycle.evidence_service import (
@@ -182,7 +183,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         provider = AsyncMock()
         provider.generate.side_effect = [
             _agent_result(output, "a"),
-            ProviderUnavailableError("provider_invalid_response"),
+            _agent_result(
+                {"coverage": [], "decision_checks": [], "findings": []}, "r0"
+            ),
             _agent_result(
                 ArtifactQualityReview(
                     coverage=[
@@ -210,7 +213,6 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             "Review HTML",
             [],
             None,
-            review_messages=(),
         )
 
         draft, first_review, retry = [
@@ -219,7 +221,37 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, output)
         self.assertIs(draft.response_schema, PrototypeApplication)
         self.assertIs(first_review.response_schema, ArtifactQualityReview)
-        self.assertEqual(first_review, retry)
+        self.assertEqual(first_review.sources, retry.sources)
+        self.assertEqual(first_review.messages, retry.messages[:-1])
+        self.assertIn("coverage: too_short", retry.messages[-1].text)
+
+    async def test_exhausted_review_resumes_candidate_without_redrafting(self):
+        candidate = application_output()
+        request = AIRequest(
+            "Generate HTML", (), (), PrototypeApplication, "fixture", "v1", None, "low"
+        )
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(candidate, "draft"),
+            *[ProviderUnavailableError("provider_invalid_response") for _ in range(3)],
+        ]
+        with self.assertRaises(InvalidReviewResponseError):
+            await reviewed_draft(
+                provider, request, lambda _: None, "Review HTML", [], None, storage
+            )
+        self.assertEqual(provider.generate.await_count, 4)
+        resumed = AsyncMock()
+        resumed.generate.side_effect = LifecycleProvider([]).generate
+        for _ in range(2):
+            result = await reviewed_draft(
+                resumed, request, lambda _: None, "Review HTML", [], None, storage
+            )
+            self.assertEqual(result, candidate)
+        resumed.generate.assert_awaited_once()
+        self.assertIs(
+            resumed.generate.call_args.args[0].response_schema, ArtifactQualityReview
+        )
 
     async def test_resume_keeps_semantic_findings_after_a_structural_repair_failure(
         self,
@@ -314,8 +346,10 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Submit action has no handler", repair_text)
         self.assertIn("Missing tags: html", repair_text)
         audit_text = "\n".join(m.text for m in reviewer.call_args.args[1].messages)
+        self.assertIn("Earlier checks", audit_text)
         self.assertIn("Submit action has no handler", audit_text)
         self.assertIn("Missing tags: html", audit_text)
+        self.assertNotIn(broken.model_dump_json(), audit_text)
 
     def test_unchanged_html_revision_still_requires_the_current_hash(self):
         candidate = application_output()

@@ -8,8 +8,11 @@ from typing import Any, get_args, get_type_hints
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
+import httpx
+from google import genai
 from google.auth.credentials import Credentials
 from google.genai import types
+from google.oauth2.credentials import Credentials as AccessTokenCredentials
 from pydantic import BaseModel
 
 from config.v1.metiq_config import GeminiConfig, gemini_config
@@ -190,6 +193,62 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             max_output_tokens=4096,
             thinking_level="low",
         )
+
+    async def test_generation_recovers_transient_http_failures_within_two_calls(self):
+        answer = GroundedChatOutput(answer="Recovered", evidence_basis="documents")
+        success = {
+            "candidates": [{"content": {"parts": [{"text": answer.model_dump_json()}]}}]
+        }
+        for statuses, expected in (
+            ([503, 200], "success"),
+            ([503, 503], "provider_unavailable"),
+            ([403], "provider_authentication"),
+        ):
+            with self.subTest(statuses=statuses):
+                respond = AsyncMock(
+                    side_effect=[
+                        httpx.Response(
+                            status,
+                            json=success
+                            if status == 200
+                            else {"error": {"code": status}},
+                        )
+                        for status in statuses
+                    ]
+                )
+
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(respond)
+                ) as http:
+                    client = genai.Client(
+                        vertexai=True,
+                        project="test-project",
+                        location="global",
+                        credentials=AccessTokenCredentials(token="test"),
+                        http_options=types.HttpOptions(
+                            api_version="v1", httpx_async_client=http
+                        ),
+                    )
+                    provider = GeminiAIProvider(
+                        self.config, client_factory=FakeClientFactory(client)
+                    )
+                    try:
+                        if expected == "success":
+                            result = await provider.generate(self.request())
+                            self.assertEqual(result.output.answer, "Recovered")
+                        else:
+                            with self.assertRaises(ProviderUnavailableError) as caught:
+                                await provider.generate(self.request())
+                            self.assertEqual(caught.exception.error_code, expected)
+                    finally:
+                        await provider.aclose()
+                    self.assertEqual(respond.await_count, len(statuses))
+                    self.assertTrue(
+                        all(
+                            call.args[0].url.path.endswith(":generateContent")
+                            for call in respond.await_args_list
+                        )
+                    )
 
     async def test_request_without_history_has_a_user_task_after_sources(self):
         for sources in ((), self.request().sources):

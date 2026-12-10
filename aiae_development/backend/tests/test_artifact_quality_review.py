@@ -524,6 +524,11 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Decisions and behavioral correctness", sent.system_instruction)
         self.assertIn('"requirement_id"', sent.sources[-1].content)
         self.assertEqual(set(caught.exception.item_reviews), {"REQ-001"})
+        self.assertEqual(
+            caught.exception.message,
+            "The generated content did not pass the evidence checks for REQ-001.",
+        )
+        self.assertIn("Permission remains unknown", caught.exception.detail)
 
     async def test_scoped_repair_receives_only_its_own_review_evidence(self):
         candidate = requirements_result(uuid4()).output

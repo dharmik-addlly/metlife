@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describeCurrentWork, runMilestones, updateRunProgress } from "../src/features/context/runProgress.js";
+import { describeCurrentWork, runMilestones, runProgressStep, updateRunProgress } from "../src/features/context/runProgress.js";
 
 test("keeps one entry per milestone and puts the current step last", () => {
   const event = (steps, n, step, message) => updateRunProgress(steps, n, { step, stage: "requirements", message });
@@ -45,4 +45,18 @@ test("reports real run phases without counting document logs as separate steps",
   assert.deepEqual(states("validating"), ["done", "done", "current", "pending"]);
   assert.deepEqual(states("saving"), ["done", "done", "done", "current"]);
   assert.deepEqual(states("completed"), ["done", "done", "done", "done"]);
+});
+
+test("automatic recovery supersedes stale progress and resumes with the next attempt", () => {
+  const kind = "synthetic_dataset";
+  const recovery = { stage: "synthetic_data", step: "stage_retry_scheduled", message: "Recovering" };
+  const steps = updateRunProgress([], 1, { stage: "synthetic_data", step: "completed", message: "Saved" });
+  const queuedStep = runProgressStep({ status: "queued", current_step: recovery.step });
+  assert.equal(describeCurrentWork(kind, steps[0], queuedStep), "AIAE is retrying this stage automatically.");
+  assert.deepEqual(runMilestones(kind, steps[0], queuedStep).map((step) => step.status), Array(4).fill("pending"));
+  const requeued = updateRunProgress(steps, 2, recovery);
+  assert.equal(describeCurrentWork(kind, requeued.at(-1), "completed"), "AIAE is retrying this stage automatically.");
+  const resumed = updateRunProgress(requeued, 3, { stage: "synthetic_data", step: "generating", message: "Creating data" });
+  assert.equal(describeCurrentWork(kind, resumed.at(-1), "generating"), "Making sample records to exercise the test scenarios.");
+  assert.equal(runProgressStep({ status: "queued" }), "queued");
 });

@@ -12,7 +12,7 @@ export default function useRunProgress(systemId, runId) {
     let steps = [];
     let disposed = false;
     let sequence = 0;
-    stream.addEventListener("workflow_progress", (event) => {
+    const onProgress = (event) => {
       if (disposed) return;
       let entry;
       try { entry = JSON.parse(event.data); } catch { return; }
@@ -21,7 +21,9 @@ export default function useRunProgress(systemId, runId) {
       sequence = nextSequence;
       steps = updateRunProgress(steps, nextSequence, payload);
       setSnapshot({ systemId, runId, steps });
-    });
+    };
+    stream.addEventListener("workflow_progress", onProgress);
+    stream.addEventListener("stage_retry_scheduled", onProgress);
     stream.addEventListener("agent_run_completed", () => {
       if (disposed) return;
       disposed = true;

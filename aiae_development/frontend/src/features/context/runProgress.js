@@ -46,8 +46,20 @@ const deliverables = {
   final_test_report: "Run application tests",
 };
 
+const retryScheduled = "stage_retry_scheduled";
+
+export function runProgressStep(run) {
+  if (run?.current_step === retryScheduled) return retryScheduled;
+  return run?.status === "queued" ? "queued" : run?.current_step;
+}
+
+function currentPhase(latest, step) {
+  // A recovery may already be queued while the stream still shows the previous attempt.
+  return step === retryScheduled ? step : latest?.step ?? step ?? "";
+}
+
 function phaseIndex(phase) {
-  if (!phase || phase === "queued") return -1;
+  if (!phase || phase === "queued" || phase === retryScheduled) return -1;
   if (phase === "completed") return 4;
   if (/saving|persist/.test(phase)) return 3;
   if (/^inputs$|inventory|repository_context|prepar|load|read|reviewing_document|reviewing_scope|organizing/.test(phase)) return 0;
@@ -56,8 +68,9 @@ function phaseIndex(phase) {
 }
 
 export function describeCurrentWork(kind, latest, step) {
+  const phase = currentPhase(latest, step);
+  if (phase === retryScheduled) return "AIAE is retrying this stage automatically.";
   if (latest?.documents) return latest.message;
-  const phase = latest?.step ?? step ?? "";
   const index = phaseIndex(phase);
   if (index === -1) return phase === "queued" ? "Waiting for AIAE to start." : "Starting this stage.";
   if (index === 4) return "The result is ready to review.";
@@ -71,7 +84,7 @@ export function describeCurrentWork(kind, latest, step) {
 }
 
 export function runMilestones(kind, latest, step) {
-  const active = phaseIndex(latest?.step ?? step ?? "");
+  const active = phaseIndex(currentPhase(latest, step));
   const labels = ["Read project inputs", deliverables[kind] ?? "Prepare the result", "Check the result", "Save for review"];
   return labels.map((label, index) => ({ label, status: index < active ? "done" : index === active ? "current" : "pending" }));
 }

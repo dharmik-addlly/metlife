@@ -132,7 +132,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v6" if is_architecture else "synthetic-data-v5"
+        prompt_version = "architecture-v7" if is_architecture else "synthetic-data-v7"
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -205,12 +205,12 @@ class DeliveryStageService:
                     for source in generation_inputs
                     if source.category == "test_case_baseline"
                 ),
-                prompt_version="synthetic-data-review-v3",
+                prompt_version="synthetic-data-review-v5",
             )
             if not is_architecture and uploaded is None
             else None
         )
-        expected_cases: set[str] = set()
+        expected_cases: dict[str, str] = {}
         usage = []
 
         def validate(output: ArchitectureDesign | SyntheticDataset) -> None:
@@ -247,8 +247,8 @@ class DeliveryStageService:
         try:
             if dataset_review is not None:
                 try:
-                    expected_cases = set(
-                        case_sections(str(dataset_review.sources[0].content))
+                    expected_cases = case_sections(
+                        str(dataset_review.sources[0].content)
                     )
                 except ValueError as error:
                     invalid(str(error))
@@ -273,7 +273,7 @@ class DeliveryStageService:
                         evidence.review_messages if is_architecture else None
                     ),
                     review_request=dataset_review,
-                    required_coverage_ids=expected_cases,
+                    required_coverage_ids=set(expected_cases),
                 )
             else:
                 output = uploaded

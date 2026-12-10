@@ -46,7 +46,9 @@ class FakeGraph:
     async def prepare_decision_stream(self, _state, _payload, _runtime):
         return _iterator(self.updates)
 
-    async def prepare_retry_stream(self, _state, _runtime):
+    async def prepare_retry_stream(
+        self, _state, _runtime, *, recovery_checkpoint_id=None
+    ):
         return _iterator(self.updates)
 
     async def prepare_data_design_decision_stream(self, _state, _payload, _runtime):

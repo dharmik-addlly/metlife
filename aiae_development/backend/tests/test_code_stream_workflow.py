@@ -40,7 +40,9 @@ class RecordingGraph:
         self.calls.append(("decision", state, payload))
         return _updates()
 
-    async def prepare_retry_stream(self, state, runtime):
+    async def prepare_retry_stream(
+        self, state, runtime, *, recovery_checkpoint_id=None
+    ):
         self.calls.append(("retry", state, None))
         return _updates()
 

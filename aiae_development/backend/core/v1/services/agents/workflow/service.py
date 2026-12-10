@@ -76,6 +76,7 @@ class AgentWorkflowService(
         correlation_id: UUID,
         conversation_resolved: Callable[[UUID], None] | None = None,
         approved_plan_id: UUID | None = None,
+        recovery_checkpoint_id: str | None = None,
     ) -> PreparedAgentStream:
         """Prepare stream for the next backend operation."""
         if isinstance(
@@ -250,7 +251,11 @@ class AgentWorkflowService(
                     invocation.state, payload, runtime
                 )
             elif isinstance(payload, RetryCurrentStepAction):
-                updates = await graph.prepare_retry_stream(invocation.state, runtime)
+                updates = await graph.prepare_retry_stream(
+                    invocation.state,
+                    runtime,
+                    recovery_checkpoint_id=recovery_checkpoint_id,
+                )
             else:
                 updates = await graph.prepare_stream(invocation.state, runtime)
             if refresh or conversation_created or accepted_message_id is not None:

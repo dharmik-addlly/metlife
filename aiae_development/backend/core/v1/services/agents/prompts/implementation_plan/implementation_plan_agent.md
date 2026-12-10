@@ -78,9 +78,9 @@ fields, actions, transitions, visible outcome, and applicable recovery, permissi
 validation or draft state. Describe the task behavior and use the prototype as
 design evidence. Carry any approved language switch and state preservation into the
 UI work. Keep operational configuration and developer diagnostics out of user
-screens. Explain no_ui when appropriate. Return an empty `test_ids` list
-for each task. A separate prerequisite pass places approved cases and records
-test coverage gaps. Test evidence may clarify an outcome but cannot authorize
+screens. Explain no_ui when appropriate. After drafting, the prerequisite audit
+assigns approved test cases to tasks and records coverage gaps.
+Test evidence may clarify an outcome but cannot authorize
 new work. Cite supplied data references and use Mapping pending when unresolved.
 Preserve approved orchestration, durable state and recovery decisions. Treat
 alternatives documented in the architecture as alternatives, not implementation

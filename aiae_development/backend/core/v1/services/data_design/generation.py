@@ -289,7 +289,6 @@ class DataDesignGenerationService:
     ) -> tuple[AIResult, RenderedDataDesign]:
         """Draft, check, review and refine a candidate before artifact staging."""
         step = spec.step
-        retry_invalid_review = step is not DataDesignStep.SOURCES
         stage = _progress_stage(step)
         report_progress(
             progress,
@@ -378,7 +377,6 @@ class DataDesignGenerationService:
                         provider,
                         review_request,
                         result.output,
-                        retry_invalid_response=retry_invalid_review,
                         **review_options,
                     )
                 except QualityReviewError as exc:
@@ -425,10 +423,7 @@ class DataDesignGenerationService:
                 if (
                     exc.error_code != "provider_invalid_response"
                     or attempt == _MAX_ATTEMPTS - 1
-                    or (
-                        retry_invalid_review
-                        and isinstance(exc, InvalidReviewResponseError)
-                    )
+                    or isinstance(exc, InvalidReviewResponseError)
                 ):
                     raise
                 correction = ""

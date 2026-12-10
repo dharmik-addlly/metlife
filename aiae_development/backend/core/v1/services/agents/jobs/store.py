@@ -120,7 +120,7 @@ class AgentRunStore:
         eligible_at: datetime | None = None,
         error_code: str | None = None,
     ) -> None:
-        """Release the build for its next claim in the caller's transaction."""
+        """Release the run for its next claim in the caller's transaction."""
         run.status = "queued"
         run.error_code = None
         run.completed_at = None
@@ -131,7 +131,9 @@ class AgentRunStore:
             run,
             event,
             {
-                "stage": "build",
+                "stage": run.current_stage
+                if event == "stage_retry_scheduled"
+                else "build",
                 "step": event,
                 "status": "queued",
                 "message": message,

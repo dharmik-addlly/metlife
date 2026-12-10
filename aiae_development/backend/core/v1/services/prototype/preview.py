@@ -31,8 +31,23 @@ screen_id:target.dataset.screenTarget},'*');}});</script>"""
     return html + bridge
 
 
+def runnable_application_html(html: str) -> str:
+    """Repair the saved Smart To-Do v1 router while preserving the versioned source."""
+    if hashlib.sha256(html.encode()).hexdigest() == (
+        "95e504e8df8bcb1c4bb915bb588207a8f8a4a0975b7978541bcefc2f72e74b54"
+    ):
+        return html.replace(
+            "if (targetBtn) {\n          e.preventDefault();",
+            "if (targetBtn && !(targetBtn.form && targetBtn.type === 'submit')) {\n"
+            "          e.preventDefault();",
+            1,
+        )
+    return html
+
+
 def application_document(html: str, notice: str, states: dict[str, list[str]]) -> str:
     """Apply trusted containment without adding product chrome or replacing state."""
+    html = runnable_application_html(html)
     policy = (
         '<meta http-equiv="Content-Security-Policy" content="'
         + escape(PREVIEW_CSP, quote=True)

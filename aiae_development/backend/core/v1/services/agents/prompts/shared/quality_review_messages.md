@@ -27,6 +27,12 @@ Review this candidate against the evidence and this generation contract:
 Review the current candidate against the supplied evidence.
 <!-- /prompt -->
 
+<!-- Purpose: Lets the reviewer verify corrections while keeping previous findings separate from source evidence. -->
+<!-- prompt: previous_findings -->
+Earlier checks raised the following findings. Verify whether each still applies to this candidate using the original evidence. A finding may already be fixed.
+{findings}
+<!-- /prompt -->
+
 ## For each subject independently judge whether its
 
 <!-- Purpose: Requests one evidence verdict per named subject based on its status, responsibility, or connection. -->
@@ -49,6 +55,11 @@ Every covered item outside the listed coverage subjects needs candidate_quote co
 <!-- /prompt -->
 
 ## Correct the review not the candidate
+
+<!-- Purpose: Corrects invalid reviewer output while preserving the artifact and its evidence. -->
+<!-- prompt: repair_review_schema -->
+Return the complete review of the same candidate. Correct these response fields against the supplied schema: {issues}. Include coverage, decision_checks and findings. Keep the evidence and citation requirements from the original request.
+<!-- /prompt -->
 
 <!-- Purpose: Repairs the review findings without editing the candidate or fabricating supporting quotes. -->
 <!-- prompt: correct_the_review_not_the_candidate -->

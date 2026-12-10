@@ -196,6 +196,10 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("Both the UI and server guard", audit.content)
         reviewed = TaskPlan.model_validate_json(requests[-1].sources[-1].content)
+        reviewer_instructions = " ".join(
+            [requests[-1].system_instruction, *(m.text for m in requests[-1].messages)]
+        )
+        self.assertNotIn("Return an empty `test_ids` list", reviewer_instructions)
         dependent, blocked = reviewed.tasks
         self.assertEqual(dependent.test_ids, ["TC-001"])
         self.assertEqual(dependent.readiness, "proposed")

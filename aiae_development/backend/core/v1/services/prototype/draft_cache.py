@@ -217,9 +217,10 @@ async def reviewed_draft(
                 if not isinstance(detail, str):
                     raise ValueError
                 feedback_history = saved.get("feedback_history", [detail])
+                pending_review = saved.get("pending_review") is True
                 if (
                     not isinstance(feedback_history, list)
-                    or not feedback_history
+                    or (not feedback_history and not pending_review)
                     or not all(isinstance(item, str) for item in feedback_history)
                 ):
                     raise ValueError
@@ -233,14 +234,15 @@ async def reviewed_draft(
                         if error.error_code != "provider_invalid_response":
                             raise
                         detail = getattr(error, "detail", error.message)
-                        if detail != feedback_history[-1]:
+                        if not feedback_history or detail != feedback_history[-1]:
                             feedback_history.append(detail)
-                current = _repair_request(
-                    request, candidate, feedback_history, resumed=True
+                recheck_candidate = pending_review or (
+                    recheck_rejected is not None and recheck_rejected(detail)
                 )
-                recheck_candidate = recheck_rejected is not None and recheck_rejected(
-                    detail
-                )
+                if not recheck_candidate:
+                    current = _repair_request(
+                        request, candidate, feedback_history, resumed=True
+                    )
                 if repair_review_evidence is not None:
                     with suppress(ValidationError):
                         saved_review = QualityReviewError(
@@ -306,7 +308,20 @@ async def reviewed_draft(
             )
             supplemental = review_sources() if review_sources is not None else ()
             if focus is not None:
-                review_context = independent_review or current
+                review_context = independent_review or request
+                if independent_review is None and feedback_history:
+                    checklist = render_prompt(
+                        "shared/quality_review_messages",
+                        "previous_findings",
+                        findings="\n".join(dict.fromkeys(feedback_history)),
+                    )
+                    review_context = replace(
+                        review_context,
+                        messages=(
+                            *review_context.messages,
+                            AIMessage(role="user", text=checklist),
+                        ),
+                    )
                 if supplemental:
                     review_context = replace(
                         review_context,
@@ -323,10 +338,6 @@ async def reviewed_draft(
                         if review_request is not None
                         else None,
                         include_generation_contract=independent_review is None,
-                        retry_invalid_response=(
-                            independent_review is not None
-                            or coverage_subjects is not None
-                        ),
                         **review_options,
                     )
                 )
@@ -357,14 +368,13 @@ async def reviewed_draft(
                 await storage.delete(repair_key)
             return output
         except ProviderUnavailableError as exc:
-            if exc.error_code != "provider_invalid_response" or (
-                (independent_review is not None or coverage_subjects is not None)
-                and isinstance(exc, InvalidReviewResponseError)
-            ):
+            if exc.error_code != "provider_invalid_response":
                 raise
-            rejected += 1
+            pending_review = isinstance(exc, InvalidReviewResponseError)
             detail = getattr(exc, "detail", "Invalid structured response.")
-            feedback_history.append(detail)
+            if not pending_review:
+                rejected += 1
+                feedback_history.append(detail)
             if storage is not None and repair_candidate is not None:
                 await save_json(
                     storage,
@@ -374,9 +384,10 @@ async def reviewed_draft(
                         "feedback": detail,
                         "feedback_history": feedback_history,
                         "rejected_candidates": rejected,
+                        "pending_review": pending_review,
                     },
                 )
-            if attempt == max_attempts - 1:
+            if pending_review or attempt == max_attempts - 1:
                 raise
             report_progress(
                 progress,

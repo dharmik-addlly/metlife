@@ -368,12 +368,13 @@ async def _assemble_package(
             from core.v1.services.prototype.preview import (
                 render_preview,
                 render_screen_tour,
+                runnable_application_html,
             )
             from core.v1.services.prototype.schemas import PrototypeBundle
 
             prototype = PrototypeBundle.model_validate_json(text)
             html = (
-                prototype.application.html
+                runnable_application_html(prototype.application.html)
                 if prototype.application
                 else render_preview(prototype)
             )

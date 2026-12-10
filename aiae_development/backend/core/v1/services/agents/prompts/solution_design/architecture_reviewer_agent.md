@@ -19,3 +19,8 @@ pause/resume paths against it. A generic model or engine node does not substitut
 for the specified graph. Distinguish required fixed-rule paths from optional model
 steps. Reject `not_applicable` if either runtime AI or orchestration is in scope.
 Treat review feedback as a request to inspect a change, not as proof of approval.
+
+Check that the technology inventory maps application libraries and proposed Azure
+services to the components they support. Check database recovery, identity and
+operations where applicable. Production provisioning belongs to MetLife after
+handover. Flag recommendations presented as build dependencies or live resources.

@@ -15,6 +15,7 @@ ArchitectureStatus = Literal["approved", "proposed", "unresolved"]
 MAX_DATASET_ROWS_PER_TABLE = 500
 # Fixture payloads may deliberately include padding or whitespace-only input.
 FixtureText = Annotated[str, StringConstraints(strip_whitespace=False)]
+FixtureValue = FixtureText | int | float | bool | None
 
 
 class ArchitectureEvidence(StructuredOutput):
@@ -74,11 +75,21 @@ class ArchitectureCoverage(StructuredOutput):
     representation: Literal["diagram", "design_note"] = "diagram"
 
 
+class ArchitectureStackItem(StructuredOutput):
+    """A design-time dependency or a proposed post-handover hosting service."""
+
+    layer: Literal["frontend", "backend", "azure"]
+    name: str = Field(min_length=1)
+    purpose: str = Field(min_length=1)
+    component_ids: list[str] = Field(min_length=1)
+
+
 class ArchitectureDesign(StructuredOutput):
     """Reviewed architecture, with no hardcoded cloud, model or agent inventory."""
 
     title: str
     views: list[ArchitectureView] = Field(min_length=2, max_length=2)
+    technology_stack: list[ArchitectureStackItem] = Field(default_factory=list)
     coverage: list[ArchitectureCoverage] = Field(min_length=1)
     decisions: list[str]
     unresolved_inputs: list[str]
@@ -89,9 +100,7 @@ class SyntheticTable(StructuredOutput):
 
     entity_id: str
     columns: list[str] = Field(min_length=1)
-    rows: list[list[FixtureText | int | float | bool | None]] = Field(
-        max_length=MAX_DATASET_ROWS_PER_TABLE
-    )
+    rows: list[list[FixtureValue]] = Field(max_length=MAX_DATASET_ROWS_PER_TABLE)
     record_count_rationale: str
 
 
@@ -102,6 +111,21 @@ class FixtureRow(StructuredOutput):
     row: int = Field(ge=1)
 
 
+class FixtureFilter(StructuredOutput):
+    column: str
+    operator: Literal["eq", "ne", "lt", "le", "gt", "ge"]
+    value: FixtureValue
+
+
+class FixtureCount(StructuredOutput):
+    """Reproducible precondition count across all rows of a seeded table."""
+
+    evidence_quote: str = Field(min_length=1)
+    entity_id: str
+    filters: list[FixtureFilter]
+    expected: int = Field(ge=0)
+
+
 class CaseFixture(StructuredOutput):
     """Distinguish stored records from inputs supplied during execution."""
 
@@ -110,6 +134,7 @@ class CaseFixture(StructuredOutput):
     execution_input: FixtureText | None = None
     disposition: Literal["fixture", "blocked", "no_data"] = "fixture"
     reason: str | None = None
+    count_checks: list[FixtureCount] = Field(default_factory=list)
 
 
 class SyntheticDataset(StructuredOutput):
