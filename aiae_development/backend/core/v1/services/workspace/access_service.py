@@ -5,7 +5,7 @@ validates administrator authority, protects the final active administrator and r
 every access change for audit.
 """
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -37,6 +37,7 @@ from utils.v1.errors import (
     NotFoundError,
 )
 from utils.v1.permissions import can_manage_workspace_members
+from utils.v1.project_access import project_open_condition
 
 
 class AccessService:
@@ -91,6 +92,7 @@ class AccessService:
                 System.id == system_id,
                 System.workspace_id == principal.workspace_id,
                 System.status != SystemStatus.DELETED,
+                project_open_condition(principal),
             )
             .order_by(User.email, AccessAssignment.role_key)
         )
@@ -214,7 +216,34 @@ class AccessService:
     ) -> WorkspaceMemberResponse:
         """Record workspace member in the authoritative store."""
         AccessService._require_admin(principal)
+        from core.v1.services.auth.password_service import hash_password
+
         try:
+            if request.tenant_id is None:
+                existing = list(
+                    (
+                        await session.scalars(
+                            select(User)
+                            .join(AccessAssignment, AccessAssignment.user_id == User.id)
+                            .where(
+                                AccessAssignment.workspace_id == principal.workspace_id,
+                                User.email == str(request.email),
+                            )
+                            .distinct()
+                        )
+                    ).all()
+                )
+                if len(existing) > 1:
+                    raise ConflictError(
+                        "This email matches multiple workspace accounts."
+                    )
+                request = request.model_copy(
+                    update={
+                        "tenant_id": existing[0].tenant_id
+                        if existing
+                        else principal.tenant_id,
+                    }
+                )
             user = await AccessService._resolve_identity(session, request)
             assignment = await AccessService._existing_workspace_assignment(
                 session,
@@ -242,6 +271,22 @@ class AccessService:
             else:
                 raise ConflictError("This identity is already a workspace member.")
 
+            if user.password_hash and await session.scalar(
+                select(
+                    exists().where(
+                        AccessAssignment.user_id == user.id,
+                        AccessAssignment.workspace_id != principal.workspace_id,
+                        AccessAssignment.status == AssignmentStatus.ACTIVE,
+                    )
+                )
+            ):
+                raise ConflictError(
+                    "This account's password is managed in another workspace."
+                )
+            user.password_hash = await hash_password(
+                request.password.get_secret_value()
+            )
+            user.password_version = (user.password_version or 0) + 1
             user.status = UserStatus.ACTIVE
             await session.flush()
             AccessService._add_audit_event(
@@ -368,9 +413,8 @@ class AccessService:
         if users:
             user = users[0]
             if (
-                user.object_id != request.object_id
-                or str(user.email).lower() != str(request.email).lower()
-            ):
+                request.object_id is not None and user.object_id != request.object_id
+            ) or str(user.email).lower() != str(request.email).lower():
                 raise ConflictError(
                     "The supplied identity does not match the saved email "
                     "and object ID."
@@ -379,7 +423,7 @@ class AccessService:
 
         user = User(
             tenant_id=request.tenant_id,
-            object_id=request.object_id,
+            object_id=request.object_id or uuid4().hex,
             email=str(request.email),
             status=UserStatus.ACTIVE,
         )

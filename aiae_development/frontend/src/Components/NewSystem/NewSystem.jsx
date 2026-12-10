@@ -8,7 +8,7 @@ import {
 import ReviewPolicy from "../System/ReviewPolicy";
 import { reviewStages } from "../System/reviewPolicyStages";
 import ProjectDetails from "./ProjectDetails";
-import { DefaultReviewer, ManualApprovals, ReviewerModeChoices, SetupChoice } from "./ProjectApprovalOptions";
+import { DefaultReviewer, ReviewerModeChoices, SetupChoice } from "./ProjectApprovalOptions";
 import Repository from "./Repository";
 import {
   connectProjectRepository,
@@ -16,27 +16,29 @@ import {
   useGetWorkspaceMembersQuery,
 } from "../../features/systems/systemsApi";
 import { useWorkspaceInfo } from "../../features/systems/useSystems";
-import { mapWorkspaceMember } from "../../features/systems/systemMappers";
+import { workspaceReviewers } from "../../features/systems/systemMappers";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
+import { textError } from "../../util/textValidation";
+import { projectNameError } from "../../util/projectName";
 import "./NewSystem.css";
 
 const ICON = { strokeWidth: 1.75 };
 
 const steps = [
   { label: "Details", title: "Project details", description: "Give the project a name and choose its owner." },
-  { label: "Reviewers", title: "Approvals and reviewers", description: "Choose when the project waits for approval and who reviews each stage." },
+  { label: "Reviewers", title: "Approvals and reviewers", description: "All stages wait for approval. Choose who reviews each stage." },
   { label: "Repository", title: "Create your project", description: "Start with your project documents. You can connect GitHub now or later." },
 ];
 
 const REPOSITORY_FORM = "new-project-repository";
 
 function Stepper({ current }) {
-  return <ol aria-label="Project setup steps" className="grid grid-cols-3 divide-x divide-line">
+  return <ol aria-label="Project setup steps" className="grid grid-cols-3 gap-1">
     {steps.map(({ label }, index) => {
       const selected = index === current;
       const completed = index < current;
       return <li key={label} aria-current={selected ? "step" : undefined}
-        className={`flex min-w-0 items-center gap-1.5 px-2.5 py-2 first:pl-0 last:pr-0 max-[359px]:flex-col max-[359px]:items-start max-[359px]:gap-1 sm:gap-2.5 sm:px-4 ${selected ? "font-semibold text-ink" : "text-ink-2"}`}>
+        className={`flex min-w-0 items-center gap-2 border-b-2 px-2 py-3 max-[359px]:flex-col max-[359px]:items-start sm:gap-2.5 sm:px-3 ${selected ? "border-primary font-semibold text-ink" : "border-transparent text-ink-2"}`}>
         <span className={`grid size-5 shrink-0 place-items-center rounded-full text-xs font-semibold sm:size-6 ${selected
           ? "bg-primary text-on-solid" : completed ? "bg-primary/10 text-primary-ink" : "bg-n-100 text-ink-3"}`}>
           {completed ? <>
@@ -44,7 +46,7 @@ function Stepper({ current }) {
             <CheckIcon className="size-3.5" aria-hidden="true" {...ICON} />
           </> : index + 1}
         </span>
-        <span className="min-w-0 text-xs sm:text-sm">{label}</span>
+        <span className="min-w-0 text-ui">{label}</span>
       </li>;
     })}
   </ol>;
@@ -66,14 +68,7 @@ export default function NewSystem() {
   const { regionCode } = useWorkspaceInfo();
   const [createSystem] = useCreateSystemMutation();
   const { data: memberships, isError: membersError, isLoading: membersLoading, refetch: retryMembers } = useGetWorkspaceMembersQuery();
-  const people = useMemo(() => {
-    const members = (memberships?.items ?? [])
-      .filter((member) => member.status === "active")
-      .map(mapWorkspaceMember);
-    return Array.from(
-      new Map(members.map((member) => [member.userId, { ...member, id: member.userId }])).values(),
-    );
-  }, [memberships]);
+  const people = useMemo(() => workspaceReviewers(memberships?.items), [memberships]);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [step, setStep] = useState(0);
@@ -87,7 +82,6 @@ export default function NewSystem() {
   const [owner, setOwner] = useState("");
   const [reviewMode, setReviewMode] = useState("same");
   const [commonReviewer, setCommonReviewer] = useState("");
-  const [reviewGates, setReviewGates] = useState({});
   const [repositoryMode, setRepositoryMode] = useState("later");
   const [reviewers, setReviewers] = useState({});
   const assignByStage = reviewMode === "individual";
@@ -95,14 +89,14 @@ export default function NewSystem() {
   const getStage = (gate) => {
     const selected = assignByStage ? reviewers[gate] ?? owner : sharedReviewer;
     return {
-      required: reviewGates[gate] !== false,
+      required: true,
       reviewerId: people.some((person) => person.id === selected) ? selected : "",
       eligible: people,
     };
   };
-  const requiredStages = reviewStages.filter(([gate]) => getStage(gate).required);
+  const requiredStages = reviewStages;
   const missingReviewers = requiredStages.filter(([gate]) => !getStage(gate).reviewerId).length;
-  const approvalCount = `${requiredStages.length} of ${reviewStages.length} stages need approval`;
+  const approvalCount = `All ${reviewStages.length} stages require approval`;
   const [createdProject, setCreatedProject] = useState(null);
   const [repositoryError, setRepositoryError] = useState(null);
 
@@ -110,8 +104,8 @@ export default function NewSystem() {
 
   const finish = async (repository, token) => {
     if (creating) return false;
-    if (!createdProject && (!name.trim() || !people.some(({ id }) => id === owner))) {
-      setError("Enter a project name and select an active project owner.");
+    if (!createdProject && (projectNameError(name) || textError(description, "Description", { required: false }) || !people.some(({ id }) => id === owner))) {
+      setError(projectNameError(name) || textError(description, "Description", { required: false }) || "Select an active project owner.");
       setStep(0);
       return false;
     }
@@ -123,6 +117,11 @@ export default function NewSystem() {
       return false;
     }
 
+    if (!regionCode) {
+      setError("Workspace information is unavailable. Reload before creating the project.");
+      return false;
+    }
+
     setCreating(true);
     try {
       let project = createdProject;
@@ -131,9 +130,12 @@ export default function NewSystem() {
           system_key: slugifySystemKey(name),
           display_name: name.trim(),
           description: description.trim() || null,
-          market_code: regionCode || "IN",
+          market_code: regionCode,
           lifecycle_template_key: "lead-nurturing",
-          owners: [{ user_id: owner, role_key: "business_owner", is_primary: true }],
+          owners: [
+            { user_id: owner, role_key: "project_owner", is_primary: true },
+            { user_id: owner, role_key: "business_owner", is_primary: true },
+          ],
           review_gates: Object.fromEntries(reviewStages.map(([gate]) => [gate, getStage(gate).required])),
           review_gate_approvers: Object.fromEntries(requiredStages.map(([gate]) => [gate, getStage(gate).reviewerId])),
         }).unwrap();
@@ -161,7 +163,7 @@ export default function NewSystem() {
   };
 
   const canContinue = step === 0
-      ? name.trim().length > 0 && people.some((person) => person.id === owner)
+      ? !projectNameError(name) && !textError(description, "Description", { required: false }) && people.some((person) => person.id === owner)
       : !missingReviewers;
 
   const activeStep = steps[step];
@@ -179,27 +181,29 @@ export default function NewSystem() {
   };
 
   return (
-    <div className="@container/setup flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col bg-[var(--bg-review-canvas)] px-4 pt-4 pb-3 sm:px-8 sm:pt-8 sm:pb-6">
-      <article className="mx-auto flex min-h-0 w-full max-w-[1056px] flex-col">
-        <header className="mb-4 shrink-0 sm:mb-6">
-          <h1 className="text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-[26px]">New project</h1>
+    <div className="@container/setup flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col bg-[var(--bg-review-canvas)]">
+      <article className="flex min-h-0 w-full flex-1 flex-col">
+        <header className="shrink-0 px-5 pb-5 pt-6 sm:px-8">
+          <h1 className="type-page-title">New project</h1>
           <p className="type-subtitle mt-1">Set up a project before you add your documents.</p>
         </header>
 
-        <div className="flex min-h-0 flex-col overflow-hidden rounded-[var(--radius-card)] border border-line bg-panel">
-          <nav aria-label="Project setup" className="shrink-0 border-b border-line px-4 py-2 sm:px-6">
-            <Stepper current={step} />
-          </nav>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="shrink-0 px-5 sm:px-8">
+            <nav aria-label="Project setup" className="rounded-card border border-line bg-surface px-3">
+              <Stepper current={step} />
+            </nav>
+          </div>
 
-          <div key={step} className="new-project-step min-h-0 overflow-y-auto overscroll-contain">
-            <div className="grid min-w-0 @min-[740px]/setup:grid-cols-[minmax(0,1fr)_minmax(216px,27%)]">
-              <section aria-labelledby="project-setup-title" className="min-w-0 px-4 py-5 sm:px-6 sm:py-6">
+          <div key={step} className="new-project-step min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-8">
+            <div className="grid min-w-0 items-start gap-4 @min-[1050px]/setup:grid-cols-[minmax(0,1fr)_240px]">
+              <section aria-labelledby="project-setup-title" className="min-w-0 rounded-card border border-line bg-surface p-5">
                 <h2 id="project-setup-title" ref={sectionTitle} tabIndex={-1}
                   className="type-section-title focus:outline-none">{activeStep.title}</h2>
                 <p className="type-subtitle mt-1 max-w-[62ch]">{activeStep.description}</p>
 
                 {(error || membersError) && <div role="alert"
-                  className="mt-4 rounded-ctl border border-danger-200 bg-danger-50 px-3 py-2.5 text-sm text-danger-700">
+                  className="mt-4 rounded-ctl border border-danger-200 bg-danger-50 px-3 py-2.5 text-ui text-danger-700">
                   {error || "Could not load workspace members."}
                   {membersError && <button type="button" className="link ml-2" onClick={retryMembers}>Retry</button>}
                 </div>}
@@ -215,16 +219,15 @@ export default function NewSystem() {
                   <ReviewerModeChoices mode={reviewMode} onChange={setReviewMode} />
                   {!assignByStage && requiredStages.length > 0 && <DefaultReviewer reviewerId={sharedReviewer}
                     onChange={setCommonReviewer} people={people}>
-                    {missingReviewers > 0 && <p className="mt-2 text-sm text-danger-700" role="status">
+                    {missingReviewers > 0 && <p className="mt-2 text-ui text-danger-700" role="status">
                       Choose an active workspace member to continue.
                     </p>}
                   </DefaultReviewer>}
-                  <ManualApprovals count={requiredStages.length} byStage={assignByStage}>
+                  <div className="border-t border-line pt-3">
                     <ReviewPolicy getStage={getStage} missingReviewers={assignByStage ? missingReviewers : undefined}
-                      showReviewers={assignByStage}
-                      onToggle={(gate, required) => setReviewGates((saved) => ({ ...saved, [gate]: required }))}
+                      requiredOnly compact showReviewers={assignByStage}
                       onReviewer={(gate, userId) => setReviewers((saved) => ({ ...saved, [gate]: userId }))} />
-                  </ManualApprovals>
+                  </div>
                 </div>}
 
                 {step === 2 && <div className="mt-5 space-y-4">
@@ -245,21 +248,21 @@ export default function NewSystem() {
                 </div>}
               </section>
 
-              <aside className="min-w-0 border-t border-line bg-n-25 px-4 py-4 sm:px-6 sm:py-5 @min-[740px]/setup:border-t-0 @min-[740px]/setup:border-l">
+              <aside className="min-w-0 rounded-card border border-line bg-surface p-5">
                 {step === 0 ? <>
-                  <h3 className="text-sm font-semibold text-ink">After you create the project</h3>
+                  <h3 className="text-ui font-semibold text-ink">After you create the project</h3>
                   <p className="type-subtitle mt-2">Open <strong className="font-medium text-ink">Requirements → Inputs</strong> to add the business documents, meeting notes, and sample data AIAE should use.</p>
                 </> : <>
-                  <h3 className="text-sm font-semibold text-ink">Project summary</h3>
+                  <h3 className="text-ui font-semibold text-ink">Project summary</h3>
                   <dl className="mt-3 space-y-3">
-                    <div><dt className="type-caption">Project</dt><dd className="mt-0.5 break-words text-sm font-medium text-ink">{name.trim()}</dd></div>
-                    <div><dt className="type-caption">Owner</dt><dd className="mt-0.5 break-words text-sm text-ink">{ownerName ?? "Not selected"}</dd></div>
+                    <div><dt className="type-caption">Project</dt><dd className="mt-0.5 break-words text-ui font-medium text-ink">{name.trim()}</dd></div>
+                    <div><dt className="type-caption">Owner</dt><dd className="mt-0.5 break-words text-ui text-ink">{ownerName ?? "Not selected"}</dd></div>
                     {last && <>
-                      <div><dt className="type-caption">Manual approvals</dt>
-                        <dd className="mt-0.5 text-sm text-ink">{requiredStages.length ? approvalCount : "No manual approvals"}</dd>
+                      <div><dt className="type-caption">Required approvals</dt>
+                        <dd className="mt-0.5 text-ui text-ink">{requiredStages.length ? approvalCount : "No manual approvals"}</dd>
                       </div>
                       {requiredStages.length > 0 && <div><dt className="type-caption">Reviewers</dt>
-                        <dd className="mt-0.5 break-words text-sm text-ink">{assignByStage ? "Assigned by stage" : reviewerName}</dd>
+                        <dd className="mt-0.5 break-words text-ui text-ink">{assignByStage ? "Assigned by stage" : reviewerName}</dd>
                       </div>}
                     </>}
                   </dl>
@@ -269,7 +272,7 @@ export default function NewSystem() {
           </div>
 
           <footer aria-label="Project setup actions"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-line bg-panel px-4 py-3 sm:px-6">
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-5 py-3 sm:px-8">
             <div className="flex flex-wrap items-center gap-2">
               {!createdProject && <button type="button" className="btn btn--secondary max-[359px]:border-transparent max-[359px]:bg-transparent max-[359px]:px-2 max-[359px]:shadow-none" disabled={creating}
                 onClick={() => navigate("/systems")}>Cancel</button>}

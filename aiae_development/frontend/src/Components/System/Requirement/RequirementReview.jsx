@@ -571,7 +571,7 @@ export default function RequirementReview({
             <span className="text-[13px] leading-5 font-medium text-ink">
               Changes requested for Requirements
             </span>
-            <textarea
+            <textarea maxLength={2000}
               rows={6}
               value={requestText}
               onChange={(event) => setRequestText(event.target.value)}

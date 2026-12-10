@@ -81,7 +81,7 @@ function PlanningView({ systemId }) {
         <ul className="mt-2 text-sm">{selected.approvals.map(a => <li key={a.role}>{a.role.replaceAll("_", " ")}: {a.status.replaceAll("_", " ")}</li>)}</ul>
         {active && !approved && <>
           <label className="mt-4 block text-sm font-medium">Review feedback
-            <textarea className="mt-2 block min-h-24 w-full rounded border border-line bg-surface p-3" value={feedback} onChange={event => setFeedback(event.target.value)} /></label>
+            <textarea maxLength={2000} className="mt-2 block min-h-24 w-full rounded border border-line bg-surface p-3" value={feedback} onChange={event => setFeedback(event.target.value)} /></label>
           <div className="mt-4 flex flex-wrap gap-3">
             {needsRevision ? <button className="btn btn--primary" disabled={state.busy} onClick={() => state.command({ action: "revise_planning", conversation_id: selected.conversation_id })}>Generate revised plan</button> : <>
               <button className="btn btn--primary" disabled={state.busy} onClick={() => decide("approve")}>Record my role's approval</button>

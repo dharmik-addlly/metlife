@@ -12,7 +12,7 @@ from tests.build_fixture import build_evidence
 
 
 class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
-    async def test_delivery_retry_failure_belongs_to_the_task(self):
+    async def failure_activity(self, message, error_code=None):
         source = next(
             row.source
             for row in build_evidence().additional
@@ -42,7 +42,7 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
                             ),
                         },
                     ),
-                    ("workflow_failed", {"message": "GitHub request timed out"}),
+                    ("workflow_failed", {"message": message, "error_code": error_code}),
                 ],
                 1,
             )
@@ -69,7 +69,37 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
             result = await read_build_task_activity(
                 session, object(), uuid4(), object()
             )
+        return result
+
+    async def test_delivery_retry_failure_belongs_to_the_task(self):
+        result = await self.failure_activity("GitHub request timed out")
         task = result["tasks"][0]
         self.assertEqual(task["status"], "needs_attention")
         self.assertEqual(task["logs"][-1]["message"], "GitHub request timed out")
         self.assertEqual(result["logs"], [])
+
+    async def test_review_finding_is_not_replaced_by_generic_validation_message(self):
+        message = (
+            "Generated output failed quality review: TC-031. "
+            "Loading feedback is not asserted. Correction: Check the loading indicator."
+        )
+        result = await self.failure_activity(message, "provider_invalid_response")
+        self.assertEqual(result["tasks"][0]["logs"][-1]["message"], message)
+        self.assertEqual(result["tasks"][0]["status"], "needs_attention")
+
+    async def test_invalid_reviewer_response_keeps_its_explanation(self):
+        message = (
+            "The AI quality review could not be validated. "
+            "Retry the review; no passing result was recorded."
+        )
+        result = await self.failure_activity(message, "provider_invalid_response")
+        self.assertEqual(result["tasks"][0]["logs"][-1]["message"], message)
+
+    async def test_raw_validation_error_is_still_hidden(self):
+        result = await self.failure_activity(
+            "PRIVATE_PROVIDER_RESPONSE", "provider_invalid_response"
+        )
+        self.assertEqual(
+            result["tasks"][0]["logs"][-1]["message"],
+            "Build stopped because the AI output could not be validated.",
+        )

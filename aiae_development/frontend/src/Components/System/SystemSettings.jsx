@@ -1,3 +1,5 @@
+import { textError } from "../../util/textValidation";
+import { MIN_PROJECT_NAME_LENGTH, MAX_PROJECT_NAME_LENGTH, projectNameError } from "../../util/projectName";
 import { useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -6,10 +8,9 @@ import {
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import Repository from "../NewSystem/Repository";
-import { DefaultReviewer, ManualApprovals, ReviewerModeChoices } from "../NewSystem/ProjectApprovalOptions";
+import { DefaultReviewer, ReviewerModeChoices } from "../NewSystem/ProjectApprovalOptions";
 import ProjectTokenUsage from "./ProjectTokenUsage";
-import ProjectVersions from "./ProjectVersions";
-import ProjectPeople from "./ProjectPeople";
+import ProjectActivity from "./ProjectActivity";
 import ReviewPolicy from "./ReviewPolicy";
 import { reviewStages } from "./reviewPolicyStages";
 import Dialog from "../../util/Dialog";
@@ -18,10 +19,11 @@ import {
   connectProjectRepository,
   useDeleteSystemMutation,
   useGetRepositoryConnectionQuery,
+  useGetWorkspaceMembersQuery,
   useUpdateSystemMutation,
 } from "../../features/systems/systemsApi";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
-import { mapSystemMember } from "../../features/systems/systemMappers";
+import { mapSystemMember, workspaceReviewers } from "../../features/systems/systemMappers";
 import { selectAuthUser } from "../../features/auth/authSlice";
 import { useToast } from "../ToastNotifications";
 
@@ -30,12 +32,11 @@ const ICON = { strokeWidth: 1.75 };
 const sectionId = (id) => `system-settings-${id}`;
 const settingsSections = [
   { id: "general", label: "General" },
-  { id: "reviews", label: "Review policy" },
-  { id: "people", label: "People and approvals" },
-  { id: "versions", label: "Versions" },
   { id: "token-usage", label: "Token usage" },
+  { id: "activity", label: "Activity", ownerOnly: true },
+  { id: "reviews", label: "Review policy", adminOnly: true },
   { id: "repository", label: "Code repository" },
-  { id: "archive", label: "Archive and deletion" },
+  { id: "archive", label: "Archive and deletion", ownerOnly: true },
 ];
 
 const sectionLocation = (id) => ({ hash: `#${sectionId(id)}` });
@@ -43,8 +44,14 @@ const sectionLocation = (id) => ({ hash: `#${sectionId(id)}` });
 export default function SystemSettings({ system }) {
   const navigate = useNavigate();
   const { hash } = useLocation();
-  const active = settingsSections.find(({ id }) => hash === `#${sectionId(id)}`)?.id ?? "general";
   const user = useSelector(selectAuthUser);
+  const isAdmin = user?.is_workspace_admin === true;
+  const isArchived = system.status === "archived";
+  const archiveAction = isArchived ? "Reactivate" : "Archive";
+  const canManageProject = isAdmin || (system.raw?.owners ?? []).some(({ role_key, user_id, status }) =>
+    role_key === "project_owner" && user_id === user?.user_id && status === "active");
+  const visibleSections = settingsSections.filter(({ adminOnly, ownerOnly }) => (!adminOnly || isAdmin) && (!ownerOnly || canManageProject));
+  const active = visibleSections.find(({ id }) => hash === `#${sectionId(id)}`)?.id ?? "general";
   const repositoryQuery = useGetRepositoryConnectionQuery(system.id);
   const connection = unwrapApi(repositoryQuery.data);
   const [connecting, setConnecting] = useState(false);
@@ -58,86 +65,86 @@ export default function SystemSettings({ system }) {
   const [updateSystem, updateState] = useUpdateSystemMutation();
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveError, setArchiveError] = useState("");
+  const [archiveName, setArchiveName] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [deleteName, setDeleteName] = useState("");
   const [deleteProject, deleting] = useDeleteSystemMutation();
   const { notify } = useToast();
-  const canDelete = user?.is_workspace_admin || system.raw?.owners?.some((owner) =>
-    owner.user_id === user?.user_id && owner.is_primary && owner.status === "active" &&
-    ["business_owner", "technical_owner"].includes(owner.role_key));
+  const canEditReviews = isAdmin;
+  const workspacePeopleQuery = useGetWorkspaceMembersQuery(undefined, { skip: active !== "reviews" || !canEditReviews });
   const [reviewError, setReviewError] = useState(null);
-  const [pendingGate, setPendingGate] = useState(null);
-  const [reviewMode, setReviewMode] = useState(null);
+  const [reviewDraft, setReviewDraft] = useState(null);
+  const [reviewConfirmOpen, setReviewConfirmOpen] = useState(false);
   const [policySaved, setPolicySaved] = useState(false);
   const [saveGate, savingGate] = useUpdateSystemMutation();
   const members = (system.raw?.owners ?? []).filter(({ status }) => status === "active");
-  const owner = members.find(({ role_key, is_primary }) => role_key === "business_owner" && is_primary);
-  const people = Array.from(new Map(members.map((member) => {
-    const person = mapSystemMember(member);
-    return [person.userId, { ...person, id: person.userId }];
-  })).values());
-  const getStage = (gate) => {
+  const owner = members.find(({ role_key }) => role_key === "project_owner");
+  const reviewCandidates = workspaceReviewers(workspacePeopleQuery.currentData?.items);
+  const people = Array.from(new Map([...members.map(mapSystemMember), ...reviewCandidates]
+    .map((person) => [person.userId, { ...person, id: person.userId }])).values());
+  const savedStage = (gate) => {
     const assigned = system.raw?.review_gate_approvers?.[gate];
     const legacyPool = Array.isArray(assigned) && assigned.length > 1;
-    const roles = system.raw?.review_gate_roles?.[gate] ?? [];
-    const eligible = new Set(members.filter((person) => roles.includes(person.role_key)).map((person) => person.user_id));
     return {
-      required: pendingGate === gate || (system.raw?.review_gates?.[gate] ?? (system.raw?.require_human_reviews !== false)),
+      required: system.raw?.review_gates?.[gate] ?? (system.raw?.require_human_reviews !== false),
       reviewerId: Array.isArray(assigned) ? (legacyPool ? null : assigned[0]) : assigned,
       legacyPool,
-      eligible: people.filter(({ id }) => eligible.has(id)),
+      eligible: reviewCandidates,
     };
   };
-  const enabledStages = reviewStages.filter(([gate]) => getStage(gate).required);
-  const commonPeople = people.filter((person) => enabledStages.every(([gate]) =>
-    getStage(gate).eligible.some(({ id }) => id === person.id)));
-  const soleReviewer = enabledStages.length ? getStage(enabledStages[0][0]).reviewerId : null;
-  const sharedReviewer = soleReviewer && enabledStages.every(([gate]) => getStage(gate).reviewerId === soleReviewer)
+  const commonPeople = reviewCandidates;
+  const soleReviewer = savedStage(reviewStages[0][0]).reviewerId;
+  const sharedReviewer = soleReviewer && reviewStages.every(([gate]) => savedStage(gate).reviewerId === soleReviewer)
     ? soleReviewer : null;
-  const mode = reviewMode ?? (sharedReviewer || !enabledStages.length ? "same" : "individual");
-  const byStage = mode === "individual";
-
-  const savePolicy = async (gate, changes) => {
-    if (savingGate.isLoading) return;
+  const savedPolicy = {
+    mode: sharedReviewer ? "same" : "individual",
+    commonReviewer: sharedReviewer ?? "",
+    reviewers: Object.fromEntries(reviewStages.map(([gate]) => [gate, savedStage(gate).reviewerId ?? ""])),
+  };
+  const policy = reviewDraft ?? savedPolicy;
+  const byStage = policy.mode === "individual";
+  const getStage = (gate) => ({
+    ...savedStage(gate),
+    required: true,
+    legacyPool: false,
+    reviewerId: byStage ? policy.reviewers[gate] : policy.commonReviewer,
+  });
+  const missingReviewers = reviewStages.filter(([gate]) => {
+    const stage = getStage(gate);
+    return !stage.eligible.some(({ id }) => id === stage.reviewerId);
+  }).length;
+  const changedStages = reviewStages.filter(([gate]) =>
+    !savedStage(gate).required || getStage(gate).reviewerId !== savedStage(gate).reviewerId);
+  const policyChanged = changedStages.length > 0;
+  const newReviewers = people.filter((person) => reviewStages.some(([gate]) =>
+    getStage(gate).reviewerId === person.id && !members.some((member) =>
+      member.user_id === person.id && (system.raw?.review_gate_roles?.[gate] ?? []).includes(member.role_key))));
+  const editPolicy = (change) => {
+    setReviewDraft((draft) => change(draft ?? savedPolicy));
     setReviewError(null);
     setPolicySaved(false);
+  };
+  const savePolicy = async () => {
+    if (savingGate.isLoading || workspacePeopleQuery.isFetching || workspacePeopleQuery.isError || !canEditReviews || missingReviewers || !policyChanged) return;
+    setReviewError(null);
     try {
-      await saveGate({ systemId: system.id, ...changes }).unwrap();
-      setPendingGate(null);
+      await saveGate({
+        systemId: system.id,
+        review_gates: Object.fromEntries(reviewStages.map(([gate]) => [gate, true])),
+        review_gate_approvers: Object.fromEntries(reviewStages.map(([gate]) => [gate, getStage(gate).reviewerId])),
+      }).unwrap();
+      setReviewDraft(null);
+      setReviewConfirmOpen(false);
       setPolicySaved(true);
+      notify({ level: "success", category: "System", title: "Review policy saved" });
     } catch (error) {
-      setReviewError({ gate, message: getErrorMessage(error, "Could not save the review policy. Try again.") });
+      setReviewError(getErrorMessage(error, "Could not save the review policy. Try again."));
     }
-  };
-
-  const toggleReview = (gate, required) => {
-    if (required || pendingGate === gate) {
-      if (required && !byStage && sharedReviewer && getStage(gate).eligible.some(({ id }) => id === sharedReviewer)) {
-        changeReviewer(gate, sharedReviewer);
-        return;
-      }
-      setReviewMode(mode);
-      setReviewError(null);
-      setPolicySaved(false);
-      setPendingGate(required ? gate : null);
-    } else {
-      void savePolicy(gate, { review_gates: { [gate]: false }, review_gate_approvers: { [gate]: null } });
-    }
-  };
-
-  const changeReviewer = (gate, userId) => void savePolicy(gate, {
-    review_gates: { [gate]: true },
-    review_gate_approvers: { [gate]: userId },
-  });
-
-  const useReviewer = (userId) => {
-    if (enabledStages.length && commonPeople.some(({ id }) => id === userId)) void savePolicy("all", {
-      ...(pendingGate && { review_gates: { [pendingGate]: true } }),
-      review_gate_approvers: Object.fromEntries(enabledStages.map(([gate]) => [gate, userId])),
-    });
   };
 
   const confirmDelete = async () => {
+    if (!canManageProject || deleteName !== system.name || deleting.isLoading) return;
     setDeleteError("");
     try {
       await deleteProject(system.id).unwrap();
@@ -151,10 +158,18 @@ export default function SystemSettings({ system }) {
   const saveGeneral = async (event) => {
     event.preventDefault();
     setGeneralError("");
+    if (general.name.trim() !== system.name && projectNameError(general.name)) {
+      setGeneralError(projectNameError(general.name));
+      return;
+    }
+    if (textError(general.description, "Description", { required: false })) {
+      setGeneralError(textError(general.description, "Description", { required: false }));
+      return;
+    }
     try {
       await updateSystem({
         systemId: system.id,
-        display_name: general.name.trim(),
+        ...(general.name.trim() !== system.name ? { display_name: general.name.trim() } : {}),
         description: general.description.trim() || null,
       }).unwrap();
       notify({ level: "success", category: "System", title: "Project details saved" });
@@ -179,19 +194,20 @@ export default function SystemSettings({ system }) {
   };
 
   const archiveSystem = async () => {
+    if (!canManageProject || archiveName !== system.name || updateState.isLoading) return;
     setArchiveError("");
     try {
-      await updateSystem({ systemId: system.id, status: "archived" }).unwrap();
+      await updateSystem({ systemId: system.id, status: isArchived ? "active" : "archived" }).unwrap();
       notify({
         level: "warning",
         category: "System",
-        title: "System archived",
-        detail: `${system.name} is now archived for this workspace.`,
+        title: isArchived ? "Project reactivated" : "Project archived",
+        detail: isArchived ? `${system.name} is active again.` : `${system.name} is now archived for this workspace.`,
       });
       setArchiveOpen(false);
     } catch (error) {
       setArchiveError(
-        getErrorMessage(error, "The system could not be archived."),
+        getErrorMessage(error, `The project could not be ${isArchived ? "reactivated" : "archived"}.`),
       );
     }
   };
@@ -200,26 +216,23 @@ export default function SystemSettings({ system }) {
   const descriptionChanged = general.description.trim() !== (system.description ?? "").trim();
 
   return (
-    <div className="@container/settings-shell min-h-full bg-[var(--bg-review-canvas)] px-4 pt-4 pb-6 sm:px-8 sm:pt-8">
-    <article className="mx-auto w-full max-w-[1056px]">
-      <header className="mb-4 sm:mb-6">
-        <h1 className="text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-[26px]">Project settings</h1>
-        <p className="type-subtitle mt-1 break-words">{system.name}</p>
-      </header>
+    <div className="@container/settings-shell flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-review-canvas)]">
+    <article className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <h2 className="sr-only">Project settings</h2>
 
-      <div className="overflow-clip rounded-[var(--radius-card)] border border-line bg-panel">
-        <nav aria-label="Settings sections" className="border-b border-line px-4 sm:px-6">
-          <div className="py-3 @min-[790px]/settings-shell:hidden">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <nav aria-label="Settings sections" className="shrink-0 bg-panel px-5 pt-3 sm:px-8">
+          <div className="py-3 @min-[1050px]/settings-shell:hidden">
             <Dropdown field full ariaLabel="Settings section" selected={active}
-              label={settingsSections.find((section) => section.id === active)?.label ?? "Settings section"}
-              items={settingsSections.map(({ id, label }) => ({ id, label,
+              label={visibleSections.find((section) => section.id === active)?.label ?? "Settings section"}
+              items={visibleSections.map(({ id, label }) => ({ id, label,
                 onSelect: () => navigate(sectionLocation(id)) }))} />
           </div>
-          <ul className="hidden flex-wrap gap-x-4 @min-[790px]/settings-shell:flex">
-            {settingsSections.map(({ id, label }) => <li key={id}>
+          <ul className="hidden gap-1 border-b border-line @min-[1050px]/settings-shell:flex">
+            {visibleSections.map(({ id, label }) => <li key={id}>
               <Link to={sectionLocation(id)} aria-current={id === active ? "page" : undefined}
-                className={`flex min-h-12 items-center border-b-2 px-1 text-sm focus-visible:outline-offset-[-3px] motion-safe:transition-colors ${
-                  id === active ? "border-primary font-semibold text-primary-ink"
+                className={`-mb-px flex min-h-11 items-center whitespace-nowrap border-b-2 px-3 text-sm focus-visible:outline-offset-[-3px] motion-safe:transition-colors ${
+                  id === active ? "border-primary font-semibold text-ink"
                     : "border-transparent text-ink-2 hover:border-line-strong hover:text-ink"
                 }`}>
                 {label}
@@ -228,56 +241,49 @@ export default function SystemSettings({ system }) {
           </ul>
         </nav>
 
-        <div className="grid min-w-0 @min-[820px]/settings-shell:grid-cols-[minmax(0,1fr)_minmax(200px,24%)]">
-        <div className="min-w-0 px-4 py-5 sm:px-6 sm:py-6">
+        <div key={active} className={`min-h-0 flex-1 px-5 sm:px-8 ${active === "activity" ? "flex flex-col overflow-hidden py-3" : active === "reviews" ? "overflow-y-auto py-3" : "overflow-y-auto py-5"}`}>
+        <div className={active === "activity" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "grid min-w-0 items-start gap-5 @min-[1050px]/settings-shell:grid-cols-[minmax(0,1fr)_240px]"}>
+        <div className={`card min-w-0 p-4 ${active === "activity" ? "flex min-h-0 flex-1 flex-col sm:p-5" : active === "reviews" ? "" : "sm:p-5"}`}>
           {active === "general" && <SettingsPanel id="general" title="Project details" description="Update the name and description shown to everyone on the project.">
-            <form className="max-w-[590px] space-y-4" onSubmit={saveGeneral}>
+            <form id="project-details-form" className="space-y-5" onSubmit={saveGeneral}>
               <Field id="system-name" label="Project name">
-                <input id="system-name" required maxLength={160} className="field" value={general.name}
+                <input id="system-name" required minLength={MIN_PROJECT_NAME_LENGTH} maxLength={MAX_PROJECT_NAME_LENGTH} className="field" value={general.name}
                   onChange={(event) => setGeneral((form) => ({ ...form, name: event.target.value }))} />
+                {nameChanged && projectNameError(general.name) && <p role="status" className="mt-1 text-ui text-danger-700">{projectNameError(general.name)}</p>}
               </Field>
               <Field id="system-description" label="Description">
-                <textarea id="system-description" maxLength={4000} className="field min-h-24 resize-y" rows={3}
+                <textarea id="system-description" maxLength={2000} className="field min-h-24 resize-y" rows={3}
                   value={general.description} onChange={(event) => setGeneral((form) => ({ ...form, description: event.target.value }))} />
+                {textError(general.description, "Description", { required: false }) && <p role="status" className="mt-1 text-ui text-danger-700">{textError(general.description, "Description", { required: false })}</p>}
               </Field>
               {generalError && <p role="alert" className="text-sm text-danger-700">{generalError}</p>}
-              <button type="submit" className="btn btn--primary"
-                disabled={updateState.isLoading || !general.name.trim() || !(nameChanged || descriptionChanged)}>
-                {updateState.isLoading ? "Saving…" : "Save changes"}
-              </button>
             </form>
           </SettingsPanel>}
 
           {active === "reviews" && <SettingsPanel id="reviews" title="Review policy"
-            description="Choose which stages wait for approval. Changes apply to new versions."
-            meta={<p role="status" className="type-caption">
-              {savingGate.isLoading ? "Saving…" : policySaved ? "Changes saved" : null}
-            </p>}>
-            {!canDelete && <p className="hint mb-3">Only a primary project owner or workspace admin can change these settings.</p>}
+            description="All 12 stages require approval. Save and confirm to apply reviewer changes.">
+            {workspacePeopleQuery.isLoading && <p className="hint mb-3" role="status">Loading workspace reviewers…</p>}
+            {workspacePeopleQuery.isError && <p className="mb-3 text-ui text-danger-700" role="alert">Could not load workspace members. <button type="button" className="link" onClick={workspacePeopleQuery.refetch}>Retry</button></p>}
             <div className="@container/approval-options space-y-4">
-              <ReviewerModeChoices mode={mode} onChange={setReviewMode} disabled={savingGate.isLoading} />
-              {!byStage && enabledStages.length > 0 && <DefaultReviewer reviewerId={sharedReviewer}
-                people={commonPeople} onChange={useReviewer} disabled={!canDelete || savingGate.isLoading || !commonPeople.length}>
-                {!commonPeople.length && <p className="hint mt-2">No reviewer can cover every enabled stage. Assign by stage to choose eligible reviewers.</p>}
-                {canDelete && commonPeople.length > 0 && pendingGate && <p className="hint mt-2">Choose a reviewer to enable this approval, or turn the switch off to cancel.</p>}
-                {reviewError?.gate === "all" && <p role="alert" className="mt-2 text-sm text-danger-700">{reviewError.message}</p>}
+              <ReviewerModeChoices mode={policy.mode} onChange={(mode) => editPolicy((draft) => ({ ...draft, mode }))}
+                disabled={!canEditReviews || savingGate.isLoading} />
+              {!byStage && <DefaultReviewer reviewerId={policy.commonReviewer}
+                people={commonPeople} onChange={(commonReviewer) => editPolicy((draft) => ({ ...draft, commonReviewer }))}
+                disabled={!canEditReviews || savingGate.isLoading || !commonPeople.length}>
+                {!commonPeople.length && <p className="hint mt-2">No active workspace members are available to review this project.</p>}
               </DefaultReviewer>}
-              <ManualApprovals count={enabledStages.length} byStage={byStage}>
-                <ReviewPolicy getStage={getStage} disabled={!canDelete} saving={savingGate.isLoading}
-                  pendingGate={pendingGate} error={reviewError} onToggle={toggleReview}
-                  onReviewer={changeReviewer} showReviewers={byStage} />
-              </ManualApprovals>
+              <div className="border-t border-line">
+                <ReviewPolicy getStage={getStage} disabled={!canEditReviews} saving={savingGate.isLoading}
+                  requiredOnly compact missingReviewers={byStage ? missingReviewers : undefined}
+                  onReviewer={(gate, reviewerId) => editPolicy((draft) => ({ ...draft, reviewers: { ...draft.reviewers, [gate]: reviewerId } }))}
+                  showReviewers={byStage} />
+              </div>
             </div>
           </SettingsPanel>}
 
-          {active === "people" && <SettingsPanel id="people" title="People and approvals"
-            description="See who holds each project role and who can approve its stages.">
-            <ProjectPeople system={system} canManage={canDelete} />
-          </SettingsPanel>}
-
-          {active === "versions" && <SettingsPanel id="versions" title="Versions"
-            description="Browse saved versions and choose which one your team works on.">
-            <ProjectVersions system={system} />
+          {active === "activity" && canManageProject && <SettingsPanel id="activity" title="Project activity"
+            description="Review human conversations, approvals, and other saved actions in this project.">
+            <ProjectActivity key={system.id} systemId={system.id} />
           </SettingsPanel>}
 
           {active === "token-usage" && <SettingsPanel id="token-usage" title="Token usage"
@@ -300,20 +306,21 @@ export default function SystemSettings({ system }) {
             <div className="divide-y divide-line border-t border-line">
               <div className="flex flex-wrap items-center justify-between gap-3 py-4">
                 <div className="min-w-0">
-                  <h4 className="text-sm font-semibold">Archive project</h4>
-                  <p className="hint mt-1">Remove it from active work while keeping its history and files.</p>
+                  <h4 className="text-sm font-semibold">{isArchived ? "Reactivate project" : "Archive project"}</h4>
+                  <p className="hint mt-1">{isArchived ? "Restore active work and access for assigned project members." : "Remove it from active work while keeping its history and files."}</p>
                 </div>
-                <button type="button" className="btn btn--secondary" disabled={system.status === "archived"} onClick={() => setArchiveOpen(true)}>
-                  {system.status === "archived" ? "Archived" : "Archive project"}
+                <button type="button" className="btn btn--secondary" disabled={updateState.isLoading} onClick={() => { setArchiveName(""); setArchiveError(""); setArchiveOpen(true); }}>
+                  {archiveAction} project
                 </button>
               </div>
-              {canDelete && <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+              {canManageProject && <div className="flex flex-wrap items-center justify-between gap-3 py-4">
                 <div className="min-w-0">
                   <h4 className="text-sm font-semibold">Delete project</h4>
                   <p className="hint mt-1">Remove it for everyone in the workspace. Audit records are retained.</p>
                 </div>
                 <button type="button" className="btn btn--danger" onClick={() => {
                   setDeleteError("");
+                  setDeleteName("");
                   setDeleteOpen(true);
                 }}>
                   <TrashIcon className="h-4 w-4" aria-hidden="true" {...ICON} /> Delete project
@@ -323,34 +330,71 @@ export default function SystemSettings({ system }) {
           </SettingsPanel>}
         </div>
 
-        <aside aria-label="Project summary" className="min-w-0 border-t border-line bg-n-25 px-4 py-4 sm:px-6 sm:py-5 @min-[820px]/settings-shell:border-t-0 @min-[820px]/settings-shell:border-l">
-          <div className="@min-[820px]/settings-shell:sticky @min-[820px]/settings-shell:top-5">
-            <h2 className="text-sm font-semibold text-ink">Project summary</h2>
-            <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 @min-[820px]/settings-shell:grid-cols-1">
+        {active !== "activity" && <aside aria-label="Project summary" className={`card min-w-0 p-4 sm:p-5 ${active === "reviews" ? "@min-[1050px]/settings-shell:sticky @min-[1050px]/settings-shell:top-0" : ""}`}>
+          <div>
+            <h2 className="type-section-title">Project summary</h2>
+            <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 @min-[1050px]/settings-shell:grid-cols-1">
               <div><dt className="type-caption">Project</dt><dd className="mt-0.5 break-words text-sm font-medium text-ink">{system.name}</dd></div>
               {owner && <div><dt className="type-caption">Owner</dt><dd className="mt-0.5 break-words text-sm text-ink">{mapSystemMember(owner).name}</dd></div>}
-              {system.workingVersionNo && <div><dt className="type-caption">Working version</dt><dd className="mt-0.5 text-sm text-ink">Version {system.workingVersionNo}</dd></div>}
             </dl>
             {active === "reviews" && <div className="mt-4 border-t border-line pt-3">
               <h3 className="text-sm font-semibold text-ink">What stays in place</h3>
               <p className="type-caption mt-1">Pending reviews and required checks are unchanged.</p>
-              {canDelete && <Link className="link mt-2 inline-block text-xs" to={sectionLocation("people")}>Manage project reviewers</Link>}
             </div>}
           </div>
-        </aside>
+        </aside>}
+        </div>
         </div>
       </div>
+      {active === "general" && <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-panel px-5 py-3 sm:px-8">
+        <p className="type-caption" role="status">{nameChanged || descriptionChanged ? "You have unsaved changes." : "All changes saved."}</p>
+        <button type="submit" form="project-details-form" className="btn btn--primary"
+          disabled={updateState.isLoading || Boolean(textError(general.description, "Description", { required: false })) || (nameChanged && Boolean(projectNameError(general.name))) || !(nameChanged || descriptionChanged)}>
+          {updateState.isLoading ? "Saving…" : "Save changes"}
+        </button>
+      </footer>}
 
-      {archiveOpen && (
+      {active === "reviews" && canEditReviews && <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-panel px-5 py-3 sm:px-8">
+        <p className="type-caption" role="status">{missingReviewers ? byStage ? `${missingReviewers} stages need a reviewer.` : "Choose one reviewer for all stages."
+          : policyChanged ? "You have unsaved reviewer changes." : policySaved ? "Review policy saved." : "No unsaved changes."}</p>
+        <div className="flex items-center gap-2">
+          <button type="button" className="btn btn--secondary" disabled={!reviewDraft || savingGate.isLoading}
+            onClick={() => { setReviewDraft(null); setReviewError(null); }}>Discard changes</button>
+          <button type="button" className="btn btn--primary" disabled={!policyChanged || missingReviewers > 0 || savingGate.isLoading || workspacePeopleQuery.isFetching || workspacePeopleQuery.isError}
+            onClick={() => { setReviewError(null); setReviewConfirmOpen(true); }}>Save review policy</button>
+        </div>
+      </footer>}
+      {isAdmin && reviewConfirmOpen && <Dialog title="Confirm reviewer changes" description={system.name}
+        onClose={() => { if (!savingGate.isLoading) setReviewConfirmOpen(false); }}
+        footer={<>
+          <button type="button" className="btn btn--secondary" disabled={savingGate.isLoading} onClick={() => setReviewConfirmOpen(false)}>Cancel</button>
+          <button type="button" className="btn btn--primary" disabled={savingGate.isLoading} onClick={savePolicy}>
+            {savingGate.isLoading ? "Saving…" : "Confirm changes"}
+          </button>
+        </>}>
+        <p className="text-ui text-ink-2">{byStage ? "Save the following stage assignments?"
+          : `${people.find(({ id }) => id === policy.commonReviewer)?.name ?? "The selected reviewer"} will review all ${reviewStages.length} stages.`}</p>
+        {byStage && <dl className="mt-4 divide-y divide-line rounded-ctl border border-line px-3">
+          {changedStages.map(([gate, label]) => <div key={gate} className="flex flex-wrap justify-between gap-2 py-2 text-ui">
+            <dt className="text-ink-2">{label}</dt><dd className="font-medium text-ink">{people.find(({ id }) => id === getStage(gate).reviewerId)?.name}</dd>
+          </div>)}  
+        </dl>}
+        {newReviewers.length > 0 && <p className="text-ui mt-3 text-ink-2">{newReviewers.map(({ name }) => name).join(", ")} will receive project Reviewer access to approve the assigned stages.</p>}
+        <p className="type-caption mt-3">Changes apply to new versions. Pending reviews and required checks stay in place.</p>
+        {reviewError && <p role="alert" className="mt-3 text-ui text-danger-700">{reviewError}</p>}
+      </Dialog>}
+
+      {canManageProject && archiveOpen && (
         <Dialog
-          title="Archive this system"
-          description={`${system.name} will leave active work for everyone in the workspace.`}
-          onClose={() => setArchiveOpen(false)}
+          title={`${archiveAction} project`}
+          description={isArchived ? `${system.name} will become active again.` : `${system.name} will leave active work for everyone in the workspace.`}
+          onClose={() => { if (!updateState.isLoading) setArchiveOpen(false); }}
           footer={
             <>
               <button
                 type="button"
                 className="btn btn--secondary"
+                disabled={updateState.isLoading}
                 onClick={() => setArchiveOpen(false)}
               >
                 Cancel
@@ -358,7 +402,7 @@ export default function SystemSettings({ system }) {
               <button
                 type="button"
                 className="btn btn--primary"
-                disabled={updateState.isLoading}
+                disabled={updateState.isLoading || archiveName !== system.name}
                 onClick={archiveSystem}
               >
                 <ArchiveBoxIcon
@@ -366,7 +410,7 @@ export default function SystemSettings({ system }) {
                   aria-hidden="true"
                   {...ICON}
                 />
-                {updateState.isLoading ? "Archiving…" : "Archive system"}
+                {updateState.isLoading ? isArchived ? "Reactivating…" : "Archiving…" : `${archiveAction} project`}
               </button>
             </>
           }
@@ -380,21 +424,29 @@ export default function SystemSettings({ system }) {
             </p>
           )}
           <p className="type-subtitle">
-            You can still read its history. To continue work later, ask a
-            workspace admin to reactivate it.
+            {isArchived ? "Assigned members will be able to open the project and continue their work."
+              : "Its history and files stay available to the project owner and workspace admins. They can reactivate it here."}
           </p>
+          <div className="mt-4"><Field id="archive-project-name" label={<>Type <strong>{system.name}</strong> to confirm</>}>
+            <input id="archive-project-name" className="field" autoComplete="off" spellCheck={false} value={archiveName}
+              disabled={updateState.isLoading} onChange={(event) => setArchiveName(event.target.value)} />
+          </Field></div>
         </Dialog>
       )}
-      {deleteOpen && <Dialog title="Delete project" description={system.name}
+      {canManageProject && deleteOpen && <Dialog title="Delete project" description={system.name}
         onClose={() => { if (!deleting.isLoading) setDeleteOpen(false); }}
         footer={<>
           <button type="button" className="btn btn--secondary" disabled={deleting.isLoading}
             onClick={() => setDeleteOpen(false)}>Cancel</button>
-          <button type="button" className="btn btn--danger" disabled={deleting.isLoading} onClick={confirmDelete}>
+          <button type="button" className="btn btn--danger" disabled={deleting.isLoading || deleteName !== system.name} onClick={confirmDelete}>
             {deleting.isLoading ? "Deleting…" : "Delete project"}
           </button>
         </>}>
         <p className="text-sm leading-6">This removes the project from the workspace for everyone. You can reuse its name. Its records are retained for audit.</p>
+        <div className="mt-4"><Field id="delete-project-name" label={<>Type <strong>{system.name}</strong> to confirm</>}>
+          <input id="delete-project-name" className="field" autoComplete="off" spellCheck={false} value={deleteName}
+            disabled={deleting.isLoading} onChange={(event) => setDeleteName(event.target.value)} />
+        </Field></div>
         {deleteError && <p role="alert" className="mt-3 text-sm text-danger-700">{deleteError}</p>}
       </Dialog>}
     </article>
@@ -404,8 +456,8 @@ export default function SystemSettings({ system }) {
 
 function SettingsPanel({ id, title, description, meta, children }) {
   const panelId = sectionId(id);
-  return <section id={panelId} aria-labelledby={`${panelId}-title`}>
-    <header className="mb-5 flex flex-wrap items-start justify-between gap-2">
+  return <section id={panelId} aria-labelledby={`${panelId}-title`} className={id === "activity" ? "flex min-h-0 flex-1 flex-col" : undefined}>
+    <header className={`${id === "reviews" ? "mb-3" : "mb-5"} flex shrink-0 flex-wrap items-start justify-between gap-2`}>
       <div>
         <h2 id={`${panelId}-title`} className="type-section-title">{title}</h2>
         <p className="type-subtitle mt-1 max-w-prose">{description}</p>

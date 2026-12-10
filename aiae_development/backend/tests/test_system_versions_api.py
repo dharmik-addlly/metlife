@@ -324,6 +324,7 @@ class SystemMembershipAndVersionTests(
             self.session,
             self.principal,
             WorkspaceMemberCreateRequest(
+                password="Workspace test password!42",
                 tenant_id=f"tenant-{suffix}",
                 object_id=f"object-{suffix}",
                 email=f"member-{suffix}@metlife.com",

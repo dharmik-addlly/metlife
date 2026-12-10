@@ -12,7 +12,7 @@ const readCollapsed = () => {
   }
 };
 
-export default function DashboardLayout({ children }) {
+export default function DashboardLayout({ children, fillViewport = false }) {
   const [navOpen, setNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
 
@@ -58,7 +58,7 @@ export default function DashboardLayout({ children }) {
         <Sidebar open={navOpen} collapsed={collapsed} onClose={closeNav} />
         <SidebarToggle collapsed={collapsed} onToggle={toggleCollapsed} />
 
-        <main className="workspace-page dock-content min-w-0 flex-1">
+        <main className={`workspace-page dock-content min-w-0 flex-1 ${fillViewport ? "flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col overflow-hidden" : ""}`}>
           {children}
         </main>
       </div>

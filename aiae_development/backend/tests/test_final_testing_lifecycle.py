@@ -32,6 +32,7 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
             self.session,
             admin,
             WorkspaceMemberCreateRequest(
+                password="Workspace test password!42",
                 tenant_id="named-build-reviewer",
                 object_id=suffix,
                 email=f"{suffix}@example.com",

@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   ChatBubbleLeftRightIcon,
   CheckIcon,
+  BookOpenIcon,
   ClipboardDocumentCheckIcon,
   ComputerDesktopIcon,
   DocumentArrowUpIcon,
@@ -16,10 +17,11 @@ import {
 } from "@heroicons/react/24/outline";
 import { useSystems, useWorkspaceInfo } from "../features/systems/useSystems";
 import {
-  ROLE_LABELS,
   STAGE_LABELS,
 } from "../features/systems/systemMappers";
 import EmptyState from "../util/EmptyState";
+import Drawer from "../util/Drawer";
+import Pagination, { usePagination } from "../util/Pagination";
 import FilterBar from "../util/FilterBar";
 import { LoaderStatus } from "../util/Loader";
 import { SettingsTable } from "./settings/SettingsPanel";
@@ -56,68 +58,27 @@ const prepareHelpful = [
   "Existing test cases and expected outcomes",
 ];
 
-/** Headline tiles for projects that exist in the backend today. */
-function registryStats(systems) {
-  return [
-    {
-      label: "In progress",
-      value: systems.filter(
-        (system) => system.status === "active" && !["live", "monitoring"].includes(system.currentStage),
-      ).length,
-      foot: "Active work",
-    },
-    {
-      label: "Live",
-      value: systems.filter((system) => ["live", "monitoring"].includes(system.currentStage)).length,
-      foot: "In production",
-    },
-    {
-      label: "Paused",
-      value: systems.filter((system) => system.status === "paused").length,
-      foot: "Not being worked on",
-    },
-    {
-      label: "Archived",
-      value: systems.filter((system) => system.status === "archived").length,
-      foot: "Read-only history",
-    },
-  ];
-}
-
-function SystemCard({ system, compact = false }) {
-  return (
-    <article className={`group relative overflow-hidden rounded-card border border-line bg-surface transition-colors duration-150 hover:border-line-strong focus-within:ring-2 focus-within:ring-focus ${compact ? "md:grid md:grid-cols-[minmax(0,1fr)_minmax(240px,0.45fr)]" : "flex flex-col"}`}>
-      <Link to={`/systems/${system.id}`} aria-label={`Open ${system.name}`} className="absolute inset-0 rounded-card">
-        <span className="sr-only">Open {system.name}</span>
-      </Link>
-      <div className="min-w-0 p-5">
-        <div className="flex items-start justify-between gap-3">
-          <h3 className="type-section-title min-w-0 break-words tracking-[-0.01em]">{system.name}</h3>
-          <span className="tag shrink-0">{system.release}</span>
-        </div>
-        <p className="type-subtitle mt-2.5 line-clamp-2">{system.summary}</p>
-        <p className="mt-3 flex items-center gap-2 text-[13px] font-semibold text-ink-2">
-          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-success-600" />
-          {system.health} · {system.stage}
-        </p>
+function SystemCard({ system }) {
+  return <article className="group relative flex min-w-0 flex-col overflow-hidden rounded-card border border-line bg-surface transition-colors duration-150 hover:border-line-strong focus-within:ring-2 focus-within:ring-focus">
+    {system.canOpen !== false && <Link to={`/systems/${system.id}`} aria-label={`Open ${system.name}`} className="absolute inset-0 rounded-card">
+      <span className="sr-only">Open {system.name}</span>
+    </Link>}
+    <div className="min-w-0 flex-1 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="tag" data-tone={system.projectStatus === "complete" ? "success" : undefined}>{system.projectStatusLabel}</span>
+        <span className="type-caption" title={system.note}>{system.note}</span>
       </div>
-      <div className={`flex min-w-0 flex-col border-line px-5 pb-4 ${compact ? "border-t pt-4 md:border-t-0 md:border-l md:pt-5" : "mt-auto border-t pt-4"}`}>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-[24px] font-semibold leading-7 tracking-[-0.02em] text-ink">{system.workingVersionNo ?? 1}</p>
-            <p className="mt-0.5 text-[13px] text-ink-3">working version</p>
-          </div>
-          <p className="type-subtitle max-w-[160px] break-words text-right text-ink-3">{system.note}</p>
-        </div>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3.5">
-          <Link to={`/systems/${system.id}`} className="link-btn relative z-10 text-[13px]" aria-label={`Open project ${system.name}`}>
-            Open project
-          </Link>
-          <span className="text-[13px] text-ink-3">{system.owner}</span>
-        </div>
-      </div>
-    </article>
-  );
+      <h3 className="mt-3 min-h-10 line-clamp-2 break-words text-sm font-semibold leading-5 text-ink" title={system.name}>{system.name}</h3>
+      <p className="type-subtitle mt-1 min-h-10 line-clamp-2" title={system.summary}>{system.summary}</p>
+      <p className="mt-3 truncate text-ui text-ink-2" title={system.stage}>Stage · {system.stage}</p>
+    </div>
+    <div className="flex min-w-0 items-center justify-between gap-2 border-t border-line px-4 py-3">
+      <span className="type-caption truncate" title={system.owner}>{system.owner}</span>
+      {system.canOpen !== false ? <Link to={`/systems/${system.id}`} className="link-btn relative z-10 shrink-0 text-ui" aria-label={`Open project ${system.name}`}>
+        Open project
+      </Link> : <span className="type-caption">Access restricted</span>}
+    </div>
+  </article>;
 }
 
 const filterFields = [
@@ -136,36 +97,28 @@ const filterFields = [
     defaultValue: "All stages",
   },
   {
-    key: "health",
+    key: "status",
     type: "select",
-    label: "Health",
-    options: ["All health", "Healthy", "Paused", "Archived"],
-    defaultValue: "All health",
-  },
-  {
-    key: "owner",
-    type: "select",
-    label: "Your role",
-    options: ["All roles", ...Object.values(ROLE_LABELS)],
-    defaultValue: "All roles",
+    label: "Status",
+    options: ["All statuses", "Active", "Complete", "Inactive"],
+    defaultValue: "All statuses",
   },
 ];
 
 const matchField = (system, key, value) => {
   if (key === "stage") return value === "All stages" || system.stage === value;
-  if (key === "health") return value === "All health" || system.health === value;
-  if (key === "owner") {
-    return value === "All roles" || system.ownerRoles.includes(value);
-  }
+  if (key === "status") return value === "All statuses" || system.projectStatusLabel === value;
 
   return true; // free-text queries are matched by the caller
 };
 
-function SystemsTable({ rows }) {
+function SystemsTable({ rows, resetKey }) {
+  const pagination = usePagination(rows.length, resetKey);
+  const pageRows = rows.slice(pagination.from, pagination.to);
   return (
-    <div className="overflow-hidden rounded-card border border-line [&_thead_th:last-child]:text-right">
-      <SettingsTable ariaLabel="Projects" head={["Project", "Stage", "Health", "Version", "Actions"]} minWidth={720}>
-            {rows.map((system) => (
+    <div className="overflow-hidden rounded-card border border-line bg-surface [&_thead_th:last-child]:text-right">
+      <SettingsTable ariaLabel="Projects" head={["Project", "Stage", "Status", "Actions"]} minWidth={620} rowOffset={pagination.from}>
+            {pageRows.map((system) => (
               <tr
                 key={system.id}
                 className="border-b border-line last:border-0 hover:bg-blue-25"
@@ -184,36 +137,26 @@ function SystemsTable({ rows }) {
                 </td>
 
                 <td className="px-5 py-3 whitespace-nowrap">
-                  <span className="flex items-center gap-2 text-[13px] text-ink-2">
-                    <span
-                      aria-hidden="true"
-                      className="h-2 w-2 rounded-full bg-success-600"
-                    />
-                    {system.health}
-                  </span>
-                </td>
-
-                <td className="px-5 py-3 whitespace-nowrap">
-                  <span className="flex items-center gap-3">
-                    <span className="text-sm font-semibold tabular-nums text-ink">
-                      {system.workingVersionNo ?? 1}
-                    </span>
-                    <span className="text-xs text-ink-3">working</span>
+                  <span className="tag" data-tone={system.projectStatus === "inactive" ? undefined : system.projectStatus === "complete" ? "success" : "info"}>
+                    {system.projectStatusLabel}
                   </span>
                 </td>
 
                 <td className="px-5 py-3 text-right whitespace-nowrap">
-                  <Link to={`/systems/${system.id}`} className="link-btn text-[13px]">Open project</Link>
+                  {system.canOpen !== false ? <Link to={`/systems/${system.id}`} className="link-btn text-[13px]">Open project</Link>
+                    : <span className="type-caption">Access restricted</span>}
                 </td>
               </tr>
             ))}
       </SettingsTable>
+      {rows.length > 10 && <Pagination {...pagination} total={rows.length} onPage={pagination.setPage}
+        onPageSize={pagination.setPageSize} noun="projects" />}
     </div>
   );
 }
 
-function SystemsRegistry() {
-  const { systems, isLoading, isError, refetch } = useSystems();
+function SystemsRegistry({ registry, onGettingStarted }) {
+  const { systems, isLoading, isError, refetch } = registry;
   const workspace = useWorkspaceInfo();
   const [view, setView] = useState("cards");
   const [filters, setFilters] = useState(() =>
@@ -231,8 +174,7 @@ function SystemsRegistry() {
         system.name,
         system.summary,
         system.stage,
-        system.health,
-        ...system.ownerRoles,
+        system.projectStatusLabel,
       ]
         .join(" ")
         .toLowerCase()
@@ -244,61 +186,72 @@ function SystemsRegistry() {
     );
   });
 
+  const clearFilters = () => {
+    setFilters(Object.fromEntries(filterFields.map((field) => [field.key, field.defaultValue])));
+  };
+
   return (
     <section aria-labelledby="systems-registry">
-      <header className="flex flex-wrap items-center justify-between gap-4 px-5 py-6 sm:px-8 sm:py-7">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 id="systems-registry" className="type-page-title">Your projects</h1>
+          <h1 id="systems-registry" className="type-page-title">Projects</h1>
           {!isLoading && <p className="type-subtitle mt-1 text-ink-3">
             {isError ? "Manage the projects in your workspace." :
               `${workspace.workspaceName} · ${systems.length} ${systems.length === 1 ? "project" : "projects"}`}
           </p>}
         </div>
-        {!isLoading && !isError && <button onClick={() => navigate("/systems/new")} type="button" className="btn btn--primary">
+        <div className="flex flex-wrap items-center gap-2">
+          {systems.length > 0 && <button type="button" onClick={onGettingStarted} className="btn btn--secondary">
+            <BookOpenIcon className="size-4 shrink-0" aria-hidden="true" {...ICON} />
+            Getting started
+          </button>}
+          {!isLoading && !isError && <button onClick={() => navigate("/systems/new")} type="button" className="btn btn--primary">
           <PlusIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
           <span>New project</span>
-        </button>}
+          </button>}
+        </div>
       </header>
-      {isLoading ? <div className="border-t border-line px-5 py-6 sm:px-8"><LoaderStatus title="Loading your workspace…" /></div>
-        : isError ? <div className="border-t border-line px-5 py-6 sm:px-8"><EmptyState
+      {isLoading ? <div className="mt-5"><LoaderStatus title="Loading your workspace…" /></div>
+        : isError ? <div className="mt-5"><EmptyState
           icon={MagnifyingGlassIcon} title="Projects could not be loaded"
           description="Check that the backend is running, then try again."
           action={{ label: "Try again", onClick: () => refetch() }} />
         </div> : <>
-          <dl className="grid grid-cols-2 border-y border-line lg:grid-cols-4">
-            {registryStats(systems).map((item, index) => <div key={item.label}
-              className={`px-5 py-4 sm:px-8 ${index % 2 ? "border-l border-line" : ""} ${index > 1 ? "border-t border-line lg:border-t-0 lg:border-l" : ""}`}>
-              <dt className="text-[13px] font-medium leading-5 text-ink-2">{item.label}</dt>
-              <dd className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink">{item.value}</span>
-                <span className="text-[12px] leading-5 text-ink-3">{item.foot}</span>
-              </dd>
-            </div>)}
-          </dl>
-          <section className="px-5 py-6 sm:px-8" aria-labelledby="projects-list">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 id="projects-list" className="type-section-title">Projects</h2>
+          <section className="mt-6" aria-labelledby="projects-list">
+            <h2 id="projects-list" className="sr-only">Project list</h2>
+            {systems.length > 0 && <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="relative w-full sm:max-w-[320px]">
+                <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+                <input type="search" aria-label="Search projects" placeholder="Search projects" value={filters.q}
+                  onChange={(event) => setFilter("q", event.target.value)} className="field pl-9" />
+              </div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <FilterBar fields={filterFields} value={filters} onChange={setFilter}
-                  onClear={() => setFilters(Object.fromEntries(filterFields.map((f) => [f.key, f.defaultValue])))} align="end" width={360} />
-                <div className="flex rounded-ctl bg-n-100 p-0.5" role="group" aria-label="View">
+                {visible.length !== systems.length && <span className="type-caption">{visible.length} of {systems.length} projects</span>}
+                <FilterBar fields={filterFields.filter((field) => field.key !== "q")} value={filters} onChange={setFilter}
+                  onClear={clearFilters} align="end" width={360} />
+                <div className="flex rounded-ctl border border-line bg-surface p-0.5" role="group" aria-label="View">
                   {[{ id: "cards", label: "Cards", Icon: Squares2X2Icon }, { id: "table", label: "Table", Icon: TableCellsIcon }].map(({ id, label, Icon }) => (
                     <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
-                      className={`flex h-10 items-center gap-1.5 rounded-[5px] px-3 text-[13px] transition-colors duration-150 pointer-fine:md:h-8 ${view === id ? "bg-surface font-semibold text-ink shadow-xs" : "font-medium text-ink-2 hover:text-ink"}`}>
-                      <Icon className="h-4 w-4" aria-hidden="true" {...ICON} />{label}
+                      className={`flex h-9 items-center gap-1.5 rounded-ctl px-3 text-ui transition-colors ${view === id ? "bg-blue-25 font-semibold text-primary-ink" : "text-ink-2 hover:text-ink"}`}>
+                      <Icon className="size-4" aria-hidden="true" {...ICON} />{label}
                     </button>
                   ))}
                 </div>
               </div>
-            </div>
-            {visible.length === 0 ? <EmptyState icon={MagnifyingGlassIcon}
+            </div>}
+            {visible.length === 0 ? <EmptyState icon={systems.length ? MagnifyingGlassIcon : FolderOpenIcon}
+              className="min-h-[280px] justify-center"
               title={systems.length ? "No projects match these filters" : "No projects yet"}
-              description={systems.length ? "Clear the search or pick a different stage, health or role." : "Create your first project to get started."}
+              description={systems.length ? "Clear the search or choose a different stage or status." : "Create your first project to get started."}
               action={!systems.length ? { label: "New project", onClick: () => navigate("/systems/new") } : {
-                label: "Clear filters", onClick: () => setFilters(Object.fromEntries(filterFields.map((f) => [f.key, f.defaultValue]))),
-              }} /> : view === "table" ? <SystemsTable rows={visible} /> :
-              <div className={`grid grid-cols-1 gap-4 ${visible.length > 1 ? "md:grid-cols-2 xl:grid-cols-3" : ""}`}>
-                {visible.map((system) => <SystemCard key={system.id} system={system} compact={visible.length === 1} />)}
+                label: "Clear filters", onClick: clearFilters,
+              }} /> : view === "table" ? <SystemsTable rows={visible} resetKey={JSON.stringify(filters)} /> :
+              <div className="@container/project-cards">
+                <div className="grid auto-rows-fr grid-cols-1 gap-3 @min-[480px]/project-cards:grid-cols-[repeat(var(--columns-2),minmax(0,1fr))] @min-[720px]/project-cards:grid-cols-[repeat(var(--columns-3),minmax(0,1fr))] @min-[940px]/project-cards:grid-cols-[repeat(var(--columns-4),minmax(0,1fr))] @min-[1140px]/project-cards:grid-cols-[repeat(var(--columns-5),minmax(0,1fr))]"
+                  style={{ ...Object.fromEntries([2, 3, 4, 5].map((count) => [`--columns-${count}`, Math.min(visible.length, count)])),
+                    maxWidth: Math.min(visible.length, 5) * 300 + (Math.min(visible.length, 5) - 1) * 12 }}>
+                  {visible.map((system) => <SystemCard key={system.id} system={system} />)}
+                </div>
               </div>}
           </section>
         </>}
@@ -374,19 +327,13 @@ function PrepareList({ title, checked }) {
   );
 }
 
-export default function Systems() {
-  return (
-    <div className="card min-w-0 overflow-hidden">
-      <SystemsRegistry />
-
-      <section aria-labelledby="getting-started" className="border-t border-line px-5 py-6 sm:px-8 sm:py-7">
-        <h2 id="getting-started" className="eyebrow text-ink-3">Getting started</h2>
-
-        <section className="mt-5 border-b border-line pb-7">
+function GettingStartedGuide() {
+  return <div className="@container/getting-started">
+        <section className="border-b border-line pb-6">
           <h3 className="type-section-title">
             How AIAE works
           </h3>
-          <div className="mt-5 grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-5 @min-[520px]/getting-started:grid-cols-2 @min-[860px]/getting-started:grid-cols-3">
             {steps.map((step) => <StepCard key={step.n} {...step} />)}
           </div>
           <p className="type-subtitle mt-5 text-ink-3">
@@ -408,12 +355,37 @@ export default function Systems() {
               </p>
             </div>
           </div>
-          <div className="mt-6 grid grid-cols-1 gap-7 md:grid-cols-2 md:gap-10 [&>div+div]:border-t [&>div+div]:border-line [&>div+div]:pt-6 md:[&>div+div]:border-t-0 md:[&>div+div]:border-l md:[&>div+div]:pt-0 md:[&>div+div]:pl-10">
+          <div className="mt-6 grid gap-6 @min-[720px]/getting-started:grid-cols-2">
             <PrepareList title="Most useful" checked />
             <PrepareList title="Helpful" checked={false} />
           </div>
         </section>
-      </section>
+  </div>;
+}
+
+export default function Systems() {
+  const navigate = useNavigate();
+  const registry = useSystems();
+  const [guideOpen, setGuideOpen] = useState(false);
+  const hasProjects = registry.systems.length > 0;
+  const newWorkspace = !registry.isLoading && !registry.isError && !hasProjects;
+  return (
+    <div className="min-h-[calc(100dvh-3.5rem)] min-w-0 bg-[var(--bg-review-canvas)] px-5 py-6 sm:px-8">
+      {!newWorkspace && <SystemsRegistry registry={registry} onGettingStarted={() => setGuideOpen(true)} />}
+      {newWorkspace && <section aria-labelledby="getting-started-title" className="rounded-card border border-line bg-surface p-5">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <h1 id="getting-started-title" className="type-section-title">Getting started with AIAE</h1>
+          <button type="button" className="btn btn--primary" onClick={() => navigate("/systems/new")}>
+            <PlusIcon className="size-4 shrink-0" aria-hidden="true" {...ICON} />
+            New project
+          </button>
+        </div>
+        <GettingStartedGuide />
+      </section>}
+      {hasProjects && guideOpen && <Drawer title="Getting started with AIAE" width={640} onClose={() => setGuideOpen(false)}
+        footer={<button type="button" className="btn btn--secondary" onClick={() => setGuideOpen(false)}>Close</button>}>
+        <GettingStartedGuide />
+      </Drawer>}
     </div>
   );
 }

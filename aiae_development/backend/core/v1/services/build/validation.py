@@ -166,11 +166,21 @@ def previous_build(evidence: ApprovedEvidence) -> BuildBundle | None:
 def validate_files(files: list[ProjectFile]) -> None:
     """Reject duplicate names, prefix collisions and oversized combined source."""
     names = [f.path.casefold() for f in files]
-    if (
-        len(names) != len(set(names))
-        or sum(len(f.content.encode()) for f in files) > 1_500_000
-    ):
-        raise ValueError("Duplicate paths or excessive project size.")
+    seen = set()
+    duplicates = set()
+    for name in names:
+        if name in seen:
+            duplicates.add(name)
+        seen.add(name)
+    if duplicates:
+        raise ValueError(
+            "Duplicate file paths (case-insensitive): "
+            + ", ".join(sorted(duplicates))
+            + ". Return exactly one complete file per path; combine conflicting "
+            "versions without losing required content."
+        )
+    if sum(len(f.content.encode()) for f in files) > 1_500_000:
+        raise ValueError("Combined project source exceeds the 1,500,000-byte limit.")
     if any(b.startswith(a + "/") for a in names for b in names):
         raise ValueError("A file cannot also be a parent directory.")
 

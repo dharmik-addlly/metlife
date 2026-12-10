@@ -10,7 +10,7 @@ from model.api.v1.workspace import (
     WorkspaceMemberCreateRequest,
     WorkspaceMemberUpdateRequest,
 )
-from model.database.v1 import AccessAssignment, AuditEvent, User
+from model.database.v1 import AccessAssignment, AuditEvent, User, Workspace
 from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.connections import get_db
 from utils.v1.enum import AssignmentStatus, RoleKey, UserStatus
@@ -100,6 +100,7 @@ class WorkspaceServiceTests(
         self.session.add(existing)
         await self.session.flush()
         request = WorkspaceMemberCreateRequest(
+            password="Workspace test password!42",
             tenant_id=existing.tenant_id,
             object_id=existing.object_id,
             email=existing.email,
@@ -135,6 +136,7 @@ class WorkspaceServiceTests(
         self.session.add(existing)
         await self.session.flush()
         request = WorkspaceMemberCreateRequest(
+            password="Workspace test password!42",
             tenant_id=existing.tenant_id,
             object_id=existing.object_id,
             email=f"different-{uuid4().hex}@metlife.com",
@@ -157,8 +159,7 @@ class WorkspaceServiceTests(
             status=AssignmentStatus.REVOKED,
         )
         request = WorkspaceMemberCreateRequest(
-            tenant_id=user.tenant_id,
-            object_id=user.object_id,
+            password="Workspace test password!42",
             email=user.email,
             role_key=RoleKey.BUSINESS_OWNER,
             is_primary=True,
@@ -171,10 +172,60 @@ class WorkspaceServiceTests(
             uuid4(),
         )
 
+        self.assertEqual(member.user_id, user.id)
         self.assertEqual(member.assignment_id, assignment.id)
         self.assertEqual(member.status, AssignmentStatus.ACTIVE)
         self.assertEqual(member.role_key, RoleKey.BUSINESS_OWNER)
         self.assertTrue(member.is_primary)
+
+    async def test_add_cannot_replace_credentials_used_by_another_workspace(self):
+        from core.v1.services.auth import hash_password
+        from core.v1.services.workspace import AccessService
+
+        user, assignment = await self._add_direct_member(
+            role=RoleKey.REVIEWER, status=AssignmentStatus.REVOKED
+        )
+        user.password_hash = await hash_password("Existing account password!42")
+        original_hash = user.password_hash
+        user_id, assignment_id = user.id, assignment.id
+        other = Workspace(
+            workspace_key=f"other-{uuid4().hex}",
+            region_code="IN",
+            environment="development",
+            status="active",
+        )
+        self.session.add(other)
+        await self.session.flush()
+        self.session.add(
+            AccessAssignment(
+                user_id=user.id,
+                workspace_id=other.id,
+                system_id=None,
+                role_key=RoleKey.REVIEWER,
+                is_primary=False,
+                status=AssignmentStatus.ACTIVE,
+                assigned_by_id=self.principal.user_id,
+            )
+        )
+        await self.session.commit()
+        request = WorkspaceMemberCreateRequest(
+            password="New admin supplied password!42",
+            tenant_id=user.tenant_id,
+            object_id=user.object_id,
+            email=user.email,
+            role_key=RoleKey.REVIEWER,
+        )
+        with self.assertRaisesRegex(ConflictError, "another workspace"):
+            await AccessService.add_workspace_member(
+                self.session, self.principal, request, uuid4()
+            )
+        self.assertEqual(
+            (await self.session.get(User, user_id)).password_hash, original_hash
+        )
+        self.assertEqual(
+            (await self.session.get(AccessAssignment, assignment_id)).status,
+            AssignmentStatus.REVOKED,
+        )
 
     async def test_update_changes_role_status_and_records_audit(self) -> None:
         from core.v1.services.workspace import AccessService
@@ -251,6 +302,7 @@ class WorkspaceServiceTests(
             }
         )
         request = WorkspaceMemberCreateRequest(
+            password="Workspace test password!42",
             tenant_id=f"tenant-{uuid4().hex}",
             object_id=f"object-{uuid4().hex}",
             email=f"member-{uuid4().hex}@metlife.com",

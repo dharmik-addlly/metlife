@@ -20,6 +20,7 @@ from model.database.v1 import (
 from utils.v1.enum import AssignmentStatus, RoleKey, SystemStatus
 from utils.v1.errors import NotFoundError
 from utils.v1.permissions import can_view_system
+from utils.v1.project_access import project_open_condition
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +81,7 @@ class ConversationScopeService:
                 .where(
                     System.id == system_id,
                     System.workspace_id == principal.workspace_id,
+                    project_open_condition(principal),
                 )
             )
             if version_id is not None:
@@ -104,6 +106,7 @@ class ConversationScopeService:
                 .where(
                     System.id == system_id,
                     System.workspace_id == principal.workspace_id,
+                    project_open_condition(principal),
                 )
             )
             if for_update:
@@ -127,6 +130,7 @@ class ConversationScopeService:
                 .where(
                     System.id == system_id,
                     System.workspace_id == principal.workspace_id,
+                    project_open_condition(principal),
                 )
             )
             if for_update:

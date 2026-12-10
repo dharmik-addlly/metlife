@@ -7,7 +7,7 @@ workspace membership before committing audit events.
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +27,8 @@ from model.api.v1.system import (
 from model.database.v1 import (
     AccessAssignment,
     AgentRun,
+    Approval,
+    Artifact,
     AuditEvent,
     System,
     SystemVersion,
@@ -35,6 +37,7 @@ from model.database.v1 import (
 from utils.v1.constant import (
     EVENT_SYSTEM_CREATED,
     EVENT_SYSTEM_MEMBER_ADDED,
+    EVENT_SYSTEM_MEMBER_REACTIVATED,
     EVENT_SYSTEM_UPDATED,
     EVENT_SYSTEM_VERSION_CREATED,
 )
@@ -53,9 +56,11 @@ from utils.v1.errors import (
     ConflictError,
     NotFoundError,
 )
+from utils.v1.project_access import project_open_condition, project_owner_condition
 from utils.v1.review_gates import NAMED_REVIEW_GATE_ROLES
 
 _SYSTEM_ROLES = {
+    RoleKey.PROJECT_OWNER,
     RoleKey.BUSINESS_OWNER,
     RoleKey.DATA_OWNER,
     RoleKey.TECHNICAL_OWNER,
@@ -80,7 +85,7 @@ _STATUS_TRANSITIONS = {
         SystemStatus.ACTIVE,
         SystemStatus.ARCHIVED,
     },
-    SystemStatus.ARCHIVED: {SystemStatus.ARCHIVED},
+    SystemStatus.ARCHIVED: {SystemStatus.ARCHIVED, SystemStatus.ACTIVE},
 }
 _STAGE_ORDER = list(LifecycleStage)
 
@@ -289,7 +294,13 @@ class SystemService:
         """Return the visible visible collection."""
         roles = SystemService._roles_subquery(principal.user_id)
         data_statement = (
-            select(System, SystemVersion.version_no, roles.c.roles)
+            select(
+                System,
+                SystemVersion.version_no,
+                roles.c.roles,
+                project_open_condition(principal),
+                SystemService._project_status_expression(),
+            )
             .join(SystemVersion, SystemVersion.id == System.working_version_id)
             .outerjoin(roles, roles.c.system_id == System.id)
             .where(
@@ -315,8 +326,10 @@ class SystemService:
         rows = (await session.execute(data_statement)).all()
         return Page(
             items=[
-                SystemService._summary_response(system, version_no, role_values)
-                for system, version_no, role_values in rows
+                SystemService._summary_response(
+                    system, version_no, role_values, can_open, project_status
+                )
+                for system, version_no, role_values, can_open, project_status in rows
             ],
             total=total,
             limit=limit,
@@ -335,7 +348,7 @@ class SystemService:
         if row is None:
             raise NotFoundError("Project not found.")
         system = row[0]
-        await SystemService._require_system_manager(session, principal, system_id)
+        await SystemService._require_project_owner(session, principal, system_id)
         version_id = system.working_version_id
         await SystemVersionLockService.lock_exact(session, system_id, version_id)
         await session.refresh(system, with_for_update=True)
@@ -345,7 +358,7 @@ class SystemService:
             raise ConflictError(
                 "The project version changed. Reopen Settings and try again."
             )
-        await SystemService._require_system_manager(session, principal, system_id)
+        await SystemService._require_project_owner(session, principal, system_id)
         running = await session.scalar(
             select(AgentRun.id)
             .where(
@@ -389,7 +402,7 @@ class SystemService:
             session,
             system.id,
         )
-        return SystemService._detail_response(
+        response = SystemService._detail_response(
             system,
             version_no,
             assignments,
@@ -397,6 +410,12 @@ class SystemService:
             principal.user_id,
             role_values,
         )
+        response.project_status = await session.scalar(
+            select(SystemService._project_status_expression()).where(
+                System.id == system.id
+            )
+        )
+        return response
 
     @staticmethod
     async def update(
@@ -424,6 +443,22 @@ class SystemService:
                 principal,
                 system.id,
             )
+            if not principal.is_workspace_admin:
+                if request.model_fields_set & {
+                    "review_gates",
+                    "review_gate_approvers",
+                    "require_human_reviews",
+                }:
+                    raise AuthorizationError(
+                        "Only a workspace administrator can change review policy."
+                    )
+                if request.status is not None and (
+                    request.status in {SystemStatus.ARCHIVED, SystemStatus.DELETED}
+                    or system.status == SystemStatus.ARCHIVED
+                ):
+                    await SystemService._require_project_owner(
+                        session, principal, system.id
+                    )
             SystemService._validate_transitions(system, request)
             if request.status is not None:
                 system.status = request.status
@@ -456,7 +491,11 @@ class SystemService:
                 )
             if request.review_gate_approvers is not None:
                 await SystemService._save_reviewers(
-                    session, system, request.review_gate_approvers
+                    session,
+                    principal,
+                    system,
+                    request.review_gate_approvers,
+                    correlation_id,
                 )
             if (
                 request.review_gates is not None
@@ -488,6 +527,11 @@ class SystemService:
                 principal.user_id,
                 role_values,
             )
+            response.project_status = await session.scalar(
+                select(SystemService._project_status_expression()).where(
+                    System.id == system.id
+                )
+            )
             await session.commit()
             return response
         except BaseException:
@@ -497,10 +541,12 @@ class SystemService:
     @staticmethod
     async def _save_reviewers(
         session: AsyncSession,
+        principal: CurrentPrincipal,
         system: System,
         changes: dict[ReviewGate, list[UUID] | None],
+        correlation_id: UUID,
     ) -> None:
-        """Save only active project reviewers with an eligible stage role."""
+        """Assign workspace users with only the project review access they need."""
         selected = {
             user_id for user_ids in changes.values() for user_id in user_ids or ()
         }
@@ -512,6 +558,8 @@ class SystemService:
             else {}
         )
         assignments, _ = await SystemService._load_system_members(session, system.id)
+        if selected - users.keys():
+            raise BadRequestError("Reviewers must be active members of this workspace.")
         roles = {(item.user_id, item.role_key) for item in assignments}
         reviewers = dict(system.review_gate_approvers or {})
         for gate, user_ids in changes.items():
@@ -522,17 +570,51 @@ class SystemService:
                     )
                 reviewers.pop(gate, None)
                 continue
-            if not user_ids or any(
-                user_id not in users
-                or not any(
-                    (user_id, role) in roles for role in NAMED_REVIEW_GATE_ROLES[gate]
-                )
-                for user_id in user_ids
-            ):
+            if not user_ids:
                 raise BadRequestError(
-                    "Choose active project members eligible to review "
+                    "Choose active workspace members to review "
                     f"{gate.value.replace('_', ' ')}."
                 )
+            for user_id in user_ids:
+                if any(
+                    (user_id, role) in roles for role in NAMED_REVIEW_GATE_ROLES[gate]
+                ):
+                    continue
+                assignment = await session.scalar(
+                    select(AccessAssignment).where(
+                        AccessAssignment.system_id == system.id,
+                        AccessAssignment.user_id == user_id,
+                        AccessAssignment.role_key == RoleKey.REVIEWER,
+                    )
+                )
+                event_type = EVENT_SYSTEM_MEMBER_REACTIVATED
+                if assignment is None:
+                    assignment = AccessAssignment(
+                        user_id=user_id,
+                        workspace_id=None,
+                        system_id=system.id,
+                        role_key=RoleKey.REVIEWER,
+                        is_primary=False,
+                        status=AssignmentStatus.ACTIVE,
+                        assigned_by_id=principal.user_id,
+                    )
+                    session.add(assignment)
+                    event_type = EVENT_SYSTEM_MEMBER_ADDED
+                else:
+                    assignment.status = AssignmentStatus.ACTIVE
+                    assignment.assigned_by_id = principal.user_id
+                    assignment.is_primary = False
+                await session.flush()
+                SystemService._add_audit(
+                    session,
+                    principal,
+                    system.id,
+                    "access_assignment",
+                    assignment.id,
+                    event_type,
+                    correlation_id,
+                )
+                roles.add((user_id, RoleKey.REVIEWER))
             reviewers[gate] = [str(user_id) for user_id in user_ids]
         system.review_gate_approvers = reviewers
 
@@ -587,6 +669,7 @@ class SystemService:
                 System.id == system_id,
                 System.workspace_id == principal.workspace_id,
                 System.status != SystemStatus.DELETED,
+                project_open_condition(principal),
             )
         )
         if not principal.is_workspace_admin:
@@ -638,6 +721,27 @@ class SystemService:
         return [row[0] for row in rows], {row[1].id: row[1] for row in rows}
 
     @staticmethod
+    async def _require_project_owner(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+    ) -> None:
+        if principal.is_workspace_admin:
+            return
+        owner_id = await session.scalar(
+            select(System.id).where(
+                System.id == system_id,
+                System.workspace_id == principal.workspace_id,
+                project_owner_condition(principal),
+            )
+        )
+        if owner_id is None:
+            raise AuthorizationError(
+                "Only a workspace administrator or project owner "
+                "can archive or delete projects."
+            )
+
+    @staticmethod
     async def _require_system_manager(
         session: AsyncSession,
         principal: CurrentPrincipal,
@@ -651,7 +755,11 @@ class SystemService:
                 AccessAssignment.system_id == system_id,
                 AccessAssignment.user_id == principal.user_id,
                 AccessAssignment.role_key.in_(
-                    [RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER]
+                    [
+                        RoleKey.PROJECT_OWNER,
+                        RoleKey.BUSINESS_OWNER,
+                        RoleKey.TECHNICAL_OWNER,
+                    ]
                 ),
                 AccessAssignment.is_primary.is_(True),
                 AccessAssignment.status == AssignmentStatus.ACTIVE,
@@ -721,14 +829,63 @@ class SystemService:
             )
 
     @staticmethod
+    def _project_status_expression():
+        latest_final_report = (
+            select(Artifact.id)
+            .where(
+                Artifact.system_id == System.id,
+                Artifact.introduced_in_version_id == System.working_version_id,
+                Artifact.kind == "final_test_report",
+            )
+            .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
+            .limit(1)
+            .correlate(System)
+            .scalar_subquery()
+        )
+        final_approved = (
+            select(Approval.id)
+            .where(
+                Approval.system_id == System.id,
+                Approval.system_version_id == System.working_version_id,
+                Approval.subject_id == latest_final_report,
+                Approval.gate_key == "final_tests",
+                Approval.status == "approved",
+                Approval.invalidated_at.is_(None),
+                Approval.superseded_by_id.is_(None),
+            )
+            .correlate(System)
+            .exists()
+        )
+        return case(
+            (System.status != SystemStatus.ACTIVE, "inactive"),
+            (final_approved, "complete"),
+            (
+                System.current_stage.in_(
+                    [
+                        LifecycleStage.RELEASE,
+                        LifecycleStage.LIVE,
+                        LifecycleStage.MONITORING,
+                    ]
+                ),
+                "complete",
+            ),
+            else_="active",
+        )
+
+    @staticmethod
     def _summary_response(
         system: System,
         version_no: int,
         role_values: list[str] | None,
+        can_open: bool = True,
+        project_status: str | None = None,
     ) -> SystemSummaryResponse:
         """Build the summary response for response."""
         return SystemSummaryResponse(
             id=system.id,
+            can_open=can_open,
+            project_status=project_status
+            or ("inactive" if system.status != SystemStatus.ACTIVE else "active"),
             system_key=system.system_key,
             display_name=system.display_name,
             description=system.description,

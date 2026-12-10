@@ -5,7 +5,7 @@ import SignIn from "./Components/SignIn";
 import Systems from "./Components/Systems";
 import DashboardLayout from "./Components/Layout/DashboardLayout";
 import PageLoader from "./util/PageLoader";
-import { AZURE_BOARDS_ENABLED } from "./config/features";
+import { AZURE_BOARDS_ENABLED, MONITORING_ENABLED } from "./config/features";
 import { ToastProvider } from './Components/ToastNotifications';
 import { syncSystemDataFromPath } from "./data/mockData";
 import RequireAuth from "./features/auth/RequireAuth";
@@ -69,7 +69,9 @@ function App() {
           <Route path="/systems/:systemId/:moduleId/:viewId" element={<Protected><SystemLayout /></Protected>} />
           <Route path="/systems/new" element={<Protected><DashboardLayout><NewSystem /></DashboardLayout></Protected>} />
           <Route path="/approvals" element={<Protected><DashboardLayout><Approvals /></DashboardLayout></Protected>} />
-          <Route path="/monitoring" element={<Protected><DashboardLayout><Monitoring /></DashboardLayout></Protected>} />
+          <Route path="/monitoring" element={MONITORING_ENABLED
+            ? <Protected><DashboardLayout><Monitoring /></DashboardLayout></Protected>
+            : <Navigate to="/systems" replace />} />
           {/* Azure Boards is switched off for now (see config/features.js). */}
           {AZURE_BOARDS_ENABLED ? (
             <>
@@ -79,7 +81,7 @@ function App() {
           ) : (
             <Route path="/boards/*" element={<Navigate to="/systems" replace />} />
           )}
-          <Route path="/settings" element={<Protected><DashboardLayout><WorkspaceSettings /></DashboardLayout></Protected>} />
+          <Route path="/settings" element={<Protected><DashboardLayout fillViewport><WorkspaceSettings /></DashboardLayout></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </ToastProvider>

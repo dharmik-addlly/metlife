@@ -343,7 +343,7 @@ function Uat({ system, state }) {
         ) : (
           <>
             <label htmlFor="uat-limits" className="label mt-3 block">Limitations accepted <span className="font-normal text-ink-3">(needed if any case has not passed)</span></label>
-            <textarea id="uat-limits" rows={2} className="field mt-1.5" value={uat.limitations} onChange={(e) => set({ limitations: e.target.value })} />
+            <textarea maxLength={2000} id="uat-limits" rows={2} className="field mt-1.5" value={uat.limitations} onChange={(e) => set({ limitations: e.target.value })} />
             <button type="button" disabled={!canSign} className="btn btn--approve mt-3" onClick={() => set({ accepted: true })}>Record MetLife's Action {acceptance.action} sign-off</button>
           </>
         )}

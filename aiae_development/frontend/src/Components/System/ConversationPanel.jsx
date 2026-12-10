@@ -332,6 +332,7 @@ export default function ConversationPanel({
 
   const send = async (text) => {
     const message = text.trim();
+    if (text.length > 2000) { setError("Use 2,000 characters or fewer."); return; }
     if (decisionId) {
       if (!message || !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer) return;
       setError("");
@@ -539,7 +540,7 @@ export default function ConversationPanel({
                 onClick={() => pickerRef.current?.click()}>
                 <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
               </button>}
-              <textarea ref={inputRef} rows={1} maxLength={decisionId ? 2000 : Math.max(0, 10000 - noteContext.length)}
+              <textarea ref={inputRef} rows={1} maxLength={decisionId ? 2000 : Math.min(2000, Math.max(0, 10000 - noteContext.length))}
                 className="max-h-[120px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-5 text-ink outline-none placeholder:text-ink-3 sm:text-sm"
                 placeholder={decisionId ? "Type your answer…" : selectedNotes.length ? "Answer the attached items…" : "Ask a question or request a change…"} value={draft}
                 disabled={savingAnswer.isLoading} onChange={(event) => { setDraft(event.target.value); setAnswerSaved(false); }}
@@ -849,6 +850,7 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
   const send = async (event) => {
     event.preventDefault();
     const message = draft.trim();
+    if (draft.length > 2000) { setError("Use 2,000 characters or fewer."); return; }
     if (!message || disabled) return;
     const comment = prefix + noteContext + message;
     if (key.current?.comment !== comment) key.current = { comment, id: createUuid() };
@@ -900,7 +902,7 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
       <div className="flex items-end gap-1.5 rounded-xl border border-line-strong bg-surface p-1.5 pl-3 focus-within:border-blue-600">
         <textarea id="change-request-note" rows={2} autoFocus
           className="max-h-28 min-w-0 flex-1 resize-y bg-transparent py-2 text-sm leading-5 text-ink outline-none placeholder:text-ink-3"
-          value={draft} maxLength={Math.max(0, 4000 - prefix.length - noteContext.length)} disabled={disabled}
+          value={draft} maxLength={Math.min(2000, Math.max(0, 4000 - prefix.length - noteContext.length))} disabled={disabled}
           onChange={(event) => setDraft(event.target.value)} placeholder="Describe the change…"
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

@@ -95,7 +95,14 @@ async def read_build_task_activity(
         message = payload.get("message")
         if not isinstance(message, str) or not message:
             continue
-        if payload.get("error_code") == "provider_invalid_response":
+        if payload.get(
+            "error_code"
+        ) == "provider_invalid_response" and not message.startswith(
+            (
+                "Generated output failed quality review:",
+                "The AI quality review could not be validated.",
+            )
+        ):
             message = "Build stopped because the AI output could not be validated."
         step = payload.get("step")
         task_id = payload.get("task_id")

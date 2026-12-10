@@ -163,7 +163,7 @@ export function TaskReview({ tasks, summary, build = false, linkedTaskId, onRequ
   const [notice, setNotice] = useState("");
   const selected = tasks.find((task) => task.task_id === selectedId);
   const editing = draft?.taskId === selectedId && draft;
-  const validDraft = editing && draft.title.trim() && draft.description.trim() &&
+  const validDraft = editing && draft.title.trim() && draft.title.length <= 240 && draft.description.trim() && draft.description.length <= 2000 &&
     (draft.title.trim() !== selected?.title || draft.description.trim() !== selected?.description);
   useEffect(() => {
     if (!initialTaskId) return;
@@ -263,12 +263,13 @@ export function TaskReview({ tasks, summary, build = false, linkedTaskId, onRequ
             onClick={() => onRequestChanges(selected)}>Request changes</button>}
         </>}>
         {editing ? <form id="implementation-task-edit" className="space-y-4" onSubmit={save}>
+          {(draft.title.length > 240 || draft.description.length > 2000) && <p role="status" className="text-ui text-danger-700">Use up to 240 characters for the title and 2,000 for the description.</p>}
           <label className="block text-sm font-semibold">Task title
             <input className="field mt-1 w-full" required maxLength={240} value={draft.title} disabled={saving}
               onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
           </label>
           <label className="block text-sm font-semibold">Description
-            <textarea className="field mt-1 min-h-32 w-full" required maxLength={10000} value={draft.description} disabled={saving}
+            <textarea className="field mt-1 min-h-32 w-full" required maxLength={2000} value={draft.description} disabled={saving}
               onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
           </label>
           <p className="hint">Saving creates a plan version for review.</p>

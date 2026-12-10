@@ -54,7 +54,7 @@ class RequirementEdit(StrictRequest):
 
     title: str = Field(min_length=1, max_length=240, pattern=r"^[^\r\n]+$")
     priority: Literal["must", "should", "could", "wont", "decision_required"]
-    description: str = Field(min_length=1, max_length=4000, pattern=r"^[^\r\n]+$")
+    description: str = Field(min_length=1, max_length=2000, pattern=r"^[^\r\n]+$")
     scenarios: list[ScenarioEdit] = Field(default_factory=list, max_length=100)
 
     @field_validator("scenarios")

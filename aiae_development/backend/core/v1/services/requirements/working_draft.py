@@ -54,6 +54,7 @@ from model.database.v1 import (
     AgentRun,
     Artifact,
     ArtifactChangeRequest,
+    AuditEvent,
     Conversation,
     RequirementDraftItem,
     WorkItem,
@@ -311,6 +312,18 @@ async def stage_requirement(
     row.section = section.rstrip() + "\n\n"
     row.item = asdict(proposed)
     session.add(row)
+    if edit is not None:
+        session.add(
+            AuditEvent(
+                workspace_id=principal.workspace_id,
+                system_id=system_id,
+                user_id=principal.user_id,
+                event_type="requirements.working_draft_edited",
+                subject_type="artifact",
+                subject_id=artifact_id,
+                correlation_id=row.change_id,
+            )
+        )
     await session.commit()
     return _summary(row)
 

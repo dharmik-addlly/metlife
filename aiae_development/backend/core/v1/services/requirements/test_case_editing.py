@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +26,7 @@ from utils.v1.errors import BadRequestError, ConflictError, NotFoundError
 _SECTION = re.compile(r"^## (TC-\d+) · .+\n[\s\S]*?(?=^## |\Z)", re.M)
 _CASE_DETAILS = re.compile(r"^- \*\*Preconditions:\*\*\n[\s\S]*?(?=^## |\Z)", re.M)
 _BUSINESS_UAT = re.compile(r"^- \*\*Business UAT:\*\* [^\n]+\n?", re.M)
-CaseLine = Annotated[str, Field(min_length=1, max_length=4000, pattern=r"^[^\r\n]+$")]
+CaseLine = Annotated[str, Field(min_length=1, max_length=2000, pattern=r"^[^\r\n]+$")]
 
 
 class TestCaseEdit(StrictRequest):
@@ -36,6 +36,16 @@ class TestCaseEdit(StrictRequest):
     preconditions: list[CaseLine] = Field(max_length=50)
     steps: list[CaseLine] = Field(min_length=1, max_length=100)
     expected_result: CaseLine
+
+    @model_validator(mode="after")
+    def bound_text_fields(self) -> TestCaseEdit:
+        for label, values in [
+            ("Preconditions", self.preconditions),
+            ("Steps", self.steps),
+        ]:
+            if len("\n".join(values)) > 2000:
+                raise ValueError(f"{label} must be 2,000 characters or fewer.")
+        return self
 
 
 def _render_change(

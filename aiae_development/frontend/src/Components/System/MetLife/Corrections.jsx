@@ -62,7 +62,7 @@ export default function Corrections({ system, viewId }) {
     body = (
       <>
         <label htmlFor="corr-scope" className="label">What changes</label>
-        <textarea id="corr-scope" rows={3} className="field mt-1.5" value={correction.scope} onChange={(e) => set({ scope: e.target.value })} />
+        <textarea maxLength={2000} id="corr-scope" rows={3} className="field mt-1.5" value={correction.scope} onChange={(e) => set({ scope: e.target.value })} />
         <button type="button" disabled={!correction.scope.trim()} className="btn btn--primary mt-3" onClick={() => { next(); go("fix"); }}>Confirm scope</button>
       </>
     );

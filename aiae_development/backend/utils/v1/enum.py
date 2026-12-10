@@ -43,6 +43,7 @@ class RoleKey(StrEnum):
     """List the supported values for role key."""
 
     WORKSPACE_ADMIN = "workspace_admin"
+    PROJECT_OWNER = "project_owner"
     BUSINESS_OWNER = "business_owner"
     DATA_OWNER = "data_owner"
     TECHNICAL_OWNER = "technical_owner"

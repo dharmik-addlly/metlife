@@ -399,6 +399,10 @@ function ClarificationQuestionsContent({
 
   const submitAnswers = async (retry = false) => {
     setAttempted(true);
+    if (Object.values(drafts).some((answer) => typeof answer === "string" && answer.length > 2000)) {
+      setError("Each answer must be 2,000 characters or fewer.");
+      return;
+    }
     if (!retry && (!batch || unanswered.length > 0)) {
       document.getElementById(`cq-${unanswered[0]?.id}`)?.scrollIntoView({
         behavior: "smooth", block: "center",
@@ -657,7 +661,7 @@ function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, r
           {draft || "Left blank"}
         </p>
       ) : (
-        <textarea
+        <textarea maxLength={2000}
           id={`cq-${name}-detail`}
           rows={2}
           className="field w-full resize-y"
@@ -671,6 +675,7 @@ function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, r
           aria-describedby={invalid ? errorId : undefined}
         />
       )}
+      {!reviewing && draft?.length > 2000 && <p role="status" className="mt-1 text-ui text-danger-700">Answer must be 2,000 characters or fewer.</p>}
       {invalid && <ErrorLine id={errorId}>Enter an answer or write “Not sure”.</ErrorLine>}
     </div>
   );

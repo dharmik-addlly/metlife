@@ -129,6 +129,19 @@ class BuildContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_files([ProjectFile(path=p, content="x") for p in names])
 
+    def test_duplicate_file_feedback_identifies_conflicting_path(self):
+        with self.assertRaisesRegex(
+            ValueError, "Duplicate file paths.*readme.md"
+        ) as raised:
+            validate_files(
+                [
+                    ProjectFile(path="README.md", content="First version"),
+                    ProjectFile(path="readme.md", content="Conflicting version"),
+                ]
+            )
+        self.assertIn("exactly one complete file per path", str(raised.exception))
+        self.assertNotIn("First version", str(raised.exception))
+
     def test_changed_manifest_and_blocked_tasks_are_rejected(self):
         evidence = build_evidence()
         plan, _ = source_contract(evidence)

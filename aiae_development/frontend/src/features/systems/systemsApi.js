@@ -52,6 +52,19 @@ export const systemsApi = baseApi.injectEndpoints({
       ],
     }),
 
+    getProjectActivity: builder.query({
+      query: ({ systemId, section = "conversations", limit = 10, offset = 0 }) => ({
+        url: `/systems/${systemId}/activity`, method: "GET", params: { section, limit, offset },
+      }),
+      transformResponse: unwrapApi,
+    }),
+    getProjectActivityMessages: builder.query({
+      query: ({ systemId, conversationId, answerId, limit = 20, offset = 0 }) => ({
+        url: `/systems/${systemId}/activity/conversations/${conversationId}`, method: "GET", params: { limit, offset, answer_id: answerId },
+      }),
+      transformResponse: unwrapApi,
+    }),
+
     getProjectTokenUsage: builder.query({
       query: (systemId) => ({ url: `/systems/${systemId}/model-usage`, method: "GET" }),
       transformResponse: unwrapApi,
@@ -93,6 +106,7 @@ export const systemsApi = baseApi.injectEndpoints({
       invalidatesTags: (result, error, { systemId }) => [
         { type: "System", id: systemId },
         { type: "System", id: "LIST" },
+        { type: "SystemMember", id: `LIST:${systemId}` },
       ],
     }),
 
@@ -138,6 +152,8 @@ export const systemsApi = baseApi.injectEndpoints({
       invalidatesTags: (result, error, { assignmentId }) => [
         { type: "WorkspaceMember", id: assignmentId },
         { type: "WorkspaceMember", id: "LIST" },
+        { type: "Workspace" },
+        { type: "System", id: "LIST" },
       ],
     }),
 
@@ -149,6 +165,8 @@ export const systemsApi = baseApi.injectEndpoints({
       invalidatesTags: (result, error, { assignmentId }) => [
         { type: "WorkspaceMember", id: assignmentId },
         { type: "WorkspaceMember", id: "LIST" },
+        { type: "Workspace" },
+        { type: "System", id: "LIST" },
       ],
     }),
 
@@ -299,6 +317,8 @@ export async function downloadArtifactContent({ systemId, artifactId }) {
 export const {
   useGetAllSystemsQuery,
   useGetSystemQuery,
+  useGetProjectActivityQuery,
+  useGetProjectActivityMessagesQuery,
   useGetProjectTokenUsageQuery,
   useCreateSystemMutation,
   useUpdateSystemMutation,

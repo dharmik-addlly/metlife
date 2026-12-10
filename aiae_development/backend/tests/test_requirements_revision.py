@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.integrations.gemini.dependency import get_ai_provider
-from model.database.v1 import AgentRun, Approval, WorkItem
+from model.database.v1 import AgentRun, Approval, AuditEvent, WorkItem
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import (
     LifecycleProvider,
@@ -88,6 +88,13 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
         }
         edited = await self.client.put(f"{working}/items/REQ-002", json=patch)
         self.assertEqual(edited.status_code, 200, edited.text)
+        recorded_edit = await self.session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.subject_id == UUID(base_id),
+                AuditEvent.event_type == "requirements.working_draft_edited",
+            )
+        )
+        self.assertIsNotNone(recorded_edit)
         stale = await self.client.put(
             f"{working}/items/REQ-002", json={**patch, "title": "An older edit"}
         )

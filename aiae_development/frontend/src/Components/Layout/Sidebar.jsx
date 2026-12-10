@@ -10,7 +10,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { useSystems } from "../../features/systems/useSystems";
-import { AZURE_BOARDS_ENABLED } from "../../config/features";
+import { AZURE_BOARDS_ENABLED, MONITORING_ENABLED } from "../../config/features";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -22,12 +22,12 @@ const navItems = [
     to: "/approvals",
     icon: ClipboardDocumentCheckIcon,
   },
-  {
+  ...(MONITORING_ENABLED ? [{
     id: "monitoring",
     label: "Monitoring",
     to: "/monitoring",
     icon: PresentationChartLineIcon,
-  },
+  }] : []),
   // Azure Boards is switched off for now (see config/features.js).
   ...(AZURE_BOARDS_ENABLED
     ? [

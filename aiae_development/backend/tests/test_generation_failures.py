@@ -1,0 +1,130 @@
+"""Retain actionable review failures without exposing raw provider responses."""
+
+import json
+import unittest
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+from core.v1.services.agents.runtime.quality_review import (
+    InvalidReviewResponseError,
+    QualityReviewError,
+)
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.build.runtime_selection import initial_request
+from core.v1.services.build.structured_generation import generate_checked
+from core.v1.services.lifecycle.execution_service import ExecutionHandle
+from core.v1.services.lifecycle.generation_failures import fail_provider
+from tests.build_fixture import build_evidence
+from tests.test_build import project
+from utils.v1.errors import ProviderUnavailableError
+
+
+class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_nested_review_failure_retains_finding_and_correction(self):
+        review = ArtifactQualityReview.model_validate(
+            {
+                "coverage": [
+                    {
+                        "evidence": "TC-031 pending operations",
+                        "candidate_location": "test_pending_operations.py",
+                        "status": "covered",
+                        "explanation": "The test exercises a pending save.",
+                    }
+                ],
+                "decision_checks": [],
+                "findings": [
+                    {
+                        "item_key": "TC-031",
+                        "location": "test_pending_operations.py",
+                        "issue": "Loading feedback is not asserted while saving.",
+                        "correction": "Assert that loading feedback is visible.",
+                        "evidence": "PRIVATE_CANDIDATE_SOURCE",
+                        "severity": "material",
+                        "confidence": "high",
+                    }
+                ],
+            }
+        )
+        failure = QualityReviewError(review)
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(project())
+        )
+
+        def reject(_candidate):
+            raise failure
+
+        for attempts, expected_calls in ((1, 1), (3, 2)):
+            with self.subTest(attempts=attempts):
+                provider = SimpleNamespace(
+                    generate=AsyncMock(return_value=SimpleNamespace(output=project()))
+                )
+                with self.assertRaises(QualityReviewError) as terminal:
+                    await generate_checked(
+                        provider, request, reject, max_attempts=attempts
+                    )
+                self.assertIs(terminal.exception, failure)
+                self.assertEqual(provider.generate.await_count, expected_calls)
+        group = ExceptionGroup("parallel tests", [ExceptionGroup("batch", [failure])])
+        handle = ExecutionHandle(uuid4(), uuid4(), "a" * 64)
+        with (
+            patch(
+                "core.v1.services.lifecycle.generation_failures.ExecutionService.fail",
+                new_callable=AsyncMock,
+            ) as save,
+            self.assertRaises(QualityReviewError) as raised,
+        ):
+            await fail_provider(object(), handle, group)
+        self.assertIs(raised.exception, failure)
+        saved = save.await_args.kwargs
+        self.assertEqual(saved["error_code"], "provider_invalid_response")
+        summary = json.loads(saved["result_summary"])
+        self.assertEqual(summary["failure_type"], "QualityReviewError")
+        finding = summary["review_findings"][0]
+        self.assertEqual(finding["item_key"], "TC-031")
+        self.assertEqual(finding["location"], "test_pending_operations.py")
+        self.assertEqual(
+            finding["correction"], "Assert that loading feedback is visible."
+        )
+        self.assertIn("TC-031", failure.message)
+        self.assertIn("Loading feedback is not asserted", failure.message)
+        self.assertIn(finding["correction"], failure.message)
+        self.assertEqual(str(failure), failure.message)
+        self.assertNotIn("PRIVATE_CANDIDATE_SOURCE", saved["result_summary"])
+
+    async def test_invalid_reviewer_response_is_distinct_from_a_rejected_candidate(
+        self,
+    ):
+        failure = InvalidReviewResponseError()
+        failure.detail = "PRIVATE_PROVIDER_RESPONSE"
+        with (
+            patch(
+                "core.v1.services.lifecycle.generation_failures.ExecutionService.fail",
+                new_callable=AsyncMock,
+            ) as save,
+            self.assertRaises(InvalidReviewResponseError),
+        ):
+            await fail_provider(object(), object(), failure)
+        summary = json.loads(save.await_args.kwargs["result_summary"])
+        self.assertEqual(summary["failure_type"], "InvalidReviewResponseError")
+        self.assertEqual(summary["review_findings"], [])
+        self.assertIn("AI quality review could not be validated", failure.message)
+        self.assertNotIn("PRIVATE_PROVIDER_RESPONSE", str(summary))
+
+    async def test_provider_validation_details_stay_private(self):
+        failure = ProviderUnavailableError("provider_invalid_response")
+        failure.detail = "PRIVATE_PROVIDER_RESPONSE"
+        with (
+            patch(
+                "core.v1.services.lifecycle.generation_failures.ExecutionService.fail",
+                new_callable=AsyncMock,
+            ) as save,
+            self.assertRaises(ProviderUnavailableError),
+        ):
+            await fail_provider(object(), object(), failure)
+        self.assertEqual(
+            save.await_args.kwargs["result_summary"],
+            "Generation stopped before a deliverable was saved.",
+        )
+        self.assertEqual(failure.message, "The AI response could not be validated.")

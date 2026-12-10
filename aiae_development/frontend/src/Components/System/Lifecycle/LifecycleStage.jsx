@@ -174,9 +174,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const buildDetail = params.get("buildTab");
   const showBuildTasks = isBuild && !historical && isApproved(state.artifacts.implementation_plan);
   const waitingForDecision = isBuild && !historical && latest?.error_code === "build_decision_required" && latest?.status === "waiting_human";
-  const showFailureBanner = waitingForDecision || failedHere && !(showBuildTasks &&
-    /^TASK-\d+ (?:failed; later tasks remain pending|passed checks but its PR did not merge)/.test(latest?.message ?? ""));
   const buildNeedsDecision = waitingForDecision || isBuild && failedHere && latest.message?.startsWith("Build needs a decision");
+  const buildFailureMessage = showBuildTasks && failedHere && !buildNeedsDecision
+    ? latest.message || "Build stopped. See build activity for details." : undefined;
+  const showFailureBanner = waitingForDecision || failedHere && !buildFailureMessage;
   const isApplicationTesting = view.kind === "final_test_report" && !isHandover;
   const testVersionQuery = isApplicationTesting && selectedVersion
     ? `?${new URLSearchParams({ version: selectedVersion })}` : "";
@@ -217,7 +218,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const loadingOutput = !isBuild && !isDataSources && !isHandover && Boolean(artifact) && !saved;
   const loadingHistory = historical && !artifact && versionQuery.isFetching;
   const showLoader = loadingOutput || loadingHistory || loadingDraft;
-  const loaderTitle = loadingHistory ? "Loading version history…" : loadingDraft ? "Loading working draft…" : `Loading ${view.title.toLowerCase()}…`;
   const progressStep = activeInView && active.status !== "queued" ? active.current_step : "queued";
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
   const reviewContent = isRequirements && showWorkingDraft && workingDraft.currentData?.content
@@ -476,13 +476,14 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   }
 
   const buildingHere = isBuild && !historical && activeInView && isActiveRun(latest);
+  const retryBuildAction = isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
+    <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>;
   const pageActions = (buildingHere ||
           (isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled")) ||
           (isHandover && approved && build) || latestArtifact) && <>
         {buildingHere &&
           <button type="button" className="btn btn--secondary" disabled={cancellingRun.isLoading} onClick={stop}>Stop Build</button>}
-        {isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>}
+        {!showBuildTasks && retryBuildAction}
         {isHandover && approved && build && <a className="btn btn--primary"
           href={`${previewBase}${base}/builds/${build.artifact_id}/handover.zip`}>Download complete ZIP</a>}
         {latestArtifact && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
@@ -549,7 +550,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         : `min-h-0 min-w-0 flex-1 overflow-y-auto ${hasPrototypePreview
           ? "flex flex-col"
-          : `px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram ? "flex flex-col gap-5" : "space-y-5"}`}`}>
+          : `px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram || (showBuildTasks && buildDetail === "activity") ? "flex flex-col gap-5" : "space-y-5"}`}`}>
 
       {isRequirements && !historical && (workingChanges.length > 0 || showWorkingDraft) && !loadingDraft && (<section className="card flex flex-wrap items-start justify-between gap-3 px-5 py-4" aria-label="Requirements working draft">
           <div>
@@ -610,13 +611,20 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           {isMapping && currentIndex === stageIndex && <Link className="btn btn--secondary mt-3" to={`${base}/data/sources`}>Choose source files</Link>}
         </section>
       )}
-      {showLoader && !output && <div role="status"><p className="sr-only">{loaderTitle}</p><ContentLoadingSkeleton /></div>}
-      {showBuildTasks && <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data} showActivity={buildDetail === "activity"} />}
+      {showLoader && !output && <ContentLoadingSkeleton />}
+      {showBuildTasks && <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data} showActivity={buildDetail === "activity"}
+        failureMessage={buildFailureMessage}
+        retryAction={retryBuildAction}
+        onViewChange={(tab) => setParams((current) => {
+          const next = new URLSearchParams(current);
+          next.set("buildTab", tab);
+          return next;
+        }, { replace: true })} />}
       {output}
       {isBuild && historical && buildDetail === "activity" && <p className="hint" role="status">
         Live activity belongs to the working version. This version shows the saved tasks and checks.
       </p>}
-      {isBuild && artifact && !saved?.error && <details open={buildDetail === "checks" || undefined}
+      {isBuild && artifact && !saved?.error && !(showBuildTasks && buildDetail === "activity") && <details open={buildDetail === "checks" || undefined}
         className="rounded-card border border-line bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-ink">Validation results</summary>
         <div className="border-t border-line">

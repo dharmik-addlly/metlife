@@ -101,7 +101,7 @@ class ClarificationAnswerItem(StrictRequest):
     custom_answer: str | None = Field(
         default=None,
         min_length=1,
-        max_length=MAX_MESSAGE_BODY_LENGTH,
+        max_length=2000,
     )
     not_sure: bool = False
     artifact_ids: list[UUID] = Field(default_factory=list)

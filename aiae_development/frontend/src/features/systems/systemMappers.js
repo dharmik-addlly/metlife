@@ -6,6 +6,7 @@
 
 export const ROLE_LABELS = {
   workspace_admin: "Workspace Admin",
+  project_owner: "Project owner",
   business_owner: "Business Owner",
   data_owner: "Data Owner",
   technical_owner: "Technical Owner",
@@ -109,6 +110,8 @@ export function mapApiSystem(system) {
   const stage = system.current_stage ?? "intake";
   const roles = system.current_user_roles ?? [];
   const marketCode = system.market_code ?? "";
+  const projectStatus = ["paused", "archived", "deleted"].includes(status) ? "inactive"
+    : system.project_status ?? (["release", "live", "monitoring"].includes(stage) ? "complete" : "active");
 
   return {
     // Identity
@@ -122,10 +125,11 @@ export function mapApiSystem(system) {
     summary: system.description || [
       marketCode,
       titleizeKey(system.lifecycle_template_key),
-      `working version ${system.working_version_no ?? 1}`,
     ]
       .filter(Boolean)
       .join(" · "),
+    projectStatus,
+    projectStatusLabel: { active: "Active", complete: "Complete", inactive: "Inactive" }[projectStatus],
     health: STATUS_LABELS[status] ?? titleizeKey(status),
     stage: stageLabel(stage),
     currentModule: moduleIdFromStage(stage),
@@ -140,6 +144,7 @@ export function mapApiSystem(system) {
     note: marketCode ? `Market ${marketCode}` : "No activity yet",
 
     // Raw contract fields kept for screens that need them
+    canOpen: system.can_open ?? status !== "archived",
     status,
     currentStage: stage,
     marketCode,
@@ -157,6 +162,7 @@ export function mapWorkspace(workspace) {
   return {
     productName: "AIAE Lead Management",
     workspaceKey,
+    regionCode: workspace?.region_code,
     workspaceName: regionalName ? `${regionalName} Workspace` : "Workspace",
     systemLabel: "All projects",
     status: workspace?.status,
@@ -184,6 +190,19 @@ export function mapWorkspaceMember(member) {
     assignedAt: member.assigned_at,
     isCurrentUser: false,
   };
+}
+
+/** The shared assignment choices come only from active workspace memberships. */
+export function workspaceReviewers(items = []) {
+  const people = new Map();
+  for (const member of items) {
+    if (member.status !== "active") continue;
+    const person = mapWorkspaceMember(member);
+    const previous = people.get(person.userId);
+    const roles = [...new Set([...(previous?.roles ?? []), person.title])];
+    people.set(person.userId, { ...person, id: person.userId, roles, title: roles.join(", ") });
+  }
+  return [...people.values()];
 }
 
 export function mapSystemMember(member) {

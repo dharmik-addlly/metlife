@@ -37,6 +37,41 @@ class FoundationConfigTests(unittest.TestCase):
 
 
 class APIContractTests(unittest.TestCase):
+    def test_project_names_are_trimmed_and_limited_to_3_through_100_characters(self):
+        base = dict(
+            system_key="project-name",
+            market_code="JP",
+            lifecycle_template_key="standard",
+        )
+        for name in [
+            "",
+            "  ",
+            "a",
+            "ab",
+            "a" * 101,
+            " ab ",
+            "123 Project",
+            " １project",
+            "²project",
+        ]:
+            with self.subTest(name=name), self.assertRaises(ValidationError):
+                SystemCreateRequest(**base, display_name=name)
+            with self.subTest(update=name), self.assertRaises(ValidationError):
+                SystemUpdateRequest(display_name=name)
+        for key in ["ab", "a--", "123-project"]:
+            with self.subTest(key=key), self.assertRaises(ValidationError):
+                SystemCreateRequest(**{**base, "system_key": key})
+        with self.assertRaises(ValidationError):
+            SystemUpdateRequest(display_name=None)
+        for name in ["abc", "a" * 100, "Project 123"]:
+            self.assertEqual(
+                SystemCreateRequest(**base, display_name=f"  {name}  ").display_name,
+                name,
+            )
+            self.assertEqual(
+                SystemUpdateRequest(display_name=f"  {name}  ").display_name, name
+            )
+
     def test_page_serializes_pagination_metadata(self) -> None:
         page = Page[str](items=["one", "two"], total=8, limit=2, offset=4)
 
@@ -66,9 +101,37 @@ class APIContractTests(unittest.TestCase):
         self.assertEqual(list(failure.model_dump())[-1], "status_code")
         self.assertEqual(failure.model_dump()["status_code"], 404)
 
+    def test_member_creation_requires_a_valid_secret_password(self):
+        payload = dict(
+            tenant_id="tenant",
+            object_id="object",
+            email="person@example.com",
+            role_key=RoleKey.REVIEWER,
+        )
+        with self.assertRaises(ValidationError):
+            WorkspaceMemberCreateRequest(**payload)
+        for password in ("", "short", "x" * 129, " " * 8):
+            with self.subTest(length=len(password)), self.assertRaises(ValidationError):
+                WorkspaceMemberCreateRequest(**payload, password=password)
+        password = "  Admin supplied password!  "
+        request = WorkspaceMemberCreateRequest(**payload, password=password)
+        self.assertEqual(request.password.get_secret_value(), password)
+        self.assertNotIn(password, repr(request))
+        self.assertNotIn(password, request.model_dump_json())
+        minimal = WorkspaceMemberCreateRequest(
+            email=" New.Person@Example.com ",
+            password=password,
+            role_key=RoleKey.REVIEWER,
+        )
+        self.assertEqual(minimal.email, "new.person@example.com")
+        self.assertIsNone(minimal.tenant_id)
+        self.assertIsNone(minimal.object_id)
+        self.assertFalse(minimal.is_primary)
+
     def test_request_models_reject_unknown_fields(self) -> None:
         with self.assertRaises(ValidationError):
             WorkspaceMemberCreateRequest(
+                password="Workspace test password!42",
                 tenant_id="tenant",
                 object_id="object",
                 email="person@example.com",
@@ -79,6 +142,7 @@ class APIContractTests(unittest.TestCase):
     def test_request_models_reject_unknown_enum_values(self) -> None:
         with self.assertRaises(ValidationError):
             WorkspaceMemberCreateRequest(
+                password="Workspace test password!42",
                 tenant_id="tenant",
                 object_id="object",
                 email="person@example.com",

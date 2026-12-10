@@ -1,3 +1,4 @@
+import { textError, MAX_TITLE_LENGTH } from "../../../util/textValidation";
 import { useState } from "react";
 import Dropdown from "../../../util/Dropdown";
 import { getErrorMessage } from "../../../features/auth/authUtils";
@@ -28,9 +29,12 @@ export default function RequirementEditor({ row, onSave, onCancel }) {
   };
   const changed = fields.title !== row.name || fields.description !== row.description ||
     fields.priority !== row.priority || patch().scenarios.length > 0;
+  const validationError = textError(fields.title, "Title", { max: MAX_TITLE_LENGTH }) || textError(fields.description, "Description") ||
+    fields.scenarios.flatMap((scenario) => ["given", "when", "then"].map((key) => textError(scenario[key], key))).find(Boolean);
   const submit = async (event) => {
     event.preventDefault();
     if (saving || !changed) return;
+    if (validationError) { setError(validationError); return; }
     setSaving(true);
     setError("");
     try {
@@ -59,7 +63,7 @@ export default function RequirementEditor({ row, onSave, onCancel }) {
       </label>
       <label className="block text-sm font-semibold">
         Description
-        <textarea className="field mt-1 w-full" rows={4} value={fields.description} maxLength={4000} required
+        <textarea className="field mt-1 w-full" rows={4} value={fields.description} maxLength={2000} required
           onChange={(event) => set("description", event.target.value)} />
       </label>
       {fields.scenarios.length > 0 && <fieldset className="space-y-2">
@@ -78,10 +82,11 @@ export default function RequirementEditor({ row, onSave, onCancel }) {
           </details>
         ))}
       </fieldset>}
+      {validationError && <p role="status" className="text-ui text-danger-700">{validationError}</p>}
       {error && <p role="alert" className="text-sm text-danger-700">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
         <button className="btn btn--secondary" type="button" disabled={saving} onClick={onCancel}>Cancel</button>
-        <button className="btn btn--primary" type="submit" disabled={saving || !changed}>
+        <button className="btn btn--primary" type="submit" disabled={saving || !changed || Boolean(validationError)}>
           {saving ? "Saving…" : "Save to working draft"}
         </button>
       </div>

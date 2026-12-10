@@ -10,3 +10,6 @@
  * setting this to true.
  */
 export const AZURE_BOARDS_ENABLED = false;
+
+// Hidden until the monitoring workflow has been agreed.
+export const MONITORING_ENABLED = false;

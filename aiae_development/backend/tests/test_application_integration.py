@@ -82,6 +82,7 @@ class ApplicationIntegrationTests(FoundationApplicationCase):
                     "tenant_id": f"tenant-{suffix}",
                     "object_id": f"object-{suffix}",
                     "email": f"member-{suffix}@metlife.com",
+                    "password": "Workspace test password!42",
                     "role_key": "reviewer",
                 },
             )

@@ -287,7 +287,7 @@ function RequirementEditor({ item, onSave, onCancel }) {
         <span className="text-[13px] leading-5 font-medium text-ink">
           Description
         </span>
-        <textarea
+        <textarea maxLength={2000}
           rows={4}
           value={draft.statement}
           onChange={change("statement")}
@@ -299,7 +299,7 @@ function RequirementEditor({ item, onSave, onCancel }) {
         <span className="text-[13px] leading-5 font-medium text-ink">
           Acceptance criteria
         </span>
-        <textarea
+        <textarea maxLength={2000}
           rows={3}
           value={draft.acceptance}
           onChange={change("acceptance")}
@@ -428,7 +428,7 @@ function EvidenceSection({ item, onSave }) {
               <span className="text-[13px] leading-5 font-medium text-ink">
                 Next action if source or owner is missing
               </span>
-              <textarea
+              <textarea maxLength={2000}
                 rows={2}
                 value={draft.nextAction}
                 onChange={change("nextAction")}

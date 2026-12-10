@@ -1,3 +1,4 @@
+import { emailError, passwordError } from "../../util/textValidation";
 import StatusIndicator from "../../util/StatusIndicator";
 import { useMemo, useState } from "react";
 import { useSelector } from "react-redux";
@@ -25,9 +26,10 @@ import Dialog from "../../util/Dialog";
 import Dropdown from "../../util/Dropdown";
 import FilterBar from "../../util/FilterBar";
 import EmptyState from "../../util/EmptyState";
-import Pagination, { usePagination } from "../../util/Pagination";
+import NumberedTable from "../../util/NumberedTable";
+import BoundedTable from "../System/Lifecycle/BoundedTable";
 import PersonCell from "./PersonCell";
-import { FormField, SettingsPanel, SettingsTable } from "./SettingsPanel";
+import { FormField, SettingsPanel } from "./SettingsPanel";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -40,10 +42,11 @@ const STATUS_LABELS = {
 };
 
 const roleOptions = Object.entries(ROLE_LABELS);
-const head = ["Person", "Role", "Primary", "Status", "Actions"];
+const head = ["Person", "Role", "Status", "Actions"];
 
 export default function WorkspacePeople() {
   const principal = useSelector(selectAuthUser);
+  const canManage = principal?.is_workspace_admin === true;
   const { notify } = useToast();
 
   const { data, isLoading, isError, refetch } = useGetWorkspaceMembersQuery();
@@ -83,10 +86,6 @@ export default function WorkspacePeople() {
     return true;
   });
 
-  const { page, pageCount, pageSize, setPageSize, from, to, setPage } =
-    usePagination(visible.length, filters);
-  const rows = visible.slice(from, to);
-
   const filterFields = [
     {
       key: "q",
@@ -111,14 +110,13 @@ export default function WorkspacePeople() {
   const roleLabelForKey = (key) => ROLE_LABELS[key] ?? key;
 
   const save = async (form) => {
+    if (!canManage) return;
     try {
       if (editing === "new") {
         await addMember({
-          tenant_id: form.tenantId,
-          object_id: form.objectId,
           email: form.email.trim().toLowerCase(),
+          password: form.password,
           role_key: form.roleKey,
-          is_primary: form.isPrimary,
         }).unwrap();
         notify({
           level: "success",
@@ -130,7 +128,6 @@ export default function WorkspacePeople() {
         await updateMember({
           assignmentId: editing.assignmentId,
           role_key: form.roleKey,
-          is_primary: form.isPrimary,
           status: form.status,
         }).unwrap();
         notify({
@@ -150,6 +147,7 @@ export default function WorkspacePeople() {
   };
 
   const remove = async (person) => {
+    if (!canManage) return;
     try {
       await revokeMember({ assignmentId: person.assignmentId }).unwrap();
       notify({
@@ -179,14 +177,14 @@ export default function WorkspacePeople() {
         label="Filter"
         width={420}
       />
-      <button
+      {canManage && <button
         type="button"
         className="btn btn--secondary"
         onClick={() => setEditing("new")}
       >
         <PlusIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
         Add person
-      </button>
+      </button>}
       <button
         type="button"
         className="icon-btn"
@@ -224,12 +222,11 @@ export default function WorkspacePeople() {
           icon={UserGroupIcon}
           title="No people in this workspace yet"
           description="Add a directory identity to give someone access to this workspace."
-          action={{ label: "Add person", onClick: () => setEditing("new") }}
+          action={canManage ? { label: "Add person", onClick: () => setEditing("new") } : undefined}
         />
-        {editing && (
+        {canManage && editing && (
           <MemberDialog
             member={null}
-            principal={principal}
             onSave={save}
             onClose={() => setEditing(null)}
           />
@@ -242,21 +239,18 @@ export default function WorkspacePeople() {
     <>
       <SettingsPanel
         title="People"
-        description={`${people.length} ${people.length === 1 ? "person" : "people"} · workspace access is managed by role.`}
+        description="Manage workspace roles and access."
         actions={actions}
+        className="flex min-h-full flex-col"
+        bodyClass="flex min-h-0 flex-1 flex-col"
       >
-        <SettingsTable rowOffset={from} head={head}>
-          {rows.length === 0 ? (
-            <tr>
-              <td
-                colSpan={head.length}
-                className="px-5 py-10 text-center text-[13px] text-ink-3"
-              >
-                No people match these filters.
-              </td>
-            </tr>
-          ) : (
-            rows.map((person) => (
+        {visible.length > 0 ? <BoundedTable noun="people" resetKey={JSON.stringify(filters)} fillViewport>
+        <NumberedTable aria-label="Workspace people and access" className="w-full min-w-[640px] border-collapse text-left">
+          <thead><tr className="border-b border-line bg-n-25">
+            {head.map((label) => <th key={label} scope="col" className={`eyebrow px-5 py-2.5 whitespace-nowrap ${label === "Actions" ? "w-32 text-center" : label === "Role" ? "w-48" : label === "Status" ? "w-36" : ""}`}>{label}</th>)}
+          </tr></thead>
+          <tbody>
+          {visible.map((person) => (
               <tr
                 key={person.id}
                 className="border-b border-line last:border-0 hover:bg-blue-25"
@@ -269,17 +263,15 @@ export default function WorkspacePeople() {
                     {roleLabelForKey(person.roleKey)}
                   </span>
                 </td>
-                <td className="px-5 py-3 text-[13px] whitespace-nowrap text-ink-2">
-                  {person.isPrimary ? "Primary" : "—"}
-                </td>
                 <td className="px-5 py-3">
                   <StatusIndicator status={person.status} label={STATUS_LABELS[person.status] ?? person.status} />
                 </td>
-                <td className="px-5 py-3">
-                  <span className="flex items-center justify-end gap-1">
+                <td className="w-32 px-5 py-3 align-middle">
+                  {canManage ? <span className="flex items-center justify-center gap-1">
                     <button
                       type="button"
                       aria-label={`Edit ${person.name}`}
+                      title="Edit person"
                       className="icon-btn"
                       onClick={() => setEditing(person)}
                     >
@@ -292,6 +284,7 @@ export default function WorkspacePeople() {
                     <button
                       type="button"
                       aria-label={`Revoke ${person.name}`}
+                      title="Revoke access"
                       className="icon-btn"
                       onClick={() => setRemoving(person)}
                     >
@@ -301,37 +294,29 @@ export default function WorkspacePeople() {
                         {...ICON}
                       />
                     </button>
-                  </span>
+                  </span> : <span className="block text-center text-ink-3">—</span>}
                 </td>
               </tr>
-            ))
-          )}
-        </SettingsTable>
-
-        <Pagination
-          page={page}
-          pageCount={pageCount}
-          from={from}
-          to={to}
-          total={visible.length}
-          pageSize={pageSize}
-          onPage={setPage}
-          onPageSize={setPageSize}
-          noun="people"
-        />
+            ))}
+          </tbody>
+        </NumberedTable>
+        </BoundedTable> : <div className="flex min-h-[200px] flex-1 items-center justify-center p-5">
+          <EmptyState icon={UserGroupIcon} size="sm" title="No people match these filters"
+            description="Try another name, role, or access status."
+            action={{ label: "Clear filters", onClick: () => setFilters(defaults) }} />
+        </div>}
       </SettingsPanel>
 
-      {editing && (
+      {canManage && editing && (
         <MemberDialog
           member={editing === "new" ? null : editing}
-          principal={principal}
           onSave={save}
           onClose={() => setEditing(null)}
           saving={addState.isLoading || updateState.isLoading}
         />
       )}
 
-      {removing && (
+      {canManage && removing && (
         <Dialog
           title="Revoke workspace access"
           description={`${removing.name} will lose access to this workspace and every project in it.`}
@@ -362,7 +347,7 @@ export default function WorkspacePeople() {
           }
         >
           <p className="type-subtitle">
-            You can add them again later with the same directory identity.
+            You can add them again later using the same email address.
           </p>
         </Dialog>
       )}
@@ -370,33 +355,33 @@ export default function WorkspacePeople() {
   );
 }
 
-function MemberDialog({ member, principal, onSave, onClose, saving = false }) {
+function MemberDialog({ member, onSave, onClose, saving = false }) {
   const isNew = !member;
   const [error, setError] = useState("");
 
   const [form, setForm] = useState(() => ({
     email: member?.email ?? "",
-    tenantId: member?.tenantId ?? principal?.tenant_id ?? "",
-    objectId: member?.objectId ?? "",
+    password: "",
     roleKey: member?.roleKey ?? "reviewer",
-    isPrimary: member?.isPrimary ?? false,
     status: member?.status ?? "active",
   }));
 
-  const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
-
-  const deriveObjectId = (email) =>
-    email
-      .split("@")[0]
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-
-  const invalid = isNew
-    ? !form.email.trim() || !form.tenantId.trim() || !form.objectId.trim()
-    : false;
+  const [touched, setTouched] = useState({});
+  const set = (key, value) => { setForm((f) => ({ ...f, [key]: value })); setError(""); };
+  const fieldErrors = {
+    email: isNew ? emailError(form.email) : "",
+    password: isNew ? passwordError(form.password) : "",
+    roleKey: Object.hasOwn(ROLE_LABELS, form.roleKey) ? "" : "Choose a workspace role.",
+    status: Object.hasOwn(STATUS_LABELS, form.status) ? "" : "Choose an access status.",
+  };
+  const changed = isNew || form.roleKey !== member.roleKey || form.status !== member.status;
+  const invalid = Object.values(fieldErrors).some(Boolean) || !changed;
 
   const submit = async () => {
+    if (invalid || saving) {
+      setTouched({ email: true, password: true });
+      return;
+    }
     setError("");
     try {
       await onSave(form);
@@ -410,8 +395,8 @@ function MemberDialog({ member, principal, onSave, onClose, saving = false }) {
       title={isNew ? "Add person" : `Edit ${member.name}`}
       description={
         isNew
-          ? "Add a directory identity and choose the workspace role it holds."
-          : "Change the workspace role, primary flag or access status."
+          ? "Add a person, set their sign-in password, and choose their workspace role."
+          : "Change the workspace role or access status."
       }
       onClose={onClose}
       footer={
@@ -420,17 +405,17 @@ function MemberDialog({ member, principal, onSave, onClose, saving = false }) {
             Cancel
           </button>
           <button
-            type="button"
+            type="submit"
+            form="workspace-person-form"
             className="btn btn--primary"
             disabled={invalid || saving}
-            onClick={submit}
           >
             {saving ? "Saving…" : isNew ? "Add person" : "Save changes"}
           </button>
         </>
       }
     >
-      <div className="space-y-5">
+      <form id="workspace-person-form" className="space-y-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         {error && (
           <div
             role="alert"
@@ -440,68 +425,50 @@ function MemberDialog({ member, principal, onSave, onClose, saving = false }) {
           </div>
         )}
 
-        <FormField label="Email" hint="The directory identity that signs in.">
+        <FormField id="workspace-person-email" label="Email" hint="Used to sign in to this account.">
           <input
             className="field"
+            id="workspace-person-email"
             type="email"
+            maxLength={254}
+            aria-invalid={Boolean(touched.email && fieldErrors.email)}
+            aria-describedby={touched.email && fieldErrors.email ? "workspace-email-error" : undefined}
+            onBlur={() => setTouched((fields) => ({ ...fields, email: true }))}
+            autoComplete="username"
+            required
             value={form.email}
-            disabled={!isNew}
+            disabled={saving || !isNew}
             placeholder="name@metlife.com"
-            onChange={(event) => {
-              const email = event.target.value;
-              setForm((current) => ({
-                ...current,
-                email,
-                objectId:
-                  current.objectId || deriveObjectId(email),
-              }));
-            }}
+            onChange={(event) => set("email", event.target.value)}
           />
+          {touched.email && fieldErrors.email && <p id="workspace-email-error" role="status" className="mt-1 text-ui text-danger-700">{fieldErrors.email}</p>}
         </FormField>
 
-        {isNew && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label="Tenant ID" hint="Directory tenant for the identity.">
-              <input
-                className="field"
-                value={form.tenantId}
-                onChange={(event) => set("tenantId", event.target.value)}
-              />
-            </FormField>
-            <FormField label="Object ID" hint="Directory object identifier.">
-              <input
-                className="field"
-                value={form.objectId}
-                onChange={(event) => set("objectId", event.target.value)}
-              />
-            </FormField>
-          </div>
-        )}
+        {isNew && <FormField id="workspace-person-password" label="Password" hint="Required. Use 8–128 characters for this person's sign-in password.">
+          <input id="workspace-person-password" className="field" type="password" required
+            minLength={8} maxLength={128} autoComplete="new-password" value={form.password} disabled={saving}
+            aria-invalid={Boolean(touched.password && fieldErrors.password)}
+            aria-describedby={touched.password && fieldErrors.password ? "workspace-password-error" : undefined}
+            onBlur={() => setTouched((fields) => ({ ...fields, password: true }))}
+            onChange={(event) => set("password", event.target.value)} />
+          {touched.password && fieldErrors.password && <p id="workspace-password-error" role="status" className="mt-1 text-ui text-danger-700">{fieldErrors.password}</p>}
+        </FormField>}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className={`grid grid-cols-1 gap-4 ${isNew ? "" : "sm:grid-cols-2"}`}>
           <FormField label="Workspace role">
-            <Dropdown field full ariaLabel="Workspace role" selected={form.roleKey} label={ROLE_LABELS[form.roleKey]}
+            <Dropdown field full disabled={saving} ariaLabel="Workspace role" selected={form.roleKey} label={ROLE_LABELS[form.roleKey]}
               items={roleOptions.map(([id, label]) => ({ id, label, onSelect: () => set("roleKey", id) }))} />
           </FormField>
 
           {!isNew && (
             <FormField label="Access status">
-              <Dropdown field full ariaLabel="Access status" selected={form.status} label={STATUS_LABELS[form.status]}
+              <Dropdown field full disabled={saving} ariaLabel="Access status" selected={form.status} label={STATUS_LABELS[form.status]}
                 items={Object.entries(STATUS_LABELS).map(([id, label]) => ({ id, label, onSelect: () => set("status", id) }))} />
             </FormField>
           )}
         </div>
 
-        <label className="flex items-center gap-2 text-[13px] leading-5 text-ink-2">
-          <input
-            type="checkbox"
-            className="check"
-            checked={form.isPrimary}
-            onChange={(event) => set("isPrimary", event.target.checked)}
-          />
-          Primary contact for this role
-        </label>
-      </div>
+      </form>
     </Dialog>
   );
 }

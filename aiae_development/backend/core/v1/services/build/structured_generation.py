@@ -147,6 +147,8 @@ async def generate_checked(
                     ),
                 )
             if unchanged_rejection or attempt == attempt_limit - 1:
+                if isinstance(error, QualityReviewError):
+                    raise
                 raise ProviderUnavailableError("provider_invalid_response") from error
             current = replace(
                 current,

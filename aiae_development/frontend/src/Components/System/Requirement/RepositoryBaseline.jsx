@@ -68,7 +68,7 @@ export default function RepositoryBaseline({ system, onVerify }) {
 
           <div>
             <label htmlFor="baseline-na" className="label">{scope.naLabel}</label>
-            <textarea
+            <textarea maxLength={2000}
               id="baseline-na"
               rows={3}
               className="field mt-1.5"

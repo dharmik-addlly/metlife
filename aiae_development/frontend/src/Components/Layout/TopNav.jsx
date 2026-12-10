@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowRightIcon,
   ArrowRightOnRectangleIcon,
@@ -274,7 +274,7 @@ const panelTitle = {
   "keyboard-shortcuts": "Keyboard shortcuts",
 };
 
-export default function TopNav({ navOpen = false, onMenuClick }) {
+export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const authUser = useSelector(selectAuthUser);
@@ -302,7 +302,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
       icon: Squares2X2Icon,
       onSelect: () => navigate("/systems"),
     },
-    ...systems.map((system) => {
+    ...systems.filter((system) => ["active", "complete"].includes(system.projectStatus)).map((system) => {
       const module = lifecycleModules.find(
         (item) => item.id === system.currentModule,
       );
@@ -413,7 +413,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
         </button>
 
         <div className="flex min-w-0 items-center gap-1">
-          <a href="/" className="brand-lockup min-w-0">
+          <Link to="/systems" aria-label="MetLife — All projects" className="brand-lockup min-w-0">
             <img
               src={metlifeLogo}
               alt=""
@@ -427,10 +427,10 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
             <span className="hidden min-w-0 truncate text-sm font-medium text-chrome-text xl:inline">
               AIAE Lead Management
             </span>
-          </a>
+          </Link>
 
           <span role="group" aria-label={`${workspace.workspaceName}, locked`} title={workspace.workspaceKey || undefined}
-            className="inline-flex min-w-0 items-center gap-1.5 px-2 text-[13px] font-medium text-chrome-text">
+            className="inline-flex h-9 min-w-0 items-center gap-1.5 rounded-ctl border border-[var(--chrome-line)] px-2 text-[13px] font-medium text-chrome-text sm:px-3">
             <span className="min-w-0 max-w-20 truncate sm:max-w-[175px]">
               {workspace.workspaceName}
             </span>
@@ -453,7 +453,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
 
         {hasSystems && (
           <div className="hidden min-w-0 flex-1 justify-center lg:flex">
-            <GlobalSearch />
+            <GlobalSearch key={projectSearch?.systemId ?? "workspace"} project={projectSearch} />
           </div>
         )}
 
@@ -676,6 +676,8 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
             }}
           >
             <GlobalSearch
+              key={projectSearch?.systemId ?? "workspace"}
+              project={projectSearch}
               autoFocus
               fullWidth
               onDismiss={dismissSearch}

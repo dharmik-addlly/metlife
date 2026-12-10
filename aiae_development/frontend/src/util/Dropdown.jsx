@@ -4,6 +4,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  MagnifyingGlassIcon,
 } from "@heroicons/react/24/outline";
 
 // Heroicons ships a 1.5 stroke; the rest of the chrome is drawn at 1.75.
@@ -134,11 +135,22 @@ export default function Dropdown({
   panelClassName = "",
   header,
   footer,
+  searchable = false,
+  searchPlaceholder = "Search options",
+  emptySearchText = "No matching options.",
   /** Notified after the state flips, with the root node. */
   onOpenChange,
   open: controlledOpen,
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const searchRef = useRef(null);
+  const words = search.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const visibleItems = !searchable || !words.length ? items : items.filter((item) => {
+    const text = [item.label, item.detail, item.searchText].filter((value) => typeof value === "string").join(" ")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+    return !item.divider && words.every((word) => text.includes(word));
+  });
   const open = controlledOpen ?? internalOpen;
   const [submenu, setSubmenu] = useState(null);
   const [anchor, setAnchor] = useState(null);
@@ -151,6 +163,7 @@ export default function Dropdown({
     setPortalRoot(element?.closest("dialog") ?? null);
   }, []);
   const setOpen = useCallback((next) => {
+    if (next) setSearch("");
     setInternalOpen(next);
     onOpenChange?.(next, rootRef.current);
   }, [onOpenChange]);
@@ -252,10 +265,10 @@ export default function Dropdown({
   useEffect(() => {
     if (open && positioned) {
       const menu = panelRef.current;
-      (menu?.querySelector('[aria-checked="true"]:not(:disabled)')
-        ?? menu?.querySelector('[role^="menuitem"]:not(:disabled)'))?.focus();
+      (searchable ? searchRef.current : (menu?.querySelector('[aria-checked="true"]:not(:disabled)')
+        ?? menu?.querySelector('[role^="menuitem"]:not(:disabled)')))?.focus();
     }
-  }, [open, positioned]);
+  }, [open, positioned, searchable]);
 
   const focusItem = (last = false) => {
     const options = panelRef.current?.querySelectorAll('[role^="menuitem"]:not(:disabled)');
@@ -272,6 +285,16 @@ export default function Dropdown({
       const next = controls[index + (event.shiftKey ? -1 : 1)];
       close();
       if (next) { event.preventDefault(); next.focus(); }
+      return;
+    }
+    if (searchable && event.target === searchRef.current) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        focusItem(event.key === "ArrowUp");
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        panelRef.current?.querySelector('[role^="menuitem"]:not(:disabled)')?.click();
+      }
       return;
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
@@ -376,7 +399,16 @@ export default function Dropdown({
             }}
           >
             {header}
-            {items.map((item) =>
+            {searchable && <div role="none" className="sticky -top-1.5 z-10 -mx-1.5 -mt-1.5 mb-1.5 border-b border-line bg-surface p-2">
+              <div className="flex items-center gap-2 rounded-ctl border border-line-input bg-surface px-2.5 focus-within:border-primary">
+                <MagnifyingGlassIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+                <input ref={searchRef} type="search" autoComplete="off" aria-label={searchPlaceholder}
+                  placeholder={searchPlaceholder} value={search} onChange={(event) => setSearch(event.target.value)}
+                  className="h-9 min-w-0 flex-1 bg-transparent text-ui text-ink outline-none placeholder:text-ink-3" />
+              </div>
+            </div>}
+            {searchable && !visibleItems.length && <p role="status" className="px-3 py-4 text-ui text-ink-2">{emptySearchText}</p>}
+            {visibleItems.map((item) =>
               item.divider ? (
                 <div
                   key={item.id}

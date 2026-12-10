@@ -7,7 +7,15 @@ results into versioned API responses.
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 from utils.v1.enum import AssignmentStatus, RoleKey, WorkspaceStatus
 
@@ -40,11 +48,33 @@ class WorkspaceResponse(BaseModel):
 class WorkspaceMemberCreateRequest(StrictRequest):
     """Validate the API input for workspace member create."""
 
-    tenant_id: str = Field(min_length=1, max_length=64)
-    object_id: str = Field(min_length=1, max_length=64)
-    email: EmailStr
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+    tenant_id: str | None = Field(default=None, min_length=1, max_length=64)
+    object_id: str | None = Field(default=None, min_length=1, max_length=64)
+    email: EmailStr = Field(max_length=254)
+    password: SecretStr = Field(min_length=8, max_length=128)
     role_key: RoleKey
     is_primary: bool = False
+
+    @field_validator("password")
+    @classmethod
+    def reject_blank_password(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("Password cannot contain only spaces.")
+        return value
+
+    @field_validator("tenant_id", "object_id", mode="before")
+    @classmethod
+    def trim_identity(cls, value: object) -> object:
+        """Normalize identity fields while preserving the exact password."""
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        """Use the same email normalization as password sign-in."""
+        return value.strip().lower() if isinstance(value, str) else value
 
 
 class WorkspaceMemberUpdateRequest(StrictRequest):
@@ -59,6 +89,8 @@ class WorkspaceMemberUpdateRequest(StrictRequest):
         """Validate require change before accepting the model."""
         if not self.model_fields_set:
             raise ValueError("At least one member field must be supplied.")
+        if any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("Choose a valid value for each updated member field.")
         return self
 
 

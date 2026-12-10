@@ -1,42 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { LockClosedIcon } from "@heroicons/react/24/outline";
-import {
-  approverDecisions,
-  dataResidency,
-  keyDates,
-  outOfScope,
-  regionDetails,
-  repositoryConnection,
-  workspacePeople,
-} from "../../data/mockData";
 import AboutRegion from "./AboutRegion";
-import ApproversSubstitutes from "./ApproversSubstitutes";
 import WorkspacePeople from "./WorkspacePeople";
-import { useGetWorkspaceMembersQuery } from "../../features/systems/systemsApi";
+import InfoButton from "../../util/InfoButton";
 import { useWorkspaceInfo } from "../../features/systems/useSystems";
-import Repositories from "./Repositories";
-
-const ICON = { strokeWidth: 1.75 };
 
 const tabs = [
-  { id: "people", label: "People & access", Panel: WorkspacePeople },
-  {
-    id: "approvers",
-    label: "Approvers & substitutes",
-    Panel: ApproversSubstitutes,
-  },
-  { id: "repositories", label: "Repositories", Panel: Repositories },
-  { id: "region", label: "About this region", Panel: AboutRegion },
+  { id: "people", label: "People & access" },
+  { id: "region", label: "About this region" },
 ];
 
-/**
- * Workspace settings — one page, four tabs.
- *
- * mockData.js seeds what is shown; the editable parts (people, repository
- * defaults, workspace details) are copied into state here so the dialogs have
- * something real to change. In the full app this is where the settings query
- * and its mutations would live.
- */
 export default function WorkspaceSettings() {
   const [tab, setTab] = useState(tabs[0].id);
   const tabList = useRef(null);
@@ -49,62 +21,23 @@ export default function WorkspaceSettings() {
       ?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [tab]);
 
-  const [people] = useState(() => workspacePeople ?? []);
-  const [decisions] = useState(() => approverDecisions ?? []);
-  const { data: memberData } = useGetWorkspaceMembersQuery();
-  const memberCount = memberData?.items?.length ?? people.length;
-  const [connection, setConnection] = useState(() => repositoryConnection);
-  const [details, setDetails] = useState(() => regionDetails);
-
   return (
-    <div className="mx-auto flex max-w-[1500px] flex-col gap-5">
-      <article className="card overflow-hidden px-0 py-0">
-        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-ai-500"
-              />
-              {workspace.workspaceName}
-            </p>
-
-            <h1 className="type-page-title mt-2">
-              Workspace settings
-            </h1>
-            <p className="type-subtitle mt-1.5">
-              Manage access, approvers and repository defaults for{" "}
-              {workspace.workspaceName}.
-            </p>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="tag shrink-0" data-tone="info">
-                <LockClosedIcon
-                  className="h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                Region locked
-              </span>
-            </div>
+    <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col">
+      <article className="card flex min-h-0 flex-1 flex-col overflow-hidden px-0 py-0">
+        <header className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line px-5 py-4 sm:px-8">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="type-page-title">Workspace settings</h1>
+            <InfoButton title="Workspace settings"
+              what={`Manage people and regional information for ${workspace.workspaceName}.`} />
           </div>
-
-          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
-            <Stat label="People" value={memberCount} />
-            <Stat label="Approver roles" value={decisions.length} />
-            <Stat
-              label="Repositories"
-              value={connection.repositories.length}
-            />
-          </dl>
         </header>
 
-        <section className="border-t border-line px-5 pt-5 pb-6 sm:px-8">
+        <section className="flex min-h-0 flex-1 flex-col bg-[var(--bg-review-canvas)] px-5 pt-3 pb-4 sm:px-8">
           <div
             ref={tabList}
             role="tablist"
             aria-label="Workspace settings"
-            className="flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="flex shrink-0 gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {tabs.map(({ id, label }) => {
               const active = tab === id;
@@ -135,61 +68,18 @@ export default function WorkspaceSettings() {
             role="tabpanel"
             aria-labelledby={`settings-tab-${tab}`}
             tabIndex={-1}
-            className="mt-4"
+            data-lifecycle-scroll
+            className="mt-4 min-h-0 flex-1 overflow-y-auto"
           >
             {tab === "people" && (
               <WorkspacePeople />
             )}
-            {tab === "approvers" && (
-              <ApproversSubstitutes decisions={decisions} people={people} />
-            )}
-            {tab === "repositories" && (
-              <Repositories
-                connection={connection}
-                onConnectionChange={setConnection}
-              />
-            )}
             {tab === "region" && (
-              <AboutRegion
-                details={details}
-                onDetailsChange={setDetails}
-                residency={dataResidency}
-                dates={keyDates}
-                excluded={outOfScope}
-              />
+              <AboutRegion />
             )}
           </div>
         </section>
       </article>
-    </div>
-  );
-}
-
-function Stat({ label, value, tone = false }) {
-  return (
-    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
-      <dt className="eyebrow">{label}</dt>
-      <dd className="mt-1">
-        {tone ? (
-          <span
-            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
-              tone === "approved" ? "text-success-700" : "text-warning-700"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                tone === "approved" ? "bg-success-600" : "bg-warning-500"
-              }`}
-            />
-            {value}
-          </span>
-        ) : (
-          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
-            {value}
-          </span>
-        )}
-      </dd>
     </div>
   );
 }

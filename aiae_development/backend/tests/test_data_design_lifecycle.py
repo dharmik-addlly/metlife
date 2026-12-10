@@ -804,6 +804,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             self.session,
             admin,
             WorkspaceMemberCreateRequest(
+                password="Workspace test password!42",
                 tenant_id="requirement-addition-test",
                 object_id=identity,
                 email=f"reviewer-{identity}@example.com",

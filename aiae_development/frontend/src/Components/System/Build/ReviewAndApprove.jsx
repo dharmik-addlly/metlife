@@ -319,7 +319,7 @@ function CommentComposer({ draft, onDraft, onSave, onCancel }) {
         </span>
 
         <div className="min-w-0 flex-1 overflow-hidden rounded-ctl border border-blue-200 bg-surface shadow-xs focus-within:border-blue-500">
-          <textarea
+          <textarea maxLength={2000}
             autoFocus
             value={draft}
             onChange={(event) => onDraft(event.target.value)}

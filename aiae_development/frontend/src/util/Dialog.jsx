@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useExit } from "./useExit";
 
@@ -67,7 +68,7 @@ export default function Dialog({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  return (
+  return createPortal(
     <div
       data-closing={closing || undefined}
       className="fixed inset-0 z-[70] grid place-items-center p-4"
@@ -133,6 +134,7 @@ export default function Dialog({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

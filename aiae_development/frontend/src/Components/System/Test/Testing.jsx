@@ -1269,7 +1269,7 @@ export default function Testing({
             <span className="text-[13px] leading-5 font-medium text-ink">
               Reason (required)
             </span>
-            <textarea
+            <textarea maxLength={2000}
               rows={3}
               value={acceptReason}
               onChange={(event) => setAcceptReason(event.target.value)}

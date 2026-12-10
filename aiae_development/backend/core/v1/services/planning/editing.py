@@ -26,7 +26,7 @@ class PlanTaskEdit(StrictRequest):
     """Update task wording while preserving the approved links and checks."""
 
     title: str = Field(min_length=1, max_length=240, pattern=r"^[^\r\n]+$")
-    description: str = Field(min_length=1, max_length=10000)
+    description: str = Field(min_length=1, max_length=2000)
 
 
 async def edit_plan_task(

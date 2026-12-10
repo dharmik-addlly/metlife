@@ -1,3 +1,6 @@
+import { useSelector } from "react-redux";
+import { selectAuthUser } from "../../features/auth/authSlice";
+import { projectSearchEntries } from "../../util/projectSearch";
 import { attachChangeRequest, combineChangeRequests, removeChangeRequest } from "../../util/reviewWorkspace";
 import { showDockPane } from "../../util/dockedPanels";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -106,6 +109,7 @@ export default function SystemLayout() {
 
 function SystemLayoutContent() {
   const { systemId, moduleId, viewId } = useParams();
+  const principal = useSelector(selectAuthUser);
   const { system: apiSystem, isLoading: systemLoading } = useSystem(systemId);
   const workflow = useLifecycle(systemId, apiSystem?.status);
   const liveState = workflow.currentData;
@@ -555,7 +559,7 @@ function SystemLayoutContent() {
     },
     {
       id: "settings",
-      label: "System settings",
+      label: "Project settings",
       icon: Cog6ToothIcon,
       onSelect: () => navigate(`/systems/${system.id}/settings`),
     },
@@ -602,7 +606,7 @@ function SystemLayoutContent() {
   };
 
   const isLifecyclePage = Boolean(liveView || onInputs || (module?.id === "context" && viewId === "clarification"));
-  const fillsViewport = isLifecyclePage || !moduleId;
+  const fillsViewport = isLifecyclePage || onSettings || !moduleId;
 
   /* Every system is created new, so the baseline step records Not applicable
      before requirements review opens. */
@@ -850,7 +854,16 @@ function SystemLayoutContent() {
   return (
     <TabHeaderContext.Provider value={onInputs || liveView || (module?.id === "context" && viewId === "clarification") ? tabHeaderTargets : null}>
     <div className="chat-layout min-h-dvh bg-page">
-      <TopNav navOpen={drawerOpen} onMenuClick={openNav} />
+      <TopNav navOpen={drawerOpen} onMenuClick={openNav} projectSearch={{
+        systemId: system.id, name: system.name,
+        loading: !liveState || filesLoading, error: workflow.isError || filesError,
+        entries: projectSearchEntries({ systemId: system.id, navigation: liveState ? navigation : [], files: inputFiles,
+          understanding: liveState?.artifacts.understanding,
+          isAdmin: principal?.is_workspace_admin === true,
+          isOwner: system.raw?.owners?.some((owner) => owner.user_id === principal?.user_id && owner.role_key === "project_owner" && owner.status === "active"),
+        }),
+        onOpenFile: (file) => setPanel({ kind: "preview", file, returnTo: null }),
+      }} />
       <div
         aria-hidden="true"
         onClick={closeNav}
@@ -899,6 +912,8 @@ function SystemLayoutContent() {
             onHelperTarget={setTabHeaderTarget}
             onControlsTarget={setTabControlsTarget}
             title={system.name}
+            pageTitle={onSettings ? "Project settings" : !moduleId ? "Project overview" : undefined}
+            pageDescription={onSettings ? "Manage project details, reviewers, versions, and repository settings." : undefined}
             filesCount={inputFiles.length}
             onFiles={() => setPanel({ kind: "files" })}
             moreItems={moreItems}

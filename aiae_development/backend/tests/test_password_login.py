@@ -67,6 +67,50 @@ class PasswordLoginTests(FoundationApplicationCase):
         payload.update(overrides)
         return await self.client.post("/api/v1/auth/login", json=payload)
 
+    async def test_admin_add_person_requires_password_and_person_can_sign_in(self):
+        self.assertEqual((await self.sign_in()).status_code, 200)
+        suffix = uuid4().hex
+        payload = {
+            "email": f"added-{suffix}@example.com",
+            "role_key": "reviewer",
+        }
+        missing = await self.client.post("/api/v1/workspace/members", json=payload)
+        self.assertEqual(missing.status_code, 422)
+        password = "  Admin provided password!42  "
+        response = await self.client.post(
+            "/api/v1/workspace/members", json={**payload, "password": password}
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertNotIn("password", response.text.lower())
+        user = await self.session.scalar(
+            select(User).where(User.email == payload["email"])
+        )
+        self.assertTrue(user.password_hash.startswith("$argon2"))
+        self.assertNotEqual(user.password_hash, password)
+        self.assertEqual(user.password_version, 1)
+        self.assertEqual(user.tenant_id, self.principal.tenant_id)
+        self.assertTrue(user.object_id)
+        self.assertEqual(len(user.object_id), 32)
+        original_hash = user.password_hash
+        duplicate = await self.client.post(
+            "/api/v1/workspace/members",
+            json={
+                **payload,
+                "email": payload["email"].upper(),
+                "password": "A different test password!42",
+            },
+        )
+        self.assertEqual(duplicate.status_code, 409)
+        await self.session.refresh(user)
+        self.assertEqual(user.password_hash, original_hash)
+
+        await self.client.post("/api/v1/auth/logout")
+        login = await self.sign_in(email=payload["email"], password=password)
+        self.assertEqual(login.status_code, 200, login.text)
+        current = await self.client.get("/api/v1/auth/me")
+        self.assertEqual(current.json()["data"]["principal"]["email"], payload["email"])
+        self.assertFalse(current.json()["data"]["principal"]["is_workspace_admin"])
+
     async def test_real_login_cookie_reload_logout_and_no_development_fallback(self):
         response = await self.client.get("/api/v1/auth/me")
         self.assertEqual(response.status_code, 401)

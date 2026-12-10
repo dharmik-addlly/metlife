@@ -5,6 +5,7 @@ They also remove staged objects so failed generation leaves no orphaned evidence
 """
 
 import asyncio
+import json
 import logging
 from pathlib import Path
 from traceback import extract_tb
@@ -12,6 +13,10 @@ from typing import Never
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.runtime.quality_review import (
+    InvalidReviewResponseError,
+    QualityReviewError,
+)
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
@@ -55,12 +60,56 @@ async def fail_provider(
         if unexpected
         else "execution_blocked"
     )
+    summary = "Generation stopped before a deliverable was saved."
+    if isinstance(exc, QualityReviewError | InvalidReviewResponseError):
+        findings = []
+        if isinstance(exc, QualityReviewError):
+            findings = [
+                {
+                    key: value[:2000] if isinstance(value, str) else value
+                    for key, value in finding.items()
+                    if key
+                    in {
+                        "item_key",
+                        "location",
+                        "issue",
+                        "correction",
+                        "severity",
+                        "confidence",
+                    }
+                }
+                for finding in json.loads(exc.detail)["findings"][:20]
+            ]
+        if findings:
+            first = findings[0]
+            target = first.get("item_key") or first["location"]
+            message = (
+                f"Generated output failed quality review: {target[:200]}. "
+                f"{' '.join(first['issue'].split())[:600]} "
+                f"Correction: {' '.join(first['correction'].split())[:600]}"
+            )
+            if len(findings) > 1:
+                message += f" ({len(findings) - 1} additional review findings.)"
+        else:
+            message = (
+                "The AI quality review could not be validated. "
+                "Retry the review; no passing result was recorded."
+            )
+        exc.message = message
+        exc.args = (message,)
+        summary = json.dumps(
+            {
+                "failure_type": type(exc).__name__,
+                "message": message,
+                "review_findings": findings,
+            }
+        )
     await asyncio.shield(
         ExecutionService.fail(
             session,
             handle,
             error_code=code,
-            result_summary="Generation stopped before a deliverable was saved.",
+            result_summary=summary,
         )
     )
     if isinstance(exc, asyncio.CancelledError | DomainError):

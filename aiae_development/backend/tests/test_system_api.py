@@ -17,6 +17,7 @@ from model.api.v1.workspace import WorkspaceMemberCreateRequest
 from model.database.v1 import (
     AccessAssignment,
     Approval,
+    Artifact,
     AuditEvent,
     System,
     SystemVersion,
@@ -301,6 +302,339 @@ class SystemServiceTests(
                 uuid4(),
             )
 
+    async def test_primary_owner_cannot_change_admin_only_project_settings(self):
+        from core.v1.services.system import SystemService
+
+        project = await SystemService.create(
+            self.session, self.principal, self._create_request(), uuid4()
+        )
+        owner = self.principal.model_copy(
+            update={"is_workspace_admin": False, "workspace_role": RoleKey.REVIEWER}
+        )
+        requests = [
+            SystemUpdateRequest(require_human_reviews=False),
+            SystemUpdateRequest(review_gates={ReviewGate.CONTEXT: False}),
+            SystemUpdateRequest(
+                review_gate_approvers={ReviewGate.CONTEXT: self.principal.user_id}
+            ),
+            SystemUpdateRequest(status=SystemStatus.ARCHIVED),
+            SystemUpdateRequest(
+                display_name="Must not be saved",
+                review_gates={ReviewGate.CONTEXT: False},
+            ),
+        ]
+        for request in requests:
+            with (
+                self.subTest(fields=request.model_fields_set),
+                self.assertRaisesRegex(AuthorizationError, "workspace administrator"),
+            ):
+                await SystemService.update(
+                    self.session, owner, project.id, request, uuid4()
+                )
+        with self.assertRaisesRegex(AuthorizationError, "workspace administrator"):
+            await SystemService.delete(self.session, owner, project.id, uuid4())
+        persisted = await SystemService.get_visible(
+            self.session, self.principal, project.id
+        )
+        self.assertEqual(persisted.status, SystemStatus.ACTIVE)
+        self.assertEqual(persisted.display_name, project.display_name)
+        self.assertEqual(persisted.review_gates, project.review_gates)
+        self.assertEqual(persisted.review_gate_approvers, project.review_gate_approvers)
+        updated = await SystemService.update(
+            self.session,
+            owner,
+            project.id,
+            SystemUpdateRequest(display_name="Owner can edit general details"),
+            uuid4(),
+        )
+        self.assertEqual(updated.display_name, "Owner can edit general details")
+
+    async def test_project_owner_can_archive_and_delete_without_admin_role(self):
+        from core.v1.services.system import SystemService
+
+        member = await self._add_workspace_member(RoleKey.REVIEWER)
+        owner = self.principal.model_copy(
+            update={
+                "user_id": member.user_id,
+                "email": member.email,
+                "is_workspace_admin": False,
+                "workspace_role": RoleKey.REVIEWER,
+            }
+        )
+        project = await SystemService.create(
+            self.session,
+            self.principal,
+            self._create_request(
+                owners=[
+                    SystemOwnerInput(
+                        user_id=member.user_id,
+                        role_key=RoleKey.PROJECT_OWNER,
+                        is_primary=True,
+                    )
+                ]
+            ),
+            uuid4(),
+        )
+        with self.assertRaisesRegex(AuthorizationError, "review policy"):
+            await SystemService.update(
+                self.session,
+                owner,
+                project.id,
+                SystemUpdateRequest(require_human_reviews=False),
+                uuid4(),
+            )
+        archived = await SystemService.update(
+            self.session,
+            owner,
+            project.id,
+            SystemUpdateRequest(status=SystemStatus.ARCHIVED),
+            uuid4(),
+        )
+        self.assertEqual(archived.status, SystemStatus.ARCHIVED)
+        await SystemService.delete(self.session, owner, project.id, uuid4())
+        self.assertEqual(
+            (await self.session.get(System, project.id)).status, SystemStatus.DELETED
+        )
+
+    async def test_archived_access_and_reactivation_are_limited_to_owner_and_admin(
+        self,
+    ):
+        from core.v1.services.conversation.scope_service import ConversationScopeService
+        from core.v1.services.system import SystemService
+        from core.v1.services.workspace import AccessService
+
+        owner_member = await self._add_workspace_member(RoleKey.REVIEWER)
+        reviewer_member = await self._add_workspace_member(RoleKey.REVIEWER)
+        owner = self.principal.model_copy(
+            update={
+                "user_id": owner_member.user_id,
+                "email": owner_member.email,
+                "is_workspace_admin": False,
+                "workspace_role": RoleKey.REVIEWER,
+            }
+        )
+        reviewer = owner.model_copy(
+            update={"user_id": reviewer_member.user_id, "email": reviewer_member.email}
+        )
+        project = await SystemService.create(
+            self.session,
+            self.principal,
+            self._create_request(
+                owners=[
+                    SystemOwnerInput(
+                        user_id=owner.user_id,
+                        role_key=RoleKey.PROJECT_OWNER,
+                        is_primary=True,
+                    ),
+                    SystemOwnerInput(
+                        user_id=reviewer.user_id, role_key=RoleKey.REVIEWER
+                    ),
+                ]
+            ),
+            uuid4(),
+        )
+        before = await SystemService.list_visible(
+            self.session, reviewer, limit=50, offset=0
+        )
+        self.assertTrue(
+            next(item for item in before.items if item.id == project.id).can_open
+        )
+        await SystemService.update(
+            self.session,
+            self.principal,
+            project.id,
+            SystemUpdateRequest(status=SystemStatus.ARCHIVED),
+            uuid4(),
+        )
+        for principal, can_open in [
+            (reviewer, False),
+            (owner, True),
+            (self.principal, True),
+        ]:
+            page = await SystemService.list_visible(
+                self.session, principal, limit=50, offset=0
+            )
+            self.assertEqual(
+                next(item for item in page.items if item.id == project.id).can_open,
+                can_open,
+            )
+        with self.assertRaises(NotFoundError):
+            await SystemService.get_visible(self.session, reviewer, project.id)
+        with self.assertRaises(NotFoundError):
+            await ConversationScopeService.load_visible(
+                self.session, reviewer, project.id
+            )
+        with self.assertRaises(NotFoundError):
+            await AccessService.list_system_members(self.session, reviewer, project.id)
+        with self.assertRaises(NotFoundError):
+            await SystemService.update(
+                self.session,
+                reviewer,
+                project.id,
+                SystemUpdateRequest(status=SystemStatus.ACTIVE),
+                uuid4(),
+            )
+        self.assertEqual(
+            (await SystemService.get_visible(self.session, owner, project.id)).status,
+            SystemStatus.ARCHIVED,
+        )
+        restored = await SystemService.update(
+            self.session,
+            owner,
+            project.id,
+            SystemUpdateRequest(status=SystemStatus.ACTIVE),
+            uuid4(),
+        )
+        self.assertEqual(restored.status, SystemStatus.ACTIVE)
+        self.assertEqual(restored.working_version_id, project.working_version_id)
+        self.assertEqual(restored.current_stage, project.current_stage)
+        self.assertEqual(
+            (
+                await SystemService.get_visible(self.session, reviewer, project.id)
+            ).status,
+            SystemStatus.ACTIVE,
+        )
+
+    async def test_non_primary_business_owner_cannot_archive_or_delete(self):
+        from core.v1.services.system import SystemService
+
+        project = await SystemService.create(
+            self.session,
+            self.principal,
+            self._create_request(
+                owners=[
+                    SystemOwnerInput(
+                        user_id=self.principal.user_id,
+                        role_key=RoleKey.BUSINESS_OWNER,
+                        is_primary=False,
+                    )
+                ]
+            ),
+            uuid4(),
+        )
+        non_admin = self.principal.model_copy(
+            update={"is_workspace_admin": False, "workspace_role": RoleKey.REVIEWER}
+        )
+        with self.assertRaisesRegex(AuthorizationError, "project owner"):
+            await SystemService.update(
+                self.session,
+                non_admin,
+                project.id,
+                SystemUpdateRequest(status=SystemStatus.ARCHIVED),
+                uuid4(),
+            )
+        with self.assertRaisesRegex(AuthorizationError, "project owner"):
+            await SystemService.delete(self.session, non_admin, project.id, uuid4())
+
+    async def test_project_status_tracks_current_final_approval_and_archive(self):
+        from datetime import UTC, datetime
+
+        from core.v1.services.system import SystemService
+
+        project = await SystemService.create(
+            self.session, self.principal, self._create_request(), uuid4()
+        )
+
+        async def status():
+            page = await SystemService.list_visible(
+                self.session, self.principal, limit=50, offset=0
+            )
+            return next(
+                item.project_status for item in page.items if item.id == project.id
+            )
+
+        self.assertEqual(await status(), "active")
+        report = Artifact(
+            system_id=project.id,
+            introduced_in_version_id=project.working_version_id,
+            created_by_id=self.principal.user_id,
+            kind="final_test_report",
+            ingestion_method="generated",
+            scan_status="not_scanned",
+            extraction_status="pending",
+            artifact_revision=1,
+            classification="internal",
+        )
+        self.session.add(report)
+        await self.session.flush()
+        approval = Approval(
+            approval_group_id=uuid4(),
+            system_id=project.id,
+            system_version_id=project.working_version_id,
+            gate_key="final_tests",
+            subject_type="artifact",
+            subject_id=report.id,
+            required_role_key=RoleKey.QA_LEAD,
+            requested_by_id=self.principal.user_id,
+            status="pending",
+        )
+        self.session.add(approval)
+        await self.session.flush()
+        self.assertEqual(await status(), "active")
+        approval.status = "approved"
+        approval.approver_id = self.principal.user_id
+        approval.decided_at = datetime.now(UTC)
+        await self.session.flush()
+        self.assertEqual(await status(), "complete")
+        self.assertEqual(
+            (
+                await SystemService.get_visible(
+                    self.session, self.principal, project.id
+                )
+            ).project_status,
+            "complete",
+        )
+        newer = Artifact(
+            system_id=project.id,
+            introduced_in_version_id=project.working_version_id,
+            created_by_id=self.principal.user_id,
+            kind="final_test_report",
+            ingestion_method="generated",
+            scan_status="not_scanned",
+            extraction_status="pending",
+            artifact_revision=2,
+            classification="internal",
+        )
+        self.session.add(newer)
+        await self.session.flush()
+        self.assertEqual(await status(), "active")
+        newer_approval = Approval(
+            approval_group_id=uuid4(),
+            system_id=project.id,
+            system_version_id=project.working_version_id,
+            gate_key="final_tests",
+            subject_type="artifact",
+            subject_id=newer.id,
+            requested_at=approval.requested_at,
+            required_role_key=RoleKey.QA_LEAD,
+            requested_by_id=self.principal.user_id,
+            status="approved",
+            approver_id=self.principal.user_id,
+            decided_at=datetime.now(UTC),
+        )
+        self.session.add(newer_approval)
+        await self.session.flush()
+        self.assertEqual(await status(), "complete")
+        await SystemService.update(
+            self.session,
+            self.principal,
+            project.id,
+            SystemUpdateRequest(status=SystemStatus.ARCHIVED),
+            uuid4(),
+        )
+        self.assertEqual(await status(), "inactive")
+        await SystemService.update(
+            self.session,
+            self.principal,
+            project.id,
+            SystemUpdateRequest(status=SystemStatus.ACTIVE),
+            uuid4(),
+        )
+        self.assertEqual(await status(), "complete")
+        newer_approval.invalidated_at = datetime.now(UTC)
+        await self.session.flush()
+        self.assertEqual(await status(), "active")
+
     async def test_duplicate_owner_role_is_rejected_by_contract(self) -> None:
         owner = await self._add_workspace_member(RoleKey.BUSINESS_OWNER)
         duplicate = SystemOwnerInput(
@@ -484,21 +818,20 @@ class SystemServiceTests(
             uuid4(),
         )
         self.assertEqual(archived.status, SystemStatus.ARCHIVED)
-        with self.assertRaises(BadRequestError):
-            await SystemService.update(
-                self.session,
-                self.principal,
-                created.id,
-                SystemUpdateRequest(status=SystemStatus.ACTIVE),
-                uuid4(),
-            )
+        reactivated = await SystemService.update(
+            self.session,
+            self.principal,
+            created.id,
+            SystemUpdateRequest(status=SystemStatus.ACTIVE),
+            uuid4(),
+        )
+        self.assertEqual(reactivated.status, SystemStatus.ACTIVE)
 
     async def test_named_review_setup_grants_the_role_without_management_access(self):
         from core.v1.services.system import SystemService
 
         reviewer = await self._add_workspace_member(RoleKey.REVIEWER)
         second = await self._add_workspace_member(RoleKey.REVIEWER)
-        nonmember = await self._add_workspace_member(RoleKey.REVIEWER)
         gates = {
             gate: gate in {ReviewGate.FINAL_TESTS, ReviewGate.DATA_FLOW}
             for gate in ReviewGate
@@ -564,7 +897,7 @@ class SystemServiceTests(
                 project.id,
                 SystemUpdateRequest(
                     review_gates={ReviewGate.CONTEXT: True},
-                    review_gate_approvers={ReviewGate.CONTEXT: nonmember.user_id},
+                    review_gate_approvers={ReviewGate.CONTEXT: uuid4()},
                 ),
                 uuid4(),
             )
@@ -585,6 +918,105 @@ class SystemServiceTests(
         self.assertFalse(any(result.review_gates.values()))
         self.assertEqual(result.review_gate_approvers, {})
 
+    async def test_reviewer_update_grants_and_reactivates_only_project_review_access(
+        self,
+    ):
+        from core.v1.services.system import SystemService
+        from utils.v1.enum import AssignmentStatus
+
+        person = await self._add_workspace_member(RoleKey.REVIEWER)
+        project = await SystemService.create(
+            self.session, self.principal, self._create_request(), uuid4()
+        )
+        request = SystemUpdateRequest(
+            review_gates={gate: True for gate in ReviewGate},
+            review_gate_approvers={gate: person.user_id for gate in ReviewGate},
+        )
+        for _ in range(2):
+            updated = await SystemService.update(
+                self.session, self.principal, project.id, request, uuid4()
+            )
+            assignments = [
+                owner for owner in updated.owners if owner.user_id == person.user_id
+            ]
+            self.assertEqual(len(assignments), 1)
+            self.assertEqual(assignments[0].role_key, RoleKey.REVIEWER)
+            self.assertFalse(assignments[0].is_primary)
+            self.assertTrue(
+                all(
+                    ids == [person.user_id]
+                    for ids in updated.review_gate_approvers.values()
+                )
+            )
+        assignment = await self.session.scalar(
+            select(AccessAssignment).where(
+                AccessAssignment.system_id == project.id,
+                AccessAssignment.user_id == person.user_id,
+                AccessAssignment.role_key == RoleKey.REVIEWER,
+            )
+        )
+        self.assertEqual(
+            await self.session.scalar(
+                select(func.count(AuditEvent.id)).where(
+                    AuditEvent.subject_id == assignment.id,
+                    AuditEvent.event_type == "system.member_added",
+                )
+            ),
+            1,
+        )
+        assignment.status = AssignmentStatus.REVOKED
+        await self.session.commit()
+        await SystemService.update(
+            self.session, self.principal, project.id, request, uuid4()
+        )
+        await self.session.refresh(assignment)
+        self.assertEqual(assignment.status, AssignmentStatus.ACTIVE)
+        self.assertEqual(
+            await self.session.scalar(
+                select(func.count(AuditEvent.id)).where(
+                    AuditEvent.subject_id == assignment.id,
+                    AuditEvent.event_type == "system.member_reactivated",
+                )
+            ),
+            1,
+        )
+
+    async def test_reviewer_update_rejects_revoked_workspace_access_atomically(self):
+        from core.v1.services.system import SystemService
+        from utils.v1.enum import AssignmentStatus
+
+        person = await self._add_workspace_member(RoleKey.REVIEWER)
+        project = await SystemService.create(
+            self.session, self.principal, self._create_request(), uuid4()
+        )
+        before = dict(project.review_gates)
+        workspace_assignment = await self.session.scalar(
+            select(AccessAssignment).where(
+                AccessAssignment.workspace_id == self.principal.workspace_id,
+                AccessAssignment.user_id == person.user_id,
+            )
+        )
+        workspace_assignment.status = AssignmentStatus.REVOKED
+        await self.session.commit()
+        with self.assertRaisesRegex(BadRequestError, "active members"):
+            await SystemService.update(
+                self.session,
+                self.principal,
+                project.id,
+                SystemUpdateRequest(
+                    review_gates={ReviewGate.CONTEXT: not before[ReviewGate.CONTEXT]},
+                    review_gate_approvers={ReviewGate.REQUIREMENTS: person.user_id},
+                ),
+                uuid4(),
+            )
+        persisted = await SystemService.get_visible(
+            self.session, self.principal, project.id
+        )
+        self.assertEqual(persisted.review_gates, before)
+        self.assertFalse(
+            any(owner.user_id == person.user_id for owner in persisted.owners)
+        )
+
     async def _add_workspace_member(self, role: RoleKey):
         from core.v1.services.workspace import AccessService
 
@@ -593,6 +1025,7 @@ class SystemServiceTests(
             self.session,
             self.principal,
             WorkspaceMemberCreateRequest(
+                password="Workspace test password!42",
                 tenant_id=f"tenant-{suffix}",
                 object_id=f"object-{suffix}",
                 email=f"member-{suffix}@metlife.com",

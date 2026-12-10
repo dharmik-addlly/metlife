@@ -71,6 +71,7 @@ from utils.v1.guardrails import (
     DocumentRejectedError,
     get_document_guardrail,
 )
+from utils.v1.project_access import project_open_condition
 
 _UPLOAD_ROLES = {
     RoleKey.BUSINESS_OWNER,
@@ -299,6 +300,7 @@ class ArtifactService:
             System.workspace_id == principal.workspace_id,
             System.status != SystemStatus.DELETED,
             visibility,
+            project_open_condition(principal),
             exists(
                 select(ArtifactObject.id)
                 .where(ArtifactObject.artifact_id == Artifact.id)
@@ -452,6 +454,7 @@ class ArtifactService:
                 System.workspace_id == principal.workspace_id,
                 System.status != SystemStatus.DELETED,
                 ArtifactService._visibility_condition(principal),
+                project_open_condition(principal),
             )
         )
         return (await session.execute(statement)).one_or_none()

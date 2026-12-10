@@ -1,9 +1,10 @@
 import PreviewButton from "../../../util/PreviewButton";
+import EmptyState from "../../../util/EmptyState";
 import NumberedTable from "../../../util/NumberedTable";
 import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
-import { useEffect, useRef, useState } from "react";
-import { CheckCircleIcon, ChevronDownIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
+import { useEffect, useId, useRef, useState } from "react";
+import { CheckCircleIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import { buildActivity, buildRunStatus, buildTaskPercent, logSeverity, taskPresentation } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
@@ -113,7 +114,7 @@ function SourceBrowser({ systemId, source, onClose }) {
   </Drawer>;
 }
 
-function BuildActivityTimeline({ events, open }) {
+function BuildActivityTimeline({ events, onViewTasks }) {
   const viewport = useRef(null);
   const [viewingOlder, setViewingOlder] = useState(false);
   const last = events.at(-1);
@@ -121,25 +122,28 @@ function BuildActivityTimeline({ events, open }) {
     viewport.current?.scrollTo({ top: 0, behavior: "instant" });
     setViewingOlder(false);
   }
-  return <details className="card build-timeline" open={open} onToggle={(event) => {
-    if (event.currentTarget.open) showLatest();
-  }}>
-    <summary className="build-timeline__header">
+  if (!events.length) return <div className="flex min-h-0 flex-1 items-center justify-center py-6">
+    <EmptyState icon={ClockIcon} tone="primary" size="sm" className="w-full max-w-xl"
+      title="No build activity yet"
+      description="Activity will appear here when a build starts. Follow task progress, check results, and delivery updates as they happen."
+      action={{ label: "View tasks", onClick: onViewTasks }} />
+  </div>;
+  return <section className="card build-timeline flex min-h-0 flex-1 flex-col" aria-label="Build activity">
+    <header className="build-timeline__header">
       <ClockIcon className="h-5 w-5 shrink-0 text-ink-3" aria-hidden="true" />
       <div className="build-timeline__heading">
-        <strong>Build activity</strong>
+        <h3 className="type-section-title">Build activity</h3>
         <p>Latest first{last ? ` · Last recorded ${activityDateFormat.format(new Date(last.at))}, ${timeFormat.format(new Date(last.at))}` : " · Events appear when the build starts."}</p>
       </div>
-      <span className="build-timeline__count">{events.length} {events.length === 1 ? "event" : "events"}</span>
-      <ChevronDownIcon className="build-timeline__chevron" aria-hidden="true" />
-    </summary>
+      <span className="build-timeline__count">{events.length} events</span>
+    </header>
     <div className="build-timeline__tools" hidden={!viewingOlder}>
       <span>Viewing older activity</span>
       <button type="button" className="link" onClick={showLatest}>Jump to latest</button>
     </div>
     <div ref={viewport} className="build-timeline__body" tabIndex={0} aria-label="Build activity timeline"
       onScroll={(event) => setViewingOlder(event.currentTarget.scrollTop > 24)}>
-      {events.length ? <ol>
+      <ol>
         {events.toReversed().map((event) => {
           const severity = logSeverity(event.message);
           const Icon = severityIcons[severity];
@@ -153,12 +157,13 @@ function BuildActivityTimeline({ events, open }) {
             </div>
           </li>;
         })}
-      </ol> : <p className="build-workspace__empty">No build activity recorded yet.</p>}
+      </ol>
     </div>
-  </details>;
+  </section>;
 }
 
-export default function LiveBuildTasks({ systemId, run, candidate, showActivity = false }) {
+export default function LiveBuildTasks({ systemId, run, candidate, showActivity = false, onViewChange, failureMessage, retryAction }) {
+  const tabId = useId();
   const [taskId, setTaskId] = useState(null);
   const [source, setSource] = useState(null);
   const runId = run?.id;
@@ -176,7 +181,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
     if (runId && !running) void refetch();
   }, [refetch, runId, runStatus, running]);
   if (!activity.currentData) {
-    return <><div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="type-section-title">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
+    return <>{failureMessage && <p role="alert" className="type-subtitle mb-3 text-danger-700">{failureMessage}</p>}<div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="type-section-title">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions />{retryAction}</div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
       Could not load task activity. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
     </p> : <LoaderStatus title="Loading build tasks…" />}</>;
   }
@@ -199,9 +204,33 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const allComplete = tasks.length > 0 && completed === tasks.length;
   const buildStatus = buildRunStatus(run, currentCandidate, attention, attentionState?.deliveryBlocked, allComplete);
   const events = buildActivity(tasks, activity.currentData.logs ?? []);
-  return <section className="build-workspace" aria-labelledby="live-build-title">
+  return <section className={`build-workspace ${showActivity ? "flex min-h-0 flex-1 flex-col" : ""}`} aria-label="Code build">
+    <div role="tablist" aria-label="Code build views"
+      className="flex shrink-0 gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {[{ id: "tasks", label: "Tasks" }, { id: "activity", label: "Build activity" }].map(({ id, label }) => {
+        const selected = (showActivity ? "activity" : "tasks") === id;
+        return <button key={id} id={`${tabId}-tab-${id}`} type="button" role="tab" aria-selected={selected}
+          aria-controls={`${tabId}-panel-${id}`} tabIndex={selected ? 0 : -1}
+          onClick={() => onViewChange(id)}
+          onKeyDown={(event) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const tabs = [...event.currentTarget.parentElement.querySelectorAll('[role="tab"]')];
+            const index = tabs.indexOf(event.currentTarget);
+            const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+              : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+            tabs[next].focus(); tabs[next].click();
+          }}
+          className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors duration-150 sm:py-2.5 ${selected
+            ? "border-primary font-semibold text-ink" : "border-transparent font-medium text-ink-2 hover:text-ink"}`}>
+          {label}
+        </button>;
+      })}
+    </div>
+    {!attention && failureMessage && <p role="alert" className="card mt-4 px-4 py-3 text-ui text-danger-700 [overflow-wrap:anywhere]">{failureMessage}</p>}
+    {!showActivity && <div id={`${tabId}-panel-tasks`} role="tabpanel" aria-labelledby={`${tabId}-tab-tasks`} tabIndex={-1} className="mt-4">
     <div className="card overflow-hidden">
-      <header className="build-workspace__overview">
+      <header className={`build-workspace__overview${attention ? " build-workspace__overview--attention" : ""}`}>
         <div>
           <h3 id="live-build-title" className="build-workspace__eyebrow">Implementation tasks</h3>
           <p className="build-workspace__count"><strong>{completed} / {tasks.length}</strong><span>tasks completed</span></p>
@@ -210,9 +239,21 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
             <span className="build-workspace__percent">{percent}%</span>
           </div>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
-          <LifecycleActions />
+        {attention && <div aria-label="Task requiring attention" className="build-workspace__attention">
+          <div className="min-w-0 space-y-1">
+            <p className="text-ui text-ink-2"><strong className="text-ink">{attention.task_id}</strong>{" "}
+              {attentionState.deliveryBlocked ? "passed checks, but delivery did not finish."
+                : attention.status === "stopped" ? "stopped before it finished."
+                  : "did not complete."}</p>
+            {failureMessage && <p role="alert" className="text-ui text-danger-700 [overflow-wrap:anywhere]">{failureMessage}</p>}
+          </div>
+          <button type="button" className="link shrink-0 text-ui" onClick={() => setTaskId(attention.task_id)}>View task details</button>
+        </div>}
+        <div className="build-workspace__actions">
           <span role="status"><StatusIndicator {...buildStatus} /></span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          <LifecycleActions />
+          {retryAction}
           <button type="button" className="btn btn--secondary" disabled={!hasSource}
             title={!hasSource ? "Source becomes available after Build saves its first snapshot." : undefined}
             onClick={(event) => setSource(candidate?.project
@@ -220,15 +261,9 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
               : { artifactId: latestSnapshot, trigger: event.currentTarget })}>
             <CodeBracketIcon className="h-4 w-4" aria-hidden="true" /> Browse all code
           </button>
+          </div>
         </div>
       </header>
-      {attention && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3">
-        <p className="hint"><strong className="text-ink">{attention.task_id}</strong>{" "}
-          {attentionState.deliveryBlocked ? "passed checks, but delivery did not finish."
-            : attention.status === "stopped" ? "stopped before it finished."
-              : "did not complete."}</p>
-        <button type="button" className="link text-sm" onClick={() => setTaskId(attention.task_id)}>View task details</button>
-      </div>}
       {activity.isError && <p className="hint px-5 pb-4" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
       {tasks.length ? <BoundedTable noun="tasks"><NumberedTable className="build-task-table" aria-label="Implementation tasks and delivery status">
         <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>
@@ -258,7 +293,12 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
         })}</tbody>
       </NumberedTable></BoundedTable> : <p className="build-workspace__empty">Implementation tasks will appear after the plan is approved.</p>}
     </div>
-    <BuildActivityTimeline events={events} open={showActivity || undefined} />
+    </div>}
+    {showActivity && <div id={`${tabId}-panel-activity`} role="tabpanel" aria-labelledby={`${tabId}-tab-activity`} tabIndex={-1} className="mt-4 flex min-h-0 flex-1 flex-col">
+      {activity.isError && <p className="hint mb-3" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
+      {retryAction && <div className="mb-3 flex shrink-0 justify-end">{retryAction}</div>}
+      <BuildActivityTimeline events={events} onViewTasks={() => onViewChange("tasks")} />
+    </div>}
     {selected && <BuildTaskDetail key={selected.task_id} systemId={systemId} task={selected} onClose={() => setTaskId(null)} />}
     {source && <SourceBrowser systemId={systemId} source={source} onClose={() => setSource(null)} />}
   </section>;

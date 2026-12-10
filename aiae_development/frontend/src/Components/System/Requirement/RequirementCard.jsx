@@ -341,7 +341,7 @@ function RequirementEditor({ item, onSave, onCancel }) {
         <span className="text-[13px] leading-5 font-medium text-ink">
           Requirement
         </span>
-        <textarea
+        <textarea maxLength={2000}
           rows={3}
           value={draft.statement}
           onChange={change("statement")}
@@ -353,7 +353,7 @@ function RequirementEditor({ item, onSave, onCancel }) {
         <span className="text-[13px] leading-5 font-medium text-ink">
           Acceptance check
         </span>
-        <textarea
+        <textarea maxLength={2000}
           rows={2}
           value={draft.acceptance}
           onChange={change("acceptance")}

@@ -155,6 +155,7 @@ class PendingReviewPolicyTests(RequirementsLifecycleCase):
             self.session,
             self.principal,
             WorkspaceMemberCreateRequest(
+                password="Workspace test password!42",
                 tenant_id="named-reviewer-test",
                 object_id=suffix,
                 email=f"{suffix}@example.com",

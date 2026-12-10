@@ -256,7 +256,7 @@ export function ReturnDrawer({ file, onConfirm, onClose }) {
           <label htmlFor="return-reason" className="label">
             Reason for the submitter
           </label>
-          <textarea
+          <textarea maxLength={2000}
             id="return-reason"
             className="field mt-1.5"
             rows={4}

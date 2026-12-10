@@ -33,7 +33,7 @@ export function TestingDecision({ system, kind, ready, onApproved }) {
       if (decision === "approve") { approveTesting(system.id, kind, currentUser.name); setDecision(null); onApproved?.(); }
       else { requestTestingChanges(system.id, kind, message.trim(), currentUser.name); setMessage(""); setSent(true); setDecision(null); }
     }}>{decision === "approve" ? label : "Send request"}</button></>}>
-      {decision === "approve" ? <p className="type-paragraph">{handover ? "Confirm that you have reviewed the available deliverables in this handover pack." : "Confirm that you have reviewed the final simulation results and the checks that have not been run."} This approval does not record production CI or business UAT as passed.</p> : <label className="block"><span className="text-[13px] font-medium text-ink">Changes requested</span><textarea className="field mt-2 min-h-[160px] w-full" rows={6} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Describe what needs to change…" /></label>}
+      {decision === "approve" ? <p className="type-paragraph">{handover ? "Confirm that you have reviewed the available deliverables in this handover pack." : "Confirm that you have reviewed the final simulation results and the checks that have not been run."} This approval does not record production CI or business UAT as passed.</p> : <label className="block"><span className="text-[13px] font-medium text-ink">Changes requested</span><textarea maxLength={2000} className="field mt-2 min-h-[160px] w-full" rows={6} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Describe what needs to change…" /></label>}
     </TestingDrawer>}
   </>;
 }
