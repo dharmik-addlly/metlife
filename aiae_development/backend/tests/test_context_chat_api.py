@@ -229,7 +229,7 @@ class ContextChatServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
         )
-        self.assertEqual(request.prompt_version, "context-chat-v9")
+        self.assertEqual(request.prompt_version, "context-chat-v10")
         self.assertEqual(
             [item.display_name for item in request.sources],
             ["india-channels.txt"],
@@ -254,7 +254,7 @@ class ContextChatServiceTests(
         self.assertEqual(execution.run_type, "context_chat")
         self.assertEqual(execution.agent_key, "clarification_agent")
         self.assertEqual(execution.step_key, "context.chat")
-        self.assertEqual(execution.prompt_version, "context-chat-v9")
+        self.assertEqual(execution.prompt_version, "context-chat-v10")
         self.assertEqual(execution.thread_id, str(self.conversation_id))
         self.assertEqual(execution.correlation_id, correlation_id)
         self.assertEqual(execution.provider_key, "fake-provider")
@@ -642,6 +642,76 @@ class ContextChatServiceTests(
             "Current stage: requirements", provider.requests[0].system_instruction
         )
         self.assertEqual(self.system.current_stage, LifecycleStage.REQUIREMENTS)
+
+    async def test_project_chat_suggests_from_unanswered_questions_in_formal_thread(
+        self,
+    ):
+        batch_id = uuid4()
+        question = "Who may allow a due date before the creation date?"
+        self.session.add(
+            Message(
+                conversation_id=self.conversation_id,
+                sender_type=MessageSenderType.AGENT,
+                sequence_no=2,
+                message_kind=MessageKind.CLARIFICATION_QUESTION,
+                body=question,
+                suggested_answers_text="Administrators only",
+                question_batch_id=batch_id,
+                is_required=True,
+            )
+        )
+        project_chat = Conversation(
+            system_id=self.system_id,
+            system_version_id=self.version_id,
+            created_by_id=self.principal.user_id,
+            stage_key=LifecycleStage.CONTEXT,
+            view_key=PROJECT_CONVERSATION_VIEW_KEY,
+            status=ConversationStatus.OPEN,
+        )
+        self.session.add(project_chat)
+        await self.session.flush()
+        turn = await MessageService.create(
+            self.session,
+            self.principal,
+            self.system_id,
+            project_chat.id,
+            MessageCreateRequest(body="Suggest answers for clarification questions"),
+            uuid4(),
+        )
+        provider = InspectingProvider(
+            self.session,
+            self._result(
+                "Suggested answer for the owner to confirm: administrators only.",
+                evidence_basis="formal_records",
+            ),
+        )
+        reply = await ContextChatService.respond(
+            self.session,
+            self.principal,
+            self.system_id,
+            project_chat.id,
+            turn.id,
+            ContextResponseGenerateRequest(),
+            provider,
+            self.storage,
+            uuid4(),
+        )
+        request = provider.requests[0]
+        self.assertIn("0 of 1", request.system_instruction)
+        self.assertIn(
+            f"Question: {question}\nStatus: unanswered\n"
+            "Suggested options: Administrators only",
+            "\n".join(message.text for message in request.messages),
+        )
+        self.assertEqual(reply.body, provider.result.output.answer)
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Message.id).where(
+                    Message.question_batch_id == batch_id,
+                    Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+                )
+            )
+        )
 
     async def test_project_chat_uses_saved_outputs_from_other_stages(self):
         self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY

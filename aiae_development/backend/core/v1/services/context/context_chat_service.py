@@ -61,6 +61,7 @@ from core.v1.services.lifecycle.execution_service import (
 )
 from core.v1.services.lifecycle.summary import (
     REVIEWED_KINDS,
+    latest_clarification_batch,
     load_lifecycle_summary,
     load_revision_impact,
 )
@@ -120,6 +121,7 @@ class _ChatGrounding:
     history: tuple[_GroundingRecord, ...]
     formal_answers: tuple[_GroundingRecord, ...]
     current_understanding: _GroundingRecord | None
+    clarification_record: _GroundingRecord | None = None
     project_record: _GroundingRecord | None = None
     deliverables: tuple[tuple[str, UUID], ...] = ()
 
@@ -127,6 +129,8 @@ class _ChatGrounding:
     def records(self) -> tuple[_GroundingRecord, ...]:
         """Return all grounding records in conversation order."""
         combined = [*self.history, *self.formal_answers]
+        if self.clarification_record is not None:
+            combined.append(self.clarification_record)
         if self.project_record is not None:
             combined.append(self.project_record)
         if self.current_understanding is not None:
@@ -538,6 +542,7 @@ class ContextChatService:
         """Load the conversation and the project status available to advisory chat."""
         conversation_id = conversation.id
         project_record = None
+        clarification_record = None
         deliverables = ()
         if conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY:
             summary = await load_lifecycle_summary(
@@ -545,6 +550,9 @@ class ContextChatService:
                 conversation.system_id,
                 conversation.system_version_id,
                 current_stage,
+            )
+            clarification_record = await _project_clarifications(
+                session, conversation.system_id, conversation.system_version_id
             )
             deliverables = tuple(
                 (kind, artifact["artifact_id"])
@@ -628,6 +636,7 @@ class ContextChatService:
         return _ChatGrounding(
             latest_message=latest_message,
             project_record=project_record,
+            clarification_record=clarification_record,
             deliverables=deliverables,
             history=tuple(
                 ContextChatService._history_record(message)
@@ -876,6 +885,56 @@ async def _requirement_proposal(
         title=title,
         change=change.change.strip(),
         affected_kinds=[item["kind"] for item in impact],
+    )
+
+
+async def _project_clarifications(
+    session: AsyncSession, system_id: UUID, version_id: UUID
+) -> _GroundingRecord | None:
+    """Read current questions, candidate answers and latest human answers together."""
+    batch = latest_clarification_batch(system_id, version_id).subquery()
+    answer = aliased(Message)
+    latest_answer = (
+        select(answer.body)
+        .where(
+            answer.conversation_id == Message.conversation_id,
+            answer.reply_to_message_id == Message.id,
+            answer.question_batch_id == Message.question_batch_id,
+            answer.message_kind == MessageKind.CLARIFICATION_ANSWER,
+        )
+        .order_by(answer.sequence_no.desc(), answer.id.desc())
+        .limit(1)
+        .correlate(Message)
+        .scalar_subquery()
+    )
+    rows = (
+        await session.execute(
+            select(Message, latest_answer)
+            .join(
+                batch,
+                (Message.conversation_id == batch.c.conversation_id)
+                & (Message.question_batch_id == batch.c.question_batch_id),
+            )
+            .where(Message.message_kind == MessageKind.CLARIFICATION_QUESTION)
+            .order_by(Message.sequence_no, Message.id)
+        )
+    ).all()
+    if not rows:
+        return None
+    lines = ["Current clarification questions"]
+    for question, saved_answer in rows:
+        lines.append(f"Question: {question.body}")
+        if saved_answer is not None:
+            lines.append(f"Saved answer: {saved_answer}")
+        else:
+            lines.append("Status: unanswered")
+            if question.suggested_answers_text:
+                lines.append(f"Suggested options: {question.suggested_answers_text}")
+    return _GroundingRecord(
+        id=rows[0][0].question_batch_id,
+        sequence_no=0,
+        body="\n".join(lines),
+        sender_type=MessageSenderType.AGENT,
     )
 
 

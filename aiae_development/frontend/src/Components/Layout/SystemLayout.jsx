@@ -132,7 +132,7 @@ function SystemLayoutContent() {
   const pendingAnswerEdit = canEditContextAnswers && liveState.runs.find((run) =>
     run.replaces_package_id === contextDraft?.artifact_id && run.action === "submit_answers");
   const latestContextRun = liveState?.runs.find((run) =>
-    (["start_context", "submit_answers", "refresh_context"].includes(run.action) && !run.deferred) ||
+    (["start_context", "submit_answers", "refresh_context", "revise_context_package"].includes(run.action) && !run.deferred) ||
     (pendingAnswerEdit && run.action === "retry_current_step" && run.conversation_id === contextDraft.conversation_id));
   const contextRun = latestContextRun && isActiveRun(latestContextRun) ? latestContextRun : null;
   const { currentData: artifacts, isLoading: filesLoading, isError: filesError, refetch: refetchFiles } =
@@ -338,7 +338,8 @@ function SystemLayoutContent() {
         const details = lifecycleViews[`${item.id}/${id}`];
         const artifact = liveState.artifacts[details?.kind];
         return id === "inputs" ? intakeReady || analysisStarted : id === "clarification"
-          ? Boolean(contextDraft)
+          ? Boolean(contextDraft || (liveState.clarification?.required > 0 &&
+              liveState.clarification.answered === liveState.clarification.required))
           : isApproved(artifact) || (id === "sources" && Boolean(artifact || activeWorkflow?.action === "start_data_design"));
       });
       doneViewsByModule[item.id] = savedViews.map(({ id }) => id);
@@ -822,7 +823,6 @@ function SystemLayoutContent() {
           filesError={filesError}
           onReopen={() => reopenView("clarification")}
           onContinue={() => {
-            if (liveState && contextReview.disabled) return;
             finishView(viewId);
             navigate(`/systems/${system.id}/context/${contextReview.target}`);
           }}

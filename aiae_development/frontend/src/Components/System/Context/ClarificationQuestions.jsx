@@ -15,6 +15,7 @@ import { ContentLoadingSkeleton, RunProgressPanel } from "../../../util/ContentL
 import useRunProgress from "../../../features/context/useRunProgress";
 import { createUuid } from "../../../util/createUuid";
 import { isUsable } from "../../../util/intake";
+import { isContextReviewRun } from "../Lifecycle/stages";
 import FilePreview from "../FilePreview";
 import { contextProgress } from "./contextProgress";
 import { answerFromDraft, clarificationSourceFiles, readClarificationList, updatedAnswer } from "./clarificationFields";
@@ -279,12 +280,14 @@ function ClarificationQuestionsContent({
     }
   }, [activeContextRun, refresh, runId, contextDraftId]);
 
+  const preparingPackage = isContextReviewRun(activeContextRun);
   useEffect(() => {
-    if (contextDraftId && advanceAfterRun.current !== undefined && contextDraftId !== advanceAfterRun.current) {
+    if (advanceAfterRun.current !== undefined && (preparingPackage ||
+      (contextDraftId && contextDraftId !== advanceAfterRun.current))) {
       advanceAfterRun.current = undefined;
       onContinue?.();
     }
-  }, [onContinue, contextDraftId]);
+  }, [onContinue, contextDraftId, preparingPackage]);
 
   const pollRun = useCallback(
     async (id) => {
@@ -405,7 +408,6 @@ function ClarificationQuestionsContent({
     if ((editing || retry) && !canEdit) return;
     if (editing && !retry && edits.length === 0) return;
     setSubmitting(true);
-    advanceAfterRun.current = contextDraftId ?? null;
     setError("");
     try {
       const payload = await createAgentRun({
@@ -421,8 +423,9 @@ function ClarificationQuestionsContent({
       }).unwrap();
       const run = unwrapApi(payload) ?? payload;
 
-      if (run?.id) saveRun(run.id);
+      if (!mountedRef.current) return;
       if (run?.conversation_id) saveConversation(run.conversation_id);
+      onContinue?.();
     } catch (e) {
       setSubmitting(false);
       setError(e?.data?.message || e?.message || "Could not submit answers.");
@@ -458,7 +461,6 @@ function ClarificationQuestionsContent({
   const missing = attempted && unanswered.length > 0;
   const preparingContext = !batch && !reviewing && canStart && !workflowFailed && !filesError &&
     !error && !contextFailure && (filesLoading || hasFiles);
-  const progressKind = submitting || batch?.answered ? "context_package" : "clarification";
   const progressStep = activeContextRun?.status === "queued" || !activeContextRun && !progressSteps.length
     ? "queued" : activeContextRun?.current_step;
 
@@ -501,9 +503,9 @@ function ClarificationQuestionsContent({
       <section className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}>
         <PageHeader compact localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
 
-        {(busy || preparingContext) && <RunProgressPanel
-          title={progressKind === "context_package" ? "Context review" : "Clarification questions"}
-          kind={progressKind} latest={progressSteps.at(-1)} step={progressStep} autoOpen={!batch} />}
+        {!submitting && !preparingPackage && (busy || preparingContext) && <RunProgressPanel
+          title="Clarification questions"
+          kind="clarification" latest={progressSteps.at(-1)} step={progressStep} autoOpen={!batch} />}
 
         {!noQuestions && batch && (
           <div className="shrink-0 border-b border-line bg-panel px-4 py-3">

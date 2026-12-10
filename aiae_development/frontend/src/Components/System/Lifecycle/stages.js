@@ -51,6 +51,10 @@ export const moduleBackendStages = {
 };
 
 export const isActiveRun = (run) => (run.status === "queued" && !run.deferred) || run.status === "running";
+export const isContextReviewRun = (run) => Boolean(run && (
+  run.current_stage === "context_package" ||
+  ["submit_answers", "revise_context_package", "refresh_context"].includes(run.action)
+));
 export const isBuildExecution = (run) => ["start_build", "revise_build"].includes(run.action) ||
   (run.action === "retry_current_step" && run.current_stage === "build");
 
@@ -102,7 +106,8 @@ export function lifecycleNavigation({ state, openModuleIds, doneViews, route, se
       let done = completed.includes(view);
       if (step.path === "context/inputs") { open = true; done = intakeReady || analysisStarted; }
       if (step.path === "context/clarification") open = intakeReady || analysisStarted;
-      if (step.path === "context/package") open = Boolean(artifact) || completed.includes("clarification");
+      if (step.path === "context/package") open = Boolean(artifact) || completed.includes("clarification") ||
+        Boolean(state?.runs?.some((run) => isActiveRun(run) && isContextReviewRun(run)));
       if (step.path === "data/mapping") open = open && (Boolean(artifact) || completed.includes("sources") || current);
       if (step.path === "data/flow") open = open && (Boolean(artifact) || completed.includes("mapping"));
       if (step.path === "data/model") open = open && (Boolean(artifact) || completed.includes("flow"));
@@ -130,6 +135,10 @@ export function nextConversationStep(state, moduleId) {
     if (!artifacts.data_mapping_feasibility?.approvals?.length) return { path: "data/sources", label: "Choose source files" };
   }
   const working = state.runs.some(isActiveRun);
+  if (moduleId === "context" && state.current_stage === "context" &&
+      state.runs.some((run) => isActiveRun(run) && isContextReviewRun(run))) {
+    return { path: "context/package", label: "View Context review progress" };
+  }
   if (moduleId === "context" && artifacts.context_package) {
     return { path: "context/package", label: isApproved(artifacts.context_package) ? "View Context package" : "Review Context package" };
   }

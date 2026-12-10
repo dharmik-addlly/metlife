@@ -39,6 +39,28 @@ test("new projects open Inputs, and usable documents unlock clarification only",
   assert.equal(saved[0].steps[2].href, "context/package");
 });
 
+test("accepted answers and a context draft in progress open Context review before the first artifact exists", () => {
+  for (const run of [
+    { action: "submit_answers", status: "queued" },
+    { action: "start_context", status: "running", current_stage: "context_package" },
+  ]) {
+    const state = { current_stage: "context", artifacts: {}, runs: [run] };
+    const steps = project({ state, analysisStarted: true, route: "context/clarification" })[0].steps;
+    assert.equal(steps[2].open, true);
+    assert.equal(steps[2].done, false);
+    assert.equal(steps[3].open, false);
+    assert.equal(nextConversationStep(state, "context").path, "context/package");
+  }
+});
+
+test("generating questions or waiting for answers keeps the user in Clarification", () => {
+  for (const status of ["running", "waiting_human"]) {
+    const state = { current_stage: "context", artifacts: {}, runs: [{ action: "start_context", status, current_stage: "clarification" }] };
+    assert.equal(project({ state, analysisStarted: true })[0].steps[2].open, false);
+    assert.equal(nextConversationStep(state, "context").path, "context/clarification");
+  }
+});
+
 test("application testing is the only test results view and handover still requires approval", () => {
   assert.equal(lifecycleViews["test/evidence"], undefined);
   assert.equal(lifecycleViews["test/regression"], undefined);

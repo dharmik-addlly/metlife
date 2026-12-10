@@ -310,6 +310,22 @@ async def load_revision_impact(
     return [result[kind] for kind in REVIEWED_KINDS if kind in result]
 
 
+def latest_clarification_batch(system_id: UUID, version_id: UUID):
+    """Identify the batch used for this project's clarification progress."""
+    return (
+        select(Message.question_batch_id, Message.conversation_id)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.system_id == system_id,
+            Conversation.system_version_id == version_id,
+            Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+            Message.question_batch_id.is_not(None),
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+    )
+
+
 async def _clarification_counts(
     session: AsyncSession,
     system_id: UUID,
@@ -317,18 +333,7 @@ async def _clarification_counts(
 ) -> dict | None:
     """Count required questions and answers for the active clarification batch."""
     latest = (
-        await session.execute(
-            select(Message.question_batch_id, Message.conversation_id)
-            .join(Conversation, Conversation.id == Message.conversation_id)
-            .where(
-                Conversation.system_id == system_id,
-                Conversation.system_version_id == version_id,
-                Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
-                Message.question_batch_id.is_not(None),
-            )
-            .order_by(Message.created_at.desc(), Message.id.desc())
-            .limit(1)
-        )
+        await session.execute(latest_clarification_batch(system_id, version_id))
     ).first()
     if latest is None:
         return None
