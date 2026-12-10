@@ -40,6 +40,8 @@ Preserved unknowns are correct; interpreting them as approved rules is not.
 
 ## Tests and data: actual relationships
 
+Review the plan after test placement. Each task's test_ids should match the
+approved cases assigned to it by the prerequisite audit.
 Return exactly one verdict per supplied TC ID, prefixed by that ID in evidence.
 Check its prerequisite mapping against the original setup, actions and results.
 Mark a correctly unmapped case covered when its source conflict or missing capability

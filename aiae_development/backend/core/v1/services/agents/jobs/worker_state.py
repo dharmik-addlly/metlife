@@ -128,7 +128,7 @@ class AgentRunWorkerState:
             await AgentRunStore.finish(session, run, "cancelled")
 
     async def _fail(self, run_id: UUID, error: BaseException) -> None:
-        """Recover transient build errors and record a safe outcome for other errors."""
+        """Resume recoverable runs or record their terminal outcome."""
         error_code = (
             error.error_code
             if isinstance(error, ProviderUnavailableError)
@@ -197,32 +197,47 @@ class AgentRunWorkerState:
                     session, run, "waiting_human", error_code="build_decision_required"
                 )
                 return
-            if is_build and error_code in {
-                "provider_unavailable",
-                "provider_timeout",
-                "provider_rate_limit",
-                "provider_quota",  # Gemini uses this code for HTTP 429.
-            }:
-                retries = await session.scalar(
-                    select(func.count())
-                    .select_from(AgentRunEvent)
-                    .where(
-                        AgentRunEvent.run_id == run.id,
-                        AgentRunEvent.event_type == "build_retry_scheduled",
-                    )
+            if isinstance(error, ProviderUnavailableError) and error.recoverable:
+                checkpoint = (
+                    error.recovery_checkpoint_id
+                    if run.conversation_id and not is_build
+                    else None
                 )
-                if retries < 2:
-                    delay = (15, 60)[retries]
-                    await AgentRunStore.requeue(
-                        session,
-                        run,
-                        "build_retry_scheduled",
-                        f"Retrying the build in {delay} seconds.",
-                        eligible_at=datetime.now(UTC) + timedelta(seconds=delay),
-                        error_code=error_code,
+                build_retry = is_build and not error.recoverable_response
+                if checkpoint or build_retry:
+                    event = (
+                        "build_retry_scheduled"
+                        if build_retry
+                        else "stage_retry_scheduled"
                     )
-                    await session.commit()
-                    return
+                    delays = (15, 60) if build_retry else (15,)
+                    retries = await session.scalar(
+                        select(func.count())
+                        .select_from(AgentRunEvent)
+                        .where(
+                            AgentRunEvent.run_id == run.id,
+                            AgentRunEvent.event_type == event,
+                        )
+                    )
+                    if retries < len(delays):
+                        delay = delays[retries]
+                        if checkpoint:
+                            run.request_payload = {
+                                **run.request_payload,
+                                "_recovery_checkpoint_id": checkpoint,
+                            }
+                        await AgentRunStore.requeue(
+                            session,
+                            run,
+                            event,
+                            f"Retrying the build in {delay} seconds."
+                            if build_retry
+                            else "AIAE is preparing to resume this step automatically.",
+                            eligible_at=datetime.now(UTC) + timedelta(seconds=delay),
+                            error_code=error_code,
+                        )
+                        await session.commit()
+                        return
             await AgentRunStore.append(
                 session,
                 run,

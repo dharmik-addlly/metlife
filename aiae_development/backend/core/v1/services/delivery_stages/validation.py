@@ -6,6 +6,7 @@ successful checks.
 """
 
 import json
+import operator
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
@@ -17,6 +18,9 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
     CaseFixture,
+    FixtureCount,
+    FixtureFilter,
+    FixtureValue,
     SyntheticDataset,
     SyntheticTable,
 )
@@ -104,6 +108,15 @@ def validate_architecture(
         if connected != ids:
             invalid("Every node must connect to the architecture view's main graph.")
         all_ids |= ids
+    stack_keys = set()
+    for item in output.technology_stack:
+        key = (item.layer, item.name.strip().casefold())
+        if key in stack_keys or not set(item.component_ids) <= all_ids:
+            invalid(
+                "List each technology once per layer and "
+                "link it to existing components."
+            )
+        stack_keys.add(key)
     coverage = [r.requirement_id for r in output.coverage]
     if len(set(coverage)) != len(coverage) or set(coverage) != requirement_ids:
         invalid("Account for every approved requirement exactly once.")
@@ -141,9 +154,150 @@ def _validate_architecture_evidence(
             invalid(f"{label} needs an exact quote from artifact {reference_id}.")
 
 
-def validate_fixture_coverage(output: SyntheticDataset, tests: set[str]) -> None:
+def _matches_count_filter(cell: FixtureValue, condition: FixtureFilter) -> bool:
+    value = condition.value
+    if condition.operator in {"eq", "ne"}:
+        equal = isinstance(cell, bool) == isinstance(value, bool) and cell == value
+        return equal if condition.operator == "eq" else not equal
+    if cell is None:
+        return False
+    compare = {
+        "lt": operator.lt,
+        "le": operator.le,
+        "gt": operator.gt,
+        "ge": operator.ge,
+    }[condition.operator]
+    if type(cell) in (int, float) and type(value) in (int, float):
+        return compare(cell, value)
+    if isinstance(cell, str) and isinstance(value, str):
+        # Accept explicit ISO dates/timestamps, including unequal UTC offsets.
+        return compare(datetime.fromisoformat(cell), datetime.fromisoformat(value))
+    raise ValueError("Ordered filters require numbers or ISO dates of the same kind.")
+
+
+def _fixture_count_error(
+    test_id: str,
+    check: FixtureCount,
+    table: SyntheticTable | None,
+    case_text: str | None,
+) -> str | None:
+    label = f"{test_id} {check.entity_id} count for {check.evidence_quote!r}"
+    if case_text is not None and check.evidence_quote not in case_text:
+        return f"{label}: quote an exact prerequisite from this case."
+    if table is None:
+        return f"{label}: unknown entity."
+    if any(f.column not in table.columns for f in check.filters):
+        return f"{label}: filters must use approved column names."
+    # Select the population before interpreting dates or numbers inside it.
+    # Other cases can intentionally seed malformed values for negative tests.
+    ordered = sorted(check.filters, key=lambda f: f.operator not in {"eq", "ne"})
+    predicates = [(table.columns.index(f.column), f) for f in ordered]
+    try:
+        matches = [
+            index
+            for index, row in enumerate(table.rows, 1)
+            if all(_matches_count_filter(row[col], f) for col, f in predicates)
+        ]
+    except TypeError, ValueError:
+        return f"{label}: use comparable numbers or timezone-consistent ISO dates."
+    if len(matches) != check.expected:
+        return (
+            f"{label}: expected {check.expected}, found {len(matches)} across the full "
+            f"table (first matching row numbers: {matches[:8]})."
+        )
+    return None
+
+
+_PRECONDITIONS = re.compile(r"(?ms)^- \*\*Preconditions:\*\*(.*?)(?=^- \*\*|\Z)")
+_QUANTITY = r"\d+ [^\W\d_]+(?:[ -][^\W\d_]+)*"
+_BREAKDOWN = re.compile(
+    rf"\b({_QUANTITY}),? (?:comprising|consisting of|including|made up of) "
+    r"([^.;\n]+)",
+    re.IGNORECASE,
+)
+
+
+def _quotes_quantity(check: FixtureCount, phrase: str) -> bool:
+    return check.expected == int(phrase.split()[0]) and bool(
+        re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", check.evidence_quote)
+    )
+
+
+def _uncovered_parts(
+    parts: list[str], parent: FixtureCount, checks: list[FixtureCount]
+) -> list[str]:
+    scope = {f.model_dump_json() for f in parent.filters}
+    candidates = [
+        {
+            predicates
+            for c in checks
+            if c.entity_id == parent.entity_id and _quotes_quantity(c, part)
+            if scope < (predicates := frozenset(f.model_dump_json() for f in c.filters))
+        }
+        for part in parts
+    ]
+    # Several checks may quote the same sentence and have the same count.
+    # Find a distinct predicate set per part regardless of the model's ordering.
+    assigned: dict[frozenset[str], int] = {}
+
+    def match(index: int, visited: set[frozenset[str]]) -> bool:
+        for predicates in candidates[index] - visited:
+            visited.add(predicates)
+            if predicates not in assigned or match(assigned[predicates], visited):
+                assigned[predicates] = index
+                return True
+        return False
+
+    return [part for index, part in enumerate(parts) if not match(index, set())]
+
+
+def _breakdown_errors(item: CaseFixture, case_text: str) -> list[str]:
+    """Require separate, scoped checks for explicit total-and-category seed counts."""
+    preconditions = _PRECONDITIONS.search(case_text)
+    if not preconditions or not item.rows:
+        return []
+    errors = []
+    for match in _BREAKDOWN.finditer(preconditions[1]):
+        total, enumeration = match.groups()
+        parts = re.split(r",\s*(?:and\s+)?|\s+and\s+(?=\d)", enumeration)
+        if len(parts) < 2 or not all(re.fullmatch(_QUANTITY, p) for p in parts):
+            continue
+        # A mixed list can require joins across entities. Leave it to semantic
+        # review; only enforce complete enumerations of the same named unit.
+        unit = total.split()[-1].casefold().removesuffix("s")
+        if not all(re.search(rf"\b{re.escape(unit)}s?\b", p, re.I) for p in parts):
+            continue
+        if sum(int(p.split()[0]) for p in parts) != int(total.split()[0]):
+            continue
+        parents = [c for c in item.count_checks if _quotes_quantity(c, total)]
+        if not parents:
+            # A standalone numeric prerequisite declares its own total. In prose
+            # a quantity can instead be an example, capacity or optional limit.
+            # For prose, enforce subtotals once an exact total is claimed.
+            line_prefix = preconditions[1][: match.start()].rsplit("\n", 1)[-1]
+            if line_prefix.strip() in {"", "-", "*"}:
+                errors.append(
+                    f"{item.test_id}: add a scoped count check for {total!r}."
+                )
+            continue
+        missing = min(
+            (_uncovered_parts(parts, parent, item.count_checks) for parent in parents),
+            key=len,
+        )
+        if missing:
+            errors.append(
+                f"{item.test_id}: add separate count checks within the scope "
+                f"of {total!r} for: {', '.join(missing)}."
+            )
+    return errors
+
+
+def validate_fixture_coverage(
+    output: SyntheticDataset, tests: set[str] | Mapping[str, str]
+) -> None:
     """Bind each generated disposition to the approved cases and actual rows."""
-    tables = {table.entity_id: len(table.rows) for table in output.tables}
+    tables = {table.entity_id: table for table in output.tables}
+    count_errors = []
     seen = set()
     if output.origin != "generated" or output.source_sha256 is not None:
         invalid("Generated fixtures must not claim an upload or upload checksum.")
@@ -155,7 +309,12 @@ def validate_fixture_coverage(output: SyntheticDataset, tests: set[str]) -> None
         seen.add(item.test_id)
         has_execution_input = item.execution_input is not None
         if item.disposition != "fixture":
-            if item.rows or has_execution_input or not (item.reason or "").strip():
+            if (
+                item.rows
+                or item.count_checks
+                or has_execution_input
+                or not (item.reason or "").strip()
+            ):
                 invalid(f"{item.test_id} needs only a reason for {item.disposition}.")
             continue
         if not item.rows and not has_execution_input:
@@ -164,13 +323,27 @@ def validate_fixture_coverage(output: SyntheticDataset, tests: set[str]) -> None
         if len(rows) != len(item.rows):
             invalid(f"{item.test_id} cites the same fixture row more than once.")
         for entity, row in rows:
-            if row > tables.get(entity, 0):
+            if entity not in tables or row > len(tables[entity].rows):
                 invalid(
                     f"{item.test_id} cites unavailable fixture row {entity} #{row}."
                 )
 
-    if missing := sorted(tests - seen):
+        case_text = tests[item.test_id] if isinstance(tests, Mapping) else None
+        if case_text:
+            count_errors.extend(_breakdown_errors(item, case_text))
+        for check in item.count_checks:
+            error = _fixture_count_error(
+                item.test_id,
+                check,
+                tables.get(check.entity_id),
+                case_text,
+            )
+            if error:
+                count_errors.append(error)
+    if missing := sorted(set(tests) - seen):
         invalid("Missing fixture dispositions for " + ", ".join(missing) + ".")
+    if count_errors:
+        invalid("\n".join(count_errors))
 
 
 def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) -> dict:

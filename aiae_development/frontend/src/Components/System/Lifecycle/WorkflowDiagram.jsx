@@ -7,7 +7,8 @@ import {
 import { Background, BaseEdge, Controls, MarkerType, Position, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
-import axiosClient from "../../../app/api/axiosClient";
+import ArchitectureStackTable from "./ArchitectureStackTable";
+import { infrastructureStack } from "./infrastructureStack";
 import Drawer from "../../../util/Drawer";
 import Dropdown from "../../../util/Dropdown";
 import InfoButton from "../../../util/InfoButton";
@@ -116,7 +117,7 @@ function Diagram({ items, links, label, onSelect, vertical = false, architecture
     markerEnd: { type: MarkerType.ArrowClosed, color: "var(--ai-600)" },
   }));
   return (
-    <div className={`card overflow-hidden ${fill ? "min-h-[220px] flex-1" : architecture ? "h-[min(610px,62dvh)] min-h-[400px]" : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]"}`} aria-label={label}>
+    <div className={`card overflow-hidden ${fill ? "min-h-[220px] flex-1" : architecture ? "h-[clamp(240px,40dvh,460px)]" : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]"}`} aria-label={label}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -141,16 +142,16 @@ function Diagram({ items, links, label, onSelect, vertical = false, architecture
 const componentTypes = [
   [/\bno (?:runtime )?ai\b/i, CodeBracketIcon, "Application logic", "bg-n-100 text-ink-2"],
   [/\b(outbox|e-?mail|smtp|notification)\b/i, EnvelopeIcon, "Messaging", "bg-blue-50 text-blue-700"],
+  [/\b(database|postgres(?:ql)?|sql(?:ite)?|data store|relational|storage)\b/i, CircleStackIcon, "Data store", "bg-blue-50 text-blue-700"],
   [/\b(session|auth(?:entication|orization)?|identity|security|permission|access control)\b/i, ShieldCheckIcon, "Access control", "bg-success-50 text-success-700"],
-  [/\b(database|postgres(?:ql)?|sql(?:ite)?|data store|storage)\b/i, CircleStackIcon, "Data store", "bg-blue-50 text-blue-700"],
   [/\b(people|reviewers?|human|advisors?|users?)\b/i, UserGroupIcon, "People", "bg-n-100 text-ink-2"],
-  [/\b(browser|frontend|web ui|client ui|dashboard)\b/i, ComputerDesktopIcon, "User interface", "bg-blue-50 text-blue-700"],
+  [/\b(browser|frontend|web ui|web client|client ui|dashboard)\b/i, ComputerDesktopIcon, "User interface", "bg-blue-50 text-blue-700"],
   [/\b(ai agent|agent|model|llm|inference)\b/i, CpuChipIcon, "AI component", "bg-ai-50 text-ai-700"],
   [/\b(queue|event bus|broker)\b/i, QueueListIcon, "Queue", "bg-blue-50 text-blue-700"],
   [/\b(orchestrat\w+|workflow)\b/i, ArrowPathIcon, "Orchestration", "bg-ai-50 text-ai-700"],
   [/\b(cloud|external)\b/i, CloudIcon, "Infrastructure", "bg-n-100 text-ink-2"],
   [/\b(gateway|api|server|backend|service)\b/i, ServerStackIcon, "Service", "bg-blue-50 text-blue-700"],
-  [/\b(function|hook|trigger)\b/i, BoltIcon, "Function", "bg-ai-50 text-ai-700"],
+  [/\b(function|hook|trigger|scheduler)\b/i, BoltIcon, "Function", "bg-ai-50 text-ai-700"],
 ];
 
 function architectureNode({ node_id, label, technology, status }) {
@@ -201,7 +202,14 @@ export function ArchitectureDiagram({ value }) {
   const aiExplanation = noRuntimeAi(view);
   const selectTab = (id) => { select(id); setDrawer(null); };
   const nodes = new Map((view.nodes ?? []).map((node) => [node.node_id, node]));
+  const allNodes = new Map(value.views.flatMap((item) => item.nodes.map((node) => [node.node_id, node])));
+  const openComponent = (id) => {
+    const owner = value.views.find((item) => item.nodes.some((node) => node.node_id === id));
+    if (owner) { select(owner.kind); setDrawer({ kind: "node", id }); }
+  };
   const selected = nodes.get(drawer?.id);
+  const stack = infrastructureStack(value);
+  const selectedStack = selected ? stack.filter((item) => item.component_ids.includes(selected.node_id)) : [];
   const diagram = layoutGraph((view.nodes ?? []).map(architectureNode), view.edges ?? [], vertical, 112);
   const connections = selected ? view.edges.filter((edge) => edge.source === selected.node_id || edge.target === selected.node_id) : [];
   const requirements = selected ? value.coverage.filter((entry) => entry.node_ids.includes(selected.node_id)) : [];
@@ -234,13 +242,11 @@ export function ArchitectureDiagram({ value }) {
     </div>
     {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
     <div id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
-      className="flex min-h-0 flex-1 flex-col">
-      {activeKind === "infrastructure" && <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-        <div><h3 className="text-sm font-semibold">Azure deployment plan</h3>
-          <p className="hint">MetLife provisions and operates the target environment after handover.</p></div>
-        <a className="link text-sm font-medium" target="_blank" rel="noopener noreferrer"
-          href={axiosClient.getUri({url: "/systems/reference/azure-setup.html"})}>Open setup guide ↗</a>
-      </div>}
+      className={activeKind === "infrastructure" ? "min-h-0 flex-1 overflow-y-auto pb-2" : "flex min-h-0 flex-1 flex-col"}>
+      {activeKind === "infrastructure" && <header className="mb-3">
+        <h3 className="type-section-title">Proposed Azure deployment</h3>
+        <p className="mt-1 text-sm leading-5 text-ink-2">AIAE builds and tests in its development environment. After handover, MetLife owns production provisioning, security, monitoring, backups and recovery.</p>
+      </header>}
       {aiExplanation ? <section className="card flex items-start gap-4 p-5 sm:p-6">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"><CpuChipIcon className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0">
@@ -252,14 +258,24 @@ export function ArchitectureDiagram({ value }) {
           </details>}
         </div>
       </section> : <>
-        <p className="pb-3 text-sm text-ink-3">Select a component to see what it does, what it connects to, and why it’s included.</p>
+        {activeKind === "infrastructure" && <h4 className="mb-2 text-sm font-semibold">Application components</h4>}
         <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
-          onSelect={(id) => setDrawer({ kind: "node", id })} vertical={vertical} architecture fill />
+          onSelect={(id) => setDrawer({ kind: "node", id })} vertical={vertical} architecture fill={activeKind !== "infrastructure"} />
+        {activeKind === "infrastructure" && <ArchitectureStackTable rows={stack}
+          legacy={!value.technology_stack?.length} nodes={allNodes} onSelect={openComponent} />}
       </>}
     </div>
     {selected && <Drawer title={selected.label} description={selected.technology} onClose={() => setDrawer(null)}>
       <p className="type-paragraph">{selected.responsibility}</p>
       {selected.status && <span className="tag mt-3">{titleizeKey(selected.status)}</span>}
+      {selectedStack.length > 0 && <section className="mt-5 border-t border-line pt-4">
+        <h3 className="text-sm font-semibold">Technology stack</h3>
+        <ul className="mt-2 space-y-2 text-sm">
+          {selectedStack.map((item) => <li key={item.layer + item.name}>
+            <strong>{item.name}</strong><span className="ml-2 text-ink-3">{item.layer === "azure" ? "Production proposal" : item.layer === "frontend" ? "Frontend library" : "Backend library"}</span>
+          </li>)}
+        </ul>
+      </section>}
       {connections.length > 0 && <section className="mt-5 border-t border-line pt-4">
         <h3 className="text-sm font-semibold">Connections</h3>
         <ul className="mt-2 space-y-2">

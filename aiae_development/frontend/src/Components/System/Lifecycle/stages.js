@@ -66,7 +66,7 @@ const dataDesignProgressSteps = {
 };
 
 export function dataDesignRunStep(run) {
-  if (["start_requirements", "decide_requirements", "refresh_context", "decide_context_package"].includes(run?.action)) {
+  if (["start_requirements", "decide_requirements", "refresh_context", "decide_context_package", "retry_current_step"].includes(run?.action)) {
     return dataDesignProgressSteps[run.current_stage] ?? null;
   }
   if (!dataDesignActions.has(run?.action)) return null;

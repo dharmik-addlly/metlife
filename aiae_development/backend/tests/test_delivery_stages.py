@@ -11,6 +11,7 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureCoverage,
     ArchitectureEvidence,
     ArchitectureOmission,
+    ArchitectureStackItem,
 )
 from core.v1.services.delivery_stages.validation import (
     valid_type,
@@ -78,6 +79,20 @@ class DeliveryStageTests(unittest.TestCase):
             validate_architecture(broken, {"REQ-001"})
         with self.assertRaises(ProviderUnavailableError):
             validate_architecture(architecture(), {"REQ-001", "REQ-002"})
+
+    def test_stack_requires_unique_technologies_and_known_components(self):
+        design = architecture()
+        api = ArchitectureStackItem(
+            layer="backend", name="FastAPI", purpose="Serve requests", component_ids=["api"]
+        )
+        design.technology_stack = [api]
+        validate_architecture(design, {"REQ-001"})
+        design.technology_stack.append(api.model_copy(update={"name": "FASTAPI"}))
+        with self.assertRaises(ProviderUnavailableError):
+            validate_architecture(design, {"REQ-001"})
+        design.technology_stack = [api.model_copy(update={"component_ids": ["missing"]})]
+        with self.assertRaises(ProviderUnavailableError):
+            validate_architecture(design, {"REQ-001"})
 
     def test_architecture_coverage_ids_are_unambiguous_across_views(self):
         broken = architecture()

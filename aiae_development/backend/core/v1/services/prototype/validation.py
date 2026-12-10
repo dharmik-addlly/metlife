@@ -332,6 +332,7 @@ class PreviewDocument(HTMLParser):
         self.states: set[str] = set()
         self.targets: set[str] = set()
         self.screen_targets: dict[str, set[str]] = {}
+        self.has_submit_navigation = False
         self.elements: list[tuple[str, str | None]] = []
         self.screen_ids: list[str] = []
         self.initial_screen_ids: list[str] = []
@@ -416,6 +417,12 @@ class PreviewDocument(HTMLParser):
                     )
                 )
             self.targets.add(value)
+            if (
+                tag == "button"
+                and (values.get("type") or "submit").lower() == "submit"
+                and (values.get("form") or any(name == "form" for name, _ in self.elements))
+            ):
+                self.has_submit_navigation = True
             if owner:
                 self.screen_targets.setdefault(owner, set()).add(value)
 
@@ -515,6 +522,20 @@ def validate_application(
 ) -> None:
     """Bind the connected document to every planned view without fixing its layout."""
     parser = validate_document(application.html, require_review_controls=False)
+    # A shared click router can swallow the native submit before validation runs.
+    if parser.has_submit_navigation and any(
+        re.search(
+            r"""\b(?:const|let|var)\s+(\w+)\s*=\s*(\w+)\.target\.closest\(\s*['"]"""
+            r"""\[data-screen-target\]['"]\s*\)\s*;?\s*if\s*\(\s*\1\s*\)\s*"""
+            r"""\{\s*\2\.preventDefault\(\s*\)""",
+            script,
+        )
+        for script in parser.scripts
+    ):
+        invalid(
+            "The navigation click handler cancels form submissions. Skip form submit "
+            "buttons in that handler and navigate from the form after validation."
+        )
     known = {item.screen_id for item in plan.screens}
     if set(parser.screen_ids) != known or len(parser.screen_ids) != len(known):
         invalid(

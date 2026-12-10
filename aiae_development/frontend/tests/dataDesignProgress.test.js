@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   dataDesignRunStep,
   dataDesignStepActivity,
+  isActiveRun,
   nextConversationStep,
 } from "../src/Components/System/Lifecycle/stages.js";
 
@@ -34,4 +35,12 @@ test("progress history contains only activity belonging to the selected step", (
   assert.deepEqual(dataDesignStepActivity([mapping, flow], "mapping"), [mapping]);
   assert.deepEqual(dataDesignStepActivity([mapping, flow], "flow"), [flow]);
   assert.deepEqual(dataDesignStepActivity([mapping, flow], "model"), []);
+});
+
+test("a requeued data flow generation stays active on Data flow until it terminates", () => {
+  const run = { action: "retry_current_step", status: "queued", current_stage: "data_flow", current_step: "stage_retry_scheduled" };
+  assert.equal(isActiveRun(run), true);
+  assert.equal(dataDesignRunStep(run), "flow");
+  assert.equal(nextConversationStep({ current_stage: "data_design", artifacts: {}, runs: [run] }, "data").path, "data/flow");
+  assert.equal(isActiveRun({ ...run, status: "failed" }), false);
 });

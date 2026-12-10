@@ -14,6 +14,13 @@ out of the verdict.
   note alone is not evidence of a stored fixture. Reject a row that already records
   the outcome instead of the required starting state. Check every named fixture
   and independent variant.
+- For explicit pre-action counts, verify each count, scope and filter against the
+  quoted prerequisite, including every stated subtotal even if the total matches.
+  Single-table count checks have already been evaluated over all rows. Flag
+  missing checks and filters that hide visible rows or change the
+  business meaning. For joins and time-based metrics use the actor, related rows
+  and clock from the execution setup. When a shared cohort is wrong, identify the
+  case, expected and actual counts, and the rows or dates to correct together.
 - A negative test can supply invalid input during execution. Accept valid seed
   rows plus a specific invalid input in `scenario_coverage` when that matches the case.
 - An empty table list is valid after ER validation. Check only applicable execution

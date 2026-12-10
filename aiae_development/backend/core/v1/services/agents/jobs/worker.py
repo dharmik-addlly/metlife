@@ -169,12 +169,13 @@ class AgentRunWorker(AgentRunWorkerState):
 
         payload = dict(run.request_payload)
         approved_plan_id = payload.pop("_approved_plan_id", None)
+        recovery_checkpoint_id = payload.pop("_recovery_checkpoint_id", None)
         request = _REQUEST_ADAPTER.validate_python(payload)
         build_replay = run.attempt_count > 1 and (
             run.action in {"start_build", "revise_build"}
             or (run.action == "retry_current_step" and run.current_stage == "build")
         )
-        if run.action == "refresh_context" or build_replay:
+        if run.action == "refresh_context" or build_replay or recovery_checkpoint_id:
             version_id = await session.scalar(
                 select(System.working_version_id).where(System.id == run.system_id)
             )
@@ -182,6 +183,10 @@ class AgentRunWorker(AgentRunWorkerState):
                 raise ConflictError(
                     "This change belongs to an earlier project version."
                 )
+        if recovery_checkpoint_id:
+            request = RetryCurrentStepAction(
+                action="retry_current_step", conversation_id=run.conversation_id
+            )
         if build_replay:
             latest_id = await session.scalar(
                 latest_build_run(
@@ -223,6 +228,7 @@ class AgentRunWorker(AgentRunWorkerState):
             correlation_id=run.correlation_id,
             conversation_resolved=bind_conversation,
             approved_plan_id=UUID(approved_plan_id) if approved_plan_id else None,
+            recovery_checkpoint_id=recovery_checkpoint_id,
         )
         waiting = False
         try:

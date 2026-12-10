@@ -37,11 +37,24 @@ within the approved scope. In controls record the relevant mechanism and observa
 proof for each material boundary or failure. Refer to secret configuration by name
 only. Ground hosting, redundancy and enabled integrations in project evidence.
 
-When the delivery brief names Azure as a post-handover target, map the approved
-workloads to the proposed MetLife hosting services. Explain manual setup ownership,
-network and identity boundaries, data migration, recovery and release evidence.
-Distinguish the tested runtime from the target stack. An infrastructure recommendation
-cannot authorize an external integration or establish that provisioning occurred.
+## Technology inventory and production target
+
+Populate technology_stack for the delivered application. For frontend and backend,
+name the libraries needed by its design and the purpose of each. Respect approved
+technology choices and the delivery profile when known. Omit inapplicable layers,
+invented versions, and AIAE's own engineering tools. Link each entry to the
+component_ids it serves; list a shared service or library only once per layer.
+
+For the azure layer, propose the Azure production resources MetLife would provision
+and operate after handover. Keep the connected application diagram grounded in
+the project. Map ingress, hosting, identity, private networking, secrets, monitoring
+and recovery to the workloads they support. For relational data, include the
+managed database, backup/restore and HA design; add storage or scheduled jobs
+only where needed. Use METIQ for proposed production model access if inference
+is in scope. Keep its interface and access subject to MetLife confirmation.
+Do not substitute a model provider, infer model use from deterministic workflows,
+or treat this post-handover plan as a development dependency. Surface conflicts
+with approved hosting constraints. Never claim production resources are deployed.
 
 ## AI architecture and orchestration view
 

@@ -39,8 +39,12 @@ The complete preview is one self-contained document from `<!doctype html>` to
 non-nested `data-screen-id` container per planned screen. Only the primary journey's
 entry is visible on load. Put each planned cross-screen control inside its originating
 screen, with a literal `data-screen-target` on a native button or an anchor with
-`href="#"`. Forms own validation and submission. Use explicit button types and
-`addEventListener` for handlers.
+`href="#"`. Use explicit button types and `addEventListener` for handlers. When a
+submit button declares a destination, let the form's submit handler validate,
+update state and then navigate. A delegated navigation click handler must skip
+form submitters before calling preventDefault or navigating. Clicking Sign In
+and pressing Enter must both reach the signed-in screen with a valid demo account
+and show an inline reason when validation fails.
 
 Expose `window.prototypePreview.navigate(screenId)` through the same navigation
 state used by the UI. Use only in-memory navigation and storage. The opaque-origin

@@ -231,6 +231,10 @@ class GeminiAIProvider:
                 """Send only uncached content when a cached prompt prefix exists."""
                 selected = contents[prefix_count:] if cached_content else contents
                 config = types.GenerateContentConfig(
+                    # Retry the generation call, without replaying workflow writes.
+                    http_options=types.HttpOptions(
+                        retry_options=types.HttpRetryOptions(attempts=2)
+                    ),
                     system_instruction=None
                     if cached_content
                     else request.system_instruction,

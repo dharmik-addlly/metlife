@@ -45,9 +45,14 @@ logger = logging.getLogger(__name__)
 class InvalidReviewResponseError(ProviderUnavailableError):
     """The reviewer returned no usable verdict, so there is no finding to repair."""
 
+    recoverable_response = True
+
     def __init__(self) -> None:
         """Use the provider error code for an unusable reviewer response."""
-        super().__init__("provider_invalid_response")
+        super().__init__(
+            "provider_invalid_response",
+            message="The automated reviewer could not verify this version.",
+        )
 
 
 class QualityReviewError(ProviderUnavailableError):
@@ -55,7 +60,19 @@ class QualityReviewError(ProviderUnavailableError):
 
     def __init__(self, review: ArtifactQualityReview) -> None:
         """Expose structured review details to the bounded repair loop."""
-        super().__init__("provider_invalid_response")
+        keys = sorted(
+            {
+                finding.item_key
+                for finding in review.findings
+                if finding.item_key
+                and re.fullmatch(r"(?:REQ|TC)-[0-9]{3,6}", finding.item_key)
+            }
+        )
+        scope = f" for {', '.join(keys[:5])}" if keys else ""
+        super().__init__(
+            "provider_invalid_response",
+            message=f"The generated content did not pass the evidence checks{scope}.",
+        )
         self.detail = review.model_dump_json()
         self.item_reviews: dict[str, ScopedRepairReview] = {}
 
@@ -187,7 +204,7 @@ async def review_artifact(
     enforce_source_inventory: bool = True,
     coverage_subjects: dict[str, tuple[str, str]] | None = None,
     coverage_citations: dict[str, tuple[str, str]] | None = None,
-    retry_invalid_response: bool = False,
+    retry_invalid_response: bool = True,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
     started = perf_counter()
@@ -321,6 +338,8 @@ async def review_artifact(
         if isinstance(output, ContextPackageOutput)
         else None
     )
+    original_messages = review_request.messages
+    citation_messages = original_messages
     review_results = []
     for attempt in range(3):
         try:
@@ -335,6 +354,28 @@ async def review_artifact(
                 raise
             if attempt == 2:
                 raise InvalidReviewResponseError() from exc
+            if isinstance(exc, ValidationError):
+                detail = "; ".join(
+                    f"{'.'.join(map(str, error['loc'])) or 'review'}: {error['type']}"
+                    for error in exc.errors(include_input=False, include_url=False)[:12]
+                )
+            else:
+                detail = getattr(exc, "detail", "")
+            if detail:
+                review_request = replace(
+                    review_request,
+                    messages=(
+                        *citation_messages,
+                        AIMessage(
+                            role="user",
+                            text=render_prompt(
+                                "shared/quality_review_messages",
+                                "repair_review_schema",
+                                issues=detail[:1500],
+                            ),
+                        ),
+                    ),
+                )
             continue
         if not (
             require_candidate_quotes
@@ -420,7 +461,7 @@ async def review_artifact(
         review_request = replace(
             review_request,
             messages=(
-                *review_request.messages,
+                *original_messages,
                 AIMessage(role="assistant", text=review.model_dump_json()),
                 AIMessage(
                     role="user",
@@ -440,6 +481,7 @@ async def review_artifact(
                 ),
             ),
         )
+        citation_messages = review_request.messages
     candidate_ids = (
         {
             match.group()

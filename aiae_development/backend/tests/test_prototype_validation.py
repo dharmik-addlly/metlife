@@ -14,6 +14,20 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_navigation_router_must_let_forms_submit(self):
+        app = application_output()
+        form = '<form><button data-screen-target="SCR-002">Sign In</button></form>'
+        router = """<script>document.addEventListener('click', event => {
+          const link = event.target.closest('[data-screen-target]');
+          if (link) { event.preventDefault(); navigate(link.dataset.screenTarget); }
+        });</script>"""
+        app.html = app.html.replace("</body>", form + router + "</body>")
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_application(app, prototype_plan())
+        self.assertIn("cancels form submissions", caught.exception.detail)
+        app.html = app.html.replace("if (link)", "if (link && !(link.form && link.type === 'submit'))")
+        validate_application(app, prototype_plan())
+
     def test_tour_uses_saved_inventory_and_escapes_screen_text(self):
         plan = prototype_plan()
         plan.screens[0].title = "</script><aside>Review</aside>"

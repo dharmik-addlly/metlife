@@ -15,6 +15,8 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
     ArchitectureOmission,
+    CaseFixture,
+    SyntheticDataset,
 )
 from core.v1.services.lifecycle.evidence_queries import required_roles
 from core.v1.services.lifecycle.generated_artifact_service import (
@@ -88,9 +90,14 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         await self.artifact("entity_relationship_design", er_model())
 
     async def artifact(self, kind, output):
-        staged = await GeneratedArtifactService.stage_json(
-            self.storage, output.model_dump_json()
-        )
+        if isinstance(output, str):
+            staged = await GeneratedArtifactService.stage_markdown(self.storage, output)
+            extension, media_type = ".md", "text/markdown"
+        else:
+            staged = await GeneratedArtifactService.stage_json(
+                self.storage, output.model_dump_json()
+            )
+            extension, media_type = ".json", "application/json"
         artifact = await GeneratedArtifactService.add_models(
             self.session,
             staged,
@@ -99,10 +106,10 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
                 system_version_id=self.system.working_version_id,
                 created_by_id=self.principal.user_id,
                 kind=kind,
-                filename=kind + ".json",
+                filename=kind + extension,
                 classification=ArtifactClassification.INTERNAL,
-                media_type="application/json",
-                file_extension=".json",
+                media_type=media_type,
+                file_extension=extension,
             ),
         )
         await self.session.flush()
@@ -488,10 +495,7 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertEqual(missing.status_code, 404)
 
-    async def test_generated_and_uploaded_auth_crud_data_are_validated_and_approved(
-        self,
-    ):
-        design = await self.artifact("entity_relationship_design", er_model())
+    async def prepare_synthetic_stage(self):
         await self.artifact("architecture_design", architecture())
         await self.artifact(
             "html_prototype",
@@ -504,6 +508,77 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             ),
         )
         await self.stage(LifecycleStage.SYNTHETIC_DATA)
+
+    async def test_synthetic_data_repairs_cross_case_counts_in_one_run(self):
+        cases = [
+            ("TC-001", "Owner 2 has two catalog items.", 2, 2, 1),
+            ("TC-002", "Owner 3 has one catalog item.", 3, 1, 3),
+        ]
+        await self.artifact(
+            "test_case_baseline",
+            "\n".join(f"## {test_id}\n{rule}" for test_id, rule, *_ in cases),
+        )
+        await self.prepare_synthetic_stage()
+        corrected = dataset()
+        items = corrected.tables[1]
+        items.rows = [[51, 2, "Valve"], [52, 2, "Seal"], [53, 3, "Relay"]]
+        items.record_count_rationale = "Two items for owner 2 and one for owner 3."
+        corrected.scenario_coverage = [
+            CaseFixture.model_validate(
+                {
+                    "test_id": test_id,
+                    "rows": [{"entity_id": items.entity_id, "row": first_row}],
+                    "count_checks": [
+                        {
+                            "entity_id": items.entity_id,
+                            "evidence_quote": rule,
+                            "filters": [
+                                {"column": "owner_id", "operator": "eq", "value": owner}
+                            ],
+                            "expected": expected,
+                        }
+                    ],
+                }
+            )
+            for test_id, rule, owner, expected, first_row in cases
+        ]
+        incorrect = corrected.model_copy(deep=True)
+        incorrect.tables[1].rows[1][1] = 3
+        self.provider = LifecycleProvider(
+            [_agent_result(incorrect, "a"), _agent_result(corrected, "b")]
+        )
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            response = await self._stream({"action": "start_synthetic_data"})
+        self.assertNotIn("workflow_failed", response.text, response.text)
+        draft, repair, review = (call.args[0] for call in generate.call_args_list)
+        self.assertIs(draft.response_schema, SyntheticDataset)
+        self.assertIs(repair.response_schema, SyntheticDataset)
+        self.assertIn("expected 2, found 1", repair.messages[-1].text)
+        self.assertIn("expected 1, found 2", repair.messages[-1].text)
+        self.assertIs(review.response_schema, ArtifactQualityReview)
+        identity = self._event_data(response, "synthetic_data_completed")[
+            "synthetic_data_artifact_id"
+        ]
+        saved = await self.client.get(
+            f"/systems/{self.system.id}/synthetic-data/{identity}"
+        )
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["tables"][1]["rows"], items.rows)
+        saved_ids = await self.session.scalars(
+            select(Artifact.id).where(
+                Artifact.system_id == self.system.id,
+                Artifact.kind == "synthetic_dataset",
+            )
+        )
+        self.assertEqual([str(key) for key in saved_ids], [identity])
+
+    async def test_generated_and_uploaded_auth_crud_data_are_validated_and_approved(
+        self,
+    ):
+        design = await self.artifact("entity_relationship_design", er_model())
+        await self.prepare_synthetic_stage()
         self.provider = LifecycleProvider([_agent_result(dataset(), "d")])
         with patch.object(
             self.provider, "generate", wraps=self.provider.generate

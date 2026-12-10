@@ -13,6 +13,7 @@ import PageHeader from "../../Layout/PageHeader";
 import EmptyState from "../../../util/EmptyState";
 import { ContentLoadingSkeleton, RunProgressPanel } from "../../../util/ContentLoader";
 import useRunProgress from "../../../features/context/useRunProgress";
+import { runProgressStep } from "../../../features/context/runProgress";
 import { createUuid } from "../../../util/createUuid";
 import { isUsable } from "../../../util/intake";
 import { isContextReviewRun } from "../Lifecycle/stages";
@@ -465,8 +466,7 @@ function ClarificationQuestionsContent({
   const missing = attempted && unanswered.length > 0;
   const preparingContext = !batch && !reviewing && canStart && !workflowFailed && !filesError &&
     !error && !contextFailure && (filesLoading || hasFiles);
-  const progressStep = activeContextRun?.status === "queued" || !activeContextRun && !progressSteps.length
-    ? "queued" : activeContextRun?.current_step;
+  const progressStep = runProgressStep(activeContextRun) ?? (progressSteps.length ? undefined : "queued");
 
 
   return (
@@ -527,7 +527,7 @@ function ClarificationQuestionsContent({
 
         <div data-lifecycle-scroll className={`min-h-0 flex-1 overflow-y-auto ${noQuestions ? "flex flex-col" : ""}`}>
         {loading && !batch && !canStart && <div className="p-5"><ContentLoadingSkeleton /></div>}
-        {!batch && !reviewing && canStart && !preparingContext && (
+        {!batch && !reviewing && canStart && !busy && !preparingContext && (
           workflowFailed ? <div className="px-5 py-6 sm:px-6">
             <p role="alert" className="hint">Could not load project progress.</p>
             <button type="button" className="btn btn--secondary mt-3" onClick={onRetryWorkflow}>Retry status check</button>

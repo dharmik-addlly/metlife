@@ -6,6 +6,7 @@ import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton, RunProgressPanel } from "../../../util/ContentLoader";
 import { canApproveReview, canReview, namedReviewerIds } from "../../../features/context/reviewAuthority";
 import useRunProgress from "../../../features/context/useRunProgress";
+import { runProgressStep } from "../../../features/context/runProgress";
 import { createUuid } from "../../../util/createUuid";
 import PageHeader from "../../Layout/PageHeader";
 import { LifecycleActionsContext } from "../../Layout/TabHeaderContext";
@@ -183,7 +184,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     ? `?${new URLSearchParams({ version: selectedVersion })}` : "";
   const canRequestFollowUp = !historical && approved && Boolean(view.action) && !isHandover;
   const acceptsFeedback = Boolean(artifactId && (isRequirements || canRequestFollowUp));
-  const canRequestChanges = !historical && !busy && (acceptsFeedback || (!isHandover && canDecide && !changes));
+  const canRequestChanges = !historical && (
+    (acceptsFeedback && (approved || !busy)) || (!busy && !isHandover && canDecide && !changes)
+  );
   const canEditRequirements = system.currentUserRoles.some((role) => role === "business_owner" || role === "technical_owner");
   const canEditCases = isTestCases && !historical && currentIndex >= stageIndex &&
     system.currentUserRoles.some((role) => role === "business_owner" || role === "qa_lead");
@@ -218,7 +221,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const loadingOutput = !isBuild && !isDataSources && !isHandover && Boolean(artifact) && !saved;
   const loadingHistory = historical && !artifact && versionQuery.isFetching;
   const showLoader = loadingOutput || loadingHistory || loadingDraft;
-  const progressStep = activeInView && active.status !== "queued" ? active.current_step : "queued";
+  const progressStep = activeInView ? runProgressStep(active) : "queued";
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
   const reviewContent = isRequirements && showWorkingDraft && workingDraft.currentData?.content
     ? workingDraft.currentData.content : saved?.data;
@@ -426,7 +429,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           screenId={params.get("screen")}
           expanded={showPreview} onToggleExpanded={() => setShowPreview((open) => !open)}
           onScreenChange={setVisiblePrototypeScreen}
-          onRequest={saved && canRequestChanges && !busy ? requestPrototypeChanges : undefined} />
+          onRequest={saved && canRequestChanges ? requestPrototypeChanges : undefined} />
       );
     } else if (isRequirements || isTestCases) {
       const canEdit = isRequirements && !historical && canEditRequirements && !busy &&
@@ -678,7 +681,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {!isHandover && decisions.length === 1 && !reviewWaived && <p className="hint">{decisionAuthor(decisions[0])}</p>}
             </div>
             {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-2 max-sm:[&>.btn]:px-2">
-              {canRequestChanges && (isPrototype ? (!showPreview && !busy &&
+              {canRequestChanges && (isPrototype ? (!showPreview &&
                 <PrototypeFeedbackActions screen={reviewScreen} onRequest={requestPrototypeChanges} />
               ) : (
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback()}>Request changes</button>
