@@ -221,6 +221,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const loadingOutput = !isBuild && !isDataSources && !isHandover && Boolean(artifact) && !saved;
   const loadingHistory = historical && !artifact && versionQuery.isFetching;
   const showLoader = loadingOutput || loadingHistory || loadingDraft;
+  const loaderTitle = loadingHistory ? "Loading version history…" : loadingDraft ? "Loading working draft…" : `Loading ${view.title.toLowerCase()}…`;
   const progressStep = activeInView ? runProgressStep(active) : "queued";
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
   const reviewContent = isRequirements && showWorkingDraft && workingDraft.currentData?.content
@@ -614,7 +615,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           {isMapping && currentIndex === stageIndex && <Link className="btn btn--secondary mt-3" to={`${base}/data/sources`}>Choose source files</Link>}
         </section>
       )}
-      {showLoader && !output && <ContentLoadingSkeleton />}
+      {showLoader && !output && <div role="status"><p className="sr-only">{loaderTitle}</p><ContentLoadingSkeleton /></div>}
       {showBuildTasks && <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data} showActivity={buildDetail === "activity"}
         failureMessage={buildFailureMessage}
         retryAction={retryBuildAction}
