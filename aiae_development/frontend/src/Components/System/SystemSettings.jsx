@@ -7,6 +7,7 @@ import {
 } from "@heroicons/react/24/outline";
 import Repository from "../NewSystem/Repository";
 import { DefaultReviewer, ManualApprovals, ReviewerModeChoices } from "../NewSystem/ProjectApprovalOptions";
+import ProjectTokenUsage from "./ProjectTokenUsage";
 import ProjectVersions from "./ProjectVersions";
 import ProjectPeople from "./ProjectPeople";
 import ReviewPolicy from "./ReviewPolicy";
@@ -32,6 +33,7 @@ const settingsSections = [
   { id: "reviews", label: "Review policy" },
   { id: "people", label: "People and approvals" },
   { id: "versions", label: "Versions" },
+  { id: "token-usage", label: "Token usage" },
   { id: "repository", label: "Code repository" },
   { id: "archive", label: "Archive and deletion" },
 ];
@@ -276,6 +278,11 @@ export default function SystemSettings({ system }) {
           {active === "versions" && <SettingsPanel id="versions" title="Versions"
             description="Browse saved versions and choose which one your team works on.">
             <ProjectVersions system={system} />
+          </SettingsPanel>}
+
+          {active === "token-usage" && <SettingsPanel id="token-usage" title="Token usage"
+            description="Recorded AI workflow requests across all versions of this project.">
+            <ProjectTokenUsage key={system.id} systemId={system.id} />
           </SettingsPanel>}
 
           {active === "repository" && <SettingsPanel id="repository" title="Code repository"

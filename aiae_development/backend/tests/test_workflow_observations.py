@@ -1,6 +1,7 @@
 """Record actual failed and successful requests without claiming business accuracy."""
 
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -50,7 +51,7 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         source = AsyncMock()
         source.generate.side_effect = [
             RuntimeError("not persisted"),
-            _agent_result(architecture(), "a"),
+            replace(_agent_result(architecture(), "a"), cached_input_token_count=7),
         ]
         journal = WorkflowObservations()
         provider = ObservedProvider(source, journal)
@@ -72,6 +73,7 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             all(r["latency_ms"] >= 0 and r["accuracy"] is None for r in journal.rows)
         )
+        self.assertEqual(journal.rows[1]["cached_input_tokens"], 7)
         self.assertNotIn("private prompt", str(journal.rows))
         self.assertNotIn("not persisted", str(journal.rows))
         self.assertEqual(canonical_stage("architecture_agent"), "solution_design")

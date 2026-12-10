@@ -210,6 +210,7 @@ class ObservedProvider:
                 provider=result.provider,
                 input_tokens=result.input_token_count,
                 output_tokens=result.output_token_count,
+                cached_input_tokens=result.cached_input_token_count,
             )
             if isinstance(result.output, ArtifactQualityReview):
                 coverage = result.output.coverage

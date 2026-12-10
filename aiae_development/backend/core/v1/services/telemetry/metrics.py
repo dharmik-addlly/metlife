@@ -284,7 +284,67 @@ async def workflow_metrics(
     }
 
 
-def _resolved_observations(system_id: UUID, version_id: UUID) -> CTE:
+async def project_token_usage(
+    system_id: UUID, principal: CurrentPrincipal, session: AsyncSession
+) -> dict:
+    """Sum measured model requests once across all versions of one visible project."""
+    await ConversationScopeService.load_visible(session, principal, system_id)
+    observations = _resolved_observations(system_id)
+    payload = observations.c.payload
+    stage = payload["stage"].astext
+    phase = case(
+        (stage.in_(("context", "requirements")), "Requirements"),
+        (stage.in_(("data_design", "solution_design")), "Design"),
+        (
+            stage.in_(("test_cases", "interactive_prototype", "synthetic_data")),
+            "Validation",
+        ),
+        (stage.in_(("planning", "build")), "Build"),
+        (stage == "test", "Handover"),
+        (stage == "context_chat", "Conversation"),
+        else_="Other activity",
+    )
+    measures = []
+    for field in ("input_tokens", "cached_input_tokens", "output_tokens"):
+        value = cast(payload[field].astext, BigInteger)
+        measures.extend(
+            (
+                cast(func.sum(value), BigInteger).label(field),
+                func.count(value).label(f"{field}_reports"),
+            )
+        )
+    query = (
+        select(
+            phase.label("phase"),
+            stage.label("stage"),
+            func.count().label("requests"),
+            *measures,
+        )
+        .where(
+            observations.c.priority == 1,
+            payload["kind"].astext == "model_request",
+            payload["status"].astext.in_(("completed", "failed")),
+        )
+        .group_by(func.rollup(phase, stage))
+        .order_by(phase, stage)
+    )
+    phases = {}
+    totals = {}
+    for row in (await session.execute(query)).mappings():
+        usage = dict(row)
+        phase_name, stage_name = usage.pop("phase"), usage.pop("stage")
+        if phase_name is None:
+            totals = usage
+            continue
+        group = phases.setdefault(phase_name, {"steps": {}})
+        if stage_name is None:
+            group.update(usage)
+        else:
+            group["steps"][stage_name] = usage
+    return {"totals": totals, "stages": phases}
+
+
+def _resolved_observations(system_id: UUID, version_id: UUID | None = None) -> CTE:
     """Prefer persisted completed evidence, then the first terminal durable event."""
     journal = select(
         cast(Execution.result_summary, JSONB).label("payload"),
@@ -293,7 +353,6 @@ def _resolved_observations(system_id: UUID, version_id: UUID) -> CTE:
         literal(True).label("persisted"),
     ).where(
         Execution.system_id == system_id,
-        Execution.system_version_id == version_id,
         Execution.run_type == "workflow_observation",
         Execution.result_summary.is_not(None),
     )
@@ -307,11 +366,13 @@ def _resolved_observations(system_id: UUID, version_id: UUID) -> CTE:
         .join(AgentRun, AgentRun.id == AgentRunEvent.run_id)
         .where(
             AgentRun.system_id == system_id,
-            AgentRun.system_version_id == version_id,
             AgentRunEvent.event_type == "workflow_observation",
             AgentRunEvent.payload["observation"]["id"].as_string().is_not(None),
         )
     )
+    if version_id is not None:
+        journal = journal.where(Execution.system_version_id == version_id)
+        events = events.where(AgentRun.system_version_id == version_id)
     inputs = union_all(journal, events).subquery()
     payload = inputs.c.payload
     terminal = payload["status"].astext != "running"

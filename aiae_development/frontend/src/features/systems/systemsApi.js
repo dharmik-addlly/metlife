@@ -52,6 +52,11 @@ export const systemsApi = baseApi.injectEndpoints({
       ],
     }),
 
+    getProjectTokenUsage: builder.query({
+      query: (systemId) => ({ url: `/systems/${systemId}/model-usage`, method: "GET" }),
+      transformResponse: unwrapApi,
+    }),
+
     getSystem: builder.query({
       query: (systemId) => ({ url: `/systems/${systemId}`, method: "GET" }),
       providesTags: (result, error, systemId) => [
@@ -294,6 +299,7 @@ export async function downloadArtifactContent({ systemId, artifactId }) {
 export const {
   useGetAllSystemsQuery,
   useGetSystemQuery,
+  useGetProjectTokenUsageQuery,
   useCreateSystemMutation,
   useUpdateSystemMutation,
   useDeleteSystemMutation,

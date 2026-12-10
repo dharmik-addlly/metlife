@@ -10,6 +10,7 @@ from core.v1.services.auth import get_current_principal
 from core.v1.services.telemetry.metrics import (
     DEFAULT_HISTORY_LIMIT,
     MAX_HISTORY_LIMIT,
+    project_token_usage,
     workflow_metrics,
 )
 from model.api.v1.auth import CurrentPrincipal
@@ -30,3 +31,13 @@ async def read_workflow_metrics(
     return await workflow_metrics(
         system_id, principal, session, limit=limit, offset=offset
     )
+
+
+@router.get("/{system_id}/model-usage")
+async def read_project_token_usage(
+    system_id: UUID,
+    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Return project and stage token measurements across all saved versions."""
+    return await project_token_usage(system_id, principal, session)

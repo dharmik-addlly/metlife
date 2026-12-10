@@ -1,5 +1,6 @@
 """Rollback-isolated API tests for architecture, data import, review and metrics."""
 
+import json
 from datetime import UTC, datetime
 from unittest.mock import patch
 from uuid import uuid4
@@ -27,7 +28,9 @@ from model.database.v1 import (
     Approval,
     Artifact,
     ArtifactChangeRequest,
+    Execution,
     Message,
+    SystemVersion,
 )
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import LifecycleProvider, _agent_result
@@ -140,6 +143,80 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.conversation.stage_key = name
         self.conversation.status = "open"
         await self.session.commit()
+
+    async def test_usage_reports_all_versions_and_distinguishes_unknown_cache_from_zero(
+        self,
+    ):
+        endpoint = f"/systems/{self.system.id}/model-usage"
+        empty = (await self.client.get(endpoint)).json()
+        self.assertEqual(empty["totals"]["requests"], 0)
+        self.assertIsNone(empty["totals"]["cached_input_tokens"])
+        next_version = SystemVersion(
+            system_id=self.system.id,
+            version_no=2,
+            status="draft",
+            created_by_id=self.principal.user_id,
+        )
+        self.session.add(next_version)
+        await self.session.flush()
+        for version, stage, counts in (
+            (
+                self.system.working_version_id,
+                "build",
+                {"input_tokens": 100, "output_tokens": 10},
+            ),
+            (
+                next_version.id,
+                "build",
+                {"input_tokens": 20, "cached_input_tokens": 0, "output_tokens": 5},
+            ),
+            (
+                next_version.id,
+                "requirements",
+                {"input_tokens": 50, "cached_input_tokens": 30, "output_tokens": 4},
+            ),
+        ):
+            identity = uuid4()
+            self.session.add(
+                Execution(
+                    id=identity,
+                    system_id=self.system.id,
+                    system_version_id=version,
+                    run_type="workflow_observation",
+                    status="succeeded",
+                    result_summary=json.dumps(
+                        {
+                            "id": str(identity),
+                            "kind": "model_request",
+                            "stage": stage,
+                            "status": "completed",
+                            **counts,
+                        }
+                    ),
+                )
+            )
+        await self.session.flush()
+        result = await self.client.get(endpoint)
+        self.assertEqual(result.status_code, 200, result.text)
+        report = result.json()
+        total = report["totals"]
+        self.assertEqual(
+            (
+                total["input_tokens"],
+                total["output_tokens"],
+                total["cached_input_tokens"],
+            ),
+            (170, 19, 30),
+        )
+        self.assertEqual(
+            (total["requests"], total["cached_input_tokens_reports"]), (3, 2)
+        )
+        build = report["stages"]["Build"]
+        self.assertEqual(build["input_tokens"], 120)
+        self.assertEqual(build["steps"]["build"]["cached_input_tokens"], 0)
+        self.assertEqual(
+            (await self.client.get(f"/systems/{uuid4()}/model-usage")).status_code, 404
+        )
 
     async def test_approved_requirements_accept_idempotent_follow_up_changes(self):
         artifact = self.input_artifacts[0]
