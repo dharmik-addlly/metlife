@@ -57,6 +57,7 @@ from core.v1.services.build.verification_integrity import (
     reject_duplicate_keys,
 )
 from model.api.v1.build_runtime import BuildRuntimeProfile
+from utils.v1.atomic_files import write_text_atomic
 
 
 class VerificationContract(BuildModel):
@@ -438,43 +439,44 @@ async def _draft_verification(
             )
             return combined
         except QualityReviewError as error:
-            if checkpoint is None or review_attempt == 2:
+            if checkpoint is None:
                 raise
             findings = json.loads(error.detail)["findings"]
-            affected = {
-                i
-                for i, selected in enumerate(groups)
-                if any(
-                    finding.get("item_key") in selected
-                    or f"part-{i:03d}/" in finding.get("location", "")
+            affected = False
+            for i, selected in enumerate(groups):
+                prefix = f"part-{i:03d}/"
+                scoped_findings = [
+                    finding
                     for finding in findings
-                )
-            }
-            if not affected:
-                raise
-            for i in affected:
+                    if finding.get("item_key") in selected
+                    or prefix in finding.get("location", "")
+                ]
+                if not scoped_findings:
+                    continue
+                affected = True
                 path = checkpoint.with_suffix(f".part-{i:03d}.json")
                 candidate = suites[i].model_copy(
                     update={
                         "files": [
                             file.model_copy(
-                                update={
-                                    "path": file.path.removeprefix(f"part-{i:03d}/")
-                                }
+                                update={"path": file.path.removeprefix(prefix)}
                             )
                             for file in suites[i].files
                         ]
                     }
                 )
-                path.with_suffix(".repair.json").write_text(
+                write_text_atomic(
+                    path.with_suffix(".repair.json"),
                     json.dumps(
                         {
                             "candidate": candidate.model_dump(mode="json"),
-                            "corrections": [error.detail],
+                            "corrections": [json.dumps({"findings": scoped_findings})],
                         }
-                    )
+                    ),
                 )
                 path.unlink(missing_ok=True)
+            if not affected or review_attempt == 2:
+                raise
 
 
 def verification_checkpoint(

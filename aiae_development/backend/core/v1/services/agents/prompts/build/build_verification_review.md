@@ -41,6 +41,13 @@ screenshot alone leaves the responsive outcome unverified.
 Compare shared fixture assumptions across cases and approved requirements. If
 an open policy value is explicitly injected only by an isolated test according to
 the public contract, evaluate the approved behavior at that fixture boundary.
+Trace required accounts from the actual per-test startup state. Reject assumed
+passwords or roles, ignored setup errors, and any privileged setup request
+without a real authorized session. For a timing preference, require the test to
+set the named user's preference and confirm the exact event is absent before
+the boundary and present after crossing it on the same task and recipient.
+Reject changing the deadline in place of crossing the configured threshold,
+or treating assignment, generic notification text or status change as proof.
 Test exact policy values only when approved. A legacy application may carry a
 provisional configurable value for an open decision. Its presence in the contract
 alone does not invalidate a test that injects its own value and checks the approved

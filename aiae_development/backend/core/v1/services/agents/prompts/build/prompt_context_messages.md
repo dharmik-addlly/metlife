@@ -34,3 +34,20 @@ assertion, use runner-produced developer evidence from
 AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR. A public HTTP response cannot prove an
 internal outcome. Let the configured runner supply the acceptance report path.
 <!-- /prompt -->
+
+<!-- Purpose: Establishes real privileged setup without shipping default accounts. -->
+<!-- prompt: isolated_privileged_account -->
+## Privileged setup on disposable storage
+For approved cases that need privileged setup, the trusted runner injects
+AIAE_ACCEPTANCE_ADMIN_EMAIL and a fresh AIAE_ACCEPTANCE_ADMIN_PASSWORD into
+the isolated application and verifier only. The application provisions the
+initial approved administrator role at startup on empty acceptance storage,
+only when AIAE_ISOLATED_ACCEPTANCE is 1 and both values are supplied. Hash the
+password and make startup idempotent across restarts. The test reads both
+environment values and signs in through the real public login operation.
+After each reset, use that session to create further prerequisite users via
+authenticated approved operations. Check every setup outcome. Preserve role
+guards even on empty storage. Never add an unauthenticated privileged setup
+route, an authentication shortcut, fixed-seed credentials, or a default
+privileged account outside isolated acceptance.
+<!-- /prompt -->

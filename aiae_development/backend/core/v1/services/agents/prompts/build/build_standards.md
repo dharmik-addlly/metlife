@@ -33,12 +33,19 @@ corresponding active session. A protected decision requires a verified identity
 and an allowed role. Validate the requested action against the current gate and
 item state before recording a decision. Show only applicable actions in the UI.
 Configure and close shared resources at the owning lifecycle boundary.
+Serve compiled browser assets through the framework's bounded static-file handler.
+Any custom file response must resolve its path inside the designated public
+directory before opening it. Keep application code, configuration and data
+outside that directory.
 
 For browser work, follow the approved layout and visual system. Use addressable
 navigation where supported, accessible forms, visible focus and feedback that reflects
 actual pending, error and success states. Preserve valid draft inputs on invalid
 submission. Check narrow and wide views, long content and isolated scrolling for
 wide tables. Keep motion brief and honor reduced motion.
+In a browser app with approved routes, initialize navigation from the current URL
+and exercise direct entry and refresh through the same session and role checks.
+Apply the required access-denied feedback at the requested route.
 
 For applications with several screens, extract shared navigation, form controls and
 record tables where real callers repeat them. Keep workflow decisions in services
@@ -61,3 +68,6 @@ checks against the real files and execute real developer tests for the changed
 behavior. Preserve exact acceptance names and emit runner-produced JUnit reports
 when required. Report executed results, failures, omissions and limitations
 accurately. A successful command or AI review supports only the checks it covers.
+Create developer test identities and records explicitly in disposable storage.
+Derive ordinary future or overdue fixture dates from the test clock, retaining
+calendar literals only when a scenario depends on the exact historical date.

@@ -44,6 +44,10 @@ def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
         if profile.acceptance_server
         else render_prompt("build/prompt_context_messages", "in_process_acceptance")
     )
+    if profile.acceptance_server and profile.id == "react-fastapi":
+        acceptance += "\n\n" + render_prompt(
+            "build/prompt_context_messages", "isolated_privileged_account"
+        )
     return f"{runtime}\n\n{acceptance}"
 
 

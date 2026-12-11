@@ -193,6 +193,29 @@ class DataDesignRenderingTests(unittest.TestCase):
                 output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
             )
 
+    def test_partially_feasible_preserves_work_without_a_data_dependency(self) -> None:
+        output = mapping_result().output.model_copy(deep=True)
+        output.feature_feasibility.append(
+            output.feature_feasibility[0].model_copy(
+                update={
+                    "requirement_id": "REQ-002",
+                    "feature": "Responsive interface and operational availability",
+                    "status": "partially_feasible",
+                    "data_dependency": "none",
+                    "data_dependency_rationale": "Layout uses the viewport.",
+                    "feasible_scope": "Render and check supported viewport sizes.",
+                    "additional_data_needed": [
+                        "A month of deployment availability logs."
+                    ],
+                    "mapping_ids": [],
+                }
+            )
+        )
+        result = DataDesignRenderer.mapping(
+            output, {"SRC-001": {"consent_status"}}, {"REQ-001", "REQ-002"}
+        )
+        self.assertIn("Render and check supported viewport sizes.", result.markdown)
+
     def test_feasibility_feedback_reports_all_unsupported_requirements(self) -> None:
         output = mapping_result().output.model_copy(deep=True)
         first = output.feature_feasibility[0]

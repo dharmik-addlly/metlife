@@ -33,6 +33,12 @@ Use tables only when a table's columns or full population must change. Supply
 each changed table in full and update any affected case references. Use either
 row_edits or tables for each entity. Leave unchanged lists empty and limitations
 null. The application assembles the complete dataset and checks it again.
+If a count was inferred from wording that supplies no exact quantity, remove that
+check and keep the required scenario data. Match fixture filters to the approved
+storage columns. Represent application-generated identities through executable
+setup when the recorded table has no corresponding ID column.
+If a review finding asks for an extra column outside the approved ER schema,
+retain the approved columns and address the runtime setup needed by the case.
 <!-- /prompt -->
 
 <!-- Purpose: Binds the compact repair to its exact current candidate and findings. -->

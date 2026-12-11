@@ -141,10 +141,17 @@ def _quote_location(
     locations: dict[str, object],
     context_statements: dict[str, str] | None,
 ) -> str | None:
-    """Bind Context quotes to actual statements even if the label is informal."""
+    """Bind each quote to its claimed field or an unambiguous Context statement."""
     needle = " ".join(quote.split())
     if not needle:
         return None
+    requirement, _, field = location.partition("/")
+    if field and re.fullmatch(r"REQ-[0-9]+", requirement):
+        item = locations.get(requirement)
+        for root, value in locations.items():
+            if value is item and re.fullmatch(r"/requirements/[0-9]+", root):
+                location = f"{root}/{field}"
+                break
     claimed = locations.get(location)
     quoted_at_claim = any(
         needle in " ".join(text.split()) for text in _text_values(claimed)
@@ -748,7 +755,8 @@ async def review_artifact(
                     issue=check.explanation,
                     evidence=check.pending_decision,
                     correction=(
-                        "Make this behavior conditional on the unresolved decision: "
+                        "Use the recorded answer when available. Keep behavior "
+                        "conditional while a required decision is open. Revise: "
                         + check.candidate_assertion
                     ),
                     severity="material",

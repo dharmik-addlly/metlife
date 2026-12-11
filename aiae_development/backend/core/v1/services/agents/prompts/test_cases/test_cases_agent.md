@@ -22,6 +22,9 @@
   precondition starting “Post-deployment:” and naming the real evidence required.
   Keep the original scenario linkage and target. Never replace actual operational
   measurement with brief health probes, fabricated telemetry, or fixture results.
+  Apply the same rule when a latency or load target requires deployment telemetry
+  or an approved operational load profile that the isolated Build does not have.
+  Do not assume that a proposed monitoring integration is available to Build.
   Keep independent application behavior checks executable in Build.
 
 ## Write each case

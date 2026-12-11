@@ -98,6 +98,11 @@ Apply relevant quality checks without inventing requirements:
 - Security: approved permissions, safe query/output APIs, secret handling and strict
   protocol/encoding boundaries. When authentication is required, review account
   enumeration, credential storage, signature/claim validation and expiry boundaries.
+  Trace every initial account creation path from startup on empty storage. Treat
+  fixed default privileged credentials, unconditional demo seeds, and account
+  bootstrap through a public unauthenticated route as blocking defects. Verify
+  generated test provisioning requires the operator's isolated environment and
+  injected fixture credentials. Preserve role guards on an empty database.
   Where valid email format is required, challenge superficial punctuation-only checks
   with malformed domain labels and repeated separators.
   Check that validation responses and observable logs do not echo submitted secrets.

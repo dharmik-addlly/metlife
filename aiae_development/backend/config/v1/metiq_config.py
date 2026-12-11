@@ -34,7 +34,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v14"
     GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v14"
     GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v16"
-    GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v18"
+    GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v19"
     GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v7"
     GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v12"
     GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v16"

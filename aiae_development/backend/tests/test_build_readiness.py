@@ -1,5 +1,6 @@
 """Keep delegated choices distinct from authority to bypass blocked tasks."""
 
+import asyncio
 import hashlib
 import json
 import unittest
@@ -220,18 +221,24 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
         provider = SimpleNamespace(
             generate=AsyncMock(return_value=_agent_result(value, "scope"))
         )
+
+        async def yield_during_review(*args, **kwargs):
+            await asyncio.sleep(0)
+
         with (
             TemporaryDirectory() as tmp,
             patch(
                 "core.v1.services.build.readiness.review_artifact",
-                new_callable=AsyncMock,
+                side_effect=yield_during_review,
             ) as review,
         ):
-            first = await assess_readiness(
-                provider, initial_request(changed()), changed(), Path(tmp)
-            )
-            second = await assess_readiness(
-                provider, initial_request(changed()), changed(), Path(tmp)
+            first, second = await asyncio.gather(
+                assess_readiness(
+                    provider, initial_request(changed()), changed(), Path(tmp)
+                ),
+                assess_readiness(
+                    provider, initial_request(changed()), changed(), Path(tmp)
+                ),
             )
             self.assertEqual(first, second)
             provider.generate.assert_awaited_once()

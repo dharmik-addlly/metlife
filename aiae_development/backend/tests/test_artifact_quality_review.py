@@ -32,6 +32,97 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_decision_conflict_preserves_a_recorded_answer_during_repair(self):
+        candidate = GroundedChatOutput(
+            answer="The deadline window is open.", evidence_basis="conversation"
+        )
+        request = AIRequest(
+            "Review", (), (), GroundedChatOutput, "test", "v1", None, "low"
+        )
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Deadline policy",
+                    candidate_location="/answer",
+                    status="covered",
+                    explanation="The candidate addresses deadline policy.",
+                )
+            ],
+            decision_checks=[
+                dict(
+                    pending_decision="The recorded answer is 24 hours.",
+                    candidate_assertion=candidate.answer,
+                    candidate_location="/answer",
+                    status="conflict",
+                    explanation="The candidate ignores the recorded answer.",
+                )
+            ],
+            findings=[],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = AIResult(
+            review, "fake", "test", 1, 1, 1, "a" * 64
+        )
+        with self.assertRaises(QualityReviewError) as failure:
+            await review_artifact(provider, request, candidate)
+        self.assertIn(
+            "Use the recorded answer when available.", failure.exception.detail
+        )
+
+    async def test_requirement_id_paths_bind_to_the_named_requirement(self):
+        class Baseline(BaseModel):
+            requirements: list[dict]
+
+        candidate = Baseline(
+            requirements=[
+                {
+                    "requirement_id": "REQ-001",
+                    "implementation_details": [{"detail": "First rule"}],
+                },
+                {
+                    "requirement_id": "REQ-002",
+                    "implementation_details": [{"detail": "Second rule"}],
+                },
+            ]
+        )
+        request = AIRequest("Review", (), (), Baseline, "test", "v1", None, "low")
+        for quote, valid in [("First rule", True), ("Second rule", False)]:
+            with self.subTest(quote=quote):
+                review = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="REQ-001",
+                            candidate_location="REQ-001/implementation_details/0",
+                            candidate_quote=quote,
+                            status="covered",
+                            explanation="Check the cited requirement",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                )
+                provider = AsyncMock()
+                provider.generate.side_effect = [
+                    AIResult(
+                        review.model_copy(deep=True), "fake", "test", 1, 1, 1, "a" * 64
+                    )
+                    for _ in range(3)
+                ]
+                if valid:
+                    result = await review_artifact(
+                        provider, request, candidate, require_candidate_quotes=True
+                    )
+                    self.assertEqual(
+                        result.output.coverage[0].candidate_location,
+                        "/requirements/0/implementation_details/0",
+                    )
+                    provider.generate.assert_awaited_once()
+                else:
+                    with self.assertRaises(InvalidReviewResponseError):
+                        await review_artifact(
+                            provider, request, candidate, require_candidate_quotes=True
+                        )
+
     async def test_relative_case_path_requires_an_exact_quote_in_the_claimed_row(self):
         class Cases(BaseModel):
             cases: list[dict[str, str]]

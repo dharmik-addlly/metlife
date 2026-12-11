@@ -317,6 +317,11 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_combined_review_repairs_only_the_identified_partition(self):
         generated = []
+        corrections = {
+            "TC-001": "Use the frozen JSON field",
+            "TC-002": "Use the frozen path",
+        }
+        case_ids = {"TC-001", "TC-002", "TC-003"}
 
         async def generate(request):
             if issubclass(request.response_schema, VerificationContract):
@@ -350,46 +355,51 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
 
         async def review(*args, partitions_reviewed=False):
             nonlocal combined
-            if (
-                len(args[2].cases) == 1
-                and args[2].cases[0].test_id == "TC-002"
-                and generated.count("TC-002") > 1
-            ):
-                self.assertIn("Use the frozen path", args[1].system_instruction)
-            if partitions_reviewed:
-                self.assertEqual(len(args[2].cases), 2)
-                combined += 1
-                if combined == 1:
-                    raise QualityReviewError(
-                        ArtifactQualityReview(
-                            coverage=[
-                                dict(
-                                    evidence="TC-002",
-                                    candidate_location="part-001/test_api.py",
-                                    status="covered",
-                                    explanation="Reviewed exact case",
-                                )
-                            ],
-                            decision_checks=[],
-                            findings=[
-                                dict(
-                                    item_key="TC-002",
-                                    location="part-001/test_api.py",
-                                    issue="Wrong public path",
-                                    evidence="Frozen public contract",
-                                    correction="Use the frozen path",
-                                    severity="material",
-                                    confidence="high",
-                                )
-                            ],
-                        )
+            if not partitions_reviewed:
+                test_id = args[2].cases[0].test_id
+                if generated.count(test_id) > 1:
+                    for key, correction in corrections.items():
+                        if key == test_id:
+                            self.assertIn(correction, args[1].system_instruction)
+                        else:
+                            self.assertNotIn(correction, args[1].system_instruction)
+                return
+            self.assertEqual({case.test_id for case in args[2].cases}, case_ids)
+            combined += 1
+            if combined <= 3:
+                raise QualityReviewError(
+                    ArtifactQualityReview(
+                        coverage=[
+                            dict(
+                                evidence="Shared setup",
+                                candidate_location="/contract",
+                                status="covered",
+                                explanation="Other setup is usable",
+                            )
+                        ],
+                        decision_checks=[],
+                        findings=[
+                            dict(
+                                item_key=key,
+                                location=f"part-{index:03d}/test_api.py",
+                                issue="Wrong public interface",
+                                evidence="Frozen public contract",
+                                correction=correction,
+                                severity="material",
+                                confidence="high",
+                            )
+                            for index, (key, correction) in enumerate(
+                                corrections.items()
+                            )
+                        ],
                     )
+                )
 
         profile = native_profile("python")
         profile.verification_batch_size = 1
         request = initial_request(
             build_evidence(
-                cases={"TC-001": "REQ-001: First", "TC-002": "REQ-001: Second"}
+                cases={key: f"REQ-001: Exercise {key}" for key in sorted(case_ids)}
             )
         )
         provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
@@ -400,21 +410,15 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(side_effect=review),
             ),
         ):
-            await draft_verification(
-                provider,
-                request,
-                {"TC-001", "TC-002"},
-                {"REQ-001"},
-                profile,
-                cache_root=Path(directory),
-            )
-        self.assertEqual(generated.count("TC-001"), 1)
-        self.assertEqual(generated.count("TC-002"), 2)
-        self.assertEqual(combined, 2)
-        self.assertIn(
-            "Use the frozen path",
-            provider.generate.call_args.args[0].system_instruction,
-        )
+            args = (provider, request, case_ids, {"REQ-001"}, profile)
+            with self.assertRaises(QualityReviewError):
+                await draft_verification(*args, cache_root=Path(directory))
+            self.assertEqual(len(list(Path(directory).glob("*.repair.json"))), 2)
+            await draft_verification(*args, cache_root=Path(directory))
+        self.assertEqual(generated.count("TC-001"), 4)
+        self.assertEqual(generated.count("TC-002"), 4)
+        self.assertEqual(generated.count("TC-003"), 1)
+        self.assertEqual(combined, 4)
 
     async def test_platform_cases_remain_in_full_baseline_without_native_placeholders(
         self,

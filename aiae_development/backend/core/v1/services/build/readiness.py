@@ -5,12 +5,14 @@ Retain business blockers and independently review each readiness decision.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
 from dataclasses import replace
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
+from weakref import WeakValueDictionary
 
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -39,6 +41,7 @@ from core.v1.services.prototype.schemas import PrototypeBundle
 from utils.v1.errors import BuildDecisionRequired, ConflictError
 
 _REVIEW_SCOPE = render_prompt("build/readiness_messages", "review_scope")
+_READINESS_LOCKS: WeakValueDictionary[Path, asyncio.Lock] = WeakValueDictionary()
 
 
 async def assess_readiness(
@@ -314,12 +317,13 @@ async def _assess_catalog(
             required_coverage_ids=set(catalog),
         )
 
-    try:
-        value = ReadinessAssessment.model_validate_json(path.read_text())
-        check(value)
-    except FileNotFoundError, ValueError:
-        value = await generate_checked(provider, current, check, review=review)
-        save_snapshot(path, value)
+    async with _READINESS_LOCKS.setdefault(path, asyncio.Lock()):
+        try:
+            value = ReadinessAssessment.model_validate_json(path.read_text())
+            check(value)
+        except FileNotFoundError, ValueError:
+            value = await generate_checked(provider, current, check, review=review)
+            save_snapshot(path, value)
     blocking = [d.decision_id for d in value.decisions if d.disposition == "blocking"]
     if blocking:
         from core.v1.services.build.decisions import decision_scope_key

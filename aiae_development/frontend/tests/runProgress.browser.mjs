@@ -66,7 +66,7 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
     await page.getByRole("menuitemradio", { name: "Version 1 (saved)", exact: true }).click();
     await page.waitForURL("**/synthetic-data/data?version=1");
     await page.getByText("Version 1 saved row", { exact: true }).waitFor();
-    assert.equal(await page.locator("[data-run-progress]").count(), 0);
+    await page.locator("[data-run-progress]").waitFor({ state: "detached" });
     assert.equal(await page.locator("[data-content-page] [inert]").count(), 0);
     await page.waitForFunction(() => window.workflowStreams.length === 1);
     await page.evaluate(() => window.workflowStreams[0].dispatchEvent(new MessageEvent("workflow_progress", {

@@ -86,8 +86,12 @@ including the reason when target_entities is empty. This is required output meta
   target_entities=[] with design_rationale explaining the evidence-backed omission.
   This exception applies only when no logical input, output or state contract is needed;
   it never excuses omitted mappings for fields actually consumed or returned.
-- `partially_feasible`: an independently useful subset is supported by at least one
-  relevant mapping; name that subset and what is missing for the remainder.
+- `partially_feasible`: name the independently useful subset and what is missing
+  for the remainder. Data-dependent subsets need relevant mappings. A subset with
+  `data_dependency=none` may have `mapping_ids=[]` when the approved evidence
+  specifies concrete work without an operational data dependency. Responsive
+  layouts can be implemented and checked before a deployed availability target
+  can be measured.
 - `not_feasible`: evidence shows the requirement cannot currently be implemented.
 - `needs_information`: evidence cannot establish an implementable subset or determine
   feasibility. A requirement statement or proposed capability alone is insufficient.

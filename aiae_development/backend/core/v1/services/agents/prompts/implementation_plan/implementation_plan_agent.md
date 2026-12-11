@@ -82,6 +82,9 @@ screens. Explain no_ui when appropriate. After drafting, the prerequisite audit
 assigns approved test cases to tasks and records coverage gaps.
 Test evidence may clarify an outcome but cannot authorize
 new work. Cite supplied data references and use Mapping pending when unresolved.
+Record explicitly post-deployment measurements as release evidence. Keep
+implementable application behavior in the task plan without inventing telemetry
+or blocking a local task on release-only evidence.
 Preserve approved orchestration, durable state and recovery decisions. Treat
 alternatives documented in the architecture as alternatives, not implementation
 choices. Keep runtime dependencies and config out of operator UI tasks.

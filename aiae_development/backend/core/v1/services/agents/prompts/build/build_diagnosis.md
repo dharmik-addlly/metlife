@@ -18,6 +18,14 @@ If native output reports passing tests but host evidence is missing or malformed
 classify that report/harness problem as environment; do not invent an application or
 test assertion defect. Verification affected_paths must start with verification/.
 
+Compare dated fixture setup with the runner's recorded execution time. If an
+ordinary task creation or edit uses a calendar literal that has already passed,
+repair the fixture to compute its valid date from the runtime clock. Preserve
+the application's backdating permission and the explicit negative backdate.
+Developer fixture changes belong to their exact application test files. Frozen
+fixture changes belong to their exact verification files. Report any distinct
+missing application route separately from the stale test input.
+
 Task scope does not erase an active case's explicit expected results. When a selected
 case requires multiple views or public interfaces, missing required controls or fields
 in one of them is an application defect even if a later task owns its business operation.

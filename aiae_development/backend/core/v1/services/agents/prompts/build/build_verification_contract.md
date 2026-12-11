@@ -8,6 +8,16 @@ Use the supplied approved requirements, data design and runtime to settle ordina
 engineering interface choices. Preserve any explicit public names. Never invent a
 business rule or resolve a missing business authority.
 
+Before listing interfaces, trace any privileged setup from an empty store to
+a valid administrative session using the runtime's provisioned credentials.
+An authorization-required account creation operation cannot create the first
+administrator. Preserve the supported startup injection exactly. Trace each
+required timer from its original configured value to an observed boundary
+crossing. Specify the public operation to write any required user preference,
+the precision and units of the clock or test deadline, and the expected
+event identity. Editing a deadline into a window cannot substitute for the
+passage of time at a case's preconfigured threshold.
+
 Complete every structured section so independent test batches make identical
 assumptions. interfaces specifies exact operations, request/response field names and
 envelopes, success/error statuses, and public UI/CLI/library locators as applicable.

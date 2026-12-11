@@ -2,7 +2,11 @@
 
 import unittest
 
-from core.v1.services.prototype.preview import render_preview, render_screen_tour
+from core.v1.services.prototype.preview import (
+    render_preview,
+    render_screen_tour,
+    runnable_application_html,
+)
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypePlan
 from core.v1.services.prototype.validation import (
     validate_application,
@@ -14,6 +18,19 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_connected_preview_reports_independent_markup_defects_in_one_pass(self):
+        app = application_output()
+        app.html = app.html.replace(
+            '<button data-screen-target="SCR-002">Review</button>',
+            '<button onclick="notice()">Review</button>',
+        ).replace("</body>", '<script>alert("Notice")</script></body>')
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_application(app, prototype_plan())
+        detail = caught.exception.detail
+        self.assertIn("inline event attributes", detail)
+        self.assertIn("Browser alert/confirm/prompt", detail)
+        self.assertIn('data-screen-target="SCR-002"', detail)
+
     def test_navigation_router_must_let_forms_submit(self):
         app = application_output()
         form = '<form><button data-screen-target="SCR-002">Sign In</button></form>'
@@ -122,6 +139,14 @@ class PrototypeValidationTests(unittest.TestCase):
         self.assertIn('name="aiae-preview-notice"', html)
         self.assertIn("[data-preview-tools]:not([hidden])", html)
         self.assertIn("'submit',event=>event.preventDefault()", html)
+
+    def test_exported_application_keeps_form_free_navigation_bridge(self):
+        html = runnable_application_html(application_output().html)
+        self.assertEqual(html.count("<script data-aiae-navigation>"), 1)
+        self.assertIn("if(button&&!button.form)button.type='button';", html)
+        self.assertLess(
+            html.index("<script data-aiae-navigation>"), html.index("</body>")
+        )
 
     def test_connected_application_needs_navigation_on_the_originating_screen(self):
         application = application_output()

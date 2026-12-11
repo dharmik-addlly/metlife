@@ -41,6 +41,7 @@ from core.v1.services.delivery_stages.architecture_profile import (
 from core.v1.services.delivery_stages.fixture_repair import format_fixture_feedback
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
+    CaseFixture,
     SyntheticDataset,
 )
 from core.v1.services.delivery_stages.specs import SPECS
@@ -65,7 +66,11 @@ from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.services.lifecycle.recovery import saved_deliverable
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.validation import invalid
-from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.case_baseline import (
+    case_sections,
+    optional_case_holds,
+    post_deployment_cases,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -140,7 +145,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v9" if is_architecture else "synthetic-data-v10"
+        prompt_version = "architecture-v9" if is_architecture else "synthetic-data-v11"
         profile = (
             planned_profile(BuildConfig().AIAE_BUILD_PROFILES)
             if is_architecture
@@ -220,14 +225,16 @@ class DeliveryStageService:
                     for source in generation_inputs
                     if source.category == "test_case_baseline"
                 ),
-                prompt_version="synthetic-data-review-v7",
+                prompt_version="synthetic-data-review-v8",
             )
             if not is_architecture and uploaded is None
             else None
         )
         expected_cases: dict[str, str] = {}
+        deferred_cases: dict[str, str] = {}
         database_totals = {}
         data_model = None
+        fixture_schema = None
         usage = []
 
         def validate(output: ArchitectureDesign | SyntheticDataset) -> None:
@@ -268,13 +275,55 @@ class DeliveryStageService:
                     design.content
                 )
             if dataset_review is not None:
+                baseline = dataset_review.sources[0]
+                baseline_text = str(baseline.content)
                 try:
-                    expected_cases = case_sections(
-                        str(dataset_review.sources[0].content)
-                    )
+                    expected_cases = case_sections(baseline_text)
                 except ValueError as error:
                     invalid(str(error))
+                deferred_cases = optional_case_holds(
+                    baseline_text
+                ) | post_deployment_cases(baseline_text)
+                if deferred_cases:
+                    expected_cases = {
+                        test_id: section
+                        for test_id, section in expected_cases.items()
+                        if test_id not in deferred_cases
+                    }
+                    fixture_baseline = replace(
+                        baseline, content="".join(expected_cases.values())
+                    )
+                    request = replace(
+                        request,
+                        sources=tuple(
+                            fixture_baseline if source is baseline else source
+                            for source in request.sources
+                        ),
+                    )
+                    dataset_review = replace(
+                        dataset_review, sources=(fixture_baseline,)
+                    )
                 assert data_model is not None
+                fixture_schema = replace(
+                    design,
+                    display_name="approved-fixture-columns.json",
+                    category="fixture_storage_schema",
+                    content=json.dumps(
+                        {
+                            "scope": (
+                                "These are the approved storage columns for fixture "
+                                "tables. Application-generated identities outside "
+                                "these columns belong in executable setup."
+                            ),
+                            "columns": {
+                                entity.entity_id: [
+                                    field.name for field in entity.fields
+                                ]
+                                for entity in data_model.entities
+                            },
+                        }
+                    ),
+                )
                 database_totals = approved_fixture_totals(
                     expected_cases,
                     {entity.entity_id: entity.name for entity in data_model.entities},
@@ -325,6 +374,9 @@ class DeliveryStageService:
                         evidence.generation_messages if is_architecture else None
                     ),
                     review_request=dataset_review,
+                    review_sources=(lambda: (fixture_schema,))
+                    if fixture_schema is not None
+                    else None,
                     required_coverage_ids=set(expected_cases),
                     reserve_review_repair=dataset_review is not None,
                     format_repair_feedback=format_fixture_feedback
@@ -334,6 +386,17 @@ class DeliveryStageService:
             else:
                 output = uploaded
                 await run_in_threadpool(validate, output)
+            if deferred_cases:
+                assert isinstance(output, SyntheticDataset)
+                blocked = [
+                    CaseFixture(
+                        test_id=test_id, rows=[], disposition="blocked", reason=reason
+                    )
+                    for test_id, reason in sorted(deferred_cases.items())
+                ]
+                output = output.model_copy(
+                    update={"scenario_coverage": [*output.scenario_coverage, *blocked]}
+                )
             if is_architecture:
                 output = record_architecture_profile(
                     output,

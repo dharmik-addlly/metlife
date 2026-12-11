@@ -16,7 +16,11 @@ For each criterion, give its owning requirement_id, a short contiguous source_qu
 and the acceptance_criteria that passage supports. Copy the original words and punctuation in source_quote. Only line wrapping may differ. In acceptance_criteria, state the distinct observable outcome supported by that quote without adding policy. Express each distinct condition and
 outcome once, including multiple outcomes supported by the same passage.
 
-Expose contradictions and pending decisions. An unavailable integration can block
+When a recorded project answer resolves a decision in the baseline, keep the
+original baseline quote and express the recorded answer in the corresponding
+outcome. Carry the answer across every story that relies on the same rule.
+Record a decision as pending only when the current project evidence leaves it
+open. Expose remaining contradictions. An unavailable integration can block
 its effect while leaving an evidenced guard or safe in-memory operation feasible.
 Check that every material clause has an outcome and every outcome has a supporting
 clause. Leave tasks, screens, technical choices and approvals to their owning stages.

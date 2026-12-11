@@ -102,6 +102,28 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(sheet["rows"], [[1, "=1+1"]])
         self.assertIsNone(dataset_workbook("Older dataset brief"))
 
+    def test_dataset_workbook_reports_a_deferred_case_without_seed_instructions(self):
+        content = json.dumps(
+            {
+                "title": "Operational QA",
+                "tables": [],
+                "scenario_coverage": [
+                    {
+                        "test_id": "TC-001",
+                        "rows": [],
+                        "disposition": "blocked",
+                        "reason": "Collect monthly deployment telemetry.",
+                    }
+                ],
+                "limitations": [],
+            }
+        )
+        workbook = load_workbook(BytesIO(dataset_workbook(content)))
+        self.assertEqual(workbook["Test setup"]["B2"].value, "Deferred")
+        self.assertEqual(
+            workbook["Test setup"]["D2"].value, "Collect monthly deployment telemetry."
+        )
+
     def test_csv_preview_preserves_commas_and_newlines_inside_cells(self):
         [sheet] = spreadsheet_preview(
             "uat-sheet.csv",

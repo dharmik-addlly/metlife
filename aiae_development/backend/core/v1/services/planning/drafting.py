@@ -47,7 +47,10 @@ from core.v1.services.planning.validation import (
     validate_task_plan,
 )
 from core.v1.services.prototype.draft_cache import reviewed_draft
-from core.v1.services.requirements.case_baseline import optional_case_holds
+from core.v1.services.requirements.case_baseline import (
+    optional_case_holds,
+    post_deployment_cases,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 
 
@@ -78,7 +81,9 @@ async def draft_implementation_plan(
     )
     tests = next(s for s in sources if s.category == "test_case_baseline")
     test_ids = set(case_sections(str(tests.content)))
-    holds = optional_case_holds(str(tests.content))
+    holds = optional_case_holds(str(tests.content)) | post_deployment_cases(
+        str(tests.content)
+    )
     if not requirement_ids:
         from core.v1.services.prototype.validation import invalid
 

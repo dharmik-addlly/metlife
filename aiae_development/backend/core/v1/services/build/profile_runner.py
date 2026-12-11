@@ -25,6 +25,7 @@ from core.v1.services.build.native_contract import (
     native_reports,
     profile_hash,
 )
+from core.v1.services.build.profile_harness import ACCEPTANCE_ADMIN_KEYS
 from core.v1.services.build.schemas import BuildCheck, BuildProject, VerificationSuite
 from core.v1.services.build.validation import executor_identity, files_hash
 from model.api.v1.build_runtime import BuildRuntimeProfile
@@ -92,13 +93,17 @@ class ProfileBuildRunner:
                 target.chmod(0o755 if file.executable else 0o644)
         policy = base / "runtime.json"
         runtime = self.profile
-        if runtime.acceptance_server and "JWT_SECRET" in runtime.environment:
-            # Only this disposable app and its verifier share this test key.
+        if isolated:
+            # Only the disposable app and verifier share these credentials.
+            fixtures = {}
+            if "JWT_SECRET" in runtime.environment:
+                fixtures["JWT_SECRET"] = token_urlsafe(40)
+            if runtime.id == "react-fastapi":
+                email_key, password_key = ACCEPTANCE_ADMIN_KEYS
+                fixtures[email_key] = "aiae-acceptance-admin@example.com"
+                fixtures[password_key] = "Qa9-" + token_urlsafe(32)
             runtime = runtime.model_copy(
-                update={
-                    "environment": runtime.environment
-                    | {"JWT_SECRET": token_urlsafe(40)}
-                }
+                update={"environment": runtime.environment | fixtures}
             )
         policy.write_text(runtime.model_dump_json())
         policy.chmod(0o644)

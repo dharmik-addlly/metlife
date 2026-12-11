@@ -1,3 +1,7 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { ESLint } from "eslint";
 import prettier from "prettier";
 
 let input = "";
@@ -19,5 +23,48 @@ if (failures.length) {
   process.stderr.write(failures.slice(0, 5).join("\n") + "\n");
   process.exitCode = 1;
 } else {
+  await normalizeVoidHandlers(payload.files, protectedPaths);
   process.stdout.write(JSON.stringify({ files: payload.files }));
+}
+
+async function normalizeVoidHandlers(files, protectedPaths) {
+  const frontendPrefix = "frontend/";
+  const frontend = files.filter((file) => file.path.startsWith(frontendPrefix));
+  const sources = frontend.filter(
+    (file) => file.path.startsWith("frontend/src/") && /\.tsx?$/.test(file.path),
+  );
+  if (!sources.length || !frontend.some((file) => file.path === "frontend/tsconfig.json")) return;
+
+  const directory = await mkdtemp(join(tmpdir(), "aiae-format-"));
+  const originalDirectory = process.cwd();
+  try {
+    for (const file of frontend) {
+      const path = resolve(directory, file.path.slice(frontendPrefix.length));
+      const localPath = relative(directory, path);
+      if (!localPath || localPath === ".." || localPath.startsWith("../")) {
+        throw new Error(`Invalid frontend source path ${file.path}`);
+      }
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, file.content);
+    }
+    await symlink("/opt/aiae-fullstack/node_modules", join(directory, "node_modules"), "dir");
+    process.chdir(directory);
+    const lint = new ESLint({
+      overrideConfigFile: "/opt/aiae-fullstack/eslint.config.mjs",
+      allowInlineConfig: false,
+      fix: ({ ruleId }) => ruleId === "@typescript-eslint/no-confusing-void-expression",
+    });
+    const byPath = new Map(
+      sources.map((file) => [resolve(directory, file.path.slice(frontendPrefix.length)), file]),
+    );
+    for (const result of await lint.lintFiles([...byPath.keys()])) {
+      const file = byPath.get(result.filePath);
+      if (result.output && file && !protectedPaths.has(file.path)) {
+        file.content = await prettier.format(result.output, { filepath: file.path, printWidth: 88 });
+      }
+    }
+  } finally {
+    process.chdir(originalDirectory);
+    await rm(directory, { recursive: true, force: true });
+  }
 }

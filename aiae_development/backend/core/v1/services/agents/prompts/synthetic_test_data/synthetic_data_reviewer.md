@@ -31,8 +31,11 @@ out of the verdict.
   A negative test that verifies the system blocks an unapproved effect must be
   runnable without that approval or any live external call.
 
-Give each approved case a coverage verdict grounded in its prerequisite and cited
-fixture or reason. Mark a justified blocked or no-data disposition as covered for this data review only. Name the actual disposition and explain what is unavailable or unnecessary. This verdict is not evidence that the case ran or can run now.
+Give each case in the supplied test case baseline a coverage verdict grounded in
+its prerequisite and cited fixture or reason. Mark a justified blocked or no-data
+disposition as covered for this data review only. Name the actual disposition and
+explain what is unavailable or unnecessary. This verdict is not evidence that
+the case ran or can run now.
 Use missing for prerequisites
 that the fixture should supply and unsupported for an unjustified disposition.
 For an empty baseline give one applicability verdict. Report a

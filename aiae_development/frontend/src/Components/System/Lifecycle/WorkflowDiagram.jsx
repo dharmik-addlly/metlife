@@ -131,7 +131,8 @@ function azureDisplayName(name) {
 }
 
 function withDeployment(diagram, groups, vertical, canvasWidth) {
-  const clouds = groups.flatMap((group) => group.services.map((item) => ({ ...item, group })));
+  const clouds = groups.flatMap((group) => group.services.map((item) => ({ ...item, group })))
+    .map((item, index) => ({ ...item, id: `azure:${index}` }));
   if (!clouds.length) return diagram;
   const app = new Map(diagram.items.map((node) => [node.id, node]));
   const columnSpacing = nodeWidth + 30;
@@ -142,17 +143,16 @@ function withDeployment(diagram, groups, vertical, canvasWidth) {
   const anchor = ({ componentIds }) => componentIds.length
     ? componentIds.reduce((sum, id) => sum + app.get(id).position.x, 0) / componentIds.length
     : Infinity;
-  clouds.sort((left, right) => anchor(left) - anchor(right));
+  const layoutOrder = clouds.toSorted((left, right) => anchor(left) - anchor(right));
   const columns = Math.min(clouds.length, vertical ? 2 : Math.max(3, Math.floor(canvasWidth / 170)));
-  const items = [];
+  const deploymentItems = new Map();
   const links = [];
   const connected = new Set();
-  clouds.forEach(({ service, componentIds, group }, index) => {
-    const id = `azure:${index}`;
+  layoutOrder.forEach(({ id, service, componentIds, group }, index) => {
     const row = Math.floor(index / columns);
     const rowCount = Math.min(columns, clouds.length - row * columns);
     const position = { x: centerX + (index % columns - (rowCount - 1) / 2) * columnSpacing, y: bottom + 102 + row * 140 };
-    items.push({ id, label: service.name, displayName: azureDisplayName(service.name),
+    deploymentItems.set(id, { id, label: service.name, displayName: azureDisplayName(service.name),
       kind: group.key === "network" ? "Networking" : group.label, icon: azureIcon(service.name, group.key),
       tone: "bg-warning-50 text-warning-700", status: "proposed", position, service, componentIds });
     componentIds.forEach((source, linkIndex) => {
@@ -170,7 +170,8 @@ function withDeployment(diagram, groups, vertical, canvasWidth) {
     });
   });
   return {
-    items: [...diagram.items.map((node) => ({ ...node, hasDeployment: connected.has(node.id) })), ...items],
+    items: [...diagram.items.map((node) => ({ ...node, hasDeployment: connected.has(node.id) })),
+      ...clouds.map(({ id }) => deploymentItems.get(id))],
     links: [...diagram.links, ...links],
   };
 }
@@ -388,15 +389,18 @@ export function ArchitectureDiagram({ value }) {
     setDrawer(null);
     if (!trigger) return;
     const nodeId = trigger.dataset.architectureNode;
+    const deadline = performance.now() + 300;
     const restore = () => {
       const button = nodeId ? canvasContainer.current?.querySelector(`[data-architecture-node="${CSS.escape(nodeId)}"]`) : trigger;
-      button?.focus({ preventScroll: true });
+      const active = document.activeElement;
+      if (drawerTrigger.current || (active !== document.body && active !== button && active !== trigger)) return;
+      if (active !== button && button?.checkVisibility({ visibilityProperty: true })) {
+        button.focus({ preventScroll: true });
+      }
+      // React Flow can temporarily hide a node while measuring the restored canvas.
+      if (canvasContainer.current && performance.now() < deadline) requestAnimationFrame(restore);
     };
-    requestAnimationFrame(() => {
-      restore();
-      // A responsive reflow can replace the canvas node after the dock closes.
-      requestAnimationFrame(() => { if (document.activeElement === document.body) restore(); });
-    });
+    requestAnimationFrame(restore);
   };
   const selected = nodes.get(drawer?.id);
   const selectedAzure = drawer?.kind === "azure" ? drawer : null;

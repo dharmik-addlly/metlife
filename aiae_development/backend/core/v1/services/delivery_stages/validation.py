@@ -202,8 +202,11 @@ def _fixture_count_error(
         )
     if table is None:
         return f"{label}: unknown entity."
-    if any(f.column not in table.columns for f in check.filters):
-        return f"{label}: filters must use approved column names."
+    if unknown := sorted({f.column for f in check.filters} - set(table.columns)):
+        return (
+            f"{label}: unknown filter columns {unknown}. "
+            f"Use approved column names for {check.entity_id}: {table.columns}."
+        )
     # Select the population before interpreting dates or numbers inside it.
     # Other cases can intentionally seed malformed values for negative tests.
     ordered = sorted(check.filters, key=lambda f: f.operator not in {"eq", "ne"})
@@ -233,7 +236,9 @@ def _fixture_count_error(
             guidance = "Correct this case's selected rows and retain related records."
         return (
             f"{label}: expected {check.expected}, found {len(matches)} in the {seed} "
-            f"seed (first matching dataset row numbers: {matches[:8]}). {guidance}"
+            f"seed (first matching dataset row numbers: {matches[:8]}). {guidance} "
+            "If the prerequisite does not specify an exact count, remove the "
+            "unsupported count check and retain the fixture data it actually requires."
         )
     return None
 

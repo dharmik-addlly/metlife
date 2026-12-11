@@ -303,12 +303,16 @@ class DataDesignRenderer:
                 issues.append(
                     f"{item.requirement_id} references mappings that do not support it."
                 )
-            if item.status == "partially_feasible" and not selected_mappings:
+            no_data = item.data_dependency == "none"
+            if (
+                item.status == "partially_feasible"
+                and not no_data
+                and not selected_mappings
+            ):
                 issues.append(
                     f"{item.requirement_id} needs an evidenced field mapping "
                     "for its implementable subset; otherwise use needs_information."
                 )
-            no_data = item.data_dependency == "none"
             if no_data and (
                 not item.data_dependency_rationale.strip() or selected_mappings
             ):

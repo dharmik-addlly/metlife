@@ -141,17 +141,21 @@ def repair_test_placement(
     changed = any(task.test_ids != assignments[task.task_id] for task in plan.tasks)
     plan.open_decisions = [
         note for note in plan.open_decisions if UNMAPPED_TEST_NOTE not in note
-    ] + [
-        f"{case.test_id}{UNMAPPED_TEST_NOTE}"
-        + (
-            f"Optional check deferred. Blocked until: {hold}"
-            if (hold := (optional_holds or {}).get(case.test_id))
-            else f"{case.reason} Reconcile the approved requirements and test "
-            "baseline, then regenerate the plan before Build."
-        )
-        for case in cases
-        if case.status == "unmapped"
     ]
+    for case in cases:
+        if case.status != "unmapped":
+            continue
+        hold = (optional_holds or {}).get(case.test_id)
+        if not hold:
+            reason = (
+                f"{case.reason} Reconcile the approved requirements and test "
+                "baseline, then regenerate the plan before Build."
+            )
+        elif hold.startswith("Post-deployment:"):
+            reason = hold
+        else:
+            reason = f"Optional check deferred. Blocked until: {hold}"
+        plan.open_decisions.append(f"{case.test_id}{UNMAPPED_TEST_NOTE}{reason}")
     for task in plan.tasks:
         task.test_ids = assignments[task.task_id]
         gap = (

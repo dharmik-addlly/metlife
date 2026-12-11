@@ -41,7 +41,7 @@ from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
-from core.v1.services.delivery_stages.schemas import SyntheticDataset
+from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
 from core.v1.services.github.delivery import approved_build, delivery_status
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -79,22 +79,28 @@ def dataset_workbook(
                 if isinstance(cell.value, str):
                     cell.data_type = "s"
             sheet.append(cells)
+    cases = [
+        case for case in dataset.scenario_coverage if isinstance(case, CaseFixture)
+    ]
     if any(
-        getattr(case, "seed_mode", None) == "isolated"
-        for case in dataset.scenario_coverage
+        case.seed_mode == "isolated" or case.disposition != "fixture" for case in cases
     ):
         sheet = workbook.create_sheet("Test setup")
         sheet.append(
             ["Test case", "Setup", "Seed rows (entity:row)", "Execution input"]
         )
-        for case in dataset.scenario_coverage:
-            if isinstance(case, str):
-                continue
+        for case in cases:
+            if case.disposition == "blocked":
+                setup = "Deferred"
+            elif case.disposition == "no_data":
+                setup = "No test data required"
+            elif case.seed_mode == "isolated":
+                setup = "Reset storage; load only listed rows"
+            else:
+                setup = "Load shared dataset"
             values = [
                 case.test_id,
-                "Reset storage; load only listed rows"
-                if case.seed_mode == "isolated"
-                else "Load shared dataset",
+                setup,
                 ", ".join(f"{row.entity_id}:{row.row}" for row in case.rows),
                 case.execution_input or case.reason or "",
             ]
@@ -248,7 +254,7 @@ async def handover_package(
             raise ConflictError("Historical task evidence is unavailable.")
     identity = json.dumps(
         {
-            "version": "handover-package-v2.5",
+            "version": "handover-package-v2.6",
             "operations_guide": hashlib.sha256(
                 AZURE_SETUP_GUIDE.read_bytes()
             ).hexdigest(),

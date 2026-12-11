@@ -134,8 +134,15 @@ async def reviewed_draft(
     def drafting_progress(
         step: str, message: str, status: Literal["running", "completed"] = "running"
     ) -> None:
-        """Report the Architecture milestones without relabeling prototype work."""
-        if stage == "architecture":
+        """Report the milestones for the stage that owns this draft."""
+        if stage == "synthetic_data":
+            message = {
+                "cached": "Reused the reviewed test dataset",
+                "generating": "Preparing fixtures for the executable test cases",
+                "validating": "Checking fixture rows and approved case prerequisites",
+                "reviewing": "Reviewing the fixtures against the approved test cases",
+            }[step]
+        if stage in {"architecture", "synthetic_data"}:
             report_progress(
                 progress, stage=stage, step=step, message=message, status=status
             )
@@ -153,7 +160,9 @@ async def reviewed_draft(
             else feedback
         )
         if isinstance(candidate, SyntheticDataset):
-            return fixture_revision_request(request, candidate, notes)
+            # Validation and review both reassess the assembled dataset. Earlier
+            # findings can describe columns or rows that have already changed.
+            return fixture_revision_request(request, candidate, notes[-1:])
         if isinstance(candidate, PrototypeApplication):
             if not has_document_end(candidate.html):
                 # A truncated draft has no dependable application to preserve.

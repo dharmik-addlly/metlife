@@ -21,9 +21,10 @@ test("old single-user and role-only reviews retain their scope", () => {
   assert.equal(canReview({ role: "qa_lead" }, "legacy", ["qa_lead"]), true);
 });
 
-test("workspace admins can approve a named review while ordinary reviewers need the assignment", () => {
+test("workspace admins and project reviewers must both hold the named assignment", () => {
   const review = { role: "data_owner", assigned_user_ids: ["assigned"] };
-  assert.equal(canApproveReview(review, { user_id: "admin", is_workspace_admin: true }, []), true);
+  assert.equal(canApproveReview(review, { user_id: "admin", is_workspace_admin: true }, ["data_owner"]), false);
+  assert.equal(canApproveReview(review, { user_id: "assigned", is_workspace_admin: true }, ["reviewer"]), true);
   assert.equal(canApproveReview(review, { user_id: "another" }, ["data_owner"]), false);
   assert.equal(canApproveReview(review, { user_id: "assigned" }, ["reviewer"]), true);
   assert.equal(canApproveReview(review, null, []), false);

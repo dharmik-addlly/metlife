@@ -20,7 +20,10 @@ and preserve unrelated valid rows.
 
 ## Show how each test gets its data
 
-Give every approved case one `scenario_coverage` entry with its exact `test_id`.
+Give every approved case in the supplied test case baseline one
+`scenario_coverage` entry with its exact `test_id`. On revision, the supplied
+baseline determines the current case list even if the previous dataset lists
+additional cases. The host records explicitly deferred cases separately.
 Choose the disposition from the case's prerequisites. Seed the state before the
 first action, not the result being tested. Preserve exact named fixture IDs and
 provide every variant when one case explicitly requires several independent runs.

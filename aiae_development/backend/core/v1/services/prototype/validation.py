@@ -328,6 +328,7 @@ class PreviewDocument(HTMLParser):
     def __init__(self) -> None:
         """Initialize document structure, preview state and navigation observations."""
         super().__init__()
+        self.issues: list[str] = []
         self.tags: set[str] = set()
         self.states: set[str] = set()
         self.targets: set[str] = set()
@@ -361,15 +362,15 @@ class PreviewDocument(HTMLParser):
             self.in_script = True
         values = dict(attrs)
         if tag in {"iframe", "frame", "frameset", "object", "embed", "base", "link"}:
-            invalid(f"Preview cannot contain {tag}.")
+            self.issues.append(f"Preview cannot contain {tag}.")
         if tag == "meta" and (values.get("http-equiv") or "").lower() in {
             "refresh",
             "content-security-policy",
         }:
-            invalid("The preview host owns navigation and security policy.")
+            self.issues.append("The preview host owns navigation and security policy.")
         for key, value in attrs:
             if key.startswith("on"):
-                invalid(
+                self.issues.append(
                     "Use addEventListener inside the application IIFE, not inline "
                     "event attributes that depend on unavailable global handlers."
                 )
@@ -390,14 +391,16 @@ class PreviewDocument(HTMLParser):
                     tag == "img" and key == "src" and value.startswith("data:image/")
                 )
             ):
-                invalid("Preview resources and links must be self-contained.")
+                self.issues.append(
+                    "Preview resources and links must be self-contained."
+                )
         if "data-preview-tools" in values and "hidden" in values:
             self.review_hidden = True
         screen = values.get("data-screen-id")
         parent_screen = self.elements[-1][1] if self.elements else None
         if screen:
             if parent_screen or tag in _VOID_ELEMENTS:
-                invalid(f"Use a non-nested content container for {screen}.")
+                self.issues.append(f"Use a non-nested content container for {screen}.")
             self.screen_ids.append(screen)
             if "hidden" not in values:
                 self.initial_screen_ids.append(screen)
@@ -408,7 +411,7 @@ class PreviewDocument(HTMLParser):
             self.states.add(value)
         if value := values.get("data-screen-target"):
             if tag not in {"button", "a"} or (tag == "a" and not values.get("href")):
-                invalid(
+                self.issues.append(
                     render_prompt(
                         "interactive_prototype/validation_messages",
                         "data_screen_target",
@@ -430,10 +433,10 @@ class PreviewDocument(HTMLParser):
                 self.screen_targets.setdefault(owner, set()).add(value)
 
 
-def validate_document(
-    html: str, *, require_review_controls: bool = True
-) -> PreviewDocument:
-    """Validate self-contained markup and return its declared UI controls."""
+def _inspect_document(html: str, *, require_review_controls: bool) -> PreviewDocument:
+    """Collect markup checks without running any generated JavaScript."""
+    if len(html.encode()) > 500_000:
+        invalid("The HTML document exceeds the 500 KB preview limit.")
     parser = PreviewDocument()
     parser.feed(html)
     if re.search(
@@ -443,7 +446,7 @@ def validate_document(
         r"|\bdocument\s*(?:\.\s*cookie\b|\[\s*['\"]cookie['\"]\s*\])",
         "\n".join(parser.scripts),
     ):
-        invalid(
+        parser.issues.append(
             render_prompt(
                 "interactive_prototype/validation_messages",
                 "browser_storage_and_cookies_are_unavailable_in",
@@ -451,7 +454,7 @@ def validate_document(
         )
     missing_tags = {"html", "head", "body", "style", "title"} - parser.tags
     if missing_tags:
-        invalid(
+        parser.issues.append(
             render_prompt(
                 "interactive_prototype/validation_messages",
                 "return_a_complete_styled_html_document_with",
@@ -459,19 +462,19 @@ def validate_document(
             )
         )
     if not re.match(r"\s*<!doctype\s+html\b", html, re.I):
-        invalid(
+        parser.issues.append(
             render_prompt(
                 "interactive_prototype/validation_messages",
                 "start_with_the_html_doctype_no_preceding",
             )
         )
     if not re.search(r"</html\s*>", html, re.I):
-        invalid(
+        parser.issues.append(
             "The HTML document is incomplete. Return every planned screen and its "
             "working interactions in one complete document ending with </html>."
         )
     if not re.search(r"</html\s*>\s*\Z", html, re.I):
-        invalid(
+        parser.issues.append(
             render_prompt(
                 "interactive_prototype/validation_messages",
                 "end_at_the_closing_html_tag_no",
@@ -479,14 +482,14 @@ def validate_document(
             )
         )
     if re.search(r"\b(?:alert|confirm|prompt)\s*\(", html):
-        invalid(
+        parser.issues.append(
             render_prompt(
                 "interactive_prototype/validation_messages",
                 "browser_alert_confirm_prompt_calls_are_unavailable",
             )
         )
     if require_review_controls and parser.states != STATES:
-        invalid(
+        parser.issues.append(
             render_prompt(
                 "interactive_prototype/validation_messages",
                 "initial_html_must_contain_literal_data_preview",
@@ -495,8 +498,16 @@ def validate_document(
                 supported_states=", ".join(sorted(STATES)),
             )
         )
-    if len(html.encode()) > 500_000:
-        invalid("The HTML document exceeds the 500 KB preview limit.")
+    return parser
+
+
+def validate_document(
+    html: str, *, require_review_controls: bool = True
+) -> PreviewDocument:
+    """Validate self-contained markup and return its declared UI controls."""
+    parser = _inspect_document(html, require_review_controls=require_review_controls)
+    if parser.issues:
+        invalid("\n".join(dict.fromkeys(parser.issues)))
     return parser
 
 
@@ -536,7 +547,7 @@ def validate_application(
     defer_rendered_navigation: bool = False,
 ) -> list[tuple[str, str]]:
     """Validate markup and return any transitions that still need a browser check."""
-    parser = validate_document(application.html, require_review_controls=False)
+    parser = _inspect_document(application.html, require_review_controls=False)
     # A shared click router can swallow the native submit before validation runs.
     if parser.has_submit_navigation and any(
         re.search(
@@ -547,26 +558,26 @@ def validate_application(
         )
         for script in parser.scripts
     ):
-        invalid(
+        parser.issues.append(
             "The navigation click handler cancels form submissions. Skip form submit "
             "buttons in that handler and navigate from the form after validation."
         )
     known = {item.screen_id for item in plan.screens}
     if set(parser.screen_ids) != known or len(parser.screen_ids) != len(known):
-        invalid(
+        parser.issues.append(
             "Include exactly one data-screen-id content element for every planned "
             f"screen, and no other screen IDs: {sorted(known)}"
         )
     if plan.journeys:
         entry = plan.journeys[0].screen_ids[0]
         if parser.initial_screen_ids != [entry]:
-            invalid(
+            parser.issues.append(
                 f"Show the primary journey's entry screen {entry} in the initial HTML. "
                 f"Use the hidden attribute on every other screen. "
                 f"Initially visible: {parser.initial_screen_ids}."
             )
     if not parser.targets <= known:
-        invalid("Application navigation points to an unknown screen.")
+        parser.issues.append("Application navigation points to an unknown screen.")
     unverified = [
         (spec, action.label, action.target_screen_id)
         for spec in plan.screens
@@ -589,7 +600,7 @@ def validate_application(
         if target not in rendered_targets
     ]
     if missing_controls:
-        invalid(
+        parser.issues.append(
             render_prompt(
                 "interactive_prototype/validation_messages",
                 "add_the_missing_literal_data_screen_target",
@@ -597,5 +608,9 @@ def validate_application(
             )
         )
     if "prototypePreview" not in application.html:
-        invalid("Expose prototypePreview.navigate; the host owns inspection APIs.")
+        parser.issues.append(
+            "Expose prototypePreview.navigate; the host owns inspection APIs."
+        )
+    if parser.issues:
+        invalid("\n".join(dict.fromkeys(parser.issues)))
     return sorted({(spec.screen_id, target) for spec, _, target in unverified})

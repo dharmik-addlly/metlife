@@ -29,6 +29,10 @@ if TYPE_CHECKING:
 
 ACCEPTANCE_CONTROL_PORT = 8001
 APP_STARTUP_SECONDS = 20
+ACCEPTANCE_ADMIN_KEYS = (
+    "AIAE_ACCEPTANCE_ADMIN_EMAIL",
+    "AIAE_ACCEPTANCE_ADMIN_PASSWORD",
+)
 
 
 def wait_for_application(
@@ -388,6 +392,8 @@ def main() -> None:
         }
     )
     environment.pop("AIAE_ISOLATED_ACCEPTANCE", None)
+    for key in ACCEPTANCE_ADMIN_KEYS:
+        environment.pop(key, None)
     if phase == "visual":
         visual_review(project, environment, profile["id"])
         return
@@ -398,6 +404,7 @@ def main() -> None:
         environment["AIAE_ISOLATED_ACCEPTANCE"] = "1"
         argv = profile["acceptance_server"]
         if profile["id"] == "react-fastapi":
+            environment.update({key: configured[key] for key in ACCEPTANCE_ADMIN_KEYS})
             serve_controlled_application(argv, project, environment, data_directory)
             return
         os.chdir(project)
@@ -538,6 +545,8 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
         environment["AIAE_ACCEPTANCE_CONTROL_URL"] = (
             f"http://127.0.0.1:{ACCEPTANCE_CONTROL_PORT}"
         )
+        configured = profile["environment"]
+        environment.update({key: configured[key] for key in ACCEPTANCE_ADMIN_KEYS})
     if jwt_secret := profile.get("environment", {}).get("JWT_SECRET"):
         environment["AIAE_ACCEPTANCE_JWT_SECRET"] = jwt_secret
     for setting in (

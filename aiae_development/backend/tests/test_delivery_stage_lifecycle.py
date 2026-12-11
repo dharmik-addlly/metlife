@@ -513,6 +513,71 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         await self.stage(LifecycleStage.SYNTHETIC_DATA)
 
+    async def test_synthetic_data_records_deferred_cases_without_model_work(self):
+        deployed = (
+            "Post-deployment: Collect a complete month of availability telemetry."
+        )
+        await self.artifact(
+            "test_case_baseline",
+            "## TC-001\nUse fixture input.\n\n"
+            "## TC-002\n\n- **Mandatory:** No\n- **Preconditions:**\n"
+            f"- {deployed}\n- **Steps:**\n1. Calculate monthly availability.\n\n"
+            "## TC-003\n\n- **Mandatory:** No\n- **Preconditions:**\n"
+            "- Blocked until: Approve the operational load profile.\n"
+            "- **Steps:**\n1. Exercise the load spike.\n",
+        )
+        await self.prepare_synthetic_stage()
+        self.provider = LifecycleProvider([_agent_result(dataset(), "dataset")])
+
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            response = await self._stream({"action": "start_synthetic_data"})
+        artifact_id = self._event_data(response, "synthetic_data_completed")[
+            "synthetic_data_artifact_id"
+        ]
+        sources = [
+            source.content
+            for request in (call.args[0] for call in generate.await_args_list)
+            for source in request.sources
+            if source.category == "test_case_baseline"
+        ]
+        self.assertTrue(sources)
+        for source in sources:
+            self.assertIn("TC-001", source)
+            self.assertNotIn("TC-002", source)
+            self.assertNotIn("TC-003", source)
+        review_schemas = [
+            json.loads(source.content)
+            for request in (call.args[0] for call in generate.await_args_list)
+            if request.response_schema is ArtifactQualityReview
+            for source in request.sources
+            if source.category == "fixture_storage_schema"
+        ]
+        self.assertEqual(len(review_schemas), 1)
+        self.assertEqual(
+            review_schemas[0]["columns"],
+            {
+                entity.entity_id: [field.name for field in entity.fields]
+                for entity in er_model().entities
+            },
+        )
+        result = await self.client.get(
+            f"/systems/{self.system.id}/synthetic-data/{artifact_id}"
+        )
+        self.assertEqual(result.status_code, 200, result.text)
+        coverage = {
+            item["test_id"]: item for item in result.json()["scenario_coverage"]
+        }
+        self.assertEqual(coverage["TC-002"]["reason"], deployed)
+        self.assertEqual(
+            coverage["TC-003"]["reason"], "Approve the operational load profile."
+        )
+        for test_id in ("TC-002", "TC-003"):
+            self.assertEqual(coverage[test_id]["disposition"], "blocked")
+            self.assertEqual(coverage[test_id]["rows"], [])
+            self.assertIsNone(coverage[test_id]["execution_input"])
+
     async def test_repeated_retry_replays_synthetic_approval_without_generation(self):
         await self.artifact("test_case_baseline", "## TC-001\nUse fixture input.")
         await self.prepare_synthetic_stage()

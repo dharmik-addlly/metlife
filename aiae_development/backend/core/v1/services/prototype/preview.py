@@ -32,17 +32,30 @@ screen_id:target.dataset.screenTarget},'*');}});</script>"""
 
 
 def runnable_application_html(html: str) -> str:
-    """Repair the saved Smart To-Do v1 router while preserving the versioned source."""
+    """Use the same form-free navigation controls in previews and exported HTML."""
     if hashlib.sha256(html.encode()).hexdigest() == (
         "95e504e8df8bcb1c4bb915bb588207a8f8a4a0975b7978541bcefc2f72e74b54"
     ):
-        return html.replace(
+        html = html.replace(
             "if (targetBtn) {\n          e.preventDefault();",
             "if (targetBtn && !(targetBtn.form && targetBtn.type === 'submit')) {\n"
             "          e.preventDefault();",
             1,
         )
-    return html
+    navigation = """<script data-aiae-navigation>
+document.addEventListener('click',event=>{
+const button=event.target instanceof Element
+?event.target.closest('button[data-screen-target]:not([type])'):null;
+if(button&&!button.form)button.type='button';
+},true);
+</script>"""
+    return re.sub(
+        r"</body\s*>",
+        lambda match: navigation + match[0],
+        html,
+        count=1,
+        flags=re.I,
+    )
 
 
 def application_document(html: str, notice: str, states: dict[str, list[str]]) -> str:
@@ -62,13 +75,6 @@ def application_document(html: str, notice: str, states: dict[str, list[str]]) -
         r"(<head\b[^>]*>)", lambda match: match[0] + policy, html, count=1, flags=re.I
     )
     bridge = """<script>(()=>{
-// An omitted type reads as "submit" even outside a form. Normalise only
-// form-free navigation controls before the application's click router sees them.
-document.addEventListener('click',event=>{
-const button=event.target instanceof Element
-?event.target.closest('button[data-screen-target]:not([type])'):null;
-if(button&&!button.form)button.type='button';
-},true);
 document.querySelectorAll('label:not([for])').forEach((label,index)=>{
 const control=label.querySelector('input,select,textarea')||label.nextElementSibling;
 if(!control?.matches('input,select,textarea'))return;
