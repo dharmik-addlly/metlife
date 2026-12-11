@@ -28,6 +28,9 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
       approvals: [{ role: "data_owner", status: "approved" }] };
     const run = { id: "data-v2-run", action: "revise_synthetic_data", status: "running",
       current_stage: "synthetic_data", message: "Generating Version 2", conversation_id: "data-thread" };
+    const revised = { ...saved, artifact_id: "data-v2", revision: 2,
+      approvals: [{ role: "data_owner", status: "pending" }] };
+    let finished = false;
     let commands = 0;
     await page.route("**/*", async (route) => {
       const request = route.request();
@@ -45,8 +48,9 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
       if (api === base) return json({ id, display_name: "Version history test", status: "active",
         current_stage: "synthetic_data", working_version_id: "working", current_user_roles: ["data_owner"] });
       if (api === `${base}/lifecycle`) return json({ current_stage: "synthetic_data",
-        artifacts: { synthetic_dataset: saved }, runs: [run] });
-      if (api.endsWith("/synthetic_dataset/versions")) return json([saved]);
+        artifacts: { synthetic_dataset: finished ? revised : saved },
+        runs: [finished ? { ...run, status: "waiting_human" } : run] });
+      if (api.endsWith("/synthetic_dataset/versions")) return json(finished ? [revised, saved] : [saved]);
       if (api.endsWith("/artifacts/data-v1/content")) return json({ title: "Saved Version 1",
         origin: "generated", tables: [{ entity_id: "ENT-001", columns: ["name"], rows: [["Version 1 saved row"]] }],
         scenario_coverage: [], limitations: [] });
@@ -74,6 +78,19 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
     await page.waitForURL(`**${base}/synthetic-data/data`);
     await page.locator("[data-run-progress]").getByText("Checking Version 2 relationships", { exact: true }).first().waitFor();
     assert.equal(await page.evaluate(() => window.workflowStreams.length), 1);
+    await history.click();
+    await page.getByRole("menuitemradio", { name: "Version 1 (saved)", exact: true }).click();
+    await page.getByText("Version 1 saved row", { exact: true }).waitFor();
+    finished = true;
+    await page.evaluate(() => window.workflowStreams[0].dispatchEvent(new MessageEvent("agent_run_waiting", {
+      data: JSON.stringify({ sequence: 2, payload: { message: "Version 2 is ready for review" } }),
+    })));
+    await history.click();
+    await page.getByRole("menuitemradio", { name: "Version 2 (latest)", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.ok(page.url().endsWith("?version=1"));
+    await page.getByText("Version 1 saved row", { exact: true }).waitFor();
+    assert.equal(await page.locator("[data-run-progress]").count(), 0);
     assert.equal(commands, 0);
   } finally {
     await browser.close();

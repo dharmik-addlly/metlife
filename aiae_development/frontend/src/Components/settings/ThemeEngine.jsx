@@ -150,21 +150,21 @@ export function buildTokens(t, mode) {
       900: H(nh, 0, 9.5),
     };
   } else {
-    // Neutral charcoal surfaces follow the supplied VS Code dark reference.
+    // Match the charcoal surfaces used on the AIAE sign-in page.
     n = {
-      0: "#181818",
-      25: "#1f1f1f",
-      50: "#252526",
-      100: "#313131",
-      200: "#3c3c3c",
-      300: "#555555",
-      400: "#808080",
-      450: "#999999",
-      500: "#aaaaaa",
-      600: "#b5b5b5",
-      700: "#cccccc",
-      800: "#dddddd",
-      900: "#e5e5e5",
+      0: "#0d0d0e",
+      25: "#141416",
+      50: "#1b1b1e",
+      100: "#242428",
+      200: "#333338",
+      300: "#515158",
+      400: "#757580",
+      450: "#8a8a95",
+      500: "#a0a0ac",
+      600: "#acacb7",
+      700: "#c0c0ca",
+      800: "#dddde4",
+      900: "#f3f3f6",
     };
   }
   Object.entries(n).forEach(([k, v]) => set("n-" + k, v));
@@ -224,9 +224,9 @@ export function buildTokens(t, mode) {
   set("bg-surface", dark ? "var(--n-25)" : "var(--n-0)");
   set("bg-raised", dark ? "var(--n-100)" : "var(--n-0)");
   set("bg-subtle", "var(--n-100)");
-  set("bg-sidebar", dark ? "#181818" : "var(--n-25)");
+  set("bg-sidebar", dark ? "var(--n-0)" : "var(--n-25)");
   set("bg-header", dark ? "var(--n-50)" : "var(--n-25)");
-  set("bg-canvas", dark ? "#1f1f1f" : "var(--n-0)");
+  set("bg-canvas", dark ? "var(--n-25)" : "var(--n-0)");
   set("bg-page", dark ? "var(--n-0)" : "#ffffff");
   set("border", "var(--n-200)");
   set("border-strong", "var(--n-300)");
@@ -242,7 +242,7 @@ export function buildTokens(t, mode) {
     set("link", "var(--blue-600)");
     set("focus", "var(--blue-600)");
   } else {
-    set("primary", solve(h, s * 0.9, "#ffffff", 5.2, -1));
+    set("primary", "#2d6cad");
     set("primary-ink", "var(--blue-700)");
     set("primary-hover", solve(h, s * 0.9, "#ffffff", 6.6, -1));
     set("primary-active", solve(h, s * 0.9, "#ffffff", 8, -1));
@@ -273,17 +273,16 @@ export function buildTokens(t, mode) {
     set("chrome-shadow", "0 1px 0 rgb(16 24 40 / 0.05)");
     set("chrome-focus", "var(--blue-600)");
   } else {
-    const bg = "#181818";
-    set("chrome-bg", bg);
-    set("chrome-bg-2", "#181818");
-    set("chrome-text", "#cccccc");
-    set("chrome-text-2", "#b5b5b5");
-    set("chrome-line", "#3c3c3c");
-    set("chrome-line-hover", "#555555");
+    set("chrome-bg", "var(--n-0)");
+    set("chrome-bg-2", "var(--n-0)");
+    set("chrome-text", "var(--n-700)");
+    set("chrome-text-2", "var(--n-600)");
+    set("chrome-line", "var(--n-200)");
+    set("chrome-line-hover", "var(--n-300)");
     set("chrome-rule", "rgb(255 255 255 / 0.34)");
     set("chrome-ring", "rgb(255 255 255 / 0.22)");
-    set("chrome-fill", "#252526");
-    set("chrome-fill-hover", "#3c3c3c");
+    set("chrome-fill", "var(--n-50)");
+    set("chrome-fill-hover", "var(--n-200)");
     set(
       "chrome-bar",
       "var(--chrome-bg)",

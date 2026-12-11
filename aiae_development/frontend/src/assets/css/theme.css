@@ -185,19 +185,19 @@
   /* Slate inverts: n-900 is the brightest step and carries body text.
      Surfaces climb in clear steps (page < card < sidebar < well) so a card reads
      as a distinct plane, and body and helper text remain readable on the card. */
-  --n-0: #181818;
-  --n-25: #1f1f1f;
-  --n-50: #252526;
-  --n-100: #313131;
-  --n-200: #3c3c3c;
-  --n-300: #555555;
-  --n-400: #808080;
-  --n-450: #999999;
-  --n-500: #aaaaaa;
-  --n-600: #b5b5b5;
-  --n-700: #cccccc;
-  --n-800: #dddddd;
-  --n-900: #e5e5e5;
+  --n-0: #0d0d0e;
+  --n-25: #141416;
+  --n-50: #1b1b1e;
+  --n-100: #242428;
+  --n-200: #333338;
+  --n-300: #515158;
+  --n-400: #757580;
+  --n-450: #8a8a95;
+  --n-500: #a0a0ac;
+  --n-600: #acacb7;
+  --n-700: #c0c0ca;
+  --n-800: #dddde4;
+  --n-900: #f3f3f6;
 
   --success-50: #28382f;
   --success-200: #526f5d;
@@ -222,18 +222,18 @@
   --text-on-solid: #ffffff;
   --text-2: var(--n-700); /* small body copy and labels */
   --text-3: var(--n-600); /* captions, hints and helper text */
-  --bg-page: #181818;
+  --bg-page: var(--n-0);
   --bg-surface: var(--n-25);
-  --bg-panel: #252526;
+  --bg-panel: var(--n-50);
   --bg-review-canvas: var(--bg-page);
-  --bg-section-nav: #222222;
-  --bg-raised: #313131;
+  --bg-section-nav: var(--n-25);
+  --bg-raised: var(--n-100);
   --bg-subtle: var(--n-100);
   --bg-header: var(--n-50);
   --border-input: var(--n-400);
-  --bg-sidebar: #181818;
-  --bg-canvas: #1f1f1f;
-  --primary: #246dc1;
+  --bg-sidebar: var(--n-0);
+  --bg-canvas: var(--n-25);
+  --primary: #2d6cad;
   --primary-ink: var(--blue-700);
   --primary-hover: #1f5da5;
   --primary-active: #1b518f;
@@ -248,16 +248,16 @@
   --solid-danger-edge: #f0675e;
 
   /* A quiet charcoal bar separates navigation from the work surface. */
-  --chrome-bg: #181818;
-  --chrome-bg-2: #181818;
-  --chrome-text: #cccccc;
-  --chrome-text-2: #b5b5b5;
-  --chrome-line: #3c3c3c;
-  --chrome-line-hover: #555555;
+  --chrome-bg: var(--n-0);
+  --chrome-bg-2: var(--n-0);
+  --chrome-text: var(--n-700);
+  --chrome-text-2: var(--n-600);
+  --chrome-line: var(--n-200);
+  --chrome-line-hover: var(--n-300);
   --chrome-rule: rgb(255 255 255 / 0.34);
   --chrome-ring: rgb(255 255 255 / 0.22);
-  --chrome-fill: #252526;
-  --chrome-fill-hover: #3c3c3c;
+  --chrome-fill: var(--n-50);
+  --chrome-fill-hover: var(--n-200);
   --chrome-bar: var(--chrome-bg);
   --chrome-bar-blur: none;
   --chrome-shadow: 0 1px 0 rgb(0 0 0 / 0.3), 0 4px 16px -6px rgb(0 0 0 / 0.4);
