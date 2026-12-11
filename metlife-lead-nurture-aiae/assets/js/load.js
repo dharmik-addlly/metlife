@@ -5,7 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261211-175';
+  var revision = '20261211-179';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   if (page === 'go-live') {
     var handoverRoute = new URL('test.html', window.location.href);
@@ -52,7 +52,7 @@
     'requirements', 'data', 'cases', 'interactive-prototype', 'synthetic-data', 'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype', 'improvements'];
   if (page === 'improvements') files.push('data/improvements.js');
   if (page === 'data' || page === 'cases') files.push('pages/test-cases.js');
-  if (page === 'test') files.push('widgets/handover.js');
+  if (page === 'test') files.push('widgets/handover.js', 'data/uat-responses.js', 'widgets/uat-responses.js');
   if (page === 'build' || page === 'test') files.push('../vendor/jszip/jszip.min.js', 'widgets/delivery-code.js', 'data/delivery-artifacts.js');
   if (page === 'prototype') files.push('widgets/japan-prototype.js');
   if (page === 'synthetic-data' || page === 'test') files.push('../vendor/sheetjs/xlsx.full.min.js');

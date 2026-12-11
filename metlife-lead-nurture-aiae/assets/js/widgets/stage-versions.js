@@ -65,6 +65,7 @@
     if (page === 'plan') return ['plan','Implementation Plan',sys.plan?.versions?.length ? sys.plan.versions : A.preview ? [A.planModel.preview(sys)].filter(Boolean) : []];
     if (page === 'build') return ['build','Build',withCurrent(sys.build?.localHistory,sys.build?.localRun || A.deliveryBuild.sample(sys)?.run)];
     if (page === 'test') {
+      if (view === 'uat-responses') return null; // Upload history has its own report selector.
       if (view === 'handover') {
         var approvals = list(sys.handover?.approvals);
         var draft = !sys.handover?.approval && (sys.deliveryFinal?.finishedAt || A.deliveryBuild.sample(sys)?.final?.finishedAt);

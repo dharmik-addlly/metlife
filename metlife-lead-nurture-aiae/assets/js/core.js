@@ -178,7 +178,7 @@
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
       views: [{ key: 'build', label: 'Tasks' }] },
     { key: 'test', label: 'Application Testing & Handover', page: 'test', gate: 'uatRelease', group: 'Build & test',
-      views: [{ key: 'final', label: 'Application testing' }, { key: 'handover', label: 'Handover' }] },
+      views: [{ key: 'final', label: 'Application testing' }, { key: 'handover', label: 'Handover' }, { key: 'uat-responses', label: 'UAT responses' }] },
     { key: 'golive', label: 'Handover', page: 'go-live', gate: 'golive', group: 'Release',
       views: [{ key: 'readiness', label: 'Handover' }] },
     { key: 'enterprise', label: 'MetLife delivery', page: 'enterprise', gate: 'enterprise', group: 'Release',

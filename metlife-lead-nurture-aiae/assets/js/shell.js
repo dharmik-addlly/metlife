@@ -565,7 +565,7 @@
   function stageLock(ctx) {
     var def = ctx.page || {};
     var key = pageStage(ctx);
-    if (def.stageLock === false || !ctx.sys || !key || ctx.sim || (AIAE.preview && ctx.pageKey === 'plan')) return null;
+    if (def.stageLock === false || viewDef(ctx)?.stageLock === false || !ctx.sys || !key || ctx.sim || (AIAE.preview && ctx.pageKey === 'plan')) return null;
     if (AIAE.preview && ctx.pageKey === 'test' && AIAE.deliveryBuild.sample(ctx.sys)) return null;
     var info = safeStage(ctx.sys, key);
     if (!info || info.status !== 'locked') return null;
