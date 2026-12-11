@@ -1,4 +1,4 @@
-import { lifecycleSections } from "../../../util/Common.js";
+import { countedLifecycleModules, lifecycleSections } from "../../../util/Common.js";
 import { buildPageHref } from "../Build/buildPresentation.js";
 
 export const backendStages = [
@@ -74,6 +74,33 @@ export function dataDesignRunStep(run) {
   return dataDesignProgressSteps[run.current_stage] ?? dataDesignProgressSteps[`data_${requested}`] ?? null;
 }
 
+/** A single workflow can advance into another section before it fails. */
+export function latestStageRun(runs, view) {
+  const stages = { context_package: "context", architecture: "solution_design", prototype: "interactive_prototype", final_tests: "test" };
+  return runs.find((run) => {
+    if (run.action === "chat") return false;
+    if (view.step) return dataDesignRunStep(run) === view.step;
+    if (run.current_stage && run.current_stage !== "queued") {
+      return (stages[run.current_stage] ?? run.current_stage) === view.stage;
+    }
+    const action = view.action ?? (view.kind === "data_source_catalog" ? "data_design" : null);
+    return action && ["start", "revise", "decide"].some((prefix) => run.action === `${prefix}_${action}`);
+  });
+}
+
+export function isStageFailure(run) {
+  if (!["failed", "cancelled"].includes(run?.status)) return false;
+  // A rejected handoff has not attempted generation of the next section.
+  return run.error_code !== "section_read_only" &&
+    run.message !== "This section is read-only. Only its assigned reviewer may make changes.";
+}
+
+export function retryStageCommand(run, view) {
+  if (!isStageFailure(run)) return null;
+  return run.conversation_id ? {action: "retry_current_step", conversation_id: run.conversation_id}
+    : view.start ? {action: view.start} : null;
+}
+
 export function dataDesignStepActivity(activity, step) {
   return activity.filter((entry) => dataDesignProgressSteps[entry.stage] === step);
 }
@@ -92,8 +119,35 @@ export function describeRun(run) {
 export const isApproved = (artifact) =>
   Boolean(artifact?.approvals.length) && artifact.approvals.every((approval) => approval.status === "approved");
 
-export function lifecycleNavigation({ state, openModuleIds, doneViews, route, search, intakeReady, analysisStarted, devMode }) {
+export function workingRoute(state) {
+  const run = state?.runs?.find((entry) => entry.action !== "chat" && isActiveRun(entry));
+  if (!run) return null;
+  const paths = {
+    intake: "context/clarification", context: "context/clarification", clarification: "context/clarification",
+    context_package: "context/package", requirements: "requirements/review",
+    data_mapping: "data/mapping", data_flow: "data/flow", data_model: "data/model",
+    data_design: "data/mapping", solution_design: "design/architecture", architecture: "design/architecture",
+    test_cases: "cases/cases", interactive_prototype: "interactive-prototype/prototype",
+    synthetic_data: "synthetic-data/data", planning: "plan/plan", build: "build/tasks", test: "test/final",
+  };
+  if (run.action === "submit_answers" && (!run.current_stage || ["queued", "context"].includes(run.current_stage))) return "context/package";
+  return paths[run.current_stage] ?? paths[state.current_stage];
+}
+
+/** Permissions never advance the lifecycle beyond its preceding approval. */
+export function openLifecycleModules(progressById, buildAwaitingApproval = false) {
+  const open = {};
+  for (const module of countedLifecycleModules) {
+    if (module.id === "test" && buildAwaitingApproval) break;
+    open[module.id] = progressById[module.id] ?? 0;
+    if (open[module.id] < 100) break;
+  }
+  return open;
+}
+
+export function lifecycleNavigation({ state, openModuleIds, doneViews, route, search, intakeReady, analysisStarted, canInteract = () => true }) {
   const artifacts = state?.artifacts ?? {};
+  const activePath = workingRoute(state);
   const selectedRoute = route === "context/understanding" ? "context/package" : route;
   const testVersion = route.startsWith("test/") ? new URLSearchParams(search).get("version") : null;
   return lifecycleSections.map((section) => {
@@ -108,14 +162,24 @@ export function lifecycleNavigation({ state, openModuleIds, doneViews, route, se
       if (step.path === "context/clarification") open = intakeReady || analysisStarted;
       if (step.path === "context/package") open = Boolean(artifact) || completed.includes("clarification") ||
         Boolean(state?.runs?.some((run) => isActiveRun(run) && isContextReviewRun(run)));
-      if (step.path === "data/mapping") open = open && (Boolean(artifact) || completed.includes("sources") || current);
+      if (step.path === "data/mapping") open = open && (Boolean(artifact) || completed.includes("sources"));
       if (step.path === "data/flow") open = open && (Boolean(artifact) || completed.includes("mapping"));
       if (step.path === "data/model") open = open && (Boolean(artifact) || completed.includes("flow"));
       if (step.path === "test/handover") { open = isApproved(artifact); done = open; }
+      const working = step.path === activePath;
+      const editable = canInteract(lifecycleViews[step.path]?.kind ?? "context_package");
+      if (!editable) {
+        const ready = step.path === "context/inputs" ? intakeReady || analysisStarted
+          : step.path === "context/clarification" ? Boolean(state?.clarification) || Boolean(artifacts.context_package)
+            : step.path === "data/sources" ? Boolean(artifacts.data_source_catalog)
+              : Boolean(artifact);
+        open = Boolean(working || (ready && !working));
+        if (step.path === "test/handover") open = isApproved(artifact);
+      }
       const href = current && module === "build" ? buildPageHref(search)
         : testVersion && module === "test" ? `${step.path}?${new URLSearchParams({ version: testVersion })}`
           : step.path;
-      return { ...step, open: Boolean(devMode || open || current), done, current, href };
+      return { ...step, open: Boolean(open || working), done, current, href, working, readOnly: !editable };
     });
     const percent = Math.round(steps.filter((step) => step.done).length / steps.length * 100);
     return { ...section, percent, steps, current: steps.some((step) => step.current) };

@@ -28,6 +28,7 @@ from model.database.v1.github import (
 from model.database.v1.github_delivery import GitHubDelivery
 from model.database.v1.governance import DataRetentionPolicy, ManagedResource
 from model.database.v1.message import Message
+from model.database.v1.notification import Notification, NotificationOutbox
 from model.database.v1.refresh_session import RefreshSession
 from model.database.v1.requirement_draft_item import RequirementDraftItem
 from model.database.v1.source_category import SourceCategory
@@ -67,6 +68,8 @@ GITHUB_TABLE_NAMES = (
 
 AIAE_TABLE_NAMES = (
     *GITHUB_TABLE_NAMES,
+    "notifications",
+    "notification_outbox",
     "users",
     "refresh_sessions",
     "workspaces",
@@ -104,6 +107,8 @@ LANGGRAPH_TABLE_NAMES = (
 EXTERNAL_STORAGE_BOUNDARIES = ("blob_storage",)
 
 __all__ = [
+    "Notification",
+    "NotificationOutbox",
     "RefreshSession",
     "GITHUB_TABLE_NAMES",
     "GitHubConnection",

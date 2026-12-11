@@ -116,7 +116,6 @@ class DeliveryStageService:
             artifact_kind="requirement_baseline",
             output_kind=spec.kind,
             supplemental_kinds=deliverable_inputs(spec.kind),
-            required_start_roles=spec.roles,
         )
         if is_architecture:
             report_progress(
@@ -132,7 +131,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v7" if is_architecture else "synthetic-data-v7"
+        prompt_version = "architecture-v7" if is_architecture else "synthetic-data-v8"
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -205,7 +204,7 @@ class DeliveryStageService:
                     for source in generation_inputs
                     if source.category == "test_case_baseline"
                 ),
-                prompt_version="synthetic-data-review-v5",
+                prompt_version="synthetic-data-review-v6",
             )
             if not is_architecture and uploaded is None
             else None

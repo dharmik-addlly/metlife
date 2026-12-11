@@ -3,7 +3,7 @@ import EmptyState from "../../../util/EmptyState";
 import NumberedTable from "../../../util/NumberedTable";
 import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import { buildActivity, buildRunStatus, buildTaskPercent, logSeverity, taskPresentation } from "./buildPresentation";
 import "./LiveBuildTasks.css";
@@ -164,7 +164,6 @@ function BuildActivityTimeline({ events, onViewTasks }) {
 }
 
 export default function LiveBuildTasks({ systemId, run, candidate, showActivity = false, onViewChange, failureMessage, retryAction }) {
-  const tabId = useId();
   const [taskId, setTaskId] = useState(null);
   const [source, setSource] = useState(null);
   const runId = run?.id;
@@ -206,30 +205,8 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const buildStatus = buildRunStatus(run, currentCandidate, attention, attentionState?.deliveryBlocked, allComplete);
   const events = buildActivity(tasks, activity.currentData.logs ?? []);
   return <section className={`build-workspace ${showActivity ? "flex min-h-0 flex-1 flex-col" : ""}`} aria-label="Code build">
-    <div role="tablist" aria-label="Code build views"
-      className="flex shrink-0 gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {[{ id: "tasks", label: "Tasks" }, { id: "activity", label: "Build activity" }].map(({ id, label }) => {
-        const selected = (showActivity ? "activity" : "tasks") === id;
-        return <button key={id} id={`${tabId}-tab-${id}`} type="button" role="tab" aria-selected={selected}
-          aria-controls={`${tabId}-panel-${id}`} tabIndex={selected ? 0 : -1}
-          onClick={() => onViewChange(id)}
-          onKeyDown={(event) => {
-            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-            event.preventDefault();
-            const tabs = [...event.currentTarget.parentElement.querySelectorAll('[role="tab"]')];
-            const index = tabs.indexOf(event.currentTarget);
-            const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
-              : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-            tabs[next].focus(); tabs[next].click();
-          }}
-          className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors duration-150 sm:py-2.5 ${selected
-            ? "border-primary font-semibold text-ink" : "border-transparent font-medium text-ink-2 hover:text-ink"}`}>
-          {label}
-        </button>;
-      })}
-    </div>
     {!attention && failureMessage && <p role="alert" className="card mt-4 px-4 py-3 text-ui text-danger-700 [overflow-wrap:anywhere]">{failureMessage}</p>}
-    {!showActivity && <div id={`${tabId}-panel-tasks`} role="tabpanel" aria-labelledby={`${tabId}-tab-tasks`} tabIndex={-1} className="mt-4">
+    {!showActivity && <div className="min-w-0">
     <div className="card overflow-hidden">
       <header className={`build-workspace__overview${attention ? " build-workspace__overview--attention" : ""}`}>
         <div>
@@ -295,7 +272,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
       </NumberedTable></BoundedTable> : <p className="build-workspace__empty">Implementation tasks will appear after the plan is approved.</p>}
     </div>
     </div>}
-    {showActivity && <div id={`${tabId}-panel-activity`} role="tabpanel" aria-labelledby={`${tabId}-tab-activity`} tabIndex={-1} className="mt-4 flex min-h-0 flex-1 flex-col">
+    {showActivity && <div className="flex min-h-0 flex-1 flex-col">
       {activity.isError && <p className="hint mb-3" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
       {retryAction && <div className="mb-3 flex shrink-0 justify-end">{retryAction}</div>}
       <BuildActivityTimeline events={events} onViewTasks={() => onViewChange("tasks")} />

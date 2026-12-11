@@ -113,6 +113,7 @@ class FixtureRow(StructuredOutput):
 
 class FixtureFilter(StructuredOutput):
     """Restrict a fixture row count to records matching one column condition."""
+
     column: str
     operator: Literal["eq", "ne", "lt", "le", "gt", "ge"]
     value: FixtureValue
@@ -132,6 +133,14 @@ class CaseFixture(StructuredOutput):
 
     test_id: str = Field(pattern=r"^TC-\d{3,}$")
     rows: list[FixtureRow]
+    seed_mode: Literal["shared", "isolated"] = Field(
+        default="shared",
+        description=(
+            "Shared loads all dataset rows. Isolated resets storage and loads only "
+            "this case's referenced rows, including required related records, "
+            "before executing the test."
+        ),
+    )
     execution_input: FixtureText | None = None
     disposition: Literal["fixture", "blocked", "no_data"] = "fixture"
     reason: str | None = None

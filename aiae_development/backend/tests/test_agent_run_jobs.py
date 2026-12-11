@@ -49,7 +49,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
 
         @asynccontextmanager
         async def fixture_session():
-            # The test uses one rollback-only connection. Only claims share it.
+            # The rollback-only connection is shared by claims and outbox polling.
             async with connection_lock:
                 yield self.session
 
@@ -74,9 +74,10 @@ class DurableAgentRunTests(AgentLifecycleCase):
         poller = asyncio.create_task(worker.run_forever())
         try:
             await asyncio.wait_for(chat_started.wait(), timeout=5)
-            row = await self.session.get(AgentRun, followup.id)
-            assert row is not None
-            self.assertEqual(row.status, "queued")
+            async with connection_lock:
+                row = await self.session.get(AgentRun, followup.id)
+                assert row is not None
+                self.assertEqual(row.status, "queued")
         finally:
             poller.cancel()
             with suppress(asyncio.CancelledError):

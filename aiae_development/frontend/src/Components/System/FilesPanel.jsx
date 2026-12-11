@@ -5,7 +5,7 @@ import PreviewButton from "../../util/PreviewButton";
 import ProjectFileUpload from "./ProjectFileUpload";
 import { groupInputFiles, inputGroups } from "./Intake/inputGroups";
 
-export default function FilesPanel({ system, files, loading, error, onClose, onPreview }) {
+export default function FilesPanel({ system, files, loading, error, onClose, onPreview, readOnly = true }) {
   const pickerRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const reportUploads = useCallback((_, busy) => setUploading(busy), []);
@@ -16,11 +16,11 @@ export default function FilesPanel({ system, files, loading, error, onClose, onP
     <Drawer width={500} title="Files" description={system.name} onClose={onClose}>
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <h3 className="type-section-title">Input documents</h3>
-        <button type="button" disabled={uploading} onClick={() => pickerRef.current?.click()} className="btn btn--secondary btn--sm min-h-9">
+        <button type="button" disabled={readOnly || uploading} onClick={() => pickerRef.current?.click()} className="btn btn--secondary btn--sm min-h-9">
           <ArrowUpTrayIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Add documents
         </button>
       </div>
-      <ProjectFileUpload systemId={system.id} pickerRef={pickerRef} onQueueChange={reportUploads} />
+      <ProjectFileUpload readOnly={readOnly} systemId={system.id} pickerRef={pickerRef} onQueueChange={reportUploads} />
 
       {loading && <p className="hint mt-3" role="status">Loading documents…</p>}
       {error && <p role="alert" className="hint mt-3">Could not load the project documents.</p>}

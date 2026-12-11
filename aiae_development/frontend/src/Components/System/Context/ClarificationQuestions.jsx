@@ -4,6 +4,7 @@ import { useSelector } from "react-redux";
 import {
   ArrowRightIcon,
   CheckCircleIcon,
+  ClockIcon,
   DocumentIcon,
   TableCellsIcon,
   XCircleIcon,
@@ -11,9 +12,7 @@ import {
 } from "@heroicons/react/24/outline";
 import PageHeader from "../../Layout/PageHeader";
 import EmptyState from "../../../util/EmptyState";
-import { ContentLoadingSkeleton, RunProgressPanel } from "../../../util/ContentLoader";
-import useRunProgress from "../../../features/context/useRunProgress";
-import { runProgressStep } from "../../../features/context/runProgress";
+import { ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import { createUuid } from "../../../util/createUuid";
 import { isUsable } from "../../../util/intake";
 import { isContextReviewRun } from "../Lifecycle/stages";
@@ -118,12 +117,14 @@ function ClarificationQuestionsContent({
   filesError,
   activeContextRun,
   contextFailure,
+  failedContextRun,
   workflowReady,
   workflowFailed,
   onRetryWorkflow,
   contextDraftId,
   contextConversationId,
   canEditAnswers,
+  editable = false,
   answerEditFailure,
   contextReviewAction,
   canStart = false,
@@ -151,6 +152,7 @@ function ClarificationQuestionsContent({
   const [starting, setStarting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const pollingRef = useRef(null);
   const pollRunRef = useRef(null);
@@ -243,6 +245,8 @@ function ClarificationQuestionsContent({
   }, [canStart, contextConversationId, conversationId, getConversations, loadConversation, saveConversation, systemId, system.workingVersionId]);
 
   const refresh = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
     setError("");
     try {
       const cid = await resolveConversation();
@@ -250,7 +254,12 @@ function ClarificationQuestionsContent({
         setBatch(null);
       }
     } catch (e) {
-      if (mountedRef.current) setError(e?.data?.message || e?.message || "Could not load clarification state.");
+      if (mountedRef.current) {
+        setLoadError(true);
+        setError(e?.status === "NETWORK_ERROR"
+          ? "The request for saved clarification answers failed. Refresh to try again."
+          : e?.data?.message || e?.message || "Could not load clarification state.");
+      }
     } finally {
       if (mountedRef.current) setLoading(false);
     }
@@ -348,11 +357,13 @@ function ClarificationQuestionsContent({
     try {
       const payload = await createAgentRun({
         systemId,
+        toastContext: automatic ? false : { intentional: true },
         idempotencyKey: automatic ? `prepare-context-${system.workingVersionId}` : createUuid(),
         command: {
-          action: "start_context",
-          view_key: "context",
-          ...(!automatic && conversationId ? { conversation_id: conversationId } : {}),
+          ...(!automatic && failedContextRun?.conversation_id ? {action: "retry_current_step", conversation_id: failedContextRun.conversation_id} : {
+            action: "start_context", view_key: "context",
+            ...(!automatic && conversationId ? { conversation_id: conversationId } : {}),
+          }),
         },
       }).unwrap();
       const run = unwrapApi(payload) ?? payload;
@@ -363,7 +374,7 @@ function ClarificationQuestionsContent({
       setStarting(false);
       setError(e?.data?.message || e?.message || "Could not start context analysis.");
     }
-  }, [canStart, contextDraftId, conversationId, createAgentRun, creating, saveConversation, saveRun, setSearchParams, system.workingVersionId, systemId]);
+  }, [canStart, contextDraftId, conversationId, failedContextRun, createAgentRun, creating, saveConversation, saveRun, setSearchParams, system.workingVersionId, systemId]);
 
   useEffect(() => {
     if (!workflowReady || workflowFailed || !canStart || !hasFiles || autoStartedRef.current || loading || filesLoading ||
@@ -382,7 +393,7 @@ function ClarificationQuestionsContent({
   const unanswered = activeQuestions.filter((q) =>
     (q.required || (editing && savedDrafts[q.id])) && !answerFromDraft(q, drafts[q.id]));
   const edits = editing ? activeQuestions.map((q) => updatedAnswer(q, drafts[q.id], savedDrafts[q.id])).filter(Boolean) : [];
-  const canEdit = canEditAnswers && batch?.answered && contextDraftId &&
+  const canEdit = editable && canEditAnswers && batch?.answered && contextDraftId &&
     conversationId === contextConversationId && Boolean(authUser?.user_id && authUser.user_id === conversationAuthor);
 
   const startEditing = () => {
@@ -399,6 +410,7 @@ function ClarificationQuestionsContent({
   };
 
   const submitAnswers = async (retry = false) => {
+    if (!editable) return;
     setAttempted(true);
     if (Object.values(drafts).some((answer) => typeof answer === "string" && answer.length > 2000)) {
       setError("Each answer must be 2,000 characters or fewer.");
@@ -418,6 +430,7 @@ function ClarificationQuestionsContent({
       const payload = await createAgentRun({
         systemId,
         idempotencyKey: createUuid(),
+        toastContext: { intentional: true },
         command: retry ? { action: "retry_current_step", conversation_id: conversationId } : {
           action: "submit_answers",
           conversation_id: conversationId,
@@ -437,7 +450,6 @@ function ClarificationQuestionsContent({
     }
   };
 
-  const progressSteps = useRunProgress(systemId, activeContextRun?.id || runId || undefined);
   const previewId = searchParams.get("source");
   const previewFile = previewId && files.find((file) => file.artifactId === previewId);
   const sourceLink = (file) => {
@@ -453,9 +465,9 @@ function ClarificationQuestionsContent({
   }, { replace: true });
 
   const busy = Boolean(runId || activeContextRun) || starting || submitting;
-  const reviewing = !editing && (Boolean(batch?.answered) || Boolean(contextDraftId) || Boolean(batch && !canStart));
+  const reviewing = !editable || !editing && (Boolean(batch?.answered) || Boolean(contextDraftId) || Boolean(batch && !canStart));
   const showBatch = batch && !reviewing;
-  const noQuestions = reviewing && !batch;
+  const noQuestions = reviewing && Boolean(contextDraftId) && !batch && !loading && !error && !contextFailure;
   const sourcesChanged = showBatch && files.some(
     (file) => Date.parse(file.uploadedAt) > Date.parse(activeQuestions[0]?.createdAt),
   );
@@ -466,7 +478,6 @@ function ClarificationQuestionsContent({
   const missing = attempted && unanswered.length > 0;
   const preparingContext = !batch && !reviewing && canStart && !workflowFailed && !filesError &&
     !error && !contextFailure && (filesLoading || hasFiles);
-  const progressStep = runProgressStep(activeContextRun) ?? (progressSteps.length ? undefined : "queued");
 
 
   return (
@@ -475,13 +486,13 @@ function ClarificationQuestionsContent({
         <div role="alert" className="card flex items-start gap-3 border-danger-200 bg-danger-50 px-5 py-4 text-[13px] text-danger-700">
           <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">{answerEditFailure ? "Could not update the Context Package" : "Context action failed"}</p>
+            <p className="font-medium">{loadError ? "Could not load clarification questions" : answerEditFailure ? "Could not update the Context Package" : "Context action failed"}</p>
             <p className="mt-0.5 break-words">{error || answerEditFailure}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn--secondary" onClick={refresh}>Refresh</button>
             {canEdit && answerEditFailure && <button type="button" className="btn btn--secondary" onClick={() => submitAnswers(true)}>Retry update</button>}
-            {showBatch && !editing && !sourcesChanged && (
+            {editable && showBatch && !editing && !sourcesChanged && (
               <button
                 type="button"
                 className="btn btn--secondary"
@@ -499,7 +510,7 @@ function ClarificationQuestionsContent({
           <p className="text-[13px] text-ink-2">{editing
             ? "New documents were uploaded after these questions. Request changes from the Context review to include them."
             : "New documents were uploaded. Regenerate the questions to include them."}</p>
-          {!editing && <button type="button" className="btn btn--secondary" onClick={() => startContext()}>
+          {editable && !editing && <button type="button" className="btn btn--secondary" onClick={() => startContext()}>
             Regenerate questions
           </button>}
         </section>
@@ -507,9 +518,7 @@ function ClarificationQuestionsContent({
       <section className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}>
         <PageHeader compact localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
 
-        {!submitting && !preparingPackage && (busy || preparingContext) && <RunProgressPanel
-          title="Clarification questions"
-          kind="clarification" latest={progressSteps.at(-1)} step={progressStep} autoOpen={!batch} />}
+
 
         {!noQuestions && batch && (
           <div className="shrink-0 border-b border-line bg-panel px-4 py-3">
@@ -526,24 +535,17 @@ function ClarificationQuestionsContent({
         )}
 
         <div data-lifecycle-scroll className={`min-h-0 flex-1 overflow-y-auto ${noQuestions ? "flex flex-col" : ""}`}>
-        {loading && !batch && !canStart && <div className="p-5"><ContentLoadingSkeleton /></div>}
-        {!batch && !reviewing && canStart && !busy && !preparingContext && (
-          workflowFailed ? <div className="px-5 py-6 sm:px-6">
-            <p role="alert" className="hint">Could not load project progress.</p>
-            <button type="button" className="btn btn--secondary mt-3" onClick={onRetryWorkflow}>Retry status check</button>
+        {loading && !batch && <div className="p-5"><ContentLoadingSkeleton /></div>}
+        {!batch && !noQuestions && !loading && !busy && !preparingContext && (
+          <div className="flex min-h-full items-center justify-center px-4 py-6">
+            <EmptyState icon={contextFailure || error || workflowFailed || filesError ? ExclamationTriangleIcon : ClockIcon}
+              size="sm" className="w-full max-w-xl"
+              title={contextFailure ? "Context analysis could not be completed" : workflowFailed || filesError || error ? "Clarification questions could not be loaded" : "No clarification questions available yet"}
+              description={contextFailure || error || (workflowFailed ? "Project progress could not be loaded. Refresh its status to try again." : filesError ? "Project documents could not be loaded. Refresh to try again." : hasFiles ? "Questions will appear here once the project inputs have been processed." : "Add project documents in Inputs to prepare the clarification questions.")}
+              action={workflowFailed ? {label: "Retry status check", onClick: onRetryWorkflow}
+                : canStart && (contextFailure || error) ? <button type="button" className="btn btn--primary" disabled={busy} onClick={() => startContext()}>Retry analysis</button>
+                  : canStart && !hasFiles ? {label:"Open Inputs", onClick:onInputs} : undefined} />
           </div>
-            : filesError ? <p role="alert" className="hint px-5 py-6">Could not load your project documents.</p>
-            : error || contextFailure ? <div className="px-5 py-6 sm:px-6">
-              {contextFailure && !error && <p role="alert" className="hint">{contextFailure}</p>}
-              <button type="button" className="btn btn--secondary" onClick={() => startContext()}>Retry analysis</button>
-            </div>
-            : <div className="px-5 py-6 sm:px-6">
-              <p className="hint">Upload a document in Inputs before starting clarification.</p>
-              <button type="button" className="btn btn--secondary mt-3" onClick={onInputs}>Open Inputs</button>
-            </div>
-        )}
-        {!batch && !reviewing && !canStart && !loading && (
-          <p className="px-5 py-6 text-sm text-ink-2">Saved clarification questions could not be located.</p>
         )}
         {noQuestions && (
           <div className="flex grow items-center justify-center px-4 py-6">

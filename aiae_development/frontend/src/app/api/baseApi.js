@@ -7,6 +7,7 @@ export const baseApi = createApi({
   baseQuery: axiosBaseQuery,
 
   tagTypes: [
+    "Notification",
     "Me",
     "Workspace",
     "WorkspaceMember",

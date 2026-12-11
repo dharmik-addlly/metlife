@@ -65,6 +65,7 @@ export default function PageHeader({
   if (compact && tabHeaderTargets?.controls) return <>
     <h2 className="sr-only">{title}</h2>
     {createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">
+      {subtitle && <InfoButton title={title} what={subtitle} />}
       {actions}
       {visibleStats.length > 0 && <dl className="flex flex-wrap gap-3 text-[12px] text-ink-2">
         {visibleStats.map((stat, index) => <div key={stat.label ?? index} className="flex gap-1.5"><dt>{stat.label}</dt><dd className="font-medium tabular-nums text-ink">{stat.value}</dd></div>)}
@@ -72,7 +73,6 @@ export default function PageHeader({
       {approvalStatus && <StatusIndicator status={approvalStatus} label={approvalLabel ?? status.label} />}
       {metadata.length > 0 && <span className="text-[12px] leading-5 text-ink-3">{metadata.join(" · ")}</span>}
       {extraActions}
-      {subtitle && <InfoButton title={title} what={subtitle} />}
     </div>, tabHeaderTargets.controls)}
     {children && <div className="shrink-0 border-b border-line px-5 py-3 sm:px-8">{children}</div>}
   </>;

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckIcon, XMarkIcon } from "@heroicons/react/24/outline";
-import { describeCurrentWork, runMilestones } from "../features/context/runProgress";
+import { CheckIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import Spinner from "./Spinner";
 
 /** Block only this content region; navigation outside the boundary stays available. */
@@ -29,71 +28,51 @@ export function ContentLoadingSkeleton() {
   </div>;
 }
 
-/** Show current work without tying the run to how long the dialog stays open. */
-export function RunProgressPanel({ title, kind, latest, step, savedVersion, onViewVersion, autoOpen = false }) {
-  const [open, setOpen] = useState(autoOpen);
-  const current = describeCurrentWork(kind, latest, step);
-  const dialog = useRef(null);
-  const progressButton = useRef(null);
-  const restoreFocus = useRef(false);
+/** A persistent, non-modal progress view confined to the current page body. */
+export function RunProgressPanel({ title, steps = [], message, onStop, stopping = false, error }) {
+  const [host, setHost] = useState(null);
+  const attach = useCallback((node) => setHost(node?.closest("[data-content-page]") ?? null), []);
+  const entries = steps.length ? steps : message ? [{ id: "run-status", message, status: "current" }] : [];
+  const historyRef = useRef(null);
+  const followProgress = useRef(true);
   useEffect(() => {
-    if (!open) {
-      if (restoreFocus.current) progressButton.current?.focus();
-      return;
-    }
-    const node = dialog.current;
-    node.showModal();
-    node.querySelector("h2")?.focus({ preventScroll: true });
-    return () => node.close();
-  }, [open]);
-
-  function close() {
-    restoreFocus.current = true;
-    dialog.current?.close();
-    setOpen(false);
-  }
-
-  return <section className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2 sm:px-8" aria-label="Stage progress">
-    <div className={`flex min-w-0 flex-1 items-start gap-2.5 sm:items-center ${open ? "invisible" : ""}`} role="status" aria-live="polite" aria-atomic="true">
-      <span className="mt-1 shrink-0 sm:mt-0"><Spinner size={14} /></span>
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <p className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">{current}</p>
-        {savedVersion != null && <p className="type-caption">Viewing saved Version {savedVersion}</p>}
-      </div>
-    </div>
-    <button ref={progressButton} type="button" className={`link min-h-8 shrink-0 text-sm ${open ? "invisible" : ""}`} aria-haspopup="dialog"
-      onClick={() => setOpen(true)}>View progress</button>
-    {open && <dialog ref={dialog} aria-label={title} onCancel={(event) => { event.preventDefault(); close(); }}
-      className="m-auto max-h-[85dvh] w-[calc(100%_-_2rem)] max-w-[440px] overflow-auto rounded-card border border-line bg-surface text-ink shadow-xl backdrop:bg-[rgb(16_24_40/0.38)]">
-      <header className="flex items-center justify-between gap-4 border-b border-line px-5 py-3 sm:px-6">
-        <h2 tabIndex={-1} className="type-section-title outline-none">{title}</h2>
-        <button type="button" className="icon-btn -mr-1 shrink-0" aria-label="Close progress" onClick={close}>
-          <XMarkIcon className="size-5" aria-hidden="true" />
-        </button>
+    const history = historyRef.current;
+    if (history && followProgress.current) history.scrollTop = history.scrollHeight;
+  }, [steps, message, host]);
+  const current = entries.findLast((entry) => entry.status === "current");
+  const panel = <div className="content-loading-boundary__overlay" data-run-progress>
+    <section className="content-loader run-progress-panel text-ink" aria-label={title} aria-busy="true">
+      <header className="flex shrink-0 items-start gap-3.5 border-b border-line px-6 py-5">
+        <span className="mt-0.5 shrink-0"><Spinner size={32} /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-primary-ink">AIAE working</p>
+          <h2 className="mt-1 type-section-title">{title}</h2>
+          {(current?.message || message) && <p className="mt-1 type-subtitle break-words">{current?.message || message}</p>}
+        </div>
       </header>
-      <div className="px-5 py-5 sm:px-6">
-        <p className="text-base font-semibold leading-6 [overflow-wrap:anywhere]" role="status" aria-live="polite" aria-atomic="true">{current}</p>
-        <ol aria-label="Stage steps" className="mt-4 divide-y divide-line border-y border-line">
-          {runMilestones(kind, latest, step).map(({ label, status }) => <li key={label} aria-current={status === "current" ? "step" : undefined}
-            className={`flex min-h-9 items-center gap-2.5 py-2 text-sm ${status === "current" ? "font-semibold text-primary-ink" : "text-ink-2"}`}>
-            <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
-              {status === "done" ? <CheckIcon className="size-4 text-success-700" /> : status === "current"
-                ? <Spinner size={14} className="motion-reduce:animate-none!" /> : <span className="size-1.5 rounded-full border border-line-strong" />}
-            </span>
-            <span className="min-w-0 flex-1">{label}</span>
-            <span className="shrink-0 text-xs">{status === "done" ? "Done" : status === "current" ? "In progress" : "Waiting"}</span>
+      <div ref={historyRef} className="run-progress-panel__history px-6 py-4" role="region" aria-label="Progress history" tabIndex={0}
+        onScroll={(event) => {
+          const history = event.currentTarget;
+          followProgress.current = history.scrollHeight - history.scrollTop - history.clientHeight < 40;
+        }}>
+        <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Progress</h3>
+        {!entries.length && <p role="status" className="type-subtitle">Waiting for progress updates.</p>}
+        <ol aria-label="Workflow progress" className="space-y-3.5" aria-live="polite" aria-relevant="additions text">
+          {entries.map((entry) => <li key={entry.id} className="flex items-start gap-3 text-ui" aria-current={entry.status === "current" ? "step" : undefined}>
+            <span className="mt-0.5 shrink-0" aria-hidden="true">{entry.status === "done" ? <CheckIcon className="size-4 text-success-700" /> : entry.status === "failed" ? <ExclamationTriangleIcon className="size-4 text-danger-700" /> : <Spinner size={16} />}</span>
+            <span className="min-w-0 flex-1 break-words">{entry.message}</span>
+            {entry.status !== "current" && <span className={`shrink-0 text-xs ${entry.status === "done" ? "text-success-700" : "text-danger-700"}`}>{entry.status === "done" ? "Done" : "Stopped"}</span>}
           </li>)}
         </ol>
-        <p className="type-caption mt-3">AIAE keeps working when you close this window.</p>
+        {error && <p role="alert" className="mt-3 text-ui text-danger-700">{error}</p>}
       </div>
-      <footer className="flex flex-wrap justify-end gap-2 border-t border-line bg-n-25 px-5 py-3 sm:px-6">
-        {onViewVersion && <button type="button" className="btn btn--secondary" onClick={() => { close(); onViewVersion(); }}>
-          View Version {savedVersion}
-        </button>}
-        <button type="button" className="btn btn--primary" onClick={close}>Continue working</button>
+      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-3">
+        <p className="text-[11px] leading-4 text-ink-3">You can browse other sections while AIAE works.</p>
+        {onStop && <button type="button" className="btn btn--secondary ml-auto" disabled={stopping} onClick={onStop}>{stopping ? "Stop requested" : "Stop"}</button>}
       </footer>
-    </dialog>}
-  </section>;
+    </section>
+  </div>;
+  return <div ref={attach}>{host ? createPortal(panel, host) : panel}</div>;
 }
 
 export default function ContentLoader({ title, message, processing = false, percent, action }) {

@@ -262,6 +262,7 @@ class ChatAction(SourceSelectionRequest):
 
     action: Literal["chat"]
     conversation_id: UUID | None = None
+    section_kind: str | None = Field(default=None, max_length=80)
     stage_key: LifecycleStage | None = None
     view_key: str | None = Field(
         default=None,
