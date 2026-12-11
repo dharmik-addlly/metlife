@@ -182,7 +182,7 @@ export default function SystemSettings({ system }) {
     setConnecting(true);
     setRepositoryError("");
     try {
-      await connectProjectRepository(system.id, repository, token);
+      await connectProjectRepository(system.id, repository, token, { title: connection?.status === "connected" ? "Repository changed" : "Repository connected" });
       await repositoryQuery.refetch();
       return true;
     } catch (error) {
@@ -199,8 +199,8 @@ export default function SystemSettings({ system }) {
     try {
       await updateSystem({ systemId: system.id, status: isArchived ? "active" : "archived" }).unwrap();
       notify({
-        level: "warning",
-        category: "System",
+        level: isArchived ? "success" : "warning",
+        category: "Project",
         title: isArchived ? "Project reactivated" : "Project archived",
         detail: isArchived ? `${system.name} is active again.` : `${system.name} is now archived for this workspace.`,
       });

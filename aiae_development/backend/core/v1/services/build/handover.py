@@ -79,6 +79,29 @@ def dataset_workbook(
                 if isinstance(cell.value, str):
                     cell.data_type = "s"
             sheet.append(cells)
+    if any(
+        getattr(case, "seed_mode", None) == "isolated"
+        for case in dataset.scenario_coverage
+    ):
+        sheet = workbook.create_sheet("Test setup")
+        sheet.append(
+            ["Test case", "Setup", "Seed rows (entity:row)", "Execution input"]
+        )
+        for case in dataset.scenario_coverage:
+            if isinstance(case, str):
+                continue
+            values = [
+                case.test_id,
+                "Reset storage; load only listed rows"
+                if case.seed_mode == "isolated"
+                else "Load shared dataset",
+                ", ".join(f"{row.entity_id}:{row.row}" for row in case.rows),
+                case.execution_input or case.reason or "",
+            ]
+            cells = [WriteOnlyCell(sheet, value) for value in values]
+            for cell in cells:
+                cell.data_type = "s"
+            sheet.append(cells)
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()

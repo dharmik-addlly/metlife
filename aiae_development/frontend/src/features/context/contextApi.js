@@ -186,7 +186,8 @@ export const contextApi = baseApi.injectEndpoints({
     }),
 
     createAgentRun: builder.mutation({
-      query: ({ systemId, command, idempotencyKey }) => ({
+      query: ({ systemId, command, idempotencyKey, toastContext }) => ({
+        toastContext,
         url: `/systems/${systemId}/agent-runs`,
         method: "POST",
         data: command,

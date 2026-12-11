@@ -139,6 +139,7 @@ export default function WorkspacePeople() {
       }
       setEditing(null);
     } catch (error) {
+      if (error.status !== 422) notify({ level: [403, 409].includes(error.status) ? "warning" : "error", category: "Workspace", title: "Could not save this person", detail: "Review the details and try again." });
       throw new Error(
         getErrorMessage(error, "The workspace membership could not be saved."),
         { cause: error },

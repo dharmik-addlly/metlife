@@ -1,3 +1,6 @@
+import { ClipboardDocumentCheckIcon } from "@heroicons/react/24/outline";
+import EmptyState from "../../../util/EmptyState";
+import Drawer from "../../../util/Drawer";
 import PreviewButton from "../../../util/PreviewButton";
 import NumberedTable from "../../../util/NumberedTable";
 import LifecycleActions from "../Lifecycle/LifecycleActions";
@@ -35,33 +38,39 @@ function TechnicalDetails({ check }) {
   </details>;
 }
 
+function CheckMetrics({ check }) {
+  return <dl className="build-checks__metrics">
+        <div><dt>Tests executed</dt><dd>{check.tests_run ?? "—"}</dd></div>
+        <div><dt>Failures</dt><dd data-severity={check.failures > 0 ? "error" : undefined}>{check.failures ?? "—"}</dd></div>
+        <div><dt>Errors</dt><dd data-severity={check.errors > 0 ? "error" : undefined}>{check.errors ?? "—"}</dd></div>
+        <div><dt>Skipped</dt><dd data-severity={check.skipped > 0 ? "warning" : undefined}>{check.skipped ?? "—"}</dd></div>
+        <div><dt>Duration</dt><dd>{duration(check.latency_ms)}</dd></div>
+      </dl>;
+}
+
 export default function BuildChecksReview({ value, loading, error, historical = false, revision, running = false }) {
-  const [expanded, setExpanded] = useState(null);
+  const [selected, setSelected] = useState(null);
   if (error) return <p className="card p-5 text-sm text-danger-700" role="alert">{error}</p>;
   if (loading) return <LoaderStatus title="Loading saved build checks…" />;
   const checks = value?.checks ?? [];
   const current = latestBaseline(checks);
   const outcome = current ? checkOutcome(current) : null;
   const latestReview = (value?.reviews ?? []).findLast((review) => review.project_sha256 === current?.project_sha256)?.assessment;
-  if (!checks.length) return <section className="build-checks__empty" aria-label="Build checks">
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h3>No saved checks yet</h3><LifecycleActions /></div>
-    <p>{running ? "Results will appear after the build saves its first check run." : "There are no recorded check results for this build version."}</p>
+  if (!checks.length) return <section className="flex min-h-60 flex-1 items-center justify-center py-6" aria-label="Build checks">
+    <EmptyState icon={ClipboardDocumentCheckIcon} size="sm" className="w-full max-w-xl"
+      title="No validation results yet"
+      description={running ? "Results will appear after the build saves its first check run." : "There are no recorded check results for this build version."} />
   </section>;
-  return <section className="build-checks-review" aria-label="Build check results">
+  return <section className="card build-checks-review shrink-0" aria-label="Build check results">
     <header className="build-checks__overview">
       <div className="build-checks__outcome">
-        <p className="build-workspace__eyebrow">{historical ? `Version ${revision} · Latest saved baseline` : "Latest baseline"}</p>
+        <h3 className="type-section-title">Latest baseline</h3>
+        {historical && <p className="mt-1 text-ui text-ink-3">Version {revision}</p>}
         <div className="mt-2">{outcome ? <StatusIndicator {...outcome} /> : <StatusIndicator status="not-started" label="No baseline recorded" tone="neutral" />}</div>
       </div>
-      {current && <dl className="build-checks__metrics">
-        <div><dt>Tests executed</dt><dd>{current.tests_run ?? "—"}</dd></div>
-        <div><dt>Failures</dt><dd data-severity={current.failures > 0 ? "error" : undefined}>{current.failures ?? "—"}</dd></div>
-        <div><dt>Errors</dt><dd data-severity={current.errors > 0 ? "error" : undefined}>{current.errors ?? "—"}</dd></div>
-        <div><dt>Skipped</dt><dd data-severity={current.skipped > 0 ? "warning" : undefined}>{current.skipped ?? "—"}</dd></div>
-        <div><dt>Duration</dt><dd>{duration(current.latency_ms)}</dd></div>
-      </dl>}
+      {current && <CheckMetrics check={current} />}
     </header>
-    {latestReview && <details className="border-t border-line px-4 py-3">
+    {latestReview && <details open className="border-b border-line px-5 py-4">
       <summary className="w-fit cursor-pointer text-sm font-semibold">Code review · {latestReview.verdict === "ready" ? "Ready" : "Needs attention"}</summary>
       <p className="mt-2 break-words text-sm text-ink-2">{latestReview.summary}</p>
       {latestReview.findings?.length > 0 && <ul className="mt-2 divide-y divide-line">
@@ -73,23 +82,36 @@ export default function BuildChecksReview({ value, loading, error, historical = 
       </ul>}
     </details>}
     <div className="build-checks__history-heading"><div><h3>Check history</h3><p>{checks.length} recorded {checks.length === 1 ? "run" : "runs"} · Latest first{historical ? ` · Version ${revision}` : ""}</p></div><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>
-    <BoundedTable noun="runs"><NumberedTable className="build-checks__table" aria-label="Saved check runs">
-      <thead><tr><th scope="col">Run</th><th scope="col">Result</th><th scope="col">Tests</th><th scope="col">Findings</th><th scope="col">Duration</th><th scope="col">Logs</th></tr></thead>
+    <BoundedTable noun="runs" fitToViewport={false} resetKey={checks.map((check) => `${check.project_sha256}:${check.attempt}`).join("|")}><NumberedTable className="build-checks__table" aria-label="Saved check runs">
+      <thead><tr><th scope="col">Run</th><th scope="col">Result</th><th scope="col">Tests</th><th scope="col">Findings</th><th scope="col">Duration</th><th scope="col">Actions</th></tr></thead>
       <tbody>{checks.map((check, index) => ({ check, index })).toReversed().map(({ check, index }) => {
         const owner = (value?.task_results ?? []).filter((task) => check.project_sha256 && task.source_sha256 === check.project_sha256).map((task) => task.task_id).join(", ");
         const result = checkOutcome(check);
-        const open = expanded === index;
         const key = `${index}:${check.project_sha256}:${check.attempt}`;
-        return <CheckRun key={key} check={check} index={index} owner={owner} result={result} open={open} onToggle={() => setExpanded(open ? null : index)} />;
+        return <CheckRun key={key} check={check} index={index} owner={owner} result={result} onView={() => setSelected({ check, index, owner })} />;
       })}</tbody>
     </NumberedTable></BoundedTable>
+    {selected && <Drawer title={`Validation run ${selected.index + 1}`}
+      description={`Attempt ${Number.isInteger(selected.check.attempt) ? selected.check.attempt + 1 : "—"} · ${selected.check.purpose === "negative_control" ? "Negative control" : selected.check.purpose === "baseline" ? "Baseline" : "Purpose not recorded"}`}
+      width={600} onClose={() => setSelected(null)}>
+      <div className="build-checks-review space-y-5">
+        <section className="card space-y-4 p-4" aria-label="Run summary">
+          <StatusIndicator {...checkOutcome(selected.check)} />
+          <CheckMetrics check={selected.check} />
+          {selected.owner && <p className="text-ui text-ink-2"><span className="font-semibold text-ink">Related tasks: </span>{selected.owner}</p>}
+        </section>
+        <section aria-label="Original output">
+          <h3 className="type-section-title">Original output</h3>
+          <CheckLogOutput check={selected.check} />
+        </section>
+        <TechnicalDetails check={selected.check} />
+      </div>
+    </Drawer>}
   </section>;
 }
 
-function CheckRun({ check, index, owner, result, open, onToggle, rowNumber }) {
-  const detailId = `build-check-run-${index}`;
-  return <>
-    <tr className="build-checks__run">
+function CheckRun({ check, index, owner, result, onView, rowNumber }) {
+  return <tr className="build-checks__run">
       <td data-row-number>{rowNumber}</td>
       <td><strong>Run {index + 1}</strong><p className="build-checks__run-meta">Attempt {Number.isInteger(check.attempt) ? check.attempt + 1 : "—"} · {check.purpose === "negative_control" ? "Negative control" : check.purpose === "baseline" ? "Baseline" : "Purpose not recorded"}</p>{owner && <p className="build-checks__run-meta">{owner}</p>}</td>
       <td><span className="build-checks__mobile-label">Result</span><StatusIndicator {...result} /></td>
@@ -100,13 +122,6 @@ function CheckRun({ check, index, owner, result, open, onToggle, rowNumber }) {
         <span data-severity={check.skipped > 0 ? "warning" : undefined}>{check.skipped ?? "—"} skipped</span>
       </div></td>
       <td><span className="build-checks__mobile-label">Duration</span>{duration(check.latency_ms)}</td>
-      <td><PreviewButton label={open ? "Hide logs" : "View logs"} name={`for run ${index + 1}`}
-        aria-expanded={open} aria-controls={detailId} onClick={onToggle} /></td>
-    </tr>
-    <tr data-table-detail className="build-checks__details" hidden={!open}><td colSpan={7}><div id={detailId}>
-      <h4>Run {index + 1} · Original output</h4>
-      <CheckLogOutput check={check} />
-      <TechnicalDetails check={check} />
-    </div></td></tr>
-  </>;
+      <td><PreviewButton label="View details" name={`for run ${index + 1}`} aria-haspopup="dialog" onClick={onView} /></td>
+    </tr>;
 }

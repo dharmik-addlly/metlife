@@ -58,6 +58,7 @@ from utils.v1.errors import (
 )
 from utils.v1.project_access import project_open_condition, project_owner_condition
 from utils.v1.review_gates import NAMED_REVIEW_GATE_ROLES
+from utils.v1.section_access import can_edit_section
 
 _SYSTEM_ROLES = {
     RoleKey.PROJECT_OWNER,
@@ -117,7 +118,17 @@ class SystemService:
             return
         if current_stage is not LifecycleStage.INTAKE:
             raise BadRequestError("Context can start only from Intake.")
-        await SystemService._require_system_manager(session, principal, system_id)
+        from core.v1.services.conversation.scope_service import ConversationScopeService
+
+        scope = await ConversationScopeService.load_visible(
+            session, principal, system_id
+        )
+        if not can_edit_section(
+            system, principal.user_id, scope.system_roles, "context_package"
+        ):
+            raise AuthorizationError(
+                "Only an assigned Context reviewer can start this operation."
+            )
         system.current_stage = LifecycleStage.CONTEXT
         SystemService._add_audit(
             session,

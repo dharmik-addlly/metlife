@@ -10,6 +10,7 @@ export const axiosBaseQuery = async (
     params,
     headers,
     timeout,
+    toastContext,
   },
   api
 ) => {
@@ -21,6 +22,7 @@ export const axiosBaseQuery = async (
       params,
       headers,
       timeout,
+      toastContext,
       signal: api.signal,
     });
 

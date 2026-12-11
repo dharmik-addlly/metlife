@@ -337,10 +337,21 @@ def validate_fixture_coverage(
         if case_text:
             count_errors.extend(_breakdown_errors(item, case_text))
         for check in item.count_checks:
+            table = tables.get(check.entity_id)
+            if table is not None and item.seed_mode == "isolated":
+                table = table.model_copy(
+                    update={
+                        "rows": [
+                            row
+                            for index, row in enumerate(table.rows, 1)
+                            if (table.entity_id, index) in rows
+                        ]
+                    }
+                )
             error = _fixture_count_error(
                 item.test_id,
                 check,
-                tables.get(check.entity_id),
+                table,
                 case_text,
             )
             if error:
@@ -439,6 +450,41 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
                         {"table": key, "row": index, "field": name, "message": problem}
                     )
     checks += _validate_relationships(model, tables, values, errors)
+    for case in output.scenario_coverage:
+        if not isinstance(case, CaseFixture) or case.seed_mode != "isolated":
+            continue
+        selected = {(row.entity_id, row.row) for row in case.rows}
+        if any(
+            entity not in tables or index > len(tables[entity].rows)
+            for entity, index in selected
+        ):
+            errors.append(
+                {
+                    "test_id": case.test_id,
+                    "message": "Isolated setup cites an unavailable row.",
+                }
+            )
+            continue
+        fixture = output.model_copy(
+            update={
+                "scenario_coverage": [],
+                "tables": [
+                    table.model_copy(
+                        update={
+                            "rows": [
+                                row
+                                for index, row in enumerate(table.rows, 1)
+                                if (table.entity_id, index) in selected
+                            ]
+                        }
+                    )
+                    for table in output.tables
+                ],
+            }
+        )
+        report = validate_dataset(fixture, model)
+        checks += report["checks"]
+        errors.extend({**error, "test_id": case.test_id} for error in report["errors"])
     return {
         "ok": not errors,
         "checks": checks,

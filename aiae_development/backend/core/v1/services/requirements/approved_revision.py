@@ -66,11 +66,11 @@ from model.database.v1 import (
 from utils.v1.constant import REQUIREMENT_CHANGE_VIEW_PREFIX
 from utils.v1.enum import ApprovalStatus, LifecycleStage
 from utils.v1.errors import (
-    AuthorizationError,
     ConflictError,
     NotFoundError,
     ProviderUnavailableError,
 )
+from utils.v1.section_access import require_section_editor
 
 REQUIREMENT_DRAFT_STAGES = {
     LifecycleStage.REQUIREMENTS,
@@ -233,10 +233,7 @@ async def queue_requirement_change(
         raise ConflictError(
             "The working version changed. Reopen Requirements and try again."
         )
-    if not set(REQUIREMENTS_SPEC.roles).intersection(scope.system_roles):
-        raise AuthorizationError(
-            "A Business Owner or Technical Owner must start the draft."
-        )
+    require_section_editor(scope, principal, "requirement_baseline")
 
     follow_up = await session.get(ArtifactChangeRequest, request_id)
     if follow_up is None or follow_up.artifact_id != artifact_id:
@@ -374,10 +371,7 @@ async def generate_requirement_change(
         system_id,
         conversation_id=conversation_id,
     )
-    if not set(REQUIREMENTS_SPEC.roles).intersection(scope.system_roles):
-        raise AuthorizationError(
-            "A Business Owner or Technical Owner must draft the change."
-        )
+    require_section_editor(scope, principal, "requirement_baseline")
     follow_up = await session.get(ArtifactChangeRequest, request_id)
     if follow_up is None:
         raise NotFoundError("Requirement change request not found.")

@@ -19,19 +19,14 @@ export default function useRunProgress(systemId, runId) {
       const { payload, sequence: nextSequence } = entry;
       if (!payload || typeof payload.message !== "string" || !payload.message.trim() || !Number.isFinite(nextSequence) || nextSequence <= sequence) return;
       sequence = nextSequence;
-      steps = updateRunProgress(steps, nextSequence, payload);
+      steps = updateRunProgress(steps, nextSequence, payload, event.type);
       setSnapshot({ systemId, runId, steps });
     };
-    stream.addEventListener("workflow_progress", onProgress);
-    stream.addEventListener("stage_retry_scheduled", onProgress);
-    stream.addEventListener("agent_run_completed", () => {
-      if (disposed) return;
-      disposed = true;
-      stream.close();
-    });
-    for (const event of ["workflow_failed", "agent_run_cancelled"]) {
-      stream.addEventListener(event, () => stream.close());
+    for (const name of ["agent_run_queued", "agent_run_started", "workflow_progress", "stage_retry_scheduled", "workflow_failed", "agent_run_cancelled", "agent_run_completed"]) {
+      stream.addEventListener(name, onProgress);
     }
+    const finish = () => { disposed = true; stream.close(); };
+    for (const name of ["agent_run_completed", "workflow_failed", "agent_run_cancelled"]) stream.addEventListener(name, finish);
     return () => { disposed = true; stream.close(); };
   }, [systemId, runId]);
   return snapshot?.systemId === systemId && snapshot.runId === runId ? snapshot.steps : [];

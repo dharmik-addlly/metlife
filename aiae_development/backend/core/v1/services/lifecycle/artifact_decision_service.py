@@ -114,7 +114,33 @@ async def _queue_next_stage(
         approved_plan_id=artifact_id
         if artifact_kind == "implementation_plan"
         else None,
+        approved_handoff_id=artifact_id
+        if artifact_kind != "implementation_plan"
+        else None,
     )
+
+
+async def require_approved_handoff(session, run, artifact_id, action):
+    """Authorize only automatic generation following an exact current approval."""
+    artifact = await session.get(Artifact, UUID(artifact_id))
+    system = await session.get(System, run.system_id)
+    command = _NEXT_COMMANDS.get(artifact.kind) if artifact else None
+    if (
+        artifact is None
+        or system is None
+        or command is None
+        or action != command.action
+        or action == "start_build"
+        or artifact.system_id != run.system_id
+        or artifact.introduced_in_version_id != run.system_version_id
+        or system.working_version_id != run.system_version_id
+    ):
+        raise ConflictError("This automatic handoff is no longer current.")
+    approved, _ = await approved_input(
+        session, run.system_id, run.system_version_id, artifact.kind
+    )
+    if approved.id != artifact.id:
+        raise ConflictError("A newer approval has replaced this handoff.")
 
 
 async def queue_build_after_repository_connection(

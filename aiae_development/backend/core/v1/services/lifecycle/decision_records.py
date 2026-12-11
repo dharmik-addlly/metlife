@@ -153,11 +153,6 @@ async def actor_approval(
         for item in assignments
         if item.workspace_id is None
     }
-    admin_authority = (
-        next((item for item in assignments if item.workspace_id is not None), None)
-        if decision is ContextDecision.APPROVE
-        else None
-    )
     pending = sorted(
         (item for item in records if item.status == ApprovalStatus.PENDING),
         key=lambda item: item.required_role_key,
@@ -173,14 +168,12 @@ async def actor_approval(
     def authority(item: Approval) -> AccessAssignment | None:
         """Find the active assignment that grants this review."""
         if not in_scope(item):
-            return admin_authority
-        return (
-            by_role.get(RoleKey(item.required_role_key))
-            or (by_role.get(RoleKey.REVIEWER) if item.reviewer_ids else None)
-            or admin_authority
+            return None
+        return by_role.get(RoleKey(item.required_role_key)) or (
+            by_role.get(RoleKey.REVIEWER) if item.reviewer_ids else None
         )
 
-    if admin_authority is None and not any(in_scope(item) for item in pending):
+    if not any(in_scope(item) for item in pending):
         raise AuthorizationError("This review is assigned to other reviewers.")
     eligible = [
         (item, assignment)
@@ -192,7 +185,7 @@ async def actor_approval(
             if (
                 item.status == ApprovalStatus.APPROVED
                 and item.approval_group_id == pending[0].approval_group_id
-                and (admin_authority is not None or in_scope(item))
+                and in_scope(item)
             ):
                 assignment = eligible[0][1] if eligible else authority(item)
                 if assignment is not None:

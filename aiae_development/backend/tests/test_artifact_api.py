@@ -26,7 +26,7 @@ from core.v1.services.system import SystemService
 from core.v1.storage.dependencies import get_artifact_storage
 from core.v1.storage.local_artifact_storage import LocalArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
-from model.api.v1.system import SystemCreateRequest
+from model.api.v1.system import SystemCreateRequest, SystemOwnerInput
 from model.database.v1 import (
     AccessAssignment,
     Artifact,
@@ -411,7 +411,13 @@ class ArtifactUploadServiceTests(
                 system_key=f"system-{uuid4().hex[:8]}",
                 market_code="IN",
                 lifecycle_template_key="aiae-standard",
-                owners=[],
+                owners=[
+                    SystemOwnerInput(
+                        user_id=self.principal.user_id,
+                        role_key=RoleKey.DATA_OWNER,
+                        is_primary=True,
+                    )
+                ],
             ),
             uuid4(),
         )
@@ -560,7 +566,13 @@ class ArtifactUploadRouteTests(
                 system_key=f"system-{uuid4().hex[:8]}",
                 market_code="IN",
                 lifecycle_template_key="aiae-standard",
-                owners=[],
+                owners=[
+                    SystemOwnerInput(
+                        user_id=self.principal.user_id,
+                        role_key=RoleKey.DATA_OWNER,
+                        is_primary=True,
+                    )
+                ],
             ),
             uuid4(),
         )
@@ -899,7 +911,13 @@ class ArtifactReadServiceTests(
                 system_key=f"system-{uuid4().hex[:8]}",
                 market_code="IN",
                 lifecycle_template_key="aiae-standard",
-                owners=[],
+                owners=[
+                    SystemOwnerInput(
+                        user_id=self.principal.user_id,
+                        role_key=RoleKey.DATA_OWNER,
+                        is_primary=True,
+                    )
+                ],
             ),
             uuid4(),
         )
@@ -981,7 +999,13 @@ class ArtifactReadRouteTests(
                 system_key=f"system-{uuid4().hex[:8]}",
                 market_code="IN",
                 lifecycle_template_key="aiae-standard",
-                owners=[],
+                owners=[
+                    SystemOwnerInput(
+                        user_id=self.principal.user_id,
+                        role_key=RoleKey.DATA_OWNER,
+                        is_primary=True,
+                    )
+                ],
             ),
             uuid4(),
         )

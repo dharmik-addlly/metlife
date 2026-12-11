@@ -1,4 +1,7 @@
 import { useSelector } from "react-redux";
+import { canEditSection } from "../../features/context/reviewAuthority";
+import { RunProgressPanel } from "../../util/ContentLoader";
+import useRunProgress from "../../features/context/useRunProgress";
 import { selectAuthUser } from "../../features/auth/authSlice";
 import { projectSearchEntries } from "../../util/projectSearch";
 import { attachChangeRequest, combineChangeRequests, removeChangeRequest } from "../../util/reviewWorkspace";
@@ -14,8 +17,8 @@ import ClarificationQuestions from "../System/Context/ClarificationQuestions";
 import ProjectInputs from "../System/ProjectInputs";
 import { contextReviewState } from "../System/Context/contextReviewState";
 import LifecycleStage from "../System/Lifecycle/LifecycleStage";
-import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, lifecycleViews, moduleBackendStages, nextConversationStep } from "../System/Lifecycle/stages";
-import { useGetBuildTaskActivityQuery } from "../../features/context/contextApi";
+import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, openLifecycleModules, lifecycleViews, moduleBackendStages, nextConversationStep, workingRoute } from "../System/Lifecycle/stages";
+import { useCancelAgentRunMutation, useGetBuildTaskActivityQuery } from "../../features/context/contextApi";
 import useLifecycle from "../../features/context/useLifecycle";
 import { buildTaskPercent } from "../System/Build/buildPresentation";
 import SystemOverview from "../System/SystemOverview";
@@ -27,7 +30,6 @@ import ConversationHistory from "../System/ConversationHistory";
 
 import PageLoader from "../../util/PageLoader";
 import { contextProgress } from "../System/Context/contextProgress";
-import { useDevMode } from "../../hooks/useDevMode";
 import {
   ClockIcon,
   Cog6ToothIcon,
@@ -68,7 +70,11 @@ function SystemLayoutContent() {
   const { system: apiSystem, isLoading: systemLoading } = useSystem(systemId);
   const workflow = useLifecycle(systemId, apiSystem?.status);
   const liveState = workflow.currentData;
-  const activeWorkflow = liveState?.runs.find(isActiveRun);
+  const activeWorkflow = liveState?.runs.find((run) => run.action !== "chat" && isActiveRun(run));
+  const progressEvents = useRunProgress(systemId, activeWorkflow?.id);
+  const [cancelWorkflow, cancelState] = useCancelAgentRunMutation();
+  const [stopError, setStopError] = useState("");
+  const workingPath = workingRoute(liveState);
   const latestBuildRun = liveState?.runs.find(isBuildExecution);
   const buildReached = Boolean(liveState && backendStages.indexOf(liveState.current_stage) >= backendStages.indexOf("build"));
   const taskActivity = useGetBuildTaskActivityQuery(systemId, {
@@ -92,7 +98,8 @@ function SystemLayoutContent() {
     run.replaces_package_id === contextDraft?.artifact_id && run.action === "submit_answers");
   const latestContextRun = liveState?.runs.find((run) =>
     (["start_context", "submit_answers", "refresh_context", "revise_context_package"].includes(run.action) && !run.deferred) ||
-    (pendingAnswerEdit && run.action === "retry_current_step" && run.conversation_id === contextDraft.conversation_id));
+    (run.action === "retry_current_step" && (["intake", "context", "clarification", "context_package"].includes(run.current_stage) ||
+      (pendingAnswerEdit && run.conversation_id === contextDraft.conversation_id))));
   const contextRun = latestContextRun && isActiveRun(latestContextRun) ? latestContextRun : null;
   const { currentData: artifacts, isLoading: filesLoading, isError: filesError, refetch: refetchFiles } =
     useGetArtifactsQuery({ systemId }, { skip: !systemId });
@@ -109,13 +116,19 @@ function SystemLayoutContent() {
   const currentRoute = `${moduleId}/${viewId}`;
   const drawerOpen = navOpen && navRoute === currentRoute;
   const [collapsed, setCollapsed] = useState(readCollapsed);
-  const [panel, setPanel] = useState(null);
+  const [panel, setPanel] = useState(() => new URLSearchParams(search).get("conversation") === "build" ? { kind: "chat", stage: "build" } : null);
+  const [conversationLink, setConversationLink] = useState(search);
+  if (conversationLink !== search) {
+    setConversationLink(search);
+    if (new URLSearchParams(search).get("conversation") === "build") {
+      setPanel({ kind: "chat", stage: "build" });
+    }
+  }
   const [reviewNotesSource, setReviewNotesSource] = useState(null);
   const [tabHeaderTarget, setTabHeaderTarget] = useState(null);
   const [tabControlsTarget, setTabControlsTarget] = useState(null);
   const activePageTitle = lifecycleViews[currentRoute]?.title;
   const tabHeaderTargets = useMemo(() => ({ helper: tabHeaderTarget, controls: tabControlsTarget, title: activePageTitle }), [tabHeaderTarget, tabControlsTarget, activePageTitle]);
-  const { on: devMode } = useDevMode();
   const closeNav = useCallback(() => setNavOpen(false), []);
 
   const openNav = () => {
@@ -252,15 +265,9 @@ function SystemLayoutContent() {
    * the stage before it is done — otherwise a locked stage would show work
    * that cannot have happened.
    */
-  const reachedStageIds = new Set(
-    (devMode
-      ? rawStageProgress
-      : rawStageProgress.slice(
-          0,
-          unfinishedIndex === -1 ? rawStageProgress.length : unfinishedIndex + 1,
-        )
-    ).map((stage) => stage.id),
-  );
+  const reachedStageIds = new Set(rawStageProgress.slice(
+    0, unfinishedIndex === -1 ? rawStageProgress.length : unfinishedIndex + 1,
+  ).map((stage) => stage.id));
 
   const effectiveProgressById = Object.fromEntries(
     Object.entries(moduleProgressById).map(([id, percent]) => [
@@ -269,27 +276,23 @@ function SystemLayoutContent() {
     ]),
   );
 
-  const openModuleIds = (
-    devMode ? lifecycleModules : countedLifecycleModules
-  ).reduce((open, item, index) => {
-    if (!devMode && buildAwaitingApproval && item.id === "test") return open;
-    const previousFinished = Object.values(open).every(
-      (progress) => progress >= 100,
-    );
-
-    if (!devMode && index > 0 && !previousFinished) return open;
-
-    return { ...open, [item.id]: moduleProgressById[item.id] ?? 0 };
-  }, {});
+  const openModuleIds = openLifecycleModules(moduleProgressById, buildAwaitingApproval);
 
   const firstOpenModule =
     countedLifecycleModules.find(
       (item) => openModuleIds[item.id] !== undefined,
     ) ?? countedLifecycleModules[0];
+  const canInteract = (kind) => canEditSection(system, principal, kind);
   const navigation = lifecycleNavigation({ state: liveState,
-    openModuleIds, doneViews: doneViewsByModule, route: currentRoute, search, intakeReady, analysisStarted, devMode });
+    openModuleIds, doneViews: doneViewsByModule, route: currentRoute, search, intakeReady, analysisStarted, canInteract });
   const overallPercent = Math.round(navigation.reduce((sum, section) => sum + section.percent, 0) / navigation.length);
   const completedStages = navigation.filter((section) => section.percent === 100).length;
+
+  const routeAccess = navigation.flatMap((section) => section.steps).find((step) => step.path === currentRoute);
+  if (moduleId && !onSettings && routeAccess && !routeAccess.open) {
+    const available = navigation.flatMap((section) => section.steps).find((step) => step.open);
+    return <Navigate to={available ? `/systems/${system.id}/${available.href}` : `/systems/${system.id}`} replace />;
+  }
 
   if (moduleId === "planning" || moduleId === "prototype") {
     const destination = moduleId === "planning" ? "plan/plan" : "interactive-prototype/prototype";
@@ -332,15 +335,13 @@ function SystemLayoutContent() {
     !onSettings &&
     moduleId !== "azure" &&
     liveState &&
+    currentRoute !== workingPath &&
     (!hasView || (openModuleIds[module?.id] === undefined && !(lifecycleViews[currentRoute] && (
       liveState.artifacts[lifecycleViews[currentRoute].kind] ||
       (panel?.kind === "chat" && liveState.artifacts.context_package?.based_on_artifact_id)
     ))))
   ) {
-    const fallback =
-      devMode && module && openModuleIds[module.id] !== undefined
-        ? module
-        : firstOpenModule;
+    const fallback = firstOpenModule;
 
     return (
       <Navigate
@@ -381,6 +382,7 @@ function SystemLayoutContent() {
   const linkedView = linkedPath && lifecycleViews[linkedPath];
   const linkedArtifact = linkedView && liveState?.artifacts[linkedView.kind];
   const linkedContext = {
+    kind: linkedView?.kind,
     title: linkedView?.title ?? panelModule.views.find((view) => `${panelModule.id}/${view.id}` === linkedPath)?.label ?? panelModule.label,
     href: linkedPath ? `/systems/${system.id}/${linkedPath}` : undefined,
     revision: linkedArtifact?.revision,
@@ -465,7 +467,7 @@ function SystemLayoutContent() {
 
   const body =
     onInputs ? (
-      <ProjectInputs key={`${system.id}:${system.workingVersionId ?? ""}`} system={system} files={workingInputs} loading={filesLoading} error={filesError} onRetry={refetchFiles}
+      <ProjectInputs key={`${system.id}:${system.workingVersionId ?? ""}`} system={system} readOnly={!canInteract("context_package")} files={workingInputs} loading={filesLoading} error={filesError} onRetry={refetchFiles}
         canContinue={analysisStarted || (!filesLoading && !filesError && intakeReady)} analysisStarted={analysisStarted}
         onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })} />
     ) : liveView ? (
@@ -476,6 +478,7 @@ function SystemLayoutContent() {
         </div>
       ) : liveState ? (
         <LifecycleStage key={`${system.id}:${viewId}`} system={system} state={liveState}
+          onRefreshWorkflow={() => workflow.refetch().unwrap()}
           view={liveView} files={inputFiles} filesLoading={filesLoading} onFiles={() => setPanel({ kind: "files" })}
           onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })}
           onOpenBuildDecisions={() => {
@@ -500,17 +503,19 @@ function SystemLayoutContent() {
           system={system}
           inputFiles={workingInputs}
           activeContextRun={contextRun}
-          contextFailure={latestContextRun?.status === "failed" ? latestContextRun.message : null}
+          contextFailure={["failed", "cancelled"].includes(latestContextRun?.status) ? latestContextRun.message || "Context processing stopped before completion." : null}
+          failedContextRun={["failed", "cancelled"].includes(latestContextRun?.status) ? latestContextRun : null}
           workflowReady={Boolean(liveState)}
           workflowFailed={workflow.isError}
           onRetryWorkflow={workflow.refetch}
           onInputs={() => navigate(`/systems/${system.id}/context/inputs`)}
           contextDraftId={contextDraft?.artifact_id}
           contextConversationId={contextDraft?.conversation_id}
-          canEditAnswers={canEditContextAnswers}
+          canEditAnswers={canEditContextAnswers && canInteract("context_package")}
+          editable={canInteract("context_package")}
           answerEditFailure={pendingAnswerEdit && latestContextRun?.status === "failed" ? latestContextRun.message : null}
           contextReviewAction={liveState ? contextReview : undefined}
-          canStart={["intake", "context"].includes(liveState?.current_stage ?? system.currentStage)}
+          canStart={canInteract("context_package") && ["intake", "context"].includes(liveState?.current_stage ?? system.currentStage)}
           filesLoading={filesLoading}
           filesError={filesError}
           onReopen={() => reopenView("clarification")}
@@ -621,7 +626,15 @@ function SystemLayoutContent() {
                 : "workspace-page min-w-0"
             }
           >
-            {body}
+            <div className="flex min-h-0 flex-1 flex-col" inert={Boolean(activeWorkflow && currentRoute === workingPath) || undefined}>
+              {body}
+            </div>
+            {activeWorkflow && currentRoute === workingPath && <RunProgressPanel title={lifecycleViews[workingPath]?.title ?? "Clarification questions"} steps={progressEvents} message={activeWorkflow.message}
+              onStop={canInteract(lifecycleViews[workingPath]?.kind ?? "context_package") ? async () => {
+                setStopError("");
+                try { await cancelWorkflow({ systemId, runId: activeWorkflow.id }).unwrap(); }
+                catch { setStopError("The workflow could not be stopped. Refresh its status and try again."); }
+              } : undefined} stopping={cancelState.isLoading || Boolean(activeWorkflow.cancel_requested_at)} error={stopError} />}
           </div>
         </main>
       </div>
@@ -630,6 +643,7 @@ function SystemLayoutContent() {
       {panel?.kind === "files" && (
         <FilesPanel
           system={system}
+          readOnly={!canInteract("context_package")}
           files={inputFiles}
           loading={filesLoading}
           error={filesError}
@@ -640,7 +654,7 @@ function SystemLayoutContent() {
 
       {panel?.kind === "chat" && (
         <ConversationPanel
-          key={`${system.id}:${system.workingVersionId}:${panelStage}:${panel.conversationId ?? ""}`}
+          key={`${system.id}:${system.workingVersionId}:${panelStage}:${panel.conversationId ?? ""}:${linkedContext.kind ?? "general"}`}
           system={system}
           stageKey={panelStage}
           moduleName={panelSection?.label ?? panelModule.label}

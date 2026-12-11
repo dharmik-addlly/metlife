@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.schemas import (
@@ -37,7 +38,7 @@ from model.api.v1.context import (
     ContextPackageDecisionRequest,
     ContextPackageGenerateRequest,
 )
-from model.api.v1.system import SystemCreateRequest
+from model.api.v1.system import SystemCreateRequest, SystemOwnerInput
 from model.database.v1 import (
     AccessAssignment,
     Approval,
@@ -48,6 +49,7 @@ from model.database.v1 import (
     Execution,
     ExecutionOperation,
     Message,
+    NotificationOutbox,
     SourceCategory,
     System,
     SystemVersion,
@@ -194,7 +196,13 @@ class ContextPackageTests(
                 system_key=f"package-{uuid4().hex[:8]}",
                 market_code="IN",
                 lifecycle_template_key="aiae-standard",
-                owners=[],
+                owners=[
+                    SystemOwnerInput(
+                        user_id=self.principal.user_id,
+                        role_key=RoleKey.DATA_OWNER,
+                        is_primary=True,
+                    )
+                ],
             ),
             uuid4(),
         )
@@ -247,7 +255,7 @@ class ContextPackageTests(
         )
         self.assertEqual(
             provider.requests[0].prompt_version,
-            "context-package-v14",
+            gemini_config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
         )
         self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertIn(f"Conversation answer | {self.answer.id}", provider_text)
@@ -408,20 +416,21 @@ class ContextPackageTests(
         self.assertIn(f"[rules.txt | {first.id}]", response.message.body)
         self.assertIn(f"[rules.txt | {second.id}]", response.message.body)
 
-    async def test_workspace_admin_can_approve_without_data_owner_role(self) -> None:
+    async def test_workspace_admin_without_a_section_role_cannot_approve(self) -> None:
         package = await self._generate_package()
-
-        await self._decide(package.artifact_id, ContextDecision.APPROVE)
-
-        approval = await self.session.get(Approval, package.approval_id)
-        assert approval is not None
-        self.assertEqual(approval.status, ApprovalStatus.APPROVED)
-        self.assertEqual(approval.approver_id, self.principal.user_id)
-        authority = await self.session.get(
-            AccessAssignment, approval.authority_assignment_id
+        assignment = await self.session.scalar(
+            select(AccessAssignment).where(
+                AccessAssignment.system_id == self.system_id,
+                AccessAssignment.user_id == self.principal.user_id,
+                AccessAssignment.role_key == RoleKey.DATA_OWNER,
+            )
         )
-        self.assertEqual(authority.role_key, RoleKey.WORKSPACE_ADMIN)
-        self.assertEqual(authority.workspace_id, self.principal.workspace_id)
+        assignment.status = "revoked"
+        await self.session.commit()
+        from utils.v1.errors import AuthorizationError
+
+        with self.assertRaises(AuthorizationError):
+            await self._decide(package.artifact_id, ContextDecision.APPROVE)
 
     async def test_new_package_is_rejected_while_approval_is_pending(self) -> None:
         first = await self._generate_package()
@@ -851,6 +860,16 @@ class ContextPackageTests(
         await self._refresh_clarification_fingerprint()
 
     async def _grant_data_owner(self) -> None:
+        existing = await self.session.scalar(
+            select(AccessAssignment).where(
+                AccessAssignment.system_id == self.system.id,
+                AccessAssignment.user_id == self.principal.user_id,
+                AccessAssignment.role_key == RoleKey.DATA_OWNER,
+                AccessAssignment.status == AssignmentStatus.ACTIVE,
+            )
+        )
+        if existing is not None:
+            return
         self.session.add(
             AccessAssignment(
                 id=uuid4(),
@@ -958,7 +977,13 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                     system_key=f"package-lock-{suffix[:8]}",
                     market_code="IN",
                     lifecycle_template_key="aiae-standard",
-                    owners=[],
+                    owners=[
+                        SystemOwnerInput(
+                            user_id=self.principal.user_id,
+                            role_key=RoleKey.DATA_OWNER,
+                            is_primary=True,
+                        )
+                    ],
                 ),
                 uuid4(),
             )
@@ -1043,6 +1068,12 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             )
             await session.execute(
                 delete(SystemVersion).where(SystemVersion.system_id == self.system_id)
+            )
+            await session.execute(
+                delete(NotificationOutbox).where(
+                    (NotificationOutbox.system_id == self.system_id)
+                    | (NotificationOutbox.workspace_id == self.workspace_id)
+                )
             )
             await session.execute(delete(System).where(System.id == self.system_id))
             await session.execute(

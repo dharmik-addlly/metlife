@@ -14,7 +14,6 @@ from core.v1.services.conversation.scope_service import ConversationScope
 from core.v1.services.lifecycle.change_requests import request_artifact_changes
 from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
-    required_roles,
 )
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.build import DecideBuildAction
@@ -45,6 +44,7 @@ from utils.v1.enum import (
     SystemStatus,
 )
 from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.section_access import require_section_editor
 
 _CONFIRM = re.compile(
     r"(?:yes[, ]+)?(?:do it|go ahead|(?:use|apply) (?:it|this|that|the change))"
@@ -260,10 +260,7 @@ async def queue_chat_change(
     if kind in _DATA_STEPS or kind in _REVIEW_ACTIONS:
         if scope.system.current_stage != deliverable_stage(kind):
             raise ConflictError("This stage is no longer open for review.")
-        if not scope.system_roles.intersection(required_roles(kind)):
-            raise AuthorizationError(
-                "An assigned reviewer must request changes to this version."
-            )
+        require_section_editor(scope, principal, kind)
         thread = await _pending_thread(session, system_id, artifact_id)
         if thread is None:
             raise ConflictError(

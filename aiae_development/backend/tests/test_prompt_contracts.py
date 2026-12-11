@@ -47,6 +47,28 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PromptContractTests(unittest.TestCase):
+    def test_isolated_setup_requires_related_parent_rows(self):
+        value = dataset()
+        case = value.scenario_coverage[0]
+        case.seed_mode = "isolated"
+        case.rows = [FixtureRow(entity_id="ENT-002", row=1)]
+        report = validate_dataset(value, er_model())
+        self.assertFalse(report["ok"])
+        self.assertTrue(
+            any(
+                error.get("test_id") == "TC-001" and "Foreign key" in error["message"]
+                for error in report["errors"]
+            )
+        )
+        case.rows.append(FixtureRow(entity_id="ENT-001", row=2))
+        self.assertTrue(validate_dataset(value, er_model())["ok"])
+        workbook = load_workbook(io.BytesIO(dataset_workbook(value.model_dump_json())))
+        self.assertEqual(workbook["Test setup"]["A2"].value, "TC-001")
+        self.assertEqual(
+            workbook["Test setup"]["B2"].value, "Reset storage; load only listed rows"
+        )
+        self.assertIn("ENT-001:2", workbook["Test setup"]["C2"].value)
+
     def test_no_data_design_has_a_valid_preview_and_export(self):
         empty = dataset().model_copy(update={"tables": []})
         er = er_model().model_copy(update={"entities": [], "relationships": []})

@@ -2015,6 +2015,19 @@ input:checked ~ .pickable .accent-ink {
   background: var(--bg-surface);
   box-shadow: 0 12px 36px -12px rgb(12 31 57 / 24%), var(--sh-xs);
 }
+.run-progress-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: min(100%, 480px);
+  overflow: hidden;
+}
+.run-progress-panel__history {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
 @media (max-width: 639px) {
   .content-loading-boundary__overlay { padding: 16px; }
 }

@@ -25,6 +25,7 @@ from model.api.v1.agent_run import (
 from model.api.v1.auth import CurrentPrincipal
 from utils.v1.connections import get_db
 from utils.v1.request_context import get_request_correlation_id
+from utils.v1.section_access import require_command_editor
 
 router = APIRouter()
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
@@ -46,6 +47,7 @@ async def submit_agent_run(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> AgentRunSubmissionResponse:
     """Queue a durable agent command and return without waiting for model work."""
+    await require_command_editor(session, principal, system_id, payload)
     return await AgentRunService.submit(
         session,
         principal,

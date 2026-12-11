@@ -13,6 +13,7 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
+    InvalidReviewResponseError,
     QualityReviewError,
     ReviewFinding,
     review_artifact,
@@ -29,6 +30,106 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_jsonpath_citations_resolve_to_the_same_exact_candidate_field(self):
+        candidate = requirements_result(uuid4()).output
+        quote = candidate.requirements[0].acceptance_scenarios[0].then
+        request = AIRequest(
+            "Review", (), (), type(candidate), "test", "v1", None, "low"
+        )
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="AC-001",
+                    candidate_location="$.requirements[0].acceptance_scenarios[0].then",
+                    candidate_quote=quote,
+                    status="covered",
+                    explanation="Exact candidate text",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = AIResult(
+            review, "fake", "test", 1, 1, 1, "a" * 64
+        )
+        result = await review_artifact(
+            provider, request, candidate, require_candidate_quotes=True
+        )
+        self.assertEqual(
+            result.output.coverage[0].candidate_location,
+            "/requirements/0/acceptance_scenarios/0/then",
+        )
+        self.assertEqual(provider.generate.await_count, 1)
+
+    async def test_jsonpath_does_not_allow_wrong_quotes_or_wildcard_paths(self):
+        candidate = GroundedChatOutput(answer="Actual answer", evidence_basis="none")
+        request = AIRequest(
+            "Review", (), (), type(candidate), "test", "v1", None, "low"
+        )
+        for path, quote in [("$.answer", "Invented quote"), ("$.*", candidate.answer)]:
+            with self.subTest(path=path):
+                review = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="AC-001",
+                            candidate_location=path,
+                            candidate_quote=quote,
+                            status="covered",
+                            explanation="Invalid citation",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                )
+                provider = AsyncMock()
+                provider.generate.return_value = AIResult(
+                    review, "fake", "test", 1, 1, 1, "a" * 64
+                )
+                with self.assertRaises(InvalidReviewResponseError):
+                    await review_artifact(
+                        provider, request, candidate, require_candidate_quotes=True
+                    )
+
+    async def test_invalid_citations_retain_safe_diagnostics_after_retry_exhaustion(
+        self,
+    ):
+        candidate = GroundedChatOutput(
+            answer="Actual saved answer", evidence_basis="none"
+        )
+        request = AIRequest(
+            "Review", (), (), type(candidate), "test", "v1", None, "low"
+        )
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="PRIVATE_SOURCE",
+                    candidate_location="/wrong/path",
+                    candidate_quote=candidate.answer,
+                    status="covered",
+                    explanation="Check the answer",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = AIResult(
+            review, "fake", "test", 1, 1, 1, "a" * 64
+        )
+        with self.assertRaises(InvalidReviewResponseError) as caught:
+            await review_artifact(
+                provider, request, candidate, require_candidate_quotes=True
+            )
+        diagnostics = caught.exception.diagnostics
+        self.assertEqual(len(diagnostics["attempts"]), 3)
+        issue = diagnostics["attempts"][-1]["issues"][0]
+        self.assertEqual(issue["code"], "candidate_quote_mismatch")
+        self.assertEqual(issue["candidate_location"], "/wrong/path")
+        self.assertIn("/answer", issue["matching_locations"])
+        self.assertNotIn("PRIVATE_SOURCE", str(diagnostics))
+        self.assertNotIn(candidate.answer, str(diagnostics))
+
     async def test_architecture_review_requires_one_verdict_and_binds_the_exact_claim(
         self,
     ):

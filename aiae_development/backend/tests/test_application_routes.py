@@ -14,6 +14,11 @@ class ApplicationRouteTests(FoundationApplicationCase):
             for method, details in methods.items()
         ]
         expected = {
+            ("/api/v1/notifications", "GET"),
+            ("/api/v1/notifications/{notification_id}", "GET"),
+            ("/api/v1/notifications/unread-count", "GET"),
+            ("/api/v1/notifications/{notification_id}/read", "PATCH"),
+            ("/api/v1/notifications/read-all", "POST"),
             ("/api/v1/systems/reference/azure-setup.html", "GET"),
             ("/api/v1/systems/{system_id}/architectures", "GET"),
             ("/api/v1/systems/{system_id}/architectures/{artifact_id}", "GET"),

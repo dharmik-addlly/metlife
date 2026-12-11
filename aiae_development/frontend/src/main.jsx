@@ -6,6 +6,9 @@ import App from "./App.jsx";
 import { initTheme } from "./Components/settings/ThemeEngine";
 import { Provider } from "react-redux";
 import { store } from "./app/store";
+import { setFeedbackAccount } from "./features/notifications/workflowFeedback";
+
+store.subscribe(() => setFeedbackAccount(store.getState().auth.user?.user_id));
 
 initTheme();
 

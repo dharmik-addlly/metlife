@@ -51,7 +51,7 @@ function CategoryUpload({ group, system, pickerRef, pending, onQueueChange }) {
   </div>;
 }
 
-export default function ProjectInputs({ system, files, loading, error, onRetry, onOpenFile, canContinue, analysisStarted }) {
+export default function ProjectInputs({ system, files, loading, error, onRetry, onOpenFile, canContinue, analysisStarted, readOnly = false }) {
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
   const [queues, setQueues] = useState({});
@@ -134,7 +134,7 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
                 <p className="type-subtitle mt-1">{selected?.description ??
                   `${files.length} ${files.length === 1 ? "document" : "documents"} across ${populated} ${populated === 1 ? "category" : "categories"}`}</p>
               </div>
-              <AddDocuments group={selected} pickers={pickers} disabled={uploading} />
+              {!readOnly && <AddDocuments group={selected} pickers={pickers} disabled={uploading} />}
             </div>
             <p id="project-upload-guidance" className="type-caption mb-3 flex items-start gap-2">
               <InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
@@ -149,7 +149,7 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
 
           <div className={hasPending ? "border-b border-line bg-n-25 px-4 py-3 @min-[600px]/inputs:px-5" : undefined}>
             {hasPending && <h3 className="mb-2 text-sm font-semibold text-ink">File uploads</h3>}
-            {inputGroups.map((group) => <CategoryUpload key={group.id} group={group} system={system}
+            {!readOnly && inputGroups.map((group) => <CategoryUpload key={group.id} group={group} system={system}
               pickerRef={(input) => { pickers.current[group.id] = input; }}
               pending={queues[group.id]?.pending} onQueueChange={reportQueue} />)}
           </div>
