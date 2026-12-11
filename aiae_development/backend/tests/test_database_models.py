@@ -28,6 +28,8 @@ from model.database.v1 import (
 )
 
 EXPECTED_AIAE_TABLES = {
+    "notifications",
+    "notification_outbox",
     "refresh_sessions",
     "github_deliveries",
     "github_connections",

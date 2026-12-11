@@ -33,11 +33,11 @@ from model.database.v1 import AgentRun, Approval, Execution, WorkItem
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import ApprovalStatus
 from utils.v1.errors import (
-    AuthorizationError,
     BadRequestError,
     ConflictError,
     NotFoundError,
 )
+from utils.v1.section_access import require_section_editor
 
 
 class ScenarioEdit(StrictRequest):
@@ -172,10 +172,7 @@ async def edit_requirement(
     """Save a fresh version using the existing requirement review and lineage rules."""
     spec = REQUIREMENTS_SPEC
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
-    if not set(spec.roles).intersection(scope.system_roles):
-        raise AuthorizationError(
-            "A Business Owner or Technical Owner can edit a requirement."
-        )
+    require_section_editor(scope, principal, spec.kind)
     version_id = scope.system.working_version_id
     artifact = await latest_artifact(session, system_id, version_id, spec.kind)
     if artifact.id != artifact_id:
@@ -262,8 +259,7 @@ async def edit_requirement(
         current = await ConversationScopeService.load_visible(
             session, principal, system_id
         )
-        if not set(spec.roles).intersection(current.system_roles):
-            raise AuthorizationError("Your requirement editing role has changed.")
+        require_section_editor(current, principal, spec.kind)
         statuses = set(
             await session.scalars(
                 select(Approval.status).where(

@@ -429,6 +429,35 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 self._runtime(),
             )
 
+    async def test_retry_by_another_reviewer_rechecks_section_authority(self):
+        state = self._state("lifecycle")
+        snapshot = SimpleNamespace(
+            values={**state, "actor_id": str(uuid4())},
+            metadata={},
+            tasks=[
+                SimpleNamespace(name="requirements_agent", error="provider failure")
+            ],
+            interrupts=(),
+        )
+        guard_path = "core.v1.services.agents.graph.streaming.require_command_editor"
+        with patch.object(
+            self.manager._require_graph(), "aget_state", return_value=snapshot
+        ):
+            with (
+                patch(
+                    guard_path,
+                    AsyncMock(side_effect=ConflictError("Section is read-only")),
+                ),
+                self.assertRaisesRegex(ConflictError, "read-only"),
+            ):
+                await self.manager.prepare_retry_stream(state, self._runtime())
+            with patch(guard_path, AsyncMock()) as guard:
+                updates = await self.manager.prepare_retry_stream(
+                    state, self._runtime()
+                )
+                guard.assert_awaited_once()
+                await updates.aclose()
+
     async def test_reclaimed_build_can_resume_a_pending_node_without_an_error(self):
         state = self._state("build")
         runtime = self._runtime()

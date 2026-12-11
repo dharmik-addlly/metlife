@@ -31,6 +31,7 @@ from model.api.v1.context import RetryCurrentStepAction
 from model.database.v1 import AgentRun, AgentRunEvent, System
 from utils.v1.connections import DatabaseManager
 from utils.v1.errors import ConflictError
+from utils.v1.section_access import require_command_editor
 
 logger = logging.getLogger(__name__)
 _REQUEST_ADAPTER = TypeAdapter(DurableAgentRequest)
@@ -81,6 +82,20 @@ class AgentRunWorker(AgentRunWorkerState):
         async with asyncio.TaskGroup() as lanes:
             lanes.create_task(self._poll_lane(chat_only=True))
             lanes.create_task(self._poll_lane(chat_only=False))
+            lanes.create_task(self._poll_notifications())
+
+    async def _poll_notifications(self) -> None:
+        """Deliver committed outbox facts independently of the agent lanes."""
+        from core.v1.services.notifications.service import drain
+
+        while True:
+            try:
+                async with self._database.session() as session:
+                    await drain(session)
+                    await session.commit()
+            except Exception:
+                logger.exception("Notification outbox delivery failed; retrying")
+            await asyncio.sleep(max(self._poll_seconds, 3))
 
     async def _poll_lane(self, *, chat_only: bool) -> None:
         """Process queued commands in order within one lane."""
@@ -169,8 +184,19 @@ class AgentRunWorker(AgentRunWorkerState):
 
         payload = dict(run.request_payload)
         approved_plan_id = payload.pop("_approved_plan_id", None)
+        approved_handoff_id = payload.pop("_approved_handoff_id", None)
         recovery_checkpoint_id = payload.pop("_recovery_checkpoint_id", None)
         request = _REQUEST_ADAPTER.validate_python(payload)
+        if approved_handoff_id is not None:
+            from core.v1.services.lifecycle.artifact_decision_service import (
+                require_approved_handoff,
+            )
+
+            await require_approved_handoff(
+                session, run, approved_handoff_id, request.action
+            )
+        elif approved_plan_id is None:
+            await require_command_editor(session, principal, run.system_id, request)
         build_replay = run.attempt_count > 1 and (
             run.action in {"start_build", "revise_build"}
             or (run.action == "retry_current_step" and run.current_stage == "build")

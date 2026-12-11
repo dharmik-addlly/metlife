@@ -96,7 +96,19 @@ class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_reviewer_response_is_distinct_from_a_rejected_candidate(
         self,
     ):
-        failure = InvalidReviewResponseError()
+        failure = InvalidReviewResponseError(
+            diagnostics={
+                "candidate_type": "RequirementsBaselineOutput",
+                "attempts": [
+                    {
+                        "attempt": 3,
+                        "issues": [
+                            {"code": "candidate_quote_mismatch", "coverage_index": 0}
+                        ],
+                    }
+                ],
+            }
+        )
         failure.detail = "PRIVATE_PROVIDER_RESPONSE"
         with (
             patch(
@@ -109,6 +121,7 @@ class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
         summary = json.loads(save.await_args.kwargs["result_summary"])
         self.assertEqual(summary["failure_type"], "InvalidReviewResponseError")
         self.assertEqual(summary["review_findings"], [])
+        self.assertEqual(summary["review_validation"], failure.diagnostics)
         self.assertIn("AI quality review could not be validated", failure.message)
         self.assertNotIn("PRIVATE_PROVIDER_RESPONSE", str(summary))
 

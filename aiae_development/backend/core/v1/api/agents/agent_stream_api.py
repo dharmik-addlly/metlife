@@ -30,6 +30,7 @@ from model.api.v1.context import AgentStreamRequest
 from utils.v1.connections import get_db
 from utils.v1.errors import DomainError
 from utils.v1.request_context import get_request_correlation_id
+from utils.v1.section_access import require_command_editor
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -107,6 +108,7 @@ async def stream_agent_workflow(
     graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
 ) -> StreamingResponse:
     """Run or continue the AIAE workflow and send progress updates."""
+    await require_command_editor(session, principal, system_id, payload)
     prepared = await AgentWorkflowService.prepare_stream(
         session=session,
         principal=principal,

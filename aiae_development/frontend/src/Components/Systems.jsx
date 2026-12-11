@@ -192,7 +192,7 @@ function SystemsRegistry({ registry, onGettingStarted }) {
 
   return (
     <section aria-labelledby="systems-registry">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4" style={{backgroundColor: "transparent"}}>
         <div>
           <h1 id="systems-registry" className="type-page-title">Projects</h1>
           {!isLoading && <p className="type-subtitle mt-1 text-ink-3">

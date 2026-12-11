@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import NotificationBell from "../NotificationBell";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
-  ArrowRightIcon,
   ArrowRightOnRectangleIcon,
   Bars3Icon,
   BookOpenIcon,
-  BellIcon,
-  CheckCircleIcon,
   CheckIcon,
   CommandLineIcon,
   ClipboardDocumentCheckIcon,
@@ -32,10 +30,10 @@ import {
 import { useSystems, useWorkspaceInfo } from "../../features/systems/useSystems";
 import { useDispatch, useSelector } from "react-redux";
 import { selectAuthUser, clearAuth } from "../../features/auth/authSlice";
-import { useLogoutMutation, useGetBuildAlertsQuery } from "../../features/auth/authApi";
+import { useLogoutMutation } from "../../features/auth/authApi";
 import { baseApi } from "../../app/api/baseApi";
 import { useToast } from "../ToastNotifications";
-import { getCurrentUserInitials, getCurrentUserLabel, unwrapApi } from "../../features/auth/authUtils";
+import { getCurrentUserInitials, getCurrentUserLabel } from "../../features/auth/authUtils";
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import Dropdown from "../../util/Dropdown";
 import Drawer from "../../util/Drawer";
@@ -317,11 +315,9 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
   ];
   const [accountOpen, setAccountOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [bellOpen, setBellOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const dismissSearch = useCallback(() => setSearchOpen(false), []);
   const [panel, setPanel] = useState(null);
-  const bellRef = useRef(null);
 
   const userLabel = getCurrentUserLabel(authUser);
   const userInitials = getCurrentUserInitials(authUser);
@@ -344,34 +340,6 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
     navigate("/", { replace: true });
   };
 
-  // What is waiting on this person, counted per system.
-  const alertQuery = useGetBuildAlertsQuery(undefined, { skip: !authUser, pollingInterval: 30000, skipPollingIfUnfocused: true, refetchOnFocus: true });
-  const alerts = unwrapApi(alertQuery.currentData) ?? [];
-  const waiting = systems.filter((item) => item.pendingApprovals > 0);
-  const waitingCount = waiting.reduce(
-    (total, item) => total + item.pendingApprovals,
-    alerts.length,
-  );
-
-
-  useEffect(() => {
-    if (!bellOpen) return undefined;
-
-    const onPointerDown = (e) => {
-      if (!bellRef.current?.contains(e.target)) setBellOpen(false);
-    };
-    const onKey = (e) => {
-      if (e.key === "Escape") setBellOpen(false);
-    };
-
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [bellOpen]);
 
 
   useEffect(() => {
@@ -478,116 +446,7 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
             </button>
           )}
 
-          <div ref={bellRef} className="relative">
-            <button
-              type="button"
-              aria-label={
-                waitingCount > 0
-                  ? `Notifications, ${waitingCount} waiting for you`
-                  : "Notifications"
-              }
-              aria-haspopup="dialog"
-              aria-expanded={bellOpen}
-              onClick={() => setBellOpen((v) => !v)}
-              className={`icon-btn icon-btn--chrome relative ${
-                bellOpen ? "bg-chrome-fill-hover text-chrome-text" : ""
-              }`}
-            >
-              <BellIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
-              {waitingCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-danger-600 ring-2 ring-[var(--chrome-bg)]"
-                />
-              )}
-            </button>
-
-            {bellOpen && (
-              <div
-                role="dialog"
-                aria-label="Waiting for you"
-                className="absolute top-[calc(100%+8px)] right-0 z-50 w-[304px] max-w-[calc(100vw-16px)] overflow-hidden rounded-card border border-line bg-surface shadow-lg"
-                style={{ transformOrigin: "top right" }}
-              >
-                <div className="px-4 pt-3.5 pb-3">
-                  <p className="text-[13px] leading-5 font-semibold text-ink">
-                    Waiting for you
-                  </p>
-
-                  {alertQuery.isError && <p className="hint mt-2">Build notifications could not refresh. <button type="button" className="link" onClick={alertQuery.refetch}>Retry</button></p>}
-                  {waitingCount === 0 && !alertQuery.isError && !alertQuery.isLoading ? (
-                    <p className="type-subtitle mt-3 flex items-start gap-2.5">
-                      <CheckCircleIcon
-                        className="mt-0.5 h-[18px] w-[18px] shrink-0 text-success-600"
-                        aria-hidden="true"
-                        {...ICON}
-                      />
-                      Nothing is waiting for you. Decisions you need to make
-                      will show up here.
-                    </p>
-                  ) : (
-                    <ul className="mt-2 flex max-h-72 list-none flex-col overflow-y-auto p-0">
-                      {alerts.map((alert) => <li key={alert.run_id}>
-                        <button type="button" className="w-full rounded-ctl px-2 py-2 text-left hover:bg-n-100"
-                          onClick={() => { setBellOpen(false); navigate(`/systems/${alert.system_id}/build/tasks`); }}>
-                          <span className="block text-sm font-semibold">{alert.project}</span>
-                          <span className="hint">Build stopped · View logs</span>
-                        </button>
-                      </li>)}
-                      {waiting.map((item) => (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBellOpen(false);
-                              navigate(`/systems/${item.id}`);
-                            }}
-                            className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2.5 rounded-ctl px-2 py-2 text-left transition-colors duration-150 hover:bg-n-100"
-                          >
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-[13px] leading-5 font-medium text-ink">
-                                {item.name}
-                              </span>
-                              <span className="block text-[12px] leading-4 text-ink-3">
-                                {item.pendingApprovals}{" "}
-                                {item.pendingApprovals === 1
-                                  ? "decision"
-                                  : "decisions"}{" "}
-                                to make
-                              </span>
-                            </span>
-                            <ArrowRightIcon
-                              className="h-4 w-4 shrink-0 text-ink-3"
-                              aria-hidden="true"
-                              {...ICON}
-                            />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="border-t border-line px-4 py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBellOpen(false);
-                      navigate("/approvals");
-                    }}
-                    className="link inline-flex items-center gap-1 text-[13px] leading-5 font-medium"
-                  >
-                    Open approvals
-                    <ArrowRightIcon
-                      className="h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                      {...ICON}
-                    />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          <NotificationBell key={authUser?.user_id ?? "anonymous"} userKey={authUser?.user_id} systemId={systemId} />
 
           <div className="max-[359px]:hidden">
             <Dropdown iconOnly ariaLabel="Help" align="end" width={264}

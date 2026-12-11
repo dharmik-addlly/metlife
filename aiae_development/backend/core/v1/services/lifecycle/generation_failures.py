@@ -96,6 +96,11 @@ async def fail_provider(
                 "failure_type": type(exc).__name__,
                 "message": message,
                 "review_findings": findings,
+                **(
+                    {"review_validation": exc.diagnostics}
+                    if isinstance(exc, InvalidReviewResponseError) and exc.diagnostics
+                    else {}
+                ),
             }
         )
     await asyncio.shield(

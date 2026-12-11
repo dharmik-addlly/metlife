@@ -28,6 +28,7 @@ from model.database.v1 import (
 )
 from utils.v1.constant import REQUIREMENT_CHANGE_VIEW_PREFIX
 from utils.v1.errors import ConflictError, NotFoundError
+from utils.v1.section_access import require_section_editor
 
 
 async def list_project_change_requests(
@@ -130,6 +131,8 @@ async def request_artifact_changes(
 ) -> ChangeRequestResponse:
     """Record post-approval feedback for later review."""
     artifact = await _visible_artifact(session, principal, system_id, artifact_id)
+    scope = await ConversationScopeService.load_visible(session, principal, system_id)
+    require_section_editor(scope, principal, artifact.kind)
     version_id = artifact.introduced_in_version_id
     await SystemVersionLockService.lock_exact(session, system_id, version_id)
     existing = await session.get(ArtifactChangeRequest, payload.id)

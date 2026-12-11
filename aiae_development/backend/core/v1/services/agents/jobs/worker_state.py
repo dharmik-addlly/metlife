@@ -18,6 +18,7 @@ from model.database.v1 import AgentRun, AgentRunEvent, Approval
 from utils.v1.connections import DatabaseManager
 from utils.v1.enum import ApprovalStatus, ContextDecision, LifecycleStage, ReviewGate
 from utils.v1.errors import (
+    AuthorizationError,
     BuildDecisionRequired,
     ConversationBusyError,
     DomainError,
@@ -139,6 +140,8 @@ class AgentRunWorkerState:
         error_code = (
             error.error_code
             if isinstance(error, ProviderUnavailableError)
+            else "section_read_only"
+            if isinstance(error, AuthorizationError)
             else "workflow_failed"
         )
         async with self._database.session() as session:

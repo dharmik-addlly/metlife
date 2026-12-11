@@ -1,3 +1,4 @@
+import ast
 import contextlib
 import io
 import os
@@ -16,6 +17,21 @@ BASELINE_REVISION = "20261130_01"
 
 
 class AlembicSchemaTests(unittest.TestCase):
+    def test_migration_revision_ids_are_unique(self) -> None:
+        revisions = {}
+        for path in (BACKEND_ROOT / "alembic/versions").glob("*.py"):
+            for node in ast.parse(path.read_text()).body:
+                if isinstance(node, ast.Assign) and any(
+                    isinstance(target, ast.Name) and target.id == "revision"
+                    for target in node.targets
+                ):
+                    revision = ast.literal_eval(node.value)
+                    self.assertNotIn(
+                        revision, revisions, f"Duplicate revision in {path.name}"
+                    )
+                    revisions[revision] = path.name
+        self.assertTrue(revisions)
+
     def run_alembic(self, *arguments: str) -> str:
         environment = os.environ.copy()
         environment.setdefault("POSTGRES_PASSWORD", "offline-test-password")

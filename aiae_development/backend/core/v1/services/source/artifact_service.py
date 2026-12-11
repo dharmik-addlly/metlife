@@ -72,6 +72,7 @@ from utils.v1.guardrails import (
     get_document_guardrail,
 )
 from utils.v1.project_access import project_open_condition
+from utils.v1.section_access import can_edit_section
 
 _UPLOAD_ROLES = {
     RoleKey.BUSINESS_OWNER,
@@ -117,11 +118,11 @@ class ArtifactService:
                 principal,
                 system_id,
             )
-            if not principal.is_workspace_admin and not roles.intersection(
-                _UPLOAD_ROLES
+            if not can_edit_section(
+                system, principal.user_id, roles, "context_package"
             ):
                 raise AuthorizationError(
-                    "Business, data, or technical owner access is required."
+                    "Only an assigned Context reviewer may upload project documents."
                 )
 
             category, version = await ArtifactService._category_and_version(

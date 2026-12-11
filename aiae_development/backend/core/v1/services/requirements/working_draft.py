@@ -64,7 +64,8 @@ from utils.v1.constant import (
     REQUIREMENT_DRAFT_VIEW_PREFIX,
 )
 from utils.v1.enum import LifecycleStage
-from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
+from utils.v1.errors import ConflictError, NotFoundError
+from utils.v1.section_access import require_section_editor
 
 
 async def _base(
@@ -95,10 +96,7 @@ async def _base(
     if artifact.id != artifact_id:
         raise ConflictError("A newer version is available. Open it to continue.")
     if write:
-        if not set(REQUIREMENTS_SPEC.roles).intersection(scope.system_roles):
-            raise AuthorizationError(
-                "A Business Owner or Technical Owner can change the working draft."
-            )
+        require_section_editor(scope, principal, "requirement_baseline")
         if scope.system.current_stage not in REQUIREMENT_DRAFT_STAGES:
             raise ConflictError("This project stage cannot reopen Requirements.")
     return scope, artifact

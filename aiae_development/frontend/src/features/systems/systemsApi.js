@@ -296,12 +296,12 @@ export const systemsApi = baseApi.injectEndpoints({
   }),
 });
 
-export async function connectProjectRepository(systemId, repository, token) {
+export async function connectProjectRepository(systemId, repository, token, toastContext) {
   const response = await axiosClient.post(`/systems/${systemId}/github/pat`, {
     repository_full_name: repository,
     token,
     base_branch: "development",
-  });
+  }, { toastContext });
   return unwrapApi(response.data);
 }
 

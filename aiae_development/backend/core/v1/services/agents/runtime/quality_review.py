@@ -47,8 +47,9 @@ class InvalidReviewResponseError(ProviderUnavailableError):
 
     recoverable_response = True
 
-    def __init__(self) -> None:
-        """Use the provider error code for an unusable reviewer response."""
+    def __init__(self, *, diagnostics: dict | None = None) -> None:
+        """Keep structural validation diagnostics separate from provider content."""
+        self.diagnostics = diagnostics or {}
         super().__init__(
             "provider_invalid_response",
             message="The automated reviewer could not verify this version.",
@@ -115,6 +116,16 @@ def _candidate_locations(value: object) -> dict[str, object]:
     if isinstance(value, dict):
         locations.update(value)
     return locations
+
+
+def _candidate_pointer(location: str) -> str:
+    """Normalize simple, unambiguous JSONPath fields and indexes to JSON Pointer."""
+    if not re.fullmatch(
+        r"\$(?:\.[A-Za-z_][A-Za-z0-9_]*|\[(?:0|[1-9][0-9]*)\])+", location
+    ):
+        return location
+    parts = re.findall(r"\.([A-Za-z_][A-Za-z0-9_]*)|\[([0-9]+)\]", location)
+    return "/" + "/".join(field or index for field, index in parts)
 
 
 def _quote_location(
@@ -341,6 +352,7 @@ async def review_artifact(
     original_messages = review_request.messages
     citation_messages = original_messages
     review_results = []
+    diagnostics = {"candidate_type": type(output).__name__, "attempts": []}
     for attempt in range(3):
         try:
             result = await provider.generate(review_request)
@@ -352,8 +364,6 @@ async def review_artifact(
                 and exc.error_code != "provider_invalid_response"
             ):
                 raise
-            if attempt == 2:
-                raise InvalidReviewResponseError() from exc
             if isinstance(exc, ValidationError):
                 detail = "; ".join(
                     f"{'.'.join(map(str, error['loc'])) or 'review'}: {error['type']}"
@@ -361,6 +371,26 @@ async def review_artifact(
                 )
             else:
                 detail = getattr(exc, "detail", "")
+            schema_issues = (
+                [
+                    {
+                        "code": error["type"],
+                        "location": ".".join(map(str, error["loc"]))[:160],
+                    }
+                    for error in exc.errors(include_input=False, include_url=False)[:12]
+                ]
+                if isinstance(exc, ValidationError)
+                else [{"code": "provider_invalid_response"}]
+            )
+            diagnostic = {"attempt": attempt + 1, "issues": schema_issues}
+            diagnostics["attempts"].append(diagnostic)
+            logger.warning(
+                "Artifact review validation failed: candidate_type=%s diagnostic=%s",
+                type(output).__name__,
+                json.dumps(diagnostic),
+            )
+            if attempt == 2:
+                raise InvalidReviewResponseError(diagnostics=diagnostics) from exc
             if detail:
                 review_request = replace(
                     review_request,
@@ -386,8 +416,10 @@ async def review_artifact(
             break
         bound_checks = set()
         invalid = []
+        issues = []
         by_subject = {}
         for index, check in enumerate(review.coverage):
+            check.candidate_location = _candidate_pointer(check.candidate_location)
             if match := _COVERAGE_ID.match(check.evidence):
                 by_subject.setdefault(match[1], []).append(index)
         if coverage_subjects or coverage_citations:
@@ -395,6 +427,13 @@ async def review_artifact(
                 entries = by_subject.get(key, [])
                 if len(entries) != 1:
                     invalid.append(key)
+                    issues.append(
+                        {
+                            "code": "coverage_entry_count",
+                            "subject_id": key[:160],
+                            "count": len(entries),
+                        }
+                    )
                     continue
                 index = entries[0]
                 bound_checks.add(index)
@@ -405,6 +444,13 @@ async def review_artifact(
                 entries = by_subject.get(key, [])
                 if len(entries) != 1:
                     invalid.append(key)
+                    issues.append(
+                        {
+                            "code": "coverage_entry_count",
+                            "subject_id": key[:160],
+                            "count": len(entries),
+                        }
+                    )
                     continue
                 index = entries[0]
                 bound_checks.add(index)
@@ -417,6 +463,14 @@ async def review_artifact(
                 ):
                     invalid.append(
                         f"{key}: cite executable evidence from its own case in {path}"
+                    )
+                    issues.append(
+                        {
+                            "code": "scoped_citation_mismatch",
+                            "coverage_index": index,
+                            "candidate_location": entry.candidate_location[:160],
+                            "expected_location": path[:160],
+                        }
                     )
         for index, check in enumerate(review.coverage):
             if (
@@ -435,20 +489,42 @@ async def review_artifact(
                 invalid.append(
                     f"{check.evidence}: cite an exact quote from its candidate location"
                 )
+                quote = " ".join((check.candidate_quote or "").split())
+                issues.append(
+                    {
+                        "code": "candidate_quote_mismatch",
+                        "coverage_index": index,
+                        "candidate_location": check.candidate_location[:160],
+                        "location_exists": check.candidate_location in locations,
+                        "quote_length": len(quote),
+                        "matching_locations": [
+                            path[:160]
+                            for path, value in locations.items()
+                            if quote
+                            and isinstance(value, str)
+                            and quote in " ".join(value.split())
+                        ][:5],
+                    }
+                )
             else:
                 check.candidate_location = location
         missing_review_ids = sorted(required_ids - by_subject.keys())
         if not invalid and not missing_review_ids:
             break
+        diagnostic = {
+            "attempt": attempt + 1,
+            "issues": issues[:40],
+            "missing_required_ids": missing_review_ids[:40],
+            "coverage_count": len(review.coverage),
+        }
+        diagnostics["attempts"].append(diagnostic)
+        logger.warning(
+            "Artifact review validation failed: candidate_type=%s diagnostic=%s",
+            type(output).__name__,
+            json.dumps(diagnostic),
+        )
         if attempt == 2:
-            logger.warning(
-                "Artifact review rejected: candidate_type=%s invalid_citations=%d "
-                "missing_required_ids=%d",
-                type(output).__name__,
-                len(invalid),
-                len(missing_review_ids),
-            )
-            raise InvalidReviewResponseError()
+            raise InvalidReviewResponseError(diagnostics=diagnostics)
         review_request = replace(
             review_request,
             messages=(

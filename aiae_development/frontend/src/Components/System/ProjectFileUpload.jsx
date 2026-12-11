@@ -1,11 +1,19 @@
+import { useSelector } from "react-redux";
+import { selectAuthUser } from "../../features/auth/authSlice";
+import { useSystem } from "../../features/systems/useSystems";
+import { canEditSection } from "../../features/context/reviewAuthority";
 import { useLayoutEffect, useRef, useState } from "react";
+import { feedbackEpoch, publishFeedback } from "../../features/notifications/workflowFeedback";
 import { createUuid } from "../../util/createUuid";
 import { ACCEPT_ATTR, screenFile } from "../../util/intake";
 import { useGetSourceCategoriesQuery, useUploadArtifactMutation } from "../../features/systems/systemsApi";
 import { inferSourceCategory, uploadCategoryOptions } from "../../features/systems/sourceCategories";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 
-export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef, onUploaded, onQueueChange, categoryKeys, categoryChoice }) {
+export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef, onUploaded, onQueueChange, categoryKeys, categoryChoice, readOnly = false }) {
+  const user = useSelector(selectAuthUser);
+  const { system } = useSystem(systemId);
+  const allowed = !readOnly && canEditSection(system, user, "context_package");
   const [pending, setPending] = useState([]);
   const [uploadingId, setUploadingId] = useState(null);
   const inFlight = useRef(false);
@@ -21,9 +29,12 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
 
   const dismiss = (id) => setPending((items) => items.filter((item) => item.id !== id));
 
-  const upload = async (sources) => {
-    if (inFlight.current || !sources.length) return;
+  const upload = async (sources, rejectedCount = 0) => {
+    if (!allowed || inFlight.current || !sources.length) return;
     inFlight.current = true;
+    const ownEpoch = feedbackEpoch();
+    let uploaded = 0;
+    let failed = rejectedCount;
     try {
       for (const source of sources) {
         setUploadingId(source.id);
@@ -37,16 +48,19 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
             sourceCategoryKey: source.category,
           }).unwrap();
         } catch (error) {
+          failed += 1;
           const message = getErrorMessage(error, `Could not upload ${source.file.name}.`);
           setPending((items) => items.map((item) => item.id === source.id ? { ...item, error: message } : item));
           continue;
         }
+        uploaded += 1;
         dismiss(source.id);
         onUploaded?.(unwrapApi(response));
       }
     } finally {
       inFlight.current = false;
       setUploadingId(null);
+      publishFeedback({ category: "Documents", level: failed ? (uploaded ? "warning" : "error") : "success", title: failed ? (uploaded ? `${uploaded} files uploaded; ${failed} need attention.` : "Could not upload the documents. Retry the files marked below.") : uploaded === 1 ? "Document uploaded" : `${uploaded} documents uploaded` }, ownEpoch);
     }
   };
 
@@ -64,12 +78,12 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
       return { id: createUuid(), file, category, blocked };
     });
     setPending((items) => [...items, ...picked]);
-    void upload(picked.filter((source) => !source.blocked));
+    void upload(picked.filter((source) => !source.blocked), picked.filter((source) => source.blocked).length);
   };
 
   return <>
     <input ref={pickerRef} type="file" multiple accept={extensions?.join(",") ?? ACCEPT_ATTR}
-      hidden disabled={busy} onChange={addDocuments} />
+      hidden disabled={!allowed || busy} onChange={addDocuments} />
     {pending.length > 0 && <ul className="divide-y divide-line">
       {pending.map((source) => {
         const message = source.blocked || source.error;

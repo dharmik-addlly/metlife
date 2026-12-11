@@ -44,7 +44,8 @@ from model.database.v1 import (
 )
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import ConversationStatus, LifecycleStage
-from utils.v1.errors import AuthorizationError, BadRequestError, ConflictError
+from utils.v1.errors import BadRequestError, ConflictError
+from utils.v1.section_access import require_section_editor
 
 _REVISIONS = {
     "test_case_baseline": (
@@ -92,8 +93,7 @@ async def save_manual_revision(
     roles = required_roles(kind)
     review_stage = deliverable_stage(kind)
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
-    if not set(roles).intersection(scope.system_roles):
-        raise AuthorizationError("An assigned reviewer can edit this deliverable.")
+    require_section_editor(scope, principal, kind)
     stage = scope.system.current_stage
     if stage not in _STAGES[_STAGES.index(review_stage) :]:
         raise ConflictError("This deliverable cannot be reopened in the current stage.")
@@ -167,8 +167,7 @@ async def save_manual_revision(
         current = await ConversationScopeService.load_visible(
             session, principal, system_id
         )
-        if not set(roles).intersection(current.system_roles):
-            raise AuthorizationError("Your editing role has changed.")
+        require_section_editor(current, principal, kind)
         if system.current_stage != stage:
             raise ConflictError("The review changed. Reopen the current version.")
         active = await session.scalar(

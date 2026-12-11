@@ -17,8 +17,10 @@ from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.api.agents.metrics_api import router as metrics_router
 from core.v1.api.agents.planning_api import router as planning_router
 from core.v1.api.agents.prototype_api import router as prototype_router
+from core.v1.api.agents.section_access import enforce_section_write
 from core.v1.api.auth.auth_api import router as auth_router
 from core.v1.api.conversation.conversation_api import router as conversation_router
+from core.v1.api.notifications.notification_api import router as notification_router
 from core.v1.api.source.artifact_api import router as artifact_router
 from core.v1.api.source.source_category_api import router as source_category_router
 from core.v1.api.system.github_api import router as github_router
@@ -31,7 +33,13 @@ from core.v1.api.workspace.workspace_api import router as workspace_router
 from core.v1.services.auth import get_current_principal
 
 # Business APIs inherit JWT validation; endpoint dependencies reuse its cached result.
-authenticated_router = APIRouter(dependencies=[Depends(get_current_principal)])
+authenticated_router = APIRouter(
+    dependencies=[Depends(get_current_principal), Depends(enforce_section_write)]
+)
+
+authenticated_router.include_router(
+    notification_router, prefix="/notifications", tags=["Notifications"]
+)
 
 # Identifies the current authenticated user.
 connect_router.include_router(

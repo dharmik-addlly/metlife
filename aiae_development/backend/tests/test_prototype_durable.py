@@ -1,6 +1,7 @@
 """Exercise queued prototype work, human-wait status and durable event replay."""
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from core.v1.api.agents.agent_run_api import router as agent_run_router
@@ -12,9 +13,11 @@ from model.api.v1.prototype import StartPrototypeAction
 from tests.planning_fixture import PlanningLifecycleCase
 from tests.prototype_fixture import PrototypeLifecycleCase
 from utils.v1.connections import database
+from utils.v1.errors import AuthorizationError, ConflictError
 
 
 class QueuedReviewChecks:
+    automatic_handoff = False
     action_type = StartPrototypeAction
     action = "start_prototype"
     completed_event = "prototype_completed"
@@ -25,6 +28,18 @@ class QueuedReviewChecks:
         payload = self.action_type(
             action=self.action, conversation_id=self.conversation.id
         )
+        handoff_id = (
+            next(
+                (
+                    item.id
+                    for item in self.input_artifacts
+                    if item.kind == "synthetic_dataset"
+                ),
+                None,
+            )
+            if self.automatic_handoff
+            else None
+        )
         submitted = await AgentRunService.submit(
             self.session,
             self.principal,
@@ -32,6 +47,7 @@ class QueuedReviewChecks:
             payload,
             uuid4(),
             "prototype-start-once",
+            approved_handoff_id=handoff_id,
         )
         repeated = await AgentRunService.submit(
             self.session,
@@ -40,6 +56,7 @@ class QueuedReviewChecks:
             payload,
             uuid4(),
             "prototype-start-once",
+            approved_handoff_id=handoff_id,
         )
         self.assertEqual(submitted.id, repeated.id)
         self.assertTrue(repeated.reused)
@@ -71,9 +88,21 @@ class QueuedReviewChecks:
             lease_seconds=120,
             poll_seconds=1,
         )
-        await worker.execute_claimed(
-            self.session, claimed, self.principal, self.provider
+        guard = AsyncMock(
+            side_effect=AuthorizationError(
+                "Previous reviewer cannot edit the next section"
+            )
         )
+        with (
+            patch("core.v1.services.agents.jobs.worker.require_command_editor", guard)
+            if self.automatic_handoff
+            else nullcontext()
+        ):
+            await worker.execute_claimed(
+                self.session, claimed, self.principal, self.provider
+            )
+        if self.automatic_handoff:
+            guard.assert_not_awaited()
         self.assertEqual(claimed.status, "waiting_human")
         names = [name for name, _ in captured]
         self.assertIn("workflow_progress", names)
@@ -100,3 +129,51 @@ class DurablePlanningTests(QueuedReviewChecks, PlanningLifecycleCase):
     action = "start_planning"
     completed_event = "planning_completed"
     waiting_event = "waiting_for_planning_approval"
+
+
+class AutomaticPlanningHandoffTests(DurablePlanningTests):
+    automatic_handoff = True
+
+    async def test_handoff_cannot_authorize_another_command_or_version(self):
+        from types import SimpleNamespace
+
+        from core.v1.services.lifecycle.artifact_decision_service import (
+            require_approved_handoff,
+        )
+
+        source = next(
+            item for item in self.input_artifacts if item.kind == "synthetic_dataset"
+        )
+        run = SimpleNamespace(
+            system_id=self.system.id, system_version_id=self.system.working_version_id
+        )
+        await require_approved_handoff(
+            self.session, run, str(source.id), "start_planning"
+        )
+        for action in ("decide_planning", "start_build", "start_prototype"):
+            with self.assertRaises(ConflictError):
+                await require_approved_handoff(
+                    self.session, run, str(source.id), action
+                )
+        run.system_version_id = uuid4()
+        with self.assertRaises(ConflictError):
+            await require_approved_handoff(
+                self.session, run, str(source.id), "start_planning"
+            )
+        run.system_version_id = self.system.working_version_id
+        from datetime import UTC, datetime
+
+        from sqlalchemy import select
+
+        from model.database.v1 import Approval
+
+        approvals = await self.session.scalars(
+            select(Approval).where(Approval.subject_id == source.id)
+        )
+        for approval in approvals:
+            approval.invalidated_at = datetime.now(UTC)
+        await self.session.flush()
+        with self.assertRaises(ConflictError):
+            await require_approved_handoff(
+                self.session, run, str(source.id), "start_planning"
+            )

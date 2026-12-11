@@ -49,6 +49,7 @@ from utils.v1.enum import (
     UserStatus,
 )
 from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
+from utils.v1.section_access import can_edit_section
 
 _INPUT_KINDS = ("implementation_plan", "html_prototype")
 
@@ -174,9 +175,11 @@ async def project_build_decisions(
         )
         if scope.system.working_version_id != version_id:
             raise ConflictError("The project version changed. Reopen the question.")
-    can_answer = scope.system.current_stage == LifecycleStage.BUILD and (
-        principal.is_workspace_admin
-        or bool(scope.system_roles & {RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER})
+    can_answer = (
+        scope.system.current_stage == LifecycleStage.BUILD
+        and can_edit_section(
+            scope.system, principal.user_id, scope.system_roles, "build_candidate"
+        )
     )
     if reply and not can_answer:
         raise AuthorizationError(

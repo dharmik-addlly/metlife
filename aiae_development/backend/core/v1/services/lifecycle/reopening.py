@@ -19,8 +19,9 @@ from core.v1.services.system.version_lock_service import SystemVersionLockServic
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import ConversationCreateRequest
 from model.database.v1 import AuditEvent, Execution
-from utils.v1.enum import LifecycleStage, RoleKey
-from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.enum import LifecycleStage
+from utils.v1.errors import ConflictError
+from utils.v1.section_access import require_section_editor
 
 
 async def reopen_artifact_for_qa(
@@ -55,13 +56,8 @@ async def reopen_artifact_for_qa(
         session, principal, system_id, for_update=True
     )
     await session.refresh(scope.system)
-    if (
-        not principal.is_workspace_admin
-        and RoleKey.TECHNICAL_OWNER not in scope.system_roles
-    ):
-        raise AuthorizationError(
-            "Technical Owner authority is required to reopen an artifact."
-        )
+    require_section_editor(scope, principal, artifact_kind)
+
     if (
         scope.system.working_version_id != version_id
         or scope.system.current_stage

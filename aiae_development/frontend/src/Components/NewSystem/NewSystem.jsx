@@ -21,6 +21,7 @@ import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 import { textError } from "../../util/textValidation";
 import { projectNameError } from "../../util/projectName";
 import "./NewSystem.css";
+import { feedbackEpoch, publishFeedback } from "../../features/notifications/workflowFeedback";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -123,6 +124,7 @@ export default function NewSystem() {
     }
 
     setCreating(true);
+    const ownEpoch = feedbackEpoch();
     try {
       let project = createdProject;
       if (!project) {
@@ -146,15 +148,18 @@ export default function NewSystem() {
 
       if (repository) {
         try {
-          await connectProjectRepository(project.systemId, repository, token);
+          await connectProjectRepository(project.systemId, repository, token, false);
         } catch (connectionError) {
+          publishFeedback({ level: "warning", category: "Project", title: "Project created, but repository connection failed", detail: "Retry the connection here. Your project has already been saved." }, ownEpoch);
           setRepositoryError(connectionError);
           return false;
         }
       }
+      publishFeedback({ level: "success", category: "Project", title: createdProject ? (repository ? "Repository connected" : "Project ready") : "Project created" }, ownEpoch);
       navigate(`/systems/${project.systemId}/context/inputs`);
       return true;
     } catch (requestError) {
+      publishFeedback({ level: "error", category: "Project", title: "Could not create the project. Review the details and try again." }, ownEpoch);
       setError(getErrorMessage(requestError, "Could not save the project or connect the repository."));
       return false;
     } finally {

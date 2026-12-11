@@ -164,7 +164,8 @@ export default function SystemSidebar({
                           {step.open ? <Link aria-current={step.current ? "page" : undefined} to={`/systems/${system.id}/${step.href}`}
                             className={`${row} ${step.current ? "bg-blue-25 font-semibold text-primary-ink" : "text-ink-2 hover:bg-n-100"}`}>
                             <span>{step.label}</span>
-                            {step.done && <CheckIcon aria-label="Done" className="size-3.5 shrink-0 text-success-700" />}
+                            {step.working && <span className="text-xs font-medium text-primary-ink">Working</span>}
+                            {!step.working && step.done && <CheckIcon aria-label="Done" className="size-3.5 shrink-0 text-success-700" />}
                           </Link> : <span className={`${row} text-ink-disabled`} aria-disabled="true">
                             <span>{step.label}</span><LockClosedIcon aria-label="Locked" className="size-3.5 shrink-0" />
                           </span>}

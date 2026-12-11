@@ -30,6 +30,7 @@ from utils.v1.errors import (
     ConflictError,
     NotFoundError,
 )
+from utils.v1.section_access import STAGE_GATES, require_section_editor
 
 
 class AgentRunService:
@@ -46,6 +47,7 @@ class AgentRunService:
         *,
         commit: bool = True,
         approved_plan_id: UUID | None = None,
+        approved_handoff_id: UUID | None = None,
     ) -> AgentRunSubmissionResponse:
         """Queue one command or return its idempotent predecessor."""
         conversation_id = request.conversation_id
@@ -63,6 +65,8 @@ class AgentRunService:
         if approved_plan_id is not None:
             assert request.action == "start_build"
             payload["_approved_plan_id"] = str(approved_plan_id)
+        if approved_handoff_id is not None:
+            payload["_approved_handoff_id"] = str(approved_handoff_id)
         serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         request_hash = hashlib.sha256(serialized).hexdigest()
         key_hash = AgentRunService._idempotency_hash(idempotency_key)
@@ -155,13 +159,17 @@ class AgentRunService:
         visible = await AgentRunStore.load_visible(
             session, principal, system_id, run_id
         )
-        if (
-            visible.created_by_id != principal.user_id
-            and not principal.is_workspace_admin
-        ):
-            raise AuthorizationError(
-                "Only the requester or a workspace admin can cancel this run."
+        if visible.action == "chat":
+            if visible.created_by_id != principal.user_id:
+                raise AuthorizationError(
+                    "Only the conversation requester can stop this response."
+                )
+        else:
+            scope = await ConversationScopeService.load_visible(
+                session, principal, system_id
             )
+            gate = STAGE_GATES.get(visible.current_stage or scope.system.current_stage)
+            require_section_editor(scope, principal, gate)
         if visible.status == "cancelled" or visible.cancel_requested_at is not None:
             return AgentRunResponse.model_validate(visible)
         run = await session.scalar(

@@ -5,6 +5,7 @@ before the workflow layer converts them into public events."""
 
 import logging
 from collections.abc import AsyncIterator, Mapping
+from uuid import UUID
 
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
@@ -27,6 +28,7 @@ from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
     ClarificationAnswersRequest,
     ContextPackageDecisionRequest,
+    RetryCurrentStepAction,
 )
 from model.api.v1.data_design import DecideDataDesignAction, StartDataDesignAction
 from model.api.v1.delivery_stage import (
@@ -38,6 +40,7 @@ from model.api.v1.planning import DecidePlanningAction
 from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import DecideRequirementsAction, DecideTestCasesAction
 from utils.v1.errors import ConflictError, ProviderUnavailableError
+from utils.v1.section_access import require_command_editor
 
 logger = logging.getLogger(__name__)
 _RECOVERY_COMMAND = "aiae_workflow_correlation_id"
@@ -165,13 +168,25 @@ class AgentGraphStreaming:
             resume_interrupted_build and checkpoint_command not in {None, command_id}
         ):
             raise ConflictError("A newer workflow has superseded this recovery.")
+        actor_changed = snapshot.values.get("actor_id") != expected_state.get(
+            "actor_id"
+        )
+        if actor_changed:
+            await require_command_editor(
+                runtime_context.session,
+                runtime_context.principal,
+                UUID(expected_state["system_id"]),
+                RetryCurrentStepAction(
+                    action="retry_current_step",
+                    conversation_id=UUID(expected_state["conversation_id"]),
+                ),
+            )
         require_checkpoint_scope(
             snapshot.values,
             expected_state,
             runtime_context,
-            allow_actor_change=(
-                recovery_checkpoint_id is not None and checkpoint_command is not None
-            ),
+            allow_actor_change=actor_changed
+            or (recovery_checkpoint_id is not None and checkpoint_command is not None),
         )
         failed_tasks = [task for task in snapshot.tasks if task.error is not None]
         interrupted_build = (

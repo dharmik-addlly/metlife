@@ -148,6 +148,7 @@ export function DatasetReview({ value, entities = [] }) {
                 onSelect: () => setTableId(item.entity_id) }))} />
           </div>
         <LifecycleActions /></div>}>
+      {value.scenario_coverage?.some((item) => item.seed_mode === "isolated") && <p className="border-b border-line px-5 py-3 text-ui text-ink-3">These records support separate test scenarios. Each scenario starts with its assigned records in a clean test environment.</p>}
       <Table label={table.name} resetKey={table.entity_id} columns={table.columns} rows={table.rows} noun="records" fillViewport
         primaryColumn={table.columns.findIndex((column) => /^(full_name|name|title|label|display_name)$/i.test(column))}
         footer={table.record_count_rationale && <p className="border-t border-line px-5 py-3.5 text-ui text-ink-3">{table.record_count_rationale}</p>} />

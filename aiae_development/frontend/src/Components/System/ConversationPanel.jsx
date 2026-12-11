@@ -1,3 +1,4 @@
+import { canEditSection } from "../../features/context/reviewAuthority";
 import { useSelector } from "react-redux";
 import { requestKey, requestLabel } from "../../util/reviewWorkspace";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -95,7 +96,7 @@ export default function ConversationPanel({
   };
   const [dismissedContext, setDismissedContext] = useState(null);
   const contextKey = linkedContext?.href ?? linkedContext?.title;
-  const pointerKey = `aiae-project-conversation:${systemId}:${system.workingVersionId}:${stageKey}`;
+  const pointerKey = `aiae-project-conversation:${systemId}:${system.workingVersionId}:${stageKey}:${linkedContext?.kind ?? "general"}`;
   const [initial] = useState(() => initialConversationId || startNew
     ? { conversationId: initialConversationId }
     : readPointer(pointerKey));
@@ -195,10 +196,15 @@ export default function ConversationPanel({
     : lastMessage?.sender_type === "user" && lastMessage.body === queuedText;
   const busy = mutation.isLoading || Boolean(runId);
   const loadingThread = Boolean(threadId && !thread);
+  const authPerson = useSelector(selectAuthUser);
+  const stageKinds = { context: "context_package", requirements: "requirement_baseline", data_design: "data_mapping_feasibility", solution_design: "architecture_design", test_cases: "test_case_baseline", interactive_prototype: "html_prototype", synthetic_data: "synthetic_dataset", planning: "implementation_plan", build: "build_candidate", test: "final_test_report" };
+  const sectionKind = linkedContext?.kind ?? stageKinds[stageKey];
+  const sectionReadOnly = !canEditSection(system, authPerson, sectionKind);
+  const canUpload = canEditSection(system, authPerson, "context_package");
   const readOnly = Boolean(thread) && (
     thread.status !== "open" ||
     thread.system_version_id !== system.workingVersionId ||
-    thread.view_key !== "project-conversation"
+    !(thread.view_key === "project-conversation" || thread.view_key?.startsWith("project-conversation:"))
   );
   const activeProposal = !readOnly && !request && !lastMessage?.change_run_id && proposal?.artifact_id &&
     proposal.artifact_id === proposalArtifact?.artifact_id;
@@ -350,7 +356,7 @@ export default function ConversationPanel({
       }
       return;
     }
-    if (!message || request || busy || readOnly || loadingThread || attachmentQueue.pending) return;
+    if (sectionReadOnly || !message || request || busy || readOnly || loadingThread || attachmentQueue.pending) return;
     followTail.current = true;
     setError("");
     setStopped(false);
@@ -362,8 +368,9 @@ export default function ConversationPanel({
         idempotencyKey: createUuid(),
         command: {
           action: "chat",
+          section_kind: sectionKind,
           message: body,
-          ...(threadId ? { conversation_id: threadId } : { view_key: "project-conversation", stage_key: stageKey }),
+          ...(threadId ? { conversation_id: threadId } : { view_key: sectionKind ? `project-conversation:${sectionKind}` : "project-conversation", stage_key: stageKey }),
           ...(attached.length > 0 && { artifact_ids: attached.map((file) => file.id) }),
         },
       }).unwrap();
@@ -491,7 +498,7 @@ export default function ConversationPanel({
           onUploaded={(file) => setAttached((items) => [...items, { id: file.id, name: file.original_filename }])} />
       </div>
 
-      {request && <LinkedChangeRequest key={attachmentKey} system={system} systemId={systemId} request={request} workflowState={workflowState}
+      {request && <LinkedChangeRequest key={attachmentKey} system={system} systemId={systemId} request={sectionReadOnly ? { ...request, readOnly: true } : request} workflowState={workflowState}
         draft={draft} setDraft={setDraft} notes={selectedNotes} onRemoveNote={removeNote} onLockNotes={setRequestNotesLocked}
         onView={() => showDockPane("details")} onClear={clearRequest} />}
 
@@ -519,7 +526,7 @@ export default function ConversationPanel({
             </button>
           </ConversationLinkCard>
         </div>}
-        {readOnly && !decisionId ? (
+        {sectionReadOnly ? <p className="text-ui text-ink-2">Read-only. Only the assigned section reviewer can send messages or make changes.</p> : readOnly && !decisionId ? (
           <button type="button" className="btn btn--secondary w-full" onClick={reset}>Start a new conversation</button>
         ) : (
           <>
@@ -536,7 +543,7 @@ export default function ConversationPanel({
               ))}
             </ul>}
             <div className="flex items-end gap-1.5 rounded-xl border border-line-strong bg-surface p-1.5 shadow-xs transition-[border-color,box-shadow] duration-200 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100">
-              {!decisionId && <button type="button" className="icon-btn shrink-0" aria-label="Attach a file" title="Attach a file" disabled={attachmentQueue.uploading}
+              {!decisionId && canUpload && <button type="button" className="icon-btn shrink-0" aria-label="Attach a file" title="Attach a file" disabled={attachmentQueue.uploading}
                 onClick={() => pickerRef.current?.click()}>
                 <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
               </button>}
@@ -662,7 +669,7 @@ function ContextSyncStatus({ system, state, trackedMessages }) {
   const run = async (command, key) => {
     setError("");
     try {
-      const result = await submit({ systemId: system.id, command, idempotencyKey: key }).unwrap();
+      const result = await submit({ systemId: system.id, command, idempotencyKey: key, toastContext: { intentional: true } }).unwrap();
       if (command.action === "decide_context_package") setAttempt(result.id);
     } catch (cause) {
       setError(getErrorMessage(cause, "Could not start the Context action."));

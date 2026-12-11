@@ -1,19 +1,19 @@
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRightIcon, CodeBracketIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import axiosClient from "../../../app/api/axiosClient";
-import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton, RunProgressPanel } from "../../../util/ContentLoader";
-import { canApproveReview, canReview, namedReviewerIds } from "../../../features/context/reviewAuthority";
-import useRunProgress from "../../../features/context/useRunProgress";
-import { runProgressStep } from "../../../features/context/runProgress";
+import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
+import { canEditSection, canApproveReview, canReview, namedReviewerIds } from "../../../features/context/reviewAuthority";
 import { createUuid } from "../../../util/createUuid";
 import PageHeader from "../../Layout/PageHeader";
 import { LifecycleActionsContext } from "../../Layout/TabHeaderContext";
 import PrototypeReview, { PrototypeFeedbackActions } from "./PrototypeReview";
 import StatusIndicator from "../../../util/StatusIndicator";
 import Dropdown from "../../../util/Dropdown";
+import EmptyState from "../../../util/EmptyState";
 import LiveBuildTasks from "../Build/LiveBuildTasks";
+import BuildViewTabs from "../Build/BuildViewTabs";
 import BuildChecksReview from "../Build/BuildChecksReview";
 import LiveHandover from "../Handover/LiveHandover";
 import { selectAuthUser } from "../../../features/auth/authSlice";
@@ -39,7 +39,7 @@ import DataFlowReview from "./DataFlowReview";
 import { applyReviewAnswers } from "./reviewNoteAnswers";
 import ReviewNotesSummary from "./ReviewNotesSummary";
 import { reviewNoteTitles, reviewNoteGroups, supportsReviewNotes } from "./reviewNotes";
-import { backendStages, dataDesignRunStep, dataDesignStepActivity, isActiveRun, isApproved, isBuildExecution, lifecycleViews, prerequisiteStep } from "./stages";
+import { backendStages, dataDesignRunStep, isActiveRun, isApproved, isStageFailure, latestStageRun, retryStageCommand, lifecycleViews, prerequisiteStep } from "./stages";
 
 const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) => ({ default: module.SavedEntityDiagram })));
 
@@ -74,8 +74,9 @@ function SavedContent({ value }) {
   );
 }
 
-export default function LifecycleStage({ system, state, view, files, filesLoading, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, onOpenBuildDecisions, reviewAttachments = [], linkedRequirement, linkedTaskId }) {
+export default function LifecycleStage({ system, state, view, files, filesLoading, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, onOpenBuildDecisions, reviewAttachments = [], linkedRequirement, linkedTaskId, onRefreshWorkflow }) {
   const user = useSelector(selectAuthUser);
+  const editable = canEditSection(system, user, view.kind);
   const latestArtifact = state.artifacts[view.kind];
   const [params, setParams] = useSearchParams();
   const selectedVersion = params.get("version");
@@ -97,6 +98,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const base = `/systems/${system.id}`;
   const navigate = useNavigate();
   const [document, setDocument] = useState(null);
+  const [contentAttempt, setContentAttempt] = useState(0);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const { pathname, search } = useLocation();
@@ -115,7 +117,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const sourceFiles = files.filter((file) => file.versionId === system.workingVersionId);
   const sourceInitialIds = artifact?.source_artifact_ids ?? sourceRun?.source_artifact_ids;
   const currentMapping = state.artifacts.data_mapping_feasibility?.approvals?.length > 0;
-  const sourceEditable = !historical && currentIndex === stageIndex && !currentMapping && !active;
+  const sourceEditable = editable && !historical && currentIndex === stageIndex && !currentMapping && !active;
   const canOpenMapping = currentMapping || Boolean(active && dataDesignRunStep(active) === "mapping");
   const isRequirements = view.kind === "requirement_baseline";
   const isTestCases = view.kind === "test_case_baseline";
@@ -132,23 +134,11 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     } else current.delete("draft");
     return current;
   });
-  const stageActions = {
-    requirement_baseline: "requirements",
-    test_case_baseline: "test_cases",
-    implementation_plan: "planning",
-    build_candidate: "build",
-  }[view.kind];
   const isBuild = view.kind === "build_candidate";
-  const latest = isDataSources ? sourceRun : view.step
-    ? state.runs.find((run) => dataDesignRunStep(run) === view.step)
-    : stageActions
-      ? state.runs.find((run) => (isBuild && isBuildExecution(run)) ||
-          ["start", "revise", "decide"].some((action) => run.action === `${action}_${stageActions}`) ||
-          (run.action === "retry_current_step" && latestArtifact?.conversation_id && run.conversation_id === latestArtifact.conversation_id))
-      : state.runs[0];
+  const latest = latestStageRun(state.runs, view);
   const busy = Boolean(active) || sending;
   const workingHere = sending || activeInView;
-  const failedHere = !historical && !busy && currentIndex === stageIndex && latest?.status === "failed";
+  const failedHere = !historical && !busy && currentIndex === stageIndex && isStageFailure(latest);
   const approved = isApproved(artifact);
   const reviewWaived = artifact?.approvals.some((item) => item.review_waived);
   const pending = artifact?.approvals.filter((item) => item.status === "pending") ?? [];
@@ -172,24 +162,35 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const waitingOn = reviewers.length > 2 ? `${reviewers.length} assigned reviewers`
     : reviewers.length ? reviewers.map(reviewerName).join(" or ")
       : pending.map((item) => roleLabel(item.role)).join(" or ");
-  const buildDetail = params.get("buildTab");
   const showBuildTasks = isBuild && !historical && isApproved(state.artifacts.implementation_plan);
+  const requestedBuildTab = params.get("buildTab");
+  const buildDetail = requestedBuildTab === "checks" ? "checks" : requestedBuildTab === "activity" && showBuildTasks ? "activity" : "tasks";
+  const buildTabsId = `build-views-${system.id}`;
+  const changeBuildTab = (tab) => {
+    if (tab === buildDetail) return;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("buildTab", tab);
+      return next;
+    }, { replace: false });
+  };
   const waitingForDecision = isBuild && !historical && latest?.error_code === "build_decision_required" && latest?.status === "waiting_human";
   const buildNeedsDecision = waitingForDecision || isBuild && failedHere && latest.message?.startsWith("Build needs a decision");
   const buildFailureMessage = showBuildTasks && failedHere && !buildNeedsDecision
     ? latest.message || "Build stopped. See build activity for details." : undefined;
-  const showFailureBanner = waitingForDecision || failedHere && !buildFailureMessage;
+  const centeredFailure = failedHere && !artifact && !isDataSources && !isHandover && !showBuildTasks;
+  const showFailureBanner = waitingForDecision || failedHere && !buildFailureMessage && !centeredFailure;
   const isApplicationTesting = view.kind === "final_test_report" && !isHandover;
   const testVersionQuery = isApplicationTesting && selectedVersion
     ? `?${new URLSearchParams({ version: selectedVersion })}` : "";
-  const canRequestFollowUp = !historical && approved && Boolean(view.action) && !isHandover;
+  const canRequestFollowUp = editable && !historical && approved && Boolean(view.action) && !isHandover;
   const acceptsFeedback = Boolean(artifactId && (isRequirements || canRequestFollowUp));
-  const canRequestChanges = !historical && (
+  const canRequestChanges = editable && !historical && (
     (acceptsFeedback && (approved || !busy)) || (!busy && !isHandover && canDecide && !changes)
   );
-  const canEditRequirements = system.currentUserRoles.some((role) => role === "business_owner" || role === "technical_owner");
+  const canEditRequirements = editable;
   const canEditCases = isTestCases && !historical && currentIndex >= stageIndex &&
-    system.currentUserRoles.some((role) => role === "business_owner" || role === "qa_lead");
+    editable;
   const canEditPlan = isPlan && !historical && currentIndex >= stageIndex && canEditRequirements;
   const { currentData: repositoryData } = useGetRepositoryConnectionQuery(system.id, {
     skip: !isBuild || currentIndex !== stageIndex,
@@ -214,15 +215,11 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const reviewScreen = isPrototype && saved && visiblePrototypeScreen?.artifactId === artifactId
     ? saved.data?.plan?.screens?.find((screen) => screen.screen_id === visiblePrototypeScreen.screenId)
     : null;
-  const activity = useRunProgress(system.id, !historical && activeInView && !isBuild ? active?.id : undefined);
-  const progressSteps = view.step ? dataDesignStepActivity(activity, view.step) : activity;
-  const processing = !isBuild && !isDataSources && !isHandover && workingHere;
   const loadingDraft = isRequirements && showWorkingDraft && workingDraft.isFetching && !workingDraft.currentData;
   const loadingOutput = !isBuild && !isDataSources && !isHandover && Boolean(artifact) && !saved;
   const loadingHistory = historical && !artifact && versionQuery.isFetching;
   const showLoader = loadingOutput || loadingHistory || loadingDraft;
   const loaderTitle = loadingHistory ? "Loading version history…" : loadingDraft ? "Loading working draft…" : `Loading ${view.title.toLowerCase()}…`;
-  const progressStep = activeInView ? runProgressStep(active) : "queued";
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
   const reviewContent = isRequirements && showWorkingDraft && workingDraft.currentData?.content
     ? workingDraft.currentData.content : saved?.data;
@@ -288,15 +285,17 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         }
       });
     return () => controller.abort();
-  }, [artifactId, base, datasetDesignId, isDataSources, isHandover, isPrototype, sourceArtifactId, system.id, view.kind]);
+  }, [contentAttempt, artifactId, base, datasetDesignId, isDataSources, isHandover, isPrototype, sourceArtifactId, system.id, view.kind]);
 
   const command = async (payload) => {
+    if (!editable) return false;
     setError("");
     setSending(true);
     try {
       const run = await submit({
         systemId: system.id,
         command: payload,
+        toastContext: { intentional: true, section: view.title },
         idempotencyKey: createUuid(),
       }).unwrap();
       if (payload.decision === "approve") setApprovalRunId(run.id);
@@ -317,7 +316,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     ...(view.step && { step: view.step }),
   });
 
-  const start = () => command({ action: view.start });
+  const retryCommand = retryStageCommand(latest, view);
+  const start = () => command(failedHere && retryCommand ? retryCommand : { action: view.start });
 
   const startMapping = async (sourceArtifactIds) => {
     const conversationId = state.artifacts.requirement_baseline?.conversation_id;
@@ -325,7 +325,17 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       action: view.start,
       source_artifact_ids: sourceArtifactIds,
       ...(conversationId && { conversation_id: conversationId }),
-    })) navigate(`${base}/${view.next}`);
+    })) {
+      setSending(true);
+      try {
+        await onRefreshWorkflow?.();
+        navigate(`${base}/${view.next}`);
+      } catch (refreshError) {
+        setError(getErrorMessage(refreshError, "Your source selection was accepted, but its status could not be refreshed. Refresh the page to continue to field mapping."));
+      } finally {
+        setSending(false);
+      }
+    }
   };
 
   const stop = async () => {
@@ -421,7 +431,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
 
   let output;
   if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} />;
-  else if (saved?.error) output = <p role="alert" className="card p-5">{saved.error}</p>;
+  else if (saved?.error) output = <div className="flex min-h-full items-center justify-center px-4 py-6">
+    <EmptyState icon={ExclamationTriangleIcon} size="sm" className="w-full max-w-xl" title="Saved results could not be loaded" description={saved.error}
+      action={{label:"Retry loading",onClick:()=>setContentAttempt((attempt)=>attempt+1)}} />
+  </div>;
   else if (retained) {
     const { data } = retained;
     if (isPrototype && retained.preview) {
@@ -480,12 +493,12 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   }
 
   const buildingHere = isBuild && !historical && activeInView && isActiveRun(latest);
-  const retryBuildAction = isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
+  const retryBuildAction = editable && isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
     <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>;
   const pageActions = (buildingHere ||
           (isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled")) ||
           (isHandover && approved && build) || latestArtifact) && <>
-        {buildingHere &&
+        {buildingHere && editable &&
           <button type="button" className="btn btn--secondary" disabled={cancellingRun.isLoading} onClick={stop}>Stop Build</button>}
         {!showBuildTasks && retryBuildAction}
         {isHandover && approved && build && <a className="btn btn--primary"
@@ -528,9 +541,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
                   : buildNeedsDecision ? <>A project decision is needed. <button type="button" className="link" onClick={onOpenBuildDecisions}>View question</button></>
                   : isBuild ? latest.message || "Build stopped. See build activity for details."
                   : latest.message?.startsWith("Coding agent stalled") ? "Build stopped after repeated attempts without progress. The work so far is saved."
-                    : latest.message || "The latest action could not finish."}
+                    : "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."}
               </p>
-              {!isDataSources && !isBuild && !artifact && view.start && !repositoryNeeded && <button type="button"
+              {!isDataSources && !isBuild && retryCommand && !repositoryNeeded && editable && <button type="button"
                 className="btn btn--secondary mt-3" onClick={start}>Retry</button>}
               {isMapping && !artifact && <Link className="btn btn--secondary mt-3" to={`${base}/data/sources`}>Review source selection</Link>}
             </div>
@@ -539,14 +552,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           </>}
         />
 
-      {processing && <RunProgressPanel key={active?.id ?? "submitting"}
-        title={view.title} kind={view.kind} latest={progressSteps.at(-1)} step={progressStep}
-        autoOpen={!latestArtifact} savedVersion={artifact?.revision}
-        onViewVersion={latestArtifact && !selectedVersion ? () => setParams((current) => {
-          current.delete("draft");
-          current.set("version", String(latestArtifact.revision));
-          return current;
-        }) : undefined} />}
 
       {reviewNotesSummary}
 
@@ -554,7 +559,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         : `min-h-0 min-w-0 flex-1 overflow-y-auto ${hasPrototypePreview
           ? "flex flex-col"
-          : `px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram || (showBuildTasks && buildDetail === "activity") ? "flex flex-col gap-5" : "space-y-5"}`}`}>
+          : `px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram || (isBuild && ["activity", "checks"].includes(buildDetail)) ? "flex flex-col gap-5" : "space-y-5"}`}`}>
 
       {isRequirements && !historical && (workingChanges.length > 0 || showWorkingDraft) && !loadingDraft && (<section className="card flex flex-wrap items-start justify-between gap-3 px-5 py-4" aria-label="Requirements working draft">
           <div>
@@ -575,7 +580,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         Could not load the working draft. <button type="button" className="link" onClick={workingDraft.refetch}>Retry</button>
       </p>}
 
-      {repositoryNeeded && (
+      {repositoryNeeded && editable && (
         <section className="card p-5" aria-labelledby="build-repository-heading">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-start gap-3">
@@ -600,42 +605,40 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       )}
       {isDataSources && <SourceSelection key={system.workingVersionId} system={system} files={sourceFiles}
         loading={filesLoading} initialIds={sourceInitialIds} historical={historical}
-        canUpload={!historical && system.status !== "archived" && Boolean(system.workingVersionId) &&
-          (user?.is_workspace_admin || system.currentUserRoles.some((role) =>
-            ["business_owner", "technical_owner", "data_owner", "qa_lead"].includes(role)))}
+        canUpload={!historical && canEditSection(system, user, "context_package")}
         editable={sourceEditable} busy={sending} onOpenFile={onOpenFile} onStartMapping={startMapping}
         mappingUrl={canOpenMapping ? `${base}/${view.next}` : null} />}
-      {historical && !artifact && !versionQuery.isFetching && <p role="status" className="card px-6 py-5">This version is unavailable. Select another version above.</p>}
+      {historical && !artifact && !versionQuery.isFetching && <div className="flex min-h-full items-center justify-center px-4 py-6">
+        <EmptyState icon={ClockIcon} size="sm" className="w-full max-w-xl" title="This section version is unavailable" description="Select another section version from the version history above." />
+      </div>}
+      {centeredFailure && <div className="flex min-h-full items-center justify-center px-4 py-6">
+        <EmptyState icon={ExclamationTriangleIcon} size="sm" className="w-full max-w-xl"
+          title={`${view.title} could not be completed`}
+          description="AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."
+          action={editable && retryCommand && !repositoryNeeded ? <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button> : undefined} />
+      </div>}
       {!isDataSources && !isHandover && !historical && !artifact && !workingHere && !failedHere && !repositoryNeeded && !showBuildTasks && (
-        <section className="card px-6 py-5">
-          <p className="hint">{currentIndex < stageIndex
-            ? "This stage opens after the preceding approval."
-            : currentIndex === stageIndex && view.start ? "This stage starts automatically when its prerequisites are ready."
-              : isMapping ? "Choose the source files to start field mapping." : "There is no saved output for this stage yet."}</p>
-          {isMapping && currentIndex === stageIndex && <Link className="btn btn--secondary mt-3" to={`${base}/data/sources`}>Choose source files</Link>}
-        </section>
+        <div className="flex min-h-full items-center justify-center px-4 py-6">
+          <EmptyState icon={ClockIcon} size="sm" className="w-full max-w-xl"
+            title={currentIndex < stageIndex ? "Waiting for the previous section" : `No ${view.title.toLowerCase()} available yet`}
+            description={currentIndex < stageIndex ? "This section will become available when the preceding work and required approvals are complete."
+              : isMapping ? "Choose the source files to prepare field mapping." : "The results will appear here when this section has finished processing."}
+            action={isMapping && editable && currentIndex === stageIndex ? {to: `${base}/data/sources`, label: "Choose source files"} : undefined} />
+        </div>
       )}
       {showLoader && !output && <div role="status"><p className="sr-only">{loaderTitle}</p><ContentLoadingSkeleton /></div>}
-      {showBuildTasks && <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data} showActivity={buildDetail === "activity"}
-        failureMessage={buildFailureMessage}
-        retryAction={retryBuildAction}
-        onViewChange={(tab) => setParams((current) => {
-          const next = new URLSearchParams(current);
-          next.set("buildTab", tab);
-          return next;
-        }, { replace: true })} />}
-      {output}
-      {isBuild && historical && buildDetail === "activity" && <p className="hint" role="status">
-        Live activity belongs to the working version. This version shows the saved tasks and checks.
-      </p>}
-      {isBuild && artifact && !saved?.error && !(showBuildTasks && buildDetail === "activity") && <details open={buildDetail === "checks" || undefined}
-        className="rounded-card border border-line bg-surface">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-ink">Validation results</summary>
-        <div className="border-t border-line">
-          <BuildChecksReview key={artifactId} value={saved?.data} loading={!saved} historical={historical}
-            revision={artifact.revision} running={workingHere} />
+      {isBuild && (showBuildTasks || artifact) ? <>
+        <BuildViewTabs idPrefix={buildTabsId} view={buildDetail} onChange={changeBuildTab} showActivity={showBuildTasks} />
+        <div id={`${buildTabsId}-panel-${buildDetail}`} role="tabpanel" aria-labelledby={`${buildTabsId}-tab-${buildDetail}`}
+          tabIndex={-1} className={`min-w-0 ${["activity", "checks"].includes(buildDetail) ? "flex min-h-0 flex-1 flex-col" : ""}`}>
+          {buildDetail === "checks" ? <div className="flex min-h-0 flex-1 flex-col">
+            <BuildChecksReview key={artifactId ?? "pending"} value={saved?.data} loading={Boolean(artifact && !saved)}
+              error={saved?.error} historical={historical} revision={artifact?.revision} running={workingHere} />
+          </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data}
+            showActivity={buildDetail === "activity"} failureMessage={buildFailureMessage}
+            retryAction={retryBuildAction} onViewChange={changeBuildTab} /> : output}
         </div>
-      </details>}
+      </> : output}
 
       {acceptsFeedback && !showWorkingDraft && (changeRequests.length > 0 || requestsError) && (
         <section className="card px-5 py-4">
@@ -689,14 +692,14 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               ))}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
               {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
-              {changes && view.action && !isHandover && (
+              {editable && changes && view.action && !isHandover && (
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback(undefined, true)}>View change request</button>
               )}
-              {changes && !isRequirements && view.action && view.action !== "final_tests" && artifact.conversation_id && (
+              {editable && changes && !isRequirements && view.action && view.action !== "final_tests" && artifact.conversation_id && (
                 <button type="button" className="btn btn--primary" disabled={busy} onClick={() => command(revisionCommand)}>{retryCaseRevision ? "Retry revision" : "Generate revision"}</button>
               )}
               {view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (
-                <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Rerun final tests</button>
+                <button type="button" className="btn btn--primary" disabled={busy || !editable} onClick={start}>Rerun final tests</button>
               )}
               {approved && view.next && <Link className="btn btn--primary" to={`${base}/${view.next}${testVersionQuery}`}>
                 {view.kind === "context_package" ? "Open business requirements" : view.next === "test/handover" ? "Open handover pack" : isBuild ? "Application testing" : "Continue"}

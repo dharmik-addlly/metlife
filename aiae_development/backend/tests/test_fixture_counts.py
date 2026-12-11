@@ -62,6 +62,31 @@ class FixtureCountTests(unittest.TestCase):
         self.assertIn("expected 1, found 2", caught.exception.detail)
         self.assertIn("[1, 3]", caught.exception.detail)
 
+    def test_isolated_cases_count_only_their_explicit_seed_rows(self):
+        case = self.data.scenario_coverage[0]
+        case.seed_mode = "isolated"
+        case.count_checks = [
+            FixtureCount(
+                evidence_quote=self.case,
+                entity_id="task",
+                filters=[],
+                expected=1,
+            )
+        ]
+        validate_fixture_coverage(self.data, self.cases)
+        case.seed_mode = "shared"
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_fixture_coverage(self.data, self.cases)
+        self.assertIn("expected 1, found 3", caught.exception.detail)
+
+    def test_isolation_does_not_make_an_incorrect_count_pass(self):
+        case = self.data.scenario_coverage[0]
+        case.seed_mode = "isolated"
+        case.count_checks[0].expected = 2
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_fixture_coverage(self.data, self.cases)
+        self.assertIn("expected 2, found 1", caught.exception.detail)
+
     def test_count_with_both_ends_of_an_approved_time_window(self):
         quote = (
             "One item is due in the next 24 hours, including now and excluding the end."
